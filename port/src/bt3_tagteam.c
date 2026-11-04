@@ -37,3 +37,32 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
     }
     return sameSlot; /* both dead: still a valid pointer for callers that don't check */
 }
+
+/* Phase 1, sub-step 4 cont'd: see bt3_tagteam.h. Plain per-side storage, indices 0/1 only. */
+static int sSlot2ModelSlot[2];
+static int sSlot2ObjId[2];
+
+int Bt3TagTeam_GetSlot2ModelSlot(int side) {
+    return sSlot2ModelSlot[side];
+}
+
+void Bt3TagTeam_SetSlot2ModelSlot(int side, int slot) {
+    sSlot2ModelSlot[side] = slot;
+}
+
+int Bt3TagTeam_GetSlot2ObjId(int side) {
+    return sSlot2ObjId[side];
+}
+
+void Bt3TagTeam_SetSlot2ObjId(int side, int objId) {
+    sSlot2ObjId[side] = objId;
+}
+
+extern int BtlChar_GetObjId(int i); /* src/battle/btl_char_mgr.c, PORT-only */
+
+int Bt3TagTeam_GetRealObjId(int fighterIndex) {
+    if (!Bt3TagTeam_Enabled()) {
+        return fighterIndex; /* byte-identical to every caller's original assumption */
+    }
+    return BtlChar_GetObjId(fighterIndex);
+}

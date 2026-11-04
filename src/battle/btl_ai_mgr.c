@@ -4,6 +4,9 @@
 #include "battle/btl_seq.h"
 #include "sys/heap.h"
 #include "sys/rand.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 /*
  * CPU opponent manager and the "move" action: 0x1BB128..0x1BC8A8.
@@ -107,7 +110,7 @@ void BtlAiMgr_Reset(void) {
             gBtlAi->data = NULL;
         }
     }
-    for (s = gBtlAi->work; s != &gBtlAi->work[2]; s++) {
+    for (s = gBtlAi->work; s != &gBtlAi->work[Bt3TagTeam_FighterCount()]; s++) {
         if (s->flags & 1) {
             if (s->param != NULL) {
                 Heap_Free(s->param);
@@ -116,7 +119,7 @@ void BtlAiMgr_Reset(void) {
         }
     }
     AiThink_BindData(0);
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < Bt3TagTeam_FighterCount(); i++) {
         AiThink_ResetSide(i, 0);
     }
 }
@@ -129,7 +132,7 @@ void BtlAiMgr_ResetSide(s32 side) {
 /* Allocates the manager block if needed and resets it. */
 void BtlAiMgr_Init(void) {
     if (gBtlAi == NULL) {
-        memset(gBtlAi = Heap_Alloc(0xA60, 0x20, 0, 2), 0, 0xA60);
+        memset(gBtlAi = Heap_Alloc(sizeof(BtlAi), 0x20, 0, 2), 0, sizeof(BtlAi));
     }
     BtlAiMgr_Reset();
 }
@@ -144,7 +147,7 @@ void BtlAiMgr_Term(void) {
             gBtlAi->data = NULL;
         }
     }
-    for (s = gBtlAi->work; s != &gBtlAi->work[2]; s++) {
+    for (s = gBtlAi->work; s != &gBtlAi->work[Bt3TagTeam_FighterCount()]; s++) {
         if (s->flags & 1) {
             if (s->param != NULL) {
                 Heap_Free(s->param);
@@ -266,7 +269,7 @@ void BtlAiMgr_Update(void) {
     }
     BtlAiMgr_UpdateSight();
     gBtlAi->frame++;
-    for (i = 0; i < BtlChar_GetCount() && i < 2; i++) {
+    for (i = 0; i < BtlChar_GetCount() && i < Bt3TagTeam_FighterCount(); i++) {
         BtlAiWork *s = &gBtlAi->work[i];
 
         if (BtlCharApi_IsInputInjected(i) && s->param != NULL) {

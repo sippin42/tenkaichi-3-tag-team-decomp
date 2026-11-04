@@ -26,6 +26,10 @@
 #define BTL_STAGE_BANK(stage) ((stage) + BTL_FILE_SND_STAGE)
 #endif
 
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
+
 /*
  * Battle loader, result block, events, battle setup and replay block: 0x127120..0x12B570, one object file in
  * the original (its .rodata only lines up as one object: the jump table of BtlLoad_StepStageChange at +0, the
@@ -63,6 +67,9 @@ extern void Snd_LoadBank(s32 mask, void *data, s32 arg);
 extern void Snd_UnloadBank(s32 mask);
 extern void Res_RelocateOffsets(void *out, void *base, void *hdr);
 extern s32 BtlObj_Get(s32 id);
+#ifdef PORT
+extern s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1);
+#endif
 
 /* Sound driver. */
 extern void Snd_Reset(void);                         /* clears the 8 bank slots' transfer state */
@@ -495,6 +502,9 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
     s32 side;
     s32 i;
     s32 id;
+#ifdef PORT
+    s32 ttChara, ttCostume, ttVariant, ttModel; /* Phase 1 sub-step 4: case 4's slot-2 model requests */
+#endif
 
     switch (job->state) {
     case 0:
@@ -534,6 +544,43 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
     case 4:
         BattleSide_SetModelSlot(0, BtlObj_RequestCharaModel(0, BattleSide_GetStartChara(0), BattleSide_GetStartCostume(0), BattleSide_GetStartVariant(0)));
         BattleSide_SetModelSlot(1, BtlObj_RequestCharaModel(1, BattleSide_GetStartChara(1), BattleSide_GetStartCostume(1), BattleSide_GetStartVariant(1)));
+#ifdef PORT
+        /* Phase 1 sub-step 4 (PHASE1_PLAN.md): requests each side's 2nd simultaneous fighter's model, but
+           ONLY when the side actually has a real 2nd roster pick (BattleSide_GetMemberCount(side) > 1,
+           the same guard the vanilla per-member data loader just below already uses, for the same reason
+           -- see the first finding below). Otherwise Bt3TagTeam_SetSlot2ModelSlot(side, -1) marks "no
+           separate model": Battle_Load (battle_work.c) shares the side's own object instead, exactly what
+           Phase 0's spike already did for its "duplicate fighter 0/1" fighters (PHASE0_MEASUREMENTS.md
+           step 5) -- cheap and correct for the common case today, since Tag Team has no 2-character-select
+           lobby yet (out of scope here) and every side currently has exactly 1 real pick.
+
+           Two real bugs found live getting here, in order:
+           1. Reading members[1] unconditionally (it's only ever filled by a real character-select flow)
+              handed File_Request an id built from garbage/zeroed data. File_Request's File_OpenById retry
+              loop (src/sys/file.c) has no failure exit -- an id with no real file spins it forever (a real
+              hang, not a crash: reproduced, SIGSEGV-free, 100% CPU, zero progress).
+           2. Once guarded, requesting a genuinely SEPARATE heap-pool model+2 anims per side (not sharing)
+              is real permanent memory the vanilla heap arena was never budgeted for: Heap_Create (sys/
+              heap.c) sizes it to the original PS2's own RAM, and Heap_Alloc fails silently (returns NULL,
+              no abort) -- BtlPool_Init's own unrelated ~1.1 MB arena alloc, running later in the same
+              Battle_Init, was the one that then crashed memset-ing a NULL pointer. (The stage-buffer code
+              right below already has a documented escape hatch for exactly this -- Port_GameBigAlloc --
+              for when a real distinct 2nd character needs its own model: not wired up here, since nothing
+              can pick one yet. Flagging for whoever builds the 2-character lobby.) */
+        if (Bt3TagTeam_Enabled()) {
+            for (side = 0; side < 2; side++) {
+                if (BattleSide_GetMemberCount(side) > 1) {
+                    ttChara = BattleSide_GetMemberChara(side, 1);
+                    ttCostume = BattleSide_GetMemberCostume(side, 1);
+                    ttVariant = BattleSide_GetMemberVariant(side, 1);
+                    ttModel = (ttVariant != 0) ? (ttChara * 10 + ttCostume + 0x594) : (ttChara * 10 + ttCostume + 0x590);
+                    Bt3TagTeam_SetSlot2ModelSlot(side, BtlRes_Request(0, ttModel, ttChara * 10 + 0x598, ttChara * 10 + 0x599));
+                } else {
+                    Bt3TagTeam_SetSlot2ModelSlot(side, -1);
+                }
+            }
+        }
+#endif
 #ifdef PORT
         {
             /* PC build: the buffer is the game's own size unless a stage added from outside the disc is larger

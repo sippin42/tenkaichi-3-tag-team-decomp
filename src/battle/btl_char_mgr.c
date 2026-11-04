@@ -10,6 +10,7 @@
 #ifdef PORT
 #include "bt3_zcounter2.h"
 #include "bt3_gameplay_rules.h"
+#include "bt3_tagteam.h"
 extern int Port_NetSession(void);
 extern int Port_NetActive(void);
 extern int Port_Setting(const char *name, int def);
@@ -251,7 +252,18 @@ void BtlChar_BindObject(BtlMgrChr *chr) {
     BtlMgrObj *obj;
     s32 i;
 
+#ifdef PORT
+    /* Phase 1 sub-step 4 (PHASE1_PLAN.md): BattleSide.objId only ever held one fighter's object per side.
+       index >= 2 (only reachable with Tag Team on) is the side's 2nd simultaneous fighter, whose object
+       was created separately in Battle_Load (battle_work.c) into Bt3TagTeam's own slot-2 storage. */
+    if (Bt3TagTeam_Enabled() && chr->index >= 2) {
+        chr->objId = Bt3TagTeam_GetSlot2ObjId(chr->side);
+    } else {
+        chr->objId = BattleSide_GetObjId(chr->side);
+    }
+#else
     chr->objId = BattleSide_GetObjId(chr->side);
+#endif
     obj = BtlChar_GetObj(chr);
     chr->unk980 = -1;
     for (i = 0; i < 3; i++) {
@@ -266,6 +278,15 @@ void BtlChar_BindObject(BtlMgrChr *chr) {
     BtlStat_Reset(chr);
     OBJ_WORD_18028(obj) = 0;
 }
+
+#ifdef PORT
+/* Phase 1 sub-step 4 (PHASE1_PLAN.md): the real object id BtlChar_BindObject bound fighter i to --
+ * needed by Bt3TagTeam_GetRealObjId (port/src/bt3_tagteam.c), which callers outside this file use
+ * instead of assuming a fighter's object id equals its own index (only true for fighters 0/1). */
+s32 BtlChar_GetObjId(s32 i) {
+    return BtlChar_Get(i)->objId;
+}
+#endif
 
 /* Copies one member's seven bonus levels from the battle setup. */
 void BtlChar_CopyMemberBonus(BtlMgrChr *chr, s32 idx) {

@@ -41,6 +41,28 @@ int Bt3TagTeam_FighterCount(void);
  * tie-break yet either -- same-slot preference is a simpler, deterministic stand-in. */
 int Bt3TagTeam_GetOpponent(int fighterIndex);
 
+/* Phase 1, sub-step 4 cont'd: per-side model-load slot and battle-object id for the 2nd simultaneous
+ * fighter (member[1] of that side's roster). BattleSide.modelSlot/objId (battle.h) only ever held one
+ * fighter's values per side -- that struct is cleared, filled and copied whole elsewhere at its exact
+ * vanilla size, so this is kept as separate storage here rather than growing it (see PHASE1_PLAN.md).
+ * side is 0 or 1. Meaningless (and left at 0) with Tag Team off. */
+int Bt3TagTeam_GetSlot2ModelSlot(int side);
+void Bt3TagTeam_SetSlot2ModelSlot(int side, int slot);
+int Bt3TagTeam_GetSlot2ObjId(int side);
+void Bt3TagTeam_SetSlot2ObjId(int side, int objId);
+
+/* Phase 1, sub-step 4 cont'd: the AI subsystem (btl_ai_cond.c's AiThink_ResetSide, found live -- real
+ * crash, not hypothetical) calls BtlObj_Get(fighterIndex) directly, assuming a fighter's object id
+ * equals its own 0..3 index. True for fighters 0/1 by construction (BtlChar_BindObject gives them
+ * BattleSide's single objId, which IS their index); false for fighters 2/3, whose real object id is
+ * whatever BtlChar_BindObject actually bound them to (possibly shared with 0/1, see
+ * Bt3TagTeam_GetSlot2ObjId) -- calling BtlObj_Get(2) or BtlObj_Get(3) directly can hit an id nothing
+ * was ever created at. This looks up the real id through the fighter struct instead of assuming it.
+ * With Tag Team off, returns fighterIndex unchanged -- byte-identical to every caller's original code.
+ * Likely needed by more than this one call site (btl_ai_act.c/btl_ai_seq.c not yet audited for the same
+ * pattern -- see PHASE1_PLAN.md sub-step 4), so centralized here rather than fixed inline per-caller. */
+int Bt3TagTeam_GetRealObjId(int fighterIndex);
+
 #ifdef __cplusplus
 }
 #endif

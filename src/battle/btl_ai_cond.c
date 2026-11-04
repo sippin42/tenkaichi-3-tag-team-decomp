@@ -4,6 +4,9 @@
 #include "sys/common.h"
 #include "sys/heap.h"
 #include "sys/rand.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 /*
  * CPU player, second object, 0x1B6D50..0x1BB128: helpers, the rule conditions and the level-scaled rate getters
@@ -2313,7 +2316,22 @@ void AiThink_ResetSide(s32 side, s32 owned) {
     }
     memset(ai, 0, sizeof(AiThWork));
     if (owned == 0) {
+#ifdef PORT
+        /* Phase 1 sub-step 4 (PHASE1_PLAN.md): side is this AI work slot's fighter index (0..3), not
+           necessarily a real object id -- true only for fighters 0/1 by construction. Fighter 2/3's real
+           object may be a distinct one or shared with 0/1 (bt3_tagteam.c), but either way it is NOT
+           guaranteed to be object id 2/3 itself; calling BtlObj_Get(side) directly crashed here (NULL
+           deref, confirmed live) whenever nothing was ever created at that exact id. Deliberately only
+           this one call site: ai->objId below is left as side on purpose -- it's read elsewhere in this
+           function and by callers (e.g. BtlAiMgr_SetLevel) as the work-array/fighter index, not as an
+           object id, so "fixing" it the same way would silently break those (see bt3_tagteam.h's own
+           comment on Bt3TagTeam_GetRealObjId for the fuller reasoning). Other BtlObj_Get-style lookups
+           reachable from the AI code are not yet audited for the same issue (btl_ai_act.c/btl_ai_seq.c,
+           flagged in PHASE1_PLAN.md as likely needing their own pass). */
+        param = BtlObj_Get(Bt3TagTeam_GetRealObjId(side))->param;
+#else
         param = BtlObj_Get(side)->param;
+#endif
         strcpy(name, "tpChar->data.pparam_com");
     }
     if (param == NULL) {
@@ -2321,14 +2339,28 @@ void AiThink_ResetSide(s32 side, s32 owned) {
         return;
     }
     ai->param = param;
+#ifdef PORT
+    /* Phase 1 sub-step 4 (PHASE1_PLAN.md): ai->objId must be the fighter's REAL battle-object id, not its
+       own 0..3 index (true only for fighters 0/1 by construction) -- confirmed live: every other read of
+       ai->objId in this file (and btl_ai_seq.c) feeds it straight into BtlCharApi_Get*(objId) helpers
+       (BtlChar_FindByObjId lookups), several with no NULL check on their result (AiThink_HasSkillKind's
+       `skills->kind` crashed exactly this way: fighter 2/3's raw index matched no fighter's real objId,
+       the lookup returned NULL, and the unchecked dereference faulted). side itself is still the correct
+       argument for BtlAiMgr_SetLevel/SetType just below -- their own "side" parameter is gBtlAi->work[]'s
+       array index (confirmed in btl_ai_mgr.c), a different namespace that happens to equal the object id
+       only for fighters 0/1 in vanilla. Mixing the two up either way reproduces a real crash, not a typo
+       -- see bt3_tagteam.h's Bt3TagTeam_GetRealObjId for the one place this gets resolved. */
+    ai->objId = Bt3TagTeam_GetRealObjId(side);
+#else
     ai->objId = side;
+#endif
     ai->own &= ~1;
-    BtlAiMgr_SetLevel(ai->objId, BtlCharApi_GetCpuLevel(side));
-    BtlAiMgr_SetType(ai->objId, BtlCharApi_GetAiType(ai->objId));
+    BtlAiMgr_SetLevel(side, BtlCharApi_GetCpuLevel(ai->objId));
+    BtlAiMgr_SetType(side, BtlCharApi_GetAiType(ai->objId));
     BtlAiSeq_Reset(&ai->seq);
     gBtlAi->radiusSum = BtlCharApi_GetRadius(ai->objId) + BtlCharApi_GetRadius(ai->objId ^ 1);
     range->dist[0] = gBtlAi->radiusSum;
-    d = BtlCharApi_GetCloseRange(side) - BtlCharApi_GetRadius(side);
+    d = BtlCharApi_GetCloseRange(ai->objId) - BtlCharApi_GetRadius(ai->objId);
     range->dist[1] = d;
     range->dist[2] = d * 5.0f;
     range->dist[4] = range->dist[3] = d * 10.0f;

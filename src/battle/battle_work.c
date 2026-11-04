@@ -1,6 +1,7 @@
 #include "common.h"
 #ifdef PORT
 #include "plat_songs.h"
+#include "bt3_tagteam.h"
 #endif
 #include "battle/battle_work.h"
 #include "battle/battle_setup.h"
@@ -98,6 +99,10 @@ BattleMemberPool *Battle_GetWork5A8(void) {
 
 /* Loads everything a battle needs (blocking, behind the loading screen) and creates the two sides' objects. */
 s32 Battle_Load(void) {
+#ifdef PORT
+    s32 ttSide, ttSlot;
+#endif
+
     BtlObj_Init(1);
     Gsc_InitDefault(gBtlScriptCommands);
     BtlScript_Init();
@@ -105,6 +110,20 @@ s32 Battle_Load(void) {
     Load_RunBlocking();
     BattleSide_SetObjId(0, BtlObj_CreateChara(BattleSide_GetModelSlot(0)));
     BattleSide_SetObjId(1, BtlObj_CreateChara(BattleSide_GetModelSlot(1)));
+#ifdef PORT
+    /* Phase 1 sub-step 4 (PHASE1_PLAN.md): creates the 2nd simultaneous fighter's battle object for each
+       side, from the model slot BtlLoad_StepInitial requested for it. Stored separately (not
+       BattleSide_SetObjId) -- see bt3_tagteam.h; BtlChar_BindObject (btl_char_mgr.c) reads it back for
+       index >= 2 fighters. A slot of -1 (battle_load.c: the side has no real 2nd roster pick yet) means
+       no separate model was requested -- share the side's own object instead of calling BtlObj_CreateChara
+       again, same as Phase 0's spike (PHASE0_MEASUREMENTS.md step 5) and at no extra memory cost. */
+    if (Bt3TagTeam_Enabled()) {
+        for (ttSide = 0; ttSide < 2; ttSide++) {
+            ttSlot = Bt3TagTeam_GetSlot2ModelSlot(ttSide);
+            Bt3TagTeam_SetSlot2ObjId(ttSide, ttSlot >= 0 ? BtlObj_CreateChara(ttSlot) : BattleSide_GetObjId(ttSide));
+        }
+    }
+#endif
     return 1;
 }
 

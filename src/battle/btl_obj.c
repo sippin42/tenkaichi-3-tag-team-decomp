@@ -29,6 +29,9 @@
 #include "sys/dma.h"
 #include "sys/file.h"
 #include "sys/heap.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 extern void *memset(void *dst, s32 c, u32 n);
 extern f32 sqrtf(f32 x);
@@ -441,9 +444,26 @@ BtlObj *BtlObj_Get(s32 id) {
 u8 *BtlObj_GetCharaWork(u32 id) {
     BtlObjTable *tbl = BtlObj_GetTable();
 
+#ifdef PORT
+    /* Phase 1 sub-step 4: the array itself is always PORT_TAGTEAM_CHARA_MAX rows now (see btl_obj.h), but
+       the bound stays runtime-gated on Tag Team, not just grown unconditionally: vanilla's `id < 3`
+       tolerates a 3rd id (the single-player partner object, BtlPartner_Attach) reading one row past the
+       old 2-row array, and with repeated attach/release cycles during a fight the recycled free-list can
+       hand that partner id 3 too (confirmed: BtlObj_FreeId pushes to the back of the free list, so a
+       released id 2 is not immediately reused -- the next partner request gets 3 instead). That id used
+       to get NULL (id < 3 was false); unconditionally widening this to < PORT_TAGTEAM_CHARA_MAX silently
+       changed what a vanilla partner object's obj->charaWork is on exactly that recycling path -- caught
+       by a BT3_SYNCTEST "ended differently" count that didn't match the pre-existing baseline (176) on a
+       flag-OFF run (174). Gating on Bt3TagTeam_Enabled() keeps flag-OFF byte-identical while still giving
+       Tag Team's real 2nd-slot fighters (id 2/3, created deliberately, not recycled) their own row. */
+    if (id < (Bt3TagTeam_Enabled() ? PORT_TAGTEAM_CHARA_MAX : 3)) {
+        return tbl->charaWork[id];
+    }
+#else
     if (id < 3) {
         return tbl->charaWork[id];
     }
+#endif
     return NULL;
 }
 

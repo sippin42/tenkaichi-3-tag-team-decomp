@@ -16,7 +16,13 @@
  *   0x10E00  List freeObjs              ids not in use
  *   0x10E0C  List usedObjs              objects in creation order; the walk order of every pass
  *   0x10E40  u8 charaWork[2][0x1A0C0]   big per-fighter buffer, given to type 0 objects with id < 3 (the test
- *                                       allows three; a third would overlap the pool that follows)
+ *                                       allows three; a third would overlap the pool that follows) -- vanilla
+ *                                       only ever has 2 fighters, so the 3rd slot the test allows was never a
+ *                                       real row, just tolerated OOB that happened to land on the two scalars
+ *                                       right after the array (unk44FC0/unk44FC4). PORT builds (Phase 1, Tag
+ *                                       Team): grown to PORT_TAGTEAM_CHARA_MAX real rows, one per simultaneous
+ *                                       fighter, and the bound check tightened to match exactly -- see
+ *                                       src/battle/btl_obj.c and PHASE1_PLAN.md sub-step 4.
  *   0x44FC4  f32 unk44FC4               = 2.0 at init; getter / setter only
  *   0x45000  part pool                  512 nodes of 0xE0 + free list   (size 0x1C010)
  *   0x61010  pool                       4 nodes of 0x70 + free list     (size 0x1D0)
@@ -28,11 +34,24 @@
  * gBtlObjTbl[12] (static, 0x31C640) maps an object id to its BtlObj; it is rebuilt from the used list by
  * BtlObj_RebuildTable, which Gfx_BeginFrame calls every frame and BtlObj_AllocId calls after each creation.
  * Entries of free ids are NULL.
+ *
+ * (offsets above are the original 2-fighter layout; PORT builds' charaWork and everything after it in
+ * BtlObjTable sit PORT_TAGTEAM_CHARA_MAX - 2 rows (0x1A0C0 each) further out -- nothing outside this struct
+ * reads those offsets directly, so the shift is confined to this one heap block.)
  */
 
 #define BTL_OBJ_MAX 12
 #define BTL_OBJ_VIEW_MAX 2
+#ifdef PORT
+/* Phase 1 sub-step 4 (PHASE1_PLAN.md, bt3_tagteam.c): max simultaneous fighter objects with their own
+   charaWork row. Must be >= Bt3TagTeam_FighterCount()'s max (4, the 2v2 target) or BtlObj_Create silently
+   hands a 3rd/4th fighter obj->charaWork = NULL and the AI/animation code that writes through it corrupts
+   nothing (NULL deref instead) -- caught by BT3_SYNCTEST/a crash, not a silent miscompare, but still wrong. */
+#define PORT_TAGTEAM_CHARA_MAX 4
+#define BTL_OBJ_WORK_SIZE (0x6B740 + (PORT_TAGTEAM_CHARA_MAX - 2) * 0x1A0C0)
+#else
 #define BTL_OBJ_WORK_SIZE 0x6B740
+#endif
 
 /* BtlObj.type */
 #define BTL_OBJ_TYPE_CHARA 0 /* a fighter: gets a charaWork buffer, is drawn last in its own view */
@@ -239,7 +258,11 @@ typedef struct BtlObjTable {
     /* 0x10E00 */ List freeObjs;
     /* 0x10E0C */ List usedObjs;
     /* 0x10E18 */ u8 unk10E18[0x28];
+#ifdef PORT
+    /* 0x10E40 */ u8 charaWork[PORT_TAGTEAM_CHARA_MAX][0x1A0C0];
+#else
     /* 0x10E40 */ u8 charaWork[2][0x1A0C0];
+#endif
     /* 0x44FC0 */ s32 unk44FC0;
     /* 0x44FC4 */ f32 unk44FC4;
     /* 0x44FC8 */ u8 unk44FC8[0x38];

@@ -177,17 +177,30 @@ typedef struct BtlAiData {
                                        button rate tables are at +4 and +0x2C4 */
 } BtlAiData;
 
-/* AI manager: 0xA60 bytes from the heap. */
+/* AI manager: 0xA60 bytes from the heap in vanilla (2 fighters); PORT_TAGTEAM_AI_MAX bytes larger
+ * with Phase 1's work[4] (decomp/tagteam_pc_port/PHASE1_PLAN.md, sub-step 4) -- always allocated at
+ * the larger size (Bt3TagTeam_Enabled() off or on), so nothing here depends on a flag at compile
+ * time; only how many of the 4 work[] slots get touched is runtime-gated. The extra 2 slots cost
+ * about 2.5 KB, heap-allocated once per battle -- not worth a conditional struct layout. */
+#define PORT_TAGTEAM_AI_MAX 4
 typedef struct BtlAi {
     /* 0x000 */ BtlAiData *data;    /* (m) */
-    /* 0x004 */ f32 dist;           /* (m) between the two fighters' centres, refreshed every frame */
-    /* 0x008 */ f32 radiusSum;      /* both fighters' BtlCharApi_GetRadius */
-    /* 0x00C */ s32 sight;          /* (m) BTLAI_SIGHT_*: stage line test between the two fighters */
-    /* 0x010 */ BtlAiWork work[2];
-    /* 0xA50 */ s32 frame;          /* frames the AI has run */
-    /* 0xA54 */ s32 flags;          /* (m) bit 0: data is a heap block owned by the manager (Heap_Free on reset) */
-    /* 0xA58 */ s32 unkA58[2];
-} BtlAi; /* size 0xA60 */
+    /* 0x004 */ f32 dist;           /* (m) between fighters 0 and 1's centres, refreshed every frame.
+                                        KNOWN GAP (Phase 1 sub-step 4, not yet fixed): with Tag Team on,
+                                        this is never computed for the 2/3 pair -- their AI senses a
+                                        stale/wrong distance (0 vs 1's), not their own. See
+                                        PHASE1_PLAN.md sub-step 4 for the real fix (per-pair values). */
+    /* 0x008 */ f32 radiusSum;      /* both fighters' BtlCharApi_GetRadius; same gap as dist */
+    /* 0x00C */ s32 sight;          /* (m) BTLAI_SIGHT_*: stage line test; same gap as dist */
+    /* 0x010 */ BtlAiWork work[PORT_TAGTEAM_AI_MAX];
+    /* trailing fields, vanilla offsets 0xA50/0xA54/0xA58 -- now after the larger work[], so their
+       real offsets shift when Tag Team's extra work[] slots are compiled in; nothing reads these
+       by a hardcoded raw offset (all access is ->frame / ->flags / ->unkA58, verified by grep), so
+       the shift is safe */
+    s32 frame;   /* frames the AI has run */
+    s32 flags;   /* (m) bit 0: data is a heap block owned by the manager (Heap_Free on reset) */
+    s32 unkA58[2];
+} BtlAi;
 
 #define BTLAI_SIGHT_BLOCKED 1
 #define BTLAI_SIGHT_BLOCKED_ID 2
