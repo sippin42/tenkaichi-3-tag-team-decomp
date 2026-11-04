@@ -177,6 +177,10 @@ typedef struct BtlMgrChr {
     /* 0x15F4 */ u8 unk15F4[0x1600 - 0x15F4];
 } BtlMgrChr; /* 0x1600 */
 
+/* Phase 1 sub-step 5 (PHASE1_PLAN.md): same constant as btl_char_flag.h's own copy (same reasoning
+ * there; this file never includes that one, so it is duplicated rather than shared). */
+#define PORT_TAGTEAM_CLASH_MAX 2
+
 /* The roster: gBtlChars -> 0x280 bytes. */
 typedef struct BtlCharMgr {
     /* 0x000 */ s32 count;       /* number of fighters (Battle_Init passes 2) */
@@ -189,12 +193,28 @@ typedef struct BtlCharMgr {
     /* 0x01C */ s32 unk1C;       /* counts down to 0 on every simulated frame */
     /* 0x020 */ u32 *tbl[6];     /* tables inside common file 2: header words 3, 5, 6, 7, 8, 9 */
     /* 0x038 */ u8 unk38[8];
+    /* Phase 1 sub-step 5 (PHASE1_PLAN.md): btl_char_flag.h's BtlFlagRoster is this same gBtlChars
+       memory under its own typedef (both headers say so) and grew its clashState/clashA/clashB/
+       clashC fields -- which this struct only sees as the opaque bytes below -- into
+       PORT_TAGTEAM_CLASH_MAX-sized arrays. unk40 must grow by the EXACT same amount: unkA0 right
+       after it is real data (BtlFlagRoster.snd, a sound request queue -- confirmed live by its own
+       "+0xB0"/"+0x120" comment matching BtlFlagSndReqList's layout), not just opaque bytes, so an
+       imprecise guess here would misalign unkA0 against where the shared memory's real snd field
+       actually sits. 0x48 is clashState(4) + BtlClashA(0x20) + BtlClashB(8) + BtlClashC(0x1C) added
+       directly with no padding, matching exactly how the array version packs (confirmed: all of
+       these are <=4-byte aligned, see btl_char_flag.h) -- vanilla's extra alignment gaps (padding
+       for a single instance) do not reappear between array elements. */
+#define PORT_TAGTEAM_CLASH_SLOT_SIZE 0x48
+#ifdef PORT
+    /* 0x040 */ u8 unk40[PORT_TAGTEAM_CLASH_SLOT_SIZE * PORT_TAGTEAM_CLASH_MAX]; /* cleared by a reset */
+#else
     /* 0x040 */ u8 unk40[0x60];  /* cleared by a reset */
-    /* 0x0A0 */ u8 unkA0[0x90];  /* cleared by a reset; four 0x20-byte records at +0xB0, count at +0x120 */
-    /* 0x130 */ u64 unk130;      /* cleared by a reset */
-    /* 0x138 */ u8 unk138[0x140]; /* cleared by a reset; +0x274 is BtlChars_IsTimeStopped() */
-    /* 0x278 */ u8 unk278[8];
-} BtlCharMgr; /* 0x280 */
+#endif
+    /* 0x0A0 (vanilla) */ u8 unkA0[0x90];  /* cleared by a reset; four 0x20-byte records at +0xB0, count at +0x120 */
+    /* 0x130 (vanilla) */ u64 unk130;      /* cleared by a reset */
+    /* 0x138 (vanilla) */ u8 unk138[0x140]; /* cleared by a reset; +0x274 is BtlChars_IsTimeStopped() */
+    /* 0x278 (vanilla) */ u8 unk278[8];
+} BtlCharMgr; /* 0x280 in vanilla; larger with Tag Team's extra clash slots */
 
 extern BtlCharMgr *gBtlChars;
 

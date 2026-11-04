@@ -91,12 +91,26 @@ typedef struct BtlActEClashC {
     /* 0x18 */ s32 prevPick;
 } BtlActEClashC;
 
-/* Fighter roster (gBtlChars). */
+/* Phase 1 sub-step 5 (PHASE1_PLAN.md): same constant as btl_char_flag.h's own copy (same
+ * reasoning there; this file never includes that one, so it is duplicated rather than shared).
+ * btl_char_flag.h's BtlFlagRoster grew clashC into an array of this size (up to 2 disjoint pairs
+ * can be clashing at once with Tag Team on) -- this file's own roster view must match. */
+#define PORT_TAGTEAM_CLASH_MAX 2
+
+/* Fighter roster (gBtlChars). Phase 1 sub-step 5: clashC's offset shifts because
+ * btl_char_flag.h's BtlFlagRoster (the real layout) grew clashState/clashA/clashB -- the fields
+ * right before clashC -- into PORT_TAGTEAM_CLASH_MAX-sized arrays. This view doesn't use those
+ * three, so they are kept as opaquely-sized padding (same byte count as the real types: clashState
+ * is s32, BtlClashA is 0x20 bytes, BtlClashB is 8 bytes -- all <=4-byte aligned, so u8 padding of
+ * the same size packs identically to the real struct array here). */
 typedef struct BtlActERoster {
     /* 0x00 */ s32 count;
     /* 0x04 */ BtlActEChr *chars;
-    /* 0x08 */ u8 unk8[0x7C - 0x8];
-    /* 0x7C */ BtlActEClashC clashC;
+    /* 0x08 (vanilla) */ u8 unk8[0x38]; /* sounds, loopSounds, unk10 -- unaffected by the growth below */
+    u8 clashStatePad[PORT_TAGTEAM_CLASH_MAX * 4];
+    u8 clashAPad[PORT_TAGTEAM_CLASH_MAX * 0x20];
+    u8 clashBPad[PORT_TAGTEAM_CLASH_MAX * 8];
+    BtlActEClashC clashC[PORT_TAGTEAM_CLASH_MAX];
 } BtlActERoster;
 
 s32 BtlAct_DragonDashHandler(BtlActEChr *chr, s32 phase);

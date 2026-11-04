@@ -1370,7 +1370,11 @@ void BtlChar_ResetAll(void) {
     gBtlChars->unk1C = 0;
     memset(gBtlChars->unkA0, 0, 0x90);
     memset(gBtlChars->unk138, 0, 0x140);
-    memset(gBtlChars->unk40, 0, 0x60);
+    /* Phase 1 sub-step 5 (PHASE1_PLAN.md): unk40 grew (see btl_char_mgr.h) to cover Tag Team's
+       extra clash slots -- sizeof instead of the original literal 0x60, so the grown part (slot
+       1's clash state) actually gets cleared on a reset too, instead of keeping stale garbage
+       across battle restarts. */
+    memset(gBtlChars->unk40, 0, sizeof(gBtlChars->unk40));
     gBtlChars->unk130 = 0;
     memset(gBtlChars->chars, 0, BtlChar_GetCount() * 0x1600);
     BtlChange_Reset();

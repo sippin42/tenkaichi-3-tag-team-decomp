@@ -1500,7 +1500,13 @@ s32 BtlAct_ClashVanishHandler(BtlActEChr *chr, s32 phase) {
  * The sequence answers with flags 0xC5 (again), 0xC6 (over), 0xC7 (won) and 0xC8 (lost).
  */
 s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
-    BtlActEClashC *c = &gBtlChars->clashC;
+    /* Phase 1 sub-step 5 (PHASE1_PLAN.md): clashC is now one slot per candidate clashing pair (up
+       to 2 with Tag Team on, see btl_char_flag_clash.c's own header comment for the full design).
+       chr->side (the fighter's true 0..3 identity, not its team) picks which slot this fighter's
+       own clash belongs to: slot 0 covers fighters 0/1's pair, slot 1 covers 2/3's -- matching
+       ClashPair's own slot-to-pair assignment there. With Tag Team off chr->side is always 0 or 1,
+       always slot 0, byte-identical to vanilla's single clashC. */
+    BtlActEClashC *c = &gBtlChars->clashC[chr->side < 2 ? 0 : 1];
     s32 *counter = &chr->work[2];
     s32 wait;
     f32 duration;

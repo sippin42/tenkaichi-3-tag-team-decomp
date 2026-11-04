@@ -1,5 +1,8 @@
 #include "common.h"
 #include "battle/btl_char_flag.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 /*
  * Clash sequences between the two fighters: 0x1D8750..0x1D9A20.
@@ -10,7 +13,53 @@
  *   B (states 6..8)   both in action 0xFA
  *   C (states 9..11)  both in action 0xFB (then 0xFC)
  * The sequences drive the fighter camera, voices and the flags that tell the action code who won.
+ *
+ * Phase 1 sub-step 5 (PHASE1_PLAN.md): vanilla's clashState/clashA/clashB/clashC and every "both
+ * fighters" check here are singular/hardcoded to fighters 0 and 1 because only one pair could ever
+ * exist. With up to 4 fighters, up to PORT_TAGTEAM_CLASH_MAX (2) disjoint pairs can be clashing at
+ * the same moment (e.g. 0-1 and 2-3) -- the same architectural gap patch 58 fixed on the PS2 mod
+ * side of this project (BattleActor::FUN_001d9888 hardcoded to GetOperate(0)/GetOperate(1), which
+ * soft-locked the game whenever a clash didn't involve exactly actors 0 and 1). Every function
+ * below now takes a "slot" (which of the up to 2 candidate pairs) and ClashPair resolves it to the
+ * pair's two real fighter indices; BtlClash_Update loops every slot instead of running one
+ * hardcoded sequence. Flag OFF: ClashSlotCount returns 1 and ClashPair(0) always resolves to (0,1)
+ * -- byte-identical to the original single-pair code path.
+ *
+ * A second, separate conflation fixed throughout: several calls here (BtlCharApi_IsInClashA and
+ * other BtlCharApi_Get.../Is... helpers) take a real battle-object id, not a fighter index -- vanilla's
+ * "player" values of 0/1 happen to be both at once (sub-step 4's finding, btl_ai_cond.c), so this
+ * was never visible before. Fighter 2/3's real object id can differ from their own index (shared
+ * with 0/1 until a real 2nd character exists, see battle_load.c), so every such call is routed
+ * through Bt3TagTeam_GetRealObjId -- a no-op (returns its argument) with Tag Team off.
  */
+#ifdef PORT
+/* Resolves slot's two real fighter indices (lo < hi). Slot 0 is always (0, 0's real opponent);
+   slot 1 (only reachable with Tag Team on) is (2, 2's real opponent). With Tag Team off this is
+   never called for slot != 0, and slot 0 always resolves to (0, 1). */
+static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
+    s32 a = (slot == 0) ? 0 : 2;
+    s32 b = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetOpponent(a) : 1;
+
+    *lo = a < b ? a : b;
+    *hi = a < b ? b : a;
+}
+
+/* How many of the up to PORT_TAGTEAM_CLASH_MAX slots are real candidate pairs this frame: 1
+   without Tag Team (vanilla: always slot 0, pair (0,1)), 2 with it. */
+static s32 ClashSlotCount(void) {
+    return Bt3TagTeam_Enabled() ? PORT_TAGTEAM_CLASH_MAX : 1;
+}
+#else
+static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
+    (void)slot;
+    *lo = 0;
+    *hi = 1;
+}
+
+static s32 ClashSlotCount(void) {
+    return 1;
+}
+#endif
 
 extern f32 atan2f(f32 y, f32 x);
 extern f32 sinf(f32 x);
@@ -57,32 +106,40 @@ typedef struct BtlClashProgress {
 } BtlClashProgress;
 extern BtlClashProgress *gProgress;
 
-/* 1 while both fighters are in actions 0x130..0x132. */
-s32 BtlClash_BothInClashA(void) {
-    if (BtlCharApi_IsInClashA(0) && BtlCharApi_IsInClashA(1)) {
+/* 1 while slot's pair are both in actions 0x130..0x132. */
+s32 BtlClash_BothInClashA(s32 slot) {
+    s32 lo, hi;
+
+    ClashPair(slot, &lo, &hi);
+    if (BtlCharApi_IsInClashA(BtlChar_Get(lo)->objId) && BtlCharApi_IsInClashA(BtlChar_Get(hi)->objId)) {
         return 1;
     }
     return 0;
 }
 
-/* Raises held flag 0xC3 on a fighter that is in actions 0x130..0x132. */
+/* Raises held flag 0xC3 on a fighter that is in actions 0x130..0x132. player is a real fighter index. */
 void BtlClash_HoldClashA(s32 player) {
-    if (BtlCharApi_IsInClashA(player)) {
-        BtlChar_SetHeldFlag(BtlChar_Get(player), 0xC3);
+    BtlFlagChr *chr = BtlChar_Get(player);
+
+    if (BtlCharApi_IsInClashA(chr->objId)) {
+        BtlChar_SetHeldFlag(chr, 0xC3);
     }
 }
 
-/* 1 while both fighters are in action 0xFA. */
-s32 BtlClash_BothInActionFA(void) {
-    s32 action = BtlAct_GetCurrent(BtlChar_Get(0));
+/* 1 while slot's pair are both in action 0xFA. */
+s32 BtlClash_BothInActionFA(s32 slot) {
+    s32 lo, hi;
+    s32 action;
 
+    ClashPair(slot, &lo, &hi);
+    action = BtlAct_GetCurrent(BtlChar_Get(lo));
     if (action != 0xFA) {
         return 0;
     }
-    return BtlAct_GetCurrent(BtlChar_Get(1)) == action;
+    return BtlAct_GetCurrent(BtlChar_Get(hi)) == action;
 }
 
-/* Raises flag 0xBF on a fighter still in action 0xFA (ends it). */
+/* Raises flag 0xBF on a fighter still in action 0xFA (ends it). player is a real fighter index. */
 void BtlClash_EndActionFA(s32 player) {
     BtlFlagChr *chr = BtlChar_Get(player);
 
@@ -91,27 +148,33 @@ void BtlClash_EndActionFA(s32 player) {
     }
 }
 
-/* 1 while both fighters are in action 0xFB. */
-s32 BtlClash_BothInActionFB(void) {
-    s32 action = BtlAct_GetCurrent(BtlChar_Get(0));
+/* 1 while slot's pair are both in action 0xFB. */
+s32 BtlClash_BothInActionFB(s32 slot) {
+    s32 lo, hi;
+    s32 action;
 
+    ClashPair(slot, &lo, &hi);
+    action = BtlAct_GetCurrent(BtlChar_Get(lo));
     if (action != 0xFB) {
         return 0;
     }
-    return BtlAct_GetCurrent(BtlChar_Get(1)) == action;
+    return BtlAct_GetCurrent(BtlChar_Get(hi)) == action;
 }
 
-/* 1 while both fighters are in action 0xFC. */
-s32 BtlClash_BothInActionFC(void) {
-    s32 action = BtlAct_GetCurrent(BtlChar_Get(0));
+/* 1 while slot's pair are both in action 0xFC. */
+s32 BtlClash_BothInActionFC(s32 slot) {
+    s32 lo, hi;
+    s32 action;
 
+    ClashPair(slot, &lo, &hi);
+    action = BtlAct_GetCurrent(BtlChar_Get(lo));
     if (action != 0xFC) {
         return 0;
     }
-    return BtlAct_GetCurrent(BtlChar_Get(1)) == action;
+    return BtlAct_GetCurrent(BtlChar_Get(hi)) == action;
 }
 
-/* Raises flag 0xC6 on a fighter still in action 0xFC (ends it). */
+/* Raises flag 0xC6 on a fighter still in action 0xFC (ends it). player is a real fighter index. */
 void BtlClash_EndActionFC(s32 player) {
     BtlFlagChr *chr = BtlChar_Get(player);
 
@@ -120,8 +183,10 @@ void BtlClash_EndActionFC(s32 player) {
     }
 }
 
-/* Clash A camera: a one-frame cut orbiting one fighter (type 0 wide, 1 from the side, 2 close on node 0x30). */
-void BtlClash_SetOrbitCut(s32 player, s32 type) {
+/* Clash A camera: a one-frame cut orbiting one fighter (type 0 wide, 1 from the side, 2 close on
+   node 0x30). player is a real fighter index; isLo is 1 when player is the clashing pair's lower-
+   indexed member (decides which side of the orbit this fighter's camera favors -- cosmetic only). */
+void BtlClash_SetOrbitCut(s32 player, s32 isLo, s32 type) {
     Vec4 d;
     BtlFlagChr *chr;
     s32 nodeA = 3;
@@ -129,8 +194,10 @@ void BtlClash_SetOrbitCut(s32 player, s32 type) {
     f32 pitch;
     f32 yaw;
     f32 dist;
+    s32 objId;
 
     chr = BtlChar_Get(player);
+    objId = chr->objId; /* already the real object id -- see BtlChar_BindObject, btl_char_mgr.c */
     pitch = 0.0f;
     BtlOpp_GetDelta(chr, &d);
     yaw = 0.0f;
@@ -138,26 +205,26 @@ void BtlClash_SetOrbitCut(s32 player, s32 type) {
     Vec3_Normalize(&d, &d);
     switch (type) {
     case 0:
-        if (player == 0) {
+        if (isLo) {
             dist = 2.4f;
         } else {
             dist = -2.4f;
         }
         pitch = 0.0f;
         yaw = BtlUtil_WrapAngle(BtlChar_GetPos(chr)->yaw - dist);
-        dist = BtlCharApi_GetHeight(chr->objId);
-        dist += EftStruggle_GetCamDist(player, type);
+        dist = BtlCharApi_GetHeight(objId);
+        dist += EftStruggle_GetCamDist(objId, type);
         break;
     case 1:
-        if (player == 0) {
+        if (isLo) {
             dist = 0.5f;
         } else {
             dist = -0.5f;
         }
         pitch = 0.0f;
         yaw = BtlUtil_WrapAngle(BtlChar_GetPos(chr)->yaw - dist);
-        dist = BtlCharApi_GetHeight(chr->objId);
-        dist += EftStruggle_GetCamDist(player, type);
+        dist = BtlCharApi_GetHeight(objId);
+        dist += EftStruggle_GetCamDist(objId, type);
         break;
     case 2:
         dist = 3.14159265f;
@@ -165,21 +232,22 @@ void BtlClash_SetOrbitCut(s32 player, s32 type) {
         nodeB = 0x30;
         yaw = BtlUtil_WrapAngle(BtlChar_GetPos(chr)->yaw - dist);
         pitch = Mathf_Asin(d.y) - 0.2f;
-        dist = BtlCharApi_GetHeight(chr->objId) * 0.4f;
-        dist += EftStruggle_GetCamDist(player, type);
+        dist = BtlCharApi_GetHeight(objId) * 0.4f;
+        dist += EftStruggle_GetCamDist(objId, type);
         break;
     }
     ChrCam_SetCut(chr, &D_002EC2A0, &D_002EC2A0, &D_002EC2A0, &D_002EC2A0, &D_002EC2A0, &D_002EC2A0, nodeA, yaw, 0.0f,
                   pitch, 0.0f, dist, 0.0f, nodeA, nodeB, nodeB, 1, 0x45);
 }
 
-/* Clash A camera: a one-frame cut around the point between the fighters, swinging with the balance. */
-void BtlClash_SetMidCut(Vec4 *mid, f32 bias) {
+/* Clash A camera: a one-frame cut around the point between the fighters, swinging with the
+   balance. lo/hi are the clashing pair's real fighter indices. */
+void BtlClash_SetMidCut(s32 lo, s32 hi, Vec4 *mid, f32 bias) {
     Vec4 d;
     Vec4 look;
     Vec4 a;
     Vec4 b;
-    BtlFlagChr *chr = BtlChar_Get(0);
+    BtlFlagChr *chr = BtlChar_Get(lo);
     f32 ang = 1.5707963f;
     f32 half;
     f32 base;
@@ -191,9 +259,9 @@ void BtlClash_SetMidCut(Vec4 *mid, f32 bias) {
     ang = bias * ang;
     base = 50.0f;
     Vec3_Normalize(&d, &d);
-    BtlCharApi_GetNodePos(0, 0x11, &a);
+    BtlCharApi_GetNodePos(BtlChar_Get(lo)->objId, 0x11, &a);
     ang = ang * half;
-    BtlCharApi_GetNodePos(1, 0x11, &b);
+    BtlCharApi_GetNodePos(BtlChar_Get(hi)->objId, 0x11, &b);
     Vec4_Lerp(&look, &b, &a, bias * 0.6f + half);
     ang = ang + -1.5707963f;
     yaw = BtlUtil_WrapAngle(atan2f(d.x, d.z) + ang);
@@ -203,8 +271,9 @@ void BtlClash_SetMidCut(Vec4 *mid, f32 bias) {
                   EftStruggle_GetMidDist() + base, 0.0f, -1, -1, -1, 1, 0x45);
 }
 
-/* Clash C camera: a one-frame cut placed at the first point of a stage path, looking along its angles. */
-void BtlClash_SetPathCut(s32 n) {
+/* Clash C camera: a one-frame cut placed at the first point of a stage path, looking along its
+   angles. holder is a real fighter index (whichever of the clashing pair holds the camera cut). */
+void BtlClash_SetPathCut(s32 holder, s32 n) {
     Vec4 pos;
     Vec4 look;
     BtlClashPath *path = BtlStage_GetPath(n);
@@ -220,7 +289,7 @@ void BtlClash_SetPathCut(s32 n) {
         look.y = pos.y - sinf(p[4]);
         look.z = pos.z + cosf(p[5]);
         look.w = 1.0f;
-        ChrCam_SetCut(BtlChar_Get(0), &pos, &D_002EC2A0, &pos, &D_002EC2A0, &look, &D_002EC2A0, -1, 0.0f, 0.0f, 0.0f,
+        ChrCam_SetCut(BtlChar_Get(holder), &pos, &D_002EC2A0, &pos, &D_002EC2A0, &look, &D_002EC2A0, -1, 0.0f, 0.0f, 0.0f,
                       0.0f, 0.0f, 0.0f, -1, -1, -1, 1, 0x45);
     }
 }
@@ -232,15 +301,17 @@ f32 BtlClash_CalcBias(s32 lead) {
     return BtlUtil_ClampF(x / (__builtin_fabsf(x) + 1.0f), -0.8f, 0.8f);
 }
 
-/* Clash A, one frame. Returns the next state (0 when it is over). */
-s32 BtlClash_UpdateA(s32 state) {
+/* Clash A, one frame. Returns the next state (0 when it is over). lo/hi are the clashing pair's
+   real fighter indices (lo is always this pair's team-0 member, hi its team-1 member, by
+   ClashPair's construction). */
+s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
     Vec4 a;
     Vec4 b;
     BtlFlagRoster *roster = gBtlChars;
-    BtlFlagChr *chr0 = BtlChar_Get(0);
-    BtlFlagChr *chr1 = BtlChar_Get(1);
+    BtlFlagChr *chr0 = BtlChar_Get(lo);
+    BtlFlagChr *chr1 = BtlChar_Get(hi);
     s32 count0 = chr0->clashCountA;
-    BtlClashA *c = &roster->clashA;
+    BtlClashA *c = &roster->clashA[slot];
     s32 count1 = chr1->clashCountA;
 
     switch (state) {
@@ -258,9 +329,9 @@ s32 BtlClash_UpdateA(s32 state) {
             BtlChar_PlayVoice(chr1, 0x14);
         }
         if (c->timer < 0x1E) {
-            BtlClash_SetOrbitCut(0, 0);
+            BtlClash_SetOrbitCut(lo, 1, 0);
         } else if (c->timer < 0x3C) {
-            BtlClash_SetOrbitCut(1, 0);
+            BtlClash_SetOrbitCut(hi, 0, 0);
         } else {
             if (count1 < count0) {
                 c->lead++;
@@ -269,11 +340,11 @@ s32 BtlClash_UpdateA(s32 state) {
                 c->lead--;
             }
             if (c->bias < -0.64f) {
-                BtlClash_SetOrbitCut(0, 1);
+                BtlClash_SetOrbitCut(lo, 1, 1);
             } else if (0.64f < c->bias) {
-                BtlClash_SetOrbitCut(1, 1);
+                BtlClash_SetOrbitCut(hi, 0, 1);
             } else {
-                BtlClash_SetMidCut(&c->mid, c->bias);
+                BtlClash_SetMidCut(lo, hi, &c->mid, c->bias);
             }
         }
         c->timer++;
@@ -294,9 +365,9 @@ s32 BtlClash_UpdateA(s32 state) {
             }
         }
         if (c->lead > 0) {
-            BtlClash_SetOrbitCut(0, 2);
+            BtlClash_SetOrbitCut(lo, 1, 2);
         } else {
-            BtlClash_SetOrbitCut(1, 2);
+            BtlClash_SetOrbitCut(hi, 0, 2);
         }
         c->timer++;
         if (c->timer >= 0x10) {
@@ -310,7 +381,7 @@ s32 BtlClash_UpdateA(s32 state) {
         } else {
             c->lead -= 4;
         }
-        BtlClash_SetMidCut(&c->mid, c->bias);
+        BtlClash_SetMidCut(lo, hi, &c->mid, c->bias);
         if (__builtin_abs(c->lead) >= 0x47) {
             c->timer = 0;
             state++;
@@ -368,26 +439,26 @@ s32 BtlClash_UpdateA(s32 state) {
             c->winner = winner->player;
         }
         if (c->winner == 0) {
-            BtlClash_SetOrbitCut(1, 0);
+            BtlClash_SetOrbitCut(hi, 0, 0);
         } else {
-            BtlClash_SetOrbitCut(0, 0);
+            BtlClash_SetOrbitCut(lo, 1, 0);
         }
         c->lead = 0;
         state = 0;
         break;
     }
     c->bias = BtlClash_CalcBias(c->lead);
-    BtlCharApi_GetNodePos(0, 0x11, &a);
-    BtlCharApi_GetNodePos(1, 0x11, &b);
+    BtlCharApi_GetNodePos(chr0->objId, 0x11, &a);
+    BtlCharApi_GetNodePos(chr1->objId, 0x11, &b);
     Vec4_Lerp(&c->mid, &b, &a, c->bias * 0.5f + 0.5f);
     return state;
 }
 
-/* Clash B, one frame. Returns the next state (0 when it is over). */
-s32 BtlClash_UpdateB(s32 state) {
-    BtlClashB *c = &gBtlChars->clashB;
-    BtlFlagChr *chr0 = BtlChar_Get(0);
-    BtlFlagChr *chr1 = BtlChar_Get(1);
+/* Clash B, one frame. Returns the next state (0 when it is over). lo/hi: see BtlClash_UpdateA. */
+s32 BtlClash_UpdateB(s32 state, s32 lo, s32 hi, s32 slot) {
+    BtlClashB *c = &gBtlChars->clashB[slot];
+    BtlFlagChr *chr0 = BtlChar_Get(lo);
+    BtlFlagChr *chr1 = BtlChar_Get(hi);
 
     switch (state) {
     case 6:
@@ -407,16 +478,15 @@ s32 BtlClash_UpdateB(s32 state) {
             c->timer = 0;
             state = 8;
         }
-        if (!BtlClash_BothInActionFA()) {
+        if (!BtlClash_BothInActionFA(slot)) {
             state = 0;
-            BtlClash_EndActionFA(0);
-            BtlClash_EndActionFA(1);
+            BtlClash_EndActionFA(lo);
+            BtlClash_EndActionFA(hi);
         }
         break;
     case 8:
         if (c->timer == 0) {
             s32 win;
-            s32 lose;
             BtlFlagChr *winner;
             BtlFlagChr *loser;
 
@@ -427,9 +497,8 @@ s32 BtlClash_UpdateB(s32 state) {
             } else {
                 win = BtlChar_FrameMod(2) == 0;
             }
-            lose = !win;
-            winner = BtlChar_Get(win);
-            loser = BtlChar_Get(lose);
+            winner = win == 0 ? chr0 : chr1;
+            loser = win == 0 ? chr1 : chr0;
             BtlChar_SetFlag(winner, 0xBF);
             BtlChar_SetFlag(loser, 0xC0);
             BtlChar_PlayVoice(winner, 0x19);
@@ -438,7 +507,7 @@ s32 BtlClash_UpdateB(s32 state) {
             c->winner = win;
         }
         c->timer++;
-        if (!BtlClash_BothInActionFA()) {
+        if (!BtlClash_BothInActionFA(slot)) {
             state = 0;
         }
         break;
@@ -446,11 +515,12 @@ s32 BtlClash_UpdateB(s32 state) {
     return state;
 }
 
-/* Clash C, one frame: every exchange moves the pair to a random point of a random stage path. */
-s32 BtlClash_UpdateC(s32 state) {
-    BtlClashC *c = &gBtlChars->clashC;
-    BtlFlagChr *chr0 = BtlChar_Get(0);
-    BtlFlagChr *chr1 = BtlChar_Get(1);
+/* Clash C, one frame: every exchange moves the pair to a random point of a random stage path.
+   lo/hi: see BtlClash_UpdateA. */
+s32 BtlClash_UpdateC(s32 state, s32 lo, s32 hi, s32 slot) {
+    BtlClashC *c = &gBtlChars->clashC[slot];
+    BtlFlagChr *chr0 = BtlChar_Get(lo);
+    BtlFlagChr *chr1 = BtlChar_Get(hi);
     BtlClashPath *path;
     BtlFlagChr *winner;
     BtlFlagChr *loser;
@@ -476,8 +546,8 @@ s32 BtlClash_UpdateC(s32 state) {
         state++;
         break;
     case 10:
-        if (BtlClash_BothInActionFC()) {
-            BtlClash_SetPathCut(c->path);
+        if (BtlClash_BothInActionFC(slot)) {
+            BtlClash_SetPathCut(lo, c->path);
         }
         if (BtlChar_TestFlag(chr0, 0xC4) && BtlChar_TestFlag(chr1, 0xC4)) {
             if (chr0->unkE58 >= 0) {
@@ -530,14 +600,14 @@ s32 BtlClash_UpdateC(s32 state) {
                 BtlChar_SetFlag(chr1, 0xC5);
             }
         }
-        if (!BtlClash_BothInActionFB() && !BtlClash_BothInActionFC()) {
+        if (!BtlClash_BothInActionFB(slot) && !BtlClash_BothInActionFC(slot)) {
             state = 0;
-            BtlClash_EndActionFC(0);
-            BtlClash_EndActionFC(1);
+            BtlClash_EndActionFC(lo);
+            BtlClash_EndActionFC(hi);
         }
         break;
     case 11:
-        if (!BtlClash_BothInActionFC()) {
+        if (!BtlClash_BothInActionFC(slot)) {
             state = 0;
         }
         break;
@@ -545,49 +615,63 @@ s32 BtlClash_UpdateC(s32 state) {
     return state;
 }
 
-/* Runs the clash sequences: starts one when both fighters enter a clash action, then steps it. */
-void BtlClash_Update(void) {
-    s32 *state = &gBtlChars->clashState;
+/* Runs one slot's clash sequence for one frame: starts one when its pair both enter a clash
+   action, then steps it. */
+static void BtlClash_UpdateSlot(s32 slot) {
+    s32 *state = &gBtlChars->clashState[slot];
+    s32 lo, hi;
 
+    ClashPair(slot, &lo, &hi);
     if (*state == 0) {
-        if (BtlClash_BothInClashA()) {
+        if (BtlClash_BothInClashA(slot)) {
             *state = 1;
         }
-        if (BtlClash_BothInActionFA()) {
+        if (BtlClash_BothInActionFA(slot)) {
             *state = 6;
         }
-        if (BtlClash_BothInActionFB()) {
+        if (BtlClash_BothInActionFB(slot)) {
             *state = 9;
         }
     }
     switch (*state) {
     case 0:
-        BtlClash_HoldClashA(0);
-        BtlClash_HoldClashA(1);
-        BtlClash_EndActionFA(0);
-        BtlClash_EndActionFA(1);
+        BtlClash_HoldClashA(lo);
+        BtlClash_HoldClashA(hi);
+        BtlClash_EndActionFA(lo);
+        BtlClash_EndActionFA(hi);
         break;
     case 1:
     case 2:
     case 3:
     case 4:
     case 5:
-        *state = BtlClash_UpdateA(*state);
-        if (!BtlClash_BothInClashA()) {
-            BtlClash_HoldClashA(0);
-            BtlClash_HoldClashA(1);
+        *state = BtlClash_UpdateA(*state, lo, hi, slot);
+        if (!BtlClash_BothInClashA(slot)) {
+            BtlClash_HoldClashA(lo);
+            BtlClash_HoldClashA(hi);
             *state = 0;
         }
         break;
     case 6:
     case 7:
     case 8:
-        *state = BtlClash_UpdateB(*state);
+        *state = BtlClash_UpdateB(*state, lo, hi, slot);
         break;
     case 9:
     case 10:
     case 11:
-        *state = BtlClash_UpdateC(*state);
+        *state = BtlClash_UpdateC(*state, lo, hi, slot);
         break;
+    }
+}
+
+/* Runs the clash sequences: one slot without Tag Team (vanilla, pair (0,1)), up to
+   PORT_TAGTEAM_CLASH_MAX independent slots with it -- so two disjoint pairs (e.g. 0-1 and 2-3) can
+   clash and resolve at the same moment instead of one hardcoded pair leaving the other stuck. */
+void BtlClash_Update(void) {
+    s32 slot;
+
+    for (slot = 0; slot < ClashSlotCount(); slot++) {
+        BtlClash_UpdateSlot(slot);
     }
 }

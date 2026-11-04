@@ -159,13 +159,28 @@ typedef struct BtlFlagChr {
     /* 0x15B0 */ u8 unk15B0[0x1600 - 0x15B0];
 } BtlFlagChr; /* size 0x1600 */
 
-/* Fighter roster (gBtlChars, 0x280 bytes). */
+/* Phase 1 sub-step 5 (PHASE1_PLAN.md): with up to 4 fighters, up to 2 disjoint pairs can be
+ * clashing at once (e.g. 0-1 and 2-3 simultaneously) -- vanilla's clashState/clashA/clashB/clashC
+ * are singular because only one pair could ever exist. Grown to arrays of this size, slot-indexed
+ * by whichever of the up-to-2 candidate pairs is clashing (see BtlClash_Update, btl_char_flag_clash.c).
+ * btl_char_mgr.h's BtlCharMgr is the same gBtlChars memory under a different, file-local typedef
+ * (this header's own comment above says so already) and must grow its matching placeholder bytes
+ * by the same amount -- see its own note next to unk40. */
+#define PORT_TAGTEAM_CLASH_MAX 2
+
+/* Fighter roster (gBtlChars, 0x280 bytes in vanilla; larger with Tag Team's extra clash slots). */
 typedef struct BtlFlagRoster {
     /* 0x00 */ s32 count;
     /* 0x04 */ BtlFlagChr *chars;
     /* 0x08 */ BtlFlagSoundSet *sounds;     /* one-shot sounds, one set per side */
     /* 0x0C */ BtlFlagSoundSet *loopSounds; /* looping sounds, one set per side */
     /* 0x10 */ u8 unk10[0x40 - 0x10];
+#ifdef PORT
+    /* 0x40 */ s32 clashState[PORT_TAGTEAM_CLASH_MAX]; /* 0 none, 1..5 clash A, 6..8 clash B, 9..11 clash C */
+    BtlClashA clashA[PORT_TAGTEAM_CLASH_MAX];
+    BtlClashB clashB[PORT_TAGTEAM_CLASH_MAX];
+    BtlClashC clashC[PORT_TAGTEAM_CLASH_MAX];
+#else
     /* 0x40 */ s32 clashState;              /* 0 none, 1..5 clash A, 6..8 clash B, 9..11 clash C */
     /* 0x44 */ u8 unk44[0x50 - 0x44];
     /* 0x50 */ BtlClashA clashA;
@@ -173,24 +188,28 @@ typedef struct BtlFlagRoster {
     /* 0x78 */ u8 unk78[0x7C - 0x78];
     /* 0x7C */ BtlClashC clashC;
     /* 0x98 */ u8 unk98[0xA0 - 0x98];
-    /* 0xA0 */ BtlFlagSndReqList snd;
+#endif
+    /* 0xA0 (vanilla) */ BtlFlagSndReqList snd;
 } BtlFlagRoster;
 
-/* btl_char_flag_clash.c */
-s32 BtlClash_BothInClashA(void);
+/* btl_char_flag_clash.c. Phase 1 sub-step 5 (PHASE1_PLAN.md): the per-pair functions now take
+   "slot" (which of the up to PORT_TAGTEAM_CLASH_MAX candidate pairs) or explicit lo/hi real
+   fighter indices instead of assuming the pair is always (0,1); see the .c file's own header
+   comment. With Tag Team off these all still resolve to the original single pair (0,1). */
+s32 BtlClash_BothInClashA(s32 slot);
 void BtlClash_HoldClashA(s32 player);
-s32 BtlClash_BothInActionFA(void);
+s32 BtlClash_BothInActionFA(s32 slot);
 void BtlClash_EndActionFA(s32 player);
-s32 BtlClash_BothInActionFB(void);
-s32 BtlClash_BothInActionFC(void);
+s32 BtlClash_BothInActionFB(s32 slot);
+s32 BtlClash_BothInActionFC(s32 slot);
 void BtlClash_EndActionFC(s32 player);
-void BtlClash_SetOrbitCut(s32 player, s32 type);
-void BtlClash_SetMidCut(Vec4 *mid, f32 bias);
-void BtlClash_SetPathCut(s32 n);
+void BtlClash_SetOrbitCut(s32 player, s32 isLo, s32 type);
+void BtlClash_SetMidCut(s32 lo, s32 hi, Vec4 *mid, f32 bias);
+void BtlClash_SetPathCut(s32 holder, s32 n);
 f32 BtlClash_CalcBias(s32 lead);
-s32 BtlClash_UpdateA(s32 state);
-s32 BtlClash_UpdateB(s32 state);
-s32 BtlClash_UpdateC(s32 state);
+s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot);
+s32 BtlClash_UpdateB(s32 state, s32 lo, s32 hi, s32 slot);
+s32 BtlClash_UpdateC(s32 state, s32 lo, s32 hi, s32 slot);
 void BtlClash_Update(void);
 
 /* btl_char_flag_snd.c */
