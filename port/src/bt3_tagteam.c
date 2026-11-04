@@ -7,3 +7,7 @@ extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 int Bt3TagTeam_Enabled(void) {
     return Port_Setting("tagteam", 0) != 0;
 }
+
+int Bt3TagTeam_FighterCount(void) {
+    return Bt3TagTeam_Enabled() ? 4 : 2;
+}

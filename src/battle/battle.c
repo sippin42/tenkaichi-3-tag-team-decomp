@@ -151,7 +151,12 @@ s32 Battle_Init(void) {
     Battle_Load();
     StgFx_Init();
     StgModel_InitStage();
+#ifdef PORT
+    extern int Bt3TagTeam_FighterCount(void); /* bt3_tagteam.c: Phase 1 sub-step 2 */
+    BtlChar_AllocAll(Bt3TagTeam_FighterCount());
+#else
     BtlChar_AllocAll(2);
+#endif
     BtlAiMgr_Init();
     BtlCam_Init();
     StgNav_Init();

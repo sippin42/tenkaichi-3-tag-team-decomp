@@ -1356,8 +1356,17 @@ void BtlChar_ResetAll(void) {
     BtlReplay_ResetViewer();
     for (i = 0; i < BtlChar_GetCount(); i++) {
         chr = BtlChar_Get(i);
-        chr->side = i;
-        pad = BattleSide_GetPad(i);
+        /* Phase 1 sub-step 2 (bt3_tagteam.c): side stays the real 0/1 team -- everything that
+           indexes a 2-sized per-side array (BattleSetup.sides[2], BattleSide_GetPad, the camera
+           per-side options, BattleResult's per-side totals, ...) keeps working unmodified. index
+           becomes the fighter's own true 0..3 identity: it was write-only and read nowhere in the
+           whole src/battle tree before this change (verified), so repurposing it is safe. Slots 2
+           and 3 (i>=2, only reachable with Tag Team on) share side 0/1's own pad and lead member
+           for now -- a real 2nd controller / distinct character per side is sub-step 4's concern
+           (AI team-awareness), not this one. */
+        chr->side = i % 2;
+        chr->index = i;
+        pad = BattleSide_GetPad(i % 2);
         chr->index = i;
         chr->pad = pad;
         BtlChar_BindObject(chr);

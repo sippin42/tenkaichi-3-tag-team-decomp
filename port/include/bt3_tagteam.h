@@ -21,6 +21,11 @@ extern "C" {
  * later sub-step first needs it to survive rollback or be negotiated online, not this one. */
 int Bt3TagTeam_Enabled(void);
 
+/* Phase 1, sub-step 2: how many fighters BtlChar_AllocAll should create -- 2 (vanilla) or 4 (Tag
+ * Team). Single source of truth so every later sub-step that needs "how many fighters" reads this
+ * instead of its own hardcoded 2/4. */
+int Bt3TagTeam_FighterCount(void);
+
 #ifdef __cplusplus
 }
 #endif
