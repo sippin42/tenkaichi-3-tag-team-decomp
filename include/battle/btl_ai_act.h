@@ -135,16 +135,27 @@ typedef struct AiActData {
     /* 0xC8 */ u8 *typeTbl[32];       /* (m) per aiType; bytes +0x2AD / +0x56D are read here */
 } AiActData;
 
+/* gBtlAi (same global as btl_ai.h's BtlAi -- this file's own alternate view of the identical
+ * memory, confirmed: both are `extern ... *gBtlAi`, same 0xA60 vanilla size, same field order).
+ * Phase 1 sub-step 4 (PHASE1_PLAN.md): btl_ai.h grew BtlAi.work[2] to [4] (PORT_TAGTEAM_AI_MAX) so
+ * btl_ai_mgr.c/btl_ai_cond.c could reach fighters 2/3's AI state; this file's own side[2] was found
+ * live still hardcoded to 2 -- btl_ai_act.c (the move/pad/action-sequence half of the AI, driven
+ * through this struct, not BtlAi's) had no way to reach slots 2/3 at all despite the underlying
+ * block already being big enough. Grown the same way, same constant, for the same reason: nothing
+ * here reads frame/flags/padA58 by a hardcoded raw offset (verified by grep), so the shift is safe. */
+#define PORT_TAGTEAM_AI_MAX 4
 typedef struct AiActMgr {
     /* 0x000 */ AiActData *data;      /* (m) */
     /* 0x004 */ f32 dist;             /* (m) distance between the fighters */
     /* 0x008 */ f32 radiusSum;
     /* 0x00C */ s32 sight;            /* (m) bit 0: the stage blocks the line between the fighters */
-    /* 0x010 */ AiActSide side[2];    /* (m) */
-    /* 0xA50 */ s32 frame;
-    /* 0xA54 */ s32 flags;
-    /* 0xA58 */ u8 padA58[8];
-} AiActMgr; /* size 0xA60 */
+    /* 0x010 */ AiActSide side[PORT_TAGTEAM_AI_MAX]; /* (m) */
+    /* trailing fields, vanilla offsets 0xA50/0xA54/0xA58 -- shift when the grown side[] is larger;
+       see btl_ai.h's identical note for BtlAi.frame/flags/unkA58 */
+    s32 frame;
+    s32 flags;
+    u8 padA58[8];
+} AiActMgr; /* size 0xA60 in vanilla, PORT_TAGTEAM_AI_MAX * 0x520 + 0x20 with Tag Team's extra slots */
 
 /* AI button bits (BtlAiPad_Set); BtlAiPad_AddButtons turns them into BTLB_*. */
 #define AIACT_BTN_GUARD 0x0001

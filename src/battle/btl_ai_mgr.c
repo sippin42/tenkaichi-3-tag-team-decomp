@@ -272,7 +272,16 @@ void BtlAiMgr_Update(void) {
     for (i = 0; i < BtlChar_GetCount() && i < Bt3TagTeam_FighterCount(); i++) {
         BtlAiWork *s = &gBtlAi->work[i];
 
-        if (BtlCharApi_IsInputInjected(i) && s->param != NULL) {
+        /* Phase 1 sub-step 4 (PHASE1_PLAN.md): BtlCharApi_IsInputInjected takes a real object id
+           (BtlChar_FindByObjId internally), not this loop's work-array index -- identical for
+           fighters 0/1 (objId == index there), but fighter 2/3's real object id can be their own
+           (distinct 2nd character) or shared with 0/1 (no 2nd pick yet, see battle_load.c), neither
+           of which is guaranteed to equal the raw index 2/3 itself. Passing the index directly made
+           this always return 0 for fighter 2/3 -- a silent "the AI never runs for this fighter"
+           failure (no crash, which is why SYNCTEST alone didn't catch it), exactly the PS2 mod's own
+           historical "zero visible input" bug this sub-step's acceptance bar explicitly names.
+           s->objId is already the right value: set once by AiThink_ResetSide (btl_ai_cond.c). */
+        if (BtlCharApi_IsInputInjected(s->objId) && s->param != NULL) {
             BtlAiSense_Update(s);
             AiThink_Think(s);
             BtlAi_RunSeq(s);
