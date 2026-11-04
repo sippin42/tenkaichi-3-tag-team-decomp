@@ -1,0 +1,10 @@
+FROM bt3-port-release:jammy
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv git && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 https://github.com/google/shaderc /tmp/shaderc \
+    && cd /tmp/shaderc && ./utils/git-sync-deps \
+    && cmake -S . -B /tmp/shaderc-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+             -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON \
+    && cmake --build /tmp/shaderc-build \
+    && find /tmp/shaderc-build -maxdepth 3 -name glslc -type f -exec cp {} /usr/local/bin/glslc \; \
+    && rm -rf /tmp/shaderc /tmp/shaderc-build
