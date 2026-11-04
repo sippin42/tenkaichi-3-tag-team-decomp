@@ -1,5 +1,8 @@
 #include "common.h"
 #include "battle/btl_char_flag.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 /*
  * Opponent helpers: 0x1DB048..0x1DBF20. Each takes a fighter and answers about the other one
@@ -37,7 +40,23 @@ extern s32 BtlParam_GetUnk0(BtlFlagChr *chr);                        /* u16 at +
 extern s32 BtlParam_GetUnk2(BtlFlagChr *chr);                        /* s8 at +2 of the object's parameter block */
 extern f32 BtlParam_GetUnkC7Scale(BtlFlagChr *chr);
 
+/* Phase 1 sub-step 3 (bt3_tagteam.c): real opponent resolution for up to 4 fighters.
+ *
+ * (chr)->side here is BtlFlagChr's own field at offset 0x0008 -- despite the name, this is the
+ * fighter's TRUE 0..3 identity, not its team (confirmed: btl_char_coll_b.c reads this same offset,
+ * calling BtlChar_Get(hit->owner->side) to look up the specific fighter that owns a hit, which
+ * only works if it holds a real fighter index). (chr)->player at offset 0x0000 is the real 0/1
+ * team and is NOT what this needs. Both offsets held the same value in vanilla (side == player ==
+ * index, always 0 or 1, for the 2 fighters that could ever exist) -- sub-step 2 is what first made
+ * them genuinely differ, by giving fighters 2/3 a side of i%2 but an index/side-field of the real i.
+ *
+ * Bt3TagTeam_GetOpponent returns 1 - fighterIndex, identical to the original macro, whenever Tag
+ * Team is off -- this line changes nothing observable for the vanilla 2-fighter case. */
+#ifdef PORT
+#define OPPONENT(chr) (BtlChar_Get(Bt3TagTeam_GetOpponent((chr)->side)))
+#else
 #define OPPONENT(chr) ((chr)->player == 0 ? BtlChar_Get(1) : BtlChar_Get(0))
+#endif
 
 /* Where to aim at the opponent: its override position 6 when set, else its position. */
 void BtlOpp_GetTargetPos(BtlFlagChr *chr, Vec4 *out) {

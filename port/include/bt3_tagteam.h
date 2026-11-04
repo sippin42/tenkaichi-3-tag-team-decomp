@@ -26,6 +26,21 @@ int Bt3TagTeam_Enabled(void);
  * instead of its own hardcoded 2/4. */
 int Bt3TagTeam_FighterCount(void);
 
+/* Phase 1, sub-step 3: real opponent resolution for up to 4 fighters, replacing the original
+ * binary (player==0 ? fighter[1] : fighter[0]) OPPONENT() macro in btl_char_flag_opp.c. Takes and
+ * returns a true fighter index (chr->index, 0..3), not a BtlFlagChr* -- the caller does the
+ * BtlChar_Get(). With Tag Team off this always returns 1 - fighterIndex, byte-identical to the
+ * original macro's behavior for the only 2 indices that exist then (0 and 1).
+ *
+ * Current policy (documented, not the final word -- see PHASE1_PLAN.md sub-step 3): prefer the
+ * same-slot fighter on the other side (0<->1, 2<->3) if it's alive; otherwise the other side's
+ * other fighter if that one is alive; otherwise the same-slot one anyway (a dead rival is still a
+ * valid pointer for callers that don't check -- avoids ever resolving to no one). No manual
+ * player-driven target cycling yet (the PS2 mod's own L3 cycle is the reference design for that,
+ * deliberately deferred: this commit is auto-targeting only). No distance-based "nearest rival"
+ * tie-break yet either -- same-slot preference is a simpler, deterministic stand-in. */
+int Bt3TagTeam_GetOpponent(int fighterIndex);
+
 #ifdef __cplusplus
 }
 #endif
