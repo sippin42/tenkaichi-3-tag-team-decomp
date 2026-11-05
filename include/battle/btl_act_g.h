@@ -143,8 +143,14 @@ typedef struct ActGAnim {
 
 /* Battle object (BtlChar_GetObj). */
 typedef struct ActGObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x000 */ u8 unk0[0xBE0];
+#else
     /* 0x000 */ u8 unk0[0xB40];
-    /* 0xB40 */ ActGAnim *anim;
+#endif
+    /* 0xB40 (vanilla) */ ActGAnim *anim;
 } ActGObj;
 
 /* Fighter (0x1600 bytes). */

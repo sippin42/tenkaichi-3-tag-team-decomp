@@ -60,8 +60,14 @@ typedef struct HitObjWork {
 
 /* The fighter's battle object (BtlChar_GetObj). */
 typedef struct HitObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x0000 */ u8 unk0[0xD4C];
+#else
     /* 0x0000 */ u8 unk0[0xCAC];
-    /* 0x0CAC */ s8 unkCAC;    /* when hitNo == ~unkCAC the animation's last hit has been reached (inferred) */
+#endif
+    /* 0x0CAC (vanilla) */ s8 unkCAC;    /* when hitNo == ~unkCAC the animation's last hit has been reached (inferred) */
     /* 0x0CAD */ s8 hitNo;     /* number of the animation's current hit, negative when none */
     /* 0x0CAE */ u8 unkCAE[0x1660 - 0xCAE];
     /* 0x1660 */ HitObjWork *work;

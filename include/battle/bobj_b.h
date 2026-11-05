@@ -300,11 +300,16 @@ typedef struct BObjFlagBits {
 /* Draw state (object + 0xA40). */
 typedef struct BObjState {
     /* 0x00 */ u32 flags;      /* (v) BOBJ_FLAG_* */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- same reason as bobj_a.h's BobjObj.unkA44. */
+#ifdef PORT
+    /* 0x04 */ u8 unk04[0x168];
+#else
     /* 0x04 */ u8 unk04[0xC8];
-    /* 0xCC */ f32 preset[5];  /* (v) row of the colour preset table; [4] is BtlObjState.unkDC of btl_obj.h */
-    /* 0xE0 */ u8 unkE0[0x14];
-    /* 0xF4 */ u32 modeBits;   /* (v) colour mode requests, one bit per requester (BtlObj_SetColorMode) */
-} BObjState; /* size 0xF8 */
+#endif
+    /* 0xCC (vanilla) */ f32 preset[5];  /* (v) row of the colour preset table; [4] is BtlObjState.unkDC of btl_obj.h */
+    /* 0xE0 (vanilla) */ u8 unkE0[0x14];
+    /* 0xF4 (vanilla) */ u32 modeBits;   /* (v) colour mode requests, one bit per requester (BtlObj_SetColorMode) */
+} BObjState; /* size 0xF8 in vanilla; larger with Tag Team's extra view slots */
 
 /* Placement block of the object (object + 0x950, 0xF0 bytes: the size of the fighter's pose block). */
 typedef struct BObjPose {

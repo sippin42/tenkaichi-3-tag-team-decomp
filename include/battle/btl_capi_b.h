@@ -164,8 +164,14 @@ typedef struct BtlCapiBObj {
     /* 0x920 */ u8 unk920[0x92C - 0x920];
     /* 0x92C */ BtlCapiBSkills *skills;
     /* 0x930 */ BtlCapiBMoves *moves;
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x934 */ u8 unk934[0x418];
+#else
     /* 0x934 */ u8 unk934[0xCAC - 0x934];
-    /* 0xCAC */ s8 unkCAC;
+#endif
+    /* 0xCAC (vanilla) */ s8 unkCAC;
     /* 0xCAD */ s8 unkCAD;          /* expected to be ~unkCAC */
 } BtlCapiBObj;
 

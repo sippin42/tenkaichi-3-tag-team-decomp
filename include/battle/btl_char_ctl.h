@@ -140,7 +140,13 @@ typedef struct BtlCtlObj {
     /* 0x980 */ u8 unk980[0xA20 - 0x980];
     /* 0xA20 */ f32 scale;     /* copy of fighter + 0x988 */
     /* 0xA24 */ s32 area;      /* what BtlStage_FindZoneNear(-1, pos) returns for the position */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0xA28 */ u8 unkA28[0x2FC];
+#else
     /* 0xA28 */ u8 unkA28[0xC84 - 0xA28];
+#endif
     /* 0xC84 */ f32 unkC84;
     /* 0xC88 */ u8 unkC88[0xCB4 - 0xC88];
     /* 0xCB4 */ s32 holdNode;  /* node of this object that is attached to the holder */

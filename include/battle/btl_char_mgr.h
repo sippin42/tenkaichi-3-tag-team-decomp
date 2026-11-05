@@ -84,7 +84,14 @@ typedef struct BtlMgrObj {
     /* 0x00B0 */ u8 unkB0[0xA40 - 0xB0];
     /* 0x0A40 */ u32 flags;      /* bit 1: drawn in front / highlighted (see BtlChars_UpdateObjFlag2),
                                     bit 30: BtlMgrGauge.unk20 */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. Separate
+       from this file's own BtlCharMgr growth in sub-step 5 (a different struct, different reason). */
+#ifdef PORT
+    /* 0x0A44 */ u8 unkA44[0xCBC];
+#else
     /* 0x0A44 */ u8 unkA44[0x1660 - 0xA44];
+#endif
     /* 0x1660 */ u8 *unk1660;    /* block whose word at + 0x18028 mirrors BtlChar_TestMemberUnk70() */
 } BtlMgrObj;
 

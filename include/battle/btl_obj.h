@@ -28,28 +28,47 @@
  *   0x61010  pool                       4 nodes of 0x70 + free list     (size 0x1D0)
  *   0x611E0  pool                       free list at +0xA140; initialised by ObjShadow_InitPool
  *   0x6B330  BtlObjLight light          the one directional light of the battle (0x40)
- *   0x6B370  BtlObjVis vis              per-view draw lists (0x7C)
+ *   0x6B370  BtlObjVis vis              per-view draw lists (0x7C), BTL_OBJ_VIEW_MAX of them
  *   0x6B3EC  BtlResWork res             model resource slots (0x34C)
  *
  * gBtlObjTbl[12] (static, 0x31C640) maps an object id to its BtlObj; it is rebuilt from the used list by
  * BtlObj_RebuildTable, which Gfx_BeginFrame calls every frame and BtlObj_AllocId calls after each creation.
  * Entries of free ids are NULL.
  *
- * (offsets above are the original 2-fighter layout; PORT builds' charaWork and everything after it in
- * BtlObjTable sit PORT_TAGTEAM_CHARA_MAX - 2 rows (0x1A0C0 each) further out -- nothing outside this struct
- * reads those offsets directly, so the shift is confined to this one heap block.)
+ * (offsets above are the original 2-fighter, 2-view layout; PORT builds' charaWork and everything after
+ * it in BtlObjTable sit PORT_TAGTEAM_CHARA_MAX - 2 rows (0x1A0C0 each) further out, and each of the 12
+ * objects' own BtlObjState.views[] growing from BTL_OBJ_VIEW_MAX 2 to 4 pushes everything from there
+ * onward (inside BtlObjNode, so x12) another (BTL_OBJ_VIEW_MAX - 2) * 0x50 bytes out, and BtlObjVis's own
+ * views[]/lists[] add (BTL_OBJ_VIEW_MAX - 2) * (8 + 0x34) more on top of that -- nothing outside this
+ * struct reads those offsets directly, so the shift is confined to this one heap block. Phase 1 sub-step
+ * 6 (PHASE1_PLAN.md): the same BTL_OBJ_VIEW_MAX growth, for the same reason -- up to 4 independent local
+ * camera views -- is mirrored in 20 OTHER files, each with their own separate partial-view struct of
+ * this same BtlObj memory; see each file's own comment at the field it grew.)
  */
 
 #define BTL_OBJ_MAX 12
-#define BTL_OBJ_VIEW_MAX 2
 #ifdef PORT
 /* Phase 1 sub-step 4 (PHASE1_PLAN.md, bt3_tagteam.c): max simultaneous fighter objects with their own
    charaWork row. Must be >= Bt3TagTeam_FighterCount()'s max (4, the 2v2 target) or BtlObj_Create silently
    hands a 3rd/4th fighter obj->charaWork = NULL and the AI/animation code that writes through it corrupts
    nothing (NULL deref instead) -- caught by BT3_SYNCTEST/a crash, not a silent miscompare, but still wrong. */
 #define PORT_TAGTEAM_CHARA_MAX 4
-#define BTL_OBJ_WORK_SIZE (0x6B740 + (PORT_TAGTEAM_CHARA_MAX - 2) * 0x1A0C0)
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): one view per local fighter/camera, up to 4 for a full 2v2 split
+   (owner decision: grow the real per-view state everywhere instead of sharing 2 real slots across 4
+   logical views -- see the sub-step's own notes on the risk this carries). This is the canonical
+   definition; 20 other files hold their own separate partial-view struct of the exact same BtlObj
+   memory (confirmed live, grep for "BtlObj + 0x" and "BtlChar_GetObj" across include/battle/*.h) and
+   each needed its own opaque padding grown by the exact same delta this constant implies -- see each
+   file's own Phase 1 sub-step 6 comment. BtlObjState.views[] (this file) and BtlObjVis.views[]/lists[]
+   (below) are the only NAMED fields that use this constant directly; everywhere else it is implicit in
+   a padding field's new size. */
+#define BTL_OBJ_VIEW_MAX 4
+#define BTL_OBJ_WORK_SIZE (0x6B740 \
+    + (PORT_TAGTEAM_CHARA_MAX - 2) * 0x1A0C0 \
+    + BTL_OBJ_MAX * (BTL_OBJ_VIEW_MAX - 2) * 0x50 \
+    + (BTL_OBJ_VIEW_MAX - 2) * (8 + 0x34))
 #else
+#define BTL_OBJ_VIEW_MAX 2
 #define BTL_OBJ_WORK_SIZE 0x6B740
 #endif
 

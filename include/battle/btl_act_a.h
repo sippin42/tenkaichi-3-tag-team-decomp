@@ -40,11 +40,17 @@ typedef struct BtlActAAttack {
 
 /* Battle object (what BtlChar_GetObj returns). */
 typedef struct BtlActAObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x000 */ u8 unk0[0xC7C];
+#else
     /* 0x000 */ u8 unk0[0xBDC];
-    /* 0xBDC */ f32 unkBDC;    /* a length in frames at 60 Hz, added to the vanish attack's lead */
-    /* 0xBE0 */ u8 unkBE0[0xCAC - 0xBE0];
-    /* 0xCAC */ s8 unkCAC;
-    /* 0xCAD */ s8 unkCAD;
+#endif
+    /* 0xBDC (vanilla) */ f32 unkBDC;    /* a length in frames at 60 Hz, added to the vanish attack's lead */
+    /* 0xBE0 (vanilla) */ u8 unkBE0[0xCAC - 0xBE0];
+    /* 0xCAC (vanilla) */ s8 unkCAC;
+    /* 0xCAD (vanilla) */ s8 unkCAD;
 } BtlActAObj;
 
 /* Fighter (0x1600 bytes). */

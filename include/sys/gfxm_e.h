@@ -112,8 +112,19 @@ typedef struct ObjMdlObj {
     /* 0x007C */ u8 unk7C[0x8D4];
     /* 0x0950 */ ObjShadowXf xf;
     /* 0x0A40 */ u32 flags;          /* BtlObjState.flags: bit 28 = has a ground shadow, bit 29 = flat shadow */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers BtlObjState's
+       views[] (battle/btl_obj.h), grown from 2 to 4 for up to 4 independent local camera views.
+       Found live (a 21st partial-view struct of this object, in sys/ rather than battle/ -- missed
+       by the first audit, which only searched include/battle/*.h): BtlObjMdl_AllocParts (this file)
+       writes the node table through obj->parts.first, and reading that table back (bobj_a.c's
+       BOBJ_NODE_TABLE) crashed on every single Battle_Init in both flag states until this and
+       gfxm_d_c.h's ObjDrawState.views[] were both fixed to match. */
+#ifdef PORT
+    /* 0x0A44 */ u8 unkA44[0x14C];
+#else
     /* 0x0A44 */ u8 unkA44[0xAC];
-    /* 0x0AF0 */ ObjShadowView *view;
+#endif
+    /* 0x0AF0 (vanilla) */ ObjShadowView *view;
     /* 0x0AF4 */ ColBoxE box;        /* world bounds */
     /* 0x0B0C */ u8 unkB0C[0x254];
     /* 0x0D60 */ struct {

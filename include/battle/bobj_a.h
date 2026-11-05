@@ -349,10 +349,17 @@ typedef struct BobjObj {
     /* 0x0018 */ BobjMdl mdl;
     /* 0x0950 */ BobjXf xf;
     /* 0x0A40 */ u32 flags;      /* BTL_OBJ_FLAG_* (0x40000: the fade value rises) */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by (BTL_OBJ_VIEW_MAX - 2) * 0x50 = 0xA0 (btl_obj.h) --
+       this opaque span covers BtlObjState's views[] (btl_obj.h), grown from 2 to 4 for up to 4
+       independent local camera views. */
+#ifdef PORT
+    /* 0x0A44 */ u8 unkA44[0x18C];
+#else
     /* 0x0A44 */ u8 unkA44[0xEC];
-    /* 0x0B30 */ u8 unkB30;
-    /* 0x0B31 */ u8 unkB31[0xF];
-    /* 0x0B40 */ BobjAnimPlayer anim;
+#endif
+    /* 0x0B30 (vanilla) */ u8 unkB30;
+    /* 0x0B31 (vanilla) */ u8 unkB31[0xF];
+    /* 0x0B40 (vanilla) */ BobjAnimPlayer anim;
     /* 0x0C90 */ BobjHit hit;
     /* 0x0D20 */ BobjLook look;
     /* 0x0D58 */ u8 unkD58[0x1F8];

@@ -36,8 +36,14 @@ typedef struct BtlSuperAnimData {
 typedef struct BtlSuperObj {
     /* 0x000 */ u8 unk0[0xA40];
     /* 0xA40 */ u32 flags;     /* bit 0x40000: set while BtlObj_SetColorMode bit 2 is on (inferred) */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0xA44 */ u8 unkA44[0x234];
+#else
     /* 0xA44 */ u8 unkA44[0xBD8 - 0xA44];
-    /* 0xBD8 */ BtlSuperAnimData *subAnim; /* animation of layer 1 (BtlAnim_PlaySub), NULL when not loaded */
+#endif
+    /* 0xBD8 (vanilla) */ BtlSuperAnimData *subAnim; /* animation of layer 1 (BtlAnim_PlaySub), NULL when not loaded */
 } BtlSuperObj;
 
 /* Active member's gauge block (BtlMember_GetActiveGauge). */

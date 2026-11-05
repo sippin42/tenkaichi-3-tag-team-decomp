@@ -61,8 +61,16 @@ typedef struct BtlActBObjSub {
 } BtlActBObjSub;
 
 typedef struct BtlActBObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. unk1660
+       below is no longer literally at byte 0x1660 after this (it is a name, not a cast; the
+       compiler still finds the real field correctly), it is just no longer renamed to match. */
+#ifdef PORT
+    /* 0x0000 */ u8 unk0[0x1700];
+#else
     /* 0x0000 */ u8 unk0[0x1660];
-    /* 0x1660 */ BtlActBObjSub *unk1660;
+#endif
+    /* 0x1660 (vanilla) */ BtlActBObjSub *unk1660;
 } BtlActBObj;
 
 /* Fighter (0x1600 bytes). */

@@ -87,7 +87,13 @@ typedef struct FxObj {
     /* 0xA28 */ u8 unkA28[0xA40 - 0xA28];
     /* 0xA40 */ u32 flags;       /* FX_OBJ_ bits. The original tests "0x2 and 0x80" with one 64-bit load, which is
                                     what two adjacent bit-field tests compile to. */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0xA44 */ u8 unkA44[0x19C];
+#else
     /* 0xA44 */ u8 unkA44[0xB40 - 0xA44];
+#endif
     /* 0xB40 */ FxObjAnim anim;
 } FxObj;
 

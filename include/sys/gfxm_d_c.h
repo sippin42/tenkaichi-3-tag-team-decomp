@@ -134,10 +134,17 @@ typedef struct ObjDrawFlagBits {
 typedef struct ObjDrawState {
     /* 0x00 */ u32 flags;
     /* 0x04 */ u8 unk04[0xC];
-    /* 0x10 */ ObjDrawView views[2];
-    /* 0xB0 */ ObjDrawView *view;
-    /* 0xB4 */ u8 unkB4[0x18];
-    /* 0xCC */ Vec4 tint;      /* colour (0..255) and alpha blended over the CLUT with BTL_OBJ_FLAG_COLOR_C */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): this is the same array as BtlObjState.views[] (battle/btl_obj.h),
+       a real named/typed field here (not opaque padding like every other partial-view fix this sub-step),
+       so it must track BTL_OBJ_VIEW_MAX directly rather than by a literal byte delta. */
+#ifdef PORT
+    /* 0x10 */ ObjDrawView views[4];
+#else
+    /* 0x10 (vanilla) */ ObjDrawView views[2];
+#endif
+    /* 0xB0 (vanilla) */ ObjDrawView *view;
+    /* 0xB4 (vanilla) */ u8 unkB4[0x18];
+    /* 0xCC (vanilla) */ Vec4 tint;      /* colour (0..255) and alpha blended over the CLUT with BTL_OBJ_FLAG_COLOR_C */
 } ObjDrawState;
 
 typedef struct ObjDrawObj {

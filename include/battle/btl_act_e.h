@@ -50,8 +50,14 @@ typedef struct BtlActEAttack {
 
 /* Battle object of a fighter (BtlChar_GetObj). */
 typedef struct BtlActEObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x000 */ u8 unk0[0xC7C];
+#else
     /* 0x000 */ u8 unk0[0xBDC];
-    /* 0xBDC */ f32 unkBDC;
+#endif
+    /* 0xBDC (vanilla) */ f32 unkBDC;
 } BtlActEObj;
 
 /* Fighter (0x1600 bytes). */

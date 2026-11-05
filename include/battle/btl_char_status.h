@@ -102,7 +102,13 @@ typedef struct BtlStatObj {
     /* 0x00C */ s32 model;       /* 0x78, 0x98, 0x99 select nodes to switch off (BtlAnim_HideModelNodes) */
     /* 0x010 */ u8 unk10[0xA40 - 0x10];
     /* 0xA40 */ u32 flags;       /* bits 0x20 and 0x40 are cleared when an animation starts */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0xA44 */ u8 unkA44[0x19C];
+#else
     /* 0xA44 */ u8 unkA44[0xB40 - 0xA44];
+#endif
     /* 0xB40 */ BtlAnimObj anim;
 } BtlStatObj;
 

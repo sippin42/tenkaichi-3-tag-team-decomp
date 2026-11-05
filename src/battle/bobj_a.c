@@ -1908,8 +1908,24 @@ extern BObjProgress *gProgress;
 extern BObjSave *gSaveData;
 extern BObjCommon *gCommonRes;
 
-/* Offset of BObj.nodes: the two accessors only match with the index added to the object first. */
+/* Offset of BObj.nodes: the two accessors only match with the index added to the object first.
+   Phase 1 sub-step 6 (PHASE1_PLAN.md): a real bug found live -- this is a raw literal, not computed
+   from BObj's own field layout, so it did NOT follow when BObjState grew by 0xA0 (bobj_b.h) for
+   BTL_OBJ_VIEW_MAX going from 2 to 4. Every other file's own partial-view struct of this same
+   object only needed its opaque padding grown (the compiler recomputes named fields' real offsets
+   automatically); this is the one place found so far where that was not enough, because nothing
+   here names a struct field at this address -- it is reconstructed from a bare number. Confirmed
+   by the crash this caused: BtlObjAnim_SamplePose (which calls BtlObj_GetNode) faulted on every
+   single Battle_Init with this unfixed, in BOTH flag states (the bug has nothing to do with Tag
+   Team itself -- growing BTL_OBJ_VIEW_MAX unconditionally touches vanilla's own 2-view code too).
+   This file does not include btl_obj.h (same reason as everywhere else here: a separate partial
+   view, not a shared type), so the delta is spelled out literally rather than naming
+   BTL_OBJ_VIEW_MAX: (4 - 2) * 0x50 = 0xA0, 4 being its PORT value there. */
+#ifdef PORT
+#define BOBJ_NODE_TABLE (0xD6C + 0xA0)
+#else
 #define BOBJ_NODE_TABLE 0xD6C
+#endif
 
 #define SET_COLOR(obj, v) ((obj)->state.flags = ((obj)->state.flags & ~BOBJ_FLAG_COLOR_MASK) | (v))
 #define Q_IDENT(q) ((q)->x = 0.0f, (q)->y = 0.0f, (q)->z = 0.0f, (q)->w = 1.0f)

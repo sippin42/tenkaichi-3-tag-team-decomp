@@ -80,7 +80,13 @@ typedef struct BtlCharApiObj {
         u64 flags64;                /* the tests of two bits read all 64 bits */
         s32 flags;                  /* the single-bit accessors read and write the low word */
     } u;
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0xA48 */ u8 unkA48[0x2D0];
+#else
     /* 0xA48 */ u8 unkA48[0xC78 - 0xA48];
+#endif
     /* 0xC78 */ f32 unkC78;
     /* 0xC7C */ u8 unkC7C[0xC80 - 0xC7C];
     /* 0xC80 */ f32 unkC80;

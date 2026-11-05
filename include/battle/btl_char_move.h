@@ -94,8 +94,14 @@ typedef struct BtlMoveObjBody {
 
 /* Battle object of a fighter (BtlChar_GetObj). */
 typedef struct BtlMoveObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x0000 */ u8 unk0[0x1040];
+#else
     /* 0x0000 */ u8 unk0[0xFA0];
-    /* 0x0FA0 */ BtlMoveObjBody *unkFA0;
+#endif
+    /* 0x0FA0 (vanilla) */ BtlMoveObjBody *unkFA0;
     /* 0x0FA4 */ u8 unkFA4[0x1660 - 0xFA4];
     /* 0x1660 */ u8 *work;   /* stage contact work buffer */
 } BtlMoveObj;

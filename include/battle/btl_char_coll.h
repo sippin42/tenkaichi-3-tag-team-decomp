@@ -102,10 +102,16 @@ typedef struct BtlCollObjWork {
 
 /* Battle object of a fighter. */
 typedef struct BtlCollObj {
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x0000 */ u8 unk0[0xD4C];
+#else
     /* 0x0000 */ u8 unk0[0xCAC];
-    /* 0x0CAC */ s8 unkCAC;
-    /* 0x0CAD */ s8 unkCAD;
-    /* 0x0CAE */ u8 unkCAE[0x1660 - 0xCAE];
+#endif
+    /* 0x0CAC (vanilla) */ s8 unkCAC;
+    /* 0x0CAD (vanilla) */ s8 unkCAD;
+    /* 0x0CAE (vanilla) */ u8 unkCAE[0x1660 - 0xCAE];
     /* 0x1660 */ BtlCollObjWork *work;
 } BtlCollObj;
 

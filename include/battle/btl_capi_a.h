@@ -128,7 +128,13 @@ typedef struct BtlCapiObj {
         u64 flags64;                /* the tests of two bits read all 64 bits */
         s32 flags;                  /* 2 drawn; 0x20, 0x40 see BtlCharApi_HasWeaponOut; 0x40000 forces aura type 3 */
     } u;
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0xA48 */ u8 unkA48[0x5F8];
+#else
     /* 0xA48 */ u8 unkA48[0xFA0 - 0xA48];
+#endif
     /* 0xFA0 */ Vec4 *bodyPos;      /* -> {Vec4 pos; f32 radius} (BtlMoveObjBody in btl_char_move.h) */
     /* 0xFA4 */ u8 unkFA4[0xFF0 - 0xFA4];
     /* 0xFF0 */ f32 unkFF0;         /* from the model's body data; * 1.8 = default radius */

@@ -157,7 +157,13 @@ typedef struct BtlTechObj {
     /* 0x000 */ u8 unk0[0x91C];
     /* 0x91C */ BtlParam *param;
     /* 0x920 */ BtlAtkRecord *atk;  /* BTL_ATK_COUNT records (a pointer, not an inline array) */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x924 */ u8 unk924[0x40C];
+#else
     /* 0x924 */ u8 unk924[0xC90 - 0x924];
+#endif
     /* 0xC90 */ u8 unkC90[0x1C];    /* BtlAtk_GetId reads the two bytes below through a pointer to here */
     /* 0xCAC */ s8 hitCount;        /* hits of the current animation (inferred from the first / middle / last test) */
     /* 0xCAD */ s8 hitNo;           /* number of the current hit: 0 = first, 0 or -1 = "first" for animation 0x37 */

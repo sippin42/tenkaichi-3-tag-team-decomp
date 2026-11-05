@@ -261,7 +261,13 @@ typedef struct StgColFighter {
     /* 0x0010 */ s32 objId;
     /* 0x0014 */ u8 unk14[0x950 - 0x14];
     /* 0x0950 */ StgColPose pose;
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. */
+#ifdef PORT
+    /* 0x0A30 */ u8 unkA30[0x5C0];
+#else
     /* 0x0A30 */ u8 unkA30[0xF50 - 0xA30];
+#endif
     /* 0x0F50 */ StgColBody body;
     /* 0x1010 */ u8 unk1010[0x1660 - 0x1010];
     /* 0x1660 */ StgColObjWork *work;
