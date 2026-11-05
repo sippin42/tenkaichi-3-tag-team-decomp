@@ -37,10 +37,16 @@ typedef struct GfxLensView {
     /* 0x284 */ u8 unk284[0xC];
 } GfxLensView; /* 0x290 */
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): the same object as BtlCam of battle/btl_cam.h -- views[] grows the
+   same way and by the same delta as there (BtlCamView and GfxLensView are both confirmed 0x290 bytes). */
 typedef struct GfxLensCam {
     /* 0x000 */ u8 unk000[0x720];
-    /* 0x720 */ GfxLensView views[2];
-    /* 0xC40 */ GfxLensView *view;
+#ifdef PORT
+    /* 0x720 */ GfxLensView views[4];
+#else
+    /* 0x720 (vanilla) */ GfxLensView views[2];
+#endif
+    /* 0xC40 (vanilla) */ GfxLensView *view;
 } GfxLensCam;
 
 /* Work of a CLUT built at run time by GfxClut_InitPacket (0x4C0 bytes). */

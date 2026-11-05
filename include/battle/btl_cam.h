@@ -107,13 +107,24 @@ typedef struct BtlCamView {
     /* 0x28C */ s32 unk28C;
 } BtlCamView; /* size 0x290 */
 
-/* gBtlCam: the block allocated by BtlCam_Init. */
+/* gBtlCam: the block allocated by BtlCam_Init.
+   Phase 1 sub-step 6 (PHASE1_PLAN.md): views[] grows from 2 to 4 for up to 4 independent local camera
+   views, the same way BtlObj's own views[] did (btl_obj.h) -- this object has exactly one other
+   partial view sharing its memory, GfxLensCam/GfxLensView of sys/gfxm_b.h, which needs the identical
+   +2*sizeof(BtlCamView) growth applied to its own views[]/view pointer. layouts[3] is NOT grown: the
+   quadrant templates are kept as private statics in btl_cam.c instead of inside this shared struct,
+   since nothing outside btl_cam.c ever indexes layouts[], unlike views[] (gfxm_a.c, gfxm_b.c, eft_b.c,
+   stg_b.c, stg_c.c all index gBtlCam->views[i] directly). */
 typedef struct BtlCam {
     /* 0x000 */ View layouts[3];     /* VIEW_LAYOUT_* templates, copied over a view to change its layout */
-    /* 0x720 */ BtlCamView views[2]; /* one per side */
-    /* 0xC40 */ BtlCamView *cur;     /* the view selected by BtlCam_SelectView */
-    /* 0xC44 */ u8 unkC44[0xC];
-} BtlCam; /* size 0xC50 */
+#ifdef PORT
+    /* 0x720 */ BtlCamView views[4]; /* one per local view (up to 4 with Tag Team) */
+#else
+    /* 0x720 (vanilla) */ BtlCamView views[2]; /* one per side */
+#endif
+    /* 0xC40 (vanilla) */ BtlCamView *cur;     /* the view selected by BtlCam_SelectView */
+    /* 0xC44 (vanilla) */ u8 unkC44[0xC];
+} BtlCam; /* size 0xC50 (vanilla); grown under PORT */
 
 /* Camera shake: up to four requests, the strongest one drives the jitter. */
 typedef struct CamShake {

@@ -243,7 +243,16 @@ typedef struct EftDetObj {
     /* 0x0970 */ EftDetVec pos;
     /* 0x0980 */ u8 unk980[0xA24 - 0x980];
     /* 0x0A24 */ s32 area;              /* stage zone of the fighter */
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. A 22nd
+       partial view of this object, missed by the original audit (which found eft_det_b.h but never
+       checked this file, eft_det_a.h, despite the name) until it surfaced live as a crash in
+       BtlBodyHit_Update -> ColBox_Overlaps. */
+#ifdef PORT
+    /* 0x0A28 */ u8 unkA28[(0xCAD + 0xA0) - 0xA28];
+#else
     /* 0x0A28 */ u8 unkA28[0xCAD - 0xA28];
+#endif
     /* 0x0CAD */ s8 unkCAD;             /* < 0: the fighter's strikes are not tested */
     /* 0x0CAE */ u8 unkCAE[0xF50 - 0xCAE];
     /* 0x0F50 */ EftDetPart *parts;     /* start of the body block */

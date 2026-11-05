@@ -41,10 +41,23 @@ typedef struct EftCamView {
     /* 0x284 */ s32 index;       /* 0 or 1 */
 } EftCamView;
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): a third partial view of BtlCam (battle/btl_cam.h) -- the
+   original cross-file audit for its views[2]->[4] growth only searched for a named `views[2]` array
+   and completely missed this file, where layouts[3] and views[2] are both folded into one opaque
+   blob ending right before `cur`. Confirmed live: this file's `cur` read gBtlCam's OLD 0xC40 offset
+   (now inside the grown views[] array, not the real `cur` pointer any more), a wild pointer deref
+   that crashed in a seemingly unrelated place (BtlChar_UpdateCamera -> Vec4_Copy) until fixed. */
+#ifdef PORT
 typedef struct EftCam {
-    /* 0x000 */ u8 unk0[0xC40];
-    /* 0xC40 */ EftCamView *cur;
+    /* 0x000 */ u8 unk0[0x1160];
+    /* 0x1160 */ EftCamView *cur;
 } EftCam;
+#else
+typedef struct EftCam {
+    /* 0x000 (vanilla) */ u8 unk0[0xC40];
+    /* 0xC40 (vanilla) */ EftCamView *cur;
+} EftCam;
+#endif
 
 extern EftCamView *gBtlCamView;
 extern EftCam *gBtlCam;

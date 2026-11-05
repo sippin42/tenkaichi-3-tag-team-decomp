@@ -4,6 +4,16 @@
 /* The fighter camera's modes, per-frame update and cut control, 0x1C5840-0x1C7B30: the last part of
  * btl_char_cam.c (see the note at the top of that file). */
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): raw literal into the object, not a named field -- same bug class as
+   bobj_a.c's BOBJ_NODE_TABLE, missed by the #define-only audit since these are inline. btl_char_move.h's
+   BtlMoveObj.unkFA0 (same object, same address, named field there) already shows the fix: +0xA0 under PORT,
+   for btl_obj.h's BtlObjState.views[] growing from 2 to 4. */
+#ifdef PORT
+#define OBJ_UNKFA0_OFS (0xFA0 + 0xA0)
+#else
+#define OBJ_UNKFA0_OFS 0xFA0
+#endif
+
 /* Fixed-distance camera (fighter flags 0xDC / 0xB8): beside the fighter, angled by the height of the opponent. */
 void ChrCam_CalcFixed(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     ChrCam *cam = &chr->cam;
@@ -456,7 +466,7 @@ void ChrCam_UpdateInput(ChrCamChr *chr) {
         ChrCam_UpdateFreeYaw(chr);
     }
     BtlAnim_GetId(chr);
-    Vec4_Copy(dst, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + 0xFA0));
+    Vec4_Copy(dst, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + OBJ_UNKFA0_OFS));
 }
 
 /* Per-frame camera update: picks the mode, adds shake, smooths, and keeps the camera out of the stage. */
@@ -753,7 +763,7 @@ void ChrCam_StartCut(ChrCamChr *chr) {
             Vec4_Sub(&vecADelta, &tmpA, &vecA);
             unk8C = -1;
         }
-        Vec4_Copy(&vecB, *(Vec4 **)((u8 *)BtlOpp_GetObj(chr) + 0xFA0));
+        Vec4_Copy(&vecB, *(Vec4 **)((u8 *)BtlOpp_GetObj(chr) + OBJ_UNKFA0_OFS));
     } else if (flags & CHRCUTDEF_MID) {
         yaw = BtlChar_GetPos(chr)->yaw;
         scales[0] = BtlCharApi_GetHeight(chr->objId);
@@ -791,7 +801,7 @@ void ChrCam_StartCut(ChrCamChr *chr) {
             BtlCharApi_GetNodePos(chr->objId, def->nodeA2, &tmpB);
             Vec4_Sub(&vecADelta, &tmpB, &vecA);
         }
-        Vec4_Copy(&vecB, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + 0xFA0));
+        Vec4_Copy(&vecB, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + OBJ_UNKFA0_OFS));
     }
     if (flags & CHRCUTDEF_C_OPP) {
         if (flags & CHRCUTDEF_C_TRACK) {

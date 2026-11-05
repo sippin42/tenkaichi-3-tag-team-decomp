@@ -151,7 +151,14 @@ typedef struct BtlMemberSetup {
 typedef struct BtlMemberObj {
     /* 0x000 */ u8 unk0[0xA24];
     /* 0xA24 */ s32 unkA24;
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown by 0xA0 -- this opaque span covers btl_obj.h's
+       BtlObjState.views[], grown from 2 to 4 for up to 4 independent local camera views. Another
+       partial view of this object missed by the original audit until it surfaced live as a crash. */
+#ifdef PORT
+    /* 0xA28 */ u8 unkA28[(0xC9C + 0xA0) - 0xA28];
+#else
     /* 0xA28 */ u8 unkA28[0xC9C - 0xA28];
+#endif
     /* 0xC9C */ u32 unkC9C;
 } BtlMemberObj;
 

@@ -273,9 +273,17 @@ void BtlOpp_GetNodePos(BtlFlagChr *chr, s32 node, Vec4 *out) {
     BtlCharApi_GetNodePos(OPPONENT(chr)->objId, node, out);
 }
 
-/* Copies the vector the opponent's object points at with +0xFA0. */
+/* Copies the vector the opponent's object points at with +0xFA0 (vanilla).
+   Phase 1 sub-step 6 (PHASE1_PLAN.md): raw literal into the object, not a named field -- same bug
+   class as bobj_a.c's BOBJ_NODE_TABLE, missed by the #define-only audit since this one is inline.
+   btl_char_move.h's BtlMoveObj.unkFA0 (same object, same address, named field there) already shows
+   the fix: +0xA0 under PORT, for btl_obj.h's BtlObjState.views[] growing from 2 to 4. */
 void BtlOpp_GetObjVecFA0(BtlFlagChr *chr, Vec4 *out) {
+#ifdef PORT
+    Vec4_Copy(out, *(Vec4 **)((u8 *)BtlObj_Get(OPPONENT(chr)->objId) + 0xFA0 + 0xA0));
+#else
     Vec4_Copy(out, *(Vec4 **)((u8 *)BtlObj_Get(OPPONENT(chr)->objId) + 0xFA0));
+#endif
 }
 
 /* The opponent's +0xD88. */

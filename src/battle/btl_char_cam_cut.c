@@ -5,6 +5,16 @@
  * note at the top of btl_char_cam.c; the three can be merged now that it matches). It emits two .lit4 words, both 0.001f
  * (0x2FD08C, 0x2FD090). */
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): raw literal into the object, not a named field -- same bug class as
+   bobj_a.c's BOBJ_NODE_TABLE, missed by the #define-only audit since these are inline. btl_char_move.h's
+   BtlMoveObj.unkFA0 (same object, same address, named field there) already shows the fix: +0xA0 under PORT,
+   for btl_obj.h's BtlObjState.views[] growing from 2 to 4. */
+#ifdef PORT
+#define OBJ_UNKFA0_OFS (0xFA0 + 0xA0)
+#else
+#define OBJ_UNKFA0_OFS 0xFA0
+#endif
+
 /* Evaluates the running camera cut: refreshes the node positions, interpolates eye / target / look-at and the
    three angles by the cut's progress, derives the rotation, raises the cut's flags and counts its timer down.
    The masked node id is written out at each of the two calls (`node & CHRCUT_NODE_MASK`): a variable for it
@@ -141,13 +151,13 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     }
     if (refreshed) {
         if (usedOpp) {
-            Vec4_Copy(&cut->vecB, *(Vec4 **)((u8 *)BtlOpp_GetObj(chr) + 0xFA0));
+            Vec4_Copy(&cut->vecB, *(Vec4 **)((u8 *)BtlOpp_GetObj(chr) + OBJ_UNKFA0_OFS));
         } else if (usedMid) {
-            Vec4_Copy(&tmp0, *(Vec4 **)((u8 *)BtlOpp_GetObj(chr) + 0xFA0));
-            Vec4_Copy(&tmp1, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + 0xFA0));
+            Vec4_Copy(&tmp0, *(Vec4 **)((u8 *)BtlOpp_GetObj(chr) + OBJ_UNKFA0_OFS));
+            Vec4_Copy(&tmp1, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + OBJ_UNKFA0_OFS));
             Vec4_Lerp(&cut->vecB, &tmp0, &tmp1, 0.5f);
         } else {
-            Vec4_Copy(&cut->vecB, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + 0xFA0));
+            Vec4_Copy(&cut->vecB, *(Vec4 **)((u8 *)BtlChar_GetObj(chr) + OBJ_UNKFA0_OFS));
         }
         Vec4_SetZeroW1(&cut->vecBDelta);
     }

@@ -70,12 +70,21 @@ typedef struct StgPanBlurView {
     /* 0xB0 */ StgPanBlurLayer layer[2];
 } StgPanBlurView; /* size 0x110 */
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): view[] grows from 2 to 4 for up to 4 local camera views -- this is
+   its own standalone heap block (not a partial view of BtlCam or any other shared object), so growing it
+   needs no change anywhere else. */
 typedef struct StgPanBlur {
     /* 0x000 */ GfxPostClut tex;
-    /* 0x4C0 */ StgPanBlurView view[2];
-    /* 0x6E0 */ s32 split; /* Battle_IsSplitScreen() at creation */
-    /* 0x6E4 */ u8 pad6E4[0x1C];
-} StgPanBlur; /* size 0x700 */
+#ifdef PORT
+    /* 0x4C0 */ StgPanBlurView view[4];
+    /* 0x900 */ s32 split; /* Battle_IsSplitScreen() at creation */
+    /* 0x904 */ u8 pad904[0x1C];
+#else
+    /* 0x4C0 (vanilla) */ StgPanBlurView view[2];
+    /* 0x6E0 (vanilla) */ s32 split; /* Battle_IsSplitScreen() at creation */
+    /* 0x6E4 (vanilla) */ u8 pad6E4[0x1C];
+#endif
+} StgPanBlur; /* size 0x700 (vanilla); grown under PORT */
 
 typedef struct ObjOutline {
     /* 0x000 */ u8 unk0[0x40];
