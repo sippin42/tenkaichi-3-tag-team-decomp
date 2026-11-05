@@ -4,6 +4,9 @@
 #include "sys/dma.h"
 #include "sys/job.h"
 #include "sys/pad.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 /*
  * Battle scene top level, 0x12B570..0x12BD58. The frame order, the pause/restart/exit protocol and the
@@ -202,20 +205,43 @@ s32 Battle_Update(void) {
     BtlLoad_PollCharaRequest();
     BtlLoad_PollObjectRequest();
     BtlStage_Update();
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): up to 4 independent local views with Tag Team on, instead
+       of the vanilla fixed pair -- Bt3TagTeam_FighterCount() is 2 when disabled, byte-identical to the
+       two calls below. */
+#ifdef PORT
+    {
+        s32 viewCount = Battle_IsSplitScreen() ? Bt3TagTeam_FighterCount() : 1;
+        for (i = 0; i < viewCount; i++) {
+            BtlCam_SelectView(i);
+            BtlCam_UpdateView(i);
+        }
+    }
+#else
     BtlCam_SelectView(0);
     BtlCam_UpdateView(0);
     BtlCam_SelectView(1);
     BtlCam_UpdateView(1);
+#endif
     singleView = BtlCam_UpdateOverride();
     BtlChars_EndFrame();
     BtlObj_UpdateAll();
     if (Battle_IsSplitScreen() && !singleView) {
+#ifdef PORT
+        s32 viewCount = Bt3TagTeam_FighterCount();
+        for (i = 0; i < viewCount; i++) {
+            BtlCam_SelectView(i);
+            BtlCam_ApplyView(0);
+            BtlObj_UpdateVisibility(i);
+        }
+        BtlObj_FinishVisibility(1);
+#else
         for (i = 0; i < 2; i++) {
             BtlCam_SelectView(i);
             BtlCam_ApplyView(0);
             BtlObj_UpdateVisibility(i);
         }
         BtlObj_FinishVisibility(1);
+#endif
     } else {
         BtlObj_UpdateVisibility(0);
         BtlObj_FinishVisibility(0);
@@ -273,13 +299,18 @@ s32 Battle_Draw(void) {
     return 0;
 }
 
-/* Draws the frame with two views: the stage pass and the fighter pass run once per view, the rest once. */
+/* Draws the frame with up to 4 views: the stage pass and the fighter pass run once per view, the rest once. */
 s32 Battle_DrawSplit(void) {
     s32 i;
+#ifdef PORT
+    s32 viewCount = Bt3TagTeam_FighterCount();
+#else
+    const s32 viewCount = 2;
+#endif
 
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(1);
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < viewCount; i++) {
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         StgModel_Cull(gBtlCamView);
@@ -301,7 +332,7 @@ s32 Battle_DrawSplit(void) {
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(4);
     Gfx_AddDefaultEnv();
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < viewCount; i++) {
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         BtlScene_Draw(i == 0);

@@ -95,6 +95,17 @@ typedef struct View {
 #define VIEW_LAYOUT_FULL  0 /* scissor x 0..511, centre 2048 */
 #define VIEW_LAYOUT_LEFT  1 /* scissor x 0..254, centre 1920 */
 #define VIEW_LAYOUT_RIGHT 2 /* scissor x 257..511, centre 2176 */
+#ifdef PORT
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): quadrants for up to 4 local views, halving the screen on both
+   axes the same way LEFT/RIGHT already halve it on X alone. Kept as private templates in btl_cam.c
+   (not grown into BtlCam.layouts[], which nothing outside that file indexes) rather than real slots
+   in the shared struct, unlike views[] itself (which gfxm_a.c, gfxm_b.c, eft_b.c, stg_b.c and stg_c.c
+   all index directly, so it has to be a real, shared array). */
+#define VIEW_LAYOUT_TOP_LEFT     3 /* scissor x 0..254, y 0..222 */
+#define VIEW_LAYOUT_TOP_RIGHT    4 /* scissor x 257..511, y 0..222 */
+#define VIEW_LAYOUT_BOTTOM_LEFT  5 /* scissor x 0..254, y 225..447 */
+#define VIEW_LAYOUT_BOTTOM_RIGHT 6 /* scissor x 257..511, y 225..447 */
+#endif
 
 /* One player's battle view. */
 typedef struct BtlCamView {

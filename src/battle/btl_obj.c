@@ -956,7 +956,14 @@ void BtlObj_UpdateVisibility(s32 view) {
     if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
         return;
     }
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): `view == 1` only ever distinguished the vanilla two views
+       (0 and 1), collapsing anything else to index 0 -- identical to `view` itself for those two
+       inputs (so flag OFF is byte-identical), but wrong once views 2/3 exist. */
+#ifdef PORT
+    idx = view;
+#else
     idx = view == 1;
+#endif
     vis->views[idx] = gBtlCamView;
     for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
          node = (BtlObjNode *)List_GetNext(&node->link)) {
@@ -983,7 +990,13 @@ void BtlObj_FinishVisibility(s32 split) {
         return;
     }
     vis->flags = 0;
+    /* Phase 1 sub-step 6 (PHASE1_PLAN.md): Bt3TagTeam_FighterCount() is 2 when disabled, byte-identical
+       to the original here; 4 with Tag Team on, for up to 4 independent local views. */
+#ifdef PORT
+    vis->viewCount = (split == 0) ? 1 : Bt3TagTeam_FighterCount();
+#else
     vis->viewCount = (split == 0) ? 1 : 2;
+#endif
     for (i = 0; i < vis->viewCount; i++) {
         for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
              node = (BtlObjNode *)List_GetNext(&node->link)) {

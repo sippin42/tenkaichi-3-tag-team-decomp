@@ -4,6 +4,7 @@
 #include "battle/btl_cam.h"
 #ifdef PORT
 #include "battle/stg_a.h" /* (script mods' camera: the stage) */
+#include "bt3_tagteam.h"
 #endif
 #include "battle/btl_demo_cam.h"
 #include "sys/heap.h"
@@ -245,6 +246,10 @@ void View_InitLayout(View *view, s32 layout) {
     Vec4 size;
     s32 split;
     s32 left;
+#ifdef PORT
+    s32 quad = 0;
+    s32 top = 0;
+#endif
 
     view->aspect = 1.1666667f;
     switch (layout) {
@@ -260,6 +265,34 @@ void View_InitLayout(View *view, s32 layout) {
             split = 1;
             left = 0;
             break;
+#ifdef PORT
+        /* Quadrants: halve on Y the same way LEFT/RIGHT already halve on X (a 2-pixel gap at the
+           centre, mirroring the existing 254/257 X gap), and halve X the same as LEFT/RIGHT. */
+        case VIEW_LAYOUT_TOP_LEFT:
+            split = 1;
+            left = 1;
+            quad = 1;
+            top = 1;
+            break;
+        case VIEW_LAYOUT_TOP_RIGHT:
+            split = 1;
+            left = 0;
+            quad = 1;
+            top = 1;
+            break;
+        case VIEW_LAYOUT_BOTTOM_LEFT:
+            split = 1;
+            left = 1;
+            quad = 1;
+            top = 0;
+            break;
+        case VIEW_LAYOUT_BOTTOM_RIGHT:
+            split = 1;
+            left = 0;
+            quad = 1;
+            top = 0;
+            break;
+#endif
         default:
             return;
     }
@@ -271,6 +304,19 @@ void View_InitLayout(View *view, s32 layout) {
         view->scissorX1 = 511;
         view->scissorY0 = 0;
         view->scissorY1 = 447;
+#ifdef PORT
+    } else if (quad) {
+        size.x = 1919.0f;
+        size.y = 1919.0f;
+        size.z = 0.1f;
+        size.w = 16777215.0f;
+        View_SetProjection(view, &size, 433.0f, 1.0f, view->aspect, left ? 1920.0f : 2176.0f,
+                           top ? 1920.0f : 2176.0f, 1.0f, 10877000.0f, 0.3f, 65536.0f, 1.0f);
+        view->scissorX0 = left ? 0 : 257;
+        view->scissorX1 = left ? 254 : 511;
+        view->scissorY0 = top ? 0 : 225;
+        view->scissorY1 = top ? 222 : 447;
+#endif
     } else {
         size.x = 1919.0f;
         size.y = 2047.0f;
@@ -294,12 +340,33 @@ void View_InitLayout(View *view, s32 layout) {
     }
 }
 
+#ifdef PORT
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): the 4 quadrant templates, built once on first use. Kept here
+   rather than in BtlCam.layouts[] -- see the note at VIEW_LAYOUT_TOP_LEFT in btl_cam.h. */
+static View sPortQuadLayouts[4];
+static s32 sPortQuadReady;
+#endif
+
 /* Copies a layout template over a battle view and records whether it is a half-screen one. */
 void BtlCam_SetViewLayout(BtlCamView *view, s32 layout) {
     if (layout != 0) {
         if (layout < 0) {
             return;
         }
+#ifdef PORT
+        if (layout >= VIEW_LAYOUT_TOP_LEFT && layout <= VIEW_LAYOUT_BOTTOM_RIGHT) {
+            if (!sPortQuadReady) {
+                View_InitLayout(&sPortQuadLayouts[0], VIEW_LAYOUT_TOP_LEFT);
+                View_InitLayout(&sPortQuadLayouts[1], VIEW_LAYOUT_TOP_RIGHT);
+                View_InitLayout(&sPortQuadLayouts[2], VIEW_LAYOUT_BOTTOM_LEFT);
+                View_InitLayout(&sPortQuadLayouts[3], VIEW_LAYOUT_BOTTOM_RIGHT);
+                sPortQuadReady = 1;
+            }
+            view->split = 1;
+            view->view = sPortQuadLayouts[layout - VIEW_LAYOUT_TOP_LEFT];
+            return;
+        }
+#endif
         if (layout >= 3) {
             return;
         }
@@ -310,14 +377,28 @@ void BtlCam_SetViewLayout(BtlCamView *view, s32 layout) {
     view->view = *(layout + gBtlCam->layouts);
 }
 
-/* Builds the three layout templates and gives the two battle views their layout for the screen mode. */
+/* Builds the three layout templates and gives the battle views their layout for the screen mode. */
 void BtlCam_InitViews(void) {
     s32 i;
+#ifdef PORT
+    s32 viewCount = Battle_IsSplitScreen() ? Bt3TagTeam_FighterCount() : 1;
+#endif
 
     View_InitLayout(&gBtlCam->layouts[0], VIEW_LAYOUT_FULL);
     View_InitLayout(&gBtlCam->layouts[1], VIEW_LAYOUT_LEFT);
     View_InitLayout(&gBtlCam->layouts[2], VIEW_LAYOUT_RIGHT);
     if (Battle_IsSplitScreen()) {
+#ifdef PORT
+        if (viewCount == 4) {
+            static const s32 kQuad[4] = {VIEW_LAYOUT_TOP_LEFT, VIEW_LAYOUT_TOP_RIGHT, VIEW_LAYOUT_BOTTOM_LEFT,
+                                          VIEW_LAYOUT_BOTTOM_RIGHT};
+            for (i = 0; i < 4; i++) {
+                gBtlCam->views[i].index = i;
+                BtlCam_SetViewLayout(&gBtlCam->views[i], kQuad[i]);
+            }
+            return;
+        }
+#endif
         for (i = 0; i < 2; i++) {
             gBtlCam->views[i].index = i;
             BtlCam_SetViewLayout(&gBtlCam->views[i], i == 0 ? VIEW_LAYOUT_LEFT : VIEW_LAYOUT_RIGHT);
@@ -338,8 +419,11 @@ void BtlCam_InitViews(void) {
    on it again each frame (never on itself). A projection the game made anew (a new picture shape, a split-screen
    layout copied over the view) is recognised by not being the zoomed one, and becomes the base. Returns 1 when
    the view's projection was replaced since the last call (the caller zooms and builds again). */
-static Mtx44 sPortBase[2][2], sPortZoomed[2][2];
-static s32 sPortZoomOn[2];
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): grown from 2 to 4 for up to 4 independent local views; the
+   `& 1` mask every reader used (below and in Port_CamCull / BtlCam_PortCollide) is dropped since it
+   was a no-op for index 0/1 anyway and would have aliased views 2/3 onto 0/1's zoom state. */
+static Mtx44 sPortBase[4][2], sPortZoomed[4][2];
+static s32 sPortZoomOn[4];
 
 static s32 Mtx_PortSame(Mtx44 *a, Mtx44 *b) {
     s32 i;
@@ -352,7 +436,7 @@ static s32 Mtx_PortSame(Mtx44 *a, Mtx44 *b) {
 }
 
 static s32 BtlCam_PortZoom(BtlCamView *view, s32 zoom) {
-    s32 k = view->index & 1;
+    s32 k = view->index;
     s32 replaced = 0;
     f32 z;
     if (sPortZoomOn[k]) {
@@ -386,13 +470,13 @@ static s32 BtlCam_PortZoom(BtlCamView *view, s32 zoom) {
    BtlCam_UpdateView. How much wider than the game's the selected view is drawn: the culling of what is drawn (the
    stage's frustum, src/battle/stg_a.c; the effects' clip planes, eft_a.c) widens by as much, or what the wider view
    shows at its edges is left out. 1 without (never narrower than the game's). */
-static s32 sPortZoomView[2] = {1000, 1000};
+static s32 sPortZoomView[4] = {1000, 1000, 1000, 1000};
 f32 Port_CamCull(void) {
     s32 zoom;
     if (gBtlCam == NULL || gBtlCam->cur == NULL) {
         return 1.0f;
     }
-    zoom = sPortZoomView[gBtlCam->cur->index & 1];
+    zoom = sPortZoomView[gBtlCam->cur->index];
     return zoom > 0 && zoom < 1000 ? 1000.0f / (f32)zoom : 1.0f;
 }
 
@@ -405,10 +489,10 @@ f32 Port_CamCull(void) {
 static void BtlCam_PortCollide(BtlCamView *view, s32 objId) {
     extern void *BtlChar_FindByObjId(s32 objId);
     extern s32 gStgColMode;
-    static f32 sHeld[2] = {1.0f, 1.0f};
-    static s32 sClear[2];
+    static f32 sHeld[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    static s32 sClear[4];
     u8 *chr = BtlChar_FindByObjId(objId);
-    s32 v = view->index & 1, mode, hit, i;
+    s32 v = view->index, mode, hit, i;
     Vec4 target, at;
     f32 f = 1.0f, len = 0.0f, got = 0.0f;
 
@@ -447,7 +531,7 @@ void BtlCam_BuildView(BtlCamView *view, s32 apply) {
     View_SetTransform(&view->view.world2view, &view->view.world2view2, &view->pos, &view->rot);
 #ifdef PORT
     {
-        s32 zoom = sPortZoomView[view->index & 1];
+        s32 zoom = sPortZoomView[view->index];
         BtlCam_PortZoom(view, zoom); /* (the zoom kept in the view: every pass that builds from its parts agrees) */
         View_UpdateMatrices(&view->view, &view->pos);
         if (BtlCam_PortZoom(view, zoom)) { /* (the projection was built again inside: zoomed again) */
@@ -484,10 +568,20 @@ void BtlCam_Term(void) {
     DemoCam_Term();
 }
 
-/* Per frame: copies one side's fighter camera pose and priority into the selected view and builds it. */
+/* Per frame: copies one side's fighter camera pose and priority into the selected view and builds it.
+   Phase 1 sub-step 6 (PHASE1_PLAN.md): with Tag Team on, `side` is really a view/fighter index 0..3 --
+   BattleSide_GetObjId(side) only ever knew sides 0/1's own (bench-swap-aware) active member, which
+   stops meaning "this view's fighter" once a side has 2 *simultaneous* members (sub-step 2). Resolved
+   the same way every other sub-step resolves "which of the 4 fighters": Bt3TagTeam_GetRealObjId. Flag
+   off is untouched -- that function's own fallback for the disabled case is `return fighterIndex`,
+   NOT bench-aware, so the old BattleSide_GetObjId(side) call has to stay for that case. */
 void BtlCam_UpdateView(s32 side) {
     BtlCamView *view = gBtlCam->cur;
+#ifdef PORT
+    s32 objId = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetRealObjId(side) : BattleSide_GetObjId(side);
+#else
     s32 objId = BattleSide_GetObjId(side);
+#endif
 
     if (Battle_IsSplitScreen()) {
         BtlCam_SetLayout(1, 0);
@@ -495,12 +589,13 @@ void BtlCam_UpdateView(s32 side) {
     BtlCharApi_GetCamPose(objId, &view->pos, &view->rot);
 #ifdef PORT
     {   /* PC only: the script mods' on_camera (port/src/mods_game.c, docs/port/mods.md) may change this view's copy of
-           the pose, which is only drawn: nothing of the fight reads it back. */
+           the pose, which is only drawn: nothing of the fight reads it back. Mods are a 2-player-only feature
+           (Port_ModsCamera/Zoom/Collide already no-op for side >= 2), so views 2/3 simply get no mod hook. */
         extern void Port_ModsCamera(s32 side, s32 objId, s32 pos, s32 rot); /* (addresses in game memory) */
         extern s32 Port_ModsCamZoom(s32 side);
         extern s32 Port_ModsCamCollide(s32 side);
         Port_ModsCamera(side, objId, (s32)(u32)&view->pos, (s32)(u32)&view->rot);
-        sPortZoomView[view->index & 1] = Port_ModsCamZoom(side); /* (the zoom, the stage: what they also asked) */
+        sPortZoomView[view->index] = Port_ModsCamZoom(side); /* (the zoom, the stage: what they also asked) */
         if (Port_ModsCamCollide(side)) {
             BtlCam_PortCollide(view, objId);
         }
@@ -594,13 +689,23 @@ s32 BtlCam_GetDefaultView(void) {
     return 0;
 }
 
-/* Split-screen only: switches the selected view between its half (1) and the full screen (0), rebuilding it. */
+/* Split-screen only: switches the selected view between its half/quadrant (1) and the full screen (0),
+   rebuilding it. */
 void BtlCam_SetLayout(s32 split, s32 apply) {
     if (Battle_IsSplitScreen()) {
         BtlCamView *view = gBtlCam->cur;
 
         if (split != view->split) {
             if (split == 1) {
+#ifdef PORT
+                /* Phase 1 sub-step 6: with Tag Team on, up to 4 views share the screen in quadrants
+                   instead of halves -- same index order as BtlCam_InitViews' kQuad. */
+                if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+                    static const s32 kQuad[4] = {VIEW_LAYOUT_TOP_LEFT, VIEW_LAYOUT_TOP_RIGHT, VIEW_LAYOUT_BOTTOM_LEFT,
+                                                  VIEW_LAYOUT_BOTTOM_RIGHT};
+                    BtlCam_SetViewLayout(view, kQuad[view->index & 3]);
+                } else
+#endif
                 BtlCam_SetViewLayout(view, view->index == 0 ? VIEW_LAYOUT_LEFT : VIEW_LAYOUT_RIGHT);
             } else {
                 BtlCam_SetViewLayout(view, VIEW_LAYOUT_FULL);
@@ -616,8 +721,13 @@ s32 BtlCam_GetPriorityView(void) {
     s32 bestPri = -9999;
     s32 count = 0;
     s32 i;
+#ifdef PORT
+    s32 viewCount = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterCount() : 2;
+#else
+    s32 viewCount = 2;
+#endif
 
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < viewCount; i++) {
         s32 pri = gBtlCam->views[i].priority;
 
         if (bestPri < pri) {
