@@ -14,11 +14,30 @@
  * ChrCam_CalcCut matches they can be one file again.
  */
 
-/* Offset of the follow camera from the fighter for a distance preset; returns the pitch. */
+/* Offset of the follow camera from the fighter for a distance preset; returns the pitch.
+   Phase 1 sub-step 6 (PHASE1_PLAN.md): the distance never depended on the screen layout, and a Tag
+   Team quadrant (a quarter of the screen, not a half) framed the fighter far too close. Only out->z
+   (how far back) grows for it; height and pitch stay exactly as tuned for every other layout --
+   scaling them too tilted the view down at the floor (the framing problems seen along the way came
+   from View_InitLayout's quadrant centre, btl_cam.c, not from here). */
 f32 ChrCam_GetOffset(ChrCamChr *chr, Vec4 *out, s32 mode) {
     f32 scale;
     f32 dist;
     f32 pitch;
+#ifdef PORT
+    f32 zScale = 1.0f;
+
+    {
+        extern int Bt3TagTeam_Enabled(void);
+        extern int Bt3TagTeam_FighterCount(void);
+        extern int Battle_IsSplitScreen(void);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
+            /* quadrant: a quarter of the screen's area, not a half. Set by the owner by eye in a
+               live-tuning session against the full single view (the same for all four quadrants). */
+            zScale = 1.85f;
+        }
+    }
+#endif
 
     scale = BtlCharApi_GetHeight(chr->objId);
     pitch = 0.0f;
@@ -46,6 +65,9 @@ f32 ChrCam_GetOffset(ChrCamChr *chr, Vec4 *out, s32 mode) {
             pitch = scale * -0.001f + -0.05f;
             break;
     }
+#ifdef PORT
+    out->z *= zScale;
+#endif
     out->w = 1.0f;
     return pitch;
 }

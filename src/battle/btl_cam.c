@@ -306,12 +306,30 @@ void View_InitLayout(View *view, s32 layout) {
         view->scissorY1 = 447;
 #ifdef PORT
     } else if (quad) {
+        /* Found live during the first playtest (PHASE1_PLAN.md): size.y was ALSO narrowed here,
+           compounding with size.x's narrowing to double the effective zoom-in (too close). LEFT/
+           RIGHT never narrow size.y despite scissoring Y too little to matter there, but the real
+           lesson from them is that scissor cropping and FOV narrowing are independent -- the
+           scissor rect alone decides what part of the screen is kept, size.x/size.y decide the
+           FOV. size.y is kept at the same value as the unsplit case for exactly that reason. */
+        /* Centres: the quadrant's own centre pixel in GS units, the same way LEFT/RIGHT centre a half (centerX
+           1920/2176 = column 128/384 of 0..254/257..511; centerY 1936/2160 = row 112/336 of 0..222/225..447 -- the Y
+           shift is 112, not 128, as l/r/t/b below use +-224 for Y against +-256 for X). With the 256-px panel width
+           of the proven half layouts, ChrCam_CalcLockOn's width-256 framing gives the full single view's
+           composition (checked on the owner's screenshots: own fighter ~66% / opponent ~31% of the width in both).
+           On top of that, a nudge in GS pixels subtracted from each centre, the same for all four quadrants, set
+           by the owner by eye in a live-tuning session against the full single view: X 0, Y -15 (the picture 15
+           px lower). Earlier rounds of this sub-step tried X 60 and Y 140 by feedback alone: Y 140 put the optical
+           axis above the panel's top edge (only floor visible, head cut off) and X 60 shifted every fighter ~24%
+           of the panel to the left (PHASE1_SUBSTEP6_CAMERA_HANDOFF.md). */
+#define QUAD_CENTER_NUDGE_X 0.0f
+#define QUAD_CENTER_NUDGE_Y -15.0f
         size.x = 1919.0f;
-        size.y = 1919.0f;
+        size.y = 2047.0f;
         size.z = 0.1f;
         size.w = 16777215.0f;
-        View_SetProjection(view, &size, 433.0f, 1.0f, view->aspect, left ? 1920.0f : 2176.0f,
-                           top ? 1920.0f : 2176.0f, 1.0f, 10877000.0f, 0.3f, 65536.0f, 1.0f);
+        View_SetProjection(view, &size, 433.0f, 1.0f, view->aspect, (left ? 1920.0f : 2176.0f) - QUAD_CENTER_NUDGE_X,
+                           (top ? 1936.0f : 2160.0f) - QUAD_CENTER_NUDGE_Y, 1.0f, 10877000.0f, 0.3f, 65536.0f, 1.0f);
         view->scissorX0 = left ? 0 : 257;
         view->scissorX1 = left ? 254 : 511;
         view->scissorY0 = top ? 0 : 225;

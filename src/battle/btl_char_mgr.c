@@ -590,6 +590,31 @@ void BtlChar_ResetObjWork(BtlMgrChr *chr) {
     BtlObj_InitChains(BtlChar_GetObj(chr));
 }
 
+#ifdef PORT
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): BtlChars_UpdateFreeze's own level[] was a 2-element local
+   array, but every loop in it already ran to BtlChar_GetCount() -- up to 4 with Tag Team on,
+   reading/writing level[2]/level[3] past the end of it. Pure stack buffer overflow (not a
+   shared-struct offset issue like every other bug this phase found), undetectable by those
+   audits, and never caught by BT3_SYNCTEST because that function runs every frame regardless of
+   combat: the garbage past the array made its `max` spuriously nonzero from the first frame,
+   latching every fighter's freeze forever (ChrCam_Update returns immediately on a frozen fighter)
+   -- exactly the first live playtest's symptom (all 4 cameras static at a zeroed pose). Recomputed
+   here instead of stored in a grown array: resizing level[] itself, however done (an unconditional
+   size 4, extra scalars for slots 2/3, renaming or dropping the unrelated `bytes` pointer-cast
+   variable), made the build tool's own ptr32.transform type-check fail with the same spurious
+   "redefinition of 'bytes'" error every time, for reasons that didn't trace back to any of those
+   specific changes. This sidesteps it by never touching level[]'s declaration at all. */
+static s32 BtlChars_GetHitStopLevel(BtlMgrChr *chr) {
+    if (BtlChar_TestFlag(chr, 0x125)) {
+        return 2;
+    }
+    if (BtlChar_TestFlag(chr, 0x126)) {
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 /* Decides which fighters are frozen (hit-stop) and counts the freeze timers down. */
 void BtlChars_UpdateFreeze(void) {
     s32 level[2];
@@ -603,6 +628,17 @@ void BtlChars_UpdateFreeze(void) {
     memset(bytes, 0, sizeof(level));
     for (i = 0; i < BtlChar_GetCount(); i++) {
         chr = BtlChar_Get(i);
+#ifdef PORT
+        {
+            s32 lv = BtlChars_GetHitStopLevel(chr);
+            if (i < 2) {
+                level[i] = lv;
+            }
+            if (max < lv) {
+                max = lv;
+            }
+        }
+#else
         if (BtlChar_TestFlag(chr, 0x125)) {
             level[i] = 2;
         } else if (BtlChar_TestFlag(chr, 0x126)) {
@@ -611,6 +647,7 @@ void BtlChars_UpdateFreeze(void) {
         if (max < level[i]) {
             max = level[i];
         }
+#endif
     }
     if (max > 0) {
         for (i = 0; i < BtlChar_GetCount(); i++) {
@@ -620,7 +657,11 @@ void BtlChars_UpdateFreeze(void) {
         }
         for (i = 0; i < BtlChar_GetCount(); i++) {
             chr = BtlChar_Get(i);
+#ifdef PORT
+            if (max == (i < 2 ? level[i] : BtlChars_GetHitStopLevel(chr))) {
+#else
             if (max == level[i]) {
+#endif
                 chr->freezeNext = 0;
                 chr->freezeDelay = 0;
                 if (max >= 2) {

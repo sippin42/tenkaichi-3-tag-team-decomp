@@ -47,9 +47,18 @@ typedef struct EftBView {
     /* 0x270 */ u8 unk270[0x20];
 } EftBView; /* size 0x290 */
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): a fourth partial view of BtlCam (battle/btl_cam.h), missed by
+   the original audit (which found gfxm_b.h's GfxLensCam and eft_g.c's EftCam) until found by
+   re-checking every file that indexes gBtlCam->views[] once StgBlur/StgHaze's heap overflows
+   (stg_c.c) showed the same class of bug could be lurking anywhere a view count was assumed fixed
+   at 2. views[] is the last field here, so growing it needs no other change in this struct. */
 typedef struct EftBCam {
     /* 0x000 */ u8 layouts[0x720];
-    /* 0x720 */ EftBView views[2];
+#ifdef PORT
+    /* 0x720 */ EftBView views[4];
+#else
+    /* 0x720 (vanilla) */ EftBView views[2];
+#endif
 } EftBCam;
 
 /* gCommonRes: only the stage model file (battle/battle_work.h BattleRes.stage). */

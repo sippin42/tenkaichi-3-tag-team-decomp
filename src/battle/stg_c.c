@@ -17,6 +17,20 @@
  * stage collision.
  */
 
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): how many of this file's per-view effect states (StgBlur,
+   StgHaze) to allocate and initialise -- 2 vanilla, 4 with Tag Team on. Found live: StgBlur_Draw
+   and friends already index gStgBlur[view]/gStgHaze[view] with view up to 3 (gBtlCam really has 4
+   views now), but both were heap-allocated for exactly 2, a genuine heap buffer overflow that
+   crashed deep in the GS/DMA packet code once a view's blur state was actually touched. Growing the
+   allocation only guarantees no crash/corruption; the positioning math inside StgBlur_Draw (and
+   likely StgHaze's own view-rectangle code) is still a separate, deliberately deferred visual gap,
+   not yet quadrant-aware. */
+#ifdef PORT
+#define STG_PERVIEW_COUNT 4
+#else
+#define STG_PERVIEW_COUNT 2
+#endif
+
 extern void *memset(void *dst, s32 c, u32 n);
 extern void Vec4_Copy(Vec4 *dst, Vec4 *src);
 extern void Vec4_Sub(Vec4 *dst, Vec4 *a, Vec4 *b);
@@ -311,13 +325,19 @@ void StgHaze_BuildClut(StgHaze *haze, StgCurve *curve, f32 scale) {
     }
 }
 
-/* Allocates and creates the two haze views. */
+/* Allocates and creates the haze views: 2 vanilla, 4 with Tag Team on.
+   Same bug as StgBlur_Init further down this file (PHASE1_PLAN.md): StgHaze's setters and StgHaze_Draw index gStgHaze[view] with
+   view up to 3, but this heap allocation was hardcoded for exactly 2 -- another genuine heap
+   overflow, not yet confirmed crashing live (StgBlur was), but the exact same shape, found by
+   searching for the same Heap_Alloc(sizeof(X) * 2, ...) pattern once StgBlur's crash showed what
+   to look for. Fixed the same way: grow the allocation and the init loop, leave the view's own
+   positioning math (not yet quadrant-aware) as a separate, deliberately deferred visual gap. */
 void StgHaze_Init(u16 clutBase) {
     s32 i;
 
-    gStgHaze = Heap_Alloc(sizeof(StgHaze) * 2, 0x40, 0, 2);
-    memset(gStgHaze, 0, sizeof(StgHaze) * 2);
-    for (i = 0; i < 2; i++) {
+    gStgHaze = Heap_Alloc(sizeof(StgHaze) * STG_PERVIEW_COUNT, 0x40, 0, 2);
+    memset(gStgHaze, 0, sizeof(StgHaze) * STG_PERVIEW_COUNT);
+    for (i = 0; i < STG_PERVIEW_COUNT; i++) {
         StgHaze_Create(&gStgHaze[i], clutBase);
     }
     StgHaze_Reset();
@@ -937,12 +957,19 @@ void StgBlur_PutStripTag(StgBlurDraw *d, s32 nVerts, s32 unused) {
 void StgBlur_Nop(StgBlurDraw *d) {
 }
 
-/* Allocates the two blur views. */
+/* Allocates the blur views (STG_PERVIEW_COUNT of them, see the top of this file): found live
+   during sub-step 6's playtest (PHASE1_PLAN.md) as a genuine heap buffer overflow, the same shape
+   as StgHaze_Init's above -- this one is what actually crashed deep in the GS/DMA packet code once
+   a view's blur state was read/written past this allocation's old hardcoded-2 end. Still a known,
+   deliberately deferred gap: StgBlur_Draw's own width/xOffset math (just below) is still only
+   correct for 2 half-screen views, not 4 quadrants, so the blur effect itself will be positioned
+   wrong for views 2/3 until that's generalized too -- this fix only guarantees no crash and no
+   corruption, the same bar the struct-growth work held to before any visual polish. */
 void StgBlur_Init(void) {
-    StgBlur *blur = Heap_Alloc(sizeof(StgBlur) * 2, 0x20, 0, 2);
+    StgBlur *blur = Heap_Alloc(sizeof(StgBlur) * STG_PERVIEW_COUNT, 0x20, 0, 2);
 
     gStgBlur = blur;
-    memset(blur, 0, sizeof(StgBlur) * 2);
+    memset(blur, 0, sizeof(StgBlur) * STG_PERVIEW_COUNT);
     StgBlur_Reset();
 }
 
@@ -959,7 +986,7 @@ void StgBlur_Reset(void) {
     StgBlur *blur = gStgBlur;
     s32 i;
 
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < STG_PERVIEW_COUNT; i++) {
         blur->unk0 = 0;
         Vec4_Set(&blur->center, 0.0f, 0.0f, 1.0f, 0.0f);
         blur->passes = 3;
