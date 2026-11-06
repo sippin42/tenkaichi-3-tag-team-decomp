@@ -64,12 +64,23 @@ typedef struct BtlChangeQueue {
 
 /* Partial view of the roster (0x280 bytes). */
 typedef struct BtlCtlRoster {
+#ifdef PORT
+    /* Phase 1 sub-step 6b: the PC layout since sub-step 5 packed the clash block for 2 slots (btl_char_flag.h
+       BtlFlagRoster; btl_capi_b.h has the story): the console's +0x7C is the start of clash C, now clashC[0] at 0x98,
+       and everything after the block is 0x30 further. This view had stayed at the console's offsets. */
+    /* 0x000 */ u8 unk0[0x98];
+    /* 0x098 */ s32 unk7C[4];   /* [2]: path id for BtlStage_GetPath; [3]: point counter (BtlChar_PlaceOnPath) */
+    /* 0x0A8 */ u8 unk8C[0x168 - 0xA8];
+    /* 0x168 */ BtlChangeQueue change;
+    /* 0x2A8 */ u8 unk278[8];
+#else
     /* 0x000 */ u8 unk0[0x7C];
     /* 0x07C */ s32 unk7C[4];   /* [2] (+0x84): path id for BtlStage_GetPath; [3] (+0x88): point counter (BtlChar_PlaceOnPath) */
     /* 0x08C */ u8 unk8C[0x138 - 0x8C];
     /* 0x138 */ BtlChangeQueue change;
     /* 0x278 */ u8 unk278[8];
-} BtlCtlRoster; /* 0x280 */
+#endif
+} BtlCtlRoster; /* 0x280 (0x2B0 on PC) */
 
 BtlChangeReq *BtlChange_Alloc(void);
 BtlChangeReq *BtlChange_Pop(void);

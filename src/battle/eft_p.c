@@ -104,6 +104,22 @@ extern s32 BtlObj_GetNodeSide(s32 node);
 
 extern void *D_002C3B38[];
 
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): the held-disc lists of fighter objects 2 / 3 (Tag Team pairs), kept here
+   instead of growing the manager's head[2] / tail[2], so the manager is the original one with Tag Team off. */
+static EftDiscNode *sPortDiscHeadTT[2], *sPortDiscTailTT[2];
+#define EFT_DISC_HEAD(m, objId) (*((objId) >= 2 ? &sPortDiscHeadTT[(objId) - 2] : &(m)->head[objId]))
+#define EFT_DISC_TAIL(m, objId) (*((objId) >= 2 ? &sPortDiscTailTT[(objId) - 2] : &(m)->tail[objId]))
+/* EftDiscMgr_Init (eft_o_c.c): a new manager starts with them empty */
+void EftDiscMgr_PortResetTT(void) {
+    sPortDiscHeadTT[0] = sPortDiscHeadTT[1] = NULL;
+    sPortDiscTailTT[0] = sPortDiscTailTT[1] = NULL;
+}
+#else
+#define EFT_DISC_HEAD(m, objId) ((m)->head[objId])
+#define EFT_DISC_TAIL(m, objId) ((m)->tail[objId])
+#endif
+
 
 /* Clamp as the module writes it everywhere (the update callback has four more copies). */
 static inline f32 EftDisc_Clamp(f32 x, f32 lo, f32 hi) {
@@ -293,7 +309,7 @@ void EftDisc_SetHeldAtk(EftPTask *task, EftDiscAtk *atk) {
     if (gEftDisc == NULL) {
         return;
     }
-    n = gEftDisc->mgr->head[atk->objId];
+    n = EFT_DISC_HEAD(gEftDisc->mgr, atk->objId);
     if (n == NULL) {
         return;
     }
@@ -450,12 +466,12 @@ s32 EftDiscMgr_PushHeld(EftPTask *task, s32 objId, u8 kind) {
     if (kind == 1) {
         n->flags |= 0x10;
     }
-    if (mgr->head[objId] == NULL) {
-        mgr->head[objId] = n;
-        mgr->tail[objId] = n;
+    if (EFT_DISC_HEAD(mgr, objId) == NULL) {
+        EFT_DISC_HEAD(mgr, objId) = n;
+        EFT_DISC_TAIL(mgr, objId) = n;
     } else {
-        mgr->tail[objId]->next = n;
-        mgr->tail[objId] = n;
+        EFT_DISC_TAIL(mgr, objId)->next = n;
+        EFT_DISC_TAIL(mgr, objId) = n;
     }
     return 1;
 }
@@ -472,9 +488,9 @@ s32 EftDiscMgr_PopHeld(s32 objId) {
     if (mgr == NULL) {
         return 0;
     }
-    n = mgr->head[objId];
+    n = EFT_DISC_HEAD(mgr, objId);
     if (n != NULL) {
-        mgr->head[objId] = n->next;
+        EFT_DISC_HEAD(mgr, objId) = n->next;
         n->flags = 0;
         n->next = NULL;
         n->task = NULL;
@@ -556,7 +572,7 @@ s32 EftDisc_Throw(EftDiscAtk *a) {
     if (gEftDisc == NULL) {
         return 0;
     }
-    n = gEftDisc->mgr->head[a->objId];
+    n = EFT_DISC_HEAD(gEftDisc->mgr, a->objId);
     while (n != NULL && (n->flags & 0x30)) {
         n = n->next;
     }
@@ -649,7 +665,7 @@ s32 EftDisc_DropHeld(s32 objId) {
         return 0;
     }
     mgr = gEftDisc->mgr;
-    n = mgr->head[objId];
+    n = EFT_DISC_HEAD(mgr, objId);
     if (n == NULL) {
         return 0;
     }
@@ -663,7 +679,7 @@ s32 EftDisc_DropHeld(s32 objId) {
     }
     if (w->flags & EFT_DISC_ALIVE) {
         w->flags |= EFT_DISC_DEAD;
-        mgr->head[objId] = n->next;
+        EFT_DISC_HEAD(mgr, objId) = n->next;
         n->flags = 0;
         n->next = NULL;
         n->task = NULL;

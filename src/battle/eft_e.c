@@ -890,6 +890,16 @@ void EftWater_UpdateBlast(EftWaterBlast *rec) {
 
 /* Water task init (layer 0, sub-task 7): allocates the state and the particle pools, loads the textures. The task
    ends at once on a stage whose pack has no entry 0x12. */
+#ifdef PORT
+/* Phase 1 sub-step 6b: one wake per fighter object (Tag Team pairs add objects 2 / 3); 2 (0x18 bytes) with Tag Team off */
+extern s32 BtlScene_GetCharCount(void);
+#define EFT_WAKES BtlScene_GetCharCount()
+#define EFT_WAKE_BYTES (EFT_WAKES * (s32)sizeof(EftWaterWake))
+#else
+#define EFT_WAKES 2
+#define EFT_WAKE_BYTES 0x18
+#endif
+
 void EftWater_Init(void *task) {
     s32 *stage;
 
@@ -898,8 +908,8 @@ void EftWater_Init(void *task) {
         memset(gEftDust, 0, sizeof(EftWater));
     }
     if (gEftDust->wake == NULL) {
-        gEftDust->wake = BtlPool_Alloc(BtlPool_GetCurrent(), 0x18);
-        memset(gEftDust->wake, 0, 0x18);
+        gEftDust->wake = BtlPool_Alloc(BtlPool_GetCurrent(), EFT_WAKE_BYTES);
+        memset(gEftDust->wake, 0, EFT_WAKE_BYTES);
     }
     if (gEftDust->splash == NULL) {
         gEftDust->splash = BtlPool_Alloc(BtlPool_GetCurrent(), 0x280);
@@ -995,7 +1005,7 @@ void EftWater_PostUpdate(void) {
 void EftWater_Reset(void) {
     s32 i;
 
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < EFT_WAKES; i++) {
         EftWater_SetWake(i, 1);
     }
 }
@@ -1045,7 +1055,7 @@ void EftWater_UpdateWakes(void) {
 
     if (!EFT_PAUSED()) {
         wake = gEftDust->wake;
-        for (n = 0; n < 2; n++, wake++) {
+        for (n = 0; n < EFT_WAKES; n++, wake++) {
             if (wake->on != 0) {
                 BtlCharApi_GetPos(wake->objId, (Vec4 *)&pos);
                 if (EftWater_GetSurfaceY(&y)) {

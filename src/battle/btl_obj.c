@@ -1298,6 +1298,99 @@ s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1) {
     return slot->number;
 }
 
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): a slot for a Tag Team 2nd fighter's model and animations. The game heap is
+   the console's size and has no room for two more characters (seen: Heap_Alloc fails, a later block crashes), so
+   the three files go to blocks of the port's memory (Port_GameBigAlloc, below 4 GB and part of every saved state;
+   Heap_Free gives them back), each at least as large as a fixed slot's buffer for that file, so a character change
+   can read the new files over them the way the fixed slots do. Returns the slot number or -1. */
+static s32 sPortBigPending = -1; /* (BtlRes_ReloadBig, below) */
+static BtlResFile sPortBigNext;
+
+static void BtlRes_PortLoadBig(BtlResFile *file, s32 minSize) {
+    extern unsigned Port_GameBigAlloc(int size);
+    s32 size;
+
+    file->buf = NULL;
+    if (file->id < 0) {
+        return;
+    }
+    size = file->size > minSize ? file->size : minSize; /* (file->size: File_GetSize, set by BtlRes_SetIds) */
+    file->buf = (void *)Port_GameBigAlloc(size);
+    if (file->buf == NULL) {
+        file->buf = File_Request3(file->id, NULL, 0); /* (the 32-bit build has no such memory: the heap, as before) */
+        return;
+    }
+    file->buf = File_Request3(file->id, file->buf, file->size);
+}
+
+s32 BtlRes_RequestBig(s32 model, s32 anim0, s32 anim1) {
+    if (sPortBigPending >= 0) { /* (a reload a previous battle left unfinished) */
+        BtlRes_FreeFile(&sPortBigNext);
+        sPortBigPending = -1;
+    }
+    {
+    BtlResSlot *slot = BtlRes_AllocSlot();
+
+    if (slot == NULL) {
+        return -1;
+    }
+    BtlRes_SetIds(slot, model, anim0, anim1);
+    BtlRes_PortLoadBig(&slot->file[0], BTL_RES_MODEL_SIZE);
+    BtlRes_PortLoadBig(&slot->file[1], BTL_RES_ANIM0_SIZE);
+    BtlRes_PortLoadBig(&slot->file[2], BTL_RES_ANIM1_SIZE);
+    slot->flags |= BTL_RES_SLOT_HEAP;
+    return slot->number;
+    }
+}
+
+/* A character change of such a slot, as BtlRes_Reload does it for the fixed ones: the animations are read over
+   the old ones in place (the blocks are as large as a fixed slot's), the model into a new block while the old one
+   stays in use, swapped in by BtlRes_CommitReloadBig (the old block is given back then). One at a time, like the
+   fixed slots' own pending reload. */
+
+void BtlRes_ReloadBig(s32 number, s32 model, s32 anim0, s32 anim1) {
+    BtlResSlot *slot = BtlRes_GetSlot(number);
+    s32 modelOnly = 0;
+
+    if (slot == NULL || sPortBigPending >= 0) {
+        return;
+    }
+    if (model != -1 && anim0 == -1) {
+        modelOnly = anim1 == anim0;
+    }
+    if (!modelOnly) {
+        BtlRes_SetIds(slot, BTL_RES_ID_KEEP, anim0, anim1);
+        BtlRes_LoadFile(&slot->file[1], 0);
+        BtlRes_LoadFile(&slot->file[2], 0);
+    }
+    memset(&sPortBigNext, 0, sizeof(sPortBigNext));
+    sPortBigNext.id = -1;
+    BtlRes_SetFileId(&sPortBigNext, model);
+    BtlRes_PortLoadBig(&sPortBigNext, BTL_RES_MODEL_SIZE);
+    sPortBigPending = number;
+}
+
+/* Swaps the new model of a pending BtlRes_ReloadBig in; 1 if there was one. */
+s32 BtlRes_CommitReloadBig(void) {
+    BtlResSlot *slot;
+
+    if (sPortBigPending < 0) {
+        return 0;
+    }
+    slot = BtlRes_GetSlot(sPortBigPending);
+    sPortBigPending = -1;
+    if (slot == NULL) {
+        BtlRes_FreeFile(&sPortBigNext);
+        return 0;
+    }
+    BtlRes_FreeFile(&slot->file[0]);
+    slot->file[0] = sPortBigNext;
+    memset(&sPortBigNext, 0, sizeof(sPortBigNext));
+    return 1;
+}
+#endif
+
 /* Releases a heap slot and its files. Fixed slots are never released. */
 void BtlRes_Free(s32 number) {
     BtlResSlot *slot;

@@ -66,3 +66,30 @@ int Bt3TagTeam_GetRealObjId(int fighterIndex) {
     }
     return BtlChar_GetObjId(fighterIndex);
 }
+
+/* Phase 1, sub-step 6b: see bt3_tagteam.h. */
+int Bt3TagTeam_Char2(int side) {
+    if (!Bt3TagTeam_Enabled() || side < 0 || side > 1) {
+        return -1;
+    }
+    return Port_Setting(side == 0 ? "tagteam_p1_char2" : "tagteam_p2_char2", -1);
+}
+
+int Bt3TagTeam_Costume2(int side) {
+    int c;
+    if (side < 0 || side > 1) {
+        return 0;
+    }
+    c = Port_Setting(side == 0 ? "tagteam_p1_costume2" : "tagteam_p2_costume2", 0);
+    return c < 0 ? 0 : c;
+}
+
+extern int BattleSide_GetMemberCount(int side); /* src/battle/battle_load.c */
+
+int Bt3TagTeam_HasPair(int side) {
+    return Bt3TagTeam_Enabled() && side >= 0 && side <= 1 && BattleSide_GetMemberCount(side) > 1;
+}
+
+int Bt3TagTeam_RosterIndex(int fighterIndex) {
+    return (fighterIndex >= 2 && Bt3TagTeam_HasPair(fighterIndex % 2)) ? 1 : 0;
+}

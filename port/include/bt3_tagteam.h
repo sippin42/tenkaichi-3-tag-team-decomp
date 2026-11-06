@@ -63,6 +63,20 @@ void Bt3TagTeam_SetSlot2ObjId(int side, int objId);
  * pattern -- see PHASE1_PLAN.md sub-step 4), so centralized here rather than fixed inline per-caller. */
 int Bt3TagTeam_GetRealObjId(int fighterIndex);
 
+/* Phase 1, sub-step 6b: 4 real, distinct fighters locally.
+ * The 2nd simultaneous fighter of a side is its roster member 1, from the versus "Team" select (limited to 2 per
+ * side with Tag Team on) or from the settings hook below, which overrides member 1 when the battle is set up
+ * (BattleSetup_FinishEx): tagteam_p1_char2=<character id>, tagteam_p1_costume2=<n> (and p2_ for side 1);
+ * -1 / absent = no override. Bt3TagTeam_Char2 / _Costume2 read them (-1 / 0 with Tag Team off).
+ * Bt3TagTeam_HasPair(side): Tag Team on and the side has 2 roster members, i.e. fighter side + 2 is a real,
+ * distinct fighter (else it still shares the side's object, as before 6b).
+ * Bt3TagTeam_RosterIndex(fighter): the roster member a fighter plays: 1 for fighters 2 / 3 of a side with a pair,
+ * else 0. With a pair every fighter has exactly that one member (no reserves). */
+int Bt3TagTeam_Char2(int side);
+int Bt3TagTeam_Costume2(int side);
+int Bt3TagTeam_HasPair(int side);
+int Bt3TagTeam_RosterIndex(int fighterIndex);
+
 #ifdef __cplusplus
 }
 #endif

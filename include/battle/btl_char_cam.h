@@ -146,8 +146,14 @@ typedef struct ChrCamCutDef {
 typedef struct ChrCamMgr {
     /* 0x000 */ u8 unk0[0x24];
     /* 0x024 */ ChrCamCutDef *cutDefs; /* common cut table */
+#ifdef PORT
+    /* Phase 1 sub-step 6b: 0x30 further on PC, after the roster's clash block packed for 2 slots (btl_capi_b.h) */
+    /* 0x028 */ u8 unk28[0x2A4 - 0x28];
+    /* 0x2A4 */ s32 unk274;
+#else
     /* 0x028 */ u8 unk28[0x274 - 0x28];
     /* 0x274 */ s32 unk274;            /* BtlChars_IsTimeStopped: non-zero forces rate 1 and no swing */
+#endif
 } ChrCamMgr;
 
 /* The fighter's body block, fighter + 0x10 (BtlChar_GetPos returns it): only what this file reads. */

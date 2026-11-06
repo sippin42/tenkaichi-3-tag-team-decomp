@@ -543,6 +543,22 @@ void Port_Trace(unsigned vblanks) {
     printf("vb %7u seq %d clock %08x %08x %08x %08x | hp %6d %6d | p0 %08x %08x %08x | p1 %08x %08x %08x\n", vblanks,
            gBtlSeq->state, clock[0], clock[1], clock[2], clock[3], BtlCharApi_GetHp(0), BtlCharApi_GetHp(1),
            u[0][0], u[0][1], u[0][2], u[1][0], u[1][1], u[1][2]);
+    {   /* Tag Team (sub-step 6b): the four fighters' objects, health and position, to tell real distinct fighters
+           from shared ones */
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_GetRealObjId(int fighterIndex);
+        if (Bt3TagTeam_Enabled()) {
+            float q[4] __attribute__((aligned(16)));
+            unsigned uq[3];
+            printf("tt");
+            for (i = 0; i < 4; i++) {
+                int obj = Bt3TagTeam_GetRealObjId(i);
+                BtlCharApi_GetPos(obj, q);
+                memcpy(uq, q, 12); /* (as the line above: the bits, this file has no floating point to print) */
+                printf(" | f%d obj %d hp %6d pos %08x %08x %08x", i, obj, BtlCharApi_GetHp(obj), uq[0], uq[1], uq[2]);
+            }
+            printf("\n");
+        }
+    }
     fflush(stdout);
 }
 

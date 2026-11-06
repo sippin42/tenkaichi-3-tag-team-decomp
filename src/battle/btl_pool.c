@@ -16,6 +16,19 @@ s32 BtlPool_CalcArenaSize(void);
 void BtlPool_CarveArenas(void);
 u8 *BtlPool_InitSlot(BtlPoolSlot *slot, s32 size, u8 *mem);
 
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): the arenas are bump allocators with no bound, sized for the console and for
+   two fighters; the effect managers size their tables from the scene's character count (BtlScene_SetCharCount, set
+   just before this), and with a Tag Team pair's extra fighter objects they ran past an arena into the next one
+   (seen: an unrelated task's state overwritten). A console budget, not a design: with more than two characters
+   every arena is twice as large, from the port's memory (the game heap has no room). Two characters: unchanged. */
+extern s32 BtlScene_GetCharCount(void);
+#define BTL_POOL_SCALE (BtlScene_GetCharCount() > 2 ? 2 : 1)
+#define BTL_POOL_SZ(n) ((n) * BTL_POOL_SCALE)
+#else
+#define BTL_POOL_SZ(n) (n)
+#endif
+
 /* Allocates the pool manager and the memory behind every arena slot. */
 void BtlPool_Init(s32 arg) {
     s32 size;
@@ -26,7 +39,18 @@ void BtlPool_Init(s32 arg) {
     gBtlPool->arenaMask = 0x3FE;
     size = BtlPool_CalcArenaSize();
     if (size > 0) {
+#ifdef PORT
+        ARENA_MEM = NULL;
+        if (BTL_POOL_SCALE > 1) {
+            extern unsigned Port_GameBigAlloc(int size);
+            ARENA_MEM = (void *)Port_GameBigAlloc(size);
+        }
+        if (ARENA_MEM == NULL) {
+            ARENA_MEM = Heap_Alloc(size, 0x20, 0, HEAP_ANY);
+        }
+#else
         ARENA_MEM = Heap_Alloc(size, 0x20, 0, HEAP_ANY);
+#endif
         memset(ARENA_MEM, 0, size);
         BtlPool_CarveArenas();
     }
@@ -100,31 +124,31 @@ s32 BtlPool_CalcArenaSize(void) {
     s32 total = 0;
 
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(0)) {
-        total = BtlPool_AlignUp32(0xA000);
+        total = BtlPool_AlignUp32(BTL_POOL_SZ(0xA000));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(1)) {
-        total += BtlPool_AlignUp32(0x113000);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x113000));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(2)) {
-        total += BtlPool_AlignUp32(0x1E000);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x1E000));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(3)) {
-        total += BtlPool_AlignUp32(0x1400);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x1400));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(4)) {
-        total += BtlPool_AlignUp32(0x19000);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x19000));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(5)) {
-        total += BtlPool_AlignUp32(0x19000);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x19000));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(6)) {
-        total += BtlPool_AlignUp32(0x400);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x400));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(7)) {
-        total += BtlPool_AlignUp32(0x19000);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x19000));
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(8)) {
-        total += BtlPool_AlignUp32(0x19000);
+        total += BtlPool_AlignUp32(BTL_POOL_SZ(0x19000));
     }
     return total;
 }
@@ -134,31 +158,31 @@ void BtlPool_CarveArenas(void) {
     u8 *mem = gBtlPool->arenaMem;
 
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(0)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[0], BtlPool_AlignUp32(0xA000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[0], BtlPool_AlignUp32(BTL_POOL_SZ(0xA000)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(1)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[1], BtlPool_AlignUp32(0x113000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[1], BtlPool_AlignUp32(BTL_POOL_SZ(0x113000)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(2)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[2], BtlPool_AlignUp32(0x1E000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[2], BtlPool_AlignUp32(BTL_POOL_SZ(0x1E000)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(3)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[3], BtlPool_AlignUp32(0x1400), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[3], BtlPool_AlignUp32(BTL_POOL_SZ(0x1400)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(4)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[4], BtlPool_AlignUp32(0x19000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[4], BtlPool_AlignUp32(BTL_POOL_SZ(0x19000)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(4)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[5], BtlPool_AlignUp32(0x19000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[5], BtlPool_AlignUp32(BTL_POOL_SZ(0x19000)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(6)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[6], BtlPool_AlignUp32(0x400), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[6], BtlPool_AlignUp32(BTL_POOL_SZ(0x400)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(7)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[7], BtlPool_AlignUp32(0x19000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[7], BtlPool_AlignUp32(BTL_POOL_SZ(0x19000)), mem);
     }
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(7)) {
-        mem = BtlPool_InitSlot(&gBtlPool->slots[8], BtlPool_AlignUp32(0x19000), mem);
+        mem = BtlPool_InitSlot(&gBtlPool->slots[8], BtlPool_AlignUp32(BTL_POOL_SZ(0x19000)), mem);
     }
 }
 

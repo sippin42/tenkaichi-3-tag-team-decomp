@@ -28,6 +28,38 @@
 
 #ifdef PORT
 #include "bt3_tagteam.h"
+extern s32 BtlRes_RequestBig(s32 model, s32 anim0, s32 anim1); /* btl_obj.c: a Tag Team 2nd fighter's files, in the port's memory */
+extern void BtlRes_ReloadBig(s32 number, s32 model, s32 anim0, s32 anim1);
+extern s32 BtlRes_CommitReloadBig(void);
+
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): the mid-battle character change jobs (BtlLoad_StepChara / StepObject, from
+   BtlLoad_PollCharaRequest / PollObjectRequest) carry a FIGHTER in job->side: 0..3 with Tag Team (the change queue
+   is keyed by the fighter, btl_act_f.c / btl_act_h_b.c BTLCHG_WHO), what was the side before. A fighter 2 / 3
+   without a real pair still shares its side's object: its change is its side's, as before 6b. */
+static s32 BtlLoad_Who(s32 f) {
+    return (Bt3TagTeam_Enabled() && f >= 2 && !Bt3TagTeam_HasPair(f & 1)) ? (f & 1) : f;
+}
+/* the team of a job's fighter (BattleSide, file ids with the side in them) */
+static s32 BtlLoad_Team(s32 f) {
+    return Bt3TagTeam_Enabled() ? (f & 1) : f;
+}
+static s32 BtlLoad_ModelSlotOf(s32 f) {
+    return f >= 2 ? Bt3TagTeam_GetSlot2ModelSlot(f & 1) : BattleSide_GetModelSlot(f);
+}
+static s32 BtlLoad_ObjIdOf(s32 f) {
+    return f >= 2 ? Bt3TagTeam_GetSlot2ObjId(f & 1) : BattleSide_GetObjId(f);
+}
+#define BTLLOAD_SLOT(f) BtlLoad_ModelSlotOf(f)
+#define BTLLOAD_OBJ(f) BtlLoad_ObjIdOf(f)
+#define BTLLOAD_TEAM(f) BtlLoad_Team(f)
+#define BTLLOAD_WHO(f) BtlLoad_Who(f)
+#define BTLLOAD_FIGHTERS Bt3TagTeam_FighterCount()
+#else
+#define BTLLOAD_SLOT(f) BattleSide_GetModelSlot(f)
+#define BTLLOAD_OBJ(f) BattleSide_GetObjId(f)
+#define BTLLOAD_TEAM(f) (f)
+#define BTLLOAD_WHO(f) (f)
+#define BTLLOAD_FIGHTERS 2
 #endif
 
 /*
@@ -413,8 +445,23 @@ s32 BtlLoad_StepChara(BtlJob *job) {
             file8 = job->animChara * 10 + (BTL_FILE_CHARA + 8);
             file9 = job->unk1C * 10 + (BTL_FILE_CHARA + 9);
             voice = job->voiceChara + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE);
+#ifdef PORT
+            if (job->side >= 2) { /* (a Tag Team 2nd fighter: its own slot in the port's memory) */
+                BtlRes_ReloadBig(BTLLOAD_SLOT(job->side), model, file8, file9);
+            } else
+#endif
             BtlRes_Reload(BattleSide_GetModelSlot(job->side), model, file8, file9);
+#ifdef PORT
+            if (job->side < 2) /* (2nd fighters' voice banks: sub-step 6b part 3) */
+#endif
             res->bank = File_Request3(voice, res->bank, res->bankSize);
+#ifdef PORT
+            if (job->side >= 2) { /* (its one member, no switching: roster member 1) */
+                BattleMember *next = BattleSide_GetMember(BTLLOAD_TEAM(job->side), Bt3TagTeam_RosterIndex(job->side));
+                next->buf[1] = File_Request3(job->chara * 2 + BTLLOAD_TEAM(job->side) + BTL_FILE_CHARA_DATA, next->buf[1],
+                                             BTL_MEMBER_BUF_SIZE);
+            } else
+#endif
             if (!BtlCtrl_IsSwitching(job->side)) {
                 BattleMember *next;
 
@@ -426,6 +473,11 @@ s32 BtlLoad_StepChara(BtlJob *job) {
                 next->buf[1] = File_Request3(job->chara * 2 + job->side + BTL_FILE_CHARA_DATA, next->buf[1], BTL_MEMBER_BUF_SIZE);
             }
         } else {
+#ifdef PORT
+            if (job->side >= 2) {
+                BtlRes_ReloadBig(BTLLOAD_SLOT(job->side), model, -1, -1);
+            } else
+#endif
             BtlRes_Reload(BattleSide_GetModelSlot(job->side), model, -1, -1);
         }
         Battle_GetWork()->flags |= BATTLE_FLAG_LOAD_CHARA;
@@ -457,18 +509,27 @@ s32 BtlLoad_StepChara(BtlJob *job) {
             break;
         }
         job->state++;
+#ifdef PORT
+        if (job->side >= 2) {
+            BtlRes_CommitReloadBig();
+        } else
+#endif
         BtlRes_CommitReload2();
         if (job->modelOnly == 0) {
             if (job->side == 0) {
                 Snd_ReloadBank(0x10, res->bank, 0);
-            } else {
+            } else
+#ifdef PORT
+            if (job->side == 1) /* (2nd fighters' voice banks: sub-step 6b part 3) */
+#endif
+            {
                 Snd_ReloadBank(0x20, res->bank, 0);
             }
         }
-        BtlObj_Rebind(BattleSide_GetObjId(job->side), BattleSide_GetModelSlot(job->side));
+        BtlObj_Rebind(BTLLOAD_OBJ(job->side), BTLLOAD_SLOT(job->side));
         switch (job->kind) {
         case 0:
-            BtlObjAnim_PlayAuto(BtlObj_Get(BattleSide_GetObjId(job->side)), 0, 2);
+            BtlObjAnim_PlayAuto(BtlObj_Get(BTLLOAD_OBJ(job->side)), 0, 2);
             break;
         case BTL_JOB_KIND_CHANGE:
             BtlChars_OnModelLoaded(job->side);
@@ -476,7 +537,14 @@ s32 BtlLoad_StepChara(BtlJob *job) {
         }
         if (job->modelOnly == 0) {
             BtlAiMgr_ResetSide(job->side);
-            BtlScene_CreateChar(job->side);
+            BtlScene_CreateChar(job->side >= 2 ? BTLLOAD_OBJ(job->side) : job->side);
+#ifdef PORT
+            if (job->side >= 2) {
+                m = BattleSide_GetMember(BTLLOAD_TEAM(job->side), Bt3TagTeam_RosterIndex(job->side));
+                Res_RelocateOffsets(&m->buf[1], m->buf[1], m->buf[1]);
+                m->data = m->buf[1];
+            } else
+#endif
             if (!BtlCtrl_IsSwitching(job->side)) {
                 m = BattleSide_GetMember(job->side, BtlSide_GetActiveMember(job->side));
                 if (m != NULL) {
@@ -574,7 +642,7 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
                     ttCostume = BattleSide_GetMemberCostume(side, 1);
                     ttVariant = BattleSide_GetMemberVariant(side, 1);
                     ttModel = (ttVariant != 0) ? (ttChara * 10 + ttCostume + 0x594) : (ttChara * 10 + ttCostume + 0x590);
-                    Bt3TagTeam_SetSlot2ModelSlot(side, BtlRes_Request(0, ttModel, ttChara * 10 + 0x598, ttChara * 10 + 0x599));
+                    Bt3TagTeam_SetSlot2ModelSlot(side, BtlRes_RequestBig(ttModel, ttChara * 10 + 0x598, ttChara * 10 + 0x599));
                 } else {
                     Bt3TagTeam_SetSlot2ModelSlot(side, -1);
                 }
@@ -728,13 +796,13 @@ void BtlLoad_PollObjectRequest(void) {
     s32 side;
     BtlJob *job;
 
-    for (side = 0; side < 2; side++) {
+    for (side = 0; side < BTLLOAD_FIGHTERS; side++) {
         if (BtlChange_IsPendingType1(side)) {
             BtlChange_GetArgs(&id, &costume, &variant, NULL, NULL, NULL, &slot);
             job = BtlJob_Alloc();
             memset(job, 0, sizeof(BtlJob));
             job->step = BtlLoad_StepObject;
-            job->side = side;
+            job->side = BTLLOAD_WHO(side);
             job->kind = BTL_JOB_KIND_OBJECT;
             job->costume = slot;
             job->chara = id;
@@ -758,7 +826,7 @@ void BtlLoad_PollCharaRequest(void) {
     s32 modelOnly;
     BtlJob *job;
 
-    for (side = 0; side < 2; side++) {
+    for (side = 0; side < BTLLOAD_FIGHTERS; side++) {
         if (BtlChange_IsPendingType0(side)) {
             BtlChange_GetArgs(&chara, &costume, &variant, &animChara, &unk1C, &voiceChara, NULL);
             if (animChara < 0 && unk1C < 0 && voiceChara < 0) {
@@ -768,7 +836,7 @@ void BtlLoad_PollCharaRequest(void) {
             }
             job = BtlJob_Alloc();
             memset(job, 0, sizeof(BtlJob));
-            job->side = side;
+            job->side = BTLLOAD_WHO(side);
             job->kind = BTL_JOB_KIND_CHANGE;
             job->step = BtlLoad_StepChara;
             job->chara = chara;
@@ -780,8 +848,11 @@ void BtlLoad_PollCharaRequest(void) {
             job->modelOnly = modelOnly;
             job->initial = 0;
             if (modelOnly == 0) {
-                BtlScene_FreeChar(side);
+                BtlScene_FreeChar(job->side >= 2 ? BTLLOAD_OBJ(job->side) : job->side);
             }
+#ifdef PORT
+            if (job->side < 2) /* (BattleSide.form is the side's 1st fighter's; a 2nd fighter's form is its fighter's) */
+#endif
             BattleSide_SetForm(job->side, job->chara, job->costume, job->variant);
             Job_Push((Job *)job);
             BtlChange_NotifyTaken();
@@ -1414,6 +1485,10 @@ void BtlMember_Init(BattleMember *m, s32 chara, s32 costume, s32 variant, s32 cp
     m->health = health;
 }
 
+#ifdef PORT
+extern int Port_TestScreen(void), Port_TestScreenAnyMode(void); /* port/src/plat_stages.c (testing) */
+#endif
+
 /* Forces the settings a mode does not allow (split-screen, time limit, team size, who is CPU). */
 void BattleSetup_FixForMode(void) {
     BattleRule *rule = &SETUP()->rule;
@@ -1421,7 +1496,12 @@ void BattleSetup_FixForMode(void) {
     s32 i;
     s32 j;
 
-    if (Battle_GetMode() != 0 && Battle_GetMode() != 4) {
+    if (Battle_GetMode() != 0 && Battle_GetMode() != 4
+#ifdef PORT
+        /* (BT3_TEST_SCREEN with BT3_TEST_SCREEN_ANYMODE, testing: kept in any mode, so a headless attract-demo fight can run split screen) */
+        && !(Port_TestScreen() >= 0 && Port_TestScreenAnyMode())
+#endif
+    ) {
         if (rule->screenMode == 1) {
             rule->screenMode = 0;
         }
@@ -1690,6 +1770,30 @@ void BattleSetup_FinishEx(s32 wide) {
     BattleMemberPool *pool;
 
     BattleSetup_FixForMode();
+#ifdef PORT
+    /* Phase 1 sub-step 6b (PHASE1_PLAN.md): Tag Team's 2nd simultaneous fighter per side is roster member 1. A
+       side gets at most 2 (no reserves: each fighter plays exactly one member), and the settings hook
+       (tagteam_pN_char2 / _costume2, bt3_tagteam.c) sets member 1 -- a test / recording path that needs no
+       menu. Member 1 made by the hook is a CPU-strength member like the attract demo's (its fighter is a CPU
+       ally while the pads are 2). Nothing changes with Tag Team off. */
+    if (Bt3TagTeam_Enabled()) {
+        for (i = 0; i < 2; i++) {
+            s32 chara2 = Bt3TagTeam_Char2(i);
+
+            side = &SETUP()->sides[i];
+            if (chara2 >= 0) {
+                extern s32 CpuLevel_FromSetting(u32 setting); /* view_b_c.c */
+                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), 0, CpuLevel_FromSetting(2), 100.0f, NULL);
+                if (side->memberCount < 2) {
+                    side->memberCount = 2;
+                }
+            }
+            if (side->memberCount > 2) {
+                side->memberCount = 2;
+            }
+        }
+    }
+#endif
     switch (Battle_GetMode()) {
     case 1:
     case 2:

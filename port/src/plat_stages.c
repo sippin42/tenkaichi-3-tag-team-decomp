@@ -255,3 +255,9 @@ int Port_TestScreen(void) {
     const char *e = getenv("BT3_TEST_SCREEN");
     return e != NULL ? (int)strtol(e, NULL, 0) : -1;
 }
+
+/* BT3_TEST_SCREEN_ANYMODE=1 (testing, with BT3_TEST_SCREEN): the forced screen mode is kept in modes that otherwise
+   allow only one screen (BattleSetup_FixForMode), so a headless attract-demo fight (BT3_DEMO) can run split. */
+int Port_TestScreenAnyMode(void) {
+    return getenv("BT3_TEST_SCREEN_ANYMODE") != NULL;
+}

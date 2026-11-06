@@ -234,8 +234,17 @@ typedef struct BtlCapiBPrompt {
 typedef struct BtlCapiBMgr {
     /* 0x000 */ u8 unk0[0x34];
     /* 0x034 */ BtlCapiBPrompt *prompts;
+#ifdef PORT
+    /* Phase 1 sub-step 6b: everything after the roster's clash block is 0x30 further on PC since sub-step 5 packed
+       that block for 2 clash slots (btl_char_mgr.h BtlCharMgr.unk40, PORT_TAGTEAM_CLASH_SLOT_SIZE). This view, and
+       btl_char_ctl.h's, had stayed at the console's offset, overlapping the sound request queue: a sound request
+       overwrote the change request being served (seen: a model-only change read as a full one, Bpe_Decode crash). */
+    /* 0x038 */ u8 unk38[0x168 - 0x38];
+    /* 0x168 */ BtlCapiBChangeQueue change;
+#else
     /* 0x038 */ u8 unk38[0x138 - 0x38];
     /* 0x138 */ BtlCapiBChangeQueue change;
+#endif
 } BtlCapiBMgr;
 
 /* Battle work: only the flag word. */

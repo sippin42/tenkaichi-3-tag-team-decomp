@@ -44,8 +44,14 @@ typedef struct BtlReplayViewer {
 
 /* Partial view of the roster (gBtlChars, 0x280 bytes). */
 typedef struct BtlReplayRoster {
+#ifdef PORT
+    /* Phase 1 sub-step 6b: 0x30 further on PC, after the roster's clash block packed for 2 slots (btl_capi_b.h) */
+    /* 0x000 */ u8 unk0[0x160];
+    /* 0x160 */ BtlReplayViewer viewer;
+#else
     /* 0x000 */ u8 unk0[0x130];
     /* 0x130 */ BtlReplayViewer viewer;
+#endif
 } BtlReplayRoster;
 
 /* Partial view of a fighter. */

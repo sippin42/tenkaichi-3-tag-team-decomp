@@ -130,6 +130,14 @@ void BtlScene_Init(s32 layerMask) {
         gBtlScene->layerMask = BTL_SCENE_LAYER_ALL;
     }
     BtlScene_SetCharCount(2);
+#ifdef PORT
+    {
+        /* Phase 1 sub-step 6b (PHASE1_PLAN.md): each Tag Team pair adds a real fighter object (ids 2, 3), and the
+           per-character tables the effect managers size from this count need an entry for it. 2 with Tag Team off. */
+        extern int Bt3TagTeam_HasPair(int side);
+        BtlScene_SetCharCount(2 + (Bt3TagTeam_HasPair(0) != 0) + (Bt3TagTeam_HasPair(1) != 0));
+    }
+#endif
     if (Battle_IsSplitScreen()) {
         BtlScene_SetSingleView(0);
     } else {

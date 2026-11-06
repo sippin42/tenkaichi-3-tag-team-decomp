@@ -119,6 +119,15 @@ extern s32 EftDiscMgr_PushHeld(EftOTask *task, s32 objId, s32 kind);
 
 extern void *gEftBodyFxClass[6];
 
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): the task of fighter objects 2 / 3 (Tag Team pairs), kept here instead of
+   growing EftBodyFxMgr.task[2], so the manager is the original one with Tag Team off. Cleared with the manager. */
+static EftOTask *sPortBodyFxTT[2];
+#define EFT_BODYFX_TASK(objId) (*((objId) >= 2 ? &sPortBodyFxTT[(objId) - 2] : &gEftBodyFx->task[objId]))
+#else
+#define EFT_BODYFX_TASK(objId) (gEftBodyFx->task[objId])
+#endif
+
 /* ---- fighter effect request 0x1A: effect pack 0x23F on the body ------------------------------------------- */
 
 /* Drives every part of the pack with the phase mask of this frame. */
@@ -177,7 +186,7 @@ void EftBodyFx_Term(EftOTask *task) {
 
     EftEmit_TermState(w->set, w->state);
     w->flags = 0;
-    gEftBodyFx->task[arg->objId] = NULL;
+    EFT_BODYFX_TASK(arg->objId) = NULL;
 }
 
 /* Update callback: follows the fighter; after the stop it lives for the pack's end frames. */
@@ -245,6 +254,10 @@ void EftBodyFxMgr_Init(EftOTask *task) {
 
     gEftBodyFx = BtlPool_Alloc(BtlPool_GetCurrent(), sizeof(EftBodyFxMgr));
     memset(gEftBodyFx, 0, sizeof(EftBodyFxMgr));
+#ifdef PORT
+    sPortBodyFxTT[0] = NULL;
+    sPortBodyFxTT[1] = NULL;
+#endif
     gEftBodyFxList = BtlTask_CreateChildList(task, 3, sizeof(EftBodyFx));
     id[0] = 0x23F;
     for (i = 0; i < EFT_BODYFX_SETS; i++) {
@@ -274,16 +287,16 @@ void EftBodyFxMgr_Update(void) {
 
 /* Starts the effect on a fighter; fails when it is already running. */
 s32 EftBodyFx_Start(EftBodyFxArg arg) {
-    if (gEftBodyFx->task[arg.objId] != NULL) {
+    if (EFT_BODYFX_TASK(arg.objId) != NULL) {
         return 0;
     }
-    gEftBodyFx->task[arg.objId] = BtlTaskList_AddTail(gEftBodyFxList, gEftBodyFxClass, &arg);
-    return gEftBodyFx->task[arg.objId] != NULL;
+    EFT_BODYFX_TASK(arg.objId) = BtlTaskList_AddTail(gEftBodyFxList, gEftBodyFxClass, &arg);
+    return EFT_BODYFX_TASK(arg.objId) != NULL;
 }
 
 /* Asks the fighter's effect to end. */
 s32 EftBodyFx_Stop(s32 objId) {
-    EftOTask *t = gEftBodyFx->task[objId];
+    EftOTask *t = EFT_BODYFX_TASK(objId);
     EftBodyFx *w;
 
     if (t == NULL) {
@@ -318,6 +331,12 @@ void EftDiscMgr_Init(EftOTask *task) {
     EftMesh_SetTexBase(gEftDisc->res->modelB, 0);
     gEftDisc->res->unk410 = 0;
     gEftDisc->res->list = BtlTask_CreateChildList(task, 20, sizeof(EftODisc));
+#ifdef PORT
+    {
+        extern void EftDiscMgr_PortResetTT(void); /* eft_p.c: Tag Team objects 2 / 3 */
+        EftDiscMgr_PortResetTT();
+    }
+#endif
 }
 
 /* Update callback of the manager: the texture sets have not been advanced this frame. */

@@ -1,4 +1,14 @@
 #include "common.h"
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): who owns a character-change request. The queue (btl_char_ctl_b.c) was
+   keyed by the team (offset 0, 0 / 1), which with Tag Team pairs is shared by two fighters; it is keyed by the
+   fighter itself (offset 8, 0..3, the same value as the team for fighters 0 / 1), as the throw code already does
+   (thr.atkSide / defSide). With Tag Team off: the team, as before. */
+extern int Bt3TagTeam_Enabled(void);
+#define BTLCHG_WHO(chr) (Bt3TagTeam_Enabled() ? *(s32 *)((u8 *)(chr) + 8) : (chr)->player)
+#else
+#define BTLCHG_WHO(chr) ((chr)->player)
+#endif
 #include "battle/btl_act_h.h"
 #ifdef PORT
 #include "bt3_zcounter2.h"
@@ -672,7 +682,7 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
             BtlCharSnd_PlayCommon(chr, 0x54);
             BtlChar_PlayVoice(chr, 0xE);
             BtlChar_SetFxBit(chr, 0);
-            BtlChange_RequestChara(chr->player, chr->form.chara, chr->form.costume, chr->form.variant,
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->form.chara, chr->form.costume, chr->form.variant,
                                    chr->form.animChara, chr->form.unk1C, chr->form.voiceChara);
         }
         switch (BtlAnim_GetId(chr)) {
@@ -687,15 +697,15 @@ s32 BtlAct_TransformA(BtlActHChr *chr, s32 phase) {
             BtlAnim_AdvanceLoop(chr, 0);
             waiting = 1;
             BtlActChange_PushBack(chr);
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 BtlMember_SubBlast(chr, chr->form.cost);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
             }
             break;
         case 0x179:
             if (BtlAnim_IsNew(chr)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlChar_SetFlag(chr, 0xF5);
                 BtlChar_SetFlag(chr, 0x55);
                 BtlChar_SetFxBit(chr, 1);
@@ -757,7 +767,7 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
         ChrCam_RequestCut(chr, 1, 0);
         BtlChar_SavePlacement(chr);
         BtlCharSnd_PlayCommon(chr, 0x54);
-        BtlChange_RequestChara(chr->player, chr->form.chara, chr->form.costume, chr->form.variant, chr->form.animChara,
+        BtlChange_RequestChara(BTLCHG_WHO(chr), chr->form.chara, chr->form.costume, chr->form.variant, chr->form.animChara,
                                chr->form.unk1C, chr->form.voiceChara);
         BtlChar_ResetLook(chr);
         BtlEvent_Raise(chr->player, 0x20);
@@ -771,15 +781,15 @@ s32 BtlAct_TransformB(BtlActHChr *chr, s32 phase) {
             break;
         case 0x190:
             BtlAnim_AdvanceLoop(chr, 0);
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAnim_Request(chr, 0x191, 0.0f);
                 BtlMember_SubBlast(chr, chr->form.cost);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
             }
             break;
         case 0x191:
             if (BtlAnim_IsNew(chr)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlCharSnd_PlayStream(chr, 0x8D34);
                 BtlChar_PlayVoice(chr, 0x22);
                 BtlChar_SetFlag(chr, 0xF5);
@@ -830,16 +840,16 @@ s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x54);
             BtlChar_SetFxBit(chr, 0);
-            BtlChange_RequestChara(chr->player, chr->form.chara, chr->form.costume, chr->form.variant,
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->form.chara, chr->form.costume, chr->form.variant,
                                    chr->form.animChara, chr->form.unk1C, chr->form.voiceChara);
         }
         switch (BtlAnim_GetId(chr)) {
         case 0x177:
             if (BtlAnim_Advance(chr, 0)) {
-                if (BtlChange_IsLoadedFor(chr->player)) {
+                if (BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                     BtlAnim_Request(chr, 0x179, 0.0f);
                     BtlMember_SubBlast(chr, chr->form.cost);
-                    BtlChange_SetReady(chr->player);
+                    BtlChange_SetReady(BTLCHG_WHO(chr));
                 }
             }
             BtlChar_SetFxBit(chr, 0x11);
@@ -847,7 +857,7 @@ s32 BtlAct_TransformC(BtlActHChr *chr, s32 phase) {
             break;
         case 0x179:
             if (BtlAnim_IsNew(chr)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlChar_SetFxBit(chr, 1);
                 BtlChar_PlayVoice(chr, 0x22);
                 BtlChar_SetFlag(chr, 0xD9);
@@ -913,8 +923,8 @@ s32 BtlAct_TransformD(BtlActHChr *chr, s32 phase) {
     if (phase == 1) {
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x18);
-            BtlChange_RequestObject(chr->player, chr->form.objId, chr->form.objCostume, 0, 2);
-            BtlChange_RequestChara(chr->player, chr->form.chara, chr->form.costume, chr->form.variant,
+            BtlChange_RequestObject(BTLCHG_WHO(chr), chr->form.objId, chr->form.objCostume, 0, 2);
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->form.chara, chr->form.costume, chr->form.variant,
                                    chr->form.animChara, chr->form.unk1C, chr->form.voiceChara);
         }
         switch (BtlAnim_GetId(chr)) {
@@ -933,24 +943,24 @@ s32 BtlAct_TransformD(BtlActHChr *chr, s32 phase) {
             }
             BtlAnim_AdvanceLoop(chr, 0);
             BtlMove_MoveVertical(chr, 0.0f, 10000.0f);
-            if (++*timer > 60 && BtlChange_IsLoadedFor(chr->player)) {
+            if (++*timer > 60 && BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAnim_Request(chr, 0x177, 0.0f);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
             }
             BtlChar_SetFxBit(chr, 0x14);
             break;
         case 0x177:
             if (BtlAnim_IsNew(chr)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlPartner_PlayAnim(chr, 0x1A2);
                 BtlChar_SetFlag(chr, 0xF4);
                 BtlChar_SetFlag(chr, 0xD7);
                 BtlChar_SetFxBit(chr, 0);
             }
-            if (BtlAnim_Advance(chr, 0) && BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlAnim_Advance(chr, 0) && BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 BtlMember_SubBlast(chr, chr->form.cost);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
             }
             BtlPartner_StepAnim(chr);
             BtlMove_BrakeVertical(chr);
@@ -969,7 +979,7 @@ s32 BtlAct_TransformD(BtlActHChr *chr, s32 phase) {
                 BtlChar_PlayVoice(chr, 0x22);
             }
             if (BtlAnim_Advance(chr, 0)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlChar_SetFxBit(chr, 2);
                 chr->work[1] = 1;
                 BtlEvent_Raise(chr->player, 0x5A);
@@ -1026,7 +1036,7 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
         if (chr->actionFrame == 1) {
             BtlChar_PlayVoice(chr, 0xE);
             BtlChar_SetFxBit(chr, 0);
-            BtlChange_RequestChara(chr->player, chr->form.chara, chr->form.costume, chr->form.variant,
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->form.chara, chr->form.costume, chr->form.variant,
                                    chr->form.animChara, chr->form.unk1C, chr->form.voiceChara);
         }
         switch (BtlAnim_GetId(chr)) {
@@ -1048,15 +1058,15 @@ s32 BtlAct_TransformE(BtlActHChr *chr, s32 phase) {
         case 0x178:
             BtlAnim_AdvanceLoop(chr, 0);
             waiting = 1;
-            if (BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAnim_Request(chr, 0x179, 0.0f);
                 BtlMember_SubBlast(chr, chr->form.cost);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
             }
             break;
         case 0x179:
             if (BtlAnim_IsNew(chr)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlChar_SetFlag(chr, 0xF5);
                 BtlChar_SetFlag(chr, 0x55);
                 BtlChar_SetFxBit(chr, 1);
@@ -1131,8 +1141,8 @@ s32 BtlAct_Fusion(BtlActHChr *chr, s32 phase) {
     if (phase == 1) {
         if (chr->actionFrame == 1) {
             BtlCharSnd_PlayCommon(chr, 0x31);
-            BtlChange_RequestObject(chr->player, chr->form.objId, chr->form.objCostume, chr->form.objVariant, 2);
-            BtlChange_RequestChara(chr->player, chr->form.chara, chr->form.costume, chr->form.variant,
+            BtlChange_RequestObject(BTLCHG_WHO(chr), chr->form.objId, chr->form.objCostume, chr->form.objVariant, 2);
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->form.chara, chr->form.costume, chr->form.variant,
                                    chr->form.animChara, chr->form.unk1C, chr->form.voiceChara);
         }
         switch (BtlAnim_GetId(chr)) {
@@ -1147,14 +1157,14 @@ s32 BtlAct_Fusion(BtlActHChr *chr, s32 phase) {
         case 0x20:
             if (BtlAnim_Advance(chr, 0)) {
                 BtlMove_MoveVertical(chr, 0.0f, 10000.0f);
-                if (BtlChange_IsLoadedFor(chr->player)) {
+                if (BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                     if (BtlAct_GetCurrent(chr) == 0xF1) {
                         BtlAnim_Request(chr, 0x1A2, 0.0f);
                     } else {
                         BtlAnim_Request(chr, 0x1A3, 0.0f);
                     }
                     BtlChar_SetFlag(chr, 0xB);
-                    BtlChange_SetReady(chr->player);
+                    BtlChange_SetReady(BTLCHG_WHO(chr));
                 }
             } else {
                 BtlMove_MoveVertical(chr, -BTL_KMH(1000.0f), 10000.0f);
@@ -1164,7 +1174,7 @@ s32 BtlAct_Fusion(BtlActHChr *chr, s32 phase) {
         case 0x1A2:
         case 0x1A3:
             if (BtlAnim_IsNew(chr)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlPartner_PlayAnim(chr, BtlAnim_GetId(chr));
                 if (BtlMember_HasAbilityOf(chr, chr->form.partner, 0x79)) {
                     BtlPartner_SetFlag80(chr, 1);
@@ -1182,10 +1192,10 @@ s32 BtlAct_Fusion(BtlActHChr *chr, s32 phase) {
             } else {
                 BtlChar_SetFlag(chr, 0x131);
             }
-            if (BtlAnim_Advance(chr, 0) && BtlChange_IsLoadedFor(chr->player)) {
+            if (BtlAnim_Advance(chr, 0) && BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAnim_Request(chr, 0x1A4, 0.0f);
                 BtlMember_SubBlast(chr, chr->form.cost);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
             }
             BtlPartner_StepAnim(chr);
             BtlMove_BrakeVertical(chr);
@@ -1208,7 +1218,7 @@ s32 BtlAct_Fusion(BtlActHChr *chr, s32 phase) {
                 BtlChar_PlayVoice(chr, 0x22);
             }
             if (BtlAnim_Advance(chr, 0)) {
-                BtlChange_SetDone(chr->player);
+                BtlChange_SetDone(BTLCHG_WHO(chr));
                 BtlChar_SetFxBit(chr, 2);
                 chr->work[1] = 1;
                 BtlEvent_Raise(chr->player, 0x5A);
@@ -1260,7 +1270,7 @@ s32 BtlAct_SwitchLeave(BtlActHChr *chr, s32 phase) {
     if (phase == 1) {
         if (chr->actionFrame == 1) {
             BtlChar_PlayVoice(chr, 0x10);
-            BtlChange_RequestChara(chr->player, chr->switchChara, chr->switchCostume, chr->switchVariant,
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->switchChara, chr->switchCostume, chr->switchVariant,
                                    chr->switchAnimChara, chr->switchUnk18, chr->switchVoiceChara);
         }
         switch (BtlAnim_GetId(chr)) {
@@ -1290,9 +1300,9 @@ s32 BtlAct_SwitchLeave(BtlActHChr *chr, s32 phase) {
             if (*timer >= 16) {
                 BtlChar_SetFlag(chr, 0xB);
             }
-            if (*timer >= 46 && BtlChange_IsLoadedFor(chr->player)) {
+            if (*timer >= 46 && BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
                 BtlAct_Request(chr, 0xF4);
-                BtlChange_SetReady(chr->player);
+                BtlChange_SetReady(BTLCHG_WHO(chr));
                 BtlChar_SetFxBit(chr, 5);
                 *timer = 0;
             }
@@ -1480,7 +1490,7 @@ extern s32 BtlAct_GetAction14or16(BtlActIChr *chr);
 s32 BtlAct_SwitchArriveWait(BtlActIChr *chr, s32 phase) {
     if (phase == 0) {
         BtlAnim_Play(chr, 0, 0.0f);
-        BtlChange_SetDone(chr->player);
+        BtlChange_SetDone(BTLCHG_WHO(chr));
     }
     if (phase == 1) {
         BtlMove_Step(chr, 6, 5, 7, 0.0f, BTL_KMH(100.0f));
@@ -1568,11 +1578,11 @@ s32 BtlAct_KoSwitchLoad(BtlActIChr *chr, s32 phase) {
     }
     if (phase == 1) {
         if (chr->actionFrame == 1) {
-            BtlChange_RequestChara(chr->player, chr->switchChara, chr->switchCostume, chr->switchVariant,
+            BtlChange_RequestChara(BTLCHG_WHO(chr), chr->switchChara, chr->switchCostume, chr->switchVariant,
                                    chr->switchAnimChara, chr->switchUnk18, chr->switchVoiceChara);
-        } else if (chr->actionFrame >= 2 && BtlChange_IsLoadedFor(chr->player)) {
+        } else if (chr->actionFrame >= 2 && BtlChange_IsLoadedFor(BTLCHG_WHO(chr))) {
             BtlAct_Request(chr, 0xF7);
-            BtlChange_SetReady(chr->player);
+            BtlChange_SetReady(BTLCHG_WHO(chr));
         }
         BtlAnim_AdvanceLoop(chr, 0);
         BtlMove_Step(chr, 6, 5, 7, 0.0f, BTL_KMH(100.0f));
@@ -1594,7 +1604,7 @@ s32 BtlAct_KoSwitchLoad(BtlActIChr *chr, s32 phase) {
 s32 BtlAct_KoSwitchEnterWait(BtlActIChr *chr, s32 phase) {
     if (phase == 0) {
         BtlAnim_Play(chr, 0, 0.0f);
-        BtlChange_SetDone(chr->player);
+        BtlChange_SetDone(BTLCHG_WHO(chr));
         BtlActSwitch_SaveEntryPlacement(chr);
         BtlChar_SetFlag(chr, 0xF5);
         BtlChar_SetFlag(chr, 0x55);

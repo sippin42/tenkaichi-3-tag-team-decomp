@@ -658,6 +658,14 @@ void EftBubble_OnBlastRecord(void *rec) {
 }
 
 /* Task init: allocates the state and the pool, loads the textures; kills the task when the stage has fewer than 6. */
+#ifdef PORT
+/* Phase 1 sub-step 6b: one entry per fighter object (Tag Team pairs add objects 2 / 3); 2 with Tag Team off */
+extern s32 BtlScene_GetCharCount(void);
+#define EFT_BUBBLE_CHRS BtlScene_GetCharCount()
+#else
+#define EFT_BUBBLE_CHRS 2
+#endif
+
 void EftBubble_Init(EftBTask *task) {
     s32 *stage;
 
@@ -666,8 +674,8 @@ void EftBubble_Init(EftBTask *task) {
         memset(gEftBubble, 0, sizeof(EftBubbleWork));
     }
     if (gEftBubble->chr == NULL) {
-        gEftBubble->chr = BtlPool_Alloc(BtlPool_GetCurrent(), 2 * sizeof(EftBubbleChr));
-        memset(gEftBubble->chr, 0, 2 * sizeof(EftBubbleChr));
+        gEftBubble->chr = BtlPool_Alloc(BtlPool_GetCurrent(), EFT_BUBBLE_CHRS * sizeof(EftBubbleChr));
+        memset(gEftBubble->chr, 0, EFT_BUBBLE_CHRS * sizeof(EftBubbleChr));
     }
     if (gEftBubble->pool == NULL) {
         gEftBubble->pool = BtlPool_Alloc(BtlPool_GetCurrent(), EFT_BUBBLE_MAX * sizeof(EftBubble));
@@ -892,7 +900,7 @@ void EftBubble_UpdateChrs(void) {
         return;
     }
     chr = gEftBubble->chr;
-    for (i = 0; i < 2; i++, chr++) {
+    for (i = 0; i < EFT_BUBBLE_CHRS; i++, chr++) {
         if (EFT_BUBBLE_CHR_FLAGS(chr)->trail) {
             EftBubble_UpdateTrail(chr);
         }

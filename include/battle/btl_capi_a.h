@@ -146,8 +146,16 @@ typedef struct BtlCapiObj {
 
 /* Roster (gBtlChars): only the field read here. */
 typedef struct BtlCapiMgr {
+#ifdef PORT
+    /* Phase 1 sub-step 6b: the roster's clash block is packed as arrays on PC since sub-step 5 (btl_char_flag.h
+       BtlFlagRoster: clashState[2] at 0x40, clashA[2] at 0x48); clash slot 0's bias is clashA[0] + 0xC. This view had
+       kept the console's 0x5C, a field of clashA[0] that is not the bias. */
+    /* 0x00 */ u8 unk0[0x54];
+    /* 0x54 */ f32 clashBias;
+#else
     /* 0x00 */ u8 unk0[0x5C];
     /* 0x5C */ f32 clashBias;       /* BtlClashA.bias (clash A state is at roster +0x50) */
+#endif
 } BtlCapiMgr;
 
 s32 BtlCharApi_GetChara(s32 objId);

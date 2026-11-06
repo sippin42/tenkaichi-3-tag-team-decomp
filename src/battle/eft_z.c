@@ -999,6 +999,14 @@ void EftGndDust_SpawnDebris(Vec4 *pos, f32 scale, f32 unused, f32 bright) {
     }
 }
 
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): the slide / dash dust of fighter objects 2 / 3 (Tag Team pairs), kept here
+   instead of growing EftGndDustWork's slide[2] / dash[2], so the work is the original one with Tag Team off. */
+static struct { EftZTask *slide[2], *dash[2]; } sPortGndDustTT;
+#define EFT_GNDDUST(field, objId) (*((objId) >= 2 ? &sPortGndDustTT.field[(objId) - 2] : &gEftGndDust->field[objId]))
+#else
+#define EFT_GNDDUST(field, objId) (gEftGndDust->field[objId])
+#endif
 /* Fighter request 0x30: starts (stop = 0) or stops (stop = 1) the fighter's first continuous emitter, creating
    it the first time. */
 void EftGndDust_SetSlide(s32 objId, s32 stop, f32 bright) {
@@ -1008,7 +1016,7 @@ void EftGndDust_SetSlide(s32 objId, s32 stop, f32 bright) {
     if (gEftGndDust == NULL) {
         return;
     }
-    if (gEftGndDust->slide[objId] == NULL) {
+    if (EFT_GNDDUST(slide, objId) == NULL) {
         memset(&arg, 0, sizeof(arg));
         Vec4_Set(V(&arg.pos), 0.0f, 0.0f, 0.0f, 1.0f);
         Vec4_Set(V(&arg.dir), 0.0f, -1.0f, 0.0f, 1.0f);
@@ -1031,12 +1039,12 @@ void EftGndDust_SetSlide(s32 objId, s32 stop, f32 bright) {
         arg.drag = 1.0f;
         arg.unk5C = 0.0f;
         arg.scale = BtlScene_GetCharScale(objId);
-        gEftGndDust->slide[objId] = EftGndDust_Create(&arg, 1);
-        if (gEftGndDust->slide[objId] == NULL) {
+        EFT_GNDDUST(slide, objId) = EftGndDust_Create(&arg, 1);
+        if (EFT_GNDDUST(slide, objId) == NULL) {
             return;
         }
     }
-    w = gEftGndDust->slide[objId]->work;
+    w = EFT_GNDDUST(slide, objId)->work;
     switch (stop) {
     case 0:
         w->flags |= EFT_GDUST_EMIT;
@@ -1057,7 +1065,7 @@ void EftGndDust_SetDash(s32 objId, s32 stop, f32 bright) {
     if (gEftGndDust == NULL) {
         return;
     }
-    if (gEftGndDust->dash[objId] == NULL) {
+    if (EFT_GNDDUST(dash, objId) == NULL) {
         memset(&arg, 0, sizeof(arg));
         Vec4_Set(V(&arg.pos), 0.0f, 0.0f, 0.0f, 1.0f);
         Vec4_Set(V(&arg.dir), 0.0f, -1.0f, 0.0f, 1.0f);
@@ -1080,12 +1088,12 @@ void EftGndDust_SetDash(s32 objId, s32 stop, f32 bright) {
         arg.drag = 1.0f;
         arg.unk5C = 0.005f;
         arg.scale = BtlScene_GetCharScale(objId);
-        gEftGndDust->dash[objId] = EftGndDust_Create(&arg, 2);
-        if (gEftGndDust->dash[objId] == NULL) {
+        EFT_GNDDUST(dash, objId) = EftGndDust_Create(&arg, 2);
+        if (EFT_GNDDUST(dash, objId) == NULL) {
             return;
         }
     }
-    w = gEftGndDust->dash[objId]->work;
+    w = EFT_GNDDUST(dash, objId)->work;
     switch (stop) {
     case 0:
         w->flags |= EFT_GDUST_EMIT;
@@ -1247,6 +1255,9 @@ void EftGndDustMgr_Init(EftZTask *task) {
 
     gEftGndDust = BtlPool_Alloc(BtlPool_GetCurrent(), sizeof(EftGndDustWork));
     memset(gEftGndDust, 0, sizeof(EftGndDustWork));
+#ifdef PORT
+    memset(&sPortGndDustTT, 0, sizeof(sPortGndDustTT));
+#endif
     gEftGndDust->pool[0] = gEftGndDust->partsA;
     List_Init(&gEftGndDust->free[0]);
     for (i = 0; i < 64; i++) {
@@ -1396,7 +1407,7 @@ void EftGndDustSlide_Term(EftZTask *task) {
     EftGndDustEmit *w = task->work;
 
     EftGndDust_FreeParts(w);
-    gEftGndDust->slide[w->arg.chr] = NULL;
+    EFT_GNDDUST(slide, w->arg.chr) = NULL;
 }
 
 /* Kind 1 reset: kills the task. */
@@ -1492,7 +1503,7 @@ void EftGndDustDash_Term(EftZTask *task) {
     EftGndDustEmit *w = task->work;
 
     EftGndDust_FreeParts(w);
-    gEftGndDust->dash[w->arg.chr] = NULL;
+    EFT_GNDDUST(dash, w->arg.chr) = NULL;
 }
 
 /* Kind 2 reset: kills the task. */

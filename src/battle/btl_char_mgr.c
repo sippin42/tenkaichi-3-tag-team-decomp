@@ -288,10 +288,19 @@ s32 BtlChar_GetObjId(s32 i) {
 }
 #endif
 
+#ifdef PORT
+/* Phase 1 sub-step 6b (PHASE1_PLAN.md): the roster member a fighter's member slot `idx` comes from. With a Tag Team
+   pair on the side (bt3_tagteam.c: Bt3TagTeam_RosterIndex), fighters 2 / 3 play roster member 1 in their slot 0;
+   every other case is the vanilla identity. */
+#define BTLCHAR_ROSTER(chr, idx) ((idx) + Bt3TagTeam_RosterIndex((chr)->index))
+#else
+#define BTLCHAR_ROSTER(chr, idx) (idx)
+#endif
+
 /* Copies one member's seven bonus levels from the battle setup. */
 void BtlChar_CopyMemberBonus(BtlMgrChr *chr, s32 idx) {
     BtlMgrMember *dst = &chr->members[idx];
-    BattleMember *src = BattleSide_GetMember(chr->side, idx);
+    BattleMember *src = BattleSide_GetMember(chr->side, BTLCHAR_ROSTER(chr, idx));
 
     dst->bonus[0] = src->bonus[1];
     dst->bonus[1] = src->bonus[2];
@@ -314,7 +323,7 @@ void BtlChar_CopyAllBonus(BtlMgrChr *chr) {
 /* Copies one member's four ability words from the battle setup. */
 void BtlChar_CopyMemberAbility(BtlMgrChr *chr, s32 idx) {
     BtlMgrMember *dst = &chr->members[idx];
-    BattleMember *src = BattleSide_GetMember(chr->side, idx);
+    BattleMember *src = BattleSide_GetMember(chr->side, BTLCHAR_ROSTER(chr, idx));
     s32 i;
 
     for (i = 0; i < 4; i++) {
@@ -349,6 +358,13 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     BtlInput_Init(chr);
     BtlAct_ClearQueue(chr);
     chr->injectOn = BattleSide_IsCpu(side);
+#ifdef PORT
+    /* Phase 1 sub-step 6b: a side's real 2nd fighter is a CPU ally while the game reads 2 pads (its pad is still
+       the side's: a 4-pad stage only has to give it its own pad and drop this). */
+    if (Bt3TagTeam_RosterIndex(chr->index) != 0) {
+        chr->injectOn = 1;
+    }
+#endif
     BtlChar_PlaceAtStart(chr);
     BtlReplay_Rewind(chr);
     BtlChar_ResetLook(chr);
@@ -359,6 +375,12 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     BtlObjAnim_SamplePose(obj);
     BtlObjPose_CalcMatrices(obj);
     chr->memberCount = BattleSide_GetMemberCount(side);
+#ifdef PORT
+    /* Phase 1 sub-step 6b: with a Tag Team pair each fighter has exactly its own member, no reserves */
+    if (Bt3TagTeam_HasPair(side)) {
+        chr->memberCount = 1;
+    }
+#endif
     chr->unk1300 = BattleSide_GetUnk1FC(side);
     chr->unkCF4 = BattleSide_GetUnk200(side);
     BtlChar_CopyAllBonus(chr);
@@ -366,12 +388,12 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     for (i = 0; i < chr->memberCount; i++) {
         mem = &chr->members[i];
         mem->present = 1;
-        mem->chara = BattleSide_GetMemberChara(side, i);
-        mem->costume = BattleSide_GetMemberCostume(side, i);
-        mem->cpuLevel = BattleSide_GetMember(side, i)->cpuLevel;
-        mem->aiType = BattleSide_GetMember(side, i)->aiType;
-        m = BattleSide_GetMember(side, i);
-        BtlMember_LoadParams(chr, i, 1, m->health, BattleSide_GetMemberVariant(side, i));
+        mem->chara = BattleSide_GetMemberChara(side, BTLCHAR_ROSTER(chr, i));
+        mem->costume = BattleSide_GetMemberCostume(side, BTLCHAR_ROSTER(chr, i));
+        mem->cpuLevel = BattleSide_GetMember(side, BTLCHAR_ROSTER(chr, i))->cpuLevel;
+        mem->aiType = BattleSide_GetMember(side, BTLCHAR_ROSTER(chr, i))->aiType;
+        m = BattleSide_GetMember(side, BTLCHAR_ROSTER(chr, i));
+        BtlMember_LoadParams(chr, i, 1, m->health, BattleSide_GetMemberVariant(side, BTLCHAR_ROSTER(chr, i)));
     }
     chr->unk99C = 0;
     if (BtlMember_HasAbility(chr, 0x1B)) {
