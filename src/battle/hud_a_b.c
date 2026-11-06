@@ -327,6 +327,7 @@ s32 HudTeam_DrawFaceB(void) {
 #define PORT_2D_CENTER 0x12
 #define PORT_2D_END 0x13
 extern void Port_GsMarker(s32 effect);
+extern void Hud_PortMarker2D(s32 effect); /* hud_a.c: plain while a Tag Team quadrant HUD is drawn */
 #endif
 
 void HudTeam_SelectSide(s32 side) {
@@ -334,7 +335,7 @@ void HudTeam_SelectSide(s32 side) {
 
     gHudTeam->side = side;
 #ifdef PORT
-    Port_GsMarker(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
+    Hud_PortMarker2D(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
 #endif
     gHudTeam->nodes[0].flags = (gHudTeam->nodes[0].flags & ~HUD_NODE_MIRROR) | (mirror << 1);
     HudSprite_SetMirror(&gHudTeam->sprites[8], mirror);

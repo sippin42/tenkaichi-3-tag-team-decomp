@@ -804,10 +804,11 @@ void HudGauge_UpdateStatIcons(void) {
 #ifdef PORT
 extern int Port_AspectMilli(void);
 extern void Port_GsMarker(s32 effect);
+extern void Hud_PortMarker2D(s32 effect); /* hud_a.c: plain while a Tag Team quadrant HUD is drawn */
 
 /* Marks the side's life bar so the renderer does not take it for a full-screen flash at very wide ratios. */
 static void HudGauge_HpAnchor(s32 stretch) {
-    Port_GsMarker((stretch ? 0x15 : 0x10) + (HUD_SCR(gHudGauge->side) != 0));
+    Hud_PortMarker2D((stretch ? 0x15 : 0x10) + (HUD_SCR(gHudGauge->side) != 0));
 }
 
 /* Adds half the extra screen width before the renderer narrows the panel, bringing the bar to the timer. */
@@ -1040,7 +1041,7 @@ void HudGauge_SelectSide(s32 side) {
 
     gHudGauge->side = side;
 #ifdef PORT
-    Port_GsMarker(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
+    Hud_PortMarker2D(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
 #endif
     gHudGauge->grp->flags = (gHudGauge->grp->flags & ~2) | (flip << 1);
     HudSprite_SetMirror(&gHudGauge->spr[35], flip);

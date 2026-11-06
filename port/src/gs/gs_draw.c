@@ -123,6 +123,7 @@ static int sGlowIsGlare; /* the glow chain under way is the sky's glare (gfxm_a.
 static int sBlockSample; /* the draw being set up reads a work buffer at the GS's 1x (orig.x): pipeline_get, key bit 25 */
 static int sTexPackOn = 1; /* the setting: use the texture pack (if one was found) */
 int gsAnchor;
+#define GS_ANCHOR_QUAD 0x100000 /* + pivot: a Tag Team quadrant HUD piece's narrowing point (GsGpu_Native, marker 0x51...) */
 static int sEdgeTop; /* widescreen menus, part 18: 1, only pieces starting in the page's top 200 lines go to an edge (gs_marker.c,
                          PORT_MENU_PAGE_EDGE_TOP: Character Reference's pages of a character, their window below in the middle);
                          2, the pieces right of x 100 above line 400 against the right edge (PORT_MENU_PAGE_LIST: its list) */
@@ -1912,6 +1913,9 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
         }
         if (type == 6 && !d.mode[0] && y1 - y0 >= 400.0f && !battleText) {
             pivot = -1.0f;
+        } else if (gsAnchor >= GS_ANCHOR_QUAD) {
+            /* a Tag Team quadrant HUD piece: about its quadrant's edge or middle (see GsGpu_Native) */
+            pivot = (float)(gsAnchor - GS_ANCHOR_QUAD - 0x10000) / 16.0f;
         } else if ((gsAnchor == 9 || gsAnchor == 11 || gsAnchor == 12 || gsAnchor == 16 || gsAnchor == 17 || gsAnchor == 18 ||
                     (gsAnchor >= 13 && gsAnchor <= 15 && (!d.mode[0] || (sFillWide && y1 >= 447.5f) || (y0 <= 0.5f && y1 >= 447.5f)))) && x0 <= 0.5f && x1 >= 511.5f) {
             /* (in the parts that keep the 4:3 screen's full-width pieces at their true shape, 13..15, one covering the
@@ -2373,6 +2377,14 @@ void GsGpu_Native(int effect) {
     if (effect >= 0x72 && effect <= 0x77) {
         int bit = 1 << ((effect - 0x72) >> 1);
         sHudScope = (effect & 1) == 0 ? sHudScope | bit : sHudScope & ~bit;
+        return;
+    }
+    if (((unsigned)effect & 0xFF000000u) == 0x51000000u) {
+        /* Tag Team quadrant HUD (src/battle/hud_a.c, Hud_PortMarker2D): the 2D pieces that follow are narrowed
+           about this x of the 4:3 frame (a quadrant's left edge, right edge or middle, in 1/16 pixel, biased by
+           0x10000), as the ordinary HUD's panels are about the screen's edges. Kept in gsAnchor itself, so the
+           smooth-motion replay of a frame (sInterpSaved.anchor) restores it with the rest. */
+        gsAnchor = GS_ANCHOR_QUAD + (effect & 0x1FFFF);
         return;
     }
     uint64_t sc = gGs.scissor[0];

@@ -604,6 +604,18 @@ void HudCombo_StoreTextPos(HudCNode *node) {
         gHudCombo->textPos[gHudCombo->side][1] = -1;
     } else {
         Vu0Cur_StoreMtx(m);
+#ifdef PORT
+        {
+            /* a Tag Team quadrant HUD pass (hud_a.c): the place in the full frame's coordinates, as the text is
+               moved into each quadrant when it is drawn (BtlText_DrawEntryName) */
+            extern s32 gPortHudQuadPass;
+            extern f32 gPortHudQuadS, gPortHudQuadOx, gPortHudQuadOy;
+            if (gPortHudQuadPass) {
+                m[3][0] = (m[3][0] - gPortHudQuadOx) / gPortHudQuadS;
+                m[3][1] = (m[3][1] - gPortHudQuadOy) / gPortHudQuadS;
+            }
+        }
+#endif
         gHudCombo->textAlpha[gHudCombo->side] = alpha;
         gHudCombo->textPos[gHudCombo->side][0] = m[3][0];
         gHudCombo->textPos[gHudCombo->side][1] = m[3][1];
@@ -618,12 +630,13 @@ void HudCombo_StoreTextPos(HudCNode *node) {
 #define PORT_2D_CENTER 0x12
 #define PORT_2D_END 0x13
 extern void Port_GsMarker(s32 effect);
+extern void Hud_PortMarker2D(s32 effect); /* hud_a.c: plain while a Tag Team quadrant HUD is drawn */
 #endif
 
 void HudCombo_SelectSide(s32 side) {
     gHudCombo->side = side;
 #ifdef PORT
-    Port_GsMarker(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
+    Hud_PortMarker2D(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
 #endif
 }
 
@@ -746,7 +759,7 @@ void HudCombo_DrawText(void) {
             /* Widescreen: the text belongs to its side's panel. Both lines are drawn here, after both combo
                trees, so the marker was still side 2's: player 1's technique name was narrowed about the right
                edge and stood where it stands in 4:3, away from its panel (seen by the user). */
-            Port_GsMarker(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
+            Hud_PortMarker2D(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
 #endif
             BtlMenu_SetScript2(BtlCtrl_GetObj(side)->skillScript);
             BtlText_DrawEntryName(pos[0], pos[1], gHudCombo->text[side], HUD_SCR(side), alpha); /* (the 4th: left or right aligned) */

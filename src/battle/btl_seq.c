@@ -505,6 +505,18 @@ void BtlText_DrawEntryName(s32 x, s32 y, s32 n, s32 align, f32 alpha) {
         Font_PushStyle();
         Font_SetFlags(1);
         Font_SetScale(0.9f);
+#ifdef PORT
+        {
+            /* a Tag Team quadrant HUD pass (hud_a.c): the name moved and scaled into the quadrant with its panel */
+            extern s32 gPortHudQuadPass;
+            extern f32 gPortHudQuadS, gPortHudQuadOx, gPortHudQuadOy;
+            if (gPortHudQuadPass) {
+                x = (s32)(gPortHudQuadOx + gPortHudQuadS * (f32)x);
+                y = (s32)(gPortHudQuadOy + gPortHudQuadS * (f32)y);
+                Font_SetScale(0.9f * gPortHudQuadS);
+            }
+        }
+#endif
         Font_SetScaleXY(0.95f, 1.0f);
         Font_SetColorRGBA(0xFF, 0xFF, 0xFF, (u8)(u32)(alpha * 128.0f));
         Font_SetShadowMode(2);

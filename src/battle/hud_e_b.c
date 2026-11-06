@@ -860,6 +860,7 @@ void HudPrompt_DrawCommand(void) {
 #define PORT_2D_CENTER 0x12
 #define PORT_2D_END 0x13
 extern void Port_GsMarker(s32 effect);
+extern void Hud_PortMarker2D(s32 effect); /* hud_a.c: plain while a Tag Team quadrant HUD is drawn */
 #endif
 
 void HudPrompt_SelectSide(s32 side) {
@@ -867,7 +868,7 @@ void HudPrompt_SelectSide(s32 side) {
 
     gHudPrompt->side = side;
 #ifdef PORT
-    Port_GsMarker(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
+    Hud_PortMarker2D(HUD_SCR(side) ? PORT_2D_RIGHT : PORT_2D_LEFT);
 #endif
     node = &gHudPrompt->node[HUD_PROMPT_NODE_BUTTON];
     node->mirror = HUD_SCR(side) != 0;
@@ -1117,7 +1118,7 @@ void HudPrompt_DrawNames(void) {
         }
         if (idx >= 0) {
 #ifdef PORT
-            Port_GsMarker(HUD_SCR(i) ? PORT_2D_RIGHT : PORT_2D_LEFT); /* (widescreen: each name with its side, as HudCombo_DrawText) */
+            Hud_PortMarker2D(HUD_SCR(i) ? PORT_2D_RIGHT : PORT_2D_LEFT); /* (widescreen: each name with its side, as HudCombo_DrawText) */
 #endif
             BtlMenu_SetScript2(BtlCtrl_GetObj(i)->unkBC);
             BtlText_DrawEntryName(pos->x, pos->y, idx, HUD_SCR(i), alpha); /* (the 4th: left or right aligned) */

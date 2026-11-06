@@ -188,6 +188,44 @@ void HudNode_Update(HudNode *node) {
 #define PORT_HUD_COMBO_BEGIN 0x76
 #define PORT_HUD_COMBO_END 0x77
 extern void Port_GsMarker(s32 effect);
+
+/* Phase 1 sub-step 6 (PHASE1_PLAN.md): the Tag Team quadrant HUD. With 4 views in quadrants each quadrant gets the
+   whole battle HUD (both gauge panels, team panel, timer, prompts, combo) shrunk into it: x' = ox + s * x,
+   y' = oy + s * y, about the quadrant's centre (Hud_PortQuadBegin). While such a pass is drawn:
+     - the current VU0 matrix starts as that transform instead of the identity, so every node and sprite lands in
+       the quadrant (HudNode_Draw multiplies the nodes onto it);
+     - side 1's mirror, which the game applies in screen space after everything (Vu0Cur_MulMtxRev, x' = 511 - x),
+       mirrors about the quadrant instead: x' = (2 * ox + 511 * s) - x is the screen-space form of 511 - x
+       before the transform;
+     - the widescreen anchors keep the art at its true shape like the ordinary HUD's, but about the QUADRANT's left
+       edge, right edge or middle instead of the window's (Hud_PortMarker2D; the renderer narrows each piece
+       about that point, port/src/gs/gs_draw.c, marker 0x51......);
+     - the technique / name texts are moved and scaled the same way (BtlText_DrawEntryName, btl_seq.c), the
+       combo part keeping its text position in HUD coordinates (HudCombo_StoreTextPos, hud_c_b.c). */
+s32 gPortHudQuadPass;
+f32 gPortHudQuadS = 1.0f;
+f32 gPortHudQuadOx;
+f32 gPortHudQuadOy;
+
+/* The last placement the HUD asked for: a part's SelectSide asks before its quadrant draws begin, so each quadrant
+   (Hud_PortQuadBegin) asks again for that placement in its own coordinates. */
+static s32 sPortHud2D = PORT_2D_CENTER;
+
+/* A widescreen placement marker of the HUD (PORT_2D_*, and the life bar's 0x15 / 0x16). While a quadrant pass is
+   drawn: the same placement about the quadrant -- the point the ordinary HUD would use (x 0, 512 or 256 of the
+   frame), put through the quadrant's transform, sent as marker 0x51000000 | (16 * x + 0x10000). */
+void Hud_PortMarker2D(s32 effect) {
+    if (effect >= 0x10 && effect <= 0x18 && effect != 0x13) {
+        sPortHud2D = effect;
+    }
+    if (gPortHudQuadPass && effect >= 0x10 && effect <= 0x18 && effect != 0x13) {
+        f32 at = (effect == PORT_2D_LEFT || effect == 0x15) ? 0.0f : (effect == PORT_2D_RIGHT || effect == 0x16) ? 512.0f
+                                                                                                               : 256.0f;
+        s32 x16 = (s32)((gPortHudQuadOx + gPortHudQuadS * at) * 16.0f);
+        effect = (s32)(0x51000000u | (u32)((x16 + 0x10000) & 0x1FFFF));
+    }
+    Port_GsMarker(effect);
+}
 #endif
 
 void HudNode_Draw(HudNode *node, s32 mirror) {
@@ -201,13 +239,13 @@ void HudNode_Draw(HudNode *node, s32 mirror) {
     }
 #ifdef PORT
     if (node == gHud->timer) {
-        Port_GsMarker(PORT_2D_CENTER);
+        Hud_PortMarker2D(PORT_2D_CENTER);
     }
     if (node == gHud->notice) {
-        Port_GsMarker(PORT_2D_NOTICE); /* the announcement's word, mask, streak and fragments share one scale */
+        Hud_PortMarker2D(PORT_2D_NOTICE); /* the announcement's word, mask, streak and fragments share one scale */
     }
     if (node == gHud->caption) {
-        Port_GsMarker(PORT_2D_BY_POS); /* captions (technique names) appear on either side: the side they are on */
+        Hud_PortMarker2D(PORT_2D_BY_POS); /* captions (technique names) appear on either side: the side they are on */
     }
     if (node == gHud->gauge) {
         Port_GsMarker(PORT_HUD_GAUGE_BEGIN);
@@ -236,6 +274,11 @@ void HudNode_Draw(HudNode *node, s32 mirror) {
             Mtx_StoreIdentity(flip);
             flip[0][0] = -1.0f;
             flip[3][0] = 511.0f;
+#ifdef PORT
+            if (gPortHudQuadPass) {
+                flip[3][0] = 2.0f * gPortHudQuadOx + 511.0f * gPortHudQuadS; /* (about the quadrant: see above) */
+            }
+#endif
             Vu0Cur_MulMtxRev(flip);
         }
         node->draw(node);
@@ -247,7 +290,7 @@ void HudNode_Draw(HudNode *node, s32 mirror) {
     Vu0Cur_Pop();
 #ifdef PORT
     if (node == gHud->notice) {
-        Port_GsMarker(PORT_2D_CENTER);
+        Hud_PortMarker2D(PORT_2D_CENTER);
     }
     if (node == gHud->gauge) {
         Port_GsMarker(PORT_HUD_GAUGE_END);
@@ -593,6 +636,138 @@ void Hud_SlideIn(f32 seconds) {
     HudCombo_SlideIn(seconds);
 }
 
+#ifdef PORT
+/* The quadrant HUD (see gPortHudQuadPass above): scale of the whole HUD in a quadrant. 0.5 fits the full HUD
+   exactly into a quarter (confirmed by the owner in a live-tuning playtest, no extra shift). */
+#define HUD_QUAD_SCALE 0.5f
+
+extern int Bt3TagTeam_Enabled(void);
+extern int Bt3TagTeam_FighterCount(void);
+extern s32 BtlScene_IsSingleView(void);
+extern void Vu0Cur_LoadMtx(HudMtx m);
+
+/* Quadrant HUD: Tag Team on with its 4 views in quadrants, and not a cinematic (those show one full-screen view,
+   and with it the ordinary HUD). */
+static s32 Hud_PortQuadOn(void) {
+    return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() &&
+           !BtlScene_IsSingleView();
+}
+
+/* Whose data a panel of a quadrant shows: the fighter's, as a side (0 / 1) of the HUD parts. The parts keep their
+   state per side ([2] arrays filled by Hud_PreUpdate), so for now that is the fighter's side: fighters 2 / 3 still
+   share the objects of 0 / 1 (sub-step 2). With real second members per side this is where a fighter's own
+   data would be picked (and the parts' state grow to 4). */
+static s32 Hud_PortFighterDataSide(s32 fighter) {
+    return fighter & 1;
+}
+
+/* Starts drawing into quadrant q (0 top left, 1 top right, 2 bottom left, 3 bottom right). */
+static void Hud_PortQuadBegin(s32 q) {
+    HudMtx m;
+    f32 s = HUD_QUAD_SCALE;
+
+    /* about the quadrant's centre (128 / 384, 112 / 336): at 0.5 the frame's (0, 0) .. (512, 448) is the quarter */
+    gPortHudQuadS = s;
+    gPortHudQuadOx = ((q & 1) ? 384.0f : 128.0f) - 256.0f * s;
+    gPortHudQuadOy = ((q & 2) ? 336.0f : 112.0f) - 224.0f * s;
+    gPortHudQuadPass = 1;
+    Mtx_StoreIdentity(m);
+    m[0][0] = s;
+    m[1][1] = s;
+    m[3][0] = gPortHudQuadOx;
+    m[3][1] = gPortHudQuadOy;
+    Vu0Cur_ResetStack();
+    Vu0Cur_LoadMtx(m);
+    Hud_PortMarker2D(sPortHud2D); /* the part's placement, about this quadrant */
+}
+
+static void Hud_PortQuadEnd(void) {
+    gPortHudQuadPass = 0;
+    Vu0Cur_ResetStack();
+    Vu0Cur_LoadIdentity();
+}
+
+/* The parts of Hud_Draw's ordinary path, each quadrant getting the whole HUD. A part's tree is shared by the two
+   sides, so each side is updated once a frame, as ever (its animations, and the combo digits' rand() calls, run at
+   the game's pace), and then drawn in the four quadrants before the other side is selected. The notice part
+   (announcements) stays full screen, once. */
+static void Hud_PortDrawQuads(void) {
+    s32 s;
+    s32 q;
+
+    if (Battle_GetMode() != 1 && (gHud->flags & HUD_SHOW_GAUGES)) {
+        for (s = 0; s < 2; s++) {
+            HudTeam_SelectSide(Hud_PortFighterDataSide(s));
+            HudNode_Update(gHud->team);
+            for (q = 0; q < 4; q++) {
+                Hud_PortQuadBegin(q);
+                HudNode_Draw(gHud->team, 0);
+            }
+            Hud_PortQuadEnd();
+        }
+    }
+    if (gHud->flags & HUD_SHOW_GAUGES) {
+        for (s = 0; s < 2; s++) {
+            HudGfx_ClearAlpha();
+            HudGauge_SelectSide(Hud_PortFighterDataSide(s));
+            HudNode_Update(gHud->gauge);
+            for (q = 0; q < 4; q++) {
+                HudGfx_ClearAlpha();
+                Hud_PortQuadBegin(q);
+                HudNode_Draw(gHud->gauge, 0);
+            }
+            Hud_PortQuadEnd();
+        }
+    }
+    if (gHud->flags & HUD_SHOW_TIMER) {
+        HudNode_Update(gHud->timer);
+        for (q = 0; q < 4; q++) {
+            Hud_PortQuadBegin(q);
+            HudNode_Draw(gHud->timer, 0);
+        }
+        Hud_PortQuadEnd();
+    }
+    if (gHud->flags & HUD_SHOW_PROMPT) {
+        for (s = 0; s < 2; s++) {
+            HudPrompt_SelectSide(Hud_PortFighterDataSide(s));
+            HudNode_Update(gHud->prompt);
+            for (q = 0; q < 4; q++) {
+                Hud_PortQuadBegin(q);
+                HudNode_Draw(gHud->prompt, 0);
+            }
+            Hud_PortQuadEnd();
+        }
+    }
+    if (gHud->flags & HUD_SHOW_COMBO) {
+        for (s = 0; s < 2; s++) {
+            HudCombo_SelectSide(Hud_PortFighterDataSide(s));
+            HudNode_Update(gHud->combo);
+            for (q = 0; q < 4; q++) {
+                Hud_PortQuadBegin(q);
+                HudNode_Draw(gHud->combo, 0);
+            }
+            Hud_PortQuadEnd();
+        }
+    }
+    /* the texts (prompt names, technique names) of both sides, in each quadrant */
+    for (q = 0; q < 4; q++) {
+        Hud_PortQuadBegin(q);
+        if (gHud->flags & HUD_SHOW_PROMPT) {
+            HudPrompt_DrawNames();
+        }
+        if (gHud->flags & HUD_SHOW_COMBO) {
+            HudCombo_DrawText();
+        }
+    }
+    Hud_PortQuadEnd();
+    if (gHud->flags & HUD_SHOW_NOTICE) {
+        Port_GsMarker(PORT_2D_CENTER);
+        HudNode_Update(gHud->notice);
+        HudNode_Draw(gHud->notice, 0);
+    }
+}
+#endif
+
 /* Updates and draws the parts that are switched on. Mode 7 shows only the caption part. While a replay is played
    gHud->replayMode picks what happens: 0 updates everything and draws only the caption part, 1 draws everything
    but the caption part, 2 only updates. */
@@ -739,7 +914,13 @@ void Hud_Draw(void) {
                 HudNode_Update(gHud->caption);
                 break;
         }
-    } else {
+    } else
+#ifdef PORT
+    if (Hud_PortQuadOn()) {
+        Hud_PortDrawQuads();
+    } else
+#endif
+    {
         if (Battle_GetMode() != 1) {
             if (gHud->flags & HUD_SHOW_GAUGES) {
                 HudTeam_SelectSide(0);
