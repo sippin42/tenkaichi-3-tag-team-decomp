@@ -485,6 +485,11 @@ void Port_Trace(unsigned vblanks) {
         for (f = 0; f < n; f++) {
             int obj = Bt3TagTeam_GetRealObjId(f);
             printf(" | %d %d %d", obj, BtlObj_PortAnimId(obj), BtlObj_PortAnimFrameMilli(obj));
+            if (getenv("BT3_TRACE_ACT") != NULL) { /* (testing: the fighter's current action, BtlAct_GetCurrent) */
+                extern void *BtlChar_Get(int i);
+                extern int BtlAct_GetCurrent(void *chr);
+                printf(" act %x", BtlAct_GetCurrent(BtlChar_Get(f)));
+            }
             if (getenv("BT3_TRACE_TARGET") != NULL) { /* (testing: the fighter's opponent, Bt3TagTeam_GetOpponent) */
                 extern int Bt3TagTeam_GetOpponent(int fighterIndex);
                 printf(" tg %d", Bt3TagTeam_GetOpponent(f));
@@ -605,5 +610,16 @@ void Port_PoolOverflow(int slot, int used, int size) {
     if (slot >= 0 && slot < 32 && !(said & (1u << slot))) {
         said |= 1u << slot;
         printf("bt3: battle pool slot %d overflowed: %d bytes used of %d\n", slot, used, size);
+    }
+}
+
+/* BT3_TRACE_HITS=1 (testing): every effect record (ki blast, beam, ...) that touches a fighter: owner and target objects */
+void Port_TraceHit(int owner, int target) {
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_HITS") != NULL;
+    }
+    if (on) {
+        printf("hit | owner %d target %d\n", owner, target);
     }
 }

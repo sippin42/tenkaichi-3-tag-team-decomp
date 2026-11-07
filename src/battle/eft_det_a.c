@@ -1014,6 +1014,12 @@ void EftDet_FighterPass(void) {
                 if (ok) {
                     list->rec[i].shape.hitFlags |= EFT_DET_HIT_FIGHTER;
                     EftHit_MarkLastHit(rec);
+#ifdef PORT
+                    {
+                        extern void Port_TraceHit(s32 owner, s32 target);
+                        Port_TraceHit(list->rec[i].objId, target);
+                    }
+#endif
                     if (BtlColl_TryDodge(target, rec)) {
 #ifdef PORT
                         break; /* (out of the candidates: the next record, as the original's continue) */
@@ -1201,6 +1207,17 @@ void EftDet_ClashPass(void) {
                 s32 hit = 0;
                 s32 result;
 
+#ifdef PORT
+                /* Phase 1, sub-step 6b: with Tag Team two records only clash when their owners are enemies (records of
+                   no fighter, -1, as before). Teammates' beams met and started a beam struggle between them: the owner
+                   stood locked in its technique for seconds and its beam never reached its opponent. */
+                if (Bt3TagTeam_Enabled()) {
+                    s32 fa = Bt3TagTeam_FighterOfObj(list->rec[i].objId), fb = Bt3TagTeam_FighterOfObj(list->rec[j].objId);
+                    if (fa >= 0 && fb >= 0 && fa % 2 == fb % 2) {
+                        continue;
+                    }
+                }
+#endif
                 if (list->rec[i].objId != list->rec[j].objId) {
                     if (EftHit_CanHit(&list->rec[j], 2)) {
                         if (list->rec[i].shape.type == 0 && list->rec[j].shape.type == 0) {
@@ -1238,8 +1255,16 @@ void EftDet_ClashPass(void) {
                                     EftHit_SetTaskFlag(i, 8, list->rec[i].shape.hitPos);
                                     EftHit_SetTaskFlag(j, 8, list->rec[j].shape.hitPos);
                                 } else {
-                                    BtlCharApi_SetHeldFlagAA(0);
-                                    BtlCharApi_SetHeldFlagAA(1);
+#ifdef PORT
+                                    if (Bt3TagTeam_Enabled()) { /* (6b: the struggle's two owners, not fighters 0/1) */
+                                        BtlCharApi_SetHeldFlagAA(list->rec[i].objId);
+                                        BtlCharApi_SetHeldFlagAA(list->rec[j].objId);
+                                    } else
+#endif
+                                    {
+                                        BtlCharApi_SetHeldFlagAA(0);
+                                        BtlCharApi_SetHeldFlagAA(1);
+                                    }
                                     if (!EftStruggle_IsActive()) {
                                         EftHit_SetTaskFlag(i, 0x100, list->rec[i].shape.hitPos);
                                         EftHit_SetTaskFlag(j, 0x100, list->rec[j].shape.hitPos);

@@ -1,5 +1,8 @@
 #include "common.h"
 #include "battle/eft_r.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 
 /*
  * Effect modules 0x174A70..0x178AB0 (see include/battle/eft_r.h for the list and the layouts).
@@ -174,7 +177,12 @@ f32 EftStruggle_Start(EftRVec *pos, EftRRec *a, EftRRec *b) {
 
     memset(&arg, 0, sizeof(EftStruggleArg));
     Vec4_Copy(&arg.pos, pos);
+#ifdef PORT
+    /* (6b: team 0's beam first, whichever of its fighters owns it; the same as below without Tag Team) */
+    if (Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(a->objId) % 2 == 0 : a->objId == 0) {
+#else
     if (a->objId == 0) {
+#endif
         arg.rec[0] = *a;
         arg.rec[1] = *b;
     } else {
@@ -535,7 +543,13 @@ void EftStruggle_Step(EftRTask *task) {
     f32 tmp;
 
     w->frames++;
+#ifdef PORT
+    /* (6b: the struggle's own two fighters, not objects 0 and 1) */
+    if (Bt3TagTeam_Enabled() ? (!BtlCharApi_IsInClashA(w->arg.rec[0].objId) || !BtlCharApi_IsInClashA(w->arg.rec[1].objId))
+                             : (!BtlCharApi_IsInClashA(0) || !BtlCharApi_IsInClashA(1))) {
+#else
     if (!BtlCharApi_IsInClashA(0) || !BtlCharApi_IsInClashA(1)) {
+#endif
         w->flags |= EFT_STRUGGLE_END;
     }
     if (w->flags & EFT_STRUGGLE_END) {
