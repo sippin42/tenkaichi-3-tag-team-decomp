@@ -1674,6 +1674,7 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
     int i, packed2d = 0;
 
     if (gsVertCount + 6 > MAX_VERTS || gsDrawCount == MAX_DRAWS) {
+        gInterpFull++; /* (BT3_INTERP_LOG / BT3_PERF60) */
         return;
     }
     if (!draw_state(ctx, type == 1 ? 1 : type == 0 ? 2 : 0, type == 6, 0, &d, &us, &vs)) {
@@ -4960,6 +4961,121 @@ static void interp_counts_restore(void) {
 static uint64_t sInterpCostNs;
 static int sInterpCap = 8;
 
+/* BT3_PERF60=1 (measuring, temporary): where a tick's time goes with in-between pictures, every 300 ticks shown:
+   the game's code and the walk of its list (gs_core.c), and of the end of the frame: the pictures' signatures and
+   pieces, the first blend's pairing, each in-between picture's blending, keeping the list for the next tick, and the
+   back end for the real and the in-between pictures. Also the most of each buffer a picture used. */
+enum { P_SIG, P_BUILD1, P_MID_BUILD, P_BE_REAL, P_BE_MID, P_REMEMBER, P_END, P_GAME, P_LIST, P_N };
+static uint64_t sPerfNs[P_N], sPerfMax[P_N];
+static uint64_t sPerfTick[300];
+static unsigned sPerfTicks, sPerfMids, sPerfReals, sPerfHi[8];
+static int perf_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("BT3_PERF60") != NULL;
+    }
+    return on;
+}
+static void perf_add(int k, uint64_t ns) {
+    sPerfNs[k] += ns;
+}
+static int perf_u64cmp(const void *a, const void *b) {
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x < y ? -1 : x > y;
+}
+/* from gs_core.c once per tick: the game's code (without the waits for the blanks, with what was shown during
+   them) and the list's walk (with the end of the frame) */
+/* Smooth motion with three views or more (Tag Team's quadrants). The governor below (interp_cost) weighs only what
+   showing a picture costs, against a fixed 33.4 ms tick: in quadrants that left the walk of the list (8-9 ms) and the
+   pairing out, and a game sped up (Cheats, "Game speed") has a shorter tick, so it let in-between pictures in that
+   did not fit, then took them away again: the pictures came at 30 and 60 a second by turns, with the game late and
+   ticks left out while they were at 60 (measured on a fast machine at 114%: 36 pictures a second, 64 gaps longer
+   than 40 ms in half a minute; PHASE1_60FPS_PLAN.md). With quadrants on screen the whole tick's work is weighed
+   instead, against the tick's real length, and a step down holds for a while: steady 30, or steady 60 where the
+   machine has room for it. One or two views keep the governor as it was. */
+static int sQuadViews;            /* 1: three views or more in recent ticks (sInterpViewsNow) */
+static unsigned sQuadOffTicks;    /* ticks in a row with fewer */
+static uint64_t sQuadWorkNs;      /* the tick's work, smoothed */
+static uint64_t sQuadHoldNs;      /* no step up before this */
+static uint64_t sInterpWaitNs;    /* time the game's thread spent waiting for an in-between picture's moment (GsGpu_InterpPump) */
+static void quad_views_note(int views) {
+    extern int Port_BattleQuadrants(void); /* bt3_tagteam.c: a Tag Team fight in quadrants */
+    if (views >= 3 && Port_BattleQuadrants()) {
+        if (!sQuadViews) {
+            sQuadWorkNs = 0;
+            sQuadHoldNs = 0;
+        }
+        sQuadViews = 1;
+        sQuadOffTicks = 0;
+    } else if (sQuadViews && ++sQuadOffTicks >= 30) {
+        sQuadViews = 0; /* (back to the governor of one or two views, which takes it from here) */
+    }
+}
+static void quad_govern(uint64_t work) {
+    uint64_t tick = 2ull * Port_BlankNs(), now = gpu_now();
+    static int said;
+    sQuadWorkNs = sQuadWorkNs == 0 ? work : (sQuadWorkNs * 7 + work) / 8;
+    if (getenv("BT3_INTERP_NOCAP") != NULL) {
+        return;
+    }
+    if (sInterpCap > 1 && sQuadWorkNs > tick * 8 / 10) {
+        sInterpCap = 1;
+        sQuadHoldNs = now + 5000000000ull; /* (5 s at least) */
+        if (!said) {
+            said = 1;
+            fprintf(stderr, "bt3: smooth motion: a tick in quadrants takes %.1f ms of %.1f; shown at 30 a second while that lasts\n",
+                    (double)sQuadWorkNs / 1e6, (double)tick / 1e6);
+        }
+    } else if (sInterpCap == 1 && now >= sQuadHoldNs && sQuadWorkNs + sInterpCostNs < tick * 6 / 10) {
+        sInterpCap = 2; /* (one picture more costs about what a picture does) */
+        sQuadHoldNs = now + 2000000000ull;
+    }
+}
+
+void GsDraw_PerfTick(uint64_t game, uint64_t list) {
+    extern int gsInterp;
+    uint64_t sorted[300], tick;
+    unsigned k;
+    if (sQuadViews && gsInterp > 0 && !Gs_RenderThreaded()) {
+        uint64_t wait = sInterpWaitNs < game ? sInterpWaitNs : game;
+        quad_govern(game - wait + list);
+    }
+    sInterpWaitNs = 0;
+    if (!perf_on()) {
+        return;
+    }
+    tick = game + list;
+    sPerfNs[P_GAME] += game;
+    sPerfNs[P_LIST] += list;
+    if (game > sPerfMax[P_GAME]) { sPerfMax[P_GAME] = game; }
+    if (list > sPerfMax[P_LIST]) { sPerfMax[P_LIST] = list; }
+    sPerfTick[sPerfTicks++] = tick;
+    if (sPerfTicks < 300) {
+        return;
+    }
+    memcpy(sorted, sPerfTick, sizeof(sorted));
+    qsort(sorted, 300, sizeof(sorted[0]), perf_u64cmp);
+#define PMS(k) ((double)sPerfNs[k] / 300e6)
+    fprintf(stderr, "perf: 300 ticks, interp %d cap %d, cost %.1f ms; work per tick (game + list) avg %.1f p50 %.1f p95 %.1f p99 %.1f max %.1f ms\n",
+            gsInterp, sInterpCap, (double)sInterpCostNs / 1e6, (double)(sPerfNs[P_GAME] + sPerfNs[P_LIST]) / 300e6, (double)sorted[150] / 1e6,
+            (double)sorted[284] / 1e6, (double)sorted[296] / 1e6, (double)sorted[299] / 1e6);
+    fprintf(stderr, "perf:   per tick avg: game %.2f (max %.1f) list %.2f (max %.1f) | of the list, end of frame %.2f: signatures+pieces %.2f, "
+                    "pairing %.2f, keeping %.2f, back end real %.2f (%u) | in-between: blending %.2f, back end %.2f (%u pictures)\n",
+            PMS(P_GAME), (double)sPerfMax[P_GAME] / 1e6, PMS(P_LIST), (double)sPerfMax[P_LIST] / 1e6, PMS(P_END), PMS(P_SIG), PMS(P_BUILD1), PMS(P_REMEMBER),
+            PMS(P_BE_REAL), sPerfReals, PMS(P_MID_BUILD), PMS(P_BE_MID), sPerfMids);
+    fprintf(stderr, "perf:   most in a picture: verts %u/%d, vu verts %u/%d, vu idx %u/%d, draws %u/%d, blocks %u/%d, targets %u/%d, kinds %u/%d, "
+                    "pieces %u/%d; draws left out %u\n",
+            sPerfHi[0], MAX_VERTS, sPerfHi[1], MAX_VU_VERTS, sPerfHi[2], MAX_VU_IDX, sPerfHi[3], MAX_DRAWS, sPerfHi[4], MAX_VU_UNIFORMS, sPerfHi[5],
+            MAX_TARGETS, sPerfHi[6], 512, sPerfHi[7], MAX_VERTS / 3, gInterpFull);
+#undef PMS
+    for (k = 0; k < P_N; k++) {
+        sPerfNs[k] = sPerfMax[k] = 0;
+    }
+    memset(sPerfHi, 0, sizeof(sPerfHi));
+    sPerfTicks = sPerfMids = sPerfReals = 0;
+    gInterpFull = 0;
+}
+
 static void interp_cost(uint64_t ns) {
     static int said;
     int was = sInterpCap;
@@ -4979,6 +5095,9 @@ static void interp_cost(uint64_t ns) {
     sInterpCostNs = sInterpCostNs == 0 ? ns : (sInterpCostNs * 7 + ns) / 8;
     if (getenv("BT3_INTERP_NOCAP") != NULL) {
         return;
+    }
+    if (sQuadViews && !Gs_RenderThreaded()) {
+        return; /* (quadrants: quad_govern weighs the whole tick) */
     }
     /* down when the pictures take more than 70% of the tick (the rest is the game's own work), up again when one
        step more would take less than half of it */
@@ -5006,6 +5125,8 @@ static void interp_show(int step) {
         uint64_t t0 = gpu_now();
         sBackend->frameEnd();
         interp_cost(gpu_now() - t0);
+        perf_add(step < sInterpSteps ? P_BE_MID : P_BE_REAL, gpu_now() - t0);
+        if (step < sInterpSteps) { sPerfMids++; } else { sPerfReals++; }
         interp_present_log(step < sInterpSteps ? 'D' : 'R');
         if (step >= sInterpSteps) {
             sInterpRepeat = 0;
@@ -5016,6 +5137,7 @@ static void interp_show(int step) {
         Vu0Uniform *real = gsVuUni;
         Vtx *realVerts = gsVerts;
         float t = getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : (float)step / (float)sInterpSteps;
+        uint64_t tb = gpu_now();
 
         if (step > 1) {
             interp_build(t, 0); /* (the first was built to decide whether the tick can be blended at all) */
@@ -5029,10 +5151,13 @@ static void interp_show(int step) {
             gsVerts = sInterpBlendVerts;
         }
         gsVuUni = sInterpBlend;
+        perf_add(P_MID_BUILD, gpu_now() - tb);
         if (getenv("BT3_INTERP_REALONLY") == NULL) { /* (testing: only the ticks' real pictures are shown, numbered as without in-between pictures) */
             uint64_t t0 = gpu_now();
             sBackend->frameEnd();
             interp_cost(gpu_now() - t0);
+            perf_add(P_BE_MID, gpu_now() - t0);
+            sPerfMids++;
         } else {
             gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0; /* (as the back end leaves them) */
         }
@@ -5042,12 +5167,16 @@ static void interp_show(int step) {
         interp_present_log('B');
         gInterpShown++;
     } else {
+        uint64_t tr = gpu_now();
         interp_remember(); /* (only now: the in-between pictures were built from the previous tick's copy) */
+        perf_add(P_REMEMBER, gpu_now() - tr);
         interp_wall_real();
         {
             uint64_t t0 = gpu_now();
             sBackend->frameEnd();
             interp_cost(gpu_now() - t0);
+            perf_add(P_BE_REAL, gpu_now() - t0);
+            sPerfReals++;
         }
         interp_wall_restore();
         interp_present_log('R');
@@ -5148,6 +5277,7 @@ void GsGpu_InterpPump(int ahead_ms, int all) {
             }
             if (now < due) {
                 SDL_DelayPrecise(due - now);
+                sInterpWaitNs += gpu_now() - now; /* (waiting, not work: quad_govern) */
             }
         }
         if (!interp_show_next()) {
@@ -5264,11 +5394,37 @@ void GsGpu_FrameEnd(void) {
             sInterpSteps = (interp_steps() < sInterpCap ? interp_steps() : sInterpCap) * (int)blanks / 2;
             sInterpTickNs = (uint64_t)blanks * Port_BlankNs();
         }
-        if (gsInterp > 0) {
-            interp_signatures(sInterpSig);
-            sInterpPrimCount = interp_prims(sInterpPrims);
+        if (perf_on()) {
+            unsigned hi[8] = {gsVertCount, gsVuVertCount, gsVuIdxCount, gsDrawCount, gsVuUniCount, (unsigned)gsTargetCount, (unsigned)sInterpKindCount, sInterpPrimCount};
+            for (i = 0; i < 8; i++) {
+                sPerfHi[i] = hi[i] > sPerfHi[i] ? hi[i] : sPerfHi[i];
+            }
         }
-        if (gsInterp > 0 && sInterpSteps > 1 && interp_build(getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : 1.0f / (float)sInterpSteps, 1)) {
+        {
+            uint64_t ts = gpu_now();
+            if (gsInterp > 0) {
+                uint32_t views[4], b;
+                int nv = 0, v;
+                interp_signatures(sInterpSig);
+                sInterpPrimCount = interp_prims(sInterpPrims);
+                for (b = 0; b < gsVuUniCount && nv < 3; b++) { /* (how many views this tick has: quad_views_note) */
+                    if (sInterpSig[b] == 0) {
+                        continue;
+                    }
+                    for (v = 0; v < nv && views[v] != sInterpBlkView[b]; v++) {
+                    }
+                    if (v == nv) {
+                        views[nv++] = sInterpBlkView[b];
+                    }
+                }
+                quad_views_note(nv);
+            }
+            perf_add(P_SIG, gpu_now() - ts);
+        }
+        uint64_t tbuild = gpu_now();
+        int blendable = gsInterp > 0 && sInterpSteps > 1 && interp_build(getenv("BT3_INTERP_T") != NULL ? (float)atof(getenv("BT3_INTERP_T")) : 1.0f / (float)sInterpSteps, 1);
+        perf_add(P_BUILD1, gpu_now() - tbuild);
+        if (blendable) {
             uint64_t before;
 
             sInterpSaved.verts = gsVertCount;
@@ -5317,7 +5473,9 @@ void GsGpu_FrameEnd(void) {
             int repeat = gsInterp > 0 && sInterpSteps > 1 && !GS_NO_PICTURE && gsDrawCount != 0 && getenv("BT3_INTERP_REALONLY") == NULL &&
                          getenv("BT3_INTERP_NOREPEAT") == NULL;
             if (gsInterp > 0) {
+                uint64_t tr = gpu_now();
                 interp_remember();
+                perf_add(P_REMEMBER, gpu_now() - tr);
                 gInterpSkipped++;
                 if (gsVuUniCount > gInterpUniMax) {
                     gInterpUniMax = gsVuUniCount;
@@ -5345,6 +5503,8 @@ void GsGpu_FrameEnd(void) {
             t1 = gpu_now();
             sBackend->frameEnd();
             interp_cost(gpu_now() - t1);
+            perf_add(P_BE_REAL, gpu_now() - t1);
+            sPerfReals++;
             interp_present_log('S');
             scale_apply();
             menu_labels_apply();
@@ -5357,5 +5517,6 @@ void GsGpu_FrameEnd(void) {
         }
     }
     gGpuEndNs += gpu_now() - t0;
+    perf_add(P_END, gpu_now() - t0);
     skip_decide();
 }

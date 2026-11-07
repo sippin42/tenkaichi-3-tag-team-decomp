@@ -1539,6 +1539,10 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
             /* per second: where the work goes (the game's own code, walking the list, and of that the GPU side) */
             sumGame += tChain - start > waited ? tChain - start - waited : 0;
             sumList += t - tChain;
+            {
+                extern void GsDraw_PerfTick(uint64_t game, uint64_t list); /* gs_draw.c (BT3_PERF60) */
+                GsDraw_PerfTick(tChain - start > waited ? tChain - start - waited : 0, t - tChain);
+            }
             sumTex += gGpuTexNs;
             sumPipe += gGpuPipeNs;
             sumEnd += gGpuEndNs;
