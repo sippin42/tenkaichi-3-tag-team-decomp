@@ -597,3 +597,13 @@ void Port_SongDebug(int state, int idx, int px, int py, int cx, int cy) {
                 px + cx, py + cy);
     }
 }
+
+/* src/battle/btl_pool.c: an arena of the battle pool ran past its end (memory after it is overwritten). Said once per
+   slot and run, so that an effect that corrupts others shows where. */
+void Port_PoolOverflow(int slot, int used, int size) {
+    static unsigned said;
+    if (slot >= 0 && slot < 32 && !(said & (1u << slot))) {
+        said |= 1u << slot;
+        printf("bt3: battle pool slot %d overflowed: %d bytes used of %d\n", slot, used, size);
+    }
+}

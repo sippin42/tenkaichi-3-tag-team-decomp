@@ -23,7 +23,10 @@ u8 *BtlPool_InitSlot(BtlPoolSlot *slot, s32 size, u8 *mem);
    (seen: an unrelated task's state overwritten). A console budget, not a design: with more than two characters
    every arena is twice as large, from the port's memory (the game heap has no room). Two characters: unchanged. */
 extern s32 BtlScene_GetCharCount(void);
-#define BTL_POOL_SCALE (BtlScene_GetCharCount() > 2 ? 2 : 1)
+/* (Twice was not enough: four fighters' supers ran arena 8 past its end, 214464 bytes of 204800, and the ki blast
+   task lists after it were corrupted: the owner's crash after a rush super on fighter 3. Four times, from the port's
+   memory; BtlPool_Alloc says so if an arena still runs out.) */
+#define BTL_POOL_SCALE (BtlScene_GetCharCount() > 2 ? 4 : 1)
 #define BTL_POOL_SZ(n) ((n) * BTL_POOL_SCALE)
 #else
 #define BTL_POOL_SZ(n) (n)
@@ -78,6 +81,12 @@ void *BtlPool_Alloc(s32 slot, s32 size) {
         ptr = s->cur;
         s->cur += aligned;
         s->used += aligned;
+#ifdef PORT
+        if (s->used > s->size) { /* (the arena ran past its end into the next one: said once per slot, headless.c) */
+            extern void Port_PoolOverflow(s32 slot, s32 used, s32 size);
+            Port_PoolOverflow(slot, s->used, s->size);
+        }
+#endif
     } else {
         s->used += aligned;
         ptr = Heap_Alloc(size, 0x20, 0, HEAP_ANY);

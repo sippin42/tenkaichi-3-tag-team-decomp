@@ -389,6 +389,23 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
         f32 y = chr->injectStickY;
 
         buttons = chr->injectButtons;
+#ifdef PORT
+        {   /* BT3_TEST_BTN=<fighter> with BT3_TEST_BTN_MASK=<buttons, decimal> and BT3_TEST_BTN_EVERY=<frames> (testing,
+               not for play): that CPU fighter's injected buttons get the mask for 20 frames every n frames of the fight
+               (BTLB_*: 516 = 0x204 = L2 + Triangle, a super) */
+            extern s32 BtlChar_GetFrame(void);
+            static s32 who = -2, every;
+            static u32 extra;
+            if (who == -2) {
+                who = getenv("BT3_TEST_BTN") != NULL ? atoi(getenv("BT3_TEST_BTN")) : -1;
+                extra = getenv("BT3_TEST_BTN_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN_MASK")) : 0;
+                every = getenv("BT3_TEST_BTN_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN_EVERY")) : 0;
+            }
+            if (who >= 0 && every > 0 && *(s32 *)((u8 *)chr + 8) == who && BtlChar_GetFrame() % every < 20) {
+                buttons |= extra;
+            }
+        }
+#endif
         fstick[0] = x;
         fstick[1] = y;
         if (buttons & BTLB_GUARD) {
