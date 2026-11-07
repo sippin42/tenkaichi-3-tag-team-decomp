@@ -485,6 +485,12 @@ void Port_Trace(unsigned vblanks) {
         for (f = 0; f < n; f++) {
             int obj = Bt3TagTeam_GetRealObjId(f);
             printf(" | %d %d %d", obj, BtlObj_PortAnimId(obj), BtlObj_PortAnimFrameMilli(obj));
+            if (getenv("BT3_TRACE_INJECT") != NULL) { /* (temporary probe: the CPU's injected input, fighter +0x1278..) */
+                extern void *BtlChar_Get(int i);
+                const unsigned char *c = (const unsigned char *)BtlChar_Get(f);
+                printf(" in %d %08x %.2f %.2f", *(const int *)(c + 0x1278), *(const unsigned *)(c + 0x127C), *(const float *)(c + 0x1280),
+                       *(const float *)(c + 0x1284));
+            }
         }
         printf("\n");
     }

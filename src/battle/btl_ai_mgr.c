@@ -219,6 +219,35 @@ s32 BtlAiMgr_IsIdleState(void) {
     return 1;
 }
 
+#ifdef PORT
+/* Phase 1, sub-step 6b: the same for one fighter and its own opponent (objects oa, ob). The AI reads dist, sight
+   and radiusSum as "me and my opponent"; with Tag Team they were fighters 0/1's for all four, so fighter 2/3's
+   AI measured its moves, approaches and ranges by the other pair's gap. */
+static void BtlAiMgr_UpdateSightPair(s32 oa, s32 ob) {
+    BtlAiVec a;
+    BtlAiVec b;
+    BtlAiVec d;
+    BtlAiSegment seg;
+
+    BtlCharApi_GetPos(oa, &a);
+    a.y -= BtlCharApi_GetHeight(oa) * 0.5f;
+    BtlCharApi_GetPos(ob, &b);
+    b.y -= BtlCharApi_GetHeight(ob) * 0.5f;
+    Vec3_Sub(&d, &a, &b);
+    gBtlAi->dist = Vec3_Length(&d);
+    gBtlAi->radiusSum = BtlCharApi_GetRadius(oa) + BtlCharApi_GetRadius(ob);
+    seg.from = a;
+    seg.to = b;
+    gBtlAi->sight = 0;
+    if (StgCol_TraceSegment(&seg)) {
+        gBtlAi->sight |= BTLAI_SIGHT_BLOCKED;
+        if (StgCol_GetHit()->id != -1) {
+            gBtlAi->sight |= BTLAI_SIGHT_BLOCKED_ID;
+        }
+    }
+}
+#endif
+
 /* Measures the distance between the two fighters' centres and tests whether the stage blocks the line. */
 void BtlAiMgr_UpdateSight(void) {
     BtlAiVec a;
@@ -282,6 +311,11 @@ void BtlAiMgr_Update(void) {
            historical "zero visible input" bug this sub-step's acceptance bar explicitly names.
            s->objId is already the right value: set once by AiThink_ResetSide (btl_ai_cond.c). */
         if (BtlCharApi_IsInputInjected(s->objId) && s->param != NULL) {
+#ifdef PORT
+            if (Bt3TagTeam_Enabled()) {
+                BtlAiMgr_UpdateSightPair(s->objId, Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(i)));
+            }
+#endif
             BtlAiSense_Update(s);
             AiThink_Think(s);
             BtlAi_RunSeq(s);
