@@ -950,7 +950,7 @@ s32 BtlAct_QueueReaction(BtlActJChr *chr, u32 reaction) {
             break;
     }
     if (BtlAnim_GetFlags(BtlAnim_GetId(chr))) {
-        BtlEvent_Raise(BtlOpp_GetPlayer(chr), 0x55);
+        BtlEvent_Raise(BtlOpp_GetPlayer(chr) % 2, 0x55); /* (the opponent's team) */
     }
     BtlChar_SetFlag(chr, 0x129);
     BtlAct_SetQueue(chr, 0, action);

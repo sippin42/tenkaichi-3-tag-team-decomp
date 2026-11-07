@@ -672,24 +672,33 @@ void BtlFx_UpdateChargeFx(FxChr *chr) {
     }
 }
 
+#ifdef PORT
+#include "bt3_tagteam.h"
+/* Phase 1, sub-step 6b: the glow and the aura are the fighter's object's. The original names them by chr->player,
+   the team, which is the object only for fighters 0/1: fighter 2/3's power-up lit its partner's aura. */
+#define FX_OWN_OBJ(chr) (Bt3TagTeam_Enabled() ? (chr)->objId : (chr)->player)
+#else
+#define FX_OWN_OBJ(chr) ((chr)->player)
+#endif
+
 /* Requests 4 and 5: the powered-up look (object mask bit 6) and its aura variant. Not void in the original (no tail call). */
 s32 BtlFx_UpdatePowerUpLook(FxChr *chr) {
     FxObj *obj = BtlChar_GetObj(chr);
 
     if (!(BtlParam_GetFlags(chr) & 0x10) || BtlMember_HasAnyListedAbility(chr)) {
         if (BtlChar_TestFxBit(chr, 5)) {
-            EftGlow_Request(chr->player, 2);
-            EftAura_Command(chr->player, 5);
+            EftGlow_Request(FX_OWN_OBJ(chr), 2);
+            EftAura_Command(FX_OWN_OBJ(chr), 5);
             BtlObj_SetColorMode(obj, 6, 0);
         } else {
             if (BtlChar_IsFxBitNew(chr, 4)) {
-                EftGlow_Request(chr->player, 0);
-                EftAura_Command(chr->player, 6);
+                EftGlow_Request(FX_OWN_OBJ(chr), 0);
+                EftAura_Command(FX_OWN_OBJ(chr), 6);
                 BtlObj_SetColorMode(obj, 6, 1);
             }
             if (BtlChar_IsFxBitEnded(chr, 4)) {
-                EftGlow_Request(chr->player, 1);
-                EftAura_Command(chr->player, 5);
+                EftGlow_Request(FX_OWN_OBJ(chr), 1);
+                EftAura_Command(FX_OWN_OBJ(chr), 5);
                 BtlObj_SetColorMode(obj, 6, 0);
             }
         }

@@ -474,7 +474,7 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
         health = 0;
     }
     if (before > 0 && health == 0) {
-        s32 other = BtlOpp_GetPlayer(chr);
+        s32 other = BtlOpp_GetPlayer(chr) % 2; /* (the opponent's team: BtlOpp_GetPlayer gives its fighter) */
 
         BtlEvent_Raise(chr->side, 0x4A);
         BtlEvent_Raise(other, 0x48);

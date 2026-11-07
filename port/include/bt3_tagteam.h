@@ -40,6 +40,8 @@ int Bt3TagTeam_FighterCount(void);
  * deliberately deferred: this commit is auto-targeting only). No distance-based "nearest rival"
  * tie-break yet either -- same-slot preference is a simpler, deterministic stand-in. */
 int Bt3TagTeam_GetOpponent(int fighterIndex);
+int Bt3TagTeam_FighterOfObj(int objId); /* fighter index of a battle object, -1 for none (6b) */
+int Bt3TagTeam_IsOut(int fighterIndex);  /* fighter is out of the fight (6b) */
 
 /* Phase 1, sub-step 4 cont'd: per-side model-load slot and battle-object id for the 2nd simultaneous
  * fighter (member[1] of that side's roster). BattleSide.modelSlot/objId (battle.h) only ever held one

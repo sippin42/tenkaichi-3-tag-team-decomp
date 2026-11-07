@@ -1090,7 +1090,12 @@ void BtlHit_ResolveTrades(void) {
             HitStatus *sa = &a->status;
             HitStatus *sb = &b->status;
 
+#ifdef PORT
+            /* (targets are fighter indices, BtlOpp_GetPlayer: +8, the same as +0 for fighters 0/1) */
+            if (sa->target == b->side && sb->target == a->side) {
+#else
             if (sa->target == b->player && sb->target == a->player) {
+#endif
                 s32 pa = BtlAtk_GetPriority(a);
                 s32 pb = BtlAtk_GetPriority(b);
 

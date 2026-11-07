@@ -1,5 +1,10 @@
 #include "common.h"
 #include "battle/eft_det_a.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+extern s32 BtlChar_GetObjId(s32 i);
+extern s32 BtlChar_GetCount(void);
+#endif
 
 /*
  * 0x1AE2A8..0x1B16F0: effect texture tail, volley aim, fighter-against-fighter volumes, the hit detection over
@@ -714,6 +719,23 @@ s32 BtlBodyHit_Test(EftDetObj *atk, EftDetObj *def) {
 void BtlBodyHit_Update(void) {
     EftDetObj *a;
 
+#ifdef PORT
+    if (Bt3TagTeam_Enabled()) {
+        /* Phase 1, sub-step 6b: every fighter against every fighter of the other team, by their own objects. The
+           vanilla pair first and in its order, then the others in fighter order (a fixed order: the same on every
+           copy of an online match). Before, only the two teams' first objects were tested: fighters 2/3 went
+           through everyone. */
+        s32 i, j, n = BtlChar_GetCount();
+        for (i = 0; i < n; i++) {
+            for (j = 0; j < n; j++) {
+                if (i % 2 != j % 2) {
+                    BtlBodyHit_Test(BtlObj_Get(BtlChar_GetObjId(i)), BtlObj_Get(BtlChar_GetObjId(j)));
+                }
+            }
+        }
+        return;
+    }
+#endif
     a = BtlObj_Get(BattleSide_GetObjId(0));
     BtlBodyHit_Test(a, BtlObj_Get(BattleSide_GetObjId(1)));
     a = BtlObj_Get(BattleSide_GetObjId(1));
@@ -955,7 +977,29 @@ void EftDet_FighterPass(void) {
             s32 target = list->rec[i].objId ^ 1;
             s32 ok;
             EftDetObj *obj;
+#ifdef PORT
+            /* Phase 1, sub-step 6b: with Tag Team the record is tested against the fighters of the other team, its
+               owner's own opponent first, then the other one (alive), by their own objects; the first one it
+               touches takes it. Before, target = owner ^ 1 named fighter 3 for fighter 2's blasts but tested the
+               object of team 1's first fighter, and fighter 3's blasts (2) the same object: the extra fighters'
+               ki blasts and specials only ever reached fighter 1. */
+            s32 cand[3], nc = 0, c, own = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(list->rec[i].objId) : -1;
 
+            if (own >= 0) {
+                s32 first = Bt3TagTeam_GetOpponent(own), f;
+                cand[nc++] = first;
+                for (f = 0; f < BtlChar_GetCount(); f++) {
+                    if (f != first && f % 2 != own % 2 && !Bt3TagTeam_IsOut(f)) {
+                        cand[nc++] = f;
+                    }
+                }
+            }
+            for (c = 0; c < (own >= 0 ? nc : 1); c++) {
+            if (own >= 0) {
+                target = BtlChar_GetObjId(cand[c]);
+                obj = BtlObj_Get(target);
+            } else
+#endif
             if (target == 0) {
                 obj = BtlObj_Get(BattleSide_GetObjId(0));
             } else {
@@ -971,7 +1015,11 @@ void EftDet_FighterPass(void) {
                     list->rec[i].shape.hitFlags |= EFT_DET_HIT_FIGHTER;
                     EftHit_MarkLastHit(rec);
                     if (BtlColl_TryDodge(target, rec)) {
+#ifdef PORT
+                        break; /* (out of the candidates: the next record, as the original's continue) */
+#else
                         continue;
+#endif
                     }
                     if (BtlColl_TryDeflect(target, rec)) {
                         EftHit_SetTaskFlag(i, 0x40, rec->shape.contact);
@@ -985,7 +1033,15 @@ void EftDet_FighterPass(void) {
                         EftDet_HitFighter(rec, target, i);
                     }
                 }
+#ifdef PORT
+                if (ok) {
+                    break; /* (taken by this fighter) */
+                }
+#endif
             }
+#ifdef PORT
+            }
+#endif
         }
     }
 }

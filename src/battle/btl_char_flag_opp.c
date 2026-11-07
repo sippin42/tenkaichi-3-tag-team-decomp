@@ -223,7 +223,16 @@ s32 BtlOpp_GetParamWord0(BtlFlagChr *chr) {
 
 /* The opponent's player index. */
 s32 BtlOpp_GetPlayer(BtlFlagChr *chr) {
+#ifdef PORT
+    /* Phase 1, sub-step 6b: almost every caller hands this to BtlChar_Get (the opponent's fighter: its hits, combo,
+       guard, flags), so it is the opponent's own fighter index (+8; equal to +0 for fighters 0/1, the only two
+       vanilla has). The few callers that want the opponent's team take it % 2 (btl_char_member.c, btl_char_mgr.c,
+       btl_act_h_b.c, btl_act_j.c). Before, fighter 2/3's hits, combos and reactions went to the other team's
+       fighter 0/1. */
+    return OPPONENT(chr)->side;
+#else
     return OPPONENT(chr)->player;
+#endif
 }
 
 /* The opponent's battle object id. */
@@ -345,11 +354,15 @@ s32 BtlOpp_GetClashCountB(BtlFlagChr *chr) {
 void BtlOpp_MirrorFlags(BtlFlagChr *chr) {
     BtlFlagChr *opp;
 
+#ifdef PORT
+    opp = OPPONENT(chr); /* (6b: the fighter's own opponent; the same as below for fighters 0/1 without Tag Team) */
+#else
     if (chr->player == 0) {
         opp = BtlChar_Get(1);
     } else {
         opp = BtlChar_Get(0);
     }
+#endif
     BtlChar_ClearFlagRange(chr, 0xAC, 0xB9);
     if (BtlChar_TestFlag(opp, 0xB)) {
         BtlChar_SetHeldFlag(chr, 0xAC);

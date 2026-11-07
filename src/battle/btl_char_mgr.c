@@ -1003,7 +1003,7 @@ void BtlChar_RaiseEvents(BtlMgrChr *chr) {
     }
     if (BtlChar_TestFlag(chr, 3)) {
         BattleResult *res = BattleResult_GetPtr();
-        s32 opp = BtlOpp_GetPlayer(chr);
+        s32 opp = BtlOpp_GetPlayer(chr) % 2; /* (the opponent's team: BtlOpp_GetPlayer gives its fighter) */
 
         if (res->unk1C[opp] < chr->unkD40) {
             res->unk1C[opp] = chr->unkD40;

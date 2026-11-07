@@ -561,7 +561,7 @@ void BtlActSwitch_SaveEntryPlacement(BtlActHChr *chr) {
     f32 len;
 
     BtlStage_GetStartPlace(chr->player, &own, &dir, 0);
-    BtlStage_GetStartPlace(BtlOpp_GetPlayer(chr), &opp, &dir, 0);
+    BtlStage_GetStartPlace(BtlOpp_GetPlayer(chr) % 2, &opp, &dir, 0); /* (the opponent's team) */
     limit = BtlStage_GetTop();
     dir.x = own.x - opp.x;
     dir.z = own.z - opp.z;

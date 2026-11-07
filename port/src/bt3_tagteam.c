@@ -90,6 +90,29 @@ int Bt3TagTeam_HasPair(int side) {
     return Bt3TagTeam_Enabled() && side >= 0 && side <= 1 && BattleSide_GetMemberCount(side) > 1;
 }
 
+/* Phase 1, sub-step 6b: the fighter whose battle object `objId` is, -1 for none (an object that is no fighter). */
+extern int BtlChar_GetCount(void);
+int Bt3TagTeam_FighterOfObj(int objId) {
+    int i;
+    for (i = 0; i < BtlChar_GetCount(); i++) {
+        if (BtlChar_GetObjId(i) == objId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* 1 while a Tag Team fight is shown in quadrants (the renderer's smooth-motion governor, gs_draw.c). */
+extern int Battle_IsSplitScreen(void);
+int Port_BattleQuadrants(void) {
+    return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen();
+}
+
+/* 1 when fighter i is out of the fight (BtlChar_IsDead). */
+int Bt3TagTeam_IsOut(int i) {
+    return BtlChar_IsDead(BtlChar_Get(i));
+}
+
 int Bt3TagTeam_RosterIndex(int fighterIndex) {
     return (fighterIndex >= 2 && Bt3TagTeam_HasPair(fighterIndex % 2)) ? 1 : 0;
 }
