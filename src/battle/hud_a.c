@@ -879,6 +879,11 @@ static void Hud_PortDrawQuads(void) {
     Hud_PortDrawQuadsBank(0);
     if (Hud_PortBankOn()) {
         Hud_PortBankSwap();
+        /* The sheets' pictures go to the GS once a frame (a mark per picture). Fighters 2 / 3's face pictures, sent
+           in this pass, land where the gauge sheet's palettes were sent in the top pass: with the marks left set,
+           the bottom gauges were drawn through overwritten palettes (black bars, garbled icons). Everything is
+           sent again for this pass. */
+        Hud_ClearTexMarks();
         Hud_PortDrawQuadsBank(2);
         Hud_PortBankSwap();
     }
