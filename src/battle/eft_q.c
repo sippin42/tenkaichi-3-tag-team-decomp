@@ -830,11 +830,23 @@ void EftChar_Update(EftQTask *task) {
 
 /* Makes the character's pool (7 for character 0, 8 for the others) the current one. */
 void EftChar_SetPool(s32 chr) {
+#ifdef PORT
+    if (chr >= 2) { /* (6b: characters 2 / 3 have pools of their own, btl_pool.c) */
+        BtlPool_SetCurrent(11 + (chr - 2));
+        return;
+    }
+#endif
     BtlPool_SetCurrent(chr == 0 ? 7 : 8);
 }
 
 /* Empties the character's pool. */
 void EftChar_ResetPool(s32 chr) {
+#ifdef PORT
+    if (chr >= 2) {
+        BtlPool_Reset(11 + (chr - 2));
+        return;
+    }
+#endif
     BtlPool_Reset(chr == 0 ? 7 : 8);
 }
 

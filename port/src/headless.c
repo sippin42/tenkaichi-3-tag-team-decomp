@@ -485,6 +485,12 @@ void Port_Trace(unsigned vblanks) {
         for (f = 0; f < n; f++) {
             int obj = Bt3TagTeam_GetRealObjId(f);
             printf(" | %d %d %d", obj, BtlObj_PortAnimId(obj), BtlObj_PortAnimFrameMilli(obj));
+            if (getenv("BT3_TRACE_FX") != NULL && vblanks % 600 == 0) { /* (testing: the fighter's effect pack and lists) */
+                extern int BtlCharApi_GetPlayerObjUnk58(int player);
+                extern void *EftChar_GetList(int chr, int kind);
+                printf(" fx pack %x l1 %d l2 %d", BtlCharApi_GetPlayerObjUnk58(f), EftChar_GetList(obj, 1) != NULL,
+                       EftChar_GetList(obj, 2) != NULL);
+            }
             if (getenv("BT3_TRACE_ACT") != NULL) { /* (testing: the fighter's current action, BtlAct_GetCurrent) */
                 extern void *BtlChar_Get(int i);
                 extern int BtlAct_GetCurrent(void *chr);

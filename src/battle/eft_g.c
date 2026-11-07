@@ -1717,6 +1717,17 @@ void EftShotMgr_Init(EftTask *task) {
     c->task = BtlTaskList_AddTail(gEftShot->list, gEftShotCharClass, &arg[0]);
     c = gEftShot->chr + 1;
     c->task = BtlTaskList_AddTail(gEftShot->list, gEftShotCharClass, &arg[1]);
+#ifdef PORT
+    {   /* Phase 1, sub-step 6b: a task for every character, not only 0 and 1. Without it the techniques of characters
+           2 / 3 (supers, beams, ultimates) had no effect, no model and no hit: nothing came out. */
+        s32 i, a;
+        for (i = 2; i < gEftShot->count; i++) {
+            a = i;
+            c = gEftShot->chr + i;
+            c->task = BtlTaskList_AddTail(gEftShot->list, gEftShotCharClass, &a);
+        }
+    }
+#endif
 }
 
 /* Shot layer term callback: frees the blocks and empties pools 3, 4 and 5. */
@@ -1774,6 +1785,12 @@ void EftShotChar_Update(void) {
 void EftShot_SetCharPool(s32 chr) {
     s32 pool;
 
+#ifdef PORT
+    if (chr >= 2) { /* (6b: characters 2 / 3 have pools of their own, btl_pool.c) */
+        BtlPool_SetCurrent(9 + (chr - 2));
+        return;
+    }
+#endif
     if (chr == 0) {
         pool = 4;
     } else {
@@ -1786,6 +1803,12 @@ void EftShot_SetCharPool(s32 chr) {
 void EftShot_ResetCharPool(s32 chr) {
     s32 pool;
 
+#ifdef PORT
+    if (chr >= 2) {
+        BtlPool_Reset(9 + (chr - 2));
+        return;
+    }
+#endif
     if (chr == 0) {
         pool = 4;
     } else {

@@ -28,6 +28,16 @@ extern s32 BtlScene_GetCharCount(void);
    memory; BtlPool_Alloc says so if an arena still runs out.) */
 #define BTL_POOL_SCALE (BtlScene_GetCharCount() > 2 ? 4 : 1)
 #define BTL_POOL_SZ(n) ((n) * BTL_POOL_SCALE)
+/* Phase 1, sub-step 6b: side-car arenas 9..12 for characters 2 / 3 (BTL_POOL_PORT_*): the effect layers gave character 0
+   a pool of its own and every other character one shared pool (shots 4 / 5, character effects 7 / 8), so with four
+   characters 1..3 shared one: it overflowed, and a character's reset (a transformation) emptied the others' effect
+   memory. These slots live outside the vanilla BtlPool block (its layout is unchanged), in the port's memory (part
+   of the game's state). */
+#define BTL_POOL_PORT_FIRST 9
+#define BTL_POOL_PORT_COUNT 4
+static BtlPoolSlot sPortSlots[BTL_POOL_PORT_COUNT];
+static u8 *sPortSlotMem;
+#define PORT_SLOT(slot) ((slot) >= BTL_POOL_PORT_FIRST && (slot) < BTL_POOL_PORT_FIRST + BTL_POOL_PORT_COUNT)
 #else
 #define BTL_POOL_SZ(n) (n)
 #endif
@@ -57,10 +67,28 @@ void BtlPool_Init(s32 arg) {
         memset(ARENA_MEM, 0, size);
         BtlPool_CarveArenas();
     }
+#ifdef PORT
+    if (BTL_POOL_SCALE > 1) {
+        extern unsigned Port_GameBigAlloc(int size);
+        s32 one = BtlPool_AlignUp32(BTL_POOL_SZ(0x19000)), k; /* (as large as the slots they stand for: 4 / 5, 7 / 8) */
+        sPortSlotMem = (u8 *)Port_GameBigAlloc(one * BTL_POOL_PORT_COUNT);
+        memset(sPortSlotMem, 0, one * BTL_POOL_PORT_COUNT);
+        for (k = 0; k < BTL_POOL_PORT_COUNT; k++) {
+            BtlPool_InitSlot(&sPortSlots[k], one, sPortSlotMem + one * k);
+            sPortSlots[k].used = 0;
+        }
+    }
+#endif
 }
 
 /* Frees the arena memory and the pool manager. */
 void BtlPool_Term(void) {
+#ifdef PORT
+    if (sPortSlotMem != NULL) {
+        Heap_Free(sPortSlotMem);
+        sPortSlotMem = NULL;
+    }
+#endif
     if (ARENA_MEM != NULL) {
         Heap_Free(ARENA_MEM);
         ARENA_MEM = NULL;
@@ -74,8 +102,23 @@ void BtlPool_Term(void) {
 /* Allocates size bytes (rounded up to 32) from a slot: bump allocation for an arena, the heap otherwise. */
 void *BtlPool_Alloc(s32 slot, s32 size) {
     s32 aligned = BtlPool_AlignUp32(size);
-    BtlPoolSlot *s = &gBtlPool->slots[slot];
+    BtlPoolSlot *s;
     void *ptr;
+
+#ifdef PORT
+    if (PORT_SLOT(slot)) {
+        s = &sPortSlots[slot - BTL_POOL_PORT_FIRST];
+        ptr = s->cur;
+        s->cur += aligned;
+        s->used += aligned;
+        if (s->used > s->size) {
+            extern void Port_PoolOverflow(s32 slot, s32 used, s32 size);
+            Port_PoolOverflow(slot, s->used, s->size);
+        }
+        return ptr;
+    }
+#endif
+    s = &gBtlPool->slots[slot];
 
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(slot)) {
         ptr = s->cur;
@@ -96,6 +139,11 @@ void *BtlPool_Alloc(s32 slot, s32 size) {
 
 /* Frees a pointer from a slot; a no-op for arena slots, which are only released by BtlPool_Reset. */
 void BtlPool_Free(s32 slot, void *ptr) {
+#ifdef PORT
+    if (PORT_SLOT(slot)) {
+        return; /* (an arena) */
+    }
+#endif
     if (!(gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(slot))) {
         if (ptr != NULL) {
             Heap_Free(ptr);
@@ -105,7 +153,17 @@ void BtlPool_Free(s32 slot, void *ptr) {
 
 /* Rewinds an arena slot to empty. */
 void BtlPool_Reset(s32 slot) {
-    BtlPoolSlot *s = &gBtlPool->slots[slot];
+    BtlPoolSlot *s;
+
+#ifdef PORT
+    if (PORT_SLOT(slot)) {
+        s = &sPortSlots[slot - BTL_POOL_PORT_FIRST];
+        s->cur = s->base;
+        s->used = 0;
+        return;
+    }
+#endif
+    s = &gBtlPool->slots[slot];
 
     if (gBtlPool->arenaMask & BTL_POOL_ARENA_BIT(slot)) {
         s->cur = s->base;
