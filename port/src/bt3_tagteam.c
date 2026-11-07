@@ -24,6 +24,15 @@ extern int BtlChar_IsDead(BtlFlagChr *chr);
    (port/tools/make_state.py PORT_STATE: saved and rewound with it). */
 static int sTarget[4] = {-1, -1, -1, -1};
 
+/* Fighters a and b take each other as target (a throw or rush super that connects, btl_char_coll_b.c). */
+void Bt3TagTeam_SetPair(int a, int b) {
+    if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || a % 2 == b % 2) {
+        return;
+    }
+    sTarget[a] = b;
+    sTarget[b] = a;
+}
+
 void Bt3TagTeam_ResetTargets(void) {
     int i;
     for (i = 0; i < 4; i++) {

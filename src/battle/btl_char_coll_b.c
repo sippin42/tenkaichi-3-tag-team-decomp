@@ -1,5 +1,15 @@
 #include "common.h"
 #include "battle/btl_char_coll.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+/* Phase 1, sub-step 6b: a throw or a rush super that connects pairs its two fighters as each other's target (the PS2
+   Tag Team mod's patches 29 / 34): the victim's side of the cinematic takes its rival's animations and scene from
+   its own opponent, so with a victim whose opponent was someone else (fighter 3 hit by fighter 0) it did not play its
+   part. The targets stay so afterwards, as in a vanilla fight. */
+#define BTLCOLL_PAIR(a, b) Bt3TagTeam_SetPair(Bt3TagTeam_FighterOfObj((a)->objId), Bt3TagTeam_FighterOfObj((b)->objId))
+#else
+#define BTLCOLL_PAIR(a, b)
+#endif
 
 /*
  * Fighter hit reactions, 0x1CA6D0..0x1CDCA8: what a fighter does when the hit detection (0x1AF740..0x1B10F0)
@@ -272,6 +282,7 @@ s32 BtlColl_StartThrow(BtlCollChr *atk, BtlCollChr *def, s32 slot, u32 techFlags
         BtlEvent_Raise(atk->side, 0x2D);
         break;
     }
+    BTLCOLL_PAIR(atk, def);
     return 1;
 }
 
@@ -999,6 +1010,7 @@ s32 BtlColl_StartRushCatch(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit, s3
     chr->thr.unk58 = atk->thr.unk58;
     chr->thr.unk5C = atk->thr.unk5C;
     BtlColl_PlayHitSound(NULL, hit, BtlSuper_GetHitSound(atk, slot, alt));
+    BTLCOLL_PAIR(atk, chr);
     return 1;
 }
 
