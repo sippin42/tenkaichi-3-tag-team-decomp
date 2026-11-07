@@ -21,7 +21,12 @@ extern int gsScale;
 #define MAX_TARGETS 24
 #define MAX_VU_VERTS (1 << 19)
 #define MAX_VU_IDX (1 << 20)
-#define MAX_VU_UNIFORMS 8192
+/* Blocks (a model part with its matrices) in a picture. 8192 was ample for one or two views (seen: at most 4605 in a
+   split-screen fight); Tag Team's four quadrants draw four fighters four times, with their shadows, and reached it
+   every picture: the draws after it were left out (body parts missing from one picture to the next, and the
+   smooth-motion pairing broken: the "jerky animations" of the first quadrant playtests). The block indices of the
+   smooth motion (gs_draw.c: sInterpPair int16_t, sInterpChain uint16_t) hold up to 32768. */
+#define MAX_VU_UNIFORMS 32768
 #define MAX_TEX 8192
 #define TEX_BUCKETS 32768 /* a power of two, four times MAX_TEX */
 #define MAX_CLUTS 64

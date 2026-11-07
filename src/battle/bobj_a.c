@@ -2904,3 +2904,16 @@ BObjNode *BtlObj_GetNodeByCode(BObj *obj, u32 code) {
     }
     return NULL;
 }
+
+#ifdef PORT
+/* Testing (port/src/headless.c, BT3_TRACE_ANIM): an object's motion id and frame (thousandths), -1 without one. */
+extern BobjObj *BtlObj_Get(s32 id);
+s32 BtlObj_PortAnimId(s32 id) {
+    BobjObj *obj = BtlObj_Get(id);
+    return obj != NULL && obj->anim.layer[0].data != NULL ? obj->anim.layer[0].id : -1;
+}
+s32 BtlObj_PortAnimFrameMilli(s32 id) {
+    BobjObj *obj = BtlObj_Get(id);
+    return obj != NULL ? (s32)(obj->anim.frame * 1000.0f) : -1;
+}
+#endif

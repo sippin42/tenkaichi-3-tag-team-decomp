@@ -475,6 +475,19 @@ void Port_Trace(unsigned vblanks) {
             last = gBtlSeq->state;
         }
     }
+    /* BT3_TRACE_ANIM=1 (testing): every vertical blank of a fight, each fighter's object, motion id and frame
+       (thousandths), to look for frames that jump or repeat */
+    if (sBattles != 0 && gBtlSeq != NULL && gBtlSeq->state >= 2 && getenv("BT3_TRACE_ANIM") != NULL) {
+        extern int Bt3TagTeam_FighterCount(void), Bt3TagTeam_GetRealObjId(int fighterIndex);
+        extern int BtlObj_PortAnimId(int id), BtlObj_PortAnimFrameMilli(int id);
+        int n = Bt3TagTeam_FighterCount(), f;
+        printf("an %u", vblanks);
+        for (f = 0; f < n; f++) {
+            int obj = Bt3TagTeam_GetRealObjId(f);
+            printf(" | %d %d %d", obj, BtlObj_PortAnimId(obj), BtlObj_PortAnimFrameMilli(obj));
+        }
+        printf("\n");
+    }
     if (every <= 0 || vblanks % (unsigned)every != 0 || sBattles == 0 || gBtlSeq == NULL || gBtlSeq->state < 2) {
         return;
     }

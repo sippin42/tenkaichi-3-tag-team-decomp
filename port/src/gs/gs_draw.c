@@ -123,6 +123,7 @@ static int sGlowIsGlare; /* the glow chain under way is the sky's glare (gfxm_a.
 static int sBlockSample; /* the draw being set up reads a work buffer at the GS's 1x (orig.x): pipeline_get, key bit 25 */
 static int sTexPackOn = 1; /* the setting: use the texture pack (if one was found) */
 int gsAnchor;
+static unsigned gInterpFull, gInterpUniMax; /* (BT3_INTERP_LOG: draws left out because a buffer of the picture was full; the most blocks in a picture) */
 #define GS_ANCHOR_QUAD 0x100000 /* + pivot: a Tag Team quadrant HUD piece's narrowing point (GsGpu_Native, marker 0x51...) */
 static int sEdgeTop; /* widescreen menus, part 18: 1, only pieces starting in the page's top 200 lines go to an edge (gs_marker.c,
                          PORT_MENU_PAGE_EDGE_TOP: Character Reference's pages of a character, their window below in the middle);
@@ -2067,6 +2068,7 @@ void GsGpu_DrawVu6(int ctx, const float *vertices, uint32_t count, const float *
 
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
+        gInterpFull += gsVuUniCount == MAX_VU_UNIFORMS || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS; /* (BT3_INTERP_LOG) */
         return;
     }
     if (!draw_state(ctx, 0, 0, 3, &d, &us, &vs)) {
@@ -2130,6 +2132,7 @@ void GsGpu_DrawVu4(int ctx, const float *vertices, uint32_t count, const float *
 
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
+        gInterpFull += gsVuUniCount == MAX_VU_UNIFORMS || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS; /* (BT3_INTERP_LOG) */
         return;
     }
     if (!draw_state(ctx, 0, 0, 2, &d, &us, &vs)) {
@@ -2178,6 +2181,7 @@ void GsGpu_DrawVu0(int layer, int ctx, const float *vertices, uint32_t count, co
 
     if (count < 3 || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS ||
         gsVuUniCount == MAX_VU_UNIFORMS) {
+        gInterpFull += gsVuUniCount == MAX_VU_UNIFORMS || gsVuVertCount + count > MAX_VU_VERTS || gsVuIdxCount + (count - 2) * 3 > MAX_VU_IDX || gsDrawCount == MAX_DRAWS; /* (BT3_INTERP_LOG) */
         return;
     }
     sToonWanted = layer == 1; /* (the shading ramp: toon_sharpen) */
@@ -3804,6 +3808,7 @@ typedef struct InterpViewState {
 } InterpViewState;
 static InterpViewState sInterpViews[INTERP_MAX_VIEWS];
 static int sInterpViewCount, sInterpViewLoaded = -1;
+static unsigned gInterpViewsMax, gInterpViewsOver; /* (BT3_INTERP_LOG: the most views in a tick, blocks that found no room) */
 
 static void interp_view_save(InterpViewState *v) {
     memcpy(v->D, D, sizeof(D));
@@ -3866,6 +3871,9 @@ static int interp_build(float t, int first) {
         return 0;
     }
     memcpy(sInterpBlend, gsVuUni, gsVuUniCount * sizeof(Vu0Uniform));
+    if (gsVuUniCount > gInterpUniMax) {
+        gInterpUniMax = gsVuUniCount;
+    }
     if (first) {
         sInterpViewCount = 0;
         for (i = 0; i < gsVuUniCount; i++) {
@@ -3876,6 +3884,7 @@ static int interp_build(float t, int first) {
             }
             if (k == sInterpViewCount) {
                 if (sInterpViewCount == INTERP_MAX_VIEWS) {
+                    gInterpViewsOver++;
                     sInterpBlkView[i] = sInterpViews[0].id; /* (more views than there is room for: with the first) */
                     k = 0;
                 } else {
@@ -3885,6 +3894,9 @@ static int interp_build(float t, int first) {
                 }
             }
             sInterpViews[k].scenery |= (sInterpKind[i] >> 6) == 2;
+        }
+        if ((unsigned)sInterpViewCount > gInterpViewsMax) {
+            gInterpViewsMax = (unsigned)sInterpViewCount;
         }
     }
     for (k = 0; k < sInterpViewCount; k++) {
@@ -5287,6 +5299,12 @@ void GsGpu_FrameEnd(void) {
                 fprintf(stderr, "interp:   pieces moved by the camera's change: %u, of them of kinds that stand still: %u\n", gInterpTrisCamera, gInterpStatic);
                 gInterpStatic = 0;
                 fprintf(stderr, "interp:   ticks where the camera's way went through the scenery: %u; cuts: %u\n", gInterpThrough, gInterpCuts);
+                fprintf(stderr, "interp:   views in a tick: at most %u (room for %d); blocks put with the first view for want of room: %u\n", gInterpViewsMax,
+                        INTERP_MAX_VIEWS, gInterpViewsOver);
+                fprintf(stderr, "interp:   blocks in a picture: at most %u (room for %d); draws left out, a buffer full: %u\n",
+                        gInterpUniMax, MAX_VU_UNIFORMS, gInterpFull);
+                gInterpViewsMax = gInterpViewsOver = 0;
+                gInterpUniMax = gInterpFull = 0;
                 gInterpTrisCamera = 0;
                 memset(gInterpWhy, 0, sizeof(gInterpWhy));
                 gInterpPaired = gInterpUnpaired = gInterpCamera = gInterpTris = gInterpTrisBlended = 0;
@@ -5301,6 +5319,15 @@ void GsGpu_FrameEnd(void) {
             if (gsInterp > 0) {
                 interp_remember();
                 gInterpSkipped++;
+                if (gsVuUniCount > gInterpUniMax) {
+                    gInterpUniMax = gsVuUniCount;
+                }
+                if (getenv("BT3_INTERP_LOG") != NULL && gInterpSkipped % 300 == 0) { /* (also where none is blended) */
+                    fprintf(stderr, "interp: %u ticks without in-between pictures; a picture takes %.1f ms; blocks in a picture: at most %u "
+                                    "(room for %d); draws left out, a buffer full: %u\n",
+                            gInterpSkipped, (double)sInterpCostNs / 1000000.0, gInterpUniMax, MAX_VU_UNIFORMS, gInterpFull);
+                    gInterpUniMax = gInterpFull = 0;
+                }
             }
             if (repeat) {
                 sInterpSaved.verts = gsVertCount;
