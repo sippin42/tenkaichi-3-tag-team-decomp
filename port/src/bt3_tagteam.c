@@ -24,19 +24,75 @@ extern int BtlChar_IsDead(BtlFlagChr *chr);
    (port/tools/make_state.py PORT_STATE: saved and rewound with it). */
 static int sTarget[4] = {-1, -1, -1, -1};
 
-/* Fighters a and b take each other as target (a throw or rush super that connects, btl_char_coll_b.c). */
+/* Phase 1, sub-step 6b: a connected sequence (a rush super or a throw that connected): the two fighters' partner in it,
+   -1 none, and frames it lasts at least. While a fighter is in a sequence (or in a technique of its own: from the
+   moment a power is triggered) its target cannot be changed, and while two fighters are in a connected sequence nobody
+   else can hit them. Part of the game's state (PORT_STATE). */
+static int sSeqPartner[4] = {-1, -1, -1, -1};
+static int sSeqHold[4];
+
+extern int BtlChar_GetObjId(int i);
+extern int BtlCharApi_IsInTechnique(int objId), BtlCharApi_IsInSkill(int objId), BtlCharApi_IsInRushSequence(int objId);
+
+/* 1 while fighter i is in a technique, a skill or a rush sequence of its own (from the moment it is triggered). */
+static int Bt3TagTeam_InOwnSequence(int i) {
+    int obj = BtlChar_GetObjId(i);
+    return BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) || BtlCharApi_IsInRushSequence(obj);
+}
+
+/* Fighters a (attacker) and b (victim) take each other as target and enter a connected sequence (a throw or rush
+   super that connects, btl_char_coll_b.c). */
 void Bt3TagTeam_SetPair(int a, int b) {
     if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || a % 2 == b % 2) {
         return;
     }
     sTarget[a] = b;
     sTarget[b] = a;
+    sSeqPartner[a] = b;
+    sSeqPartner[b] = a;
+    sSeqHold[a] = sSeqHold[b] = 60; /* (2 s at least: a throw's reaction outlasts its attacker's action) */
+}
+
+/* Once a frame (BtlChars_UpdateMain): a connected sequence ends when neither fighter is in a sequence of its own and its
+   minimum is over. */
+void Bt3TagTeam_UpdateSequences(void) {
+    int i;
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        int p = sSeqPartner[i];
+        if (sSeqHold[i] > 0) {
+            sSeqHold[i]--;
+        }
+        if (p >= 0 && p > i && sSeqHold[i] == 0 && !Bt3TagTeam_InOwnSequence(i) && !Bt3TagTeam_InOwnSequence(p)) {
+            sSeqPartner[i] = sSeqPartner[p] = -1;
+        }
+    }
+}
+
+/* Fighter i's partner in a connected sequence, -1 none. */
+int Bt3TagTeam_SeqPartner(int i) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return -1;
+    }
+    return sSeqPartner[i];
+}
+
+/* 1 when fighter `who` may not be hit by fighter `by`: it is in a connected sequence with someone else. */
+int Bt3TagTeam_IsShielded(int who, int by) {
+    if (!Bt3TagTeam_Enabled() || who < 0 || who >= 4) {
+        return 0;
+    }
+    return sSeqPartner[who] >= 0 && sSeqPartner[who] != by;
 }
 
 void Bt3TagTeam_ResetTargets(void) {
     int i;
     for (i = 0; i < 4; i++) {
         sTarget[i] = -1;
+        sSeqPartner[i] = -1;
+        sSeqHold[i] = 0;
     }
 }
 
@@ -138,6 +194,9 @@ void Bt3TagTeam_CycleTarget(int i) {
     int cur, k, n;
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
         return;
+    }
+    if (sSeqPartner[i] >= 0 || Bt3TagTeam_InOwnSequence(i)) {
+        return; /* (6b: no change of target during a sequence: its damage goes to its victim) */
     }
     n = BtlChar_GetCount();
     cur = Bt3TagTeam_GetOpponent(i);

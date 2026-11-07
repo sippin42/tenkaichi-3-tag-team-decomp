@@ -709,6 +709,28 @@ void BtlChars_UpdateFreeze(void) {
             }
         }
     }
+#ifdef PORT
+    if (max > 0 && Bt3TagTeam_Enabled()) {
+        /* Phase 1, sub-step 6b (owner's rule): a connected sequence's cinematic (a rush or throw that connected) stops
+           only its two fighters; the others fight on. A technique's pre-cinematic (no connection yet) still stops
+           everyone, as the original. */
+        s32 m = -1;
+        for (i = 0; i < BtlChar_GetCount() && m < 0; i++) {
+            if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max && Bt3TagTeam_SeqPartner(i) >= 0) {
+                m = i;
+            }
+        }
+        if (m >= 0) {
+            for (i = 0; i < BtlChar_GetCount(); i++) {
+                if (i != m && i != Bt3TagTeam_SeqPartner(m)) {
+                    chr = BtlChar_Get(i);
+                    chr->freezeNext = 0;
+                    chr->freezeDelay = 0;
+                }
+            }
+        }
+    }
+#endif
     for (i = 0; i < BtlChar_GetCount(); i++) {
         chr = BtlChar_Get(i);
         if (chr->freeze > 0) {
@@ -1561,6 +1583,9 @@ void BtlChars_UpdateMain(void) {
     if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
         return;
     }
+#ifdef PORT
+    Bt3TagTeam_UpdateSequences(); /* (6b: connected sequences: target lock, invulnerability) */
+#endif
     if (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) {
         return;
     }

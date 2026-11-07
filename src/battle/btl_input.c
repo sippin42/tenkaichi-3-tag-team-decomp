@@ -369,6 +369,32 @@ u32 BtlInput_BuildCommands(BtlInputChr *chr, u32 held, u32 prev) {
 static s32 sPortL3Held[4], sPortL3Spoiled[4]; /* (target cycling: L3 held / R3 seen during the hold) */
 #endif
 
+#ifdef PORT
+/* BT3_TEST_BTN=<fighter> with BT3_TEST_BTN_MASK=<buttons, decimal> and BT3_TEST_BTN_EVERY=<frames> (testing, not for
+   play): that fighter's buttons (CPU or not) get the mask for 20 frames every n frames of the fight (BTLB_*: 516 =
+   0x204 = L2 + Triangle, a super) */
+static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
+    extern s32 BtlChar_GetFrame(void);
+    static s32 who = -2, every;
+    static u32 extra;
+    if (who == -2) {
+        who = getenv("BT3_TEST_BTN") != NULL ? atoi(getenv("BT3_TEST_BTN")) : -1;
+        extra = getenv("BT3_TEST_BTN_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN_MASK")) : 0;
+        every = getenv("BT3_TEST_BTN_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN_EVERY")) : 0;
+    }
+    if (who >= 0 && every > 0 && *(s32 *)((u8 *)chr + 8) == who) {
+        s32 phase = BtlChar_GetFrame() % every;
+        if (phase < 20) {
+            return extra;
+        }
+        if (getenv("BT3_TEST_BTN_CHARGE") != NULL && phase > 40 && phase < every - 20) {
+            return 0x200; /* (L2 held: ki charges for the next try) */
+        }
+    }
+    return 0;
+}
+#endif
+
 /* Builds this frame's input record from the injected input or the pad sample, then lets the replay code overwrite or record it. */
 void BtlInput_BuildRecord(BtlInputChr *chr) {
     u8 stick[2];
@@ -390,21 +416,7 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
 
         buttons = chr->injectButtons;
 #ifdef PORT
-        {   /* BT3_TEST_BTN=<fighter> with BT3_TEST_BTN_MASK=<buttons, decimal> and BT3_TEST_BTN_EVERY=<frames> (testing,
-               not for play): that CPU fighter's injected buttons get the mask for 20 frames every n frames of the fight
-               (BTLB_*: 516 = 0x204 = L2 + Triangle, a super) */
-            extern s32 BtlChar_GetFrame(void);
-            static s32 who = -2, every;
-            static u32 extra;
-            if (who == -2) {
-                who = getenv("BT3_TEST_BTN") != NULL ? atoi(getenv("BT3_TEST_BTN")) : -1;
-                extra = getenv("BT3_TEST_BTN_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN_MASK")) : 0;
-                every = getenv("BT3_TEST_BTN_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN_EVERY")) : 0;
-            }
-            if (who >= 0 && every > 0 && *(s32 *)((u8 *)chr + 8) == who && BtlChar_GetFrame() % every < 20) {
-                buttons |= extra;
-            }
-        }
+        buttons |= BtlInput_PortTestBtn(chr);
 #endif
         fstick[0] = x;
         fstick[1] = y;
@@ -429,6 +441,9 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
 
         if (raw != NULL) {
             buttons = BtlInput_RemapButtons(raw->rawHeld, raw->mask);
+#ifdef PORT
+            buttons |= BtlInput_PortTestBtn(chr);
+#endif
             stick[0] = raw->rawStickX;
             stick[1] = raw->rawStickY;
 #ifdef PORT

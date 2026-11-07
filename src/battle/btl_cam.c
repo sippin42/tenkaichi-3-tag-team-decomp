@@ -803,6 +803,14 @@ s32 BtlCam_UpdateOverride(void) {
             idx = Port_NetView();
         }
 #endif
+#ifdef PORT
+        /* Phase 1, sub-step 6b (owner's rule): a connected sequence's cinematic (a rush or throw that connected) is
+           shown only in its two fighters' quadrants: each view already follows its own fighter's camera, so the
+           quadrants stay; a pre-cinematic (no connection yet) takes the full screen, as the original. */
+        if (idx >= 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_SeqPartner(idx) >= 0) {
+            idx = -1;
+        }
+#endif
         if (idx >= 0) {
             BtlCam_SelectView(idx);
             ret = 1;

@@ -482,6 +482,12 @@ void Port_Trace(unsigned vblanks) {
         extern int BtlObj_PortAnimId(int id), BtlObj_PortAnimFrameMilli(int id);
         int n = Bt3TagTeam_FighterCount(), f;
         printf("an %u", vblanks);
+        if (getenv("BT3_TRACE_CINE") != NULL) { /* (testing: who takes the screen: priority view, demo camera, single view) */
+            extern int BtlCam_GetPriorityView(void), DemoCam_IsActive(void), BtlScene_IsSingleView(void);
+            extern int Bt3TagTeam_SeqPartner(int i);
+            printf(" cine pri %d demo %d single %d seq %d %d %d %d", BtlCam_GetPriorityView(), DemoCam_IsActive(), BtlScene_IsSingleView(),
+                   Bt3TagTeam_SeqPartner(0), Bt3TagTeam_SeqPartner(1), Bt3TagTeam_SeqPartner(2), Bt3TagTeam_SeqPartner(3));
+        }
         for (f = 0; f < n; f++) {
             int obj = Bt3TagTeam_GetRealObjId(f);
             printf(" | %d %d %d", obj, BtlObj_PortAnimId(obj), BtlObj_PortAnimFrameMilli(obj));

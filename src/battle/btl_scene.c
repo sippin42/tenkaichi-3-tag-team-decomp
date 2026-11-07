@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+#endif
 #include "battle/battle.h"
 #include "battle/battle_setup.h"
 #include "battle/btl_pool.h"
@@ -306,6 +309,18 @@ s32 BtlScene_IsAnyCharStopped(void) {
     if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
         result = 1;
     }
+#ifdef PORT
+    if (Bt3TagTeam_Enabled()) {
+        /* (6b: a rush sequence that connected stops only its own two fighters: Bt3TagTeam_SeqPartner) */
+        s32 i;
+        for (i = 0; i < Bt3TagTeam_FighterCount(); i++) {
+            if (BtlCharApi_IsInRushSequence(Bt3TagTeam_GetRealObjId(i)) && Bt3TagTeam_SeqPartner(i) < 0) {
+                result = 1;
+            }
+        }
+        return result;
+    }
+#endif
     if (BtlCharApi_IsInRushSequence(0)) {
         result = 1;
     } else if (BtlCharApi_IsInRushSequence(1)) {

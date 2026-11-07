@@ -42,7 +42,10 @@ int Bt3TagTeam_FighterCount(void);
 int Bt3TagTeam_GetOpponent(int fighterIndex);
 void Bt3TagTeam_CycleTarget(int fighterIndex); /* the player's L3: next living enemy (6b) */
 void Bt3TagTeam_ResetTargets(void);
-void Bt3TagTeam_SetPair(int a, int b);          /* a and b take each other as target (6b) */             /* no chosen targets (a new battle) */
+void Bt3TagTeam_SetPair(int a, int b);          /* a and b take each other as target, connected sequence (6b) */
+void Bt3TagTeam_UpdateSequences(void);          /* once a frame: ends finished sequences */
+int Bt3TagTeam_IsShielded(int who, int by);
+int Bt3TagTeam_SeqPartner(int i);               /* partner in a connected sequence, -1 none */     /* `who` is in a sequence with someone other than `by` */             /* no chosen targets (a new battle) */
 int Bt3TagTeam_FighterOfObj(int objId); /* fighter index of a battle object, -1 for none (6b) */
 int Bt3TagTeam_IsOut(int fighterIndex);  /* fighter is out of the fight (6b) */
 

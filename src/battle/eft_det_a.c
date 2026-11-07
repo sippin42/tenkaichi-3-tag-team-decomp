@@ -728,7 +728,7 @@ void BtlBodyHit_Update(void) {
         s32 i, j, n = BtlChar_GetCount();
         for (i = 0; i < n; i++) {
             for (j = 0; j < n; j++) {
-                if (i % 2 != j % 2) {
+                if (i % 2 != j % 2 && !Bt3TagTeam_IsShielded(j, i) && !Bt3TagTeam_IsShielded(i, j)) {
                     BtlBodyHit_Test(BtlObj_Get(BtlChar_GetObjId(i)), BtlObj_Get(BtlChar_GetObjId(j)));
                 }
             }
@@ -989,13 +989,16 @@ void EftDet_FighterPass(void) {
                 s32 first = Bt3TagTeam_GetOpponent(own), f;
                 cand[nc++] = first;
                 for (f = 0; f < BtlChar_GetCount(); f++) {
-                    if (f != first && f % 2 != own % 2 && !Bt3TagTeam_IsOut(f)) {
+                    if (f != first && f % 2 != own % 2 && !Bt3TagTeam_IsOut(f) && !Bt3TagTeam_IsShielded(f, own)) {
                         cand[nc++] = f;
                     }
                 }
             }
             for (c = 0; c < (own >= 0 ? nc : 1); c++) {
             if (own >= 0) {
+                if (Bt3TagTeam_IsShielded(cand[c], own)) {
+                    continue; /* (in a connected sequence with someone else: not hit) */
+                }
                 target = BtlChar_GetObjId(cand[c]);
                 obj = BtlObj_Get(target);
             } else

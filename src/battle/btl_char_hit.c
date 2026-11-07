@@ -1051,6 +1051,14 @@ void BtlHit_TestHit(HitChr *chr) {
         s32 ok = 0;
         s32 oppIdx = BtlOpp_GetPlayer(chr);
         HitChr *opp = BtlChar_Get(oppIdx);
+#ifdef PORT
+        {   /* (6b: a fighter in a connected sequence with someone else cannot be hit) */
+            extern int Bt3TagTeam_IsShielded(int who, int by);
+            if (Bt3TagTeam_IsShielded(oppIdx, chr->side)) {
+                return;
+            }
+        }
+#endif
 
         if (__builtin_fabsf(BtlOpp_GetYawFromFacing(chr)) < 1.5707963f) {
             ok = 1;
