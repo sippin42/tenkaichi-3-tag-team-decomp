@@ -403,16 +403,27 @@ extern void *HudGauge_PortWork(u32 *size);
 extern void *HudCombo_PortWork(u32 *size);
 extern void *HudPrompt_PortWork(u32 *size);
 extern void *HudTeam_PortWork(u32 *size);
-static u8 *sPortHudB[4];
-static s32 sPortHudBank; /* 1 while the second bank is in place (Hud_PreUpdate: fighters 2 / 3 are its sides) */
-#define HUD_FS (side + sPortHudBank * 2)
+/* (One bank per quadrant: bank q is quadrant q's, the live blocks are bank 0's. Its own team's side shows the
+   quadrant's fighter, the other side the fighter it has targeted: Bt3TagTeam_GetOpponent, so the panel follows L3.) */
+#define HUD_PORT_BANKS 4
+extern int Bt3TagTeam_GetOpponent(int fighterIndex);
+static u8 *sPortHudB[HUD_PORT_BANKS][4];
+static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fighter and target are its sides) */
+static s32 Hud_PortBankFighter(s32 bank, s32 side) {
+    return side == bank % 2 ? bank : Bt3TagTeam_GetOpponent(bank);
+}
+#define HUD_FS (Hud_PortBankOn() ? Hud_PortBankFighter(sPortHudBank, side) : side)
 
 static s32 Hud_PortBankOn(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
 }
 
-static void Hud_PortBankSwap(void) {
+static void Hud_PortBankSwap(s32 bank) {
     s32 k;
+
+    if (bank <= 0 || bank >= HUD_PORT_BANKS) {
+        return;
+    }
 
     for (k = 0; k < 4; k++) {
         u32 n, i;
@@ -421,25 +432,27 @@ static void Hud_PortBankSwap(void) {
         if (w == NULL) {
             continue;
         }
-        if (sPortHudB[k] == NULL) {
-            sPortHudB[k] = (u8 *)Port_GameBigAlloc((int)n);
-            memcpy(sPortHudB[k], w, n); /* (the second bank starts as the first is) */
+        if (sPortHudB[bank][k] == NULL) {
+            sPortHudB[bank][k] = (u8 *)Port_GameBigAlloc((int)n);
+            memcpy(sPortHudB[bank][k], w, n); /* (a bank starts as the first is) */
         }
         for (i = 0; i < n; i++) {
             u8 t = w[i];
-            w[i] = sPortHudB[k][i];
-            sPortHudB[k][i] = t;
+            w[i] = sPortHudB[bank][k][i];
+            sPortHudB[bank][k][i] = t;
         }
     }
 }
 
 static void Hud_PortBankFree(void) {
-    s32 k;
+    s32 b, k;
 
-    for (k = 0; k < 4; k++) {
-        if (sPortHudB[k] != NULL) {
-            Heap_Free(sPortHudB[k]);
-            sPortHudB[k] = NULL;
+    for (b = 0; b < HUD_PORT_BANKS; b++) {
+        for (k = 0; k < 4; k++) {
+            if (sPortHudB[b][k] != NULL) {
+                Heap_Free(sPortHudB[b][k]);
+                sPortHudB[b][k] = NULL;
+            }
         }
     }
 }
@@ -474,9 +487,9 @@ void Hud_PreUpdate(void) {
 #ifdef PORT
     /* Phase 1, sub-step 6b: with Tag Team's four fighters the parts keep a second bank of state (Hud_PortBankSwap),
        fed here from fighters 2 / 3 as sides 0 / 1, for the bottom quadrants. */
-    for (sPortHudBank = 0; sPortHudBank < (Hud_PortBankOn() ? 2 : 1); sPortHudBank++) {
+    for (sPortHudBank = 0; sPortHudBank < (Hud_PortBankOn() ? HUD_PORT_BANKS : 1); sPortHudBank++) {
         if (sPortHudBank) {
-            Hud_PortBankSwap();
+            Hud_PortBankSwap(sPortHudBank);
         }
 #endif
     for (side = 0; side < 2; side++) {
@@ -677,7 +690,7 @@ void Hud_PreUpdate(void) {
     }
 #ifdef PORT
         if (sPortHudBank) {
-            Hud_PortBankSwap();
+            Hud_PortBankSwap(sPortHudBank);
         }
     }
     sPortHudBank = 0;
@@ -697,13 +710,19 @@ void Hud_Reset(void) {
     HudPrompt_Reset();
     Hud_ShowAll(0);
 #ifdef PORT
-    if (Hud_PortBankOn() && sPortHudB[0] != NULL) { /* (the second bank too) */
-        Hud_PortBankSwap();
+    if (Hud_PortBankOn()) { /* (the other banks too) */
+        s32 b;
+        for (b = 1; b < HUD_PORT_BANKS; b++) {
+        if (sPortHudB[b][0] == NULL) {
+            continue;
+        }
+        Hud_PortBankSwap(b);
         HudGauge_Reset();
         HudTeam_Reset();
         HudCombo_Reset();
         HudPrompt_Reset();
-        Hud_PortBankSwap();
+        Hud_PortBankSwap(b);
+        }
     }
 #endif
 }
@@ -716,13 +735,19 @@ void Hud_SlideOut(f32 seconds) {
     HudPrompt_SlideOut(seconds);
     HudCombo_SlideOut(seconds);
 #ifdef PORT
-    if (Hud_PortBankOn() && sPortHudB[0] != NULL) { /* (the second bank too) */
-        Hud_PortBankSwap();
+    if (Hud_PortBankOn()) { /* (the other banks too) */
+        s32 b;
+        for (b = 1; b < HUD_PORT_BANKS; b++) {
+        if (sPortHudB[b][0] == NULL) {
+            continue;
+        }
+        Hud_PortBankSwap(b);
         HudGauge_SlideOut(seconds);
         HudTeam_SlideOut(seconds);
         HudPrompt_SlideOut(seconds);
         HudCombo_SlideOut(seconds);
-        Hud_PortBankSwap();
+        Hud_PortBankSwap(b);
+        }
     }
 #endif
 }
@@ -735,13 +760,19 @@ void Hud_SlideIn(f32 seconds) {
     HudPrompt_SlideIn(seconds);
     HudCombo_SlideIn(seconds);
 #ifdef PORT
-    if (Hud_PortBankOn() && sPortHudB[0] != NULL) { /* (the second bank too) */
-        Hud_PortBankSwap();
+    if (Hud_PortBankOn()) { /* (the other banks too) */
+        s32 b;
+        for (b = 1; b < HUD_PORT_BANKS; b++) {
+        if (sPortHudB[b][0] == NULL) {
+            continue;
+        }
+        Hud_PortBankSwap(b);
         HudGauge_SlideIn(seconds);
         HudTeam_SlideIn(seconds);
         HudPrompt_SlideIn(seconds);
         HudCombo_SlideIn(seconds);
-        Hud_PortBankSwap();
+        Hud_PortBankSwap(b);
+        }
     }
 #endif
 }
@@ -804,7 +835,7 @@ static void Hud_PortQuadEnd(void) {
 static void Hud_PortDrawQuadsBank(s32 q0) {
     s32 s;
     s32 q;
-    s32 q1 = q0 + (Hud_PortBankOn() ? 2 : 4);
+    s32 q1 = q0 + (Hud_PortBankOn() ? 1 : 4);
 
     if (Battle_GetMode() != 1 && (gHud->flags & HUD_SHOW_GAUGES)) {
         for (s = 0; s < 2; s++) {
@@ -878,14 +909,17 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
 static void Hud_PortDrawQuads(void) {
     Hud_PortDrawQuadsBank(0);
     if (Hud_PortBankOn()) {
-        Hud_PortBankSwap();
+        s32 b;
+        for (b = 1; b < HUD_PORT_BANKS; b++) {
+        Hud_PortBankSwap(b);
         /* The sheets' pictures go to the GS once a frame (a mark per picture). Fighters 2 / 3's face pictures, sent
            in this pass, land where the gauge sheet's palettes were sent in the top pass: with the marks left set,
            the bottom gauges were drawn through overwritten palettes (black bars, garbled icons). Everything is
            sent again for this pass. */
         Hud_ClearTexMarks();
-        Hud_PortDrawQuadsBank(2);
-        Hud_PortBankSwap();
+        Hud_PortDrawQuadsBank(b);
+        Hud_PortBankSwap(b);
+        }
     }
     if (gHud->flags & HUD_SHOW_NOTICE) {
         Port_GsMarker(PORT_2D_CENTER);
