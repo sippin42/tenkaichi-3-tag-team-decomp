@@ -3,6 +3,29 @@
 #include "battle/btl_cam.h"
 #include "sys/snd.h"
 #include "sys/adx.h"
+#ifdef PORT
+#include "bt3_tagteam.h"
+/*
+ * Phase 1, sub-step 6b (part 4): each fighter's sounds are its own. The original names the owner of a request by
+ * chr->player, the TEAM, which is the fighter only for fighters 0/1: fighter 2/3's voice lines were looked up from
+ * its partner's object (Krillin spoke with his partner's voice), its sounds kept in its partner's slots, its loops
+ * stopped by its partner's requests, and four requests a frame were shared by four fighters. With Tag Team:
+ * - the owner is the fighter (+8, the same as +0 for fighters 0/1);
+ * - fighters 2/3 keep their slots in sets of their own (port memory: only what is heard depends on them);
+ * - the request list has room for 16 (the vanilla 4 first, then a list of the port's);
+ * - every fighter's unrequested loops are stopped;
+ * - voice lines and streamed sounds play on the team's player (the game has two voice players): a fighter 2/3
+ *   line can cut its partner's.
+ * Not yet: fighter 2/3's own sample bank (kind 2/3 are the team's banks 0x10 / 0x20).
+ */
+#define SND_OWNER(chr) (Bt3TagTeam_Enabled() ? (chr)->side : (chr)->player)
+#define SND_PORT_REQ 12
+static BtlFlagSoundSet sPortSets[2], sPortLoops[2];
+static BtlFlagSndReq sPortReq[SND_PORT_REQ];
+static s32 sPortReqCount;
+#else
+#define SND_OWNER(chr) ((chr)->player)
+#endif
 
 /*
  * Fighter sound: 0x1D9A20..0x1DA8B8.
@@ -43,6 +66,11 @@ const s32 gBtlSndBankMask[8] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1 };
 
 /* The fighter's set of one-shot sound slots. */
 BtlFlagSoundSet *BtlCharSnd_GetSet(BtlFlagChr *chr) {
+#ifdef PORT
+    if (gBtlChars != NULL && Bt3TagTeam_Enabled() && chr->side >= 2) {
+        return &sPortSets[chr->side & 1];
+    }
+#endif
     if (gBtlChars != NULL) {
         return &gBtlChars->sounds[chr->player];
     }
@@ -51,6 +79,11 @@ BtlFlagSoundSet *BtlCharSnd_GetSet(BtlFlagChr *chr) {
 
 /* The fighter's set of looping sound slots. */
 BtlFlagSoundSet *BtlCharSnd_GetLoopSet(BtlFlagChr *chr) {
+#ifdef PORT
+    if (gBtlChars != NULL && Bt3TagTeam_Enabled() && chr->side >= 2) {
+        return &sPortLoops[chr->side & 1];
+    }
+#endif
     if (gBtlChars != NULL) {
         return &gBtlChars->loopSounds[chr->player];
     }
@@ -84,6 +117,13 @@ s32 BtlCharSnd_IsRequested(s32 owner, s32 kind, s32 id) {
             return 1;
         }
     }
+#ifdef PORT
+    for (i = 0; i < sPortReqCount; i++) {
+        if (owner == sPortReq[i].p.owner && id == sPortReq[i].p.id && kind == sPortReq[i].p.kind) {
+            return 1;
+        }
+    }
+#endif
     return 0;
 }
 
@@ -94,6 +134,20 @@ void BtlCharSnd_Request(Vec4 *pos, s32 owner, s32 kind, f32 near, f32 far, s32 i
     s32 ok;
 
     if (gBtlChars != NULL) {
+#ifdef PORT
+        if (Bt3TagTeam_Enabled() && list->count >= 4) {
+            if (sPortReqCount < SND_PORT_REQ) { /* (the vanilla list is full: the port's) */
+                req = &sPortReq[sPortReqCount++];
+                Vec4_Copy(&req->pos, pos);
+                req->p.owner = owner;
+                req->p.kind = kind;
+                req->p.id = id;
+                req->p.near = near;
+                req->p.far = far;
+            }
+            return;
+        }
+#endif
         ok = list->count < 4;
         req = &list->req[list->count];
         if (ok) {
@@ -133,7 +187,7 @@ void BtlCharSnd_StopUnrequestedLoops(BtlFlagChr *chr) {
     s32 i;
 
     for (i = 0; i < 4; i++, slot++) {
-        if (slot->handle >= 0 && !BtlCharSnd_IsRequested(chr->player, slot->kind, slot->id)) {
+        if (slot->handle >= 0 && !BtlCharSnd_IsRequested(SND_OWNER(chr), slot->kind, slot->id)) {
             Snd_StopHandle(slot->handle);
             slot->handle = -1;
         }
@@ -191,6 +245,9 @@ void BtlCharSnd_Init(void) {
         p->id = 0xFF;
         p->owner = -1;
     }
+#ifdef PORT
+    sPortReqCount = 0;
+#endif
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlFlagChr *chr = BtlChar_Get(i);
         BtlFlagSoundSet *set = BtlCharSnd_GetSet(chr);
@@ -216,6 +273,9 @@ void BtlCharSnd_ClearRequests(void) {
         p->owner = -1;
     }
     list->count = 0;
+#ifdef PORT
+    sPortReqCount = 0;
+#endif
 }
 
 /* Plays the queued requests, then stops the looping sounds nobody asked for this frame. */
@@ -223,8 +283,13 @@ void BtlCharSnd_PlayRequests(void) {
     BtlFlagSndReqList *list = &gBtlChars->snd;
     s32 i;
 
+#ifdef PORT
+    for (i = 0; i < list->count + sPortReqCount; i++) {
+        BtlFlagSndReq *req = i < list->count ? &list->req[i] : &sPortReq[i - list->count];
+#else
     for (i = 0; i < list->count; i++) {
         BtlFlagSndReq *req = &list->req[i];
+#endif
         s32 vol;
         s32 pan;
         s32 owner;
@@ -244,16 +309,28 @@ void BtlCharSnd_PlayRequests(void) {
         switch (req->p.kind) {
         case 4:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
+#ifdef PORT
+            StreamSe_Play(owner & 1, req->p.id, vol, pan); /* (the team's player: there are two) */
+#else
             StreamSe_Play(owner, req->p.id, vol, pan);
+#endif
             break;
         case 5:
         case 6:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
+#ifdef PORT
+            Voice_PlayCharaEx(owner & 1, chara, req->p.id, vol, pan); /* (the fighter's character, the team's player) */
+#else
             Voice_PlayCharaEx(owner, chara, req->p.id, vol, pan);
+#endif
             break;
         case 7:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
+#ifdef PORT
+            Voice_Play(owner & 1, req->p.id, vol, pan);
+#else
             Voice_Play(owner, req->p.id, vol, pan);
+#endif
             break;
         default:
             if (Snd_IsLoopSe(gBtlSndBankMask[req->p.kind], req->p.id)) {
@@ -272,6 +349,13 @@ void BtlCharSnd_PlayRequests(void) {
     }
     BtlCharSnd_StopUnrequestedLoops(BtlChar_Get(0));
     BtlCharSnd_StopUnrequestedLoops(BtlChar_Get(1));
+#ifdef PORT
+    if (Bt3TagTeam_Enabled()) {
+        for (i = 2; i < BtlChar_GetCount(); i++) {
+            BtlCharSnd_StopUnrequestedLoops(BtlChar_Get(i));
+        }
+    }
+#endif
 }
 
 /* Queues a sound that belongs to no fighter. */
@@ -284,7 +368,7 @@ void BtlCharSnd_PlayCommon(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 3, &pos);
-    BtlCharSnd_Request(&pos, chr->player, 0, 200.0f, 1500.0f, id);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), 0, 200.0f, 1500.0f, id);
 }
 
 /* The same, heard at full volume anywhere (near = far = 100000). */
@@ -292,7 +376,7 @@ void BtlCharSnd_PlayCommonFar(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 3, &pos);
-    BtlCharSnd_Request(&pos, chr->player, 0, 100000.0f, 100000.0f, id);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), 0, 100000.0f, 100000.0f, id);
 }
 
 /* Queues a sound of bank 8 (kind 1) at the fighter's node 3. */
@@ -300,7 +384,7 @@ void BtlCharSnd_PlayBank8(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 3, &pos);
-    BtlCharSnd_Request(&pos, chr->player, 1, 200.0f, 1500.0f, id);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), 1, 200.0f, 1500.0f, id);
 }
 
 /* Queues a sound of the fighter's own bank (kind 2 / 3: banks 0x10 / 0x20) at its node 0x30. */
@@ -308,7 +392,7 @@ void BtlCharSnd_PlayOwn(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 0x30, &pos);
-    BtlCharSnd_Request(&pos, chr->player, chr->player + 2, 200.0f, 1500.0f, id);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), chr->player + 2, 200.0f, 1500.0f, id);
 }
 
 /* Queues a streamed sound (kind 4) at the fighter's node 3. */
@@ -316,7 +400,7 @@ void BtlCharSnd_PlayStream(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 3, &pos);
-    BtlCharSnd_Request(&pos, chr->player, 4, 200.0f, 1500.0f, id);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), 4, 200.0f, 1500.0f, id);
 }
 
 /* Queues a streamed voice line of the fighter's character (kind 5 / 6) at its node 0x30. */
@@ -324,7 +408,7 @@ void BtlCharSnd_PlayVoice(BtlFlagChr *chr, s32 line) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 0x30, &pos);
-    BtlCharSnd_Request(&pos, chr->player, chr->player + 5, 200.0f, 1500.0f, line);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), chr->player + 5, 200.0f, 1500.0f, line);
 }
 
 /* Plays the sounds and voice lines of the technique in use when its animation raises the matching event bits. */
@@ -395,7 +479,7 @@ void BtlCharSnd_Stop(BtlFlagChr *chr, s32 kind, s32 id) {
     s32 i;
 
     for (i = 0; i < 4; i++, slot++) {
-        if (slot->handle >= 0 && !BtlCharSnd_IsRequested(chr->player, slot->kind, slot->id) && slot->kind == kind &&
+        if (slot->handle >= 0 && !BtlCharSnd_IsRequested(SND_OWNER(chr), slot->kind, slot->id) && slot->kind == kind &&
             slot->id == id) {
             Snd_StopHandle(slot->handle);
             slot->handle = -1;
