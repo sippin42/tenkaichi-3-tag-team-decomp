@@ -665,3 +665,12 @@ void HudTeam_Reset(void) {
     }
     memset(&gHudTeam->hide, 0, sizeof(Ramp));
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b: the part's work and its size, for the second bank of HUD state (hud_a.c, Tag Team's
+   bottom quadrants show fighters 2 / 3). */
+void *HudTeam_PortWork(u32 *size) {
+    *size = sizeof(HudTeam);
+    return gHudTeam;
+}
+#endif

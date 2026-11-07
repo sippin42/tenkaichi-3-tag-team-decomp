@@ -1744,3 +1744,12 @@ void HudGauge_Init(HudBGroup **out, void *res) {
     grp->draw = NULL;
     *out = gHudGauge->grp;
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b: the part's work and its size, for the second bank of HUD state (hud_a.c, Tag Team's
+   bottom quadrants show fighters 2 / 3). */
+void *HudGauge_PortWork(u32 *size) {
+    *size = sizeof(HudBWork);
+    return gHudGauge;
+}
+#endif

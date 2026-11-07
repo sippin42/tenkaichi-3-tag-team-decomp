@@ -960,3 +960,12 @@ void HudCombo_Reset(void) {
     }
     memset(&gHudCombo->hide, 0, sizeof(Ramp));
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b: the part's work and its size, for the second bank of HUD state (hud_a.c, Tag Team's
+   bottom quadrants show fighters 2 / 3). */
+void *HudCombo_PortWork(u32 *size) {
+    *size = sizeof(HudCombo);
+    return gHudCombo;
+}
+#endif

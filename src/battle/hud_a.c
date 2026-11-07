@@ -370,6 +370,10 @@ void Hud_Init(void) {
     HudCaption_Init(&gHud->caption, gHud->res[4]);
 }
 
+#ifdef PORT
+static void Hud_PortBankFree(void); /* (below) */
+#endif
+
 /* Battle end: frees the parts and the manager. */
 void Hud_Term(void) {
     HudGauge_Term();
@@ -379,8 +383,69 @@ void Hud_Term(void) {
     HudCombo_Term();
     HudPrompt_Term();
     HudCaption_Term();
+#ifdef PORT
+    Hud_PortBankFree();
+#endif
     Heap_Free(gHud);
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b: a second bank of HUD state for Tag Team's fighters 2 / 3 (the bottom quadrants). The four
+   parts that keep per-side state (gauges, combo, prompts, team panel) hold everything of theirs in one work block
+   each, their node trees and sprites included; the second bank is a copy of those blocks in the port's memory
+   (Port_GameBigAlloc: part of the game's state), and Hud_PortBankSwap exchanges the contents in place, so every
+   pointer into a block stays valid. Fed with fighters 2 / 3 as sides 0 / 1 (Hud_PreUpdate), updated and drawn in
+   the bottom quadrants (Hud_PortDrawQuads); round resets and slides go to both banks. */
+extern int Bt3TagTeam_Enabled(void);
+extern int Bt3TagTeam_FighterCount(void);
+extern unsigned Port_GameBigAlloc(int size);
+extern void *HudGauge_PortWork(u32 *size);
+extern void *HudCombo_PortWork(u32 *size);
+extern void *HudPrompt_PortWork(u32 *size);
+extern void *HudTeam_PortWork(u32 *size);
+static u8 *sPortHudB[4];
+static s32 sPortHudBank; /* 1 while the second bank is in place (Hud_PreUpdate: fighters 2 / 3 are its sides) */
+#define HUD_FS (side + sPortHudBank * 2)
+
+static s32 Hud_PortBankOn(void) {
+    return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
+}
+
+static void Hud_PortBankSwap(void) {
+    s32 k;
+
+    for (k = 0; k < 4; k++) {
+        u32 n, i;
+        u8 *w = (u8 *)(k == 0 ? HudGauge_PortWork(&n) : k == 1 ? HudCombo_PortWork(&n) : k == 2 ? HudPrompt_PortWork(&n) : HudTeam_PortWork(&n));
+
+        if (w == NULL) {
+            continue;
+        }
+        if (sPortHudB[k] == NULL) {
+            sPortHudB[k] = (u8 *)Port_GameBigAlloc((int)n);
+            memcpy(sPortHudB[k], w, n); /* (the second bank starts as the first is) */
+        }
+        for (i = 0; i < n; i++) {
+            u8 t = w[i];
+            w[i] = sPortHudB[k][i];
+            sPortHudB[k][i] = t;
+        }
+    }
+}
+
+static void Hud_PortBankFree(void) {
+    s32 k;
+
+    for (k = 0; k < 4; k++) {
+        if (sPortHudB[k] != NULL) {
+            Heap_Free(sPortHudB[k]);
+            sPortHudB[k] = NULL;
+        }
+    }
+}
+#else
+#define HUD_FS side
+#endif
 
 /* Once per frame, before the fighters update: hands the fighters' state to the parts.
    Per side: health, ki, the +0x2C parameter (0 unless flag 0xBE), the four stat modifiers as two masks (which
@@ -406,6 +471,14 @@ void Hud_PreUpdate(void) {
     } else {
         HudNotice_ShowReplayMark(0);
     }
+#ifdef PORT
+    /* Phase 1, sub-step 6b: with Tag Team's four fighters the parts keep a second bank of state (Hud_PortBankSwap),
+       fed here from fighters 2 / 3 as sides 0 / 1, for the bottom quadrants. */
+    for (sPortHudBank = 0; sPortHudBank < (Hud_PortBankOn() ? 2 : 1); sPortHudBank++) {
+        if (sPortHudBank) {
+            Hud_PortBankSwap();
+        }
+#endif
     for (side = 0; side < 2; side++) {
         s32 v;
         s32 i;
@@ -413,10 +486,10 @@ void Hud_PreUpdate(void) {
         s32 up;
         s32 isNew;
 
-        HudGauge_SetHp(side, BtlSide_GetHp(side));
-        HudGauge_SetKi(side, BtlSide_GetKi(side));
-        v = BtlSide_GetParamUnk2C(side);
-        if (BtlSide_TestFlagBE(side)) {
+        HudGauge_SetHp(side, BtlSide_GetHp(HUD_FS));
+        HudGauge_SetKi(side, BtlSide_GetKi(HUD_FS));
+        v = BtlSide_GetParamUnk2C(HUD_FS);
+        if (BtlSide_TestFlagBE(HUD_FS)) {
             HudGauge_SetKiReserve(side, v);
         } else {
             HudGauge_SetKiReserve(side, 0);
@@ -426,16 +499,16 @@ void Hud_PreUpdate(void) {
         for (i = 0; i < 4; i++) {
             switch (i) {
                 case 0:
-                    v = BtlCtrl_GetStatMod0(side);
+                    v = BtlCtrl_GetStatMod0(HUD_FS);
                     break;
                 case 1:
-                    v = BtlCtrl_GetStatMod3(side);
+                    v = BtlCtrl_GetStatMod3(HUD_FS);
                     break;
                 case 2:
-                    v = BtlCtrl_GetStatMod1(side);
+                    v = BtlCtrl_GetStatMod1(HUD_FS);
                     break;
                 case 3:
-                    v = BtlCtrl_GetStatMod2(side);
+                    v = BtlCtrl_GetStatMod2(HUD_FS);
                     break;
                 default:
                     continue;
@@ -448,21 +521,21 @@ void Hud_PreUpdate(void) {
             }
         }
         HudGauge_SetStatIcons(side, mask, up);
-        HudGauge_SetBlast(side, BtlSide_GetBlast(side));
-        HudGauge_SetMaxPower(side, BtlSide_GetMaxPower(side));
-        HudGauge_SetFighter(side, BtlCtrl_GetObj(side));
+        HudGauge_SetBlast(side, BtlSide_GetBlast(HUD_FS));
+        HudGauge_SetMaxPower(side, BtlSide_GetMaxPower(HUD_FS));
+        HudGauge_SetFighter(side, BtlCtrl_GetObj(HUD_FS));
         if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
-            isNew = BtlSide_IsComboHitNew(side);
+            isNew = BtlSide_IsComboHitNew(HUD_FS);
             if (isNew == 1) {
-                v = BtlCtrl_GetClashCount(side);
+                v = BtlCtrl_GetClashCount(HUD_FS);
                 if (v != 0) {
                     HudCombo_SetHits(side, v);
                 } else {
-                    HudCombo_SetHits(side, BtlSide_GetComboHits(side));
+                    HudCombo_SetHits(side, BtlSide_GetComboHits(HUD_FS));
                 }
             }
-            if (BtlCtrl_GetOppUnkD50(side)) {
-                v = BtlSide_GetComboDamage(side);
+            if (BtlCtrl_GetOppUnkD50(HUD_FS)) {
+                v = BtlSide_GetComboDamage(HUD_FS);
                 if (v >= 0) {
                     HudCombo_SetDamage(side, v, isNew);
                 }
@@ -474,29 +547,29 @@ void Hud_PreUpdate(void) {
                     HudGauge_ShakeHp(side == 0, 5, 2);
                 }
             }
-            if (!BtlSide_IsComboShown(side)) {
+            if (!BtlSide_IsComboShown(HUD_FS)) {
                 HudCombo_SetHits(side, 0);
                 HudCombo_SetDamage(side, -1, isNew);
             }
         }
-        v = BtlCtrl_GetFlagDEtoE2(side);
+        v = BtlCtrl_GetFlagDEtoE2(HUD_FS);
         if (v >= 0) {
             HudCombo_SetText(side, v);
         }
-        if (BtlCtrl_IsFlag6Raised(side)) {
+        if (BtlCtrl_IsFlag6Raised(HUD_FS)) {
             HudCombo_SetMessage(side, 1);
             HudGauge_ShakeKi(side, 8, 2);
         }
-        if (BtlCtrl_TestFlag71(side)) {
+        if (BtlCtrl_TestFlag71(HUD_FS)) {
             HudCombo_SetMessage(side, 0);
         }
-        if (BtlCtrl_IsFlag5RaisedInFight(side)) {
+        if (BtlCtrl_IsFlag5RaisedInFight(HUD_FS)) {
             HudCombo_SetMessage(side, 2);
         }
-        if (BtlCtrl_TestFlagE3(side)) {
+        if (BtlCtrl_TestFlagE3(HUD_FS)) {
             HudCombo_SetMessage(side, 3);
         }
-        if (BtlCtrl_IsFlag9CRaised(side)) {
+        if (BtlCtrl_IsFlag9CRaised(HUD_FS)) {
             HudCombo_SetMessage(side, 4);
         }
         /* Single button prompt (flags 0xE7..0xEC through BtlCtrl_GetChangePrompt, else flag 0xE6). The icon
@@ -509,7 +582,7 @@ void Hud_PreUpdate(void) {
             s32 kind;
             s32 pad;
 
-            if (BtlCtrl_GetChangePrompt(side, &button, &kind, &pad)) {
+            if (BtlCtrl_GetChangePrompt(HUD_FS, &button, &kind, &pad)) {
                 s32 n = button;
 
                 button = tbl[button];
@@ -520,12 +593,12 @@ void Hud_PreUpdate(void) {
                "press this button again and again" (as when ki has run out) with Square, not the turning stick.
                In an online match only on this player's own side. */
             } else if (Port_ClashSquare() && (!Port_NetActive() || Port_NetMe() == side) &&
-                       (BtlCtrl_TestFlagE6Pad1(side) || BtlCtrl_TestFlagE6Pad(side, &pad))) {
+                       (BtlCtrl_TestFlagE6Pad1(HUD_FS) || BtlCtrl_TestFlagE6Pad(HUD_FS, &pad))) {
                 HudPrompt_SetButton(side, 1, 0); /* icon 1 = Square, style 0 = pressed and released */
 #endif
-            } else if (BtlCtrl_TestFlagE6Pad1(side)) {
+            } else if (BtlCtrl_TestFlagE6Pad1(HUD_FS)) {
                 HudPrompt_SetButton(side, 12, 1);
-            } else if (BtlCtrl_TestFlagE6Pad(side, &pad)) {
+            } else if (BtlCtrl_TestFlagE6Pad(HUD_FS, &pad)) {
                 HudPrompt_SetButton(side, 12, pad);
             } else {
                 HudPrompt_ClearButton(side);
@@ -535,7 +608,7 @@ void Hud_PreUpdate(void) {
            one icon: 5 for kind 3, else the row + 0x47. Otherwise the 1 or 2 button icons are spread to the
            even slots with icon 0x20 (kind 2) between them; icons 0x10..0x13 are moved by 4 * pad status, and
            icons below 0x10 get the kind map[kind]. */
-        if (BtlCtrl_IsFlag9ERaised(side)) {
+        if (BtlCtrl_IsFlag9ERaised(HUD_FS)) {
             HudPrompt_AcceptCommand(side);
         } else {
             s32 buttons[4];
@@ -545,7 +618,7 @@ void Hud_PreUpdate(void) {
             s32 count;
             s32 pad;
 
-            if (BtlCtrl_GetTechPromptPad1(side, buttons, &kind, &idx)) {
+            if (BtlCtrl_GetTechPromptPad1(HUD_FS, buttons, &kind, &idx)) {
                 if (kind == 3) {
                     kinds[0] = kind;
                     buttons[0] = 5;
@@ -560,7 +633,7 @@ void Hud_PreUpdate(void) {
                     idx = -1;
                 }
                 HudPrompt_SetCommand(side, 1, buttons, kinds, idx);
-            } else if (BtlCtrl_GetSwitchPrompt(side, buttons, &count, &kind, &pad, &idx)) {
+            } else if (BtlCtrl_GetSwitchPrompt(HUD_FS, buttons, &count, &kind, &pad, &idx)) {
                 s32 map[4] = { 3, 2, 1, 0 };
 
                 for (i = count - 1; i >= 0; i--) {
@@ -585,23 +658,30 @@ void Hud_PreUpdate(void) {
             }
         }
         if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
-            if (BtlCtrl_TestFlagE4(side)) {
+            if (BtlCtrl_TestFlagE4(HUD_FS)) {
                 HudTeam_StartFlipNext(side);
             }
-            if (BtlCtrl_TestFlagE5(side)) {
+            if (BtlCtrl_TestFlagE5(HUD_FS)) {
                 HudTeam_StartFlipPrev(side);
             }
-            v = BtlSide_CountAlive(side);
+            v = BtlSide_CountAlive(HUD_FS);
             HudTeam_SetReserveCount(side, v - (v > 0));
-            HudTeam_SetSwitchGauge(side, BtlSide_GetSwitchGauge(side));
-            HudTeam_SetTargetHp(side, BtlSide_GetSwitchTargetHp(side));
-            HudTeam_SetTargetHpMax(side, BtlSide_GetSwitchTargetHpMax(side));
-            HudTeam_SetTarget(side, BtlSide_GetSwitchTarget(side));
-            v = BtlCtrl_IsSwitching(side);
+            HudTeam_SetSwitchGauge(side, BtlSide_GetSwitchGauge(HUD_FS));
+            HudTeam_SetTargetHp(side, BtlSide_GetSwitchTargetHp(HUD_FS));
+            HudTeam_SetTargetHpMax(side, BtlSide_GetSwitchTargetHpMax(HUD_FS));
+            HudTeam_SetTarget(side, BtlSide_GetSwitchTarget(HUD_FS));
+            v = BtlCtrl_IsSwitching(HUD_FS);
             HudGauge_SetSwitching(side, v);
             HudTeam_SetSwitching(side, v);
         }
     }
+#ifdef PORT
+        if (sPortHudBank) {
+            Hud_PortBankSwap();
+        }
+    }
+    sPortHudBank = 0;
+#endif
     if (BtlCtrl_TestProgressFrameBit()) {
         HudNotice_Show(8);
     }
@@ -616,6 +696,16 @@ void Hud_Reset(void) {
     HudTimer_Reset();
     HudPrompt_Reset();
     Hud_ShowAll(0);
+#ifdef PORT
+    if (Hud_PortBankOn() && sPortHudB[0] != NULL) { /* (the second bank too) */
+        Hud_PortBankSwap();
+        HudGauge_Reset();
+        HudTeam_Reset();
+        HudCombo_Reset();
+        HudPrompt_Reset();
+        Hud_PortBankSwap();
+    }
+#endif
 }
 
 /* Moves the gauges, team panel, timer, prompts and combo counter off the screen over `seconds`. */
@@ -625,6 +715,16 @@ void Hud_SlideOut(f32 seconds) {
     HudTimer_SlideOut(seconds);
     HudPrompt_SlideOut(seconds);
     HudCombo_SlideOut(seconds);
+#ifdef PORT
+    if (Hud_PortBankOn() && sPortHudB[0] != NULL) { /* (the second bank too) */
+        Hud_PortBankSwap();
+        HudGauge_SlideOut(seconds);
+        HudTeam_SlideOut(seconds);
+        HudPrompt_SlideOut(seconds);
+        HudCombo_SlideOut(seconds);
+        Hud_PortBankSwap();
+    }
+#endif
 }
 
 /* Brings them back over `seconds`. */
@@ -634,6 +734,16 @@ void Hud_SlideIn(f32 seconds) {
     HudTimer_SlideIn(seconds);
     HudPrompt_SlideIn(seconds);
     HudCombo_SlideIn(seconds);
+#ifdef PORT
+    if (Hud_PortBankOn() && sPortHudB[0] != NULL) { /* (the second bank too) */
+        Hud_PortBankSwap();
+        HudGauge_SlideIn(seconds);
+        HudTeam_SlideIn(seconds);
+        HudPrompt_SlideIn(seconds);
+        HudCombo_SlideIn(seconds);
+        Hud_PortBankSwap();
+    }
+#endif
 }
 
 #ifdef PORT
@@ -653,10 +763,8 @@ static s32 Hud_PortQuadOn(void) {
            !BtlScene_IsSingleView();
 }
 
-/* Whose data a panel of a quadrant shows: the fighter's, as a side (0 / 1) of the HUD parts. The parts keep their
-   state per side ([2] arrays filled by Hud_PreUpdate), so for now that is the fighter's side: fighters 2 / 3 still
-   share the objects of 0 / 1 (sub-step 2). With real second members per side this is where a fighter's own
-   data would be picked (and the parts' state grow to 4). */
+/* Which side of the parts' state a panel shows: 0 / 1. In the bottom quadrants the second bank is in place, whose
+   sides 0 / 1 are fighters 2 / 3 (Hud_PortBankSwap). */
 static s32 Hud_PortFighterDataSide(s32 fighter) {
     return fighter & 1;
 }
@@ -691,15 +799,18 @@ static void Hud_PortQuadEnd(void) {
    sides, so each side is updated once a frame, as ever (its animations, and the combo digits' rand() calls, run at
    the game's pace), and then drawn in the four quadrants before the other side is selected. The notice part
    (announcements) stays full screen, once. */
-static void Hud_PortDrawQuads(void) {
+/* (Phase 1, sub-step 6b: in two passes, the top quadrants with the first bank of the parts' state, fighters 0 / 1, then
+   the bottom ones with the second, fighters 2 / 3: Hud_PortBankSwap. The timer and the notice are shared.) */
+static void Hud_PortDrawQuadsBank(s32 q0) {
     s32 s;
     s32 q;
+    s32 q1 = q0 + (Hud_PortBankOn() ? 2 : 4);
 
     if (Battle_GetMode() != 1 && (gHud->flags & HUD_SHOW_GAUGES)) {
         for (s = 0; s < 2; s++) {
             HudTeam_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->team);
-            for (q = 0; q < 4; q++) {
+            for (q = q0; q < q1; q++) {
                 Hud_PortQuadBegin(q);
                 HudNode_Draw(gHud->team, 0);
             }
@@ -711,7 +822,7 @@ static void Hud_PortDrawQuads(void) {
             HudGfx_ClearAlpha();
             HudGauge_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->gauge);
-            for (q = 0; q < 4; q++) {
+            for (q = q0; q < q1; q++) {
                 HudGfx_ClearAlpha();
                 Hud_PortQuadBegin(q);
                 HudNode_Draw(gHud->gauge, 0);
@@ -720,8 +831,10 @@ static void Hud_PortDrawQuads(void) {
         }
     }
     if (gHud->flags & HUD_SHOW_TIMER) {
-        HudNode_Update(gHud->timer);
-        for (q = 0; q < 4; q++) {
+        if (q0 == 0) {
+            HudNode_Update(gHud->timer); /* (once a frame: its state is not banked) */
+        }
+        for (q = q0; q < q1; q++) {
             Hud_PortQuadBegin(q);
             HudNode_Draw(gHud->timer, 0);
         }
@@ -731,7 +844,7 @@ static void Hud_PortDrawQuads(void) {
         for (s = 0; s < 2; s++) {
             HudPrompt_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->prompt);
-            for (q = 0; q < 4; q++) {
+            for (q = q0; q < q1; q++) {
                 Hud_PortQuadBegin(q);
                 HudNode_Draw(gHud->prompt, 0);
             }
@@ -742,7 +855,7 @@ static void Hud_PortDrawQuads(void) {
         for (s = 0; s < 2; s++) {
             HudCombo_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->combo);
-            for (q = 0; q < 4; q++) {
+            for (q = q0; q < q1; q++) {
                 Hud_PortQuadBegin(q);
                 HudNode_Draw(gHud->combo, 0);
             }
@@ -750,7 +863,7 @@ static void Hud_PortDrawQuads(void) {
         }
     }
     /* the texts (prompt names, technique names) of both sides, in each quadrant */
-    for (q = 0; q < 4; q++) {
+    for (q = q0; q < q1; q++) {
         Hud_PortQuadBegin(q);
         if (gHud->flags & HUD_SHOW_PROMPT) {
             HudPrompt_DrawNames();
@@ -760,6 +873,15 @@ static void Hud_PortDrawQuads(void) {
         }
     }
     Hud_PortQuadEnd();
+}
+
+static void Hud_PortDrawQuads(void) {
+    Hud_PortDrawQuadsBank(0);
+    if (Hud_PortBankOn()) {
+        Hud_PortBankSwap();
+        Hud_PortDrawQuadsBank(2);
+        Hud_PortBankSwap();
+    }
     if (gHud->flags & HUD_SHOW_NOTICE) {
         Port_GsMarker(PORT_2D_CENTER);
         HudNode_Update(gHud->notice);

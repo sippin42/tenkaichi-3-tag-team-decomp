@@ -1305,3 +1305,12 @@ void HudPrompt_Reset(void) {
     }
     Ramp_Stop(&gHudPrompt->slide);
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b: the part's work and its size, for the second bank of HUD state (hud_a.c, Tag Team's
+   bottom quadrants show fighters 2 / 3). */
+void *HudPrompt_PortWork(u32 *size) {
+    *size = sizeof(HudPrompt);
+    return gHudPrompt;
+}
+#endif
