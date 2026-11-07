@@ -19,6 +19,33 @@
    three angles by the cut's progress, derives the rotation, raises the cut's flags and counts its timer down.
    The masked node id is written out at each of the two calls (`node & CHRCUT_NODE_MASK`): a variable for it
    shares the node's register and frees one for a hoisted &tmp0, which the original does not have. */
+#ifdef PORT
+#include "bt3_tagteam.h"
+/* Phase 1, sub-step 6b: a cut's "between the two fighters" point (CHRCUT_NODE_MID) is between this fighter and its
+   own opponent, the lower fighter first (fighters 0 / 1 in that order without Tag Team, as the original). It was
+   fighters 0 and 1 for everyone: the cameras of a rush, a chase or a throw by or on fighters 2 / 3 looked at the
+   other pair. */
+static s32 ChrCam_PortMidObj(ChrCamChr *chr, s32 second) {
+    s32 a, b;
+    if (!Bt3TagTeam_Enabled()) {
+        return BtlChar_Get(second)->objId;
+    }
+    a = chr->objId;
+    b = BtlOpp_GetObjId(chr);
+    if (Bt3TagTeam_FighterOfObj(a) > Bt3TagTeam_FighterOfObj(b)) {
+        s32 t = a;
+        a = b;
+        b = t;
+    }
+    return second ? b : a;
+}
+#define CHRCUT_MID_A(chr) ChrCam_PortMidObj(chr, 0)
+#define CHRCUT_MID_B(chr) ChrCam_PortMidObj(chr, 1)
+#else
+#define CHRCUT_MID_A(chr) BtlChar_Get(0)->objId
+#define CHRCUT_MID_B(chr) BtlChar_Get(1)->objId
+#endif
+
 void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     Vec4 look;
     Vec4 dir;
@@ -68,8 +95,8 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
             id = chr->objId;
         }
         if (id < 0) {
-            BtlCharApi_GetNodePos(BtlChar_Get(0)->objId, node & CHRCUT_NODE_MASK, &tmp0);
-            BtlCharApi_GetNodePos(BtlChar_Get(1)->objId, node & CHRCUT_NODE_MASK, &tmp1);
+            BtlCharApi_GetNodePos(CHRCUT_MID_A(chr), node & CHRCUT_NODE_MASK, &tmp0);
+            BtlCharApi_GetNodePos(CHRCUT_MID_B(chr), node & CHRCUT_NODE_MASK, &tmp1);
             Vec4_Lerp(&cut->vecA, &tmp0, &tmp1, 0.5f);
         } else if (frozen == 0 || other == 0) {
             BtlCharApi_GetNodePos(id, cut->unk88 & CHRCUT_NODE_MASK, &cut->vecA);
@@ -94,8 +121,8 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
                 id = chr->objId;
             }
             if (id < 0) {
-                BtlCharApi_GetNodePos(BtlChar_Get(0)->objId, node & CHRCUT_NODE_MASK, &tmp2);
-                BtlCharApi_GetNodePos(BtlChar_Get(1)->objId, node & CHRCUT_NODE_MASK, &tmp3);
+                BtlCharApi_GetNodePos(CHRCUT_MID_A(chr), node & CHRCUT_NODE_MASK, &tmp2);
+                BtlCharApi_GetNodePos(CHRCUT_MID_B(chr), node & CHRCUT_NODE_MASK, &tmp3);
                 Vec4_Lerp(&tmp0, &tmp2, &tmp3, 0.5f);
             } else if (frozen == 0 || other == 0) {
                 BtlCharApi_GetNodePos(id, cut->unk8C & CHRCUT_NODE_MASK, &tmp0);
@@ -117,8 +144,8 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
             id = chr->objId;
         }
         if (id < 0) {
-            BtlCharApi_GetNodePos(BtlChar_Get(0)->objId, node & CHRCUT_NODE_MASK, &tmp0);
-            BtlCharApi_GetNodePos(BtlChar_Get(1)->objId, node & CHRCUT_NODE_MASK, &tmp1);
+            BtlCharApi_GetNodePos(CHRCUT_MID_A(chr), node & CHRCUT_NODE_MASK, &tmp0);
+            BtlCharApi_GetNodePos(CHRCUT_MID_B(chr), node & CHRCUT_NODE_MASK, &tmp1);
             Vec4_Lerp(&cut->vecC, &tmp0, &tmp1, 0.5f);
         } else if (frozen == 0 || other == 0) {
             BtlCharApi_GetNodePos(id, node & CHRCUT_NODE_MASK, &cut->vecC);
@@ -140,8 +167,8 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
                 id = chr->objId;
             }
             if (id < 0) {
-                BtlCharApi_GetNodePos(BtlChar_Get(0)->objId, node & CHRCUT_NODE_MASK, &tmp1);
-                BtlCharApi_GetNodePos(BtlChar_Get(1)->objId, node & CHRCUT_NODE_MASK, &tmp2);
+                BtlCharApi_GetNodePos(CHRCUT_MID_A(chr), node & CHRCUT_NODE_MASK, &tmp1);
+                BtlCharApi_GetNodePos(CHRCUT_MID_B(chr), node & CHRCUT_NODE_MASK, &tmp2);
                 Vec4_Lerp(&tmp0, &tmp1, &tmp2, 0.5f);
             } else if (frozen == 0 || other == 0) {
                 BtlCharApi_GetNodePos(id, node & CHRCUT_NODE_MASK, &tmp0);
