@@ -11,6 +11,7 @@
 #include "bt3_zcounter2.h"
 #include "bt3_gameplay_rules.h"
 #include "bt3_tagteam.h"
+#include <stdlib.h>
 extern int Port_NetSession(void);
 extern int Port_NetActive(void);
 extern int Port_Setting(const char *name, int def);
@@ -363,6 +364,16 @@ void BtlChar_Reset(BtlMgrChr *chr) {
        the side's: a 4-pad stage only has to give it its own pad and drop this). */
     if (Bt3TagTeam_RosterIndex(chr->index) != 0) {
         chr->injectOn = 1;
+    }
+    {   /* BT3_TEST_HUMAN0=1 (testing, headless): fighter 0 reads its pad even where the side is the CPU's (the
+           attract demo): with BT3_TEST_L3 a human's target cycling can be tested in a fight */
+        static s32 human0 = -1;
+        if (human0 < 0) {
+            human0 = getenv("BT3_TEST_HUMAN0") != NULL;
+        }
+        if (human0 && chr->index == 0) {
+            chr->injectOn = 0;
+        }
     }
 #endif
     BtlChar_PlaceAtStart(chr);
@@ -1440,6 +1451,9 @@ void BtlChar_ResetAll(void) {
     memset(gBtlChars->unk40, 0, sizeof(gBtlChars->unk40));
     gBtlChars->unk130 = 0;
     memset(gBtlChars->chars, 0, BtlChar_GetCount() * 0x1600);
+#ifdef PORT
+    Bt3TagTeam_ResetTargets(); /* (6b: no target chosen by a player yet) */
+#endif
     BtlChange_Reset();
     BtlReplay_ResetViewer();
     for (i = 0; i < BtlChar_GetCount(); i++) {

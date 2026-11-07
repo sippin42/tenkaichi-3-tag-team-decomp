@@ -17,13 +17,29 @@ int Bt3TagTeam_FighterCount(void) {
  * BtlFlagChr layout, just to pass the pointer through and ask it a question). */
 typedef struct BtlFlagChr BtlFlagChr;
 extern BtlFlagChr *BtlChar_Get(int i);
+extern int BtlChar_GetCount(void);
 extern int BtlChar_IsDead(BtlFlagChr *chr);
+
+/* Phase 1, sub-step 6b: a target the player chose (L3, src/battle/btl_input.c), -1 none. Part of the game's state
+   (port/tools/make_state.py PORT_STATE: saved and rewound with it). */
+static int sTarget[4] = {-1, -1, -1, -1};
+
+void Bt3TagTeam_ResetTargets(void) {
+    int i;
+    for (i = 0; i < 4; i++) {
+        sTarget[i] = -1;
+    }
+}
 
 int Bt3TagTeam_GetOpponent(int fighterIndex) {
     int side, other, sameSlot, otherSlot;
 
     if (!Bt3TagTeam_Enabled()) {
         return 1 - fighterIndex; /* byte-identical to the original OPPONENT() macro for 0/1 */
+    }
+    if (fighterIndex >= 0 && fighterIndex < 4 && sTarget[fighterIndex] >= 0 && sTarget[fighterIndex] < BtlChar_GetCount() &&
+        sTarget[fighterIndex] % 2 != fighterIndex % 2 && !BtlChar_IsDead(BtlChar_Get(sTarget[fighterIndex]))) {
+        return sTarget[fighterIndex];
     }
     side = fighterIndex % 2;
     other = 1 - side;
@@ -91,7 +107,6 @@ int Bt3TagTeam_HasPair(int side) {
 }
 
 /* Phase 1, sub-step 6b: the fighter whose battle object `objId` is, -1 for none (an object that is no fighter). */
-extern int BtlChar_GetCount(void);
 int Bt3TagTeam_FighterOfObj(int objId) {
     int i;
     for (i = 0; i < BtlChar_GetCount(); i++) {
@@ -106,6 +121,24 @@ int Bt3TagTeam_FighterOfObj(int objId) {
 extern int Battle_IsSplitScreen(void);
 int Port_BattleQuadrants(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen();
+}
+
+/* The player's L3: fighter i's target becomes the next living enemy after the current one (fighter order). Nothing
+   when there is no other living enemy. */
+void Bt3TagTeam_CycleTarget(int i) {
+    int cur, k, n;
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return;
+    }
+    n = BtlChar_GetCount();
+    cur = Bt3TagTeam_GetOpponent(i);
+    for (k = 1; k < n; k++) {
+        int j = (cur + k) % n;
+        if (j % 2 != i % 2 && !BtlChar_IsDead(BtlChar_Get(j))) {
+            sTarget[i] = j;
+            return;
+        }
+    }
 }
 
 /* 1 when fighter i is out of the fight (BtlChar_IsDead). */

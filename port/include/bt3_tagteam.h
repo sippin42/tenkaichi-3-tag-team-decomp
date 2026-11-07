@@ -40,6 +40,8 @@ int Bt3TagTeam_FighterCount(void);
  * deliberately deferred: this commit is auto-targeting only). No distance-based "nearest rival"
  * tie-break yet either -- same-slot preference is a simpler, deterministic stand-in. */
 int Bt3TagTeam_GetOpponent(int fighterIndex);
+void Bt3TagTeam_CycleTarget(int fighterIndex); /* the player's L3: next living enemy (6b) */
+void Bt3TagTeam_ResetTargets(void);             /* no chosen targets (a new battle) */
 int Bt3TagTeam_FighterOfObj(int objId); /* fighter index of a battle object, -1 for none (6b) */
 int Bt3TagTeam_IsOut(int fighterIndex);  /* fighter is out of the fight (6b) */
 

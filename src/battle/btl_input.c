@@ -363,6 +363,12 @@ u32 BtlInput_BuildCommands(BtlInputChr *chr, u32 held, u32 prev) {
     return cmd;
 }
 
+#ifdef PORT
+#include "bt3_tagteam.h"
+#include <stdlib.h>
+static s32 sPortL3Held[4], sPortL3Spoiled[4]; /* (target cycling: L3 held / R3 seen during the hold) */
+#endif
+
 /* Builds this frame's input record from the injected input or the pad sample, then lets the replay code overwrite or record it. */
 void BtlInput_BuildRecord(BtlInputChr *chr) {
     u8 stick[2];
@@ -408,6 +414,38 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
             buttons = BtlInput_RemapButtons(raw->rawHeld, raw->mask);
             stick[0] = raw->rawStickX;
             stick[1] = raw->rawStickY;
+#ifdef PORT
+            if (Bt3TagTeam_Enabled()) {
+                /* Phase 1, sub-step 6b: a player cycles their target with L3 alone (the PS2 Tag Team mod's control).
+                   On L3's release, unless R3 was down at any time while it was held (L3 + R3 is a game command):
+                   the next living enemy becomes this fighter's target (bt3_tagteam.c). Only from the pad state the
+                   game reads, and kept in the game's own variables: the same on every copy of a match, and rewound
+                   with it. */
+                s32 f = *(s32 *)((u8 *)chr + 8) & 3; /* (the fighter's own index, +8) */
+                u32 held = raw->rawHeld;
+                {   /* BT3_TEST_L3=<n> (testing, headless): L3 held for 2 frames every n frames of the fight */
+                    extern s32 BtlChar_GetFrame(void);
+                    static s32 every = -1;
+                    if (every < 0) {
+                        every = getenv("BT3_TEST_L3") != NULL ? atoi(getenv("BT3_TEST_L3")) : 0;
+                    }
+                    if (every > 0 && BtlChar_GetFrame() % every < 2) {
+                        held |= PAD_L3;
+                    }
+                }
+                if (held & PAD_L3) {
+                    sPortL3Held[f] = 1;
+                    if (held & PAD_R3) {
+                        sPortL3Spoiled[f] = 1;
+                    }
+                } else {
+                    if (sPortL3Held[f] && !sPortL3Spoiled[f]) {
+                        Bt3TagTeam_CycleTarget(f);
+                    }
+                    sPortL3Held[f] = sPortL3Spoiled[f] = 0;
+                }
+            }
+#endif
         }
         buttons = BtlInput_MergeStick(chr, buttons, stick);
         buttons = BtlInput_AddDoubleTaps(chr, buttons, prevButtons, in->padStatus);
