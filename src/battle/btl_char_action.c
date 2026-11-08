@@ -835,8 +835,11 @@ void BtlAct_CheckForced(BtlActChr *chr) {
         }
         if (nr >= 0 && *(s32 *)((u8 *)chr + 8) == nr && ne > 200 && (BtlChar_GetFrame() % ne >= ne - 40 || BtlChar_GetFrame() % ne < 160)) {
             Vec4 v;
-            BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(nr)), &v);
-            v.x += 150.0f;
+            /* (BT3_TEST_NEAR_TO=<fighter>: next to that fighter instead of its target, e.g. a knocked-out fighter's
+               body next to the one its enemies shoot at) */
+            s32 to = getenv("BT3_TEST_NEAR_TO") != NULL ? atoi(getenv("BT3_TEST_NEAR_TO")) : Bt3TagTeam_GetOpponent(nr);
+            BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(to), &v);
+            v.x += 60.0f;
             { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
         }
     }
