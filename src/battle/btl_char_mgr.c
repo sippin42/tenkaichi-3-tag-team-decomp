@@ -1044,6 +1044,14 @@ void BtlChar_RaiseEvents(BtlMgrChr *chr) {
         if (res->unk24[opp] < chr->unkD44) {
             res->unk24[opp] = chr->unkD44;
         }
+#ifdef PORT
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_HasPair(chr->side)) {
+            /* (6b: a Tag Team time up is won by the team with more total health, its fighters summed; the console's
+               ratio of one fighter's members would be overwritten by the team's other fighter) */
+            extern int Bt3TagTeam_TeamHealth(int team);
+            res->health[chr->side] = (f32)Bt3TagTeam_TeamHealth(chr->side);
+        } else
+#endif
         res->health[chr->side] = BtlMember_GetTeamHealthRatio(chr) * 100.0f;
         if (BtlMember_GetActiveGauge(chr)->health == 1) {
             if (BtlMember_CountAlive(BtlChar_Get(BtlOpp_GetPlayer(chr))) <= 0) {

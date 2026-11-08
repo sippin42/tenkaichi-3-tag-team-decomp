@@ -792,6 +792,23 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             }
         }
     }
+    {   /* BT3_TEST_KILL<f>=<fight frame> (testing, f = 0..3): that fighter takes damage enough to be knocked out then
+           (the end of a Tag Team fight: a team is out when all its fighters are) */
+        extern s32 BtlMember_Damage(void *chr, s32 damage, s32 flags);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 killAt[4] = {-2, -2, -2, -2};
+        s32 f = *(s32 *)((u8 *)chr + 8);
+        if (f >= 0 && f < 4) {
+            if (killAt[f] == -2) {
+                char name[16] = "BT3_TEST_KILL0";
+                name[13] = (char)('0' + f);
+                killAt[f] = getenv(name) != NULL ? atoi(getenv(name)) : -1;
+            }
+            if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f]) {
+                BtlMember_Damage(chr, 1000000, 0);
+            }
+        }
+    }
     {   /* BT3_TEST_MAXPOWER=<fighter> (testing): that fighter stays in max power with full blast stock (its ultimate,
            L2 + Down + Triangle, can be forced with BT3_TEST_BTN) */
         extern void BtlMember_SetMaxPower(void *chr, s32 value);

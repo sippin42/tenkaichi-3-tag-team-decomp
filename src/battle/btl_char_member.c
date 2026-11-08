@@ -856,3 +856,16 @@ void BtlMembers_UpdateQueuedDamage(void) {
         }
     }
 }
+
+#ifdef PORT
+/* The fighter's health summed over its members (Bt3TagTeam_TeamHealth: a Tag Team time up). */
+s32 BtlMember_PortTotalHealth(BtlMemberChr *chr) {
+    s32 cur = 0;
+    s32 i;
+
+    for (i = 0; i < chr->memberCount; i++) {
+        cur += BtlMember_GetGauge(chr, i)->health;
+    }
+    return cur;
+}
+#endif

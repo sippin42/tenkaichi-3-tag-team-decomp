@@ -1254,6 +1254,14 @@ void BtlSeq_JudgeByHealth(BattleResult *result) {
  *   BtlSeq_TickClocks() defined above it, i.e. the clock code was most likely a separate source file. Until the
  *   file is split, the call goes through a second declaration of the same symbol. */
 extern s32 BtlSeq_TickClocksExt(void) __asm__("BtlSeq_TickClocks");
+#ifdef PORT
+/* Phase 1, sub-step 6b: in a Tag Team fight a team loses when ALL its fighters are down (fighters i % 2), not when
+   fighter 0 / 1 is (Bt3TagTeam_IsTeamOut); the same as before with Tag Team off. */
+extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_IsTeamOut(int team);
+#define BTLSEQ_TEAM_DEAD(t) (Bt3TagTeam_Enabled() ? Bt3TagTeam_IsTeamOut(t) : BtlCtrl_IsTeamDead(t))
+#else
+#define BTLSEQ_TEAM_DEAD(t) BtlCtrl_IsTeamDead(t)
+#endif
 
 s32 BtlSeq_CheckBattleEnd(void) {
     BattleResult *result = Battle_GetResult();
@@ -1298,17 +1306,17 @@ s32 BtlSeq_CheckBattleEnd(void) {
         result->reason = BTL_REASON_FLAG7;
         return 1;
     }
-    if (BtlCtrl_IsTeamDead(0) && BtlCtrl_IsTeamDead(1)) {
+    if (BTLSEQ_TEAM_DEAD(0) && BTLSEQ_TEAM_DEAD(1)) {
         result->reason = BTL_REASON_KO;
         BtlSeq_JudgeByHealth(result);
         return 1;
     }
-    if (BtlCtrl_IsTeamDead(1)) {
+    if (BTLSEQ_TEAM_DEAD(1)) {
         result->winner = BTL_RESULT_WIN_P1;
         result->reason = BTL_REASON_KO;
         return 1;
     }
-    if (BtlCtrl_IsTeamDead(0)) {
+    if (BTLSEQ_TEAM_DEAD(0)) {
         result->winner = BTL_RESULT_WIN_P2;
         result->reason = BTL_REASON_KO;
         return 1;

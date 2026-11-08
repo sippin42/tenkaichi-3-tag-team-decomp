@@ -237,3 +237,33 @@ int Bt3TagTeam_IsOut(int i) {
 int Bt3TagTeam_RosterIndex(int fighterIndex) {
     return (fighterIndex >= 2 && Bt3TagTeam_HasPair(fighterIndex % 2)) ? 1 : 0;
 }
+
+/* Phase 1, sub-step 6b (victory): a team is out when every fighter of it is (fighter i belongs to team i % 2; a
+   fighter 2 / 3 counts only with a real pair). BtlCtrl_IsTeamDead(f) looks at fighter f's own members. */
+extern int BtlCtrl_IsTeamDead(int fighter);
+int Bt3TagTeam_IsTeamOut(int team) {
+    int f;
+    for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
+        if (f >= 2 && !Bt3TagTeam_HasPair(team)) {
+            break;
+        }
+        if (!BtlCtrl_IsTeamDead(f)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The team's health for a time up: the sum of its fighters' health (the owner's rule: the team with more total health
+   wins), each fighter's members included. */
+extern int BtlMember_PortTotalHealth(void *chr);
+int Bt3TagTeam_TeamHealth(int team) {
+    int f, sum = 0;
+    for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
+        if (f >= 2 && !Bt3TagTeam_HasPair(team)) {
+            break;
+        }
+        sum += BtlMember_PortTotalHealth(BtlChar_Get(f));
+    }
+    return sum;
+}
