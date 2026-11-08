@@ -819,6 +819,40 @@ s32 BtlCam_UpdateOverride(void) {
         }
     }
     if (DemoCam_IsActive() != 0) {
+#ifdef PORT
+        /* Phase 1, sub-step 6b (owner's rule): a demo camera that belongs to a fighter in a connected sequence (the
+           cinematic of a rush or throw that connected) is shown only in the quadrants of the sequence's two
+           fighters (their views, or a knocked-out fighter's view watching one of them): those views take its pose,
+           with their own quadrant projection, and the other quadrants stay live. A demo camera of no sequence (a
+           pre-cinematic) keeps the full screen, as the original. */
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && ret == 0) {
+            extern void *BtlObj_Get(s32 id);
+            extern int Bt3TagTeam_ViewFighter(int view);
+            void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
+            s32 f, a = -1, v;
+
+            for (f = 0; f < 4 && owner != NULL; f++) {
+                if (BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner && Bt3TagTeam_SeqPartner(f) >= 0) {
+                    a = f;
+                    break;
+                }
+            }
+            if (a >= 0) {
+                s32 b2 = Bt3TagTeam_SeqPartner(a);
+                DemoCam_Update(); /* (the pose of this frame, in gDemoCam->view) */
+                for (v = 0; v < 4; v++) {
+                    s32 w = Bt3TagTeam_ViewFighter(v);
+                    if (w == a || w == b2) {
+                        View *dst = &gBtlCam->views[v].view;
+                        Mtx_Copy(&dst->world2view, &gDemoCam->view.world2view2);
+                        Mtx_Copy(&dst->world2view2, &gDemoCam->view.world2view2);
+                        View_UpdateMatrices(dst, &gDemoCam->view.pos);
+                    }
+                }
+                return 0;
+            }
+        }
+#endif
         DemoCam_Update();
         ret = 1;
     }
