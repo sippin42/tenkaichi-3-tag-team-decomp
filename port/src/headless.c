@@ -355,10 +355,10 @@ unsigned long long Port_NetDigest(void) {
    fighter's motion and animation frame stay the same for 180 vertical blanks (3 s) while the
    program runs on, the state of the fight and its last 2 s, a line a blank, are appended to bt3_softlock.txt
    (gs/gs_core.c, Port_WatchdogWrite). Once per stall. Its memory is the port's (PORT_HOST): not the game's state. */
-#define WD_COLS 23
+#define WD_COLS 30
 #define WD_ROWS 120
 PORT_HOST static int sWdRing[WD_ROWS][WD_COLS];
-PORT_HOST static int sWdHead, sWdStill, sWdSaid, sWdOn = -1, sWdLast[1 + 4];
+PORT_HOST static int sWdHead, sWdStill, sWdStopped, sWdFrameStill, sWdSaid, sWdOn = -1, sWdLast[1 + 4];
 static void Port_Watchdog(unsigned vblanks, int battle) {
     extern int BtlChar_GetFrame(void), Bt3TagTeam_FighterCount(void);
     extern void *BtlChar_Get(int i);
@@ -366,15 +366,16 @@ static void Port_Watchdog(unsigned vblanks, int battle) {
     extern int BtlObj_PortAnimId(int id), BtlObj_PortAnimFrameMilli(int id);
     extern int Bt3TagTeam_GetRealObjId(int fighterIndex), Bt3TagTeam_SeqPartner(int i), Bt3TagTeam_Enabled(void);
     extern int BtlCam_GetPriorityView(void), DemoCam_IsActive(void), BtlScene_IsSingleView(void);
-    extern int BtlChars_IsTimeStopped(void), BtlChange_GetPlayer(void), BtlScene_IsTimeStopped(void);
+    extern int BtlChars_IsTimeStopped(void), BtlChange_GetPlayer(void), BtlScene_PortIsPaused(void);
+    extern void BtlChange_PortDescribe(int *out);
     extern void Port_WatchdogWrite(const int *ring, int rows, int cols, int head);
     int *r, f, n, same;
 
     if (sWdOn < 0) {
         sWdOn = getenv("BT3_WATCHDOG") == NULL || atoi(getenv("BT3_WATCHDOG")) != 0;
     }
-    if (!sWdOn || !battle || !Bt3TagTeam_Enabled() || BtlScene_IsTimeStopped()) {
-        sWdStill = 0;
+    if (!sWdOn || !battle || !Bt3TagTeam_Enabled() || BtlScene_PortIsPaused()) {
+        sWdStill = sWdStopped = sWdFrameStill = 0;
         return;
     }
     n = Bt3TagTeam_FighterCount() < 4 ? Bt3TagTeam_FighterCount() : 4;
@@ -395,20 +396,34 @@ static void Port_Watchdog(unsigned vblanks, int battle) {
         r[15 + f] = BtlObj_PortAnimId(obj);
         r[19 + f] = BtlObj_PortAnimFrameMilli(obj);
     }
+    BtlChange_PortDescribe(&r[23]);
     same = n > 0; /* every fighter's motion and frame as in the last blank (the fight's frame counter is only reported) */
     for (f = 0; f < n; f++) {
         same = same && (r[19 + f] ^ (r[15 + f] << 20)) == sWdLast[1 + f];
         sWdLast[1 + f] = r[19 + f] ^ (r[15 + f] << 20);
     }
+    /* also a stall: the fighters' time stopped by a model change (BtlChars_IsTimeStopped) for 5 s on end (a change
+       takes well under 2 s), or the fight's frame counter standing for 3 s */
+    sWdStopped = r[2] ? sWdStopped + 1 : 0;
+    sWdFrameStill = r[1] == sWdLast[0] ? sWdFrameStill + 1 : 0;
+    sWdLast[0] = r[1];
     if (getenv("BT3_WATCHDOG_TEST") != NULL && (int)vblanks >= atoi(getenv("BT3_WATCHDOG_TEST"))) {
-        same = 1; /* (testing: the report, as if the fight had stopped at that blank) */
+        if (getenv("BT3_WATCHDOG_TEST_KIND") != NULL) { /* (testing: 1 a time stop that stays, 2 a frame counter) */
+            if (atoi(getenv("BT3_WATCHDOG_TEST_KIND")) == 1) {
+                sWdStopped = 300;
+            } else {
+                sWdFrameStill = 180;
+            }
+        } else {
+            same = 1; /* (testing: the report, as if the fight had stopped at that blank) */
+        }
     }
-    if (!same) {
-        sWdStill = 0;
+    sWdStill = same ? sWdStill + 1 : 0;
+    if (sWdStill < 180 && sWdStopped < 300 && sWdFrameStill < 180) {
         sWdSaid = 0;
         return;
     }
-    if (++sWdStill >= 180 && !sWdSaid) {
+    if (!sWdSaid) {
         sWdSaid = 1;
         Port_WatchdogWrite(&sWdRing[0][0], WD_ROWS, WD_COLS, sWdHead);
     }
@@ -421,7 +436,8 @@ void Port_Trace(unsigned vblanks) {
     int *clock;
     int i;
 
-    Port_Watchdog(vblanks, (sBattles != 0 || sFromMenu) && gBtlSeq != NULL && gBtlSeq->state >= 2);
+    /* (any fight, whatever started it: the battle sequence exists only while one runs, BtlSeq_Init / _Term) */
+    Port_Watchdog(vblanks, gBtlSeq != NULL && gBtlSeq->state >= 2);
 
     {
         /* gs/state.c: BT3_HASH. With it, during a fight, the fight's own values: both fighters' health and

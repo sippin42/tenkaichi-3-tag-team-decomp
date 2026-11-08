@@ -184,3 +184,24 @@ void BtlChange_SetDone(s32 player) {
         q->state = BTL_CHANGE_DONE;
     }
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b (the softlock watchdog, port/src/headless.c): the queue as numbers. out[0] state, [1] loaded,
+   [2] read, [3] write, [4] the active request's kind, [5] its character / object id, [6] the waiting requests' owners
+   as decimal digits, oldest first (-1: none). */
+void BtlChange_PortDescribe(s32 *out) {
+    BtlChangeQueue *q = &gBtlChars->change;
+    s32 r, digits = -1;
+
+    out[0] = q->state;
+    out[1] = q->loaded;
+    out[2] = q->read;
+    out[3] = q->write;
+    out[4] = q->cur != NULL ? q->cur->kind : -1;
+    out[5] = q->cur != NULL ? q->cur->chara : -1;
+    for (r = q->read; r != q->write; r = (r + 1) % BTL_CHANGE_RING) {
+        digits = (digits < 0 ? 0 : digits * 10) + q->req[r].player;
+    }
+    out[6] = digits;
+}
+#endif
