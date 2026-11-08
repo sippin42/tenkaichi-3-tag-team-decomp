@@ -176,7 +176,7 @@ void EftBodyFx_Init(EftOTask *task, EftBodyFxArg *arg) {
     EftEmit_SetNode(&w->nodes, 0, 3, NULL);
     w->flags |= 8;
     w->endLife = EftEmit_GetEndFrames(w->set);
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Term callback. */
@@ -440,7 +440,7 @@ void EftDisc_Init(EftOTask *task, EftODiscArg *arg) {
     }
     EftDisc_SetTex(w, w->tex, arg->texA, arg->texB);
     w->flags |= EFT_ODISC_ALIVE;
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* The roll decay block needs its own zero / clamp variable `k` (not the function-wide `t`) and the clamp written

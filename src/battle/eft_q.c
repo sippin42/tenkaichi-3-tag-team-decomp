@@ -554,7 +554,7 @@ void EftRushBurst_Init(EftQTask *task, EftRushBurstArg *arg) {
     EftEmit_SetNode(w->nodes, 0, arg->node, NULL);
     w->flags |= EFT_RUSHBURST_ALIVE;
     w->life = EftEmit_GetEndFrames(w->set);
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Term callback: releases the emitter state and the fighter's slot. */
@@ -878,7 +878,11 @@ void EftChar_Kill(s32 chr) {
     EftCharEntry *c = &gEftChar->chars[chr];
 
     if (c->task != NULL) {
+#ifdef PORT
+        BtlScene_Reset(chr == 0 ? 2 : chr == 1 ? 3 : chr == 2 ? 5 : 6); /* (6b: fighters 2 / 3's own tags) */
+#else
         BtlScene_Reset(chr == 0 ? 2 : 3);
+#endif
         EftChar_SetPool(chr);
         BtlTask_Kill(c->task);
         c->task = NULL;
@@ -952,7 +956,7 @@ void EftCharNull_Init(EftQTask *task, s32 chr) {
     s32 *w = task->work;
 
     *w = 0;
-    BtlTask_SetOwnerTag(task, chr == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG_CHR(chr));
 }
 
 /* Task term: nothing. */
@@ -1808,7 +1812,7 @@ void EftCharaFx_Init(EftQTask *task, EftCharaFxArg *arg) {
     EftEmit_SetNode(w->nodes, 0, w->node, NULL);
     w->flags |= EFT_CHARAFX_ALIVE;
     w->life = EftEmit_GetEndFrames(w->set);
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Term callback: releases both emitter states and the fighter's slot. */

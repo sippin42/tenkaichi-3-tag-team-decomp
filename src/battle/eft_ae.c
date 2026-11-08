@@ -1242,6 +1242,12 @@ void BtlTaskList_Reset(BtlTaskList *list, s32 mask) {
             if (task->cls->reset != NULL) {
                 task->cls->reset(task);
             }
+#ifdef PORT
+        } else if ((mask == BTL_TASK_TAG_PORT_F2 || mask == BTL_TASK_TAG_PORT_F3) && (task->tag & mask)) {
+            if (task->cls->reset != NULL) { /* (Tag Team fighters 2 / 3, BtlTask_PortOwnerTag) */
+                task->cls->reset(task);
+            }
+#endif
         }
         next = task->next;
         if (BTL_TASK_BITS(task)->dead) {
@@ -1537,6 +1543,26 @@ void BtlTask_SetTagBits(BtlTask *task, s32 bits) {
 void BtlTask_SetPos(BtlTask *task, EftAeVec pos) {
     Vec4_Copy(&task->pos, (Vec4 *)&pos);
 }
+
+#ifdef PORT
+/* BTL_OWNER_TAG (include/common.h): 0x800 for object 0 / fighter 0, 0x1000 for the others, and in a Tag Team fight
+   BTL_TASK_TAG_PORT_F2 / _F3 for fighters 2 / 3 (id: an object id, or with isFighterIndex a fighter index). */
+s32 BtlTask_PortOwnerTag(s32 id, s32 isFighterIndex) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterOfObj(int objId);
+    s32 f;
+
+    if (Bt3TagTeam_Enabled()) {
+        f = isFighterIndex ? id : Bt3TagTeam_FighterOfObj(id);
+        if (f == 2) {
+            return BTL_TASK_TAG_PORT_F2;
+        }
+        if (f == 3) {
+            return BTL_TASK_TAG_PORT_F3;
+        }
+    }
+    return id == 0 ? 0x800 : 0x1000;
+}
+#endif
 
 /* Sets bits of a task's tag word; used to tag a task with its owner (0x800 object id 0, else 0x1000). */
 void BtlTask_SetOwnerTag(BtlTask *task, s32 bits) {

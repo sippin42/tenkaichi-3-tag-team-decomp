@@ -214,6 +214,14 @@ void BtlScene_Reset(s32 mode) {
     case 4:
         BtlTaskList_Reset(gBtlScene->root, 0x2000);
         break;
+#ifdef PORT
+    case 5:
+        BtlTaskList_Reset(gBtlScene->root, 0x1000000); /* BTL_TASK_TAG_PORT_F2 */
+        break;
+    case 6:
+        BtlTaskList_Reset(gBtlScene->root, 0x2000000); /* BTL_TASK_TAG_PORT_F3 */
+        break;
+#endif
     }
 }
 
@@ -886,3 +894,10 @@ void BtlScene_UpdateRecords(void) {
         }
     }
 }
+
+#ifdef PORT
+/* 1 while the battle's pause menu holds the fight (the softlock watchdog, port/src/headless.c, skips that time). */
+s32 BtlScene_PortIsPaused(void) {
+    return (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) != 0;
+}
+#endif

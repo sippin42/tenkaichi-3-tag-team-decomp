@@ -346,7 +346,14 @@ void EftShot_DestroyChar(s32 chr) {
     EftHChar *c = &gEftShot->chars[chr];
 
     if (c->task != NULL) {
+#ifdef PORT
+        /* (6b: fighters 2 / 3 reset only their own effects; with 3 for any non-zero fighter, fighter 3's
+           transformation reset fighter 1's and 2's too, and a disc of fighter 2's (Krillin) whose texture was queued
+           that frame was freed before the upload: the crash in EftVram_Upload) */
+        BtlScene_Reset(chr == 0 ? 2 : chr == 1 ? 3 : chr == 2 ? 5 : 6);
+#else
         BtlScene_Reset(chr == 0 ? 2 : 3);
+#endif
         EftShot_SetCharPool(chr);
         BtlTask_Kill(c->task);
         c->task = NULL;
@@ -744,7 +751,7 @@ void EftVolley_Init(EftHTask *task, EftHSlot *arg) {
     if ((u16)slot->param->id - 0x26E < 2U) {
         w->flags |= EFT_VOLLEY_800 | EFT_VOLLEY_1000;
     }
-    BtlTask_SetOwnerTag(task, slot->arg.chr == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG_CHR(slot->arg.chr));
 }
 
 /* Instance term: releases the emitter state and, for a technique, sets the fighter's held flag 0xA8. */
@@ -1427,7 +1434,7 @@ void EftEmit_TagTask(void *task, s32 chr, s32 type) {
     s32 flags;
 
     if (task != NULL && type != 2 && type != 5) {
-        flags = chr == 0 ? 0x800 : 0x1000;
+        flags = BTL_OWNER_TAG_CHR(chr);
         BtlTask_SetOwnerTag(task, flags);
         flags = 0; /* dead store: the original does not tail-call here */
     }

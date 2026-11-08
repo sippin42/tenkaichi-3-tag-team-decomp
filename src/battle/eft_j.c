@@ -468,7 +468,7 @@ void EftMulti_Init(EftJTask *task, EftJSrc *src) {
     } else {
         w->flags |= 0x400;
     }
-    BtlTask_SetOwnerTag(task, src->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(src->objId));
 }
 
 /* Term callback of an item. */
@@ -899,7 +899,7 @@ void EftPropShot_Init(EftJTask *task, EftJSrc *src) {
     if (w->src->def->id == 0x19A) {
         w->flags |= 0x800;
     }
-    BtlTask_SetOwnerTag(task, src->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(src->objId));
 }
 
 /* Term callback of an item. */
@@ -1283,7 +1283,7 @@ void EftBlast_Init(EftJTask *task, EftJSrc *arg) {
         w->flags |= 0x200;
     }
     w->life = EftEmit_GetEndFrames(w->set);
-    BtlTask_SetOwnerTag(task, src->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(src->objId));
 }
 
 /* Term callback of an item. */

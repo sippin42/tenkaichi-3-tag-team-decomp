@@ -72,6 +72,10 @@
 #define BTL_SCENE_RESET_CHAR0 2 /* BtlTaskList_Reset(root, 0x800) */
 #define BTL_SCENE_RESET_CHAR1 3 /* BtlTaskList_Reset(root, 0x1000) */
 #define BTL_SCENE_RESET_2000 4  /* BtlTaskList_Reset(root, 0x2000) */
+#ifdef PORT
+#define BTL_SCENE_RESET_CHAR2 5 /* Tag Team: BtlTaskList_Reset(root, BTL_TASK_TAG_PORT_F2) */
+#define BTL_SCENE_RESET_CHAR3 6 /* Tag Team: BtlTaskList_Reset(root, BTL_TASK_TAG_PORT_F3) */
+#endif
 
 /* BtlScene.flags */
 #define BTL_SCENE_FLAG_STAGE_CHANGE 1

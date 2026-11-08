@@ -398,7 +398,7 @@ void EftBlastObj_Init(EftOTask *task, EftBlastObjArg *arg) {
         w->model.pack = arg->model;
         EftBlastObj_InitModel(task);
     }
-    BtlTask_SetOwnerTag(task, src->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(src->objId));
 }
 
 /* Term callback. */

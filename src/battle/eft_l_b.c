@@ -726,7 +726,7 @@ void EftRingShot_Init(EftTask *task, EftTechArg *arg) {
     } else if (id == 0x2A4) {
         w->type = 3;
     }
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Term callback: releases the model instance and the fighter's held flags. */

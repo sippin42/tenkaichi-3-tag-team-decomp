@@ -450,7 +450,7 @@ void EftShotTech_Init(EftKTask *task, EftKSrc *src) {
     if (mgr->modelPack != NULL) {
         EftShotTech_InitModel(task);
     }
-    BtlTask_SetOwnerTag(task, src->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(src->objId));
 }
 
 /* Item term: destroys the model, the eight sub-effects and the aura effect, frees the emitter state and sets the
@@ -1532,7 +1532,7 @@ void EftObjTech_Init(EftKTask *task, EftKSrc *src) {
         }
         EftObjTech_InitRings(task, roll, step, grow);
     }
-    BtlTask_SetOwnerTag(task, src->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(src->objId));
 }
 
 /* Item term: destroys the model, frees the emitter state; a technique (kind not 0) sets held flag 0xA8. */
@@ -2279,7 +2279,7 @@ void EftRushShot_Init(EftTask *task, EftTechArg *arg) {
             w->unkAB0 = v;
         }
     }
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Term callback: ends the stage tint, the sub-effects and the model instance. */

@@ -415,6 +415,12 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
             if (BtlSuper_IsThrow(winner, cls)) {
                 BtlColl_StartThrow(winner, loser, cls, BtlSuper_GetFlags(winner, cls));
                 BtlChar_SetHeldFlag(winner, 0xA0);
+#ifdef PORT
+                {
+                    extern void EftStruggle_PortSetPair(s32 objA, s32 objB);
+                    EftStruggle_PortSetPair(winner->objId, loser->objId);
+                }
+#endif
                 EftStruggle_End(winner->objId);
             } else {
                 damage = BtlSuper_GetDamage(winner, cls, 0, 1);
@@ -433,6 +439,12 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
                 BtlMember_Damage(loser, damage, flags);
                 BtlChar_PlayVoice(loser, 0x16);
                 BtlCharSnd_PlayStream(loser, 0x8D31);
+#ifdef PORT
+                {
+                    extern void EftStruggle_PortSetPair(s32 objA, s32 objB);
+                    EftStruggle_PortSetPair(winner->objId, loser->objId);
+                }
+#endif
                 EftStruggle_End(-1);
             }
             BtlChar_RaiseFirstClash(winner);

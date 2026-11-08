@@ -36,6 +36,10 @@ typedef struct BtlTaskCls {
 #define BTL_TASK_TAG_CHAR0 0x800  /* belongs to object id 0: BtlTaskList_Reset(root, 0x800) resets it */
 #define BTL_TASK_TAG_CHAR1 0x1000 /* belongs to any other object id */
 #define BTL_TASK_TAG_2000 0x2000  /* third reset group */
+#ifdef PORT
+#define BTL_TASK_TAG_PORT_F2 0x1000000 /* Tag Team: belongs to fighter 2 (BtlTask_PortOwnerTag) */
+#define BTL_TASK_TAG_PORT_F3 0x2000000 /* Tag Team: belongs to fighter 3 */
+#endif
 
 /* The first byte of a task. The original reads it as bit fields of a byte (lbu / andi / andi 0xFF); a view
    with byte alignment reproduces that. */

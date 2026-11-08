@@ -2108,7 +2108,7 @@ void EftRay_Init(EftTTask *task, EftRayArg *arg) {
     w->type = 2;
     EftRay_Setup(w, arg);
     if ((u32)arg->objId < 2) {
-        BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+        BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
     }
 }
 

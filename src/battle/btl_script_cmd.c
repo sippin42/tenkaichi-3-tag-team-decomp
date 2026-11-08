@@ -769,6 +769,10 @@ s32 BtlScriptCmd_BeginScene(u32 phase, void *taskWork) {
             BtlFacade_BeginInterrupt();
             BtlScene_Reset(BTL_SCENE_RESET_CHAR0);
             BtlScene_Reset(BTL_SCENE_RESET_CHAR1);
+#ifdef PORT
+            BtlScene_Reset(BTL_SCENE_RESET_CHAR2); /* (Tag Team: fighters 2 / 3's own tags; nothing tagged so otherwise) */
+            BtlScene_Reset(BTL_SCENE_RESET_CHAR3);
+#endif
             BtlStage_GetStartPlace(0, &pos0, &rot0, 0);
             BtlStage_GetStartPlace(1, &pos1, &rot1, 0);
             BtlFacade_SetCharPos(0, &pos0);

@@ -205,6 +205,15 @@ s32 EftStruggle_IsActive(void) {
     return gEftStruggle->list->first != NULL;
 }
 
+#ifdef PORT
+static s32 sPortStruggleObj[2] = {-1, -1};
+/* The two objects of the struggle about to end (btl_char_flag_clash.c, just before EftStruggle_End). */
+void EftStruggle_PortSetPair(s32 objA, s32 objB) {
+    sPortStruggleObj[0] = objA;
+    sPortStruggleObj[1] = objB;
+}
+#endif
+
 /* Ends the struggle (BtlClash_UpdateA). winner 0 / 1: the other fighter's technique timers are expired and its
    effect layer is reset (scene layer 2 + character), which kills its beam; -1: both. */
 void EftStruggle_End(s32 winner) {
@@ -231,6 +240,26 @@ void EftStruggle_End(s32 winner) {
         return;
     }
     w->flags |= EFT_STRUGGLE_END;
+#ifdef PORT
+    {   /* (6b: a Tag Team struggle ends for its own two fighters, EftStruggle_PortSetPair: their technique timers and
+           their effects, each by its own owner tag (BtlTask_PortOwnerTag); the console's "the other of 0 / 1" and the
+           layer 3 shared by every non-zero object do not name them with 4 fighters) */
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterOfObj(int objId);
+        s32 k, f;
+        if (Bt3TagTeam_Enabled() && sPortStruggleObj[0] >= 0) {
+            for (k = 0; k < 2; k++) {
+                if (winner != -1 && sPortStruggleObj[k] == winner) {
+                    continue;
+                }
+                f = Bt3TagTeam_FighterOfObj(sPortStruggleObj[k]);
+                EftTechEvt_RequestExpire(sPortStruggleObj[k]);
+                BtlScene_Reset(f == 0 ? 2 : f == 1 ? 3 : f == 2 ? 5 : 6);
+            }
+            sPortStruggleObj[0] = sPortStruggleObj[1] = -1;
+            return;
+        }
+    }
+#endif
     if (winner == -1) {
         EftTechEvt_RequestExpire(0);
         EftTechEvt_RequestExpire(1);
@@ -863,7 +892,7 @@ void EftCharge_Init(EftRTask *task, s32 *arg) {
     EftEmit_SetNode(&w->nodes, 0, 3, NULL);
     w->flags |= EFT_CHARGE_ALIVE;
     w->life = EftEmit_GetEndFrames(w->set);
-    BtlTask_SetOwnerTag(task, arg[0] == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg[0]));
 }
 
 /* Task term: releases the emitter state and the fighter's task slot. */
@@ -1180,7 +1209,7 @@ void EftKiBlast_Init(EftRTask *task, EftRArg *arg) {
     if (BtlCharApi_IsLockedOn(arg->objId)) {
         w->flags |= EFT_KIBLAST_HOMING;
     }
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Task term. */
@@ -1416,7 +1445,7 @@ void EftBlastCharge_Init(EftRTask *task, EftBlastChargeArg *arg) {
     w->mask |= 1;
     EftEmit_SetNode(&w->nodes, 0, arg->node, NULL);
     w->life = EftEmit_GetEndFrames(w->set);
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Task term: releases the emitter state and the fighter's task slot. */
@@ -1629,7 +1658,7 @@ void EftKiBomb_Init(EftRTask *task, EftRArg *arg) {
     w->arg.srcId = arg->objId;
     EftKiBomb_Launch(task);
     w->flags |= EFT_KIBOMB_SHOWN | EFT_KIBOMB_HITS;
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Task term: frees the model instance. */
@@ -2013,7 +2042,7 @@ void EftKiObj_Init(EftRTask *task, EftRArg *arg) {
     w->b.arg.srcId = arg->objId;
     EftKiObj_Launch(task);
     w->b.flags |= EFT_KIBOMB_SHOWN | EFT_KIBOMB_HITS;
-    BtlTask_SetOwnerTag(task, arg->objId == 0 ? 0x800 : 0x1000);
+    BtlTask_SetOwnerTag(task, BTL_OWNER_TAG(arg->objId));
 }
 
 /* Task term: frees the model instance. */
