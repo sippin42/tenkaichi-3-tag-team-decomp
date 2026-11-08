@@ -402,24 +402,24 @@ static void Port_Watchdog(unsigned vblanks, int battle) {
         same = same && (r[19 + f] ^ (r[15 + f] << 20)) == sWdLast[1 + f];
         sWdLast[1 + f] = r[19 + f] ^ (r[15 + f] << 20);
     }
-    /* also a stall: the fighters' time stopped by a model change (BtlChars_IsTimeStopped) for 5 s on end (a change
-       takes well under 2 s), or the fight's frame counter standing for 3 s */
+    /* also a stall: the fighters' time stopped by a model change (BtlChars_IsTimeStopped), or the fight's frame
+       counter standing, for 15 s on end (a rush ultimate's clothes tear stops time about 4.5 s) */
     sWdStopped = r[2] ? sWdStopped + 1 : 0;
     sWdFrameStill = r[1] == sWdLast[0] ? sWdFrameStill + 1 : 0;
     sWdLast[0] = r[1];
     if (getenv("BT3_WATCHDOG_TEST") != NULL && (int)vblanks >= atoi(getenv("BT3_WATCHDOG_TEST"))) {
         if (getenv("BT3_WATCHDOG_TEST_KIND") != NULL) { /* (testing: 1 a time stop that stays, 2 a frame counter) */
             if (atoi(getenv("BT3_WATCHDOG_TEST_KIND")) == 1) {
-                sWdStopped = 300;
+                sWdStopped = 900;
             } else {
-                sWdFrameStill = 180;
+                sWdFrameStill = 900;
             }
         } else {
             same = 1; /* (testing: the report, as if the fight had stopped at that blank) */
         }
     }
     sWdStill = same ? sWdStill + 1 : 0;
-    if (sWdStill < 180 && sWdStopped < 300 && sWdFrameStill < 180) {
+    if (sWdStill < 180 && sWdStopped < 900 && sWdFrameStill < 900) {
         sWdSaid = 0;
         return;
     }

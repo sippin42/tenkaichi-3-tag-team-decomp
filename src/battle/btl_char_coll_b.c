@@ -7,8 +7,16 @@
    its own opponent, so with a victim whose opponent was someone else (fighter 3 hit by fighter 0) it did not play its
    part. The targets stay so afterwards, as in a vanilla fight. */
 #define BTLCOLL_PAIR(a, b) Bt3TagTeam_SetPair(Bt3TagTeam_FighterOfObj((a)->objId), Bt3TagTeam_FighterOfObj((b)->objId))
+/* The owner of the throw / rush sequence's model-change requests (thr.atkSide / defSide, waited on with
+   BtlChange_IsLoadedFor / SetReady / SetDone in btl_act_f.c and btl_act_h_b.c): the fighter (offset 8, 0..3), as the
+   requests themselves are keyed (BTLCHG_WHO), not the team (offset 0). With the team, a victim 2 / 3 whose clothes
+   tear at the end of a rush ultimate waited for "its" request forever with the fighters' time stopped: the
+   owner's softlock (Goku (Early)'s ultimate on Freezer as fighter 3). With Tag Team off: the team, as before. */
+extern int Bt3TagTeam_Enabled(void);
+#define BTLCOLL_WHO(c) (Bt3TagTeam_Enabled() ? (c)->unk8 : (c)->side)
 #else
 #define BTLCOLL_PAIR(a, b)
+#define BTLCOLL_WHO(c) ((c)->side)
 #endif
 
 /*
@@ -168,8 +176,8 @@ s32 BtlColl_StartThrow(BtlCollChr *atk, BtlCollChr *def, s32 slot, u32 techFlags
     }
     BtlChar_SetFlag(atk, 0x72);
     atk->thr.tech = BtlSuper_GetId(atk, slot);
-    atk->thr.atkSide = atk->side;
-    atk->thr.defSide = def->side;
+    atk->thr.atkSide = BTLCOLL_WHO(atk);
+    atk->thr.defSide = BTLCOLL_WHO(def);
     atk->thr.slot = slot;
     atk->thr.unk10 = BtlSuper_GetStepCount(atk, slot);
     atk->thr.unk20 = BtlSuper_GetThrowChara(atk, slot);
@@ -941,8 +949,8 @@ s32 BtlColl_StartRushCatch(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit, s3
     chr->react.faceYaw = 0.0f;
     chr->react.unk24 = 0.0f;
     atk->thr.tech = BtlSuper_GetId(atk, slot);
-    atk->thr.atkSide = atk->side;
-    atk->thr.defSide = chr->side;
+    atk->thr.atkSide = BTLCOLL_WHO(atk);
+    atk->thr.defSide = BTLCOLL_WHO(chr);
     atk->thr.slot = slot;
     atk->thr.unk14 = BtlSuper_GetUnk14D(atk, slot);
     tf = BtlSuper_GetFlags(atk, slot);

@@ -2,8 +2,8 @@
 #ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): who owns a character-change request. The queue (btl_char_ctl_b.c) was
    keyed by the team (offset 0, 0 / 1), which with Tag Team pairs is shared by two fighters; it is keyed by the
-   fighter itself (offset 8, 0..3, the same value as the team for fighters 0 / 1), as the throw code already does
-   (thr.atkSide / defSide). With Tag Team off: the team, as before. */
+   fighter itself (offset 8, 0..3, the same value as the team for fighters 0 / 1), as the throw code's thr.atkSide / defSide
+   (btl_char_coll_b.c BTLCOLL_WHO). With Tag Team off: the team, as before. */
 extern int Bt3TagTeam_Enabled(void);
 #define BTLCHG_WHO(chr) (Bt3TagTeam_Enabled() ? *(s32 *)((u8 *)(chr) + 8) : (chr)->player)
 #else

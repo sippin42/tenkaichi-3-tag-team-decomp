@@ -1786,7 +1786,7 @@ void Port_WatchdogWrite(const int *ring, int rows, int cols, int head) {
         return;
     }
     fprintf(f, "=== Tag Team softlock watchdog, %s", ctime(&now));
-    fprintf(f, "fighters frozen 3 s, or their time stopped 5 s, or the fight's frame counter standing 3 s; the last %d blanks, oldest first (-1: none)%s", rows, "\n");
+    fprintf(f, "fighters frozen 3 s, or their time stopped 15 s, or the fight's frame counter standing 15 s; the last %d blanks, oldest first (-1: none)%s", rows, "\n");
     fprintf(f, "vblank simframe timestop changeQueue demoCam singleView priorityView | seqPartner f0..f3 | action f0..f3 |"
                " motion f0..f3 | frame/1000 f0..f3 | change: state loaded read write kind chara waiting%s", "\n");
     for (i = 0; i < rows; i++) {
