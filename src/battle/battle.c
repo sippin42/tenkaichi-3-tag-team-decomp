@@ -205,6 +205,9 @@ s32 Battle_Update(void) {
     BtlLoad_PollCharaRequest();
     BtlLoad_PollObjectRequest();
     BtlStage_Update();
+#ifdef PORT
+    { extern void Port_ProfMark(int slot); Port_ProfMark(2); }
+#endif
     /* Phase 1 sub-step 6 (PHASE1_PLAN.md): up to 4 independent local views with Tag Team on, instead
        of the vanilla fixed pair -- Bt3TagTeam_FighterCount() is 2 when disabled, byte-identical to the
        two calls below. */
@@ -247,6 +250,9 @@ s32 Battle_Update(void) {
         BtlObj_FinishVisibility(0);
     }
     BtlScene_SetSingleView(singleView);
+#ifdef PORT
+    { extern void Port_ProfMark(int slot); Port_ProfMark(3); }
+#endif
     return singleView == 0;
 }
 
@@ -370,6 +376,9 @@ void Battle_Loop(void) {
             Battle_Restart();
             Battle_GetWork()->flags &= ~BATTLE_FLAG_RESTART;
         }
+#ifdef PORT
+        { extern void Port_ProfMark(int slot); Port_ProfMark(0); } /* (BT3_G0_PROF: where a battle tick's time goes) */
+#endif
         Job_Run();
         Gfx_BeginFrame();
         if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
@@ -384,15 +393,27 @@ void Battle_Loop(void) {
         Battle_UpdateWork();
         BtlAiMgr_Update();
         BtlChars_SampleInput();
+#ifdef PORT
+        { extern void Port_ProfMark(int slot); Port_ProfMark(1); }
+#endif
         draw = Battle_Update();
         done = BtlGame_Update();
+#ifdef PORT
+        { extern void Port_ProfMark(int slot); Port_ProfMark(4); }
+#endif
         if (Battle_IsSplitScreen() && draw) {
             Battle_DrawSplit();
         } else {
             Battle_Draw();
         }
+#ifdef PORT
+        { extern void Port_ProfMark(int slot); Port_ProfMark(5); }
+#endif
         Gfx_EndFrame(2);
         Dma_Flush();
+#ifdef PORT
+        { extern void Port_ProfMark(int slot); Port_ProfMark(6); }
+#endif
     } while (!done);
 }
 

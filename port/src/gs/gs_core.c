@@ -1803,3 +1803,35 @@ void Port_WatchdogWrite(const int *ring, int rows, int cols, int head) {
     fprintf(f, "%s", "\n");
     fclose(f);
 }
+
+/* BT3_G0_PROF=1 (measuring): where a battle tick's time goes (src/battle/battle.c marks): 1 before the update (jobs,
+   pads, sound, AI input), 2 the simulation (Battle_Update up to the stage), 3 the views (cameras, visibility), 4 the
+   game's end-of-tick bookkeeping, 5 the game's draw preparation (Battle_Draw / Battle_DrawSplit), 6 the frame end
+   (GS list, DMA). Averages in ms every 600 ticks, on stderr. Counts every run of the tick (re-runs included). */
+void Port_ProfMark(int slot) {
+    static int on = -1;
+    static struct timespec last;
+    static double acc[7];
+    static unsigned n;
+    struct timespec now;
+    int i;
+
+    if (on < 0) {
+        on = getenv("BT3_G0_PROF") != NULL;
+    }
+    if (!on) {
+        return;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (slot > 0 && slot < 7) {
+        acc[slot] += (double)(now.tv_sec - last.tv_sec) * 1e3 + (double)(now.tv_nsec - last.tv_nsec) / 1e6;
+    }
+    last = now;
+    if (slot == 0 && ++n % 600 == 0) {
+        fprintf(stderr, "g0prof: per tick ms: pre %.2f sim %.2f views %.2f game-end %.2f draw-prep %.2f frame-end %.2f\n",
+                acc[1] / 600, acc[2] / 600, acc[3] / 600, acc[4] / 600, acc[5] / 600, acc[6] / 600);
+        for (i = 0; i < 7; i++) {
+            acc[i] = 0;
+        }
+    }
+}
