@@ -384,7 +384,11 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
     }
     if (who >= 0 && every > 0 && *(s32 *)((u8 *)chr + 8) == who) {
         s32 phase = BtlChar_GetFrame() % every;
-        if (phase < 20) {
+        if (getenv("BT3_TEST_BTN_DOUBLE") != NULL) { /* (two short presses: a double tap, e.g. the throw) */
+            if (phase < 3 || (phase >= 6 && phase < 9)) {
+                return extra;
+            }
+        } else if (phase < 20) {
             return extra;
         }
         if (getenv("BT3_TEST_BTN_CHARGE") != NULL && phase > 40 && phase < every - 20) {

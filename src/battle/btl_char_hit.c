@@ -362,6 +362,29 @@ s32 BtlHit_CheckGrab(HitChr *a, HitChr *b) {
     if (BtlChar_TestFlag(b, 0x42)) {
         return 0;
     }
+#ifdef PORT
+    {   /* (6b: a grab only takes an enemy, and its target first: BtlHit_CheckProximityAll tries every ordered pair) */
+        extern int Bt3TagTeam_Enabled(void);
+        extern int Bt3TagTeam_GetOpponent(int fighterIndex);
+        extern int Bt3TagTeam_IsOut(int fighterIndex);
+        if (Bt3TagTeam_Enabled()) {
+            s32 tg = Bt3TagTeam_GetOpponent(a->side);
+            if (a->side % 2 == b->side % 2) {
+                return 0;
+            }
+            if (b->side != tg && !Bt3TagTeam_IsOut(tg)) {
+                Vec4 pt;
+                extern s32 BtlChar_GetObjId(s32 i);
+                BtlCharApi_GetNodePos(a->objId, 3, &pa);
+                BtlCharApi_GetNodePos(BtlChar_GetObjId(tg), 3, &pt);
+                Vec4_Sub(&d, &pa, &pt);
+                if (Vec3_Length(&d) <= 100.0f) {
+                    return 0; /* (the target is in reach too: it is the one grabbed) */
+                }
+            }
+        }
+    }
+#endif
     dir = -1;
     if (BtlChar_TestFlag(a, 0x4C)) {
         dir = 0;
@@ -410,6 +433,13 @@ s32 BtlHit_CheckGrab(HitChr *a, HitChr *b) {
         b->react.reaction = 9;
     }
     BtlChar_ClearFlag(b, 5);
+#ifdef PORT
+    {   /* (6b: the grab pairs its two fighters as each other's target and starts a connected sequence: the victim's
+           side of the throw takes its animations from its own opponent, Bt3TagTeam_SetPair) */
+        extern void Bt3TagTeam_SetPair(int a, int b);
+        Bt3TagTeam_SetPair(a->side, b->side);
+    }
+#endif
     t = 1;
 end:
     return t;
@@ -1301,6 +1331,15 @@ void BtlHit_ApplyHit(HitChr *atk) {
     }
     BtlChar_ClearFlag(atk, 0x8A);
     BtlChar_SetHeldFlag(atk, 0x5B);
+#ifdef PORT
+    if ((u32)(BtlAct_GetCurrent(atk) - 0xB4) <= 2) {
+        /* (6b: the grab dash (0xB4..0xB6, the Throw) caught def: the two become each other's target in a connected
+           sequence, so the thrown fighter's side (0xB8 / 0xBA / 0xBC) takes its animations and position from its
+           thrower, Bt3TagTeam_SetPair) */
+        extern void Bt3TagTeam_SetPair(int a, int b);
+        Bt3TagTeam_SetPair(atk->side, def->side);
+    }
+#endif
     if (st & 2) {
         BtlChar_SetFlag(atk, 0x71);
     }
