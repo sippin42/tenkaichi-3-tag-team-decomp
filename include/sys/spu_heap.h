@@ -9,7 +9,13 @@
  */
 
 #define SPU_HEAP_BASE 0x5010     /* first SPU address managed */
+#ifdef PORT
+/* Phase 1, sub-step 6b: the PC's sound memory is the port's (port/src/gs/snd_se.c, 8 MB): room for the sample banks
+   of Tag Team fighters 2 / 3 (masks 0x40 / 0x80, 0x8F000 bytes each) beside the console's 2 MB worth. */
+#define SPU_HEAP_SIZE 0x7F0FD0   /* bytes managed: 0x5010..0x7F5FE0 */
+#else
 #define SPU_HEAP_SIZE 0x1F0FD0   /* bytes managed: 0x5010..0x1F5FE0 */
+#endif
 #define SPU_HEAP_BLOCKS 17       /* descriptors: free and used ranges together */
 
 /* SpuBlock.state */

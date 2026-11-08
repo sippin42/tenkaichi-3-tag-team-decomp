@@ -370,6 +370,10 @@ void Snd_SetupBank(SndBank *bank, u32 mask, SndBankFile *file, s32 alloc) {
         switch (mask) {
             case 0x10:
             case 0x20:
+#ifdef PORT
+            case 0x40: /* (Tag Team fighters 2 / 3: battle_load.c) */
+            case 0x80:
+#endif
                 size = 0x8F000;
                 break;
             case 8:
@@ -383,6 +387,10 @@ void Snd_SetupBank(SndBank *bank, u32 mask, SndBankFile *file, s32 alloc) {
         switch (mask) {
             case 0x10:
             case 0x20:
+#ifdef PORT
+            case 0x40: /* (Tag Team fighters 2 / 3: battle_load.c) */
+            case 0x80:
+#endif
                 size = 0x1000;
                 break;
             case 8:
@@ -396,6 +404,10 @@ void Snd_SetupBank(SndBank *bank, u32 mask, SndBankFile *file, s32 alloc) {
         switch (mask) {
             case 0x10:
             case 0x20:
+#ifdef PORT
+            case 0x40: /* (Tag Team fighters 2 / 3: battle_load.c) */
+            case 0x80:
+#endif
                 size = 0x800;
                 break;
             case 8:
@@ -528,6 +540,10 @@ void Snd_ReloadBank(u32 mask, SndBankFile *file, s32 sync) {
         case 8:
         case 0x10:
         case 0x20:
+#ifdef PORT
+        case 0x40:
+        case 0x80:
+#endif
             fixed = 1;
             break;
         default:

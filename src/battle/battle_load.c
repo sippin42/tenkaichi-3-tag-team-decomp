@@ -452,7 +452,7 @@ s32 BtlLoad_StepChara(BtlJob *job) {
 #endif
             BtlRes_Reload(BattleSide_GetModelSlot(job->side), model, file8, file9);
 #ifdef PORT
-            if (job->side < 2) /* (2nd fighters' voice banks: sub-step 6b part 3) */
+            if (job->side < 2 || Snd_IsBankLoaded(BTLLOAD_SND2_MASK(job->side))) /* (a 2nd fighter's bank: its own) */
 #endif
             res->bank = File_Request3(voice, res->bank, res->bankSize);
 #ifdef PORT
@@ -520,7 +520,11 @@ s32 BtlLoad_StepChara(BtlJob *job) {
                 Snd_ReloadBank(0x10, res->bank, 0);
             } else
 #ifdef PORT
-            if (job->side == 1) /* (2nd fighters' voice banks: sub-step 6b part 3) */
+            if (job->side >= 2) { /* (a 2nd fighter's own bank, when it has one: the initial load above) */
+                if (Snd_IsBankLoaded(BTLLOAD_SND2_MASK(job->side))) {
+                    Snd_ReloadBank(BTLLOAD_SND2_MASK(job->side), res->bank, 0);
+                }
+            } else
 #endif
             {
                 Snd_ReloadBank(0x20, res->bank, 0);
@@ -562,6 +566,15 @@ s32 BtlLoad_StepChara(BtlJob *job) {
     return 0;
 }
 
+#ifdef PORT
+/* Phase 1, sub-step 6b: the sample banks of Tag Team fighters 2 / 3 with a real pair (their character's sound file,
+   as the sides' 0x10 / 0x20): masks 0x40 / 0x80. Their own sounds (aura, ki charge, techniques) come from it
+   (btl_char_flag_snd.c BtlCharSnd_PlayOwn). */
+static void *sPortSndChara2[2];
+extern s32 Snd_IsBankLoaded(u32 mask);
+#define BTLLOAD_SND2_MASK(f) ((f) == 2 ? 0x40 : 0x80)
+#endif
+
 /* Job: the first load of a battle. */
 s32 BtlLoad_StepInitial(BtlJob *job) {
     BattleRes *res = BATTLE_RES;
@@ -580,6 +593,14 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         res->sndStage = File_Request3(BTL_STAGE_BANK(Battle_GetStartStage()), NULL, 0);
         res->sndChara[0] = File_Request3(BattleSide_GetStartChara(0) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
         res->sndChara[1] = File_Request3(BattleSide_GetStartChara(1) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
+#ifdef PORT
+        for (side = 0; side < 2; side++) {
+            sPortSndChara2[side] = NULL;
+            if (Bt3TagTeam_HasPair(side) && Bt3TagTeam_Char2(side) >= 0) {
+                sPortSndChara2[side] = File_Request3(Bt3TagTeam_Char2(side) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
+            }
+        }
+#endif
         job->state++;
         return 0;
     case 1:
@@ -593,6 +614,13 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         Snd_LoadBank(8, res->sndStage, 0);
         Snd_LoadBank(0x10, res->sndChara[0], 0);
         Snd_LoadBank(0x20, res->sndChara[1], 0);
+#ifdef PORT
+        for (side = 0; side < 2; side++) {
+            if (sPortSndChara2[side] != NULL) {
+                Snd_LoadBank(BTLLOAD_SND2_MASK(side + 2), sPortSndChara2[side], 0);
+            }
+        }
+#endif
         job->state++;
         break;
     case 3:
@@ -607,6 +635,14 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         res->sndChara[0] = NULL;
         Heap_Free(res->sndChara[1]);
         res->sndChara[1] = NULL;
+#ifdef PORT
+        for (side = 0; side < 2; side++) {
+            if (sPortSndChara2[side] != NULL) {
+                Heap_Free(sPortSndChara2[side]);
+                sPortSndChara2[side] = NULL;
+            }
+        }
+#endif
         job->state++;
         break;
     case 4:
@@ -970,6 +1006,10 @@ void BtlLoad_FreeAll(void) {
     Snd_UnloadBank(8);
     Snd_UnloadBank(0x10);
     Snd_UnloadBank(0x20);
+#ifdef PORT
+    Snd_UnloadBank(0x40); /* (Tag Team fighters 2 / 3; nothing happens for a bank not loaded) */
+    Snd_UnloadBank(0x80);
+#endif
 }
 
 /* Zeroes the result block. */

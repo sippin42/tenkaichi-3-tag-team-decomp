@@ -37,7 +37,7 @@
 #include "gs_internal.h"
 #include "../port_addr.h"
 
-#define SPU_SIZE 0x200000
+#define SPU_SIZE 0x800000 /* (the console has 2 MB; 8 here: Tag Team fighters 2 / 3 load banks of their own, include/sys/spu_heap.h) */
 #define VOICES 48
 #define OUT_RATE 48000
 /* Loudness of the effects against the music. 0.55 (a guess) was too loud by the user's ear. 0.25 follows the
@@ -51,9 +51,10 @@ static float se_gain(void) {
     }
     return g;
 }
-/* The settings overlay's volumes (snd_adx.c), by bank slot; they take effect with the next sound. */
+/* The settings overlay's volumes (snd_adx.c), by bank slot (4..7: the fighters' banks, Tag Team 2nd fighters' 6 / 7);
+   they take effect with the next sound. */
 extern int gPortSePercent, gPortVoicePercent, gPortStagePercent;
-#define SE_GAIN(slot) (se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) == 4 || (slot) == 5 ? gPortVoicePercent : gPortSePercent) / 100.0f)
+#define SE_GAIN(slot) (se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) >= 4 ? gPortVoicePercent : gPortSePercent) / 100.0f)
 
 typedef struct Bank {
     int set;

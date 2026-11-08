@@ -23,8 +23,20 @@
 static BtlFlagSoundSet sPortSets[2], sPortLoops[2];
 static BtlFlagSndReq sPortReq[SND_PORT_REQ];
 static s32 sPortReqCount;
+/* The request kind of the fighter's own sounds: its team's bank (kind 2 / 3), or for fighters 2 / 3 with a bank of their
+   own (battle_load.c) that bank (kind 8 / 9: 0x40 / 0x80). Before, Krillin as fighter 2 charged ki with Goku's sounds. */
+extern s32 Snd_IsBankLoaded(u32 mask);
+static s32 BtlCharSnd_PortOwnKind(BtlFlagChr *chr) {
+    if (Bt3TagTeam_Enabled() && chr->side >= 2 && Bt3TagTeam_HasPair(chr->side & 1) &&
+        Snd_IsBankLoaded(chr->side == 2 ? 0x40 : 0x80)) {
+        return 8 + (chr->side - 2);
+    }
+    return chr->player + 2;
+}
+#define BTLSND_OWN_KIND(chr) BtlCharSnd_PortOwnKind(chr)
 #else
 #define SND_OWNER(chr) ((chr)->player)
+#define BTLSND_OWN_KIND(chr) ((chr)->player + 2)
 #endif
 
 /*
@@ -62,7 +74,12 @@ extern s32 BtlSuper_GetFlags(BtlFlagChr *chr, s32 slot);       /* attribute word
 
 extern BtlFlagRoster *gBtlChars;
 /* Sample bank of request kinds 0..3; none for the rest. Defined here: this object's first rodata. */
+#ifdef PORT
+/* (kinds 8 / 9: Tag Team fighters 2 / 3's own banks 0x40 / 0x80, BTLSND_OWN_KIND) */
+const s32 gBtlSndBankMask[10] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1, 0x40, 0x80 };
+#else
 const s32 gBtlSndBankMask[8] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1 };
+#endif
 
 /* The fighter's set of one-shot sound slots. */
 BtlFlagSoundSet *BtlCharSnd_GetSet(BtlFlagChr *chr) {
@@ -392,7 +409,7 @@ void BtlCharSnd_PlayOwn(BtlFlagChr *chr, s32 id) {
     Vec4 pos;
 
     BtlCharApi_GetNodePos(chr->objId, 0x30, &pos);
-    BtlCharSnd_Request(&pos, SND_OWNER(chr), chr->player + 2, 200.0f, 1500.0f, id);
+    BtlCharSnd_Request(&pos, SND_OWNER(chr), BTLSND_OWN_KIND(chr), 200.0f, 1500.0f, id);
 }
 
 /* Queues a streamed sound (kind 4) at the fighter's node 3. */
@@ -494,7 +511,7 @@ void BtlCharSnd_StopCommon(BtlFlagChr *chr, s32 id) {
 
 /* Cuts short a sound of the fighter's own bank. */
 void BtlCharSnd_StopOwn(BtlFlagChr *chr, s32 id) {
-    BtlCharSnd_Stop(chr, chr->player + 2, id);
+    BtlCharSnd_Stop(chr, BTLSND_OWN_KIND(chr), id);
 }
 
 /* Sample bank mask of a request kind. (The load only assembles as in the original, with its last instruction in
