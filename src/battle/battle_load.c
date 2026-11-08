@@ -54,6 +54,8 @@ static s32 BtlLoad_ObjIdOf(s32 f) {
 #define BTLLOAD_TEAM(f) BtlLoad_Team(f)
 #define BTLLOAD_WHO(f) BtlLoad_Who(f)
 #define BTLLOAD_FIGHTERS Bt3TagTeam_FighterCount()
+/* (the sound bank of Tag Team fighter 2 / 3: 0x40 / 0x80, BtlLoad_StepInitial) */
+#define BTLLOAD_SND2_MASK(f) ((f) == 2 ? 0x40 : 0x80)
 #else
 #define BTLLOAD_SLOT(f) BattleSide_GetModelSlot(f)
 #define BTLLOAD_OBJ(f) BattleSide_GetObjId(f)
@@ -572,7 +574,6 @@ s32 BtlLoad_StepChara(BtlJob *job) {
    (btl_char_flag_snd.c BtlCharSnd_PlayOwn). */
 static void *sPortSndChara2[2];
 extern s32 Snd_IsBankLoaded(u32 mask);
-#define BTLLOAD_SND2_MASK(f) ((f) == 2 ? 0x40 : 0x80)
 #endif
 
 /* Job: the first load of a battle. */
