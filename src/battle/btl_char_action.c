@@ -758,6 +758,35 @@ void BtlAct_CheckForced(BtlActChr *chr) {
     if (BtlChar_TestFlag(chr, 0xAA)) {
         BtlAct_Request(chr, BtlAct_GetCurrentClass_(chr) + 0x12E);
     }
+#ifdef PORT
+    {   /* BT3_TEST_FINISH=<fighter> with BT3_TEST_FINISH_AT=<fight frame> (testing): that fighter is "hit by a finishing
+           technique" then (flag 0xAB, action 0x104: an ultimate's victim, whose clothes tear: a model reload) */
+        extern char *getenv(const char *name);
+        extern int atoi(const char *s);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 who = -2, at;
+        if (who == -2) {
+            who = getenv("BT3_TEST_FINISH") != NULL ? atoi(getenv("BT3_TEST_FINISH")) : -1;
+            at = getenv("BT3_TEST_FINISH_AT") != NULL ? atoi(getenv("BT3_TEST_FINISH_AT")) : 0;
+        }
+        if (who >= 0 && *(s32 *)((u8 *)chr + 8) == who && BtlChar_GetFrame() == at) {
+            BtlChar_SetFlag(chr, 0xAB);
+        }
+    }
+    {   /* BT3_TEST_MAXPOWER=<fighter> (testing): that fighter stays in max power with full blast stock (its ultimate,
+           L2 + Down + Triangle, can be forced with BT3_TEST_BTN) */
+        extern void BtlMember_SetMaxPower(void *chr, s32 value);
+        static s32 mp = -2;
+        if (mp == -2) {
+            mp = getenv("BT3_TEST_MAXPOWER") != NULL ? atoi(getenv("BT3_TEST_MAXPOWER")) : -1;
+        }
+        if (mp >= 0 && *(s32 *)((u8 *)chr + 8) == mp) {
+            BtlMember_SetMaxPower(chr, 30000);
+            BtlMember_AddBlast(chr, 100000);
+            BtlMember_AddKi(chr, 1000000); /* (ki full: no charging needed) */
+        }
+    }
+#endif
     if (BtlChar_TestFlag(chr, 0xAB)) {
         BtlChar_ClearFlag(chr, 0xAB);
         BtlAct_Request(chr, 0x104);

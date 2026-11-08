@@ -1774,3 +1774,32 @@ void Gs_StoreImage(unsigned bp, unsigned w, unsigned h, unsigned char *rgb) {
         }
     }
 }
+
+/* The softlock watchdog's report (headless.c, Port_Watchdog): the last blanks of a fight that stopped moving, one line
+   a blank, appended to bt3_softlock.txt in the current folder (the game's own folder when started from it). */
+void Port_WatchdogWrite(const int *ring, int rows, int cols, int head) {
+    FILE *f = fopen("bt3_softlock.txt", "a");
+    time_t now = time(NULL);
+    int i, c;
+
+    if (f == NULL) {
+        return;
+    }
+    fprintf(f, "=== Tag Team softlock watchdog, %s", ctime(&now));
+    fprintf(f, "every fighter's motion and frame unchanged for 3 s; the last %d blanks, oldest first (-1: none)%s", rows, "\n");
+    fprintf(f, "vblank simframe timestop changeQueue demoCam singleView priorityView | seqPartner f0..f3 | action f0..f3 |"
+               " motion f0..f3 | frame/1000 f0..f3%s", "\n");
+    for (i = 0; i < rows; i++) {
+        const int *r = ring + ((head + i) % rows) * cols;
+        if (r[0] == -1) {
+            continue;
+        }
+        for (c = 0; c < cols; c++) {
+            fprintf(f, "%s", c == 7 || c == 11 || c == 15 || c == 19 ? " |" : "");
+            fprintf(f, c >= 11 && c < 15 && r[c] != -1 ? " 0x%X" : c == 0 ? "%d" : " %d", r[c]);
+        }
+        fprintf(f, "%s", "\n");
+    }
+    fprintf(f, "%s", "\n");
+    fclose(f);
+}

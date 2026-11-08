@@ -351,12 +351,77 @@ unsigned long long Port_NetDigest(void) {
     return h;
 }
 
+/* Softlock watchdog (Tag Team diagnosis; BT3_WATCHDOG=0 turns it off): during a fight that is not paused, when every
+   fighter's motion and animation frame stay the same for 180 vertical blanks (3 s) while the
+   program runs on, the state of the fight and its last 2 s, a line a blank, are appended to bt3_softlock.txt
+   (gs/gs_core.c, Port_WatchdogWrite). Once per stall. Its memory is the port's (PORT_HOST): not the game's state. */
+#define WD_COLS 23
+#define WD_ROWS 120
+PORT_HOST static int sWdRing[WD_ROWS][WD_COLS];
+PORT_HOST static int sWdHead, sWdStill, sWdSaid, sWdOn = -1, sWdLast[1 + 4];
+static void Port_Watchdog(unsigned vblanks, int battle) {
+    extern int BtlChar_GetFrame(void), Bt3TagTeam_FighterCount(void);
+    extern void *BtlChar_Get(int i);
+    extern int BtlAct_GetCurrent(void *chr);
+    extern int BtlObj_PortAnimId(int id), BtlObj_PortAnimFrameMilli(int id);
+    extern int Bt3TagTeam_GetRealObjId(int fighterIndex), Bt3TagTeam_SeqPartner(int i), Bt3TagTeam_Enabled(void);
+    extern int BtlCam_GetPriorityView(void), DemoCam_IsActive(void), BtlScene_IsSingleView(void);
+    extern int BtlChars_IsTimeStopped(void), BtlChange_GetPlayer(void), BtlScene_IsTimeStopped(void);
+    extern void Port_WatchdogWrite(const int *ring, int rows, int cols, int head);
+    int *r, f, n, same;
+
+    if (sWdOn < 0) {
+        sWdOn = getenv("BT3_WATCHDOG") == NULL || atoi(getenv("BT3_WATCHDOG")) != 0;
+    }
+    if (!sWdOn || !battle || !Bt3TagTeam_Enabled() || BtlScene_IsTimeStopped()) {
+        sWdStill = 0;
+        return;
+    }
+    n = Bt3TagTeam_FighterCount() < 4 ? Bt3TagTeam_FighterCount() : 4;
+    r = sWdRing[sWdHead];
+    sWdHead = (sWdHead + 1) % WD_ROWS;
+    memset(r, 0xFF, sizeof(sWdRing[0]));
+    r[0] = (int)vblanks;
+    r[1] = BtlChar_GetFrame();
+    r[2] = BtlChars_IsTimeStopped();
+    r[3] = BtlChange_GetPlayer();
+    r[4] = DemoCam_IsActive();
+    r[5] = BtlScene_IsSingleView();
+    r[6] = BtlCam_GetPriorityView();
+    for (f = 0; f < n; f++) {
+        int obj = Bt3TagTeam_GetRealObjId(f);
+        r[7 + f] = Bt3TagTeam_SeqPartner(f);
+        r[11 + f] = BtlAct_GetCurrent(BtlChar_Get(f));
+        r[15 + f] = BtlObj_PortAnimId(obj);
+        r[19 + f] = BtlObj_PortAnimFrameMilli(obj);
+    }
+    same = n > 0; /* every fighter's motion and frame as in the last blank (the fight's frame counter is only reported) */
+    for (f = 0; f < n; f++) {
+        same = same && (r[19 + f] ^ (r[15 + f] << 20)) == sWdLast[1 + f];
+        sWdLast[1 + f] = r[19 + f] ^ (r[15 + f] << 20);
+    }
+    if (getenv("BT3_WATCHDOG_TEST") != NULL && (int)vblanks >= atoi(getenv("BT3_WATCHDOG_TEST"))) {
+        same = 1; /* (testing: the report, as if the fight had stopped at that blank) */
+    }
+    if (!same) {
+        sWdStill = 0;
+        sWdSaid = 0;
+        return;
+    }
+    if (++sWdStill >= 180 && !sWdSaid) {
+        sWdSaid = 1;
+        Port_WatchdogWrite(&sWdRing[0][0], WD_ROWS, WD_COLS, sWdHead);
+    }
+}
+
 void Port_Trace(unsigned vblanks) {
     static int every = -1;
     float p[2][4] __attribute__((aligned(16)));
     unsigned u[2][3];
     int *clock;
     int i;
+
+    Port_Watchdog(vblanks, (sBattles != 0 || sFromMenu) && gBtlSeq != NULL && gBtlSeq->state >= 2);
 
     {
         /* gs/state.c: BT3_HASH. With it, during a fight, the fight's own values: both fighters' health and
@@ -485,8 +550,10 @@ void Port_Trace(unsigned vblanks) {
         if (getenv("BT3_TRACE_CINE") != NULL) { /* (testing: who takes the screen: priority view, demo camera, single view) */
             extern int BtlCam_GetPriorityView(void), DemoCam_IsActive(void), BtlScene_IsSingleView(void);
             extern int Bt3TagTeam_SeqPartner(int i);
-            printf(" cine pri %d demo %d single %d seq %d %d %d %d", BtlCam_GetPriorityView(), DemoCam_IsActive(), BtlScene_IsSingleView(),
-                   Bt3TagTeam_SeqPartner(0), Bt3TagTeam_SeqPartner(1), Bt3TagTeam_SeqPartner(2), Bt3TagTeam_SeqPartner(3));
+            extern int BtlChars_IsTimeStopped(void), BtlChange_GetPlayer(void);
+            printf(" cine pri %d demo %d single %d seq %d %d %d %d ts %d chg %d", BtlCam_GetPriorityView(), DemoCam_IsActive(), BtlScene_IsSingleView(),
+                   Bt3TagTeam_SeqPartner(0), Bt3TagTeam_SeqPartner(1), Bt3TagTeam_SeqPartner(2), Bt3TagTeam_SeqPartner(3),
+                   BtlChars_IsTimeStopped(), BtlChange_GetPlayer());
         }
         for (f = 0; f < n; f++) {
             int obj = Bt3TagTeam_GetRealObjId(f);

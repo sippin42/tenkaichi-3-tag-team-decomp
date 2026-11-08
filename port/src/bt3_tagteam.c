@@ -48,6 +48,16 @@ void Bt3TagTeam_SetPair(int a, int b) {
     }
     sTarget[a] = b;
     sTarget[b] = a;
+    {   /* BT3_TEST_NOSEQ=1 (testing): no connected sequence (target lock, shield, pair freeze), to isolate them */
+        extern char *getenv(const char *name);
+        static int noSeq = -1;
+        if (noSeq < 0) {
+            noSeq = getenv("BT3_TEST_NOSEQ") != 0;
+        }
+        if (noSeq) {
+            return;
+        }
+    }
     sSeqPartner[a] = b;
     sSeqPartner[b] = a;
     sSeqHold[a] = sSeqHold[b] = 60; /* (2 s at least: a throw's reaction outlasts its attacker's action) */
