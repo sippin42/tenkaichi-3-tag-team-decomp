@@ -1593,6 +1593,10 @@ void BtlChars_UpdateMain(void) {
     }
 #ifdef PORT
     Bt3TagTeam_UpdateSequences(); /* (6b: connected sequences: target lock, invulnerability) */
+    {
+        extern void Bt3TagTeam_UpdateSpectators(void);
+        Bt3TagTeam_UpdateSpectators(); /* (6b: a knocked-out fighter's quadrant watches another fighter) */
+    }
 #endif
     if (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) {
         return;

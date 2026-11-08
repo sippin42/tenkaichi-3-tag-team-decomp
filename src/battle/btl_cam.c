@@ -596,7 +596,8 @@ void BtlCam_Term(void) {
 void BtlCam_UpdateView(s32 side) {
     BtlCamView *view = gBtlCam->cur;
 #ifdef PORT
-    s32 objId = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetRealObjId(side) : BattleSide_GetObjId(side);
+    extern int Bt3TagTeam_ViewFighter(int view); /* (a knocked-out fighter's view: the fighter it watches) */
+    s32 objId = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetRealObjId(Bt3TagTeam_ViewFighter(side)) : BattleSide_GetObjId(side);
 #else
     s32 objId = BattleSide_GetObjId(side);
 #endif

@@ -411,6 +411,10 @@ static u8 *sPortHudB[HUD_PORT_BANKS][4];
 static s8 sPortHudSideFighter[HUD_PORT_BANKS][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; /* who each side shows */
 static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fighter and target are its sides) */
 static s32 Hud_PortBankFighter(s32 bank, s32 side) {
+    extern int Bt3TagTeam_ViewFighter(int view);
+    if (side != bank % 2 && Bt3TagTeam_ViewFighter(bank) != bank) {
+        return Bt3TagTeam_ViewFighter(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
+    }
     return side == bank % 2 ? bank : Bt3TagTeam_GetOpponent(bank);
 }
 #define HUD_FS (Hud_PortBankOn() ? Hud_PortBankFighter(sPortHudBank, side) : side)

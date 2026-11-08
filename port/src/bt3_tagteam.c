@@ -267,3 +267,56 @@ int Bt3TagTeam_TeamHealth(int team) {
     }
     return sum;
 }
+
+/* Phase 1, sub-step 6b (spectator camera, owner's decision): a fighter knocked out while its team still stands
+   watches another fighter: its quadrant shows that fighter's own camera (lock-on and cinematics included,
+   btl_cam.c BtlCam_UpdateView) and its HUD's other panel that fighter (hud_a.c). It starts 60 frames after the
+   knockout on its partner (or, with the partner down too, the first fighter standing after it), and Left / Right
+   on its controller cycle through the fighters standing, in fighter order (the others only: never itself; a
+   watched fighter knocked out passes to the next standing one). Simulation state (this file's statics are in the
+   saved state, port/tools/make_state.py): the same on both machines online and after a rollback. */
+static int sSpectate[4] = {-1, -1, -1, -1}, sOutFrames[4];
+extern int BtlInput_IsPressed(void *chr, unsigned mask);
+#define SPEC_LEFT 0x40  /* BTLB_LEFT: d-pad or stick */
+#define SPEC_RIGHT 0x80 /* BTLB_RIGHT */
+
+static int Bt3TagTeam_NextStanding(int self, int from, int step) {
+    int k, f;
+    for (k = 1; k <= 4; k++) {
+        f = ((from + step * k) % 4 + 4) % 4;
+        if (f != self && f < BtlChar_GetCount() && !Bt3TagTeam_IsOut(f)) {
+            return f;
+        }
+    }
+    return -1;
+}
+
+void Bt3TagTeam_UpdateSpectators(void) {
+    int f;
+    for (f = 0; f < 4; f++) {
+        if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) || !Bt3TagTeam_IsOut(f)) {
+            sSpectate[f] = -1;
+            sOutFrames[f] = 0;
+            continue;
+        }
+        if (sOutFrames[f] < 60) {
+            sOutFrames[f]++;
+            continue;
+        }
+        if (sSpectate[f] < 0 || Bt3TagTeam_IsOut(sSpectate[f])) {
+            int partner = f ^ 2;
+            sSpectate[f] = (sSpectate[f] < 0 && !Bt3TagTeam_IsOut(partner)) ? partner
+                         : Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], 1);
+        }
+        if (BtlInput_IsPressed(BtlChar_Get(f), SPEC_RIGHT)) {
+            sSpectate[f] = Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], 1);
+        } else if (BtlInput_IsPressed(BtlChar_Get(f), SPEC_LEFT)) {
+            sSpectate[f] = Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], -1);
+        }
+    }
+}
+
+/* The fighter whose camera view `view` shows: its own, or the one it watches (above). */
+int Bt3TagTeam_ViewFighter(int view) {
+    return view >= 0 && view < 4 && sSpectate[view] >= 0 ? sSpectate[view] : view;
+}
