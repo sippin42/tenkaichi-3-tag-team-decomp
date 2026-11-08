@@ -1056,6 +1056,17 @@ void HudGauge_SetHp(s32 side, s32 hp) {
     gHudGauge->hp[side] = hp;
 }
 
+#ifdef PORT
+/* Phase 1, sub-step 6b: the side's panel now shows another fighter (a quadrant's target changed, hud_a.c): its trailing
+   health and ki start where the new fighter's are, so no damage animation is played for a change of target. */
+void HudGauge_PortSnap(s32 side) {
+    gHudGauge->hpShown[side] = gHudGauge->hp[side];
+    gHudGauge->kiShown[side] = gHudGauge->ki[side];
+    gHudGauge->hpDrain[side] = 0;
+    gHudGauge->kiDrain[side] = 0;
+}
+#endif
+
 /* Gaining a ki bar restarts the bar's lamp; reaching full ki restarts the pulse. */
 void HudGauge_SetKi(s32 side, s32 ki) {
     if (gHudGauge->ki[side] / 20000 < ki / 20000) {

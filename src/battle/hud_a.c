@@ -408,6 +408,7 @@ extern void *HudTeam_PortWork(u32 *size);
 #define HUD_PORT_BANKS 4
 extern int Bt3TagTeam_GetOpponent(int fighterIndex);
 static u8 *sPortHudB[HUD_PORT_BANKS][4];
+static s8 sPortHudSideFighter[HUD_PORT_BANKS][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; /* who each side shows */
 static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fighter and target are its sides) */
 static s32 Hud_PortBankFighter(s32 bank, s32 side) {
     return side == bank % 2 ? bank : Bt3TagTeam_GetOpponent(bank);
@@ -446,6 +447,10 @@ static void Hud_PortBankSwap(s32 bank) {
 
 static void Hud_PortBankFree(void) {
     s32 b, k;
+
+    for (b = 0; b < HUD_PORT_BANKS; b++) {
+        sPortHudSideFighter[b][0] = sPortHudSideFighter[b][1] = -1;
+    }
 
     for (b = 0; b < HUD_PORT_BANKS; b++) {
         for (k = 0; k < 4; k++) {
@@ -501,6 +506,18 @@ void Hud_PreUpdate(void) {
 
         HudGauge_SetHp(side, BtlSide_GetHp(HUD_FS));
         HudGauge_SetKi(side, BtlSide_GetKi(HUD_FS));
+#ifdef PORT
+        if (Hud_PortBankOn()) { /* (a new fighter on this side of the panel: no damage animation, HudGauge_PortSnap) */
+            extern void HudGauge_PortSnap(s32 side);
+            s32 f = HUD_FS;
+            if (sPortHudSideFighter[sPortHudBank][side] != f) {
+                if (sPortHudSideFighter[sPortHudBank][side] >= 0) {
+                    HudGauge_PortSnap(side);
+                }
+                sPortHudSideFighter[sPortHudBank][side] = f;
+            }
+        }
+#endif
         v = BtlSide_GetParamUnk2C(HUD_FS);
         if (BtlSide_TestFlagBE(HUD_FS)) {
             HudGauge_SetKiReserve(side, v);
