@@ -772,6 +772,25 @@ void BtlAct_CheckForced(BtlActChr *chr) {
         if (who >= 0 && *(s32 *)((u8 *)chr + 8) == who && BtlChar_GetFrame() == at) {
             BtlChar_SetFlag(chr, 0xAB);
         }
+        {   /* BT3_TEST_FINISH_ON=<action> (with BT3_TEST_FINISH): instead of a frame, the 20th frame of its opponent's
+               action <action> (e.g. 0x108 as 264: the ultimate beam's hold), once per such action */
+            extern int Bt3TagTeam_GetOpponent(int fighterIndex);
+            static s32 on = -2, armed = 1, held;
+            if (on == -2) {
+                on = getenv("BT3_TEST_FINISH_ON") != NULL ? atoi(getenv("BT3_TEST_FINISH_ON")) : -1;
+            }
+            if (on >= 0 && who >= 0 && *(s32 *)((u8 *)chr + 8) == who) {
+                if (BtlAct_GetCurrent(BtlChar_Get(Bt3TagTeam_GetOpponent(who))) == on) {
+                    if (++held == 20 && armed) {
+                        armed = 0;
+                        BtlChar_SetFlag(chr, 0xAB);
+                    }
+                } else {
+                    held = 0;
+                    armed = 1;
+                }
+            }
+        }
     }
     {   /* BT3_TEST_MAXPOWER=<fighter> (testing): that fighter stays in max power with full blast stock (its ultimate,
            L2 + Down + Triangle, can be forced with BT3_TEST_BTN) */
@@ -784,6 +803,24 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             BtlMember_SetMaxPower(chr, 30000);
             BtlMember_AddBlast(chr, 100000);
             BtlMember_AddKi(chr, 1000000); /* (ki full: no charging needed) */
+        }
+    }
+    {   /* BT3_TEST_NEAR=<fighter> with BT3_TEST_NEAR_EVERY=<n> (testing): from 40 frames before to 160 after every n-th, that fighter
+           is set 150 units from its target (a technique that needs reach, e.g. an ultimate, then connects) */
+        extern void BtlCtrl_SetPos(s32 player, Vec4 *pos);
+        extern s32 BtlChar_GetFrame(void);
+        extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+        extern int Bt3TagTeam_GetOpponent(int fighterIndex), Bt3TagTeam_GetRealObjId(int fighterIndex);
+        static s32 nr = -2, ne;
+        if (nr == -2) {
+            nr = getenv("BT3_TEST_NEAR") != NULL ? atoi(getenv("BT3_TEST_NEAR")) : -1;
+            ne = getenv("BT3_TEST_NEAR_EVERY") != NULL ? atoi(getenv("BT3_TEST_NEAR_EVERY")) : 400;
+        }
+        if (nr >= 0 && *(s32 *)((u8 *)chr + 8) == nr && ne > 200 && (BtlChar_GetFrame() % ne >= ne - 40 || BtlChar_GetFrame() % ne < 160)) {
+            Vec4 v;
+            BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(nr)), &v);
+            v.x += 150.0f;
+            { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
         }
     }
 #endif

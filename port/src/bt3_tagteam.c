@@ -104,6 +104,16 @@ void Bt3TagTeam_ResetTargets(void) {
         sSeqPartner[i] = -1;
         sSeqHold[i] = 0;
     }
+    {   /* BT3_TEST_TARGET0=<fighter> (testing): fighter 0 starts the fight targeting that fighter (a cross pair, e.g. 3) */
+        extern char *getenv(const char *name);
+        extern int atoi(const char *s);
+        if (getenv("BT3_TEST_TARGET0") != 0) {
+            sTarget[0] = atoi(getenv("BT3_TEST_TARGET0"));
+            if (sTarget[0] >= 0 && sTarget[0] < 4) {
+                sTarget[sTarget[0]] = 0;
+            }
+        }
+    }
 }
 
 int Bt3TagTeam_GetOpponent(int fighterIndex) {

@@ -532,3 +532,12 @@ void BtlChar_GetMoveSince(BtlCtlChr *chr, Vec4 *out, s32 n) {
     BtlChar_GetSnapPos(chr, &a, n);
     Vec4_Sub(out, &BtlChar_GetPos(chr)->pos, &a);
 }
+
+#ifdef PORT
+/* (testing, BT3_TEST_NEAR in btl_char_action.c) puts the fighter at pos, keeping its rotation */
+void BtlChar_PortWarp(BtlCtlChr *chr, Vec4 *pos) {
+    Vec4 rot;
+    Vec4_Copy(&rot, &BtlChar_GetPos(chr)->rot);
+    BtlChar_Place(chr, pos, &rot, BtlStage_FindZoneNear(-1, pos));
+}
+#endif
