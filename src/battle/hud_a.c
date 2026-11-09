@@ -410,12 +410,14 @@ extern int Bt3TagTeam_GetOpponent(int fighterIndex);
 static u8 *sPortHudB[HUD_PORT_BANKS][4];
 static s8 sPortHudSideFighter[HUD_PORT_BANKS][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; /* who each side shows */
 static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fighter and target are its sides) */
+/* (playtest 2026-11-09i #3, the owner's rule: in every quadrant the quadrant's own fighter on the LEFT panel (side 0)
+   and its target on the right (side 1); the right-hand quadrants had their own fighter on the right, by team) */
 static s32 Hud_PortBankFighter(s32 bank, s32 side) {
     extern int Bt3TagTeam_ViewFighter(int view);
-    if (side != bank % 2 && Bt3TagTeam_ViewFighter(bank) != bank) {
+    if (side != 0 && Bt3TagTeam_ViewFighter(bank) != bank) {
         return Bt3TagTeam_ViewFighter(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
     }
-    return side == bank % 2 ? bank : Bt3TagTeam_GetOpponent(bank);
+    return side == 0 ? bank : Bt3TagTeam_GetOpponent(bank);
 }
 #define HUD_FS (Hud_PortBankOn() ? Hud_PortBankFighter(sPortHudBank, side) : side)
 static s32 Hud_PortBankOn(void);
@@ -700,6 +702,17 @@ void Hud_PreUpdate(void) {
                 HudPrompt_ClearCommand(side);
             }
         }
+#ifdef PORT
+        if (Hud_PortBankOn() && side != 0) {
+            /* (playtest 2026-11-09i #2: a button prompt -- mash Circle to recover, a technique's command -- is the
+               fighter's own: only in its own panel (side 0 of its quadrant), never in the rival panel of a quadrant
+               that targets it) */
+            HudPrompt_ClearButton(side);
+            if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
+                HudPrompt_ClearCommand(side);
+            }
+        }
+#endif
         if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
             if (BtlCtrl_TestFlagE4(HUD_FS)) {
                 HudTeam_StartFlipNext(side);
@@ -1115,6 +1128,21 @@ void Hud_Draw(void) {
     } else
 #endif
     {
+#ifdef PORT
+        /* (playtest 2026-11-09i #4: a full-screen cinematic shows the HUD of the fighter whose view it is -- its own panel
+           left, its target right -- not always bank 0, fighter 0's) */
+        s32 fullBank = 0;
+        if (Hud_PortBankOn() && Battle_IsSplitScreen() && BtlScene_IsSingleView()) {
+            extern s32 BtlCam_GetPriorityView(void);
+            s32 v = BtlCam_GetPriorityView();
+            if (v > 0 && v < HUD_PORT_BANKS) {
+                fullBank = v;
+                Hud_PortBankSwap(fullBank);
+                sPortHudDrawBank = fullBank;
+                Hud_ClearTexMarks();
+            }
+        }
+#endif
         if (Battle_GetMode() != 1) {
             if (gHud->flags & HUD_SHOW_GAUGES) {
                 HudTeam_SelectSide(0);
@@ -1163,6 +1191,12 @@ void Hud_Draw(void) {
             HudNode_Update(gHud->notice);
             HudNode_Draw(gHud->notice, 0);
         }
+#ifdef PORT
+        if (fullBank > 0) {
+            Hud_PortBankSwap(fullBank);
+            sPortHudDrawBank = 0;
+        }
+#endif
     }
 #ifdef PORT
     {
