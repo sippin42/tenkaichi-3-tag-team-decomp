@@ -204,6 +204,22 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
     dir.z = Mathf_Cos(pitch) * Mathf_Cos(yaw);
     Vec4_Scale(&dir, &dir, dist);
     Vec4_Sub(eye, eye, &dir);
+#ifdef PORT
+    {   /* Tag Team (playtest 2026-11-09): a cut (the camera of a throw, a rush that connected, a clash) in a quadrant
+           framed its subject far too close: the cut is made for a full or half screen, and a quadrant is a quarter.
+           The eye goes back from the point it looks at by the same factor as the quadrant's follow camera
+           (ChrCam_GetOffset's 1.85, set by the owner); the direction, and so the angles below, stay the same. */
+        extern int Bt3TagTeam_Enabled(void);
+        extern int Bt3TagTeam_FighterCount(void);
+        extern int Battle_IsSplitScreen(void);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
+            Vec4 back;
+            Vec4_Sub(&back, eye, &look);
+            Vec4_Scale(&back, &back, 1.85f - 1.0f);
+            Vec4_Add(eye, eye, &back);
+        }
+    }
+#endif
     Vec4_SetZero(rot);
     Vec4_Sub(&dir, &look, eye);
     len = Vec3_Length(&dir);

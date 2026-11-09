@@ -541,6 +541,16 @@ unsigned Port_GameBigAlloc(int size) {
 #endif
 }
 
+/* How far the region's blocks reach, in KB (a test log: it stays put over many battle restarts unless a block leaks;
+   0 without the region). */
+unsigned Port_LowTopKB(void) {
+#if PORT_LOW_REGION
+    return sLowArena != NULL && sLowNext != NULL ? (unsigned)((size_t)(sLowNext - sLowArena) >> 10) : 0;
+#else
+    return 0;
+#endif
+}
+
 /* 1 if `addr` was such a block (it is given back); 0: it is the game heap's (Heap_Free goes on). */
 int Port_GameBigFree(unsigned addr) {
 #if PORT_LOW_REGION

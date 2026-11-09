@@ -780,6 +780,28 @@ void BtlCam_ApplyView(s32 scissor) {
 #ifdef PORT
 extern int Port_NetView(void); /* port/src/gs/net.c: the local player's view (0 or 1), or -1 */
 #endif
+#ifdef PORT
+/* Tag Team (playtest 2026-11-09): a sequence's cinematic in a quadrant came out zoomed in. The demo camera's pose is
+   made for the full screen; a quadrant is half the screen's width and height with the same screen distance (433), so
+   it showed the middle quarter of the full-screen picture. While a quadrant shows a cinematic its screen distance is
+   halved: the full screen's field of view, the same framing as the cinematic full screen. Bit v of sPortDemoWide:
+   quadrant view v has it (game state: the view's projection is). */
+static s32 sPortDemoWide;
+#define BTLCAM_QUAD_SCREEN_DIST 433.0f
+static void BtlCam_PortDemoFov(View *view, s32 v, s32 on) {
+    f32 want = on ? BTLCAM_QUAD_SCREEN_DIST * 0.5f : BTLCAM_QUAD_SCREEN_DIST;
+
+    if (view->screenDist != want) {
+        view->screenDist = want;
+        View_BuildProjection(view);
+    }
+    if (on) {
+        sPortDemoWide |= 1 << v;
+    } else {
+        sPortDemoWide &= ~(1 << v);
+    }
+}
+#endif
 /* Decides whether one full-screen view replaces the per-player views this frame; returns 1 if so. */
 s32 BtlCam_UpdateOverride(void) {
     s32 ret = 0;
@@ -818,6 +840,15 @@ s32 BtlCam_UpdateOverride(void) {
             BtlCam_SetLayout(0, 1);
         }
     }
+#ifdef PORT
+    if (sPortDemoWide != 0) { /* (back to the quadrant's own field of view; a cinematic still on sets it again below) */
+        for (idx = 0; idx < 4; idx++) {
+            if (sPortDemoWide & (1 << idx)) {
+                BtlCam_PortDemoFov(&gBtlCam->views[idx].view, idx, 0);
+            }
+        }
+    }
+#endif
     if (DemoCam_IsActive() != 0) {
 #ifdef PORT
         /* Phase 1, sub-step 6b (owner's rule): a demo camera that belongs to a fighter in a connected sequence (the
@@ -844,6 +875,7 @@ s32 BtlCam_UpdateOverride(void) {
                     s32 w = Bt3TagTeam_ViewFighter(v);
                     if (w == a || w == b2) {
                         View *dst = &gBtlCam->views[v].view;
+                        BtlCam_PortDemoFov(dst, v, 1);
                         Mtx_Copy(&dst->world2view, &gDemoCam->view.world2view2);
                         Mtx_Copy(&dst->world2view2, &gDemoCam->view.world2view2);
                         View_UpdateMatrices(dst, &gDemoCam->view.pos);

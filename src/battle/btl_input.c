@@ -375,14 +375,15 @@ static s32 sPortL3Held[4], sPortL3Spoiled[4]; /* (target cycling: L3 held / R3 s
    0x204 = L2 + Triangle, a super) */
 static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
     extern s32 BtlChar_GetFrame(void);
-    static s32 who = -2, every;
+    static s32 who = -2, every, also;
     static u32 extra;
     if (who == -2) {
         who = getenv("BT3_TEST_BTN") != NULL ? atoi(getenv("BT3_TEST_BTN")) : -1;
+        also = getenv("BT3_TEST_BTN_ALSO") != NULL ? atoi(getenv("BT3_TEST_BTN_ALSO")) : -1; /* (a 2nd fighter, the same) */
         extra = getenv("BT3_TEST_BTN_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN_MASK")) : 0;
         every = getenv("BT3_TEST_BTN_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN_EVERY")) : 0;
     }
-    if (who >= 0 && every > 0 && *(s32 *)((u8 *)chr + 8) == who) {
+    if (who >= 0 && every > 0 && (*(s32 *)((u8 *)chr + 8) == who || *(s32 *)((u8 *)chr + 8) == also)) {
         s32 phase = BtlChar_GetFrame() % every;
         if (getenv("BT3_TEST_BTN_DOUBLE") != NULL) { /* (two short presses: a double tap, e.g. the throw) */
             if (phase < 3 || (phase >= 6 && phase < 9)) {

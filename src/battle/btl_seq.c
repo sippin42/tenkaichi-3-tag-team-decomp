@@ -1457,7 +1457,18 @@ void BtlSeq_SetResultPad(void) {
     if (BtlPause_GetPadCount() == 1) {
         BtlPause_SetPad(0);
     } else {
+#ifdef PORT
+        /* Tag Team (playtest 2026-11-09): split screen against a team of CPUs. The console gave the result menu to the
+           winner's pad, since its split screen only ever had two humans; a CPU winner left the menu on a pad nobody
+           holds (the user could not close it). A human always drives it: the other side's when the winner is a CPU. */
+        s32 side = BattleResult_GetWinnerSide();
+        if (BattleSide_IsCpu(side) && !BattleSide_IsCpu(side ^ 1)) {
+            side ^= 1;
+        }
+        BtlPause_SetPad(side);
+#else
         BtlPause_SetPad(BattleResult_GetWinnerSide());
+#endif
     }
 }
 
@@ -1493,6 +1504,28 @@ s32 BtlSeqEnd_PreUpdate(BtlSeqWaitCtx *ctx) {
 s32 BtlSeqEnd_Update(BtlSeqWaitCtx *ctx) {
     switch (ctx->step) {
     case 0:
+#ifdef PORT
+        {   /* BT3_TEST_RESTART=<n> (testing): the result menu picks "fight again" by itself, n times (the restart of a
+               Tag Team fight: forms put back, memory over many restarts) */
+            extern char *getenv(const char *);
+            extern s32 atoi(const char *);
+            extern int printf(const char *, ...);
+            extern unsigned Port_LowTopKB(void);
+            extern s32 Heap_GetFreeSize(void);
+            extern u32 Heap_GetLargestFree(void);
+            extern void BattleResult_Set(s32 flags, s32 reason);
+            static s32 left = -2;
+            if (left == -2) {
+                left = getenv("BT3_TEST_RESTART") != NULL ? atoi(getenv("BT3_TEST_RESTART")) : 0;
+            }
+            if (left > 0) {
+                left--;
+                printf("bt3: test: fight again (%d more): heap free %d, largest %u, port region %u KB%c", (int)left,
+                       (int)Heap_GetFreeSize(), (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);
+                BattleResult_Set(BTL_RESULT_ABORT, 0x8000);
+            }
+        }
+#endif
         PauseMenu_Update(BtlPause_GetMenuPad(), 1);
         PauseMenu_Draw();
         if (BattleResult_IsAborted()) {

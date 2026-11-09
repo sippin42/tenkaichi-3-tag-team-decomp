@@ -56,6 +56,9 @@ static s32 BtlLoad_ObjIdOf(s32 f) {
 #define BTLLOAD_FIGHTERS Bt3TagTeam_FighterCount()
 /* (the sound bank of Tag Team fighter 2 / 3: 0x40 / 0x80, BtlLoad_StepInitial) */
 #define BTLLOAD_SND2_MASK(f) ((f) == 2 ? 0x40 : 0x80)
+/* Tag Team fighter 2 / 3 changed form (character / costume change) since the battle was loaded: BtlLoad_Reload puts
+   its starting form back on "fight again" (game state: saved and rewound with the rest of this file's variables). */
+static s32 sPortForm2Changed[2];
 #else
 #define BTLLOAD_SLOT(f) BattleSide_GetModelSlot(f)
 #define BTLLOAD_OBJ(f) BattleSide_GetObjId(f)
@@ -888,6 +891,9 @@ void BtlLoad_PollCharaRequest(void) {
                 BtlScene_FreeChar(job->side >= 2 ? BTLLOAD_OBJ(job->side) : job->side);
             }
 #ifdef PORT
+            if (job->side >= 2) {
+                sPortForm2Changed[job->side - 2] = 1; /* (BtlLoad_Reload puts its starting form back) */
+            }
             if (job->side < 2) /* (BattleSide.form is the side's 1st fighter's; a 2nd fighter's form is its fighter's) */
 #endif
             BattleSide_SetForm(job->side, job->chara, job->costume, job->variant);
@@ -943,6 +949,34 @@ void BtlLoad_Reload(void) {
             BtlObj_Rebind(BattleSide_GetObjId(side), BattleSide_GetModelSlot(side));
         }
     }
+#ifdef PORT
+    /* Tag Team (playtest 2026-11-09): a fighter 2 / 3 that changed form (transformation, costume) came back changed
+       on "fight again": the loop above only knew the sides' first fighters. Its starting form is its roster member 1
+       (the one it was loaded with, BtlLoad_StepInitial); the same reload, through its own model slot and bank. */
+    for (side = 2; side < BTLLOAD_FIGHTERS; side++) {
+        if (sPortForm2Changed[side - 2] && Bt3TagTeam_HasPair(side & 1)) {
+            sPortForm2Changed[side - 2] = 0;
+            chara = BattleSide_GetMemberChara(side & 1, 1);
+            costume = BattleSide_GetMemberCostume(side & 1, 1);
+            variant = BattleSide_GetMemberVariant(side & 1, 1);
+            job = BtlJob_Alloc();
+            memset(job, 0, sizeof(BtlJob));
+            job->step = BtlLoad_StepChara;
+            job->side = side;
+            job->kind = BTL_JOB_KIND_RESTART;
+            job->chara = chara;
+            job->animChara = chara;
+            job->unk1C = chara;
+            job->voiceChara = chara;
+            job->costume = costume;
+            job->variant = variant;
+            job->modelOnly = 0;
+            job->initial = 1;
+            BtlScene_FreeChar(BTLLOAD_OBJ(side));
+            Job_Push((Job *)job);
+        }
+    }
+#endif
     if (BtlJob_GetFreeCount() != BTL_JOB_COUNT) {
         Load_RunBlocking();
     }
@@ -959,6 +993,9 @@ void BtlLoad_PushInitialJob(void) {
     BtlJob *job;
 
     BtlJob_InitPool();
+#ifdef PORT
+    sPortForm2Changed[0] = sPortForm2Changed[1] = 0; /* (a new battle: loaded in its starting forms) */
+#endif
     job = BtlJob_Alloc();
     memset(job, 0, sizeof(BtlJob));
     job->step = BtlLoad_StepInitial;
@@ -1054,6 +1091,18 @@ s32 BattleResult_HasWinner(void) {
 s32 BattleResult_IsPlayerWin(void) {
     BattleResult *result = Battle_GetResult();
 
+#ifdef PORT
+    /* Tag Team (playtest 2026-11-09): a Tag Team fight against a team of CPUs runs split (quadrants), where the
+       console always showed the winner's scene, since its split screen only ever had two humans. When the CPU side
+       won against a human side, show the human side's defeat instead (the "LOSER" scene of 1P vs CPU). Two humans
+       or two CPUs: unchanged. */
+    if (Battle_IsSplitScreen() && Battle_GetMode() != 8 && Battle_GetMode() != 1 && (result->winner & 3) != 0) {
+        s32 win = (result->winner & 1) ? 0 : 1;
+        if (BattleSide_IsCpu(win) && !BattleSide_IsCpu(win ^ 1)) {
+            return 0;
+        }
+    }
+#endif
     if (Battle_IsSplitScreen() || Battle_GetMode() == 8 || Battle_GetMode() == 1) {
         return 1;
     }
