@@ -336,7 +336,8 @@ void BtlCharSnd_PlayRequests(void) {
         case 6:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
 #ifdef PORT
-            Voice_PlayCharaEx(owner & 1, chara, req->p.id, vol, pan); /* (the fighter's character, the team's player) */
+            Voice_PlayCharaEx(owner, chara, req->p.id, vol, pan); /* (the fighter's character and its own player: fighters 2 / 3
+                                                                     have theirs with Tag Team, else their team's, src/sys/adx.c) */
 #else
             Voice_PlayCharaEx(owner, chara, req->p.id, vol, pan);
 #endif
@@ -344,7 +345,7 @@ void BtlCharSnd_PlayRequests(void) {
         case 7:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
 #ifdef PORT
-            Voice_Play(owner & 1, req->p.id, vol, pan);
+            Voice_Play(owner, req->p.id, vol, pan); /* (as above) */
 #else
             Voice_Play(owner, req->p.id, vol, pan);
 #endif

@@ -680,6 +680,10 @@ s32 BtlSeq_Reset(void) {
     gBtlSeq->state = BtlSeq_FirstState(gBtlSeq->table);
     Voice_Stop(0);
     Voice_Stop(1);
+#ifdef PORT
+    Voice_Stop(2); /* (fighters 2 / 3's own voice players with Tag Team, src/sys/adx.c; else their team's again) */
+    Voice_Stop(3);
+#endif
     return BtlSeq_Call(gBtlSeq->table[gBtlSeq->state].enter, gBtlSeq->state);
 }
 
@@ -844,6 +848,10 @@ void BtlSeq_StopTalk(void) {
     BtlObj_SetSubState(BtlObj_Get(BattleSide_GetObjId(1)), 0, -1);
     Voice_Stop(0);
     Voice_Stop(1);
+#ifdef PORT
+    Voice_Stop(2);
+    Voice_Stop(3);
+#endif
 }
 
 /* Chooses the two entrance lines: the pair's special dialogue when both have a table entry, else random. */

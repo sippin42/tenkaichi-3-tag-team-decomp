@@ -422,9 +422,16 @@ void BtlChar_StopVoiceOnFlag(BtlCharGetChr *chr) {
             return;
         }
     }
+#ifdef PORT
+    /* (its own voice player: fighters 2 / 3 have theirs with Tag Team, src/sys/adx.c; chr->side is the fighter) */
+    if (BtlChar_TestFlag(chr, 0x129) && !Voice_IsStopped(chr->side)) {
+        Voice_Stop(chr->side);
+    }
+#else
     if (BtlChar_TestFlag(chr, 0x129) && !Voice_IsStopped(chr->player)) {
         Voice_Stop(chr->player);
     }
+#endif
 }
 
 /* Per frame: counts the voice cooldowns down. */

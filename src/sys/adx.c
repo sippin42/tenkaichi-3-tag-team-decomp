@@ -22,6 +22,26 @@ extern AdxPlayer gAdxPlayerTbl[];
 extern s32 gAdxChannelGainTbl[];
 extern AdxSaveView *gSaveData;
 
+#ifdef PORT
+/* Tag Team (owner's decision R5): fighters 2 / 3 get voice players of their own, channels 6 / 7 after the game's six
+   (gAdxPlayerTbl is the game's data table, 6 entries; these two live here). Created by File_InitAdx only with Tag Team
+   on (their work areas outside the game heap); adxt NULL otherwise, and their voices then go to their team's player
+   as before (ADX_VOICE_CH). Their gain is the voice players' (0x46). */
+AdxPlayer gPortAdxVoice23[2];
+#define ADX_P(ch) (*((ch) >= ADX_PLAYER_COUNT ? &gPortAdxVoice23[(ch) - ADX_PLAYER_COUNT] : &gAdxPlayerTbl[ch]))
+#define ADX_GAIN(ch) gAdxChannelGainTbl[(ch) >= ADX_PLAYER_COUNT ? (ch) - 2 : (ch)]
+static s32 ADX_VOICE_CH(s32 voice) {
+    if (voice >= 2 && (voice > 3 || gPortAdxVoice23[voice - 2].adxt == NULL)) {
+        voice &= 1;
+    }
+    return voice + ADX_CH_VOICE0;
+}
+#else
+#define ADX_P(ch) gAdxPlayerTbl[ch]
+#define ADX_GAIN(ch) gAdxChannelGainTbl[ch]
+#define ADX_VOICE_CH(voice) ((voice) + ADX_CH_VOICE0)
+#endif
+
 /* Converts a 0..0x80 volume to the ADXT output level (0.1 dB units, 0 = full, -960 = mute), applying the channel gain and the volume option. */
 s32 Adx_CalcOutVol(s32 ch, s32 vol) {
     s32 kind;
@@ -36,7 +56,7 @@ s32 Adx_CalcOutVol(s32 ch, s32 vol) {
         kind = ADX_OPT_VOL_VOICE;
         break;
     }
-    vol = vol * gAdxChannelGainTbl[ch] * gSaveData->volume[kind];
+    vol = vol * ADX_GAIN(ch) * gSaveData->volume[kind];
     vol = vol / ADX_VOL_DIVISOR;
     v = ADX_CLAMP(vol, 0, ADX_VOL_MAX);
     vol = v;
@@ -72,7 +92,7 @@ s32 Adx_CalcVolume(s32 ch, s32 vol) {
         kind = ADX_OPT_VOL_VOICE;
         break;
     }
-    vol = vol * gAdxChannelGainTbl[ch] * gSaveData->volume[kind];
+    vol = vol * ADX_GAIN(ch) * gSaveData->volume[kind];
     vol = vol / ADX_VOL_DIVISOR;
     v = ADX_CLAMP(vol, 0, ADX_VOL_MAX);
     vol = v;
@@ -93,6 +113,13 @@ void Adx_StopAll(void) {
     for (i = 0; i < ADX_PLAYER_COUNT; i++) {
         Adx_Stop(i);
     }
+#ifdef PORT
+    for (i = 0; i < 2; i++) {
+        if (gPortAdxVoice23[i].adxt != NULL) {
+            ADXT_Stop(gPortAdxVoice23[i].adxt);
+        }
+    }
+#endif
     while (1) {
         done = 1;
         for (i = 0; i < ADX_PLAYER_COUNT; i++) {
@@ -114,6 +141,12 @@ void Adx_PauseSeVoice(void) {
     ADXT_Pause(gAdxPlayerTbl[ADX_CH_SE1].adxt, 1);
     ADXT_Pause(gAdxPlayerTbl[ADX_CH_VOICE0].adxt, 1);
     ADXT_Pause(gAdxPlayerTbl[ADX_CH_VOICE1].adxt, 1);
+#ifdef PORT
+    if (gPortAdxVoice23[0].adxt != NULL) {
+        ADXT_Pause(gPortAdxVoice23[0].adxt, 1);
+        ADXT_Pause(gPortAdxVoice23[1].adxt, 1);
+    }
+#endif
 }
 
 /* Resumes the two SE and the two voice players. */
@@ -122,6 +155,12 @@ void Adx_ResumeSeVoice(void) {
     ADXT_Pause(gAdxPlayerTbl[ADX_CH_SE1].adxt, 0);
     ADXT_Pause(gAdxPlayerTbl[ADX_CH_VOICE0].adxt, 0);
     ADXT_Pause(gAdxPlayerTbl[ADX_CH_VOICE1].adxt, 0);
+#ifdef PORT
+    if (gPortAdxVoice23[0].adxt != NULL) {
+        ADXT_Pause(gPortAdxVoice23[0].adxt, 0);
+        ADXT_Pause(gPortAdxVoice23[1].adxt, 0);
+    }
+#endif
 }
 
 /* Starts file `id` on a player with the given volume and pan; a voice channel that is reserved is left alone. */
@@ -143,49 +182,71 @@ void Adx_Play(s32 ch, s32 id, s32 vol, s32 pan) {
             return;
         }
         break;
+#ifdef PORT
+    case ADX_PLAYER_COUNT:     /* (fighter 2's player: its team's script reservations) */
+    case ADX_PLAYER_COUNT + 1: /* (fighter 3's) */
+        if (BtlScript_IsSlotBusy(ch & 1, 0) || BtlScript_IsSlotBusy(ch & 1, 1)) {
+            return;
+        }
+        break;
+#endif
     }
+#ifdef PORT
+    {   /* BT3_SND_VERBOSE (testing): every stream started on a voice player */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (ch >= ADX_CH_VOICE0 && getenv("BT3_SND_VERBOSE") != NULL) {
+            s32 k, st[4];
+            for (k = 0; k < 4; k++) { /* (the four voice players' state as this one starts: 3 = playing) */
+                st[k] = (k < 2 || gPortAdxVoice23[k - 2].adxt != NULL) ? (s32)ADXT_GetStat(ADX_P(ADX_CH_VOICE0 + k).adxt) : -1;
+            }
+            printf("bt3: adx: voice channel %d file %#x (voice players now %d %d %d %d)%c", (int)ch, (unsigned)id,
+                   (int)st[0], (int)st[1], (int)st[2], (int)st[3], 10);
+        }
+    }
+#endif
     Adx_SetPan(ch, pan, pan);
     Adx_SetVolume(ch, vol);
-    ADXT_Pause(gAdxPlayerTbl[ch].adxt, 0);
-    File_StartAdxById(gAdxPlayerTbl[ch].adxt, id);
+    ADXT_Pause(ADX_P(ch).adxt, 0);
+    File_StartAdxById(ADX_P(ch).adxt, id);
 }
 
 /* Stops a player. */
 void Adx_Stop(s32 ch) {
-    ADXT_Stop(gAdxPlayerTbl[ch].adxt);
+    ADXT_Stop(ADX_P(ch).adxt);
 }
 
 /* Starts file `id` on a player in the paused state (Adx_Resume lets it out). */
 void Adx_PlayPaused(s32 ch, s32 id, s32 vol, s32 pan) {
     Adx_SetPan(ch, pan, pan);
     Adx_SetVolume(ch, vol);
-    ADXT_Pause(gAdxPlayerTbl[ch].adxt, 1);
-    File_StartAdxById(gAdxPlayerTbl[ch].adxt, id);
+    ADXT_Pause(ADX_P(ch).adxt, 1);
+    File_StartAdxById(ADX_P(ch).adxt, id);
 }
 
 /* Like Adx_PlayPaused, for a file given by name instead of AFS id (the movie soundtracks). */
 void Adx_PlayFilePaused(s32 ch, char *fname, s32 vol, s32 pan) {
     Adx_SetPan(ch, pan, pan);
     Adx_SetVolume(ch, vol);
-    ADXT_Pause(gAdxPlayerTbl[ch].adxt, 1);
-    ADXT_StartFname(gAdxPlayerTbl[ch].adxt, fname);
+    ADXT_Pause(ADX_P(ch).adxt, 1);
+    ADXT_StartFname(ADX_P(ch).adxt, fname);
 }
 
 /* Takes a player out of pause. */
 void Adx_Resume(s32 ch) {
-    ADXT_Pause(gAdxPlayerTbl[ch].adxt, 0);
+    ADXT_Pause(ADX_P(ch).adxt, 0);
 }
 
 /* Sets a player's volume (0..0x80, before channel gain and option). */
 void Adx_SetVolume(s32 ch, s32 vol) {
-    ADXT_HN adxt = gAdxPlayerTbl[ch].adxt;
+    ADXT_HN adxt = ADX_P(ch).adxt;
 
     ADXT_SetOutVol(adxt, Adx_CalcOutVol(ch, vol));
 }
 
 /* Returns a player's ADXT status. */
 s32 Adx_GetStat(s32 ch) {
-    return ADXT_GetStat(gAdxPlayerTbl[ch].adxt);
+    return ADXT_GetStat(ADX_P(ch).adxt);
 }
 
 /* Returns 1 when a player is stopped or has reached the end of its stream. */
@@ -206,21 +267,21 @@ s32 Adx_IsStopped(s32 ch) {
 
 /* Sets the pan of both output channels of a player (-0x40..0x40 each). */
 void Adx_SetPan(s32 ch, s32 pan0, s32 pan1) {
-    ADXT_SetOutPan(gAdxPlayerTbl[ch].adxt, 0, Adx_ConvPan(pan0));
-    ADXT_SetOutPan(gAdxPlayerTbl[ch].adxt, 1, Adx_ConvPan(pan1));
+    ADXT_SetOutPan(ADX_P(ch).adxt, 0, Adx_ConvPan(pan0));
+    ADXT_SetOutPan(ADX_P(ch).adxt, 1, Adx_ConvPan(pan1));
 }
 
 /* One fade-out step: lowers a player's output level by 12 dB until it reaches mute. */
 void Adx_FadeOutStep(s32 ch) {
     s32 min = ADX_OUTVOL_MUTE;
-    s32 vol = ADXT_GetOutVol(gAdxPlayerTbl[ch].adxt);
+    s32 vol = ADXT_GetOutVol(ADX_P(ch).adxt);
 
     if (vol > min) {
         vol -= ADX_FADE_STEP;
         if (vol < ADX_OUTVOL_MUTE) {
             vol = ADX_OUTVOL_MUTE;
         }
-        ADXT_SetOutVol(gAdxPlayerTbl[ch].adxt, vol);
+        ADXT_SetOutVol(ADX_P(ch).adxt, vol);
     }
 }
 
@@ -308,7 +369,7 @@ void Voice_PlayCharaEx(s32 voice, s32 chara, s32 line, s32 vol, s32 pan) {
     } else {
         id = VOICE_CHARA_BASE + (chara * VOICE_CHARA_LINES + line);
     }
-    Adx_Play(voice + ADX_CH_VOICE0, id, vol, pan);
+    Adx_Play(ADX_VOICE_CH(voice), id, vol, pan);
 }
 
 /* Plays a character voice line at full volume, centred. */
@@ -318,7 +379,7 @@ void Voice_PlayChara(s32 voice, s32 chara, s32 line) {
 
 /* Plays file `id` on voice player `voice` (0 or 1). */
 void Voice_Play(s32 voice, s32 id, s32 vol, s32 pan) {
-    Adx_Play(voice + ADX_CH_VOICE0, id, vol, pan);
+    Adx_Play(ADX_VOICE_CH(voice), id, vol, pan);
 }
 
 /* Plays file `id` on a voice player at full volume, centred. */
@@ -328,7 +389,7 @@ void Voice_PlayDefault(s32 voice, s32 id) {
 
 /* Starts file `id` on a voice player in the paused state. */
 void Voice_PlayPaused(s32 voice, s32 id, s32 vol, s32 pan) {
-    Adx_PlayPaused(voice + ADX_CH_VOICE0, id, vol, pan);
+    Adx_PlayPaused(ADX_VOICE_CH(voice), id, vol, pan);
 }
 
 /* Starts file `id` paused on a voice player at full volume, centred. */
@@ -338,27 +399,27 @@ void Voice_PlayPausedDefault(s32 voice, s32 id) {
 
 /* Takes a voice player out of pause. */
 void Voice_Resume(s32 voice) {
-    Adx_Resume(voice + ADX_CH_VOICE0);
+    Adx_Resume(ADX_VOICE_CH(voice));
 }
 
 /* Stops a voice player. */
 void Voice_Stop(s32 voice) {
-    Adx_Stop(voice + ADX_CH_VOICE0);
+    Adx_Stop(ADX_VOICE_CH(voice));
 }
 
 /* ADXT status of a voice player. */
 s32 Voice_GetStat(s32 voice) {
-    return Adx_GetStat(voice + ADX_CH_VOICE0);
+    return Adx_GetStat(ADX_VOICE_CH(voice));
 }
 
 /* Returns 1 when a voice player is stopped or finished. */
 s32 Voice_IsStopped(s32 voice) {
-    return Adx_IsStopped(voice + ADX_CH_VOICE0);
+    return Adx_IsStopped(ADX_VOICE_CH(voice));
 }
 
 /* One fade-out step of a voice player. */
 void Voice_FadeOutStep(s32 voice) {
-    Adx_FadeOutStep(voice + ADX_CH_VOICE0);
+    Adx_FadeOutStep(ADX_VOICE_CH(voice));
 }
 
 /* Plays file `id` on streamed-SE player `se` (0 or 1). */

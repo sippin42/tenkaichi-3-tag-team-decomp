@@ -3078,6 +3078,7 @@ typedef struct {
 } A11yAdxPlayer;
 LAYOUT_ASSERT(sizeof(A11yAdxPlayer) == 0x14, "AdxPlayer");
 extern A11yAdxPlayer gAdxPlayerTbl[6];
+extern A11yAdxPlayer gPortAdxVoice23[2];
 #define ADX_CH_VOICE0 4
 #define ADX_CH_VOICE1 5
 
@@ -3126,7 +3127,9 @@ int PortA11y_VoicePercent(const void *player) {
         return -1;
     }
     if (player == (const void *)gAdxPlayerTbl[ADX_CH_VOICE0].adxt ||
-        player == (const void *)gAdxPlayerTbl[ADX_CH_VOICE1].adxt) {
+        player == (const void *)gAdxPlayerTbl[ADX_CH_VOICE1].adxt ||
+        (player == (const void *)gPortAdxVoice23[0].adxt && player != NULL) ||
+        (player == (const void *)gPortAdxVoice23[1].adxt && player != NULL)) { /* (fighters 2 / 3's, src/sys/adx.c) */
         return in_battle() ? sFightVoices : sMenuVoices;
     }
     return -1;

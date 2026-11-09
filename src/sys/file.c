@@ -142,6 +142,35 @@ void File_InitAdx(void) {
         ADXT_SetReloadSct(player->adxt, player->reloadSct);
         ADXT_SetSvrFreq(player->adxt, 30);
     }
+#ifdef PORT
+    {   /* Tag Team (owner's decision R5): voice players of their own for fighters 2 / 3 (src/sys/adx.c,
+           gPortAdxVoice23), made like the game's voice players; their work areas outside the game heap, so the heap
+           is the game's own with Tag Team off or on. */
+        extern AdxPlayer gPortAdxVoice23[2];
+        extern int Bt3TagTeam_Enabled(void);
+        extern unsigned Port_GameBigAlloc(int size);
+        AdxPlayer *src = &gAdxPlayerTbl[4]; /* (ADX_CH_VOICE0) */
+        if (Bt3TagTeam_Enabled()) {
+            for (i = 0; i < 2; i++) {
+                player = &gPortAdxVoice23[i];
+                player->label = src->label;
+                player->workSize = src->workSize;
+                player->reloadSct = src->reloadSct;
+                player->work = (void *)Port_GameBigAlloc(src->workSize);
+                if (player->work == NULL) {
+                    player->adxt = NULL; /* (no such memory: their voices stay on the team's player) */
+                    continue;
+                }
+                player->adxt = ADXT_Create(2, player->work, player->workSize);
+                ADXT_SetReloadSct(player->adxt, player->reloadSct);
+                ADXT_SetSvrFreq(player->adxt, 30);
+            }
+            if (gPortAdxVoice23[0].adxt == NULL || gPortAdxVoice23[1].adxt == NULL) {
+                gPortAdxVoice23[0].adxt = gPortAdxVoice23[1].adxt = NULL; /* (both or neither) */
+            }
+        }
+    }
+#endif
 
     File_LoadPartitionNw(0);
     File_WaitPartition(0);
