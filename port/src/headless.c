@@ -418,6 +418,13 @@ static void Port_Watchdog(unsigned vblanks, int battle) {
             same = 1; /* (testing: the report, as if the fight had stopped at that blank) */
         }
     }
+    {   /* (not when a team is already out: the fight's final K.O. holds every fighter still for a few seconds by
+           design; seen as false reports in 2 of 20 restarts, 2026-11-09) */
+        extern int Bt3TagTeam_IsTeamOut(int team);
+        if (Bt3TagTeam_IsTeamOut(0) || Bt3TagTeam_IsTeamOut(1)) {
+            same = 0;
+        }
+    }
     sWdStill = same ? sWdStill + 1 : 0;
     if (sWdStill < 180 && sWdStopped < 900 && sWdFrameStill < 900) {
         sWdSaid = 0;
