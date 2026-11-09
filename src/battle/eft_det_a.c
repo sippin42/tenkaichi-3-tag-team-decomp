@@ -984,6 +984,17 @@ void EftDet_FighterPass(void) {
                object of team 1's first fighter, and fighter 3's blasts (2) the same object: the extra fighters'
                ki blasts and specials only ever reached fighter 1. */
             s32 cand[3], nc = 0, c, own = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(list->rec[i].objId) : -1;
+            /* (playtest 2026-11-09b C2, owner's rule R9, the PS2 mod's patch 44: the effect of a skill, "blast 1",
+               L2 + Circle / Up: explosive wave, barriers, ...: its owner in a skill action 0xFD..0x102, reaches every
+               ENEMY it touches in the frame, not only the first. A multi-hit one counts its hits on the first
+               fighter it touches and the others take the same hit on the same frames. Other effects: unchanged.) */
+            s32 area = 0, taken = 0, landed = 0;
+            if (own >= 0) {
+                extern s32 BtlAct_GetCurrent(void *chr);
+                extern void *BtlChar_Get(s32 i);
+                s32 act = BtlAct_GetCurrent(BtlChar_Get(own));
+                area = act >= 0xFD && act <= 0x102;
+            }
 
             if (own >= 0) {
                 s32 first = Bt3TagTeam_GetOpponent(own), f;
@@ -1023,6 +1034,27 @@ void EftDet_FighterPass(void) {
                         Port_TraceHit(list->rec[i].objId, target);
                     }
 #endif
+#ifdef PORT
+                    if (taken) { /* (an area skill's other enemies, above) */
+                        if (BtlColl_TryDodge(target, rec) || BtlColl_TryDeflect(target, rec) ||
+                            BtlColl_TryReflect(target, rec) || BtlColl_TryAbsorb(target, rec)) {
+                            continue;
+                        }
+                        if (!EftHit_IsMultiHit(rec)) {
+                            EftDet_HitFighter(rec, target, i);
+                        } else if (landed && !BtlColl_TryGuard(target, rec)) {
+                            BtlColl_Hit(target, rec);
+                        }
+                        {
+                            extern char *getenv(const char *);
+                            extern int printf(const char *, ...);
+                            if (getenv("BT3_TRACE_HITS") != NULL) { /* (testing) */
+                                printf("bt3: area skill of fighter %d also reaches fighter %d%c", (int)own, (int)cand[c], 10);
+                            }
+                        }
+                        continue;
+                    }
+#endif
                     if (BtlColl_TryDodge(target, rec)) {
 #ifdef PORT
                         break; /* (out of the candidates: the next record, as the original's continue) */
@@ -1037,14 +1069,23 @@ void EftDet_FighterPass(void) {
                     } else if (BtlColl_TryAbsorb(target, rec)) {
                         EftHit_SetTaskFlag(i, 0x20, rec->shape.contact);
                     } else if (EftHit_IsMultiHit(rec)) {
+#ifdef PORT
+                        s32 before = EftHit_GetHitCount(rec);
                         EftDet_HitFighterMulti(rec, target, i);
+                        landed = EftHit_GetHitCount(rec) != before;
+#else
+                        EftDet_HitFighterMulti(rec, target, i);
+#endif
                     } else {
                         EftDet_HitFighter(rec, target, i);
                     }
                 }
 #ifdef PORT
                 if (ok) {
-                    break; /* (taken by this fighter) */
+                    if (!area) {
+                        break; /* (taken by this fighter) */
+                    }
+                    taken = 1;
                 }
 #endif
             }

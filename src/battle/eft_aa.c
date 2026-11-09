@@ -1328,6 +1328,25 @@ void EftBlind_Draw(void) {
     if (BattleReplay_IsActive()) {
         return;
     }
+#ifdef PORT
+    {   /* Tag Team in quadrants (playtest 2026-11-09b C2: the Solar Flare and every blinding hit): each quadrant shows
+           the grey overlay of the fighter it shows, over its own quadrant. The console drew objects 0 / 1 over the
+           left / right half only: a blinded fighter 2 / 3 saw nothing, and fighter 0's overlay covered fighter 2's
+           quadrant too. Drawing only. */
+        extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewFighter(int view), Bt3TagTeam_GetRealObjId(int f);
+        if (Port_BattleQuadrants() && !BtlScene_IsSingleView()) {
+            s32 v;
+            for (v = 0; v < 4; v++) {
+                s32 w = Bt3TagTeam_ViewFighter(v);
+                f32 a = w >= 0 ? EFT_BLIND_CLAMP(BtlCharApi_GetBlindRatio(Bt3TagTeam_GetRealObjId(w)) * 255.0f) : 0.0f;
+                if (a > 0.0f) {
+                    EftBlind_DrawOverlay(0x10 + v, 0, a);
+                }
+            }
+            return;
+        }
+    }
+#endif
     if (Battle_IsSplitScreen()) {
         if (BtlScene_IsSingleView()) {
 #ifdef PORT
@@ -1394,6 +1413,14 @@ void EftBlind_DrawOverlay(s32 view, s32 full, f32 alpha) {
     p->rgbaq.b = c.z;
     p->rgbaq.a = c.w;
     p->rgbaq.q = 1.0f;
+#ifdef PORT
+    if (full == 0 && view >= 0x10) { /* (a Tag Team quadrant, EftBlind_Draw: x by column, y by row) */
+        s32 q = view - 0x10;
+        s32 x0 = 0x7000 + (q & 1) * 0x1000;
+        s32 y0 = 0x7200 + (q >> 1) * 0xE00;
+        EftBlind_SetRect(p, x0, y0, x0 + 0x1000, y0 + 0xE00);
+    } else
+#endif
     if (full == 0) {
         if (view == 0) {
             EftBlind_SetRect(p, 0x7000, 0x7200, -0x8000, -0x7200);

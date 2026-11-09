@@ -829,7 +829,14 @@ s32 BtlCharApi_GetRushFinishPhase(s32 objId) {
     if (!BtlCharApi_IsInRushSequence(objId)) {
         return -1;
     }
+#ifdef PORT
+    extern int Bt3TagTeam_Enabled(void);
+    /* (Tag Team: the sequence's sides are fighters, btl_char_coll_b.c BTLCOLL_WHO; the team is the fighter only for
+       fighters 0 / 1. Audit 2026-11-09, AUDIT_REMAINING_TWO_PLAYER.md) */
+    if ((Bt3TagTeam_Enabled() ? chr->side : chr->player) == chr->thrAtkSide) {
+#else
     if (chr->player == chr->thrAtkSide) {
+#endif
         if (chr->thrUnk48 != 0) {
             level = chr->thrUnk10 - 1;
         }
