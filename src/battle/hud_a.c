@@ -418,6 +418,15 @@ static s32 Hud_PortBankFighter(s32 bank, s32 side) {
     return side == bank % 2 ? bank : Bt3TagTeam_GetOpponent(bank);
 }
 #define HUD_FS (Hud_PortBankOn() ? Hud_PortBankFighter(sPortHudBank, side) : side)
+static s32 Hud_PortBankOn(void);
+/* The bank being drawn (Hud_PortDrawQuads). The parts read some of a side's values while they draw (the powered-up
+   aura, the low-health warning, the blast stock's maximum, the face's mirror flag, the names of the technique and of
+   the prompt): from the fighter that side of the panel shows (playtest 2026-11-09d #5 / #6: fighters 2 / 3's panels
+   showed fighters 0 / 1's technique names and powered-up aura). */
+static s32 sPortHudDrawBank;
+s32 Hud_PortSideFighter(s32 side) {
+    return Hud_PortBankOn() ? Hud_PortBankFighter(sPortHudDrawBank, side) : side;
+}
 
 static s32 Hud_PortBankOn(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
@@ -928,11 +937,13 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
 }
 
 static void Hud_PortDrawQuads(void) {
+    sPortHudDrawBank = 0;
     Hud_PortDrawQuadsBank(0);
     if (Hud_PortBankOn()) {
         s32 b;
         for (b = 1; b < HUD_PORT_BANKS; b++) {
         Hud_PortBankSwap(b);
+        sPortHudDrawBank = b;
         /* The sheets' pictures go to the GS once a frame (a mark per picture). Fighters 2 / 3's face pictures, sent
            in this pass, land where the gauge sheet's palettes were sent in the top pass: with the marks left set,
            the bottom gauges were drawn through overwritten palettes (black bars, garbled icons). Everything is
@@ -941,6 +952,7 @@ static void Hud_PortDrawQuads(void) {
         Hud_PortDrawQuadsBank(b);
         Hud_PortBankSwap(b);
         }
+        sPortHudDrawBank = 0;
     }
     if (gHud->flags & HUD_SHOW_NOTICE) {
         Port_GsMarker(PORT_2D_CENTER);

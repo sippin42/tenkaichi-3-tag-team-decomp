@@ -1120,7 +1120,14 @@ void HudPrompt_DrawNames(void) {
 #ifdef PORT
             Hud_PortMarker2D(HUD_SCR(i) ? PORT_2D_RIGHT : PORT_2D_LEFT); /* (widescreen: each name with its side, as HudCombo_DrawText) */
 #endif
+#ifdef PORT
+            {   /* (the fighter this side of the panel shows, as HudCombo_DrawText) */
+                extern s32 Hud_PortSideFighter(s32 side);
+                BtlMenu_SetScript2(BtlCtrl_GetObj(Hud_PortSideFighter(i))->unkBC);
+            }
+#else
             BtlMenu_SetScript2(BtlCtrl_GetObj(i)->unkBC);
+#endif
             BtlText_DrawEntryName(pos->x, pos->y, idx, HUD_SCR(i), alpha); /* (the 4th: left or right aligned) */
         }
     }

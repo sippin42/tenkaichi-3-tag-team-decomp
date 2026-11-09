@@ -1570,6 +1570,12 @@ void BtlChars_UpdateInput(void) {
         gBtlChars->frame++;
         gBtlChars->frame &= 0x3FFFFFFF;
         gBtlChars->unk1C = BtlUtil_Max(gBtlChars->unk1C - 1, 0);
+#ifdef PORT
+        {   /* (Tag Team: a demo camera left playing with no sequence is stopped, bt3_tagteam.c) */
+            extern void Bt3TagTeam_DemoCamGuard(void);
+            Bt3TagTeam_DemoCamGuard();
+        }
+#endif
     }
     BtlChars_CheckRoundReset();
     BtlChars_UpdateFreeze();

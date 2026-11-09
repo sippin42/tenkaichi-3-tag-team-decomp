@@ -83,6 +83,28 @@ void Bt3TagTeam_UpdateSequences(void) {
     if (!Bt3TagTeam_Enabled()) {
         return;
     }
+    /* (playtest 2026-11-09d #3: a fighter whose camera takes the whole screen (flag 0xD3) outside a technique, a skill
+       or a rush of its own -- the Z counter / vanish war's face-on camera, the Dragon Homing finisher's stomp -- is in
+       a connected sequence with the fighter it is fighting: their cameras in their own quadrants, the freeze on them
+       only, as a throw. A technique's pre-cinematic keeps its own rule.) */
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        int obj = BtlChar_GetObjId(i), o;
+        if (sSeqPartner[i] >= 0 || !BtlCharApi_HasCamPriority(obj) || BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) ||
+            BtlCharApi_IsInRushSequence(obj) || Bt3TagTeam_IsOut(i)) {
+            continue;
+        }
+        o = Bt3TagTeam_GetOpponent(i);
+        if (o >= 0 && o < 4 && o % 2 != i % 2 && sSeqPartner[o] < 0 && !Bt3TagTeam_IsOut(o)) {
+            extern char *getenv(const char *name);
+            if (getenv("BT3_TRACE_CAM") != 0) { /* (testing) */
+                extern int printf(const char *, ...);
+                extern int BtlAct_GetCurrent(void *chr);
+                printf("bt3: seq: whole-screen camera of fighter %d (action 0x%X) with fighter %d (action 0x%X)%c", i,
+                       BtlAct_GetCurrent(BtlChar_Get(i)), o, BtlAct_GetCurrent(BtlChar_Get(o)), 10);
+            }
+            Bt3TagTeam_SetPair(i, o);
+        }
+    }
     for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
         int p = sSeqPartner[i];
         if (sSeqHold[i] > 0) {
@@ -111,6 +133,7 @@ int Bt3TagTeam_SeqPartner(int i) {
    ((0, 0's target), (2, 2's target)): a clash between 0 and 3 while 0 targeted 1 never formed its pair. Game state. */
 static int sClashWith[4] = {-1, -1, -1, -1};
 static int sClashHold[4];
+static int sVictim[4] = {-1, -1, -1, -1}, sVictimFrame[4]; /* (Bt3TagTeam_SetVictim, below) */
 
 void Bt3TagTeam_SetClash(int a, int b) {
     if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || a % 2 == b % 2) {
@@ -166,6 +189,7 @@ void Bt3TagTeam_ResetTargets(void) {
         sSeqRecent[i] = 0;
         sClashWith[i] = -1;
         sClashHold[i] = 0;
+        sVictim[i] = -1;
     }
     {   /* BT3_TEST_TARGET0=<fighter> (testing): fighter 0 starts the fight targeting that fighter (a cross pair, e.g. 3) */
         extern char *getenv(const char *name);
@@ -390,4 +414,61 @@ void Bt3TagTeam_UpdateSpectators(void) {
 /* The fighter whose camera view `view` shows: its own, or the one it watches (above). */
 int Bt3TagTeam_ViewFighter(int view) {
     return view >= 0 && view < 4 && sSpectate[view] >= 0 ? sSpectate[view] : view;
+}
+
+/* Playtest 2026-11-09d #1, a safe exit: once a fight frame (BtlChars_UpdateInput), while fighting. The demo camera (a
+   technique's cut, a clash's) only plays with Tag Team inside a connected sequence or a clash, which hold it in their
+   own quadrants; one left playing for 10 s of fight with neither (a cut whose sequence ended under it) is stopped, so
+   the screen and the fighters are not held by it. Counted in fight frames (the game's state: deterministic, rewound
+   with it); a stage change (the destroyed stage's transition, which plays the demo camera) stops the fight frames
+   and is not counted. */
+static int sDemoCamAlone;
+void Bt3TagTeam_DemoCamGuard(void) {
+    extern int DemoCam_PortIsPlaying(void), BtlSeq_GetState(void);
+    extern void DemoCam_Stop(void);
+    int i, held = 0;
+
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        if (sSeqPartner[i] >= 0 || sClashWith[i] >= 0) {
+            held = 1;
+        }
+    }
+    if (held || !DemoCam_PortIsPlaying() || BtlSeq_GetState() != 3 || Bt3TagTeam_IsTeamOut(0) || Bt3TagTeam_IsTeamOut(1)) {
+        sDemoCamAlone = 0;
+        return;
+    }
+    if (++sDemoCamAlone >= 600) {
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_SEQ") != 0) { /* (testing) */
+            printf("bt3: demo camera playing 10 s with no sequence: stopped%c", 10);
+        }
+        DemoCam_Stop();
+        sDemoCamAlone = 0;
+    }
+}
+
+/* Playtest 2026-11-09d #2 (the PS2 mod's patch 52: the real victim, not the target): the fighter that fighter i's
+   technique last touched (the effects' fighter pass, eft_det_a.c) and the fight frame it did, so a part of its effect
+   that the game places "on the opponent" goes on the fighter actually reached for 1 s, not on i's target. */
+void Bt3TagTeam_SetVictim(int i, int victim) {
+    extern int BtlChar_GetFrame(void);
+    if (i >= 0 && i < 4 && victim >= 0 && victim < 4) {
+        sVictim[i] = victim;
+        sVictimFrame[i] = BtlChar_GetFrame();
+    }
+}
+
+/* The object of fighter i's last victim within 1 s, else the object of its target (BtlCharApi_GetOpponentObjId). */
+int Bt3TagTeam_VictimObjOf(int objId) {
+    extern int BtlChar_GetFrame(void), BtlCharApi_GetOpponentObjId(int objId);
+    int i = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(objId) : -1;
+    if (i >= 0 && i < 4 && sVictim[i] >= 0 && BtlChar_GetFrame() - sVictimFrame[i] >= 0 &&
+        BtlChar_GetFrame() - sVictimFrame[i] <= 60 && !BtlChar_IsDead(BtlChar_Get(sVictim[i]))) {
+        return Bt3TagTeam_GetRealObjId(sVictim[i]);
+    }
+    return BtlCharApi_GetOpponentObjId(objId);
 }

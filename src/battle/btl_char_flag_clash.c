@@ -664,6 +664,16 @@ static void BtlClash_UpdateSlot(s32 slot) {
     }
     switch (*state) {
     case 0:
+#ifdef PORT
+        /* (Tag Team, playtest 2026-11-09d: an idle slot let out ITS pair from their clash actions every frame. With two
+           slots one fighter can be in both pairs (0 clashing with 3 in slot 0, and 3 the target of 2 in slot 1): the
+           idle slot 1 then cut fighter 3's clash with 0 the frame after it started, just before the quicktime. With Tag
+           Team the fighters left in a clash action without a running clash are let out once, after every slot has run,
+           in BtlClash_Update.) */
+        if (Bt3TagTeam_Enabled()) {
+            break;
+        }
+#endif
         BtlClash_HoldClashA(lo);
         BtlClash_HoldClashA(hi);
         BtlClash_EndActionFA(lo);
@@ -693,6 +703,20 @@ static void BtlClash_UpdateSlot(s32 slot) {
         break;
     }
 #ifdef PORT
+    {   /* BT3_TRACE_SEQ (testing): a slot's state changes */
+        static s32 prevState[8];
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (slot < 8 && prevState[slot] != *state && getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: clash %d: %d-%d state %d -> %d (actions 0x%X 0x%X), fight frame %d%c", (int)slot, (int)lo, (int)hi,
+                   (int)prevState[slot], (int)*state, (int)BtlAct_GetCurrent(BtlChar_Get(lo)),
+                   (int)BtlAct_GetCurrent(BtlChar_Get(hi)), (int)BtlChar_GetFrame(), 10);
+        }
+        if (slot < 8) {
+            prevState[slot] = *state;
+        }
+    }
     if (*state != 0 && Bt3TagTeam_Enabled()) {
         /* Tag Team (playtest 2026-11-09, owner's rule): a clash (a beam struggle above all) is a connected sequence of
            its two fighters, like a throw: its cameras only in their quadrants (the full-screen priority of their cuts
@@ -755,7 +779,9 @@ void BtlClash_Update(void) {
                     extern char *getenv(const char *);
                     extern int printf(const char *, ...);
                     if (getenv("BT3_TRACE_SEQ") != NULL) { /* (testing) */
-                        printf("bt3: clash: fighter %d let out of a clash action of no clash%c", (int)f, 10);
+                        extern s32 BtlChar_GetFrame(void);
+                        printf("bt3: clash: fighter %d let out of a clash action of no clash (action 0x%X, fight frame %d)%c",
+                               (int)f, (int)BtlAct_GetCurrent(BtlChar_Get(f)), (int)BtlChar_GetFrame(), 10);
                     }
                 }
                 BtlClash_HoldClashA(f);

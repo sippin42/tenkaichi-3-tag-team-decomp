@@ -418,6 +418,17 @@ static void Port_Watchdog(unsigned vblanks, int battle) {
             same = 1; /* (testing: the report, as if the fight had stopped at that blank) */
         }
     }
+    {   /* (not while a stage change runs, up to 20 s: the destroyed stage's transition holds every fighter still with
+           the demo camera on, about 4 s; seen as a false report with the build of part 32, 2026-11-09 03:07, and
+           reproduced with BT3_TEST_STAGECHANGE) */
+        extern int BtlScene_PortIsLoading(void);
+        PORT_HOST static int loading;
+        loading = BtlScene_PortIsLoading() ? loading + 1 : 0;
+        if (loading > 0 && loading < 1200) {
+            same = 0;
+            sWdFrameStill = 0;
+        }
+    }
     {   /* (not when a team is already out: the fight's final K.O. holds every fighter still for a few seconds by
            design; seen as false reports in 2 of 20 restarts, 2026-11-09) */
         extern int Bt3TagTeam_IsTeamOut(int team);

@@ -350,6 +350,16 @@ s32 DemoCam_IsActive(void) {
     return 0;
 }
 
+#ifdef PORT
+/* DemoCam_IsActive without its side effect (a pending stop request is not carried out here). */
+s32 DemoCam_PortIsPlaying(void) {
+    if (gDemoCam->fixed != 0) {
+        return 1;
+    }
+    return gDemoCam->anim != NULL && (gDemoCam->flags & DEMO_CAM_PLAYING) && !(gDemoCam->flags & DEMO_CAM_STOP);
+}
+#endif
+
 /* 1 when an animation is selected, else whether the fixed pose is on. */
 s32 DemoCam_IsInUse(void) {
     if (gDemoCam->anim != NULL) {

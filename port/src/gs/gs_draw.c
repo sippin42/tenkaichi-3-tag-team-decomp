@@ -1919,6 +1919,13 @@ void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
         }
         if (type == 6 && !d.mode[0] && y1 - y0 >= 400.0f && !battleText) {
             pivot = -1.0f;
+        } else if (type == 6 && !d.mode[0] && !gPortMenuMode && !battleText && (x0 <= 0.5f || (x0 >= 255.5f && x0 <= 256.5f)) &&
+                   x1 - x0 >= 255.0f && x1 - x0 <= 256.5f && (y0 <= 0.5f || (y0 >= 223.5f && y0 <= 224.5f)) &&
+                   y1 - y0 >= 223.0f && y1 - y0 <= 224.5f) {
+            /* (a Tag Team quadrant's fill, the grey veil of a blinded fighter, src/battle/eft_aa.c: it covers its quadrant,
+               as the half screen's veil, full height, covers its half; narrowed about the middle it fell short of the
+               quadrant's outer edge, playtest 2026-11-09d #4) */
+            pivot = -1.0f;
         } else if (gsAnchor >= GS_ANCHOR_QUAD) {
             /* a Tag Team quadrant HUD piece: about its quadrant's edge or middle (see GsGpu_Native) */
             pivot = (float)(gsAnchor - GS_ANCHOR_QUAD - 0x10000) / 16.0f;

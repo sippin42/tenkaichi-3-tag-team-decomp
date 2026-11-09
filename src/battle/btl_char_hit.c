@@ -1324,6 +1324,18 @@ void BtlHit_ApplyHit(HitChr *atk) {
     st = BtlAnim_GetFlags(state);
     if (af & 0x10000000) {
         yaw = BtlOpp_GetYaw(atk);
+#ifdef PORT
+        if (Bt3TagTeam_Enabled() && atk->status.target != BtlOpp_GetPlayer(atk)) {
+            /* (Tag Team, the PS2 mod's patch 42: a wave's push away from its owner, towards the fighter it reached,
+               not towards the owner's target; playtest 2026-11-09d #2) */
+            extern float atan2f(float y, float x);
+            Vec4 d;
+            Vec4_Sub(&d, &BtlChar_GetPos(def)->pos, &BtlChar_GetPos(atk)->pos);
+            if (__builtin_fabsf(d.x) >= 0.0001f || __builtin_fabsf(d.z) >= 0.0001f) {
+                yaw = atan2f(d.x, d.z);
+            }
+        }
+#endif
     } else {
         yaw = BtlChar_GetPos(atk)->yaw;
     }

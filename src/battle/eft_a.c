@@ -115,6 +115,17 @@ EftHitRec *EftHit_GetNew(void) {
     return &gEftHitList->rec[gEftHitList->count];
 }
 
+#ifdef PORT
+/* Tag Team (playtest 2026-11-09d #2, the PS2 mod's patch 52): the fighter object each record of the list touched (the
+   fighter pass, eft_det_a.c), -1 none; a technique's impact on a fighter is placed on it, not on its owner's target. */
+static s32 sPortHitVictim[EFT_HIT_MAX];
+void EftHit_PortSetVictim(s32 idx, s32 objId) {
+    if (idx >= 0 && idx < EFT_HIT_MAX) {
+        sPortHitVictim[idx] = objId;
+    }
+}
+#endif
+
 /* Completes a record from its source (technique) or attack (blast) and appends it; nothing while time is stopped. */
 void EftHit_Add(EftHitRec *rec) {
     if (BtlScene_IsTimeStopped()) {
@@ -123,6 +134,9 @@ void EftHit_Add(EftHitRec *rec) {
     if (gEftHitList->count >= EFT_HIT_MAX) {
         gEftHitList->count = 0;
     }
+#ifdef PORT
+    sPortHitVictim[gEftHitList->count] = -1;
+#endif
     if (rec->src != NULL) {
         rec->objId = rec->src->objId;
         rec->unkF0 = rec->src->unk8;
@@ -939,7 +953,19 @@ void EftHit_SpawnTechImpact(EftHitRec *rec) {
             if (rec->task->flags & EFT_TASK_MULTI) {
                 if (EftHit_IsRushHit(rec)) {
                     spawn = 1;
+#ifdef PORT
+                    {   /* (Tag Team: on the fighter the technique touched, which need not be its owner's target) */
+                        extern int Bt3TagTeam_Enabled(void);
+                        s32 idx = rec - gEftHitList->rec;
+                        if (Bt3TagTeam_Enabled() && idx >= 0 && idx < EFT_HIT_MAX && sPortHitVictim[idx] >= 0) {
+                            BtlCharApi_GetNodePos(sPortHitVictim[idx], 0x11, &pos);
+                        } else {
+                            BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(rec->objId), 0x11, &pos);
+                        }
+                    }
+#else
                     BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(rec->objId), 0x11, &pos);
+#endif
                 } else if (EftHit_GetHitCount(rec) == 1) {
                     spawn = 1;
                 }

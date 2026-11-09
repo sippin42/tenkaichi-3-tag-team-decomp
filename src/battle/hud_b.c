@@ -125,6 +125,13 @@ extern HudBObj *BtlCtrl_GetObj(s32 side);
 extern s32 BtlSide_GetBlastMax(s32 side);
 extern s32 BtlSide_IsPoweredUp(s32 side);
 extern s32 BtlCtrl_IsActiveDead(s32 side);
+#ifdef PORT
+/* (Tag Team: the fighter a side of the panel being drawn shows, hud_a.c; the side itself otherwise) */
+extern s32 Hud_PortSideFighter(s32 side);
+#define HUDB_FIGHTER(side) Hud_PortSideFighter(side)
+#else
+#define HUDB_FIGHTER(side) (side)
+#endif
 
 /* The six markers of the health bars in reserve (sprites 9..14): one lit per full bar above the bar on show; the
  * one just used up fades out with hpBarFade. Called by HudGauge_DrawHpBarCount, i.e. at draw time. */
@@ -277,7 +284,7 @@ void HudGauge_UpdateAura(void) {
     HudBSprite *spr;
     Ramp *ramp;
 
-    if (BtlSide_IsPoweredUp(gHudGauge->side) && !BtlCtrl_IsActiveDead(gHudGauge->side)) {
+    if (BtlSide_IsPoweredUp(HUDB_FIGHTER(gHudGauge->side)) && !BtlCtrl_IsActiveDead(HUDB_FIGHTER(gHudGauge->side))) {
         gHudGauge->auraAlpha[gHudGauge->side] += 0x10;
         if (gHudGauge->auraAlpha[gHudGauge->side] > 0x80) {
             gHudGauge->auraAlpha[gHudGauge->side] = 0x80;
@@ -316,7 +323,7 @@ void HudGauge_UpdateAura(void) {
     HudSprite_InitPlain(spr, 0, 0, 0xFF, (u8)((f32)gHudGauge->auraAlpha[gHudGauge->side] * 0.0078125f * 44.0f));
     HudSprite_SetRect(spr, 0, 0x180, 0, 0x6C);
     ramp = &gHudGauge->lowHpPulse[gHudGauge->side];
-    if (gHudGauge->hp[gHudGauge->side] <= 10000 && !BtlCtrl_IsActiveDead(gHudGauge->side)) {
+    if (gHudGauge->hp[gHudGauge->side] <= 10000 && !BtlCtrl_IsActiveDead(HUDB_FIGHTER(gHudGauge->side))) {
         if (!HUDG_PAUSED() && Ramp_Step(ramp)) {
             if (ramp->value == 0.0f) {
                 Ramp_Start(ramp, 0.5f, 0.0f, 1.0f);
@@ -538,7 +545,7 @@ void HudGauge_UpdateBlast(void) {
         { 0x00, 0x20, 0x00, 0x20 }, { 0x20, 0x40, 0x00, 0x20 }, { 0x40, 0x60, 0x00, 0x20 }, { 0x60, 0x80, 0x00, 0x20 },
         { 0x00, 0x20, 0x20, 0x40 }, { 0x20, 0x40, 0x20, 0x40 }, { 0x40, 0x60, 0x20, 0x40 }, { 0x60, 0x80, 0x20, 0x40 },
     };
-    s32 max = BtlSide_GetBlastMax(gHudGauge->side);
+    s32 max = BtlSide_GetBlastMax(HUDB_FIGHTER(gHudGauge->side));
     HudBSprite *spr;
     u32 n;
     s32 r;
@@ -999,7 +1006,7 @@ void HudGauge_DrawFace(HudBGroup *node) {
             /* (PC build: a fighter's face sheet has two pictures, one drawn for the left place and one for the right;
                with the sides swapped the picture is the one of the place, not of the side) */
             HudSprite_InitTex(spr, gHudGauge->faceRes[gHudGauge->side], HUD_SCR(gHudGauge->side), 0);
-            if (BtlCtrl_GetObj(gHudGauge->side)->unkA40 & 0x40000) {
+            if (BtlCtrl_GetObj(HUDB_FIGHTER(gHudGauge->side))->unkA40 & 0x40000) {
                 HudSprite_SetColor(spr, 0x80, 0x50, 0x70, 0x80);
             } else {
                 HudSprite_SetColor(spr, 0x80, 0x80, 0x80, 0x80);

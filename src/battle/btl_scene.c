@@ -633,6 +633,26 @@ void BtlScene_CheckStageChange(void) {
     s32 attr;
     s32 mode;
 
+#ifdef PORT
+    {   /* BT3_TEST_STAGECHANGE=<fight frame> (testing): a stage change asked for at that frame of the fight */
+        extern char *getenv(const char *);
+        extern int atoi(const char *);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TEST_STAGECHANGE") != NULL && BtlChar_GetFrame() == atoi(getenv("BT3_TEST_STAGECHANGE"))) {
+            extern s32 BtlLoad_RequestStageChange(s32 stage);
+            extern s32 Battle_GetStage(void);
+            extern int printf(const char *, ...);
+            /* (BT3_TEST_STAGECHANGE_TO=<stage>: straight to that stage, for a stage without a destroyed version) */
+            s32 to = getenv("BT3_TEST_STAGECHANGE_TO") != NULL ? atoi(getenv("BT3_TEST_STAGECHANGE_TO")) : -1;
+            printf("bt3: test: stage change asked for (stage %d -> %d)%c", (int)Battle_GetStage(), (int)to, 10);
+            if (to >= 0) {
+                BtlLoad_RequestStageChange(to);
+            } else {
+                BtlScene_RequestStageChange();
+            }
+        }
+    }
+#endif
     if (list == NULL) {
         return;
     }
@@ -899,5 +919,10 @@ void BtlScene_UpdateRecords(void) {
 /* 1 while the battle's pause menu holds the fight (the softlock watchdog, port/src/headless.c, skips that time). */
 s32 BtlScene_PortIsPaused(void) {
     return (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) != 0;
+}
+
+/* 1 while a stage job runs (a stage change: the destroyed stage's transition; the fighters wait for it). */
+s32 BtlScene_PortIsLoading(void) {
+    return (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) != 0;
 }
 #endif

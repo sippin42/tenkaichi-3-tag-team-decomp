@@ -284,6 +284,17 @@ s32 BtlLoad_StepStageReload(BtlJob *job) {
 /* Job: in-battle stage change, with the transition scene and a fade out / in. */
 s32 BtlLoad_StepStageChange(BtlJob *job) {
     BattleRes *res = BATTLE_RES;
+#ifdef PORT
+    {   /* BT3_TRACE_SEQ (testing): the stage change's steps */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static s32 last = -1;
+        if (job->state != last && getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: stage change: step %d%c", (int)job->state, 10);
+        }
+        last = job->state;
+    }
+#endif
 
     switch (job->state) {
     case 0:

@@ -1339,6 +1339,13 @@ void EftBlind_Draw(void) {
             for (v = 0; v < 4; v++) {
                 s32 w = Bt3TagTeam_ViewFighter(v);
                 f32 a = w >= 0 ? EFT_BLIND_CLAMP(BtlCharApi_GetBlindRatio(Bt3TagTeam_GetRealObjId(w)) * 255.0f) : 0.0f;
+                {   /* BT3_TEST_BLIND_VIEWS=<mask> (testing, drawing only): those quadrants' veils always on */
+                    extern char *getenv(const char *);
+                    extern int atoi(const char *);
+                    if (getenv("BT3_TEST_BLIND_VIEWS") != NULL && (atoi(getenv("BT3_TEST_BLIND_VIEWS")) & (1 << v))) {
+                        a = 160.0f;
+                    }
+                }
                 if (a > 0.0f) {
                     EftBlind_DrawOverlay(0x10 + v, 0, a);
                 }

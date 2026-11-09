@@ -1033,6 +1033,14 @@ void EftDet_FighterPass(void) {
                         extern void Port_TraceHit(s32 owner, s32 target);
                         Port_TraceHit(list->rec[i].objId, target);
                     }
+                    if (!taken) { /* (the first fighter it touched: its impact is placed there, eft_a.c) */
+                        extern void EftHit_PortSetVictim(s32 idx, s32 objId);
+                        EftHit_PortSetVictim(i, target);
+                        if (own >= 0) {
+                            extern void Bt3TagTeam_SetVictim(int i, int victim);
+                            Bt3TagTeam_SetVictim(own, cand[c]);
+                        }
+                    }
 #endif
 #ifdef PORT
                     if (taken) { /* (an area skill's other enemies, above) */

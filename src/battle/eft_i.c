@@ -711,7 +711,20 @@ have_rate:
                 Vec4_Copy(&p, &nodes->n[slot][half].pos);
             }
         } else if (sel == 6) {
+#ifdef PORT
+            /* (Tag Team, playtest 2026-11-09d #2: the part placed "on the opponent" goes on the fighter the owner's
+               technique reached, not on its target; Bt3TagTeam_VictimObjOf gives the target when it reached nobody) */
+            extern int Bt3TagTeam_VictimObjOf(int objId);
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            BtlCharApi_GetNodePos(Bt3TagTeam_VictimObjOf(objId), 3, &p);
+            if (getenv("BT3_TRACE_HITS") != NULL) { /* (testing) */
+                printf("bt3: effect part of object %d on the opponent: object %d (target object %d)%c", (int)objId,
+                       (int)Bt3TagTeam_VictimObjOf(objId), (int)BtlCharApi_GetOpponentObjId(objId), 10);
+            }
+#else
             BtlCharApi_GetNodePos(BtlCharApi_GetOpponentObjId(objId), 3, &p);
+#endif
         } else {
             Vec4_Copy(&p, pos);
         }
