@@ -75,6 +75,13 @@ extern s32 BtlCharApi_IsLockedOn(s32 objId);
 extern s32 BtlCharApi_IsChargingKiBlast(s32 objId);
 extern s32 BtlCharApi_IsInClashA(s32 objId);
 extern f32 BtlCharApi_GetClashBias(void);
+#ifdef PORT
+/* (Tag Team: the bias of the clash slot the struggle's team-0 fighter is in, btl_char_flag_clash.c) */
+extern f32 BtlClash_PortBiasOf(s32 objId);
+#define EFT_STRUGGLE_BIAS(w) (Bt3TagTeam_Enabled() ? BtlClash_PortBiasOf((w)->arg.rec[0].objId) : BtlCharApi_GetClashBias())
+#else
+#define EFT_STRUGGLE_BIAS(w) BtlCharApi_GetClashBias()
+#endif
 extern void BtlCharApi_GetDeflectDir(s32 objId, EftRVec *out);
 extern void BtlCharApi_PlaySoundAt(EftRVec *pos, s32 kind, s32 id, f32 near, f32 far);
 
@@ -206,6 +213,39 @@ s32 EftStruggle_IsActive(void) {
 }
 
 #ifdef PORT
+/* Tag Team (playtest 2026-11-09g #3): up to two struggles at once, one per clash slot. The console's list held one task
+   and EftDet_ClashPass started a struggle only when none existed: a second pair's beams never became a struggle (no
+   heads held at the struggle point: they flew on and ran out). Each struggle task is kept here with its own two
+   powers; its point follows its own clash slot's bias (BtlClash_PortBiasOf). */
+static EftRTask *sPortStruggleTask[2];
+static f32 sPortStrugglePow[2][2];
+static s32 EftStruggle_PortSlotOf(EftRTask *task) {
+    s32 k;
+    for (k = 0; k < 2; k++) {
+        if (sPortStruggleTask[k] == task) {
+            return k;
+        }
+    }
+    return -1;
+}
+/* 1 while a struggle runs with either object in it (Tag Team), else EftStruggle_IsActive. */
+s32 EftStruggle_PortIsActiveFor(s32 objA, s32 objB) {
+    s32 k;
+    if (!Bt3TagTeam_Enabled()) {
+        return EftStruggle_IsActive();
+    }
+    for (k = 0; k < 2; k++) {
+        EftRTask *task = sPortStruggleTask[k];
+        if (task != NULL && !EFT_TASK_IS_DEAD(task)) {
+            EftStruggle *w = task->work;
+            if (w->arg.rec[0].objId == objA || w->arg.rec[1].objId == objA || w->arg.rec[0].objId == objB ||
+                w->arg.rec[1].objId == objB) {
+                return 1;
+            }
+        }
+    }
+    return sPortStruggleTask[0] != NULL && sPortStruggleTask[1] != NULL; /* (both places taken) */
+}
 static s32 sPortStruggleObj[2] = {-1, -1};
 /* The two objects of the struggle about to end (btl_char_flag_clash.c, just before EftStruggle_End). */
 void EftStruggle_PortSetPair(s32 objA, s32 objB) {
@@ -226,6 +266,21 @@ void EftStruggle_End(s32 winner) {
         return;
     }
     task = gEftStruggle->list->first;
+#ifdef PORT
+    if (Bt3TagTeam_Enabled() && sPortStruggleObj[0] >= 0) { /* (the struggle of this pair: EftStruggle_PortSetPair) */
+        s32 k;
+        for (k = 0; k < 2; k++) {
+            EftRTask *t2 = sPortStruggleTask[k];
+            if (t2 != NULL && !EFT_TASK_IS_DEAD(t2)) {
+                EftStruggle *w2 = t2->work;
+                if ((w2->arg.rec[0].objId == sPortStruggleObj[0] || w2->arg.rec[0].objId == sPortStruggleObj[1]) &&
+                    (w2->arg.rec[1].objId == sPortStruggleObj[0] || w2->arg.rec[1].objId == sPortStruggleObj[1])) {
+                    task = t2;
+                }
+            }
+        }
+    }
+#endif
     if (task == NULL) {
         return;
     }
@@ -440,7 +495,12 @@ void EftStruggleMgr_Init(EftRTask *task) {
     gEftStruggle->side[0].objId = 0;
     gEftStruggle->side[1].power = 1.0f;
     gEftStruggle->side[1].objId = 1;
+#ifdef PORT
+    gEftStruggle->list = BtlTask_CreateChildList(task, Bt3TagTeam_Enabled() ? 2 : 1, sizeof(EftStruggle));
+    sPortStruggleTask[0] = sPortStruggleTask[1] = NULL;
+#else
     gEftStruggle->list = BtlTask_CreateChildList(task, 1, sizeof(EftStruggle));
+#endif
 }
 
 /* Manager term. */
@@ -505,7 +565,17 @@ void EftStruggle_Init(EftRTask *task, EftStruggleArg *arg) {
                                      : gEftStruggle->side[1].power;
     }
     one = 1.0f;
-    w->bias = (BtlCharApi_GetClashBias() + one) * 0.5f;
+#ifdef PORT
+    if (Bt3TagTeam_Enabled()) {
+        s32 k = sPortStruggleTask[0] == NULL ? 0 : sPortStruggleTask[1] == NULL ? 1 : -1;
+        if (k >= 0) {
+            sPortStruggleTask[k] = task;
+            sPortStrugglePow[k][0] = r0->src->def->power;
+            sPortStrugglePow[k][1] = r1->src->def->power;
+        }
+    }
+#endif
+    w->bias = (EFT_STRUGGLE_BIAS(w) + one) * 0.5f;
     if (w->bias < 0.0f) {
         w->bias = 0.0f;
     }
@@ -525,6 +595,11 @@ void EftStruggle_Init(EftRTask *task, EftStruggleArg *arg) {
 /* Task term: lets the spark end. */
 void EftStruggle_Term(EftRTask *task) {
     EftStruggle *w = task->work;
+#ifdef PORT
+    if (EftStruggle_PortSlotOf(task) >= 0) {
+        sPortStruggleTask[EftStruggle_PortSlotOf(task)] = NULL;
+    }
+#endif
 
     EftClashSpark_Stop(w->spark);
 }
@@ -599,7 +674,13 @@ void EftStruggle_Step(EftRTask *task) {
         p0 = p1;
         p1 = tmp;
     }
-    w->bias = (BtlCharApi_GetClashBias() + t) * 0.5f;
+#ifdef PORT
+    if (EftStruggle_PortSlotOf(task) >= 0) { /* (Tag Team: this struggle's own powers) */
+        p0 = sPortStrugglePow[EftStruggle_PortSlotOf(task)][0];
+        p1 = sPortStrugglePow[EftStruggle_PortSlotOf(task)][1];
+    }
+#endif
+    w->bias = (EFT_STRUGGLE_BIAS(w) + t) * 0.5f;
     if (w->bias < 0.0f) {
         w->bias = 0.0f;
     }

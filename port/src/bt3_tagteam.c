@@ -229,6 +229,12 @@ void Bt3TagTeam_ResetTargets(void) {
                 sTarget[sTarget[0]] = 0;
             }
         }
+        if (getenv("BT3_TEST_TARGET2") != 0) { /* (testing: the same for fighter 2, e.g. 1 for two cross pairs) */
+            sTarget[2] = atoi(getenv("BT3_TEST_TARGET2"));
+            if (sTarget[2] >= 0 && sTarget[2] < 4) {
+                sTarget[sTarget[2]] = 2;
+            }
+        }
     }
 }
 

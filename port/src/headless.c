@@ -227,12 +227,18 @@ int __wrap_Progress_Main(int arg) {
         printf("bt3: attract-demo battle\n");
         /* BT3_CHARA=<id> (and BT3_COSTUME=<n>, BT3_VARIANT=1 for the damaged model): side 0's fighter of the demo
            battle, for looking at one character's model without going through the menus */
+        extern struct { int chara, costume, variant; } GAME_PTR BattleSide_GetMember(int side, int index);
         if (getenv("BT3_CHARA") != NULL) {
-            extern struct { int chara, costume, variant; } GAME_PTR BattleSide_GetMember(int side, int index);
             BattleSide_GetMember(0, 0)->chara = atoi(getenv("BT3_CHARA"));
             BattleSide_GetMember(0, 0)->costume = getenv("BT3_COSTUME") != NULL ? atoi(getenv("BT3_COSTUME")) : 0;
             BattleSide_GetMember(0, 0)->variant = getenv("BT3_VARIANT") != NULL;
             printf("bt3: side 0 is character %d, costume %d\n", BattleSide_GetMember(0, 0)->chara, BattleSide_GetMember(0, 0)->costume);
+        }
+        if (getenv("BT3_CHARA1") != NULL) { /* (the same for side 1's fighter) */
+            BattleSide_GetMember(1, 0)->chara = atoi(getenv("BT3_CHARA1"));
+            BattleSide_GetMember(1, 0)->costume = 0;
+            BattleSide_GetMember(1, 0)->variant = 0;
+            printf("bt3: side 1 is character %d\n", BattleSide_GetMember(1, 0)->chara);
         }
     }
     fflush(stdout);

@@ -2110,6 +2110,13 @@ s32 BtlSide_GetSwitchTargetHpMax(s32 side) {
 s32 BtlSide_GetParamUnk2C(s32 side) {
     BtlCapiBChr *chr = BtlChar_FindBySide(side);
 
+#ifdef PORT
+    /* (Tag Team, playtest 2026-11-09g #1, the owner's crash in the HUD's update: the fighter has no object while its
+       model is being changed) */
+    if (chr != NULL && BtlChar_GetObj(chr) == NULL) {
+        return 0;
+    }
+#endif
     if (chr != NULL) {
         return BtlParam_GetGaugeB(chr);
     }

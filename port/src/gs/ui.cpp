@@ -2224,25 +2224,29 @@ static void controls_tab(void) {
     if (Port_Setting("tagteam", 0) != 0 && ImGui::CollapsingHeader("Tag Team test controllers (testing)")) {
         // (playtest 2026-11-09f #0: with two controllers, an extra fighter on the same controller as player 1 or 2; both
         // fighters on it obey it at once. Takes effect at the next fight's start.)
-        static const char *const kWho[2] = {"Fighter 3 (player 1's partner)", "Fighter 4 (player 2's partner)"};
-        static const char *const kKey[2] = {"test_pad_actor2", "test_pad_actor3"};
-        static const char *const kPad[3] = {"CPU", "Player 1's controller", "Player 2's controller"};
-        for (int f = 0; f < 2; f++) {
+        // (playtest 2026-11-09f, the owner's request: EACH of the four fighters CPU / controller 1 / controller 2, e.g.
+        // controller 1 on fighters 1 and 3, controller 2 on fighters 2 and 4, no CPU at all)
+        static const char *const kWho[4] = {"Fighter 1 (player 1)", "Fighter 2 (player 2)", "Fighter 3 (player 1's partner)",
+                                            "Fighter 4 (player 2's partner)"};
+        static const char *const kKey[4] = {"test_pad_actor0", "test_pad_actor1", "test_pad_actor2", "test_pad_actor3"};
+        static const char *const kPad[4] = {"As the game sets it", "Controller 1", "Controller 2", "CPU"};
+        static const int kVal[4] = {-1, 0, 1, 9};
+        for (int f = 0; f < 4; f++) {
             int v = Port_Setting(kKey[f], -1);
-            int cur = v == 0 ? 1 : v == 1 ? 2 : 0;
+            int cur = v == 0 ? 1 : v == 1 ? 2 : v == 9 ? 3 : 0;
             ImGui::SetNextItemWidth(U(220.0f));
             if (ImGui::BeginCombo(kWho[f], kPad[cur])) {
-                for (int k = 0; k < 3; k++) {
+                for (int k = 0; k < 4; k++) {
                     if (ImGui::Selectable(kPad[k], cur == k)) {
-                        Port_SettingSave(kKey[f], k - 1);
+                        Port_SettingSave(kKey[f], kVal[k]);
                         Port_SettingsWrite();
                     }
                 }
                 ImGui::EndCombo();
             }
         }
-        ImGui::TextDisabled("A testing tool: a fighter on a player's controller moves with that player, both at once.");
-        ImGui::TextDisabled("Takes effect when the next fight starts.");
+        ImGui::TextDisabled("A testing tool: fighters on the same controller move with it, all at once. \"As the game sets it\":");
+        ImGui::TextDisabled("fighters 1 / 2 as chosen in the menus, 3 / 4 CPU. Takes effect when the next fight starts.");
     }
     ImGui::TextDisabled("Choose a binding, then press the new key or button. Esc keeps it, Delete clears it;");
     ImGui::TextDisabled("with a controller, press nothing for five seconds to keep it.");

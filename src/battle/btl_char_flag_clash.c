@@ -300,6 +300,22 @@ void BtlClash_SetPathCut(s32 holder, s32 n) {
     }
 }
 
+#ifdef PORT
+/* (Tag Team, playtest 2026-11-09g #3: the balance of the clash slot that fighter object objId is in, for its beam
+   struggle (eft_r.c); the console's single clash balance is slot 0's) */
+f32 BtlClash_PortBiasOf(s32 objId) {
+    extern int Bt3TagTeam_FighterOfObj(int objId);
+    s32 f = Bt3TagTeam_FighterOfObj(objId), slot, lo, hi;
+    for (slot = 0; slot < ClashSlotCount(); slot++) {
+        ClashPair(slot, &lo, &hi);
+        if (f == lo || f == hi) {
+            return gBtlChars->clashA[slot].bias;
+        }
+    }
+    return gBtlChars->clashA[0].bias;
+}
+#endif
+
 /* Squashes the clash balance into -0.8..0.8: x / (|x| + 1) with x = lead / 20. */
 f32 BtlClash_CalcBias(s32 lead) {
     f32 x = lead * 0.05f;

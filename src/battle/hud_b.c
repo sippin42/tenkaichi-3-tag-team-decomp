@@ -984,6 +984,17 @@ void HudGauge_ClearFaceTexMark(void) {
     s32 i;
 
     for (i = 0; i < 2; i++) {
+#ifdef PORT
+        /* (Tag Team, playtest 2026-11-09g #1, the owner's crash: the OTHER side's face sheet is the one kept from its last
+           draw, possibly of another panel bank's fighter whose model has changed since (freed, its texture table
+           gone): taken fresh from that side's object, and left alone without a texture table) */
+        if (gHudGauge->obj[i] != NULL) {
+            gHudGauge->faceRes[i] = gHudGauge->obj[i]->faceRes;
+        }
+        if (gHudGauge->faceRes[i] != NULL && gHudGauge->faceRes[i]->tex == NULL) {
+            continue;
+        }
+#endif
         if (gHudGauge->faceRes[i] != NULL) {
             HudBTex *tex = gHudGauge->faceRes[i]->tex;
 

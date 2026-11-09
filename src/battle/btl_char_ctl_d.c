@@ -369,6 +369,9 @@ f32 BtlChar_GetSpacing(BtlCtlChr *chr, s32 mode) {
 }
 
 /* Keeps a held fighter (flag 0x97) attached to its holder (flag 0x8B): moves one so that the two hold nodes meet. */
+#ifdef PORT
+static void BtlChars_PortHoldPair(BtlCtlChr *holder, BtlCtlChr *held);
+#endif
 void BtlChars_UpdateHold(void) {
     Vec4 holderPos;
     Vec4 heldPos;
@@ -377,6 +380,55 @@ void BtlChars_UpdateHold(void) {
     BtlCtlChr *holder = NULL;
     s32 i;
 
+#ifdef PORT
+    {   /* (Tag Team, playtest 2026-11-09g #4: two throws at once, 0 holding 3 and 2 holding 1. The original keeps ONE holder
+           and ONE held fighter, the last of each in fighter order: 3 was attached to 2 and 1 to nobody. With Tag Team
+           each held fighter is attached to its own holder: its connected sequence's partner (Bt3TagTeam_SetPair), else
+           the only holder.) */
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_SeqPartner(int i);
+        if (Bt3TagTeam_Enabled() && BtlChar_GetCount() > 2) {
+            BtlCtlChr *holders[4];
+            s32 nh = 0, j;
+            for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+                BtlCtlChr *c = BtlChar_Get(i);
+                if (!BtlChar_IsFrozen(c) && BtlChar_TestFlag(c, 0x8B)) {
+                    holders[nh++] = c;
+                }
+            }
+            for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+                BtlCtlChr *c = BtlChar_Get(i);
+                BtlCtlChr *h = NULL;
+                s32 p;
+                if (BtlChar_IsFrozen(c) || !BtlChar_TestFlag(c, 0x97)) {
+                    continue;
+                }
+                p = Bt3TagTeam_SeqPartner(i);
+                for (j = 0; j < nh; j++) {
+                    if (p >= 0 && holders[j] == BtlChar_Get(p)) {
+                        h = holders[j];
+                    }
+                }
+                if (h == NULL && nh == 1) {
+                    h = holders[0];
+                }
+                if (h != NULL && h != c) {
+                    BtlChars_PortHoldPair(h, c);
+                    {   /* BT3_TRACE_SEQ (testing): who holds whom, when it changes */
+                        extern char *getenv(const char *);
+                        extern int printf(const char *, ...);
+                        static BtlCtlChr *last[4];
+                        if (last[i] != h && getenv("BT3_TRACE_SEQ") != NULL) {
+                            printf("bt3: hold: fighter %d held by fighter %d%c", (int)i, (int)(h == BtlChar_Get(0) ? 0 :
+                                   h == BtlChar_Get(1) ? 1 : h == BtlChar_Get(2) ? 2 : 3), 10);
+                        }
+                        last[i] = h;
+                    }
+                }
+            }
+            return;
+        }
+    }
+#endif
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlCtlChr *chr = BtlChar_Get(i);
 
@@ -418,6 +470,41 @@ void BtlChars_UpdateHold(void) {
         }
     }
 }
+
+#ifdef PORT
+/* BtlChars_UpdateHold's attachment, for one holder and one held fighter (the same code). */
+static void BtlChars_PortHoldPair(BtlCtlChr *holder, BtlCtlChr *held) {
+    Vec4 holderPos;
+    Vec4 heldPos;
+    Vec4 delta;
+    BtlCtlObj *holderObj = BtlChar_GetObj(holder);
+    BtlCtlObj *heldObj = BtlChar_GetObj(held);
+    s32 node = heldObj->holdNode;
+
+    BtlCharApi_GetNodePos(holder->objId, 0x34, &holderPos);
+    BtlCharApi_GetNodePos(held->objId, node, &heldPos);
+    if (BtlChar_TestFlag(holder, 0x9B)) {
+        Vec4_Sub(&delta, &heldPos, &holderPos);
+        if (BtlChar_TestFlag(held, 0x34)) {
+            Vec4_Scale(&delta, &delta, 1.0f - heldObj->unkC84);
+        }
+        Vec4_Add(&BtlChar_GetPos(holder)->pos, &BtlChar_GetPos(holder)->pos, &delta);
+        BtlChar_PoseToObj(holder, 0);
+        BtlObjPose_CalcMatrices(holderObj);
+        BtlChar_ObjToPose(holder);
+    } else {
+        Vec4_Sub(&delta, &holderPos, &heldPos);
+        if (BtlChar_TestFlag(held, 0x34)) {
+            Vec4_Scale(&delta, &delta, 1.0f - heldObj->unkC84);
+        }
+        Vec4_Add(&BtlChar_GetPos(held)->pos, &BtlChar_GetPos(held)->pos, &delta);
+        BtlChar_PoseToObj(held, 0);
+        BtlObjPose_CalcMatrices(heldObj);
+        BtlChar_ObjToPose(held);
+        BtlChar_SetFlag(held, 0x23);
+    }
+}
+#endif
 
 /* Saves the current placement and the state of flags 0xF and 0xE for a later flag 0xF5 restore. */
 void BtlChar_SavePlacement(BtlCtlChr *chr) {

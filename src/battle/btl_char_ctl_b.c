@@ -79,6 +79,16 @@ void BtlChange_Update(void) {
 /* Queues a character model change (transformation, fusion, member switch) for a player. */
 void BtlChange_RequestChara(s32 player, s32 chara, s32 costume, s32 variant, s32 animChara, s32 unk18, s32 voiceChara) {
     BtlChangeReq *req = BtlChange_Alloc();
+#ifdef PORT
+    {   /* BT3_TRACE_SEQ (testing): every model change asked for */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: change: player %d chara %d costume %d variant %d%s%c", (int)player, (int)chara, (int)costume,
+                   (int)variant, req == NULL ? " (NO SLOT)" : "", 10);
+        }
+    }
+#endif
 
     if (req != NULL) {
         req->player = player;

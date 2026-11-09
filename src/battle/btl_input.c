@@ -383,8 +383,12 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
         extra = getenv("BT3_TEST_BTN_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN_MASK")) : 0;
         every = getenv("BT3_TEST_BTN_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN_EVERY")) : 0;
     }
-    if (who >= 0 && every > 0 && (*(s32 *)((u8 *)chr + 8) == who || *(s32 *)((u8 *)chr + 8) == also)) {
+    if (who >= 0 && every > 0 && (*(s32 *)((u8 *)chr + 8) == who || *(s32 *)((u8 *)chr + 8) == also ||
+                                  getenv("BT3_TEST_BTN_ALL") != NULL)) { /* (_ALL: every fighter) */
         s32 phase = BtlChar_GetFrame() % every;
+        if (getenv("BT3_TEST_BTN_HOLD") != NULL && BtlChar_GetFrame() >= every) { /* (_HOLD: held from frame `every` on) */
+            return extra;
+        }
         if (getenv("BT3_TEST_BTN_DOUBLE") != NULL) { /* (two short presses: a double tap, e.g. the throw) */
             if (phase < 3 || (phase >= 6 && phase < 9)) {
                 return extra;

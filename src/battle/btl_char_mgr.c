@@ -364,16 +364,22 @@ void BtlChar_Reset(BtlMgrChr *chr) {
        the side's: a 4-pad stage only has to give it its own pad and drop this). */
     if (Bt3TagTeam_RosterIndex(chr->index) != 0) {
         chr->injectOn = 1;
-        {   /* Test controllers (F1 > Controls, playtest 2026-11-09f #0, a TESTING tool): test_pad_actor2 / _actor3 = 0 or 1
-               makes fighter 2 / 3 a human on player 1's / 2's controller, the same one as that player (both fighters
-               on it obey it at once); -1 (the default) a CPU as before. Read when the fighter is reset (a fight's
-               start); never online. */
-            extern int Port_Setting(const char *name, int def);
-            s32 tp = Port_Setting(chr->index == 2 ? "test_pad_actor2" : "test_pad_actor3", -1);
-            if ((tp == 0 || tp == 1) && (chr->index == 2 || chr->index == 3) && !Port_NetActive() && !Port_NetSession()) {
-                chr->injectOn = 0;
-                chr->pad = tp;
-            }
+    }
+    if (Bt3TagTeam_Enabled() && chr->index >= 0 && chr->index < 4 && !Port_NetActive() && !Port_NetSession()) {
+        /* Test controllers (F1 > Controls, playtest 2026-11-09f #0, a TESTING tool): test_pad_actor0..3 = 0 or 1 makes
+           that fighter a human on controller 1 / 2 (the game's pads 0 / 1: two fighters on one controller obey it at
+           once), 9 a CPU; -1 (the default) as the game set it (fighters 0 / 1 from the menus, 2 / 3 CPU). Read when
+           the fighter is reset (a fight's start); never online. */
+        extern int Port_Setting(const char *name, int def);
+        char key[20] = "test_pad_actor0";
+        s32 tp;
+        key[14] = (char)('0' + chr->index);
+        tp = Port_Setting(key, -1);
+        if (tp == 0 || tp == 1) {
+            chr->injectOn = 0;
+            chr->pad = tp;
+        } else if (tp == 9) {
+            chr->injectOn = 1;
         }
     }
     {   /* BT3_TEST_HUMAN0=1 (testing, headless): fighter 0 reads its pad even where the side is the CPU's (the
@@ -1581,6 +1587,26 @@ void BtlChars_UpdateInput(void) {
         gBtlChars->frame++;
         gBtlChars->frame &= 0x3FFFFFFF;
         gBtlChars->unk1C = BtlUtil_Max(gBtlChars->unk1C - 1, 0);
+#ifdef PORT
+        {   /* BT3_TRACE_PADS=<n> (testing): every n fight frames, each fighter's controller (-1 CPU), held buttons and action */
+            extern char *getenv(const char *);
+            extern int atoi(const char *);
+            extern int printf(const char *, ...);
+            static s32 every = -2;
+            if (every == -2) {
+                every = getenv("BT3_TRACE_PADS") != NULL ? atoi(getenv("BT3_TRACE_PADS")) : 0;
+            }
+            if (every > 0 && gBtlChars->frame % every == 0) {
+                s32 k;
+                printf("pads f%d:", (int)gBtlChars->frame);
+                for (k = 0; k < BtlChar_GetCount(); k++) {
+                    BtlMgrChr *c = BtlChar_Get(k);
+                    printf(" [%d pad %d act 0x%X]", (int)k, c->injectOn ? -1 : (int)c->pad, (int)BtlAct_GetCurrent(c));
+                }
+                printf("%c", 10);
+            }
+        }
+#endif
 #ifdef PORT
         {   /* (Tag Team: a demo camera left playing with no sequence is stopped, bt3_tagteam.c) */
             extern void Bt3TagTeam_DemoCamGuard(void);

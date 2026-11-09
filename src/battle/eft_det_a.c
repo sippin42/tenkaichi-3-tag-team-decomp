@@ -1321,7 +1321,13 @@ void EftDet_ClashPass(void) {
                                         BtlCharApi_SetHeldFlagAA(0);
                                         BtlCharApi_SetHeldFlagAA(1);
                                     }
+#ifdef PORT
+                                    /* (Tag Team, playtest 2026-11-09g #3: a struggle per pair, eft_r.c) */
+                                    extern s32 EftStruggle_PortIsActiveFor(s32 objA, s32 objB);
+                                    if (!EftStruggle_PortIsActiveFor(list->rec[i].objId, list->rec[j].objId)) {
+#else
                                     if (!EftStruggle_IsActive()) {
+#endif
                                         EftHit_SetTaskFlag(i, 0x100, list->rec[i].shape.hitPos);
                                         EftHit_SetTaskFlag(j, 0x100, list->rec[j].shape.hitPos);
                                         EftStruggle_Start(&list->rec[i].shape.hitPos, &list->rec[i], &list->rec[j]);
