@@ -1056,6 +1056,15 @@ void EftFlashMgr_Update(EftQTask *task) {
 
             if (!(gEftFlash->flags & 1)) {
                 EftFlash_Start(&arg);
+#ifdef PORT
+                extern int Bt3TagTeam_Enabled(void);
+                /* (Tag Team, playtest 2026-11-09e #2, the PS2 mod's patch 68: the loser is remembered by its own object,
+                   2 << i (0 -> 2, 1 -> 4 as the original, 2 -> 8, 3 -> 0x10); "anything but 0" named object 1, and a
+                   flash for fighter 2 / 3 waited on fighter 1's torn clothes until its 180-frame limit) */
+                if (Bt3TagTeam_Enabled() && i < 4) {
+                    gEftFlash->flags |= 2 << i;
+                } else
+#endif
                 if (i == 0) {
                     gEftFlash->flags |= 2;
                 } else {
@@ -1150,6 +1159,14 @@ void EftFlash_Update(EftQTask *task) {
                     break;
                 }
             }
+#ifdef PORT
+            if ((gEftFlash->flags & 8) && !BtlCharApi_GetMemberUnk60(2)) {
+                break; /* (objects 2 / 3, Tag Team: EftFlashMgr_Update) */
+            }
+            if ((gEftFlash->flags & 0x10) && !BtlCharApi_GetMemberUnk60(3)) {
+                break;
+            }
+#endif
         }
         w->arg.hold -= 1.0f;
         w->phase = 2;

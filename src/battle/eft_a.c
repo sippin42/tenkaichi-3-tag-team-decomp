@@ -366,8 +366,23 @@ s32 EftHit_ClashTech(EftHitRec *a, EftHitRec *b) {
     Vec4_Sub(&d, &b->prevPos, &a->prevPos);
     if (Vec3_Dot(&moveA, &d) > 0.0f && Vec3_Dot(&moveA, &moveB) < 0.0f) {
         result = 4;
+#ifdef PORT
+        {   /* (Tag Team, playtest 2026-11-09e #2, the PS2 mod's patch 68: the two beams' own owners' technique timers stop
+               for the struggle; by literal 0 / 1 a beam of fighter 2 / 3 ran on, reached its end and vanished during
+               the struggle, and a fighter not in it was stopped) */
+            extern int Bt3TagTeam_Enabled(void);
+            if (Bt3TagTeam_Enabled()) {
+                EftTechEvt_RequestStop(a->objId);
+                EftTechEvt_RequestStop(b->objId);
+            } else {
+                EftTechEvt_RequestStop(0);
+                EftTechEvt_RequestStop(1);
+            }
+        }
+#else
         EftTechEvt_RequestStop(0);
         EftTechEvt_RequestStop(1);
+#endif
     } else {
         Vec4_Sub(&d, &a->pos, &b->pos);
         result = 2;

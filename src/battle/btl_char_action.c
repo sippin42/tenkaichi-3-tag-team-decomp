@@ -807,6 +807,18 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f] && getenv("BT3_TEST_KILL_AFTER_FORM") == NULL) {
                 BtlMember_Damage(chr, 1000000, 0);
             }
+            {   /* BT3_TEST_LOWHP<f>=<fight frame> (testing): that fighter is left with 1500 health then (the next hit, e.g.
+                   an ultimate, knocks it out) */
+                extern s32 BtlCharApi_GetHp(s32 objId);
+                extern int Bt3TagTeam_GetRealObjId(int f);
+                char name[16] = "BT3_TEST_LOWHP0";
+                s32 hp;
+                name[14] = (char)('0' + f);
+                if (getenv(name) != NULL && BtlChar_GetFrame() == atoi(getenv(name)) &&
+                    (hp = BtlCharApi_GetHp(Bt3TagTeam_GetRealObjId(f))) > 1500) {
+                    BtlMember_Damage(chr, hp - 1500, 0);
+                }
+            }
             {   /* BT3_TEST_KILL_AFTER_FORM=<g> (with the above): the kill waits until fighter g has left its starting
                    form (a transformation finished), tried again every 30 frames */
                 extern int Bt3TagTeam_IsOut(int i), Bt3TagTeam_GetRealObjId(int f);

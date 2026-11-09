@@ -42,9 +42,15 @@ extern int BtlCharApi_HasCamPriority(int objId);
    while its camera still runs a cut of the sequence (playtest 2026-11-09b A: a throw's camera outlasted the
    sequence's hold and then took the full screen). */
 static int Bt3TagTeam_InOwnSequence(int i) {
+    extern int DemoCam_PortPlaysFor(void *obj);
+    extern void *BtlObj_Get(int id);
+    extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
     int obj = BtlChar_GetObjId(i);
+    /* (also while a demo camera of its own plays, playtest 2026-11-09e #1: an ultimate that knocked its victim out
+       ended the technique, the sequence ended after its hold, and the cinematic's camera, still playing, took the
+       full screen after the attacker) */
     return BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) || BtlCharApi_IsInRushSequence(obj) ||
-           BtlCharApi_HasCamPriority(obj);
+           BtlCharApi_HasCamPriority(obj) || DemoCam_PortPlaysFor(BtlObj_Get(Bt3TagTeam_GetRealObjId(i)));
 }
 
 /* Fighters a (attacker) and b (victim) take each other as target and enter a connected sequence (a throw or rush
@@ -87,10 +93,31 @@ void Bt3TagTeam_UpdateSequences(void) {
        or a rush of its own -- the Z counter / vanish war's face-on camera, the Dragon Homing finisher's stomp -- is in
        a connected sequence with the fighter it is fighting: their cameras in their own quadrants, the freeze on them
        only, as a throw. A technique's pre-cinematic keeps its own rule.) */
+    /* (playtest 2026-11-09e #3, the owner's rule: a character change -- a transformation, a fusion, a switch, actions
+       0xEC..0xF8 -- is a pre-cinematic: full screen, everyone stopped, as the original. A fighter that starts one leaves
+       its connected sequence and the 4 s after it (in or just after one, its camera stayed in its quadrant and the freeze
+       was only the pair's: the others' models were hidden and one of them could move)) */
     for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
-        int obj = BtlChar_GetObjId(i), o;
+        extern int BtlAct_GetCurrent(void *chr);
+        int act = BtlAct_GetCurrent(BtlChar_Get(i)), p = sSeqPartner[i];
+        if (act >= 0xEC && act <= 0xF8 && (p >= 0 || sSeqRecent[i] > 0)) {
+            if (p >= 0 && p < 4) {
+                sSeqPartner[p] = -1;
+                sSeqHold[p] = 0;
+                sSeqRecent[p] = 0;
+            }
+            sSeqPartner[i] = -1;
+            sSeqHold[i] = 0;
+            sSeqRecent[i] = 0;
+        }
+    }
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        extern int BtlAct_GetCurrent(void *chr);
+        int obj = BtlChar_GetObjId(i), o, act = BtlAct_GetCurrent(BtlChar_Get(i));
+        /* (not a character change, 0xEC..0xF8: a transformation, a fusion, a switch: the owner's rule, playtest
+           2026-11-09e #3: full screen, everyone stopped, as the original's pre-cinematic) */
         if (sSeqPartner[i] >= 0 || !BtlCharApi_HasCamPriority(obj) || BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) ||
-            BtlCharApi_IsInRushSequence(obj) || Bt3TagTeam_IsOut(i)) {
+            BtlCharApi_IsInRushSequence(obj) || Bt3TagTeam_IsOut(i) || (act >= 0xEC && act <= 0xF8)) {
             continue;
         }
         o = Bt3TagTeam_GetOpponent(i);
@@ -98,7 +125,6 @@ void Bt3TagTeam_UpdateSequences(void) {
             extern char *getenv(const char *name);
             if (getenv("BT3_TRACE_CAM") != 0) { /* (testing) */
                 extern int printf(const char *, ...);
-                extern int BtlAct_GetCurrent(void *chr);
                 printf("bt3: seq: whole-screen camera of fighter %d (action 0x%X) with fighter %d (action 0x%X)%c", i,
                        BtlAct_GetCurrent(BtlChar_Get(i)), o, BtlAct_GetCurrent(BtlChar_Get(o)), 10);
             }

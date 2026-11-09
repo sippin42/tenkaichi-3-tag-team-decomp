@@ -351,6 +351,13 @@ s32 DemoCam_IsActive(void) {
 }
 
 #ifdef PORT
+/* 1 while a demo camera plays attached to this object (a fighter's object), without DemoCam_IsActive's side effect. */
+s32 DemoCam_PortPlaysFor(void *obj) {
+    void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
+    return obj != NULL && owner == obj && gDemoCam->anim != NULL && (gDemoCam->flags & DEMO_CAM_PLAYING) &&
+           !(gDemoCam->flags & DEMO_CAM_STOP);
+}
+
 /* DemoCam_IsActive without its side effect (a pending stop request is not carried out here). */
 s32 DemoCam_PortIsPlaying(void) {
     if (gDemoCam->fixed != 0) {
