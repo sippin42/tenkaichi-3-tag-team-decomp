@@ -4924,7 +4924,8 @@ static void interp_remember(void) {
 }
 
 /* BT3_PRESENT_LOG=<file>: one line per picture shown: time in microseconds, kind (B in-between, R the real one
-   after it, S a picture shown alone), the vertical blank count. For measuring how evenly the pictures come. */
+   after it, S a picture shown alone), the vertical blank count, the game frame shown (the same one twice is a
+   repeat). For measuring how evenly the pictures come. */
 static void interp_present_log(char kind) {
     static FILE *fp;
     static int tried;
@@ -4938,7 +4939,7 @@ static void interp_present_log(char kind) {
         }
     }
     if (fp != NULL) {
-        fprintf(fp, "%llu %c %u\n", (unsigned long long)(gpu_now() / 1000ull), kind, gPortVBlanks);
+        fprintf(fp, "%llu %c %u %u\n", (unsigned long long)(gpu_now() / 1000ull), kind, gPortVBlanks, gGsFrame);
     }
 }
 

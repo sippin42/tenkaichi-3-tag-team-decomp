@@ -77,6 +77,7 @@ int Port_ClashSquare(void);                    // gs_input.c: Square counts as a
 void Port_ClashSquareSet(int on);
 int Port_ClashSquareX(void);                   // what a press is worth, in quarters of a point (4, 6, 7, 8)
 void Port_ClashSquareXSet(int quarters);
+extern unsigned gGsFrame;                      // gs_core.c: the game frames walked so far (one per picture the game made)
 extern int gsInterp;                           // gs_draw.c: in-between pictures on (1) / off (0); -1 before the first frame
 void Port_SettingsWrite(void);
 int Port_LobbyStartCode(int host, const char *code);         // gs/net.c: a code of the matchmaking service (a lobby's)
@@ -2602,17 +2603,30 @@ static bool meter_on(void) {
     }
     return sMeter != 0;
 }
-static float sFps, sSpeed; // frames shown per second; the game's vertical blanks per second as a share of 60
+static float sFps, sSpeed; // different pictures shown per second; the game's vertical blanks per second as a share of 60
+static unsigned sWorstMs;   // the longest gap between two pictures in the last half second (an uneven pace shows here)
 
 static void meter_count(void) { // once per frame shown
-    static Uint64 t0;
-    static unsigned frames, blanks0;
+    static Uint64 t0, last;
+    static unsigned frames, blanks0, worst, shown;
     Uint64 now = SDL_GetTicks();
+    /* (playtest 2026-11-09 after part 43: only different pictures are counted -- a game frame shown a second time is
+       not one more; in-between pictures are, as they differ. The worst gap is between different pictures too.) */
+    if (gGsFrame == shown && gsInterp <= 0) {
+        return;
+    }
+    shown = gGsFrame;
     frames++;
+    if (last != 0 && now - last > worst) {
+        worst = (unsigned)(now - last);
+    }
+    last = now;
     if (t0 == 0) {
         t0 = now;
         blanks0 = gPortLiveBlanks;
     } else if (now - t0 >= 500) {
+        sWorstMs = worst;
+        worst = 0;
         sFps = (float)frames * 1000.0f / (float)(now - t0);
         sSpeed = (float)(gPortLiveBlanks - blanks0) * 1000.0f / (float)(now - t0) / 60.0f * 100.0f;
         frames = 0;
@@ -2628,7 +2642,7 @@ static void meter_draw(void) {
     if (ImGui::Begin("##meter", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings)) {
         // a fight shows 30 frames a second and the menus 60, as on the console; the speed is what should stay at 100%
-        ImGui::Text("%.0f fps   speed %.0f%%", sFps, sSpeed);
+        ImGui::Text("%.0f fps   speed %.0f%%   worst %u ms", sFps, sSpeed, sWorstMs);
         if (Port_NetStats(n)) {
             if (n[0] >= 0) {
                 ImGui::Text("ping %d ms%s", n[0], Port_LobbyRelayed() ? " (relay)" : "");

@@ -168,6 +168,17 @@ void Port_LagNote(int what, unsigned long long value) {
 
 int Port_LateInput(void);
 
+/* BT3_PACE_REGRID=1 (local play only, a trial): a frame that overran its blanks is not caught up (pace wait, below).
+   Measured 2026-11-09 with four fighters under load: no frame back to back any more, but the fight ran slower (25.3
+   game frames a second against 27.5) and no more evenly (gaps over 40 ms: 30% against 27%), so it stays off. */
+static int pace_no_catchup(void) {
+    PORT_HOST static int on = -1;
+    if (on < 0) {
+        on = getenv("BT3_PACE_REGRID") != NULL;
+    }
+    return on && !Port_NetSession() && !Port_NetActive();
+}
+
 /* A vertical blank's length: 16.68 ms at the game's own pace. */
 #define BLANK_NS (16683350ull * 1000ull / (unsigned long long)Port_SpeedMilli())
 unsigned long long Port_BlankNs(void) { return BLANK_NS; }
@@ -207,7 +218,15 @@ static void vblank_wait(void) {
         gPortPaceShiftNs = 0;
     }
 
-    if (next != 0 && t >= next && t - next < 100000000ull) {
+    if (next != 0 && t >= next && t - next < 100000000ull && t - next >= BLANK_NS && pace_no_catchup()) {
+        /* (BT3_PACE_REGRID: a whole blank behind -- the last frame took longer than its two blanks -- the grid is
+           started again from now instead of the next frame running at once to catch up: a slow frame is one longer
+           picture, and the fight's pace dips for it instead.) */
+        after = t;
+        next = t + BLANK_NS;
+        sPaceReset++;
+        sPaceSlack = 0;
+    } else if (next != 0 && t >= next && t - next < 100000000ull) {
         /* Late, but not hopelessly: this blank has passed already, so do not wait, and keep the grid. A fight
            frame waits for two blanks; when its work takes longer than one period (16.7 ms) but less than two, the
            first wait is skipped here and the second one ends on time, so the frame still lasts 33.4 ms. (Starting
