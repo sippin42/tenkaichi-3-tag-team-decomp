@@ -364,6 +364,17 @@ void BtlChar_Reset(BtlMgrChr *chr) {
        the side's: a 4-pad stage only has to give it its own pad and drop this). */
     if (Bt3TagTeam_RosterIndex(chr->index) != 0) {
         chr->injectOn = 1;
+        {   /* Test controllers (F1 > Controls, playtest 2026-11-09f #0, a TESTING tool): test_pad_actor2 / _actor3 = 0 or 1
+               makes fighter 2 / 3 a human on player 1's / 2's controller, the same one as that player (both fighters
+               on it obey it at once); -1 (the default) a CPU as before. Read when the fighter is reset (a fight's
+               start); never online. */
+            extern int Port_Setting(const char *name, int def);
+            s32 tp = Port_Setting(chr->index == 2 ? "test_pad_actor2" : "test_pad_actor3", -1);
+            if ((tp == 0 || tp == 1) && (chr->index == 2 || chr->index == 3) && !Port_NetActive() && !Port_NetSession()) {
+                chr->injectOn = 0;
+                chr->pad = tp;
+            }
+        }
     }
     {   /* BT3_TEST_HUMAN0=1 (testing, headless): fighter 0 reads its pad even where the side is the CPU's (the
            attract demo): with BT3_TEST_L3 a human's target cycling can be tested in a fight */

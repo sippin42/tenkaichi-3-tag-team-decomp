@@ -2221,6 +2221,29 @@ static void controls_tab(void) {
     if (ImGui::CollapsingHeader("Sticks, triggers and vibration", ImGuiTreeNodeFlags_DefaultOpen)) {
         sticks_panel(player);
     }
+    if (Port_Setting("tagteam", 0) != 0 && ImGui::CollapsingHeader("Tag Team test controllers (testing)")) {
+        // (playtest 2026-11-09f #0: with two controllers, an extra fighter on the same controller as player 1 or 2; both
+        // fighters on it obey it at once. Takes effect at the next fight's start.)
+        static const char *const kWho[2] = {"Fighter 3 (player 1's partner)", "Fighter 4 (player 2's partner)"};
+        static const char *const kKey[2] = {"test_pad_actor2", "test_pad_actor3"};
+        static const char *const kPad[3] = {"CPU", "Player 1's controller", "Player 2's controller"};
+        for (int f = 0; f < 2; f++) {
+            int v = Port_Setting(kKey[f], -1);
+            int cur = v == 0 ? 1 : v == 1 ? 2 : 0;
+            ImGui::SetNextItemWidth(U(220.0f));
+            if (ImGui::BeginCombo(kWho[f], kPad[cur])) {
+                for (int k = 0; k < 3; k++) {
+                    if (ImGui::Selectable(kPad[k], cur == k)) {
+                        Port_SettingSave(kKey[f], k - 1);
+                        Port_SettingsWrite();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::TextDisabled("A testing tool: a fighter on a player's controller moves with that player, both at once.");
+        ImGui::TextDisabled("Takes effect when the next fight starts.");
+    }
     ImGui::TextDisabled("Choose a binding, then press the new key or button. Esc keeps it, Delete clears it;");
     ImGui::TextDisabled("with a controller, press nothing for five seconds to keep it.");
     // (never lower than a few rows: in a small window the tab scrolls as a whole instead)

@@ -139,7 +139,10 @@ void Bt3TagTeam_UpdateSequences(void) {
         if (sSeqRecent[i] > 0) {
             sSeqRecent[i]--;
         }
-        if (p >= 0 && p > i && sSeqHold[i] == 0 && !Bt3TagTeam_InOwnSequence(i) && !Bt3TagTeam_InOwnSequence(p)) {
+        /* (with one of the two knocked out, the minimum hold does not apply: the sequence ends with the other's own one,
+           and its opponent is a standing fighter again, Bt3TagTeam_GetOpponent) */
+        if (p >= 0 && p > i && (sSeqHold[i] == 0 || Bt3TagTeam_IsOut(i) || Bt3TagTeam_IsOut(p)) && !Bt3TagTeam_InOwnSequence(i) &&
+            !Bt3TagTeam_InOwnSequence(p)) {
             sSeqPartner[i] = sSeqPartner[p] = -1;
             sSeqRecent[i] = sSeqRecent[p] = 120;
         }
@@ -234,6 +237,11 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
 
     if (!Bt3TagTeam_Enabled()) {
         return 1 - fighterIndex; /* byte-identical to the original OPPONENT() macro for 0/1 */
+    }
+    /* (playtest 2026-11-09f #4: in a connected sequence its partner stays its opponent even when knocked out by it, so
+       an ultimate rush that knocks its victim out plays to its end on that victim, as the original's final blow) */
+    if (fighterIndex >= 0 && fighterIndex < 4 && sSeqPartner[fighterIndex] >= 0 && sSeqPartner[fighterIndex] < BtlChar_GetCount()) {
+        return sSeqPartner[fighterIndex];
     }
     if (fighterIndex >= 0 && fighterIndex < 4 && sTarget[fighterIndex] >= 0 && sTarget[fighterIndex] < BtlChar_GetCount() &&
         sTarget[fighterIndex] % 2 != fighterIndex % 2 && !BtlChar_IsDead(BtlChar_Get(sTarget[fighterIndex]))) {
@@ -409,6 +417,12 @@ void Bt3TagTeam_UpdateSpectators(void) {
     for (f = 0; f < 4; f++) {
         if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) || !Bt3TagTeam_IsOut(f)) {
             sSpectate[f] = -1;
+            sOutFrames[f] = 0;
+            continue;
+        }
+        if (sSeqPartner[f] >= 0) {
+            /* (playtest 2026-11-09f #4: knocked out in the middle of a connected sequence, an ultimate rush above all: its
+               quadrant keeps the sequence's camera until the sequence is over, then the 60 frames, then the spectator) */
             sOutFrames[f] = 0;
             continue;
         }

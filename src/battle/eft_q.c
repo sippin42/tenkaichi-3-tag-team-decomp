@@ -1189,6 +1189,9 @@ void EftFlash_Update(EftQTask *task) {
 
 /* Task draw: one sprite over the whole screen, queued in the slot drawn after every depth slot. The colour is the
  * argument's colour blended towards transparent white by `fade`. */
+#ifdef PORT
+static void EftFlash_DrawRect(EftQVec *col, s32 x0, s32 y0, s32 x1, s32 y1);
+#endif
 void EftFlash_Draw(EftQTask *task) {
     EftFlash *w = task->work;
     EftQVec col;
@@ -1197,6 +1200,38 @@ void EftFlash_Draw(EftQTask *task) {
     OtEntry *e;
 
     Vec4_Lerp((Vec4 *)&col, (Vec4 *)&clear, (Vec4 *)&w->arg.color, w->fade);
+#ifdef PORT
+    {   /* (Tag Team in quadrants, playtest 2026-11-09f #5: the white flash of torn clothes, started for a fighter's action
+           0x104 (EftFlashMgr_Update: bit 2 << object), covers only the quadrants that show that fighter or the fighter
+           it is in a sequence / clash with, as the Solar Flare's veil (eft_aa.c); any other flash keeps the whole screen) */
+        extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewFighter(int view), Bt3TagTeam_FighterOfObj(int objId);
+        extern int Bt3TagTeam_SeqPartner(int i), Bt3TagTeam_GetClash(int i);
+        extern s32 BtlScene_IsSingleView(void);
+        if (Port_BattleQuadrants() && !BtlScene_IsSingleView() && gEftFlash != NULL && (gEftFlash->flags & 0x1E)) {
+            s32 who = 0, o, v, f;
+            for (o = 0; o < 4; o++) {
+                if (gEftFlash->flags & (2 << o)) {
+                    f = Bt3TagTeam_FighterOfObj(o);
+                    if (f >= 0 && f < 4) {
+                        who |= 1 << f;
+                        if (Bt3TagTeam_SeqPartner(f) >= 0) { who |= 1 << Bt3TagTeam_SeqPartner(f); }
+                        if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
+                    }
+                }
+            }
+            if (who != 0) {
+                for (v = 0; v < 4; v++) {
+                    f = Bt3TagTeam_ViewFighter(v);
+                    if (f >= 0 && f < 4 && (who & (1 << f))) {
+                        s32 x0 = 0x7000 + (v & 1) * 0x1000, y0 = 0x7200 + (v >> 1) * 0xE00;
+                        EftFlash_DrawRect(&col, x0, y0, x0 + 0x1000, y0 + 0xE00);
+                    }
+                }
+                return;
+            }
+        }
+    }
+#endif
     p = (EftQSpritePkt *)gOtCur;
     gOtCur = (u32 *)(p + 1);
     p->dmaTag = 0x20000003;
@@ -1223,6 +1258,39 @@ void EftFlash_Draw(EftQTask *task) {
     e->tail->next = (OtPrim *)p;
     e->tail = (OtPrim *)p;
 }
+
+#ifdef PORT
+/* EftFlash_Draw's sprite over one rectangle (GS coordinates, 16-bit as the original's corners). */
+static void EftFlash_DrawRect(EftQVec *col, s32 x0, s32 y0, s32 x1, s32 y1) {
+    EftQSpritePkt *p = (EftQSpritePkt *)gOtCur;
+    OtEntry *e;
+
+    gOtCur = (u32 *)(p + 1);
+    p->dmaTag = 0x20000003;
+    p->vif1 = 0x50000003;
+    p->prim = 0x46;
+    p->vif0 = 0x10000000;
+    p->gifTag = 0x4400000000008001;
+    p->regs = 0x4410;
+    p->next = NULL;
+    p->rgbaq.r = col->x;
+    p->rgbaq.g = col->y;
+    p->rgbaq.b = col->z;
+    p->rgbaq.a = col->w;
+    p->xyz0.x = x0;
+    p->xyz0.y = y0;
+    p->xyz1.x = x1;
+    p->xyz1.y = y1;
+    p->xyz0.z = 0xFFFFFF;
+    p->xyz1.z = 0xFFFFFF;
+    p->rgbaq.q = 1.0f;
+    p->xyz0.f = 0xFF;
+    p->xyz1.f = 0xFF;
+    e = &gOtLast->layer[1];
+    e->tail->next = (OtPrim *)p;
+    e->tail = (OtPrim *)p;
+}
+#endif
 
 /* What the rush finish is doing, for the flash that waits on it: 0 nothing, 1 a fighter is in rush-finish phase 1,
  * 2 that fighter has flag 0x2B (when both fighters are in phase 1: both have it). Also keeps gEftFlash->rushBits. */
