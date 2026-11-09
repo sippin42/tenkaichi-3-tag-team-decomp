@@ -303,6 +303,17 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
     BtlChar_Vibrate(def, power * 0.5f, time * 0.5f);
 }
 
+#ifdef PORT
+/* Tag Team (playtest 2026-11-09b C1/C2, owner's rule R9; the PS2 mod's patches 39/41): an area wave by proximity (attacker
+   flag 0x4A, the full ki charge; 0x4B, the escape / counter wave) reaches every ENEMY within its range, whoever is
+   targeted, and never an ally. The original tested only the opponent and, through "contact" (0x65), hit the target.
+   sPortNearMask[a]: bit b = enemy fighter b was within a's wave range this frame (game state). */
+static s32 sPortNearMask[4];
+static s32 sPortAreaMain[4] = {-1, -1, -1, -1}; /* (this frame's wave hit: the fighter that took its main hit, -1 none) */
+extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_IsOut(int i), Bt3TagTeam_IsShielded(int who, int by);
+#define BTLHIT_PORT_AREA() (Bt3TagTeam_Enabled() && BtlChar_GetCount() > 2)
+#endif
+
 /* Attacker flags 0x4A / 0x4B: raise "contact" (0x65) when the opponent's node 3 is within 5 (0x4A) or 2 (0x4B)
  * body sizes, clamped to 20..150. Always returns 0. */
 s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
@@ -314,6 +325,11 @@ s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
     if (BtlChar_TestFlag(b, 0x42)) {
         return 0;
     }
+#ifdef PORT
+    if (BTLHIT_PORT_AREA() && (a->side % 2 == b->side % 2 || Bt3TagTeam_IsOut(b->side))) {
+        return 0; /* (an ally, or a knocked-out fighter: not reached) */
+    }
+#endif
     if (BtlChar_TestFlag(a, 0x4A)) {
         range = BtlCharApi_GetHeight(a->objId) * 5.0f;
     } else if (BtlChar_TestFlag(a, 0x4B)) {
@@ -332,6 +348,12 @@ s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
     Vec4_Sub(&d, &pa, &pb);
     if (Vec3_Length(&d) < range) {
         BtlChar_SetFlag(a, 0x65);
+#ifdef PORT
+        if (BTLHIT_PORT_AREA() && a->side >= 0 && a->side < 4 && b->side >= 0 && b->side < 4) {
+            sPortNearMask[a->side] |= 1 << b->side;
+            return 0; /* (0x4B is cleared once every enemy was tested, BtlHit_CheckProximityAll) */
+        }
+#endif
         if (BtlChar_TestFlag(a, 0x4B)) {
             BtlChar_ClearFlag(a, 0x4B);
         }
@@ -858,6 +880,26 @@ s32 BtlHit_CheckClash(void) {
         HitChr *a = BtlChar_Get(i);
         HitChr *b = BtlChar_Get(BtlOpp_GetPlayer(a));
 
+#ifdef PORT
+        /* Tag Team (playtest 2026-11-09b, as the PS2 mod): a clash of blows only between two fighters that target
+           each other. Fighter 1 rushing at fighter 0 while 0 rushed at 1 but targeted 3 started a clash whose pair
+           the clash code (pairs by target) never formed: fighter 1 stayed in the clash action. */
+        {
+            extern int Bt3TagTeam_Enabled(void);
+            if (Bt3TagTeam_Enabled() && BtlOpp_GetPlayer(b) != i) {
+                if (BtlChar_TestFlag(a, 3) && BtlChar_TestFlag(a, 0x47) && BtlChar_TestFlag(b, 0x47) &&
+                    BtlMove_IsBlockedByOpponent(a)) {
+                    extern char *getenv(const char *);
+                    extern int printf(const char *, ...);
+                    if (getenv("BT3_TRACE_SEQ") != NULL) { /* (testing) */
+                        printf("bt3: clash: fighters %d and %d not targeting each other: no clash%c", (int)i,
+                               (int)BtlOpp_GetPlayer(a), 10);
+                    }
+                }
+                continue;
+            }
+        }
+#endif
         if (BtlChar_TestFlag(a, 3)) {
             s32 same = 0;
             s32 mixed;
@@ -1042,6 +1084,10 @@ s32 BtlHit_CheckRush(void) {
 void BtlHit_CheckProximityAll(void) {
     s32 i;
     s32 j;
+#ifdef PORT
+    sPortNearMask[0] = sPortNearMask[1] = sPortNearMask[2] = sPortNearMask[3] = 0;
+    sPortAreaMain[0] = sPortAreaMain[1] = sPortAreaMain[2] = sPortAreaMain[3] = -1;
+#endif
 
     for (i = 0; i < BtlChar_GetCount(); i++) {
         for (j = 0; j < BtlChar_GetCount(); j++) {
@@ -1055,6 +1101,16 @@ void BtlHit_CheckProximityAll(void) {
             }
         }
     }
+#ifdef PORT
+    if (BTLHIT_PORT_AREA()) {
+        for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+            HitChr *a = BtlChar_Get(i);
+            if (sPortNearMask[i] != 0 && BtlChar_TestFlag(a, 0x4B)) {
+                BtlChar_ClearFlag(a, 0x4B); /* (the escape wave fires once, on all it reached) */
+            }
+        }
+    }
+#endif
 }
 
 /* Does this fighter's attack connect this frame? Needs an attack id, active hit volumes or "contact" (0x65), and
@@ -1080,7 +1136,22 @@ void BtlHit_TestHit(HitChr *chr) {
     if ((obj->work->unk18020 & 0xF000000) || BtlChar_TestFlag(chr, 0x65)) {
         s32 ok = 0;
         s32 oppIdx = BtlOpp_GetPlayer(chr);
-        HitChr *opp = BtlChar_Get(oppIdx);
+        HitChr *opp;
+#ifdef PORT
+        s32 areaOther = 0; /* (the victim of a proximity wave is not the target: it is reached all round) */
+        if (BTLHIT_PORT_AREA() && !(obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < 4 &&
+            sPortNearMask[chr->side] != 0 && !(sPortNearMask[chr->side] & (1 << oppIdx))) {
+            s32 k;
+            for (k = 0; k < 4; k++) {
+                if (sPortNearMask[chr->side] & (1 << k)) {
+                    oppIdx = k; /* (the target is not in range: the first enemy that is) */
+                    areaOther = 1;
+                    break;
+                }
+            }
+        }
+#endif
+        opp = BtlChar_Get(oppIdx);
 #ifdef PORT
         {   /* (6b: a fighter in a connected sequence with someone else cannot be hit) */
             extern int Bt3TagTeam_IsShielded(int who, int by);
@@ -1096,7 +1167,18 @@ void BtlHit_TestHit(HitChr *chr) {
         if (BtlAtk_GetFlags(chr) & 8) {
             ok = 1;
         }
+#ifdef PORT
+        if (areaOther) {
+            ok = 1;
+        }
+#endif
         if (ok) {
+#ifdef PORT
+            if (BTLHIT_PORT_AREA() && !(obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < 4 &&
+                (sPortNearMask[chr->side] & ~(1 << oppIdx)) != 0) {
+                sPortAreaMain[chr->side] = oppIdx; /* (BtlHit_PortApplyArea: the others in range) */
+            }
+#endif
             BtlChar_SetHeldFlag(chr, 0x60);
             if (BtlHit_IsVoid(chr, opp) || BtlHit_CheckDodge(chr, opp) || BtlHit_CheckArmor(chr, opp) ||
                 BtlHit_CheckRepel(chr, opp)) {
@@ -1157,6 +1239,52 @@ void BtlHit_ResolveTrades(void) {
         }
     }
 }
+
+#ifdef PORT
+void BtlHit_ApplyHit(HitChr *atk);
+/* A proximity wave that reached several enemies (sPortNearMask): the hit of the one chosen above (its target, or the
+   first enemy in range) is applied by BtlHit_ApplyHit; every other enemy in range gets the same hit, unless it avoids
+   or guards it (the same tests as BtlHit_TestHit) or is in someone else's connected sequence. */
+static void BtlHit_PortApplyArea(HitChr *atk) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    s32 me = atk->side;
+    s32 keep = atk->status.target;
+    s32 k, full;
+
+    if (!BTLHIT_PORT_AREA() || me < 0 || me >= 4 || sPortAreaMain[me] < 0) {
+        return;
+    }
+    for (k = 0; k < 4 && k < BtlChar_GetCount(); k++) {
+        HitChr *def;
+        if (k == sPortAreaMain[me] || !(sPortNearMask[me] & (1 << k)) || Bt3TagTeam_IsOut(k) ||
+            Bt3TagTeam_IsShielded(k, me)) {
+            continue;
+        }
+        def = BtlChar_Get(k);
+        if (getenv("BT3_TRACE_HITS") != NULL) { /* (testing) */
+            printf("bt3: area wave of fighter %d also reaches fighter %d%c", (int)me, (int)k, 10);
+        }
+        if (BtlHit_IsVoid(atk, def) || BtlHit_CheckDodge(atk, def) || BtlHit_CheckArmor(atk, def) ||
+            BtlHit_CheckRepel(atk, def)) {
+            continue;
+        }
+        if (BtlHit_CheckGuard(atk, def, &full)) {
+            if (full) {
+                BtlMember_Damage(def, BtlAtk_GetGuardDamage(atk), 0xC);
+            }
+            continue;
+        }
+        if (BtlHit_CheckThrowBreak(atk, def)) {
+            continue;
+        }
+        atk->status.target = k;
+        BtlHit_ApplyHit(atk);
+    }
+    atk->status.target = keep;
+    sPortAreaMain[me] = -1;
+}
+#endif
 
 /* Applies the pending hit of one attacker to its target: picks the reaction from the attack record by the
  * defender's animation flags (or a "does not flinch" reaction 2 from the armour level comparison), fills the
@@ -1489,6 +1617,9 @@ void BtlColl_Update(void) {
         BtlHit_ResolveTrades();
         for (i = 0; i < BtlChar_GetCount(); i++) {
             BtlHit_ApplyHit(BtlChar_Get(i));
+#ifdef PORT
+            BtlHit_PortApplyArea(BtlChar_Get(i));
+#endif
         }
     }
 }

@@ -707,4 +707,32 @@ void BtlClash_Update(void) {
     for (slot = 0; slot < ClashSlotCount(); slot++) {
         BtlClash_UpdateSlot(slot);
     }
+#ifdef PORT
+    if (Bt3TagTeam_Enabled()) {
+        /* Tag Team (playtest 2026-11-09b): a safe exit. A fighter in a clash action (A 0x130..0x132, B 0xFA) whose
+           slot is not running a clash with it (its pair changed: a new target, the other fighter left) is let out
+           the way the idle slot lets its own pair out (case 0 above), so nobody stays in a clash animation alone. */
+        s32 f, lo, hi, in;
+        for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+            in = 0;
+            for (slot = 0; slot < ClashSlotCount(); slot++) {
+                ClashPair(slot, &lo, &hi);
+                if (gBtlChars->clashState[slot] != 0 && (f == lo || f == hi)) {
+                    in = 1;
+                }
+            }
+            if (!in) {
+                if (BtlAct_GetCurrent(BtlChar_Get(f)) == 0xFA || BtlCharApi_IsInClashA(BtlChar_Get(f)->objId)) {
+                    extern char *getenv(const char *);
+                    extern int printf(const char *, ...);
+                    if (getenv("BT3_TRACE_SEQ") != NULL) { /* (testing) */
+                        printf("bt3: clash: fighter %d let out of a clash action of no clash%c", (int)f, 10);
+                    }
+                }
+                BtlClash_HoldClashA(f);
+                BtlClash_EndActionFA(f);
+            }
+        }
+    }
+#endif
 }

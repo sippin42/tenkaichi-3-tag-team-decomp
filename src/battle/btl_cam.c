@@ -5,6 +5,8 @@
 #ifdef PORT
 #include "battle/stg_a.h" /* (script mods' camera: the stage) */
 #include "bt3_tagteam.h"
+extern int Bt3TagTeam_ViewFighter(int view); /* bt3_tagteam.c: the fighter a view shows */
+extern int Bt3TagTeam_SeqCamera(int i);         /* bt3_tagteam.c: its camera belongs to a connected sequence */
 #endif
 #include "battle/btl_demo_cam.h"
 #include "sys/heap.h"
@@ -598,6 +600,16 @@ void BtlCam_UpdateView(s32 side) {
 #ifdef PORT
     extern int Bt3TagTeam_ViewFighter(int view); /* (a knocked-out fighter's view: the fighter it watches) */
     s32 objId = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetRealObjId(Bt3TagTeam_ViewFighter(side)) : BattleSide_GetObjId(side);
+    if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+        /* Tag Team (playtest 2026-11-09b, B): in a connected sequence (a throw, a rush, a clash) the cinematic's camera
+           is a cut on ONE of the two fighters' cameras; the other's quadrant kept its follow camera. A view whose
+           fighter is in a sequence and has no camera cut of its own shows its partner's while the partner has one. */
+        s32 f = Bt3TagTeam_ViewFighter(side);
+        s32 p = f >= 0 ? Bt3TagTeam_SeqPartner(f) : -1;
+        if (p >= 0 && !BtlCharApi_HasCamPriority(objId) && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(p))) {
+            objId = Bt3TagTeam_GetRealObjId(p);
+        }
+    }
 #else
     s32 objId = BattleSide_GetObjId(side);
 #endif
@@ -748,6 +760,15 @@ s32 BtlCam_GetPriorityView(void) {
 
     for (i = 0; i < viewCount; i++) {
         s32 pri = gBtlCam->views[i].priority;
+#ifdef PORT
+        /* (Tag Team in quadrants, playtest 2026-11-09b, A: a view whose fighter is in a connected sequence shows its
+           cinematic in its own quadrant, BtlCam_UpdateView; it does not compete for the full screen. Two such views
+           with a cut each used to tie, and a tie gave the full screen to the default view.) */
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() &&
+            Bt3TagTeam_SeqCamera(Bt3TagTeam_ViewFighter(i))) {
+            pri = 0;
+        }
+#endif
 
         if (bestPri < pri) {
             bestPri = pri;
@@ -888,6 +909,30 @@ s32 BtlCam_UpdateOverride(void) {
         DemoCam_Update();
         ret = 1;
     }
+#ifdef PORT
+    if (ret && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern void *BtlObj_Get(s32 id);
+        static s32 said;
+        if (getenv("BT3_TRACE_CAM") != NULL) { /* (testing: why the full screen) */
+            void *owner = DemoCam_IsActive() ? (gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr) : NULL;
+            s32 f, of = -1;
+            for (f = 0; f < 4; f++) {
+                if (owner != NULL && BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner) {
+                    of = f;
+                }
+            }
+            extern s32 BtlChar_GetFrame(void);
+            printf("bt3: cam: f%d full screen (demo %d owner fighter %d, priority view %d; seq %d %d %d %d, prio %d %d %d %d)%c",
+                   (int)BtlChar_GetFrame(), (int)DemoCam_IsActive(), (int)of, (int)BtlCam_GetPriorityView(), Bt3TagTeam_SeqPartner(0),
+                   Bt3TagTeam_SeqPartner(1), Bt3TagTeam_SeqPartner(2), Bt3TagTeam_SeqPartner(3),
+                   (int)gBtlCam->views[0].priority, (int)gBtlCam->views[1].priority, (int)gBtlCam->views[2].priority,
+                   (int)gBtlCam->views[3].priority, 10);
+        }
+        (void)said;
+    }
+#endif
     return ret;
 }
 

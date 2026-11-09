@@ -857,8 +857,36 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                body next to the one its enemies shoot at) */
             s32 to = getenv("BT3_TEST_NEAR_TO") != NULL ? atoi(getenv("BT3_TEST_NEAR_TO")) : Bt3TagTeam_GetOpponent(nr);
             BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(to), &v);
-            v.x += 60.0f;
+            v.x += getenv("BT3_TEST_NEAR_DX") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DX")) : 60.0f; /* (_DX: another gap) */
             { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
+        }
+        {   /* BT3_TEST_NEAR_ALSO=<fighter> (testing): a second fighter warped at the same times, 60 units on the other side
+               of the same fighter (two enemies around one, e.g. for an area wave) */
+            static s32 na = -2;
+            if (na == -2) {
+                na = getenv("BT3_TEST_NEAR_ALSO") != NULL ? atoi(getenv("BT3_TEST_NEAR_ALSO")) : -1;
+            }
+            if (na >= 0 && nr >= 0 && *(s32 *)((u8 *)chr + 8) == na && ne > 200 &&
+                (BtlChar_GetFrame() % ne >= ne - 40 || BtlChar_GetFrame() % ne < 160)) {
+                Vec4 v;
+                s32 to = getenv("BT3_TEST_NEAR_TO") != NULL ? atoi(getenv("BT3_TEST_NEAR_TO")) : Bt3TagTeam_GetOpponent(nr);
+                BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(to), &v);
+                v.x -= getenv("BT3_TEST_NEAR_DX") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DX")) : 60.0f;
+                { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
+            }
+        }
+    }
+    {   /* BT3_TEST_ACTION=<fighter> BT3_TEST_ACTION_ID=<action, decimal> BT3_TEST_ACTION_EVERY=<n> (testing): that action
+           is requested every n frames of the fight (e.g. 66 = 0x42, the counter wave) */
+        extern s32 BtlChar_GetFrame(void);
+        static s32 ta = -2, tid, tev;
+        if (ta == -2) {
+            ta = getenv("BT3_TEST_ACTION") != NULL ? atoi(getenv("BT3_TEST_ACTION")) : -1;
+            tid = getenv("BT3_TEST_ACTION_ID") != NULL ? atoi(getenv("BT3_TEST_ACTION_ID")) : 0;
+            tev = getenv("BT3_TEST_ACTION_EVERY") != NULL ? atoi(getenv("BT3_TEST_ACTION_EVERY")) : 0;
+        }
+        if (ta >= 0 && tev > 0 && *(s32 *)((u8 *)chr + 8) == ta && BtlChar_GetFrame() % tev == tev - 1) {
+            BtlAct_Request(chr, tid);
         }
     }
 #endif

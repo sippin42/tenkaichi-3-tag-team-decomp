@@ -30,14 +30,21 @@ static int sTarget[4] = {-1, -1, -1, -1};
    else can hit them. Part of the game's state (PORT_STATE). */
 static int sSeqPartner[4] = {-1, -1, -1, -1};
 static int sSeqHold[4];
+/* Frames since fighter i's last connected sequence ended, counted down from 120 (playtest 2026-11-09b A: a thrown
+   fighter's camera runs one more cut after the throw, e.g. on landing, which took the full screen). Game state. */
+static int sSeqRecent[4];
 
 extern int BtlChar_GetObjId(int i);
 extern int BtlCharApi_IsInTechnique(int objId), BtlCharApi_IsInSkill(int objId), BtlCharApi_IsInRushSequence(int objId);
+extern int BtlCharApi_HasCamPriority(int objId);
 
-/* 1 while fighter i is in a technique, a skill or a rush sequence of its own (from the moment it is triggered). */
+/* 1 while fighter i is in a technique, a skill or a rush sequence of its own (from the moment it is triggered), or
+   while its camera still runs a cut of the sequence (playtest 2026-11-09b A: a throw's camera outlasted the
+   sequence's hold and then took the full screen). */
 static int Bt3TagTeam_InOwnSequence(int i) {
     int obj = BtlChar_GetObjId(i);
-    return BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) || BtlCharApi_IsInRushSequence(obj);
+    return BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) || BtlCharApi_IsInRushSequence(obj) ||
+           BtlCharApi_HasCamPriority(obj);
 }
 
 /* Fighters a (attacker) and b (victim) take each other as target and enter a connected sequence (a throw or rush
@@ -58,6 +65,12 @@ void Bt3TagTeam_SetPair(int a, int b) {
             return;
         }
     }
+    extern char *getenv(const char *name);
+    if (getenv("BT3_TRACE_CAM") != 0 && sSeqPartner[a] != b) { /* (testing) */
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void);
+        printf("bt3: seq: %d and %d, fight frame %d%c", a, b, BtlChar_GetFrame(), 10);
+    }
     sSeqPartner[a] = b;
     sSeqPartner[b] = a;
     sSeqHold[a] = sSeqHold[b] = 60; /* (2 s at least: a throw's reaction outlasts its attacker's action) */
@@ -75,8 +88,12 @@ void Bt3TagTeam_UpdateSequences(void) {
         if (sSeqHold[i] > 0) {
             sSeqHold[i]--;
         }
+        if (sSeqRecent[i] > 0) {
+            sSeqRecent[i]--;
+        }
         if (p >= 0 && p > i && sSeqHold[i] == 0 && !Bt3TagTeam_InOwnSequence(i) && !Bt3TagTeam_InOwnSequence(p)) {
             sSeqPartner[i] = sSeqPartner[p] = -1;
+            sSeqRecent[i] = sSeqRecent[p] = 120;
         }
     }
 }
@@ -87,6 +104,15 @@ int Bt3TagTeam_SeqPartner(int i) {
         return -1;
     }
     return sSeqPartner[i];
+}
+
+/* 1 while fighter i's camera belongs to a connected sequence: in one, or out of one for less than 4 s (its cuts stay
+   in its own quadrant: btl_cam.c, BtlCam_GetPriorityView). */
+int Bt3TagTeam_SeqCamera(int i) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return 0;
+    }
+    return sSeqPartner[i] >= 0 || sSeqRecent[i] > 0;
 }
 
 /* 1 when fighter `who` may not be hit by fighter `by`: it is in a connected sequence with someone else. */
@@ -103,6 +129,7 @@ void Bt3TagTeam_ResetTargets(void) {
         sTarget[i] = -1;
         sSeqPartner[i] = -1;
         sSeqHold[i] = 0;
+        sSeqRecent[i] = 0;
     }
     {   /* BT3_TEST_TARGET0=<fighter> (testing): fighter 0 starts the fight targeting that fighter (a cross pair, e.g. 3) */
         extern char *getenv(const char *name);
