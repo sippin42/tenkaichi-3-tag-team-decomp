@@ -123,6 +123,86 @@ void BtlObj_TermNop(void) {
 }
 
 /* Rebuilds the id -> object table from the list of objects in use. */
+#ifdef PORT
+/* BT3_OBJ_CHECK=1 (testing, playtest 2026-11-09h #1): every node's list links must point into the object table (or be
+   NULL); the first one that does not is reported with where the check ran and the 64 bytes before the link (the end of
+   the object before it), once. */
+void Port_ObjCheck(const char *where) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    static s32 on = -1, said;
+    BtlObjTable *tbl;
+    u32 lo, hi;
+    s32 i, k;
+
+    if (on < 0) {
+        on = getenv("BT3_OBJ_CHECK") != NULL;
+    }
+    if (!on || said || gBtlObjWork == NULL) {
+        return;
+    }
+    tbl = &gBtlObjWork->table;
+    lo = (u32)&tbl->objs[0];
+    hi = (u32)&tbl->objs[BTL_OBJ_MAX] + sizeof(List) * 2;
+    for (i = 0; i < BTL_OBJ_MAX; i++) {
+        u32 n = (u32)tbl->objs[i].link.next, p = (u32)tbl->objs[i].link.prev;
+        if ((n != 0 && (n < lo || n >= hi)) || (p != 0 && (p < lo || p >= hi))) {
+            u32 *w = (u32 *)((u8 *)&tbl->objs[i] - 64);
+            said = 1;
+            printf("bt3: objects: node %d damaged after %s: prev %08X next %08X; the 64 bytes before:", (int)i, where, p, n);
+            for (k = 0; k < 16; k++) {
+                printf(" %08X", w[k]);
+            }
+            printf("%c", 10);
+            return;
+        }
+    }
+    {   /* (each fighter's object in the used list, by its id) */
+        extern void *BtlChar_Get(s32 i);
+        extern s32 BtlChar_GetCount(void);
+        extern s32 BtlChar_GetObjId(s32 i);
+        for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+            s32 id = BtlChar_GetObjId(i), found = 0;
+            BtlObjNode *node;
+            s32 steps = 0;
+            for (node = (BtlObjNode *)tbl->usedObjs.head; node != NULL && steps < 20; node = (BtlObjNode *)node->link.next, steps++) {
+                if ((u32)node < lo || (u32)node >= (u32)&tbl->objs[BTL_OBJ_MAX]) {
+                    break;
+                }
+                if (node->id == id) {
+                    found = 1;
+                }
+            }
+            if (!found && id >= 0) {
+                said = 1;
+                printf("bt3: objects: fighter %d's object %d not in the used list after %s:", (int)i, (int)id, where);
+                for (k = 0; k < BTL_OBJ_MAX; k++) {
+                    printf(" [%d %08X<%08X>%08X id %d]", (int)k, (u32)tbl->objs[k].link.prev, (u32)&tbl->objs[k],
+                           (u32)tbl->objs[k].link.next, (int)tbl->objs[k].id);
+                }
+                printf(" used %08X..%08X n %d%c", (u32)tbl->usedObjs.head, (u32)tbl->usedObjs.tail, (int)tbl->usedObjs.count, 10);
+                return;
+            }
+        }
+    }
+    for (i = 0; i < 2; i++) { /* (the two list heads after the table: free and used) */
+        List *l = i == 0 ? &tbl->freeObjs : &tbl->usedObjs;
+        u32 h = (u32)l->head, tl = (u32)l->tail;
+        if ((h != 0 && (h < lo || h >= hi)) || (tl != 0 && (tl < lo || tl >= hi)) || l->count < 0 || l->count > BTL_OBJ_MAX) {
+            u32 *w = (u32 *)((u8 *)l - 64);
+            said = 1;
+            printf("bt3: objects: %s list damaged after %s: head %08X tail %08X count %d; the 64 bytes before:",
+                   i == 0 ? "free" : "used", where, h, tl, (int)l->count);
+            for (k = 0; k < 16; k++) {
+                printf(" %08X", w[k]);
+            }
+            printf("%c", 10);
+            return;
+        }
+    }
+}
+#endif
+
 void BtlObj_RebuildTable(void) {
     BtlObjNode *node;
 
@@ -130,6 +210,26 @@ void BtlObj_RebuildTable(void) {
         memset(gBtlObjTbl, 0, sizeof(gBtlObjTbl));
         for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
              node = (BtlObjNode *)List_GetNext(&node->link)) {
+#ifdef PORT
+            {   /* BT3_OBJ_CHECK (testing): a node outside the table or with a wrong id is reported, and the walk stops */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                BtlObjTable *tbl = &gBtlObjWork->table;
+                if (getenv("BT3_OBJ_CHECK") != NULL &&
+                    ((u32)node < (u32)&tbl->objs[0] || (u32)node >= (u32)&tbl->objs[BTL_OBJ_MAX] || node->id < 0 ||
+                     node->id >= BTL_OBJ_MAX)) {
+                    s32 k;
+                    printf("bt3: objects: walk reached %08X (table %08X..%08X)", (u32)node, (u32)&tbl->objs[0],
+                           (u32)&tbl->objs[BTL_OBJ_MAX]);
+                    for (k = 0; k < BTL_OBJ_MAX; k++) {
+                        printf(" [%d %08X<%08X>%08X id %d]", (int)k, (u32)tbl->objs[k].link.prev, (u32)&tbl->objs[k],
+                               (u32)tbl->objs[k].link.next, (int)tbl->objs[k].id);
+                    }
+                    printf(" used %08X..%08X n %d%c", (u32)tbl->usedObjs.head, (u32)tbl->usedObjs.tail, (int)tbl->usedObjs.count, 10);
+                    break;
+                }
+            }
+#endif
             gBtlObjTbl[node->id] = &node->obj;
         }
     }

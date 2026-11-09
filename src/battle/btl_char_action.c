@@ -846,7 +846,8 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             mp = getenv("BT3_TEST_MAXPOWER") != NULL ? atoi(getenv("BT3_TEST_MAXPOWER")) : -1;
             mp2 = getenv("BT3_TEST_MAXPOWER_ALSO") != NULL ? atoi(getenv("BT3_TEST_MAXPOWER_ALSO")) : -1; /* (a 2nd one) */
         }
-        if (mp >= 0 && (*(s32 *)((u8 *)chr + 8) == mp || *(s32 *)((u8 *)chr + 8) == mp2)) {
+        if ((mp >= 0 && (*(s32 *)((u8 *)chr + 8) == mp || *(s32 *)((u8 *)chr + 8) == mp2)) ||
+            getenv("BT3_TEST_MAXPOWER_ALL") != NULL) { /* (_ALL: every fighter) */
             BtlMember_SetMaxPower(chr, 30000);
             BtlMember_AddBlast(chr, 100000);
             BtlMember_AddKi(chr, 1000000); /* (ki full: no charging needed) */

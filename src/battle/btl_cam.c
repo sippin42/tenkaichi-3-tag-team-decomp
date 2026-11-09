@@ -785,6 +785,23 @@ s32 BtlCam_GetPriorityView(void) {
         }
     }
     if (count >= 2) {
+#ifdef PORT
+        if (bestPri > 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+            /* (playtest 2026-11-09h #5, a queue of pre-cinematics: two fighters' whole-screen cameras at once tied and the
+               screen fell to the default view. The game's freeze already lets only one of them move (the first in
+               fighter order, BtlChars_UpdateFreeze): the screen is that one's; the others wait frozen and get it in turn) */
+            extern void *BtlChar_Get(s32 i);
+            extern s32 BtlChar_IsFrozen(void *chr);
+            s32 v;
+            for (v = 0; v < viewCount; v++) {
+                s32 f = Bt3TagTeam_ViewFighter(v);
+                if (gBtlCam->views[v].priority == bestPri && f == v && !BtlChar_IsFrozen(BtlChar_Get(f)) &&
+                    !Bt3TagTeam_SeqCamera(f)) {
+                    return v;
+                }
+            }
+        }
+#endif
         if (bestPri > 0) {
             return BtlCam_GetDefaultView();
         }

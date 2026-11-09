@@ -18,7 +18,30 @@ extern u32 *gDmaCur;
 extern s32 gDmaVif1Started;
 
 /* Allocates the two 1 MB display-list buffers and points the write cursor at the first. */
+#ifdef PORT
+/* PC build (playtest 2026-11-09h #1, the crashes with four fighters charging or firing at once): the display list of
+   a Tag Team frame -- four views, each fighter's aura and beam drawn in each of them -- went past the end of its 1 MB
+   buffer (the console's size, with nothing that checks it) into the heap block after it (the battle objects' table,
+   then fonts, faces, textures: the crashes in four different places). Each buffer is 8 MB from the port's region
+   (below 4 GB, as the game's pointers need), so the game's own heap keeps the console's layout; the heap's 1 MB
+   pair when that region is not there (the 32-bit build). */
+#define DMA_PORT_BUF_SIZE 0x800000
+#endif
 void Dma_InitBuffers(void) {
+#ifdef PORT
+    extern unsigned Port_GameBigAlloc(int size);
+    u32 a = Port_GameBigAlloc(DMA_PORT_BUF_SIZE), b = a != 0 ? Port_GameBigAlloc(DMA_PORT_BUF_SIZE) : 0;
+    if (a != 0 && b != 0) {
+        gDmaBuf[0] = a;
+        gDmaBuf[1] = b;
+        gDmaBufEnd[0] = gDmaBuf[0] + DMA_PORT_BUF_SIZE;
+        gDmaBufEnd[1] = gDmaBuf[1] + DMA_PORT_BUF_SIZE;
+        gDmaBufSize = DMA_PORT_BUF_SIZE;
+        gDmaCur = (u32 *)gDmaBuf[0];
+        gDmaBufIdx = 0;
+        return;
+    }
+#endif
     gDmaBuf[0] = (u32)Heap_Alloc(DMA_BUF_SIZE, 0x20, 0, HEAP_ANY);
     gDmaBuf[1] = (u32)Heap_Alloc(DMA_BUF_SIZE, 0x20, 0, HEAP_ANY);
     gDmaBufEnd[0] = gDmaBuf[0] + DMA_BUF_SIZE;
@@ -62,6 +85,21 @@ void Dma_AddNext(void *addr, u32 *retTag) {
 /* Closes the display list with a GS FINISH and an END tag, sends it on VIF1 and switches to the other buffer. */
 void Dma_Flush(void) {
     u32 *p = gDmaCur;
+#ifdef PORT
+    {   /* (the most of a buffer a frame used, said when it grows past 1 MB, the console's size: BT3_DMA_LOG, testing; and
+           always when a frame's list overran its buffer) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static u32 most;
+        u32 used = (u32)gDmaCur - gDmaBuf[gDmaBufIdx];
+        if (used + 0x40 > (u32)gDmaBufSize) {
+            printf("bt3: dma: a frame's display list (%u bytes) overran its buffer (%u)%c", used, (u32)gDmaBufSize, 10);
+        } else if (used > most + 0x10000 && getenv("BT3_DMA_LOG") != NULL) {
+            most = used;
+            printf("bt3: dma: display list %u KB (the console's buffer: 1024)%c", used >> 10, 10);
+        }
+    }
+#endif
 
     p[0] = DMA_TAG_CNT | 2;
     p[1] = 0;

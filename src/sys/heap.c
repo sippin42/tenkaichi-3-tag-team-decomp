@@ -239,12 +239,58 @@ void Heap_Init(void) {
     Heap_Create();
 }
 
+#ifdef PORT
+/* BT3_HEAP_CHECK=1 (testing, playtest 2026-11-09h #1): each allocation keeps its caller in the header's unused word,
+   and Port_HeapCheck walks the heap: the first block whose magic or trailer is wrong is reported with the blocks
+   before it and their callers (resolved with the build's map), once. */
+static s32 sPortHeapCheck = -1;
+static s32 Port_HeapCheckOn(void) {
+    if (sPortHeapCheck < 0) {
+        extern char *getenv(const char *);
+        sPortHeapCheck = getenv("BT3_HEAP_CHECK") != NULL;
+    }
+    return sPortHeapCheck;
+}
+void Port_HeapCheck(const char *where) {
+    extern int printf(const char *, ...);
+    static s32 said;
+    HeapBlock *block, *prev1 = NULL, *prev2 = NULL;
+    s32 i;
+
+    if (!Port_HeapCheckOn() || said) {
+        return;
+    }
+    for (i = 0; i < HEAP_COUNT; i++) {
+        for (block = gHeapStart[i]; block != NULL; ) {
+            s32 bad = block->magic != HEAP_MAGIC || block->size <= 0 || block->size > gHeapSize[i] ||
+                      *(s32 *)((u8 *)block + block->size - 4) != block->size;
+            if (bad) {
+                said = 1;
+                printf("bt3: heap: damaged block at %08X (%s): magic %08X size %d used %d; before it: %08X size %d data %08X "
+                       "caller %08X; %08X size %d data %08X caller %08X%c", (u32)block, where, block->magic, block->size,
+                       block->used, (u32)prev1, prev1 ? prev1->size : 0, prev1 ? prev1->data : 0, prev1 ? (u32)prev1->unk1C : 0,
+                       (u32)prev2, prev2 ? prev2->size : 0, prev2 ? prev2->data : 0, prev2 ? (u32)prev2->unk1C : 0, 10);
+                return;
+            }
+            prev2 = prev1;
+            prev1 = block;
+            block = Heap_NextBlock(block);
+        }
+    }
+}
+#endif
+
 void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
     HeapBlock *block = Heap_AllocBlock(size, align, fromTail, heap);
     void *data = NULL;
 
     if (block != NULL) {
         data = (void *)block->data;
+#ifdef PORT
+        if (Port_HeapCheckOn()) {
+            block->unk1C = (s32)(u32)(unsigned long)__builtin_return_address(0);
+        }
+#endif
     }
     return data;
 }

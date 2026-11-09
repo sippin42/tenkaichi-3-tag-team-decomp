@@ -190,21 +190,36 @@ s32 Battle_Term(void) {
     return 0;
 }
 
+#ifdef PORT
+extern void Port_ObjCheck(const char *where); /* btl_obj.c: BT3_OBJ_CHECK (testing) */
+#define OBJ_CHECK(s) Port_ObjCheck(s)
+#else
+#define OBJ_CHECK(s)
+#endif
+
 /* One frame of simulation: fighters, scene, loaders, cameras, visibility. Returns 0 when one full-screen view is forced. */
 s32 Battle_Update(void) {
     s32 i;
     s32 singleView;
 
+    OBJ_CHECK("the frame's start");
     BtlChars_UpdateInput();
+    OBJ_CHECK("BtlChars_UpdateInput");
     BtlChars_UpdateMain();
+    OBJ_CHECK("BtlChars_UpdateMain");
     BtlScene_Update();
+    OBJ_CHECK("BtlScene_Update");
     EftDet_Update();
+    OBJ_CHECK("EftDet_Update");
     BtlScene_PostUpdate();
+    OBJ_CHECK("BtlScene_PostUpdate");
     BtlChars_PostScene();
+    OBJ_CHECK("BtlChars_PostScene");
     BtlScene_CheckStageChange();
     BtlLoad_PollCharaRequest();
     BtlLoad_PollObjectRequest();
     BtlStage_Update();
+    OBJ_CHECK("BtlStage_Update");
 #ifdef PORT
     { extern void Port_ProfMark(int slot); Port_ProfMark(2); }
 #endif
@@ -226,8 +241,11 @@ s32 Battle_Update(void) {
     BtlCam_UpdateView(1);
 #endif
     singleView = BtlCam_UpdateOverride();
+    OBJ_CHECK("cameras");
     BtlChars_EndFrame();
+    OBJ_CHECK("BtlChars_EndFrame");
     BtlObj_UpdateAll();
+    OBJ_CHECK("BtlObj_UpdateAll");
     if (Battle_IsSplitScreen() && !singleView) {
 #ifdef PORT
         s32 viewCount = Bt3TagTeam_FighterCount();
@@ -249,6 +267,7 @@ s32 Battle_Update(void) {
         BtlObj_UpdateVisibility(0);
         BtlObj_FinishVisibility(0);
     }
+    OBJ_CHECK("visibility");
     BtlScene_SetSingleView(singleView);
 #ifdef PORT
     { extern void Port_ProfMark(int slot); Port_ProfMark(3); }
@@ -337,12 +356,15 @@ s32 Battle_DrawSplit(void) {
     Dbg_ProfColor(gBattleProf, 0x80FFFFFF);
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(4);
+    OBJ_CHECK("draw: stage and objects");
     Gfx_AddDefaultEnv();
     for (i = 0; i < viewCount; i++) {
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         BtlScene_Draw(i == 0);
+        OBJ_CHECK(i == 0 ? "draw: effects of view 0" : i == 1 ? "draw: effects of view 1" : i == 2 ? "draw: effects of view 2" : "draw: effects of view 3");
         Ot_Draw();
+        OBJ_CHECK("draw: Ot_Draw");
     }
     Dbg_ProfColor(gBattleProf, 0x804040FF);
     Dbg_ProfMark(gBattleProf);
@@ -350,8 +372,10 @@ s32 Battle_DrawSplit(void) {
     StgFx_DrawPost();
     Dbg_ProfColor(gBattleProf, 0x80FFFFFF);
     Dbg_ProfMark(gBattleProf);
+    OBJ_CHECK("draw: StgFx_DrawPost");
     Gfx_MarkPass(0);
     BtlGame_Draw();
+    OBJ_CHECK("draw: HUD");
     Dbg_ProfColor(gBattleProf, 0x80FF40FF);
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(0);
@@ -361,6 +385,7 @@ s32 Battle_DrawSplit(void) {
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(3);
     StgFx_DrawOverlay();
+    OBJ_CHECK("draw: overlay");
     Dbg_ProfColor(gBattleProf, 0x80FFFFFF);
     Gfx_MarkPass(0);
     return 0;
@@ -380,6 +405,7 @@ void Battle_Loop(void) {
         { extern void Port_ProfMark(int slot); Port_ProfMark(0); } /* (BT3_G0_PROF: where a battle tick's time goes) */
 #endif
         Job_Run();
+        OBJ_CHECK("Job_Run");
         Gfx_BeginFrame();
         if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE)) {
             Gsc_Update();

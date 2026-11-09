@@ -184,6 +184,23 @@ static void put_hex(int fd, unsigned long long v) {
 }
 #endif
 
+#if defined(__linux__) && defined(__x86_64__)
+/* Linux: the address reached and the instruction (rip), as on Windows (playtest 2026-11-09h #1) */
+#include <sys/ucontext.h>
+static void *sLxFault;
+static unsigned long long sLxRip, sLxRegs[6];
+static void put_hex_lx(int fd, unsigned long long v) {
+    char b[19];
+    int i;
+    b[0] = '0';
+    b[1] = 'x';
+    for (i = 0; i < 16; i++) {
+        b[2 + i] = "0123456789abcdef"[(v >> (60 - 4 * i)) & 15];
+    }
+    b[18] = '\0';
+    put(fd, b);
+}
+#endif
 static void on_crash(int sig) {
     void *frames[48];
     int n = backtrace(frames, 48), fd = open("bt3_crash.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644), k;
@@ -224,6 +241,22 @@ static void on_crash(int sig) {
             }
         }
 #endif
+#if defined(__linux__) && defined(__x86_64__)
+        if (sLxRip != 0) {
+            static const char *const rn[6] = {"rax", "rbx", "rcx", "rdx", "rsi", "rdi"};
+            int r;
+            put(out, "\naddress ");
+            put_hex_lx(out, (unsigned long long)(unsigned long)sLxFault);
+            put(out, " rip ");
+            put_hex_lx(out, sLxRip);
+            for (r = 0; r < 6; r++) {
+                put(out, " ");
+                put(out, rn[r]);
+                put(out, " ");
+                put_hex_lx(out, sLxRegs[r]);
+            }
+        }
+#endif
         put(out, "\nbacktrace (innermost first):\n");
         backtrace_symbols_fd(frames, n, out);
     }
@@ -242,6 +275,20 @@ static void on_crash_info(int sig, siginfo_t *si, void *ctx) {
     on_crash(sig);
 }
 #endif
+#if defined(__linux__) && defined(__x86_64__)
+static void on_crash_info_lx(int sig, siginfo_t *si, void *ctx) {
+    ucontext_t *uc = (ucontext_t *)ctx;
+    sLxFault = si->si_addr;
+    sLxRip = (unsigned long long)uc->uc_mcontext.gregs[16];
+    sLxRegs[0] = (unsigned long long)uc->uc_mcontext.gregs[13];
+    sLxRegs[1] = (unsigned long long)uc->uc_mcontext.gregs[11];
+    sLxRegs[2] = (unsigned long long)uc->uc_mcontext.gregs[14];
+    sLxRegs[3] = (unsigned long long)uc->uc_mcontext.gregs[12];
+    sLxRegs[4] = (unsigned long long)uc->uc_mcontext.gregs[9];
+    sLxRegs[5] = (unsigned long long)uc->uc_mcontext.gregs[8];
+    on_crash(sig);
+}
+#endif
 
 __attribute__((constructor)) static void crash_init(void) {
     static const int sigs[] = {SIGSEGV, SIGFPE, SIGILL, SIGBUS, SIGABRT};
@@ -252,6 +299,12 @@ __attribute__((constructor)) static void crash_init(void) {
         struct sigaction sa;
         memset(&sa, 0, sizeof(sa));
         sa.sa_sigaction = on_crash_info;
+        sa.sa_flags = SA_SIGINFO;
+        sigaction(sigs[i], &sa, NULL);
+#elif defined(__linux__) && defined(__x86_64__)
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_sigaction = on_crash_info_lx;
         sa.sa_flags = SA_SIGINFO;
         sigaction(sigs[i], &sa, NULL);
 #else

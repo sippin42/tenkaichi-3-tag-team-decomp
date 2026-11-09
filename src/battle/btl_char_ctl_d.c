@@ -408,7 +408,9 @@ void BtlChars_UpdateHold(void) {
                         h = holders[j];
                     }
                 }
-                if (h == NULL && nh == 1) {
+                if (h == NULL && nh == 1 && p < 0) { /* (playtest 2026-11-09h #4: never another pair's holder: when
+                                                          0's throw of 1 ended a frame before 2's of 3, 1 was attached to 2
+                                                          and flew off from there) */
                     h = holders[0];
                 }
                 if (h != NULL && h != c) {

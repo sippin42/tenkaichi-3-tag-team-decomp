@@ -1207,7 +1207,7 @@ void EftFlash_Draw(EftQTask *task) {
         extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewFighter(int view), Bt3TagTeam_FighterOfObj(int objId);
         extern int Bt3TagTeam_SeqPartner(int i), Bt3TagTeam_GetClash(int i);
         extern s32 BtlScene_IsSingleView(void);
-        if (Port_BattleQuadrants() && !BtlScene_IsSingleView() && gEftFlash != NULL && (gEftFlash->flags & 0x1E)) {
+        if (Port_BattleQuadrants() && !BtlScene_IsSingleView() && gEftFlash != NULL) {
             s32 who = 0, o, v, f;
             for (o = 0; o < 4; o++) {
                 if (gEftFlash->flags & (2 << o)) {
@@ -1216,6 +1216,14 @@ void EftFlash_Draw(EftQTask *task) {
                         who |= 1 << f;
                         if (Bt3TagTeam_SeqPartner(f) >= 0) { who |= 1 << Bt3TagTeam_SeqPartner(f); }
                         if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
+                    }
+                }
+            }
+            if (who == 0) { /* (playtest 2026-11-09h #3: a technique's own flash, the end of an ultimate's cinematic: the
+                               quadrants of the fighters in a connected sequence; with none, the whole screen as before) */
+                for (f = 0; f < 4; f++) {
+                    if (Bt3TagTeam_SeqPartner(f) >= 0) {
+                        who |= 1 << f;
                     }
                 }
             }

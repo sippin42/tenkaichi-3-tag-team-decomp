@@ -1149,6 +1149,18 @@ void BtlChar_BeginFrame(BtlMgrChr *chr) {
     }
     BtlChar_SetStage(chr, BTL_CHR_STAGE_INPUT);
     chr->prevPose = chr->pose;
+#ifdef PORT
+    {   /* BT3_OBJ_CHECK (testing): a fighter without an object */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static s32 said;
+        if (!said && getenv("BT3_OBJ_CHECK") != NULL && BtlChar_GetObj(chr) == NULL) {
+            said = 1;
+            printf("bt3: objects: fighter %d (objId %d, side %d) has no object at fight frame %d%c", (int)chr->index,
+                   (int)chr->objId, (int)chr->side, (int)gBtlChars->frame, 10);
+        }
+    }
+#endif
     BtlChar_ObjToPose(chr);
     BtlChar_GetPos(chr)->unkA0 = 0;
     BtlChar_GetPos(chr)->unkA4 = 0;
@@ -1605,6 +1617,12 @@ void BtlChars_UpdateInput(void) {
                 }
                 printf("%c", 10);
             }
+        }
+#endif
+#ifdef PORT
+        {   /* BT3_HEAP_CHECK (testing): the heap walked once a fight frame (src/sys/heap.c) */
+            extern void Port_HeapCheck(const char *where);
+            Port_HeapCheck("fight frame");
         }
 #endif
 #ifdef PORT
