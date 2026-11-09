@@ -1240,6 +1240,46 @@ static void race_compare(void) {
     }
 }
 
+/* BT3_PERF60 with the render thread: every 300 lists, how long the thread took for one (walking it, the back end,
+   and Smooth motion's other pictures), and how long the game's thread waited for it before handing over the next
+   list or a transfer of its own. The thread is the bottleneck when its time per list is above the tick's. */
+static uint64_t sRtBusy[300], sRtWaitNs;
+static unsigned sRtCount;
+static volatile uint64_t sRtLastBusy; /* the time the render thread took for the last list (Gs_RenderListWait) */
+static void rt_perf(uint64_t busy) {
+    static int on = -1;
+    sRtLastBusy = busy;
+    if (on < 0) {
+        on = getenv("BT3_PERF60") != NULL;
+    }
+    if (!on) {
+        return;
+    }
+    sRtBusy[sRtCount++] = busy;
+    if (sRtCount == 300) {
+        uint64_t s[300], sum = 0, w;
+        unsigned i, j;
+        memcpy(s, sRtBusy, sizeof(s));
+        for (i = 1; i < 300; i++) { /* (insertion sort: 300 numbers) */
+            uint64_t v = s[i];
+            for (j = i; j > 0 && s[j - 1] > v; j--) {
+                s[j] = s[j - 1];
+            }
+            s[j] = v;
+        }
+        for (i = 0; i < 300; i++) {
+            sum += s[i];
+        }
+        pthread_mutex_lock(&sLock);
+        w = sRtWaitNs;
+        sRtWaitNs = 0;
+        pthread_mutex_unlock(&sLock);
+        fprintf(stderr, "perf: render thread, 300 lists: per list avg %.1f p50 %.1f p90 %.1f p95 %.1f max %.1f ms; the game waited for it %.1f ms per list\n",
+                (double)sum / 300e6, (double)s[150] / 1e6, (double)s[270] / 1e6, (double)s[285] / 1e6, (double)s[299] / 1e6, (double)w / 300e6);
+        sRtCount = 0;
+    }
+}
+
 static void *render_thread(void *arg) {
     extern void PortInput_Pump(void); /* gs_input.c */
     (void)arg;
@@ -1269,6 +1309,7 @@ static void *render_thread(void *arg) {
         } else {
             uint32_t tadr = sJobTadr;
             int tte = sJobTte;
+            uint64_t t0 = now_ns();
             pthread_mutex_unlock(&sLock);
             {
                 extern void GsGpu_InterpHurry(int on);
@@ -1285,6 +1326,7 @@ static void *render_thread(void *arg) {
                     GsGpu_InterpRun();
                 }
             }
+            rt_perf(now_ns() - t0);
             if (getenv("BT3_GS_RACE") != NULL) {
                 race_walk(tadr, 1);
                 race_compare();
@@ -1300,8 +1342,12 @@ static void *render_thread(void *arg) {
 /* Blocks until the render thread has nothing to do. */
 static void render_wait(void) {
     pthread_mutex_lock(&sLock);
-    while (sJob != 0) {
-        pthread_cond_wait(&sDone, &sLock);
+    if (sJob != 0) {
+        uint64_t t0 = now_ns();
+        while (sJob != 0) {
+            pthread_cond_wait(&sDone, &sLock);
+        }
+        sRtWaitNs += now_ns() - t0; /* (BT3_PERF60: rt_perf) */
     }
     pthread_mutex_unlock(&sLock);
 }
@@ -1327,7 +1373,17 @@ static void render_stop(void) {
    older by the drawing's time when its picture came (2.4 ms measured at 2x). A game that is behind does not wait
    here: then the drawing beside the game's work is what the thread is for. */
 void Gs_RenderListWait(void) {
+    extern unsigned long long Port_BlankNs(void); /* plat_stub.c: a vertical blank's length at the game's pace */
     if (!sThreaded || pthread_equal(pthread_self(), sThread)) {
+        return;
+    }
+    /* (Tag Team performance, 2026-11-09: when a list takes the thread longer than a vertical blank -- four views
+       in a fight, ~24 ms against a tick of 29 ms at the speed 114 -- waiting for it here put the drawing and the
+       game's own work one after the other again (24 + 6-8 ms: every tick over its time, the owner's uneven 25-28
+       frames a second). Then the game goes on beside the drawing, as when it is behind; the input it reads is older
+       by the drawing's time. A list that is quicker (one or two views) is waited for as before.
+       BT3_LIST_WAIT=1 waits always, as before.) */
+    if (sRtLastBusy > (uint64_t)Port_BlankNs() && getenv("BT3_LIST_WAIT") == NULL) {
         return;
     }
     pthread_mutex_lock(&sLock);
