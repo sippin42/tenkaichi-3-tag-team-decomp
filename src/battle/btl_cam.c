@@ -850,6 +850,9 @@ static void BtlCam_PortDemoFov(View *view, s32 v, s32 on) {
 s32 BtlCam_UpdateOverride(void) {
     s32 ret = 0;
     s32 idx;
+#ifdef PORT
+    s32 portPrio = -1; /* (the full-screen view chosen below, if any) */
+#endif
 
     if (!Battle_IsSplitScreen() || BattleReplay_IsActive() != 0) {
         idx = BtlCam_GetPriorityView();
@@ -882,6 +885,9 @@ s32 BtlCam_UpdateOverride(void) {
             BtlCam_SelectView(idx);
             ret = 1;
             BtlCam_SetLayout(0, 1);
+#ifdef PORT
+            portPrio = idx;
+#endif
         }
     }
 #ifdef PORT
@@ -900,7 +906,10 @@ s32 BtlCam_UpdateOverride(void) {
            fighters (their views, or a knocked-out fighter's view watching one of them): those views take its pose,
            with their own quadrant projection, and the other quadrants stay live. A demo camera of no sequence (a
            pre-cinematic) keeps the full screen, as the original. */
-        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && ret == 0) {
+        /* (playtest 2026-11-09 after part 41, N1: with a connected sequence's demo camera playing and ANOTHER fighter's
+           pre-cinematic taking the full screen, the sequence's camera was applied to the full screen (pointing at the
+           sky): the pre-cinematic's view keeps it, the sequence's camera still steps for its quadrants) */
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && (ret == 0 || portPrio >= 0)) {
             extern void *BtlObj_Get(s32 id);
             extern int Bt3TagTeam_ViewFighter(int view);
             void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
@@ -924,6 +933,11 @@ s32 BtlCam_UpdateOverride(void) {
                         Mtx_Copy(&dst->world2view2, &gDemoCam->view.world2view2);
                         View_UpdateMatrices(dst, &gDemoCam->view.pos);
                     }
+                }
+                if (portPrio >= 0) {
+                    BtlCam_SelectView(portPrio);
+                    BtlCam_ApplyView(1);
+                    return 1;
                 }
                 return 0;
             }

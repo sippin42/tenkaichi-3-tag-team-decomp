@@ -617,6 +617,11 @@ void Hud_PreUpdate(void) {
         if (BtlCtrl_IsFlag9CRaised(HUD_FS)) {
             HudCombo_SetMessage(side, 4);
         }
+#ifdef PORT
+        if (Hud_PortBankOn() && side != 0) {
+            goto portRivalPrompts; /* (the rival panel never takes a prompt: below) */
+        }
+#endif
         /* Single button prompt (flags 0xE7..0xEC through BtlCtrl_GetChangePrompt, else flag 0xE6). The icon
            number is remapped through tbl (identity within each group of four) and moved by kindOfs[kind]
            groups; the third argument is the icon's group. */
@@ -703,6 +708,7 @@ void Hud_PreUpdate(void) {
             }
         }
 #ifdef PORT
+    portRivalPrompts:
         if (Hud_PortBankOn() && side != 0) {
             /* (playtest 2026-11-09i #2: a button prompt -- mash Circle to recover, a technique's command -- is the
                fighter's own: only in its own panel (side 0 of its quadrant), never in the rival panel of a quadrant

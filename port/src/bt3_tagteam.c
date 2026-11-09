@@ -131,6 +131,32 @@ void Bt3TagTeam_UpdateSequences(void) {
             Bt3TagTeam_SetPair(i, o);
         }
     }
+    {   /* (a safe exit, playtest 2026-11-09 after part 41, N2: fighter 2 stayed in a sequence that never ended -- it could not
+           change target and fighter 3 could not hit it -- until something else paired it again. A pair that does not
+           point at each other any more, or a sequence older than 30 s of fight, ends here) */
+        static int sSeqAge[4];
+        for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+            int p = sSeqPartner[i];
+            if (p < 0) {
+                sSeqAge[i] = 0;
+                continue;
+            }
+            if (p >= 4 || sSeqPartner[p] != i || ++sSeqAge[i] > 900) {
+                extern char *getenv(const char *name);
+                if (getenv("BT3_TRACE_SEQ") != 0) {
+                    extern int printf(const char *, ...);
+                    printf("bt3: seq: fighter %d's sequence with %d ended by the safe exit (age %d)%c", i, p, sSeqAge[i], 10);
+                }
+                if (p < 4 && sSeqPartner[p] == i) {
+                    sSeqPartner[p] = -1;
+                    sSeqHold[p] = 0;
+                }
+                sSeqPartner[i] = -1;
+                sSeqHold[i] = 0;
+                sSeqAge[i] = 0;
+            }
+        }
+    }
     for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
         int p = sSeqPartner[i];
         if (sSeqHold[i] > 0) {

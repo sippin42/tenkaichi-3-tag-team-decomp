@@ -1153,8 +1153,11 @@ void BtlChar_BeginFrame(BtlMgrChr *chr) {
     {   /* BT3_OBJ_CHECK (testing): a fighter without an object */
         extern char *getenv(const char *);
         extern int printf(const char *, ...);
-        static s32 said;
-        if (!said && getenv("BT3_OBJ_CHECK") != NULL && BtlChar_GetObj(chr) == NULL) {
+        static s32 said, on = -1;
+        if (on < 0) {
+            on = getenv("BT3_OBJ_CHECK") != NULL;
+        }
+        if (!said && on && BtlChar_GetObj(chr) == NULL) {
             said = 1;
             printf("bt3: objects: fighter %d (objId %d, side %d) has no object at fight frame %d%c", (int)chr->index,
                    (int)chr->objId, (int)chr->side, (int)gBtlChars->frame, 10);

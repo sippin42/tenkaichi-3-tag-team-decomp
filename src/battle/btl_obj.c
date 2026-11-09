@@ -215,7 +215,11 @@ void BtlObj_RebuildTable(void) {
                 extern char *getenv(const char *);
                 extern int printf(const char *, ...);
                 BtlObjTable *tbl = &gBtlObjWork->table;
-                if (getenv("BT3_OBJ_CHECK") != NULL &&
+                static s32 on = -1;
+                if (on < 0) {
+                    on = getenv("BT3_OBJ_CHECK") != NULL;
+                }
+                if (on &&
                     ((u32)node < (u32)&tbl->objs[0] || (u32)node >= (u32)&tbl->objs[BTL_OBJ_MAX] || node->id < 0 ||
                      node->id >= BTL_OBJ_MAX)) {
                     s32 k;

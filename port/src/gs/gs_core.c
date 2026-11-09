@@ -1415,7 +1415,12 @@ static int render_thread_wanted(void) {
     extern int Port_Setting(const char *name, int def);
     extern int SDL_GetNumLogicalCPUCores(void);
     const char *e = getenv("BT3_GS_THREAD");
-    int want = e != NULL ? atoi(e) != 0 : Port_Setting("render_thread", 0) != 0;
+    /* (Tag Team: on by default, playtest 2026-11-09 after part 41: four quadrants cost about 23 ms a tick in the list's
+       walk and the back end on the game's thread -- 25 pictures a second standing, 15-20 with four auras; on its own
+       thread they overlap the game's tick (measured: 30 -> 33 standing, 25 -> 29 charging, median). The setting, when
+       present, still decides; BT3_GS_THREAD over both.) */
+    extern int Bt3TagTeam_Enabled(void);
+    int want = e != NULL ? atoi(e) != 0 : Port_Setting("render_thread", Bt3TagTeam_Enabled() ? 1 : 0) != 0;
 #ifdef __APPLE__
     want = 0;
 #endif

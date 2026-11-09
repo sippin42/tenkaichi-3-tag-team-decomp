@@ -990,7 +990,16 @@ void EftFlash_Update(EftQTask *task);
 s32 EftFlash_GetRushState(void);
 
 /* Starts a flash that belongs to nobody (the owner in the argument is overwritten). Technique modules call it. */
+#ifdef PORT
+/* (playtest 2026-11-09 after part 41: the white flash of a technique that reached its victim -- the end of Kid Gohan's
+   homing ultimate -- covered the four quadrants: its owner is kept here (the console's argument loses it) and the
+   flash covers only the owner's and its opponent's quadrants, EftFlash_Draw) */
+static s32 sPortFlashOwner = -1;
+#endif
 EftQTask *EftFlash_Start(EftFlashArg *arg) {
+#ifdef PORT
+    sPortFlashOwner = arg->objId;
+#endif
     arg->objId = -1;
     return BtlTaskList_AddTail(gEftFlash->list, gEftFlashClass, arg);
 }
@@ -1217,6 +1226,14 @@ void EftFlash_Draw(EftQTask *task) {
                         if (Bt3TagTeam_SeqPartner(f) >= 0) { who |= 1 << Bt3TagTeam_SeqPartner(f); }
                         if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
                     }
+                }
+            }
+            if (who == 0 && sPortFlashOwner >= 0) {
+                extern int Bt3TagTeam_GetOpponent(int fighterIndex);
+                f = Bt3TagTeam_FighterOfObj(sPortFlashOwner);
+                if (f >= 0 && f < 4) {
+                    who |= 1 << f;
+                    if (Bt3TagTeam_GetOpponent(f) >= 0) { who |= 1 << Bt3TagTeam_GetOpponent(f); }
                 }
             }
             if (who == 0) { /* (playtest 2026-11-09h #3: a technique's own flash, the end of an ultimate's cinematic: the

@@ -1363,7 +1363,7 @@ static void video_tab(PortVideo &v) {
         {
             extern int Port_Setting(const char *name, int def);
             extern void Port_SettingSave(const char *name, int value);
-            bool thr = Port_Setting("render_thread", 0) != 0;
+            bool thr = Port_Setting("render_thread", Port_Setting("tagteam", 0) != 0 ? 1 : 0) != 0; // (Tag Team: on by default, gs_core.c)
             if (ImGui::Checkbox("Render on a second processor core (experimental, after a restart)", &thr)) {
                 Port_SettingSave("render_thread", thr ? 1 : 0);
                 Port_SettingsWrite(); /* (kept outside the window's own values: written here, or it was lost at the end) */
