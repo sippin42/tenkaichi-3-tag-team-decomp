@@ -568,6 +568,26 @@ typedef struct BtlSeqObj {
 
 extern void BtlFacade_SetCtrl10D(s32 side);
 extern BtlSeqObj *BtlObj_Get(s32 idx);
+#ifdef PORT
+/* BT3_TEST_RESTART (testing): the character id each fighter's object has now (a transformation changes it), logged
+   when "fight again" is picked and when the next fight starts. */
+static void BtlSeq_PortLogForms(const char *when) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern int Bt3TagTeam_GetRealObjId(int f);
+    extern s32 BtlChar_GetCount(void);
+    s32 f, n;
+    if (getenv("BT3_TEST_RESTART") == NULL) {
+        return;
+    }
+    n = BtlChar_GetCount();
+    printf("bt3: test: forms %s:", when);
+    for (f = 0; f < n && f < 4; f++) {
+        printf(" f%d %d", (int)f, (int)BtlObj_Get(Bt3TagTeam_GetRealObjId(f))->chara);
+    }
+    printf("%c", 10);
+}
+#endif
 extern void BtlObj_SetSubState(BtlSeqObj *obj, s32 a, s32 line); /* mouth / talk animation */
 extern void BtlCtrl_StartEntrance(s32 side);        /* character flag 0xEF: entrance pose */
 extern void BtlCtrl_EndEntrance(s32 side);        /* character flag 0xF0: end of entrance */
@@ -1334,6 +1354,9 @@ s32 BtlSeq_CheckBattleEnd(void) {
 
 /* State 3 enter: releases the fighters (clears the demo and ready flags); mode 8 shows the HUD. */
 s32 BtlSeqFight_Enter(BtlSeqWaitCtx *ctx) {
+#ifdef PORT
+    BtlSeq_PortLogForms("at the start");
+#endif
     Battle_GetWork()->flags &= ~BATTLE_FLAG_DEMO;
     Battle_GetWork()->flags &= ~BATTLE_FLAG_READY;
     if (Battle_GetMode() == 8) {
@@ -1519,6 +1542,7 @@ s32 BtlSeqEnd_Update(BtlSeqWaitCtx *ctx) {
                 left = getenv("BT3_TEST_RESTART") != NULL ? atoi(getenv("BT3_TEST_RESTART")) : 0;
             }
             if (left > 0) {
+                BtlSeq_PortLogForms("at the end");
                 left--;
                 printf("bt3: test: fight again (%d more): heap free %d, largest %u, port region %u KB%c", (int)left,
                        (int)Heap_GetFreeSize(), (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);

@@ -804,8 +804,25 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                 name[13] = (char)('0' + f);
                 killAt[f] = getenv(name) != NULL ? atoi(getenv(name)) : -1;
             }
-            if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f]) {
+            if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f] && getenv("BT3_TEST_KILL_AFTER_FORM") == NULL) {
                 BtlMember_Damage(chr, 1000000, 0);
+            }
+            {   /* BT3_TEST_KILL_AFTER_FORM=<g> (with the above): the kill waits until fighter g has left its starting
+                   form (a transformation finished), tried again every 30 frames */
+                extern int Bt3TagTeam_IsOut(int i), Bt3TagTeam_GetRealObjId(int f);
+                extern s32 BattleSide_GetMemberChara(s32 side, s32 idx);
+                extern void *BtlObj_Get(s32 idx);
+                static s32 waitForm = -2;
+                s32 now = BtlChar_GetFrame();
+                if (waitForm == -2) {
+                    waitForm = getenv("BT3_TEST_KILL_AFTER_FORM") != NULL ? atoi(getenv("BT3_TEST_KILL_AFTER_FORM")) : -1;
+                }
+                if (waitForm >= 0 && waitForm < 4 && killAt[f] >= 0 && now >= killAt[f] && (now - killAt[f]) % 30 == 0 &&
+                    !Bt3TagTeam_IsOut(f) &&
+                    *(s32 *)((u8 *)BtlObj_Get(Bt3TagTeam_GetRealObjId(waitForm)) + 0xC) !=
+                        BattleSide_GetMemberChara(waitForm & 1, waitForm >> 1)) {
+                    BtlMember_Damage(chr, 1000000, 0);
+                }
             }
         }
     }

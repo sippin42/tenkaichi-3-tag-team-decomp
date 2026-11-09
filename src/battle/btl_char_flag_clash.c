@@ -644,6 +644,17 @@ static void BtlClash_UpdateSlot(s32 slot) {
         if (BtlClash_BothInActionFB(slot)) {
             *state = 9;
         }
+#ifdef PORT
+        if (*state != 0) { /* BT3_TRACE_SEQ (testing): a clash starts */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            if (getenv("BT3_TRACE_SEQ") != NULL) {
+                printf("bt3: clash %d: fighters %d-%d, kind %d, fight frame %d%c", (int)slot, (int)lo, (int)hi, (int)*state,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
     }
     switch (*state) {
     case 0:
@@ -675,6 +686,16 @@ static void BtlClash_UpdateSlot(s32 slot) {
         *state = BtlClash_UpdateC(*state, lo, hi, slot);
         break;
     }
+#ifdef PORT
+    if (*state != 0 && Bt3TagTeam_Enabled()) {
+        /* Tag Team (playtest 2026-11-09, owner's rule): a clash (a beam struggle above all) is a connected sequence of
+           its two fighters, like a throw: its cameras only in their quadrants (the full-screen priority of their cuts
+           is dropped, btl_cam.c), the freeze only on them (BtlChars_UpdateFreeze), nobody else can hit them, targets
+           locked. Renewed every frame of the clash; it ends with its minimum hold once the clash is over. */
+        extern void Bt3TagTeam_SetPair(int a, int b);
+        Bt3TagTeam_SetPair(lo, hi);
+    }
+#endif
 }
 
 /* Runs the clash sequences: one slot without Tag Team (vanilla, pair (0,1)), up to
