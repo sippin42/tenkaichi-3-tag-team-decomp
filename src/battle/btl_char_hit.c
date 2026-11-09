@@ -918,6 +918,12 @@ s32 BtlHit_CheckClash(void) {
                 mixed = 1;
             }
             if ((same || mixed) && (BtlMove_IsBlockedByOpponent(a) || BtlMove_IsBlockedByOpponent(b))) {
+#ifdef PORT
+                {   /* (playtest 2026-11-09c: the pair of this clash, for the clash code's slots) */
+                    extern void Bt3TagTeam_SetClash(int a, int b);
+                    Bt3TagTeam_SetClash(i, BtlOpp_GetPlayer(a));
+                }
+#endif
                 if (same) {
                     BtlChar_SetFlag(a, 0x61);
                     BtlChar_SetFlag(b, 0x61);

@@ -106,6 +106,40 @@ int Bt3TagTeam_SeqPartner(int i) {
     return sSeqPartner[i];
 }
 
+/* Playtest 2026-11-09c: who each fighter is clashing with (a beam struggle or a clash of blows), -1 none, and frames
+   the entry is kept while the fighter is not (yet) in a clash action. The clash code paired its two slots by target
+   ((0, 0's target), (2, 2's target)): a clash between 0 and 3 while 0 targeted 1 never formed its pair. Game state. */
+static int sClashWith[4] = {-1, -1, -1, -1};
+static int sClashHold[4];
+
+void Bt3TagTeam_SetClash(int a, int b) {
+    if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || a % 2 == b % 2) {
+        return;
+    }
+    sClashWith[a] = b;
+    sClashWith[b] = a;
+    sClashHold[a] = sClashHold[b] = 30;
+}
+
+int Bt3TagTeam_GetClash(int i) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return -1;
+    }
+    return sClashWith[i];
+}
+
+/* Once a frame (BtlClash_Update): an entry ends 30 frames after its fighter was last in a clash action. */
+void Bt3TagTeam_UpdateClash(int i, int inClash) {
+    if (i < 0 || i >= 4) {
+        return;
+    }
+    if (inClash) {
+        sClashHold[i] = 30;
+    } else if (sClashHold[i] > 0 && --sClashHold[i] == 0) {
+        sClashWith[i] = -1;
+    }
+}
+
 /* 1 while fighter i's camera belongs to a connected sequence: in one, or out of one for less than 4 s (its cuts stay
    in its own quadrant: btl_cam.c, BtlCam_GetPriorityView). */
 int Bt3TagTeam_SeqCamera(int i) {
@@ -130,6 +164,8 @@ void Bt3TagTeam_ResetTargets(void) {
         sSeqPartner[i] = -1;
         sSeqHold[i] = 0;
         sSeqRecent[i] = 0;
+        sClashWith[i] = -1;
+        sClashHold[i] = 0;
     }
     {   /* BT3_TEST_TARGET0=<fighter> (testing): fighter 0 starts the fight targeting that fighter (a cross pair, e.g. 3) */
         extern char *getenv(const char *name);
@@ -334,6 +370,14 @@ void Bt3TagTeam_UpdateSpectators(void) {
             int partner = f ^ 2;
             sSpectate[f] = (sSpectate[f] < 0 && !Bt3TagTeam_IsOut(partner)) ? partner
                          : Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], 1);
+        }
+        {   /* (playtest 2026-11-09c: a knocked-out CPU's injected input cycled its quadrant's camera all the time. Only a
+               HUMAN fighter's quadrant follows Left / Right; a CPU's stays on the camera chosen above (its partner while
+               standing). Nothing is kept: when a fighter stands again, sSpectate goes back to -1 above.) */
+            extern int BtlCharApi_IsInputInjected(int objId);
+            if (BtlCharApi_IsInputInjected(BtlChar_GetObjId(f))) {
+                continue;
+            }
         }
         if (BtlInput_IsPressed(BtlChar_Get(f), SPEC_RIGHT)) {
             sSpectate[f] = Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], 1);

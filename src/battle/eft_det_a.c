@@ -1301,8 +1301,12 @@ void EftDet_ClashPass(void) {
                                 } else {
 #ifdef PORT
                                     if (Bt3TagTeam_Enabled()) { /* (6b: the struggle's two owners, not fighters 0/1) */
+                                        extern void Bt3TagTeam_SetClash(int a, int b);
                                         BtlCharApi_SetHeldFlagAA(list->rec[i].objId);
                                         BtlCharApi_SetHeldFlagAA(list->rec[j].objId);
+                                        /* (playtest 2026-11-09c: the struggle's pair, for the clash code's slots) */
+                                        Bt3TagTeam_SetClash(Bt3TagTeam_FighterOfObj(list->rec[i].objId),
+                                                            Bt3TagTeam_FighterOfObj(list->rec[j].objId));
                                     } else
 #endif
                                     {

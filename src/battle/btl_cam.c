@@ -768,6 +768,12 @@ s32 BtlCam_GetPriorityView(void) {
             Bt3TagTeam_SeqCamera(Bt3TagTeam_ViewFighter(i))) {
             pri = 0;
         }
+        /* (playtest 2026-11-09c: a knocked-out fighter's view shows another fighter's camera, with that camera's
+           priority: a pre-cinematic of the watched fighter then had two views with priority, a tie, and the full
+           screen went to the default view 0 instead of the cinematic. A spectating view never competes.) */
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_ViewFighter(i) != i) {
+            pri = 0;
+        }
 #endif
 
         if (bestPri < pri) {

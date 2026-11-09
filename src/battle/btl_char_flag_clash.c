@@ -37,8 +37,14 @@
    slot 1 (only reachable with Tag Team on) is (2, 2's real opponent). With Tag Team off this is
    never called for slot != 0, and slot 0 always resolves to (0, 1). */
 static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
+    extern int Bt3TagTeam_GetClash(int i);
     s32 a = (slot == 0) ? 0 : 2;
     s32 b = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetOpponent(a) : 1;
+    /* (playtest 2026-11-09c: the fighter it is actually clashing with, when it is in a clash: a beam struggle or a clash
+       of blows with an enemy that is not its target, e.g. 0 against 3 while 0 targets 1) */
+    if (Bt3TagTeam_Enabled() && Bt3TagTeam_GetClash(a) >= 0) {
+        b = Bt3TagTeam_GetClash(a);
+    }
 
     *lo = a < b ? a : b;
     *hi = a < b ? b : a;
@@ -703,6 +709,26 @@ static void BtlClash_UpdateSlot(s32 slot) {
    clash and resolve at the same moment instead of one hardcoded pair leaving the other stuck. */
 void BtlClash_Update(void) {
     s32 slot;
+#ifdef PORT
+    {   /* BT3_TEST_CLASH=<a> BT3_TEST_CLASH_B=<b> BT3_TEST_CLASH_EVERY=<n> (testing): every n fight frames fighters a and
+           b start a clash of blows, as if both rushes had met (BtlHit_CheckClash: flag 0x61 on both, the pair recorded) */
+        extern char *getenv(const char *);
+        extern s32 atoi(const char *);
+        extern s32 BtlChar_GetFrame(void);
+        extern void Bt3TagTeam_SetClash(int a, int b);
+        static s32 ta = -2, tb, te;
+        if (ta == -2) {
+            ta = getenv("BT3_TEST_CLASH") != NULL ? atoi(getenv("BT3_TEST_CLASH")) : -1;
+            tb = getenv("BT3_TEST_CLASH_B") != NULL ? atoi(getenv("BT3_TEST_CLASH_B")) : -1;
+            te = getenv("BT3_TEST_CLASH_EVERY") != NULL ? atoi(getenv("BT3_TEST_CLASH_EVERY")) : 0;
+        }
+        if (ta >= 0 && tb >= 0 && te > 0 && BtlChar_GetFrame() % te == te - 1 && ta < BtlChar_GetCount() && tb < BtlChar_GetCount()) {
+            Bt3TagTeam_SetClash(ta, tb);
+            BtlChar_SetFlag(BtlChar_Get(ta), 0x61);
+            BtlChar_SetFlag(BtlChar_Get(tb), 0x61);
+        }
+    }
+#endif
 
     for (slot = 0; slot < ClashSlotCount(); slot++) {
         BtlClash_UpdateSlot(slot);
@@ -713,7 +739,10 @@ void BtlClash_Update(void) {
            slot is not running a clash with it (its pair changed: a new target, the other fighter left) is let out
            the way the idle slot lets its own pair out (case 0 above), so nobody stays in a clash animation alone. */
         s32 f, lo, hi, in;
+        extern void Bt3TagTeam_UpdateClash(int i, int inClash);
         for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+            s32 act = BtlAct_GetCurrent(BtlChar_Get(f));
+            Bt3TagTeam_UpdateClash(f, (act >= 0xFA && act <= 0xFC) || BtlCharApi_IsInClashA(BtlChar_Get(f)->objId));
             in = 0;
             for (slot = 0; slot < ClashSlotCount(); slot++) {
                 ClashPair(slot, &lo, &hi);
