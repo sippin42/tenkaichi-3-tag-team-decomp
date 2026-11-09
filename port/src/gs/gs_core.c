@@ -1448,6 +1448,7 @@ static int gs_on(void) {
                OpenGL (its context is one thread's, and the game's thread asks the back end for a few things), not
                on macOS (a window there is the main thread's), not with two logical processors or fewer. */
             sThreaded = render_thread_wanted();
+            fprintf(stderr, "bt3: render thread: %s\n", sThreaded ? "on" : "off");
             if (sThreaded) {
                 pthread_create(&sThread, NULL, render_thread, NULL);
                 render_post(1, 0, 0);
