@@ -995,13 +995,26 @@ s32 EftFlash_GetRushState(void);
    homing ultimate -- covered the four quadrants: its owner is kept here (the console's argument loses it) and the
    flash covers only the owner's and its opponent's quadrants, EftFlash_Draw) */
 static s32 sPortFlashOwner = -1;
+/* (playtest 2026-11-10 #2: two clashes at once, each with its flash: the owner was one variable, so both flashes were
+   drawn in the quadrants of the last one's fighters -- two of the four. Each flash task keeps its own owner here, by
+   the task; the variable above stays for a task not found (8 at a time is far more than the game starts).) */
+static struct { EftQTask *task; s32 owner; } sPortFlashOwners[8];
+static s32 sPortFlashNext;
 #endif
 EftQTask *EftFlash_Start(EftFlashArg *arg) {
 #ifdef PORT
+    EftQTask *task;
     sPortFlashOwner = arg->objId;
-#endif
+    arg->objId = -1;
+    task = BtlTaskList_AddTail(gEftFlash->list, gEftFlashClass, arg);
+    sPortFlashOwners[sPortFlashNext].task = task;
+    sPortFlashOwners[sPortFlashNext].owner = sPortFlashOwner;
+    sPortFlashNext = (sPortFlashNext + 1) % 8;
+    return task;
+#else
     arg->objId = -1;
     return BtlTaskList_AddTail(gEftFlash->list, gEftFlashClass, arg);
+#endif
 }
 
 /* Starts a flash and keeps the owner. No caller. */
@@ -1080,6 +1093,17 @@ void EftFlashMgr_Update(EftQTask *task) {
                     gEftFlash->flags |= 4;
                 }
             }
+#ifdef PORT
+            else {
+                /* (Tag Team, playtest 2026-11-10 #2: two clashes at once, a loser in each: one flash at a time, so the
+                   second loser was left out and the flash showed in the first pair's two quadrants only. The running
+                   flash takes the second loser too: it covers all four involved and holds until both are done.) */
+                extern int Bt3TagTeam_Enabled(void);
+                if (Bt3TagTeam_Enabled() && i < 4) {
+                    gEftFlash->flags |= 2 << i;
+                }
+            }
+#endif
         }
     }
     if (gEftFlash->flags & 1) {
@@ -1228,12 +1252,24 @@ void EftFlash_Draw(EftQTask *task) {
                     }
                 }
             }
-            if (who == 0 && sPortFlashOwner >= 0) {
-                extern int Bt3TagTeam_GetOpponent(int fighterIndex);
-                f = Bt3TagTeam_FighterOfObj(sPortFlashOwner);
-                if (f >= 0 && f < 4) {
-                    who |= 1 << f;
-                    if (Bt3TagTeam_GetOpponent(f) >= 0) { who |= 1 << Bt3TagTeam_GetOpponent(f); }
+            {
+                s32 owner = sPortFlashOwner, k;
+                for (k = 1; k <= 8; k++) { /* (this task's own owner: the newest entry of it) */
+                    s32 at = (sPortFlashNext - k + 8) % 8;
+                    if (sPortFlashOwners[at].task == task) {
+                        owner = sPortFlashOwners[at].owner;
+                        break;
+                    }
+                }
+                if (who == 0 && owner >= 0) {
+                    extern int Bt3TagTeam_GetOpponent(int fighterIndex);
+                    f = Bt3TagTeam_FighterOfObj(owner);
+                    if (f >= 0 && f < 4) {
+                        who |= 1 << f;
+                        if (Bt3TagTeam_GetOpponent(f) >= 0) { who |= 1 << Bt3TagTeam_GetOpponent(f); }
+                        if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
+                        if (Bt3TagTeam_SeqPartner(f) >= 0) { who |= 1 << Bt3TagTeam_SeqPartner(f); }
+                    }
                 }
             }
             if (who == 0) { /* (playtest 2026-11-09h #3: a technique's own flash, the end of an ultimate's cinematic: the
