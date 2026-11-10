@@ -1,6 +1,9 @@
 # Tag Team bitmap font: made by port/tools/bitmap_font.py from port/assets/tagteamfont/src. Do not edit.
 bmf 1 tagteam_active.png tagteam_inactive.png 2048 1057 cap 128 xheight 109
+# layers: active edge, active fill, inactive edge, inactive fill: every edge of a string, then every fill
+layers tagteam_active_edge.png tagteam_active_fill.png tagteam_inactive_edge.png tagteam_inactive_fill.png
 # code x y w h top: the atlas box in atlas pixels; top = the box's top edge above the baseline.
+fit 1250 -60 110
 # The reader uses every size only as a fraction of cap (the capitals' height), so sheets of another
 # resolution (same 8 x 6 grid) need no change in code.
 65 0 0 121 127 127

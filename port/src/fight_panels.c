@@ -13,10 +13,12 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gs/fight_panels.h"
 #include "port_addr.h" /* (Port_Ptr: a game address as a pointer) */
+extern void Port_Yield(void); /* plat_stub.c: give the processor to another thread for a moment */
 
 #if (defined(__x86_64__) || defined(__aarch64__)) && defined(__clang__)
 #undef __ptr32 /* the Windows headers of mingw define these two away */
@@ -288,24 +290,65 @@ void PortPanels_GameTick(void) {
     sWritten = 1;
 }
 
+/* (Playtest 2026-11-10, the HUD flickering with the render thread: since part 45 the game's thread writes these while
+   the render thread draws -- before, it waited for the drawing first. A read that met the writer gave up after 64
+   quick tries and returned "nothing" (the HUD of the overlay and of the script mods left out of that picture) with
+   `out` half overwritten. Now it is read into a copy of its own, retried while the writer is at it (a copy of a
+   few kilobytes: microseconds; the thread gives way between tries), and if it still met the writer, the last
+   complete state is given again.) */
+
+/* BT3_HUD_RACE_LOG=1 (testing): every 600 reads, how many met the writer (and had to wait) and how many gave the last
+   complete state again */
+static void race_note(int waited, int failed) {
+    static int on = -1;
+    static unsigned calls, w, f;
+    if (on < 0) {
+        on = getenv("BT3_HUD_RACE_LOG") != NULL;
+    }
+    if (!on) {
+        return;
+    }
+    calls++;
+    w += waited != 0;
+    f += failed != 0;
+    if (calls == 600) {
+        fprintf(stderr, "hudrace: panels: 600 reads, %u met the writer, %u gave the last state\n", w, f);
+        calls = w = f = 0;
+    }
+}
+
 int PortPanels_Read(FpState *out) {
+    static FpState sRead, sGood;
+    static int sHaveGood;
     unsigned a, b;
     int tries;
 
     if (!sWritten) {
         return 0;
     }
-    for (tries = 0; tries < 64; tries++) {
+    for (tries = 0; tries < 4096; tries++) {
         a = __atomic_load_n(&sSeq, __ATOMIC_ACQUIRE);
         if (a & 1) {
+            if (tries >= 64) {
+                Port_Yield();
+            }
             continue;
         }
-        memcpy(out, &sState, sizeof(*out));
+        memcpy(&sRead, &sState, sizeof(sRead));
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         b = __atomic_load_n(&sSeq, __ATOMIC_ACQUIRE);
         if (a == b) {
+            memcpy(out, &sRead, sizeof(*out));
+            memcpy(&sGood, &sRead, sizeof(sGood));
+            sHaveGood = 1;
+            race_note(tries > 0, 0);
             return 1;
         }
+    }
+    race_note(1, 1);
+    if (sHaveGood) {
+        memcpy(out, &sGood, sizeof(*out));
+        return 1;
     }
     return 0;
 }

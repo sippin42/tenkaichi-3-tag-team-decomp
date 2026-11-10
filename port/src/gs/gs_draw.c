@@ -228,7 +228,10 @@ static int menu_piece_moving(const Vtx *v, const Vtx *last, float x0, float x1, 
     return m->moved != 0 && gGsFrame - m->moved <= 1; /* (as soon as it stops it is cut: parked off the screen) */
 }
 
+static int sHudHiddenList;
 void GsGpu_ListStart(void) {
+    extern int Mods_HudHidden(void);
+    sHudHiddenList = Mods_HudHidden();
     sMenuFree = 0;
     gDrawStartNs = SDL_GetTicksNS(); /* (gs_gpu.c's clock, where it is compared) */
     gDrawTexNs = gDrawPipeNs = gDrawUpBytes = gDrawImgNs = gDrawLookNs = gDrawVuNs = gDrawXferNs = 0;
@@ -1660,9 +1663,13 @@ void GsGpu_PagesMoved(uint32_t delta) {
    left out of the picture; the game builds and runs its HUD as ever. */
 static int sHudScope;
 extern int Mods_HudHidden(void);
+/* (taken once at the start of each list, GsGpu_ListStart: with the render thread the scripts publish while a list is
+   drawn, and a change in the middle of one left some of the game's HUD pieces out and others not, playtest
+   2026-11-10) */
+static int sHudHiddenList;
 
 void GsGpu_Draw(int type, int ctx, const GsVertex *v) {
-    if (sHudScope != 0 && (sHudScope & Mods_HudHidden()) != 0) { /* a script mod draws this piece of the HUD instead */
+    if (sHudScope != 0 && (sHudScope & sHudHiddenList) != 0) { /* a script mod draws this piece of the HUD instead */
         return;
     }
     if (GS_NO_PICTURE) { /* a frame that is only being re-run, or one that is skipped: nothing is drawn */

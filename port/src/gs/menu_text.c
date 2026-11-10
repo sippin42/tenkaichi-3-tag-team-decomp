@@ -33,6 +33,7 @@
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
+#include <SDL3/SDL.h> /* SDL_LoadPNG: the bitmap sheet fonts' pictures */
 #ifdef _WIN32
 #include <windows.h> /* GetModuleFileNameA */
 #elif defined(__APPLE__)
@@ -65,7 +66,26 @@ typedef struct Face {
     uint32_t cmapLen; /* how many bytes of the file belong to it, */
     int cmapFormat;  /* and its format (4 or 12) */
     int glyphs, unitsPerEm, capUnits;
+    struct SheetFont *sheet; /* a bitmap sheet font (.bmf) instead of a TrueType file: everything above is empty */
 } Face;
+
+/* A bitmap sheet font: letters drawn as pictures, with their own colours, outline and shadow, in two versions of
+   the same shape: "active" (a selected entry) and "inactive". Made by port/tools/bitmap_font.py: tagteam.bmf (the
+   metrics, text) and its two atlases. Only for the Menu font: the label's own colours, outline and shadow are not
+   used, the letters are put where the label's capitals and baseline are. */
+typedef struct SheetGlyph { unsigned code; int x, y, w, h, top; } SheetGlyph;
+typedef struct SheetFont {
+    uint8_t *px[2]; /* active, inactive: RGBA, straight alpha, w x h */
+    /* (DECISIONS_PENDING N5, the owner's request: each colour also as two layers, [state][0] the silhouette in the
+       edge colour and [state][1] the fill only (bmf line "layers", port/tools/bitmap_font.py split_layers). A string
+       is drawn as every letter's silhouette, then every letter's fill: letters that overlap merge into one outline
+       and no letter's edge cuts the fill of the one before. NULL without the line: one pass of px, as before.) */
+    uint8_t *layer[2][2];
+    int w, h, cap, count;
+    int scaleMilli, trackMilli, baseMilli; /* calibration against the disc's labels (bmf line "fit") */
+    SheetGlyph *glyphs;
+} SheetFont;
+static int sheet_glyph(const SheetFont *s, unsigned code); /* (below, with the rest of the sheet code) */
 
 static uint32_t be16(const unsigned char *p) { return (uint32_t)p[0] << 8 | p[1]; }
 static uint32_t be32(const unsigned char *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
@@ -240,6 +260,8 @@ static int face_glyph(const Face *f, unsigned code) {
     const unsigned char *m = f->data + f->cmap;
     uint32_t glyph = 0;
 
+    if (f->sheet != NULL) { return sheet_glyph(f->sheet, code); }
+
     if (f->cmapFormat == 4) {
         uint32_t segs = be16(m + 6) / 2, lo = 0, hi = segs;
         const unsigned char *ends = m + 14, *starts = ends + 2 * segs + 2, *deltas = starts + 2 * segs, *offsets = deltas + 2 * segs;
@@ -275,7 +297,107 @@ static int face_glyph(const Face *f, unsigned code) {
     return glyph < (uint32_t)f->glyphs ? (int)glyph : 0;
 }
 
+static void sheet_free(SheetFont *s) {
+    if (s == NULL) { return; }
+    free(s->px[0]); free(s->px[1]); free(s->glyphs);
+    free(s->layer[0][0]); free(s->layer[0][1]); free(s->layer[1][0]); free(s->layer[1][1]);
+    free(s);
+}
+
+static int sheet_glyph(const SheetFont *s, unsigned code) {
+    int i;
+    for (i = 0; i < s->count; i++) { if (s->glyphs[i].code == code) { return i + 1; } }
+    return 0;
+}
+
+static uint8_t *sheet_png(const char *dir, const char *name, int *w, int *h) {
+    char path[1400];
+    SDL_Surface *png, *rgba;
+    uint8_t *px = NULL;
+    int y;
+    if (strchr(name, '/') || strchr(name, '\\') || strstr(name, "..")) { return NULL; }
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    png = SDL_LoadPNG(path);
+    if (png == NULL) { return NULL; }
+    rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(png);
+    if (rgba == NULL) { return NULL; }
+    if (rgba->w > 0 && rgba->h > 0 && rgba->w <= 4096 && rgba->h <= 4096) {
+        px = malloc((size_t)rgba->w * rgba->h * 4);
+        for (y = 0; px != NULL && y < rgba->h; y++) {
+            memcpy(px + (size_t)y * rgba->w * 4, (const uint8_t *)rgba->pixels + (size_t)y * rgba->pitch, (size_t)rgba->w * 4);
+        }
+        *w = rgba->w; *h = rgba->h;
+    }
+    SDL_DestroySurface(rgba);
+    return px;
+}
+
+/* Reads a .bmf and its two pictures. NULL if it can be used, else the reason. */
+static const char *sheet_open(Face *f, const char *path) {
+    char dir[1200], line[512], act[128], ina[128], lay[4][128];
+    const char *slash = strrchr(path, '/');
+    FILE *fp = fopen(path, "rb");
+    SheetFont *s;
+    int w = 0, h = 0, w2 = 0, h2 = 0, i, cap = 0, ok = 0, layers = 0;
+    if (fp == NULL) { return "the file cannot be opened"; }
+    s = calloc(1, sizeof(*s));
+    if (s == NULL) { fclose(fp); return "out of memory"; }
+    s->scaleMilli = 1000;
+    if (slash != NULL) { snprintf(dir, sizeof(dir), "%.*s", (int)(slash - path), path); } else { strcpy(dir, "."); }
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        SheetGlyph g;
+        if (line[0] == '#') { continue; }
+        if (strncmp(line, "bmf ", 4) == 0) {
+            if (sscanf(line, "bmf 1 %127s %127s %d %d cap %d", act, ina, &w, &h, &cap) == 5) { ok = 1; }
+            continue;
+        }
+        if (strncmp(line, "layers ", 7) == 0) {
+            layers = sscanf(line, "layers %127s %127s %127s %127s", lay[0], lay[1], lay[2], lay[3]) == 4;
+            continue;
+        }
+        if (strncmp(line, "fit ", 4) == 0) {
+            sscanf(line, "fit %d %d %d", &s->scaleMilli, &s->trackMilli, &s->baseMilli);
+            continue;
+        }
+        if (sscanf(line, "%u %d %d %d %d %d", &g.code, &g.x, &g.y, &g.w, &g.h, &g.top) == 6 && s->count < 1024) {
+            SheetGlyph *next = realloc(s->glyphs, (size_t)(s->count + 1) * sizeof(*next));
+            if (next == NULL) { break; }
+            s->glyphs = next; s->glyphs[s->count++] = g;
+        }
+    }
+    fclose(fp);
+    if (!ok || cap < 4 || s->count == 0 || s->scaleMilli < 250 || s->scaleMilli > 4000 ||
+        s->trackMilli < -1000 || s->trackMilli > 1000 || s->baseMilli < -1000 || s->baseMilli > 1000) {
+        sheet_free(s); return "it is not a bitmap font description (bmf 1)";
+    }
+    s->px[0] = sheet_png(dir, act, &s->w, &s->h);
+    s->px[1] = sheet_png(dir, ina, &w2, &h2);
+    if (s->px[0] == NULL || s->px[1] == NULL || s->w != w || s->h != h || w2 != w || h2 != h) {
+        sheet_free(s); return "its pictures are missing or not of the size it says";
+    }
+    for (i = 0; layers && i < 4; i++) { /* (a layer that is missing or of another size: one pass, as before) */
+        s->layer[i / 2][i % 2] = sheet_png(dir, lay[i], &w2, &h2);
+        if (s->layer[i / 2][i % 2] == NULL || w2 != w || h2 != h) {
+            free(s->layer[0][0]); free(s->layer[0][1]); free(s->layer[1][0]); free(s->layer[1][1]);
+            memset(s->layer, 0, sizeof(s->layer));
+            layers = 0;
+        }
+    }
+    for (i = 0; i < s->count; i++) {
+        const SheetGlyph *g = &s->glyphs[i];
+        if (g->x < 0 || g->y < 0 || g->w < 1 || g->h < 1 || g->x + g->w > w || g->y + g->h > h) {
+            sheet_free(s); return "a letter lies outside its pictures";
+        }
+    }
+    s->cap = cap;
+    f->sheet = s;
+    f->capUnits = cap;
+    return NULL;
+}
+
 static void face_close(Face *f) {
+    sheet_free(f->sheet);
     free(f->data);
     memset(f, 0, sizeof(*f));
 }
@@ -289,6 +411,10 @@ static const char *face_open(Face *f, const char *path) {
     uint32_t kern, kernLen;
 
     memset(f, 0, sizeof(*f));
+    if (strlen(path) > 4 && strcmp(path + strlen(path) - 4, ".bmf") == 0) {
+        if (fp != NULL) { fclose(fp); }
+        return sheet_open(f, path);
+    }
     if (fp == NULL) { return "the file cannot be opened"; }
     if (fseek(fp, 0, SEEK_END) != 0 || (size = ftell(fp)) < 0 || fseek(fp, 0, SEEK_SET) != 0) {
         fclose(fp);
@@ -374,6 +500,7 @@ enum { FONT_MENU = 1, FONT_DIALOGUE = 2, FONT_BATTLE = 3 };
 typedef struct MenuFont {
     char file[256], name[256];
     int id;
+    int sheet; /* a bitmap sheet font (.bmf): only for the Menu font, never drawn by stb_truetype or ImGui */
     unsigned char uses[FONT_BATTLE + 1]; /* one entry for each numbered use in fonts.tsv */
 } MenuFont;
 static MenuFont *sFonts;
@@ -609,6 +736,9 @@ static void fonts_read(void) {
         font.id = (int)(id & 0x7FFFFFFFu);
         if (!font.id) { font.id = 1; }
         strcpy(font.file, line); strcpy(font.name, name);
+        font.sheet = n > 4 && strcmp(line + n - 4, ".bmf") == 0;
+        if (font.sheet) { font.uses[FONT_DIALOGUE] = font.uses[FONT_BATTLE] = 0; } /* (the Menu font only) */
+        if (!font.uses[FONT_MENU] && !font.uses[FONT_DIALOGUE] && !font.uses[FONT_BATTLE]) { continue; }
         next = realloc(sFonts, (size_t)(sFontCount + 1) * sizeof(*sFonts));
         if (next == NULL) { break; }
         sFonts = next; sFonts[sFontCount++] = font;
@@ -648,7 +778,8 @@ int MenuText_FontFile(int choice, char *out, int size) {
     int ok = 0;
     pthread_mutex_lock(&sLock);
     menu_text_fonts();
-    if (choice > 0 && choice <= sFontCount && (sFonts[choice - 1].uses[FONT_MENU] || sFonts[choice - 1].uses[FONT_DIALOGUE] || sFonts[choice - 1].uses[FONT_BATTLE]) && font_open(&f, choice)) {
+    if (choice > 0 && choice <= sFontCount && !sFonts[choice - 1].sheet &&
+        (sFonts[choice - 1].uses[FONT_MENU] || sFonts[choice - 1].uses[FONT_DIALOGUE] || sFonts[choice - 1].uses[FONT_BATTLE]) && font_open(&f, choice)) {
         snprintf(out, (size_t)size, "%s/%s", sFontDir, sFonts[choice - 1].file);
         face_close(&f);
         ok = 1;
@@ -1282,6 +1413,128 @@ static void menu_text_distance_line(const float *src, float *dst, int length, in
     }
 }
 
+/* Whether a label is drawn with a sheet font's "active" (selected) letters: its fill is coloured (the orange, gold
+   and red styles of selected entries and headings), not the light grey of an unselected one. */
+static int sheet_active(const MenuLabel *label) {
+    int r = label->top >> 16 & 255, g = label->top >> 8 & 255, b = label->top & 255;
+    int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    return hi - lo > 40;
+}
+
+/* A label drawn with a bitmap sheet font: each letter's picture scaled so that the font's capitals are the label's
+   capital height (times the font's own fit), set on the label's baseline, one after the other at their own widths
+   (plus the font's tracking), the run scaled across to the original letters' width when the wording is the disc's
+   own (artWidth), and shrunk to fit like the TrueType path. The pictures carry their colours, outline and shadow.
+   Sampled bilinearly in premultiplied colour, laid over each other in order. 0: nothing drawn. */
+static int sheet_row(const Face *face, const MenuLabel *label, int resolution, Row *out) {
+    const SheetFont *s = face->sheet;
+    int state = sheet_active(label) ? 0 : 1, pass, passes = s->layer[state][0] != NULL && s->layer[state][1] != NULL ? 2 : 1;
+    const uint8_t *atlas = s->px[state];
+    int glyphs[256], len = 0, i, x, y;
+    const unsigned char *p = (const unsigned char *)label->text;
+    int w = label->rowWidth * resolution, h = label->rowHeight * resolution;
+    float scaleY = (float)label->cap * resolution / (float)s->cap * s->scaleMilli / 1000.0f, scaleX = scaleY;
+    float track = s->trackMilli / 1000.0f * s->cap, width = 0.0f, pen, baseline, start;
+    float available = (float)w - 2.0f * (label->margin + 2) * resolution;
+    float *acc;
+
+    out->x = out->y = out->w = out->h = 0;
+    out->px = NULL;
+    out->empty = 0;
+    while (*p && len < 256) { /* (UTF-8 as menu_text_codes; a character the sheet does not have is skipped) */
+        unsigned c = *p++, minimum = 0;
+        int n = 0, k;
+        if (c >= 0xC2 && c <= 0xDF) { n = 1; c &= 31; minimum = 0x80; }
+        else if (c >= 0xE0 && c <= 0xEF) { n = 2; c &= 15; minimum = 0x800; }
+        else if (c >= 0xF0 && c <= 0xF4) { n = 3; c &= 7; minimum = 0x10000; }
+        else if (c >= 128) { return 0; }
+        for (k = 0; k < n; k++) {
+            if ((*p & 0xC0) != 0x80) { return 0; }
+            c = (c << 6) | (*p++ & 63);
+        }
+        if (c < minimum) { return 0; }
+        if (c == ' ') { glyphs[len++] = -1; continue; }
+        if ((k = sheet_glyph(s, c)) != 0) { glyphs[len++] = k - 1; }
+    }
+    if (len == 0 || w <= 0 || h <= 0) { return 0; }
+    for (i = 0; i < len; i++) { /* the run's width at the sheet's own size */
+        width += glyphs[i] < 0 ? s->cap * 0.28f : (float)s->glyphs[glyphs[i]].w;
+        if (i + 1 < len) { width += track; }
+    }
+    if (width <= 0.0f) { return 0; }
+    if (label->artWidth > 0) { /* (the original wording: as wide as the disc's letters) */
+        float want = (float)label->artWidth * resolution * label->widthMilli / 1000.0f;
+        scaleX = want / width;
+        if (scaleX > scaleY * 1.3f) { scaleX = scaleY * 1.3f; }
+        if (scaleX < scaleY * 0.7f) { scaleX = scaleY * 0.7f; }
+    } else {
+        scaleX = scaleY * label->widthMilli / 1000.0f;
+    }
+    if (width * scaleX > available && available > 0.0f) {
+        float ratio = available / (width * scaleX);
+        scaleX *= ratio;
+    }
+    baseline = (float)label->baseline * resolution + s->baseMilli / 1000.0f * label->cap * resolution;
+    pen = label->center ? (w - width * scaleX) * 0.5f : (float)label->margin * resolution;
+    acc = calloc((size_t)w * h * 4, sizeof(float)); /* premultiplied r, g, b, a in 0..1 */
+    if (acc == NULL) { return 0; }
+    start = pen;
+    for (pass = 0; pass < passes; pass++) { /* (two: every silhouette, then every fill) */
+    pen = start;
+    if (passes == 2) { atlas = s->layer[state][pass]; }
+    for (i = 0; i < len; i++) {
+        const SheetGlyph *g;
+        float gx0, gy0, gw, gh;
+        int x0, y0, x1, y1;
+        if (glyphs[i] < 0) { pen += s->cap * 0.28f * scaleX + track * scaleX; continue; }
+        g = &s->glyphs[glyphs[i]];
+        gx0 = pen; gy0 = baseline - g->top * scaleY; gw = g->w * scaleX; gh = g->h * scaleY;
+        x0 = (int)floorf(gx0); y0 = (int)floorf(gy0); x1 = (int)ceilf(gx0 + gw); y1 = (int)ceilf(gy0 + gh);
+        if (x0 < 0) { x0 = 0; }
+        if (y0 < 0) { y0 = 0; }
+        if (x1 > w) { x1 = w; }
+        if (y1 > h) { y1 = h; }
+        for (y = y0; y < y1; y++) {
+            float v = ((float)y + 0.5f - gy0) / scaleY - 0.5f;
+            for (x = x0; x < x1; x++) {
+                float u = ((float)x + 0.5f - gx0) / scaleX - 0.5f, c[4] = {0, 0, 0, 0}, *d;
+                int iu = (int)floorf(u), iv = (int)floorf(v), k, dx, dy;
+                float fu = u - iu, fv = v - iv;
+                for (dy = 0; dy < 2; dy++) {
+                    for (dx = 0; dx < 2; dx++) {
+                        int sx = iu + dx, sy = iv + dy;
+                        float wgt = (dx ? fu : 1.0f - fu) * (dy ? fv : 1.0f - fv), a;
+                        const uint8_t *q;
+                        if (sx < 0 || sy < 0 || sx >= g->w || sy >= g->h || wgt <= 0.0f) { continue; }
+                        q = atlas + ((size_t)(g->y + sy) * s->w + g->x + sx) * 4;
+                        a = q[3] / 255.0f * wgt;
+                        c[0] += q[0] / 255.0f * a; c[1] += q[1] / 255.0f * a; c[2] += q[2] / 255.0f * a; c[3] += a;
+                    }
+                }
+                if (c[3] <= 0.0f) { continue; }
+                d = acc + ((size_t)y * w + x) * 4;
+                for (k = 0; k < 4; k++) { d[k] = c[k] + d[k] * (1.0f - c[3]); } /* (this letter over what is there) */
+            }
+        }
+        pen += (g->w + track) * scaleX;
+    }
+    }
+    out->px = malloc((size_t)w * h * 4);
+    if (out->px == NULL) { free(acc); return 0; }
+    for (i = 0; i < w * h; i++) {
+        const float *a = acc + (size_t)i * 4;
+        uint8_t *o = out->px + (size_t)i * 4;
+        if (a[3] <= 0.0f) { o[0] = o[1] = o[2] = o[3] = 0; continue; }
+        o[0] = (uint8_t)fminf(255.0f, a[0] / a[3] * 255.0f + 0.5f);
+        o[1] = (uint8_t)fminf(255.0f, a[1] / a[3] * 255.0f + 0.5f);
+        o[2] = (uint8_t)fminf(255.0f, a[2] / a[3] * 255.0f + 0.5f);
+        o[3] = (uint8_t)fminf(128.0f, a[3] * 128.0f + 0.5f); /* (GS alpha: 128 is opaque) */
+    }
+    free(acc);
+    out->w = w; out->h = h;
+    return 1;
+}
+
 /* (in `font`: the Menu font's own, or the online screens' copy of it) */
 static int menu_text_row(Face *font, const MenuLabel *label, int resolution, Row *out) {
     typedef struct Ink { unsigned char *bitmap; int w, h, x, y; } Ink;
@@ -1293,7 +1546,7 @@ static int menu_text_row(Face *font, const MenuLabel *label, int resolution, Row
     /* (the font asked for: the Menu font for the menus' labels, the PC screens' own for their headings; drawing
        those from sFont, which is empty while the Menu font is "Original", read outside the font's file) */
     const Face *face = label->fontFace ? &sBattleFont : font;
-    int glyphs[256], len = menu_text_codes(face, label->text, glyphs);
+    int glyphs[256], len = face->sheet != NULL ? 0 : menu_text_codes(face, label->text, glyphs);
     int i, x, y, c, advance, bearing, previous = 0, width = 0, ok = 0;
     int w = label->rowWidth * resolution, h = label->rowHeight * resolution, count;
     int radius = resolution, window = radius * 2 + 1;
@@ -1310,6 +1563,7 @@ static int menu_text_row(Face *font, const MenuLabel *label, int resolution, Row
     float cap = label->cap * resolution;
     float available = w - (2 * label->margin + 2 * padding) * resolution;
 
+    if (face->sheet != NULL) { return sheet_row(face, label, resolution, out); }
     if (border < 1) { border = 1; }
     if (label->outlineMilli >= 0) { border = label->outlineMilli / 1000.0f; }
     scaleY = label->cap * resolution / (float)face->capUnits;
@@ -2196,12 +2450,13 @@ static int line_choice(int kind) {
     int role = kind == 0 ? FONT_MENU : FONT_DIALOGUE;
     menu_text_fonts();
     if (kind == 0 && choice == 0 && sBootAwaitLanguage && sWantedId != 0) choice = font_by_id(sWantedId);
-    if (choice > 0 && choice <= sFontCount && sFonts[choice - 1].uses[role]) { return choice; }
+    /* (the PC screens' lines are drawn by stb_truetype: never a bitmap sheet font) */
+    if (choice > 0 && choice <= sFontCount && sFonts[choice - 1].uses[role] && !sFonts[choice - 1].sheet) { return choice; }
     for (i = 0; i < sFontCount; i++) {
-        if (sFonts[i].uses[role]) { return i + 1; }
+        if (sFonts[i].uses[role] && !sFonts[i].sheet) { return i + 1; }
     }
     for (i = 0; i < sFontCount; i++) {
-        if (sFonts[i].uses[FONT_MENU] || sFonts[i].uses[FONT_DIALOGUE] || sFonts[i].uses[FONT_BATTLE]) { return i + 1; }
+        if (!sFonts[i].sheet && (sFonts[i].uses[FONT_MENU] || sFonts[i].uses[FONT_DIALOGUE] || sFonts[i].uses[FONT_BATTLE])) { return i + 1; }
     }
     return 0;
 }

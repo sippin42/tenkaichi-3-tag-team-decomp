@@ -15,6 +15,18 @@
 #include <time.h>
 #include <time.h>
 #include "port_addr.h"
+#ifndef _WIN32
+#include <sched.h>
+#endif
+
+/* Gives the processor to another thread for a moment (a reader waiting for a writer on another thread to finish). */
+void Port_Yield(void) {
+#ifdef _WIN32
+    SwitchToThread();
+#else
+    sched_yield();
+#endif
+}
 extern void Port_StateTouch(void *p, unsigned long n); /* gs/state.c */
 
 /* ---- second processor (IOP): heap and remote calls ---- */

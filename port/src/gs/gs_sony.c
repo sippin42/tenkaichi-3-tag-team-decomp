@@ -68,7 +68,15 @@ int sceGsPutDrawEnv(uint64_t *giftag) {
 }
 
 int sceGsSwapDBuff(void *p, int id) {
+    extern void Gs_RenderIdle(void); /* gs_core.c */
     DBuff *db = p;
+    /* (playtest 2026-11-10, the quadrants' HUD stretched and flickering with the render thread: this runs on the game's
+       thread, and since part 45 the game's thread no longer waits for the last list before its own work, so the
+       buffer changed while the render thread still drew the list before. Its HUD pieces were then taken as drawn
+       into a work buffer, not the picture, and not narrowed for 16:9 (gs_draw.c GsGpu_Draw), nor shown from the
+       right buffer. The value is the render thread's while it runs a list: first that list is finished, as for the
+       drawing environment written just below.) */
+    Gs_RenderIdle();
     /* the buffer this frame is drawn into: what the renderer shows when the frame is finished */
     gGsMainFbp = (int)(((id & 1) ? db->draw1.frame.v : db->draw0.frame.v) & 0x1FF);
     return sceGsPutDrawEnv((id & 1) ? db->giftag1 : db->giftag0);

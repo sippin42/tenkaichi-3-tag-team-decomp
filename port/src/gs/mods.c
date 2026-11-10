@@ -38,6 +38,7 @@
 #include "mods.h"
 
 extern unsigned gPortVBlanks;                     /* plat_stub.c */
+extern void Port_Yield(void);                     /* plat_stub.c: give the processor to another thread for a moment */
 extern volatile int gUiPresentW, gUiPresentH;     /* gs_draw.c: the game's picture in the window */
 extern int Port_NetSession(void), Port_NetActive(void); /* gs/net.c */
 extern int Port_HudSwap(void);                    /* gs/net.c: this copy shows the HUD's sides swapped */
@@ -827,13 +828,45 @@ static void push_hud(lua_State *L) {
     lua_setfield(L, -2, "h");
 }
 
-int Mods_HudRead(ModsHud *out) {
+/* (Playtest 2026-11-10, the HUD flickering with the render thread: the scripts' shapes are published by the game's
+   thread, which since part 45 runs while the render thread draws. A read that met the publishing gave up after 64
+   quick tries: the mods' HUD was left out of that picture (and `out` half overwritten). Now it is read into a copy
+   of its own, retried while the writer is at it (the thread gives way between tries), and when it still met the
+   writer, the picture keeps the last complete shapes (`out` untouched).) */
+
+/* BT3_HUD_RACE_LOG=1 (testing): every 600 reads, how many met the writer (and had to wait) and how many gave the last
+   complete state again */
+static void race_note(int waited, int failed) {
+    static int on = -1;
+    static unsigned calls, w, f;
+    if (on < 0) {
+        on = getenv("BT3_HUD_RACE_LOG") != NULL;
+    }
+    if (!on) {
+        return;
+    }
+    calls++;
+    w += waited != 0;
+    f += failed != 0;
+    if (calls == 600) {
+        fprintf(stderr, "hudrace: mods: 600 reads, %u met the writer, %u gave the last state\n", w, f);
+        calls = w = f = 0;
+    }
+}
+
+static ModsHud sRead;
+int Mods_HudRead(ModsHud *outFinal) {
+    ModsHud *out = &sRead;
+    static int sHaveGood, sGoodN;
     unsigned a, b;
     int tries, n;
 
-    for (tries = 0; tries < 64; tries++) {
+    for (tries = 0; tries < 4096; tries++) {
         a = __atomic_load_n(&sHudSeq, __ATOMIC_ACQUIRE);
         if (a & 1) {
+            if (tries >= 64) {
+                Port_Yield();
+            }
             continue;
         }
         out->w = sHud.w;
@@ -852,10 +885,23 @@ int Mods_HudRead(ModsHud *out) {
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         b = __atomic_load_n(&sHudSeq, __ATOMIC_ACQUIRE);
         if (a == b) {
+            outFinal->w = out->w;
+            outFinal->count = out->count;
+            outFinal->chars = out->chars;
+            outFinal->points = out->points;
+            outFinal->colours = out->colours;
+            memcpy(outFinal->cmd, out->cmd, (size_t)n * sizeof(ModsCmd));
+            memcpy(outFinal->text, out->text, out->chars);
+            memcpy(outFinal->pts, out->pts, (size_t)out->points * 2 * sizeof(float));
+            memcpy(outFinal->cols, out->cols, (size_t)out->colours * sizeof(unsigned));
+            sHaveGood = 1;
+            sGoodN = n;
+            race_note(tries > 0, 0);
             return n > 0;
         }
     }
-    return 0;
+    race_note(1, 1);
+    return sHaveGood && sGoodN > 0; /* (outFinal still holds the last complete shapes) */
 }
 
 int Mods_HudActive(void) {

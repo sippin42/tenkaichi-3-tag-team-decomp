@@ -144,6 +144,47 @@ def bleed(im, rounds=None):
     return Image.composite(black, out, zero)
 
 
+def split_layers(atlas):
+    """One colour's atlas into its two layers (owner's request 2026-11-09, DECISIONS_PENDING N5): the "silhouette"
+    (the whole letter, in its edge colour: outline, shadow, the dark inside of A / B / O) and the "fill" (only the
+    gradient, its alpha = how much of the pixel is fill colour). The game draws every letter's silhouette first, then
+    every fill, so letters that overlap merge into one outline and no edge cuts another letter's fill.
+
+    Per pixel p (straight alpha a): the edge colour E is the sheet's dark colour (median of the dark opaque pixels);
+    m = the brightest channel; fill weight w = (m - m(E)) / (m(fill) - m(E)) clamped to 0..1, where m(fill) is the
+    low end of the fill's brightness (5th percentile of the bright cluster, split from the dark one at the middle
+    of the two medians). Fill colour F = (p - (1 - w) E) / w; the silhouette keeps p where w = 0 (the edge's own
+    shading) and E under the fill. Drawn as silhouette, then fill at alpha w * a: the original pixel again."""
+    W, H = atlas.size
+    px = atlas.load()
+    opaque = [px[x, y] for y in range(0, H, 2) for x in range(0, W, 2) if px[x, y][3] >= 250]
+    ms = sorted(max(p[:3]) for p in opaque)
+    lo, hi = ms[len(ms) // 10], ms[len(ms) * 9 // 10]
+    mid = (lo + hi) / 2
+    dark = [p for p in opaque if max(p[:3]) < mid]
+    bright = sorted(max(p[:3]) for p in opaque if max(p[:3]) >= mid)
+    E = tuple(sorted(c[k] for c in dark)[len(dark) // 2] for k in range(3))
+    mE = max(E)
+    mF = bright[len(bright) // 20]
+    sil = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    fil = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ps, pf = sil.load(), fil.load()
+    for y in range(H):
+        for x in range(W):
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            w = (max(r, g, b) - mE) / max(1.0, mF - mE)
+            w = 0.0 if w < 0.0 else 1.0 if w > 1.0 else w
+            if w <= 0.0:
+                ps[x, y] = (r, g, b, a)
+                continue
+            f = [int(round(min(255.0, max(0.0, (c - (1.0 - w) * e) / w)))) for c, e in zip((r, g, b), E)]
+            ps[x, y] = (E[0], E[1], E[2], a)
+            pf[x, y] = (f[0], f[1], f[2], int(round(w * a)))
+    return sil, fil, E, mF
+
+
 def main():
     ap = argparse.ArgumentParser()
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -242,6 +283,19 @@ def main():
         lines.append(f"{ord(ch)} {px} {py} {a.width} {a.height} {top}")
     atlas_a.save(os.path.join(args.out, "tagteam_active.png"), optimize=True)
     atlas_i.save(os.path.join(args.out, "tagteam_inactive.png"), optimize=True)
+    # the two layers of each colour (split_layers): silhouettes first, fills over them
+    names = []
+    for atlas, state in ((atlas_a, "active"), (atlas_i, "inactive")):
+        sil, fil, edge, bright = split_layers(atlas)
+        sil.save(os.path.join(args.out, f"tagteam_{state}_edge.png"), optimize=True)
+        fil.save(os.path.join(args.out, f"tagteam_{state}_fill.png"), optimize=True)
+        names += [f"tagteam_{state}_edge.png", f"tagteam_{state}_fill.png"]
+        print(f"{state}: edge colour {edge}, fill from brightness {bright}")
+    lines.insert(2, "layers " + " ".join(names))
+    # calibration against the disc's labels (overlaid captures of the main menu, 2026-11-10): capitals 1.25 x the
+    # label's cap height, letters 0.06 cap closer (their outlines overlap, as the disc's), baseline 0.11 cap lower
+    lines.insert(4, "fit 1250 -60 110")
+    lines.insert(2, "# layers: active edge, active fill, inactive edge, inactive fill: every edge of a string, then every fill")
     with open(os.path.join(args.out, "tagteam.bmf"), "w", encoding="ascii", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print(f"{len(glyphs)} glyphs, cap {cap} px, x-height {xheight} px, atlas {W} x {H} -> {args.out}")
