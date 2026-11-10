@@ -1018,15 +1018,60 @@ void EftCam_Term(void) {
     gEftCam = NULL;
 }
 
+#ifdef PORT
+/* Tag Team, N3 (b): the camera cut of a SECOND connected sequence's rush technique, started while another pair's cut
+   plays (owner's recording rec_20261110_001204: fighter 0's rush connected while fighter 3's cut played, and took the
+   one demo camera over). It runs on a second demo camera (btl_demo_cam.c DemoCam_PortEnter), shown in its own pair's
+   quadrants (btl_cam.c), and is stepped and stopped here like the game's own: gEftCam points at it meanwhile. With
+   one cut at a time it is never used. (Game state: a static of this file, rewound with the rest.) */
+static EftCam sPortEftCam2;
+extern void *DemoCam_PortEnter(s32 objId, s32 start);
+extern void DemoCam_PortLeave(void *saved);
+#endif
+
 /* Clears the camera cut state (BtlScene_Reset). */
 void EftCam_Clear(void) {
     if (gEftCam != NULL) {
         memset(gEftCam, 0, sizeof(EftCam));
     }
+#ifdef PORT
+    memset(&sPortEftCam2, 0, sizeof(EftCam));
+#endif
 }
 
 /* Starts a camera cut: plays arg->anim on the demo camera, timed by fighter arg->objId's technique timer if any. */
 void EftCam_Start(EftCamArg *arg) {
+#ifdef PORT
+    {   /* (testing N3) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: eftcam: start for object %d at fight frame %d (one already active %d, its object %d)%c", (int)arg->objId,
+                   (int)BtlChar_GetFrame(), (int)gEftCam->active, (int)gEftCam->objId, 10);
+        }
+    }
+#endif
+#ifdef PORT
+    {
+        void *saved = arg->objId != -1 ? DemoCam_PortEnter(arg->objId, 1) : NULL;
+        if (saved != NULL) { /* (the second camera: the same steps on it) */
+            EftCam *game = gEftCam;
+            gEftCam = &sPortEftCam2;
+            gEftCam->arg = *arg;
+            DemoCam_SetAnim(arg->anim);
+            DemoCam_SetChr(BtlObj_Get(arg->objId));
+            DemoCam_SetTime(BtlCharApi_GetChargedUnkC78(arg->objId));
+            DemoCam_Start();
+            gEftCam->objId = arg->objId;
+            gEftCam->active = 1;
+            gEftCam->hold = 0;
+            gEftCam = game;
+            DemoCam_PortLeave(saved);
+            return;
+        }
+    }
+#endif
     gEftCam->arg = *arg;
     DemoCam_SetAnim(arg->anim);
     if (arg->objId != -1) {
@@ -1071,8 +1116,51 @@ void EftCam_Stop(void) {
     }
 }
 
-/* Per-frame: moves the cut to the fighter's technique time (or 2.0 further) and ends it past the animation's length. */
+#ifdef PORT
+static void EftCam_UpdateOne(void);
+/* Ends fighter objId's cut: the second camera's when it is that fighter's, else the game's (EftCam_Stop, as before).
+   (eft_k.c: the rush techniques' tasks, which know their fighter.) */
+void EftCam_PortStopFor(s32 objId) {
+    if (sPortEftCam2.active && sPortEftCam2.objId == objId) {
+        void *saved = DemoCam_PortEnter(-1, 0);
+        EftCam *game = gEftCam;
+        if (saved == NULL) {
+            sPortEftCam2.active = 0;
+            return;
+        }
+        gEftCam = &sPortEftCam2;
+        EftCam_Stop();
+        gEftCam = game;
+        DemoCam_PortLeave(saved);
+        return;
+    }
+    EftCam_Stop();
+}
+
+/* Per frame: the game's cut, then the second one (on the second demo camera). */
 void EftCam_Update(void) {
+    EftCam_UpdateOne();
+    if (sPortEftCam2.active) {
+        void *saved = DemoCam_PortEnter(-1, 0);
+        EftCam *game = gEftCam;
+        if (saved == NULL) { /* (Tag Team off or not four fighters any more: it ends) */
+            sPortEftCam2.active = 0;
+            return;
+        }
+        gEftCam = &sPortEftCam2;
+        EftCam_UpdateOne();
+        gEftCam = game;
+        DemoCam_PortLeave(saved);
+    }
+}
+#endif
+
+/* Per-frame: moves the cut to the fighter's technique time (or 2.0 further) and ends it past the animation's length. */
+#ifdef PORT
+static void EftCam_UpdateOne(void) {
+#else
+void EftCam_Update(void) {
+#endif
     f32 time;
 
     if (!gEftCam->active) {

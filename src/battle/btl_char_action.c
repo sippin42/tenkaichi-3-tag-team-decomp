@@ -864,14 +864,22 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             nr = getenv("BT3_TEST_NEAR") != NULL ? atoi(getenv("BT3_TEST_NEAR")) : -1;
             ne = getenv("BT3_TEST_NEAR_EVERY") != NULL ? atoi(getenv("BT3_TEST_NEAR_EVERY")) : 400;
         }
-        if (nr >= 0 && *(s32 *)((u8 *)chr + 8) == nr && ne > 200 && (BtlChar_GetFrame() % ne >= ne - 40 || BtlChar_GetFrame() % ne < 160)) {
+        /* (BT3_TEST_NEAR_ALL=1: fighters 0 and 2 both, each next to its own target (=2: fighters 1 and 3): two pairs at
+           once, e.g. two connected sequences' cinematics) */
+        extern int atoi(const char *s);
+        s32 me = *(s32 *)((u8 *)chr + 8);
+        if (((nr >= 0 && me == nr) || (getenv("BT3_TEST_NEAR_ALL") != NULL && me % 2 == (atoi(getenv("BT3_TEST_NEAR_ALL")) == 2 ? 1 : 0))) && ne > 200 &&
+            (BtlChar_GetFrame() % ne >= ne - 40 || BtlChar_GetFrame() % ne < 160)) {
             Vec4 v;
+            s32 nrSaved = nr;
+            nr = me;
             /* (BT3_TEST_NEAR_TO=<fighter>: next to that fighter instead of its target, e.g. a knocked-out fighter's
                body next to the one its enemies shoot at) */
             s32 to = getenv("BT3_TEST_NEAR_TO") != NULL ? atoi(getenv("BT3_TEST_NEAR_TO")) : Bt3TagTeam_GetOpponent(nr);
             BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(to), &v);
             v.x += getenv("BT3_TEST_NEAR_DX") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DX")) : 60.0f; /* (_DX: another gap) */
             { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
+            nr = nrSaved;
         }
         {   /* BT3_TEST_NEAR_ALSO=<fighter> (testing): a second fighter warped at the same times, 60 units on the other side
                of the same fighter (two enemies around one, e.g. for an area wave) */

@@ -898,6 +898,50 @@ s32 BtlCam_UpdateOverride(void) {
             }
         }
     }
+    /* Tag Team, N3 (b): the second demo camera (a second connected sequence's cinematic, btl_demo_cam.c) is stepped
+       here and shown in its own pair's quadrants, the same way as the game's camera below; it ends when its fighter
+       is no longer in a sequence (no quadrant would show it). Without a second cinematic nothing is done. */
+    if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
+        extern void *DemoCam_PortEnter(s32 objId, s32 start);
+        extern void DemoCam_PortLeave(void *saved);
+        void *saved = DemoCam_PortEnter(-1, 0);
+        if (saved != NULL) {
+            if (DemoCam_IsActive() != 0 && !gDemoCam->fixed) {
+                extern void *BtlObj_Get(s32 id);
+                extern int Bt3TagTeam_ViewFighter(int view);
+                void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
+                s32 f, a = -1, v;
+
+                for (f = 0; f < 4 && owner != NULL; f++) {
+                    if (BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner && Bt3TagTeam_SeqPartner(f) >= 0) {
+                        a = f;
+                        break;
+                    }
+                }
+                if (a >= 0) {
+                    s32 b2 = Bt3TagTeam_SeqPartner(a);
+                    DemoCam_Update();
+                    for (v = 0; v < 4; v++) {
+                        s32 w = Bt3TagTeam_ViewFighter(v);
+                        if (w == a || w == b2) {
+                            View *dst = &gBtlCam->views[v].view;
+                            BtlCam_PortDemoFov(dst, v, 1);
+                            Mtx_Copy(&dst->world2view, &gDemoCam->view.world2view2);
+                            Mtx_Copy(&dst->world2view2, &gDemoCam->view.world2view2);
+                            View_UpdateMatrices(dst, &gDemoCam->view.pos);
+                        }
+                    }
+                    if (ret) { /* (the full-screen view chosen above is the one drawn: loaded again) */
+                        BtlCam_ApplyView(1);
+                    }
+                } else {
+                    DemoCam_Stop();
+                    DemoCam_IsActive(); /* (carries the stop out) */
+                }
+            }
+            DemoCam_PortLeave(saved);
+        }
+    }
 #endif
     if (DemoCam_IsActive() != 0) {
 #ifdef PORT

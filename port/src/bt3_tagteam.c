@@ -503,6 +503,28 @@ void Bt3TagTeam_DemoCamGuard(void) {
     if (!Bt3TagTeam_Enabled()) {
         return;
     }
+    {   /* BT3_TEST_DEMO2=1 (testing N3): while the game's demo camera plays a cinematic of pair 0-1's connected sequence,
+           fighters 2-3 are paired and the same animation starts on the second camera for fighter 2: two cinematics at
+           once, each in its pair's quadrants (once per sequence of 0-1) */
+        extern char *getenv(const char *);
+        extern int DemoCam_PortTestSecond(int objId), DemoCam_PortPlaysFor(void *obj), printf(const char *, ...);
+        extern void *BtlObj_Get(int id);
+        static int on = -1, done;
+        if (on < 0) {
+            on = getenv("BT3_TEST_DEMO2") != 0;
+        }
+        if (on && BtlChar_GetCount() == 4) {
+            int pl = (DemoCam_PortPlaysFor(BtlObj_Get(Bt3TagTeam_GetRealObjId(0))) || DemoCam_PortPlaysFor(BtlObj_Get(Bt3TagTeam_GetRealObjId(1)))) &&
+                     sSeqPartner[0] == 1;
+            if (!pl) {
+                done = 0;
+            } else if (!done && sSeqPartner[2] < 0 && !Bt3TagTeam_IsOut(2) && !Bt3TagTeam_IsOut(3)) {
+                Bt3TagTeam_SetPair(2, 3);
+                done = 1;
+                printf("bt3: test demo2: second cinematic for fighter 2: %d%c", DemoCam_PortTestSecond(Bt3TagTeam_GetRealObjId(2)), 10);
+            }
+        }
+    }
     for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
         if (sSeqPartner[i] >= 0 || sClashWith[i] >= 0) {
             held = 1;

@@ -108,12 +108,31 @@ void DemoCam_Reset(void) {
     Vec4_SetZeroW1(&gDemoCam->fixedRot);
 }
 
+#ifdef PORT
+/* Tag Team, decision N3 (b), 2026-11-09: a second demo camera, for a second connected sequence's cinematic that
+   starts while another sequence's cinematic plays: each pair's cinematic plays on its own camera, in its own
+   quadrants. The game's code works on gDemoCam; while a fighter of the second cinematic's pair starts or stops its
+   cinematic (ChrCam_UpdateDemo) and while that camera is stepped and shown (BtlCam_UpdateOverride), gDemoCam points
+   at this one (DemoCam_PortEnter / DemoCam_PortLeave). With one cinematic at a time it is never used: the game's
+   own camera, as before. (Game state: a static of this file, rewound with the rest.) */
+static DemoCam sPortDemoCam2 __attribute__((aligned(32)));
+static DemoCam *sPortDemoCam1; /* the game's own (the heap's) */
+#endif
+
 /* Allocates the demo camera. */
 void DemoCam_Init(void) {
     gDemoCam = Heap_Alloc(sizeof(DemoCam), 0x20, 0, HEAP_ANY);
     memset(gDemoCam, 0, sizeof(DemoCam));
     View_InitLayout(&gDemoCam->view, VIEW_LAYOUT_FULL);
     DemoCam_Reset();
+#ifdef PORT
+    sPortDemoCam1 = gDemoCam;
+    memset(&sPortDemoCam2, 0, sizeof(DemoCam));
+    gDemoCam = &sPortDemoCam2;
+    View_InitLayout(&gDemoCam->view, VIEW_LAYOUT_FULL);
+    DemoCam_Reset();
+    gDemoCam = sPortDemoCam1;
+#endif
 }
 
 /* Frees the demo camera. */
@@ -351,11 +370,96 @@ s32 DemoCam_IsActive(void) {
 }
 
 #ifdef PORT
-/* 1 while a demo camera plays attached to this object (a fighter's object), without DemoCam_IsActive's side effect. */
+static s32 DemoCam_PortCamPlaysFor(DemoCam *cam, void *obj) {
+    void *owner = cam->obj != NULL ? cam->obj : cam->chr;
+    return obj != NULL && owner == obj && cam->anim != NULL && (cam->flags & DEMO_CAM_PLAYING) && !(cam->flags & DEMO_CAM_STOP);
+}
+
+/* 1 while a demo camera (either of the two) plays attached to this object (a fighter's object), without
+   DemoCam_IsActive's side effect. */
 s32 DemoCam_PortPlaysFor(void *obj) {
-    void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
-    return obj != NULL && owner == obj && gDemoCam->anim != NULL && (gDemoCam->flags & DEMO_CAM_PLAYING) &&
-           !(gDemoCam->flags & DEMO_CAM_STOP);
+    return DemoCam_PortCamPlaysFor(sPortDemoCam1 != NULL ? sPortDemoCam1 : gDemoCam, obj) ||
+           (sPortDemoCam1 != NULL && DemoCam_PortCamPlaysFor(&sPortDemoCam2, obj));
+}
+
+/* The fighter (0..3) a demo camera plays for, or -1. */
+static s32 DemoCam_PortOwner(DemoCam *cam) {
+    extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        if (DemoCam_PortCamPlaysFor(cam, BtlObj_Get(Bt3TagTeam_GetRealObjId(f)))) {
+            return f;
+        }
+    }
+    return -1;
+}
+
+/* Before fighter `objId` starts (start = 1) or stops (start = 0) a demo camera, or before the second camera is
+   stepped (objId = -1): returns the camera to give back to DemoCam_PortLeave, NULL when nothing changes. The second
+   camera is taken when the fighter is in a connected sequence and the game's camera plays for a fighter of ANOTHER
+   connected sequence; it stays with that pair (its stop goes to it). */
+DemoCam *DemoCam_PortEnter(s32 objId, s32 start) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_SeqPartner(int i);
+    DemoCam *saved = gDemoCam;
+    s32 f, p, g;
+
+    if (sPortDemoCam1 == NULL || gDemoCam != sPortDemoCam1 || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4) {
+        return NULL;
+    }
+    if (objId < 0) {
+        gDemoCam = &sPortDemoCam2;
+        return saved;
+    }
+    f = Bt3TagTeam_FighterOfObj(objId);
+    if (f < 0 || f > 3) {
+        return NULL;
+    }
+    p = Bt3TagTeam_SeqPartner(f);
+    g = DemoCam_PortOwner(&sPortDemoCam2);
+    if (g >= 0 && (g == f || (p >= 0 && g == p))) {
+        gDemoCam = &sPortDemoCam2;
+        return saved;
+    }
+    if (start && p >= 0) {
+        g = DemoCam_PortOwner(sPortDemoCam1);
+        if (g >= 0 && g != f && g != p && Bt3TagTeam_SeqPartner(g) >= 0) {
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            if (getenv("BT3_TRACE_SEQ") != NULL) { /* (testing) */
+                printf("bt3: demo camera 2 for fighter %d (pair %d-%d) while camera 1 plays for fighter %d%c", (int)f, (int)f, (int)p, (int)g, 10);
+            }
+            gDemoCam = &sPortDemoCam2;
+            return saved;
+        }
+    }
+    return NULL;
+}
+
+void DemoCam_PortLeave(DemoCam *saved) {
+    if (saved != NULL) {
+        gDemoCam = saved;
+    }
+}
+
+/* BT3_TEST_DEMO2 (testing N3, bt3_tagteam.c): the game's camera's animation, from its start, on the second camera for
+   fighter object objId (whose pair must be in a connected sequence): a second cinematic at once. 1 if started. */
+s32 DemoCam_PortTestSecond(s32 objId) {
+    DemoCam *saved;
+    DemoCamAnim *anim = sPortDemoCam1 != NULL ? sPortDemoCam1->anim : NULL;
+
+    if (anim == NULL || !(sPortDemoCam1->flags & DEMO_CAM_PLAYING)) {
+        return 0;
+    }
+    saved = DemoCam_PortEnter(objId, 1);
+    if (saved == NULL) {
+        return 0;
+    }
+    DemoCam_SetAnim(anim);
+    DemoCam_SetChr(BtlObj_Get(objId));
+    DemoCam_SetTime(0.0f);
+    DemoCam_StartAuto();
+    DemoCam_PortLeave(saved);
+    return 1;
 }
 
 /* DemoCam_IsActive without its side effect (a pending stop request is not carried out here). */

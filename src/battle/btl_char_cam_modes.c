@@ -580,6 +580,25 @@ void ChrCam_AddShake(ChrCamChr *chr, f32 strength, f32 time) {
 
 /* Fighter flags 0xDA / 0xD7 / 0xD8 / 0xD9: stop the scripted camera / play one of the character's three camera animations. */
 void ChrCam_UpdateDemo(ChrCamChr *chr) {
+#ifdef PORT
+    /* (Tag Team, N3: a second connected sequence's cinematic on the second demo camera: btl_demo_cam.c) */
+    extern void *DemoCam_PortEnter(s32 objId, s32 start);
+    extern void DemoCam_PortLeave(void *saved);
+    void *portSaved = NULL;
+    if (BtlChar_TestFlag(chr, 0xDA) || BtlChar_TestFlag(chr, 0xD7) || BtlChar_TestFlag(chr, 0xD8) || BtlChar_TestFlag(chr, 0xD9)) {
+        portSaved = DemoCam_PortEnter(chr->side, !BtlChar_TestFlag(chr, 0xDA));
+        {   /* (testing N3) */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            if (getenv("BT3_TRACE_SEQ") != NULL) {
+                printf("bt3: chrcam: object %d flags stop %d play %d%d%d at fight frame %d (second camera %d)%c", (int)chr->side,
+                       (int)BtlChar_TestFlag(chr, 0xDA), (int)BtlChar_TestFlag(chr, 0xD7), (int)BtlChar_TestFlag(chr, 0xD8),
+                       (int)BtlChar_TestFlag(chr, 0xD9), (int)BtlChar_GetFrame(), portSaved != NULL, 10);
+            }
+        }
+    }
+#endif
     if (BtlChar_TestFlag(chr, 0xDA)) {
         DemoCam_Stop();
     }
@@ -592,6 +611,9 @@ void ChrCam_UpdateDemo(ChrCamChr *chr) {
     if (BtlChar_TestFlag(chr, 0xD9)) {
         DemoCam_PlayCharAnim2(chr->side);
     }
+#ifdef PORT
+    DemoCam_PortLeave(portSaved);
+#endif
 }
 
 /* Starts a camera cut from explicit (start, delta) pairs. */

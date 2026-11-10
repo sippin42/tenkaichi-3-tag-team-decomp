@@ -586,7 +586,11 @@ void EftShotTech_Update(EftKTask *task) {
     if (w->flags & 1) {
         if (w->flags & 0x20) {
             if (!(w->flags & 0x40)) {
+#ifdef PORT
+                { extern void EftCam_PortStopFor(s32 objId); EftCam_PortStopFor(w->src->objId); } /* (N3: its own cut) */
+#else
                 EftCam_Stop();
+#endif
                 w->flags |= 0x40;
             }
         }
@@ -2405,7 +2409,11 @@ void EftRushShot_Update(EftTask *task) {
         }
         if (w->flags & EFT_RUSHSHOT_SENT) {
             if (!(w->flags & EFT_RUSHSHOT_SENT2)) {
+#ifdef PORT
+                { extern void EftCam_PortStopFor(s32 objId); EftCam_PortStopFor(arg->objId); } /* (N3: its own cut) */
+#else
                 EftCam_Stop();
+#endif
                 w->flags |= EFT_RUSHSHOT_SENT2;
             }
         }
