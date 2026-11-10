@@ -1039,6 +1039,36 @@ void EftCam_Clear(void) {
 #endif
 }
 
+#ifdef PORT
+/* Tag Team (owner's recording rec_20261110_174840, part 49): BtlScene_Reset(mode) also cleared the camera cuts. A reset
+   of ONE fighter's tasks (modes 2, 3, 5, 6: 0x800, 0x1000, fighter 2's, fighter 3's tag: a transformation, a model
+   change) wiped Gohan's running cut while the demo camera went on playing it: no EftCam was left to stop it, the
+   sequence stayed in "its camera plays" for 15 s (the safe exit) and the pair's quadrants showed the frozen last frame.
+   Now a cut is dropped by a reset only when it is that fighter's own (or the reset is general: modes 0, 1), and then
+   its demo camera is stopped with it. With one cut at a time or Tag Team off: as before (everything cleared). */
+void EftCam_PortClear(s32 mode) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId);
+    s32 owner = mode == 2 ? 0 : mode == 3 ? 1 : mode == 5 ? 2 : mode == 6 ? 3 : -1;
+
+    if (owner < 0 || gEftCam == NULL || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4) {
+        EftCam_Clear();
+        return;
+    }
+    if (gEftCam->active && (gEftCam->objId < 0 || Bt3TagTeam_FighterOfObj(gEftCam->objId) == owner)) {
+        DemoCam_Stop();
+        memset(gEftCam, 0, sizeof(EftCam));
+    }
+    if (sPortEftCam2.active && (sPortEftCam2.objId < 0 || Bt3TagTeam_FighterOfObj(sPortEftCam2.objId) == owner)) {
+        void *saved = DemoCam_PortEnter(-1, 0);
+        if (saved != NULL) {
+            DemoCam_Stop();
+            DemoCam_PortLeave(saved);
+        }
+        memset(&sPortEftCam2, 0, sizeof(EftCam));
+    }
+}
+#endif
+
 /* Starts a camera cut: plays arg->anim on the demo camera, timed by fighter arg->objId's technique timer if any. */
 void EftCam_Start(EftCamArg *arg) {
 #ifdef PORT

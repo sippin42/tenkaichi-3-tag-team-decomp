@@ -192,7 +192,14 @@ void BtlScene_PostUpdate(void) {
 
 /* Resets the tasks selected by mode (BTL_SCENE_RESET_*) and drops a pending stage change request. */
 void BtlScene_Reset(s32 mode) {
+#ifdef PORT
+    {   /* (Tag Team, part 49: a reset of one fighter's tasks keeps the other fighters' camera cuts) */
+        extern void EftCam_PortClear(s32 mode);
+        EftCam_PortClear(mode);
+    }
+#else
     EftCam_Clear();
+#endif
     BtlScene_ClearStageChangeRequest();
     gBtlScene->randState = 0;
     switch (mode) {
