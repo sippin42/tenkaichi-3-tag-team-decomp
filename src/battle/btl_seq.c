@@ -1012,6 +1012,21 @@ s32 BtlSeqIntroTalk_Skip(BtlSeqTalkCtx *ctx) {
     return 1;
 }
 
+#ifdef PORT
+/* BattleResult_IsPlayerWin, with a test switch (BT3_TEST_DEFEAT=1): the fight's result is shown as a defeat of the losing team
+   (a human team beaten by a CPU team cannot be scripted from a recording of two human teams). */
+static s32 BtlSeq_IsWin(void) {
+    extern char *getenv(const char *);
+    static s32 defeat = -1;
+    if (defeat < 0) {
+        defeat = getenv("BT3_TEST_DEFEAT") != NULL;
+    }
+    return !defeat && BattleResult_IsPlayerWin();
+}
+#else
+#define BtlSeq_IsWin() BattleResult_IsPlayerWin()
+#endif
+
 /* Chooses the speaker, line and announcement of the winner scene. */
 s32 BtlSeqWinTalk_Setup(BtlSeqTalkCtx *ctx) {
     s32 winner = BattleResult_GetWinnerSide();
@@ -1021,7 +1036,7 @@ s32 BtlSeqWinTalk_Setup(BtlSeqTalkCtx *ctx) {
     BtlSeqObj *loseObj = BtlObj_Get(BattleSide_GetObjId(loser));
     u8 *loseTbl = loseObj->talkTbl;
 
-    if (BattleResult_IsPlayerWin()) {
+    if (BtlSeq_IsWin()) {
         if (winTbl == NULL || loseTbl == NULL || BtlCharApi_HasMemberUnk70(winner) || BtlCharApi_HasMemberUnk70(loser)) {
             ctx->side[0] = winner;
             if (BtlCharApi_HasMemberUnk70(winner)) {
@@ -1087,11 +1102,74 @@ s32 BtlSeqWinTalk_Enter(BtlSeqTalkCtx *ctx) {
     return 1;
 }
 
+#ifdef PORT
+/* Phase 1, sub-step 6b (part 53, owner's decision 2026-11-10: "plan B"): in a Tag Team fight with a real pair the final
+   scene is shown for each fighter of the team one after the other, the leader's first, each with its own camera, pose and
+   voice line, each played to its end. Only fighters that apply appear: a win scene shows the team's fighters that still
+   stand (the leader dead: only the partner; one alone: as the original); a defeat scene (the human team lost to an all-CPU team)
+   shows the team's two fighters, leader then partner (a fighter is "disintegrated" = not shown: not detectable, only
+   knocked-out ones are in the defeat). Tag Team off or no pair: as before. Steps 20..24 are the second scene. */
+extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3TagTeam_IsOut(int i), Bt3TagTeam_GetRealObjId(int f);
+extern void BtlChar_PortWinShow(void *chr), BtlChar_PortWinClear(void);
+extern void *BtlChar_Get(s32 i);
+/* The fighter of the team shown FIRST: the leader (team index = fighter index), or its partner when the leader is out. */
+static s32 BtlSeq_PortFirst(BtlSeqTalkCtx *ctx) {
+    s32 team = ctx->side[0];
+    if (Bt3TagTeam_Enabled() && BtlSeq_IsWin() && team >= 0 && team < 2 && Bt3TagTeam_HasPair(team) &&
+        Bt3TagTeam_IsOut(team) && !Bt3TagTeam_IsOut(team + 2)) {
+        return team + 2;
+    }
+    return team;
+}
+/* The fighter shown SECOND, -1 for none. */
+static s32 BtlSeq_PortSecond(BtlSeqTalkCtx *ctx) {
+    s32 team = ctx->side[0];
+    if (!Bt3TagTeam_Enabled() || team < 0 || team > 1 || !Bt3TagTeam_HasPair(team) || BtlSeq_PortFirst(ctx) != team) {
+        return -1;
+    }
+    if (BtlSeq_IsWin() && Bt3TagTeam_IsOut(team + 2)) {
+        return -1;
+    }
+    return team + 2;
+}
+static s32 BtlSeq_PortObjOf(s32 f) {
+    return Bt3TagTeam_GetRealObjId(f);
+}
+/* Starts one scene for fighter f (pose, camera, voice, sub-state). */
+static void BtlSeq_PortStartScene(BtlSeqTalkCtx *ctx, s32 f) {
+    s32 chara = ctx->chara[0];
+    if (f != ctx->side[0]) {
+        chara = ((BtlSeqObj *)BtlObj_Get(BtlSeq_PortObjOf(f)))->chara;
+    }
+    if (Bt3TagTeam_Enabled()) {
+        BtlChar_PortWinShow(BtlChar_Get(f));
+    }
+    if (BtlSeq_IsWin()) {
+        BtlCtrl_StartWinPose(f);
+        DemoCam_PlayObjAnim(BtlSeq_PortObjOf(f), 1);
+        DemoCam_SetScaleHeight(1);
+    } else {
+        BtlCtrl_StartLosePose(f);
+        DemoCam_PlayObjAnim(BtlSeq_PortObjOf(f), 2);
+    }
+    Ramp_Start(&ctx->timer, 10.0f, 0.0f, 1.0f);
+    Voice_PlayChara(f, chara, ctx->line[0]);
+    BtlObj_SetSubState(BtlObj_Get(f == ctx->side[0] ? BattleSide_GetObjId(f) : BtlSeq_PortObjOf(f)), 2, ctx->line[0]);
+}
+#endif
+
 /* State 5 preUpdate: step 0 starts the pose, camera cut and voice line; step 2 starts a 1.5 s hold. */
 s32 BtlSeqWinTalk_PreUpdate(BtlSeqTalkCtx *ctx) {
     switch (ctx->step) {
     case 0:
-        if (BattleResult_IsPlayerWin()) {
+#ifdef PORT
+        if (Bt3TagTeam_Enabled()) {
+            BtlSeq_PortStartScene(ctx, BtlSeq_PortFirst(ctx));
+            ctx->step++;
+            break;
+        }
+#endif
+        if (BtlSeq_IsWin()) {
             BtlCtrl_StartWinPose(ctx->side[0]);
             DemoCam_PlayObjAnim(ctx->side[0], 1);
             DemoCam_SetScaleHeight(1);
@@ -1110,6 +1188,16 @@ s32 BtlSeqWinTalk_PreUpdate(BtlSeqTalkCtx *ctx) {
         break;
     case 3:
         break;
+#ifdef PORT
+    case 20:
+        BtlSeq_PortStartScene(ctx, BtlSeq_PortSecond(ctx));
+        ctx->step = 21;
+        break;
+    case 22:
+        Ramp_Start(&ctx->timer, 1.5f, 0.0f, 1.0f);
+        ctx->step = 23;
+        break;
+#endif
     }
     return 5;
 }
@@ -1119,6 +1207,17 @@ s32 BtlSeqWinTalk_Update(BtlSeqTalkCtx *ctx) {
     switch (ctx->step) {
     case 0:
     case 1:
+#ifdef PORT
+        if (Bt3TagTeam_Enabled()) {
+            s32 f = BtlSeq_PortFirst(ctx);
+            if (BtlCtrl_IsPoseReached(f)) {
+                if (Voice_IsStopped(f) || Ramp_Step(&ctx->timer)) {
+                    ctx->step = 2;
+                }
+            }
+            break;
+        }
+#endif
         if (BtlCtrl_IsPoseReached(ctx->side[0])) {
             if (Voice_IsStopped(ctx->side[0]) || Ramp_Step(&ctx->timer)) {
                 ctx->step = 2;
@@ -1132,7 +1231,30 @@ s32 BtlSeqWinTalk_Update(BtlSeqTalkCtx *ctx) {
         }
         break;
     case 4:
+#ifdef PORT
+        if (BtlSeq_PortSecond(ctx) >= 0) {
+            ctx->step = 20; /* (the partner's own scene, then the end) */
+            break;
+        }
+#endif
         return 6;
+#ifdef PORT
+    case 21: {
+        s32 f2 = BtlSeq_PortSecond(ctx);
+        if (f2 < 0 || (BtlCtrl_IsPoseReached(f2) && (Voice_IsStopped(f2) || Ramp_Step(&ctx->timer)))) {
+            ctx->step = 22;
+        }
+        break;
+    }
+    case 22:
+    case 23:
+        if (Ramp_Step(&ctx->timer)) {
+            ctx->step = 24;
+        }
+        break;
+    case 24:
+        return 6;
+#endif
     case 99:
         if (ctx->skip) {
             goto done;
@@ -1151,6 +1273,9 @@ done:
 
 /* State 5 exit: stops the talk (not in mode 1). */
 s32 BtlSeqWinTalk_Exit(BtlSeqTalkCtx *ctx) {
+#ifdef PORT
+    BtlChar_PortWinClear();
+#endif
     if (Battle_GetMode() != 1) {
         BtlSeq_StopTalk();
     }

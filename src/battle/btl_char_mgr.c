@@ -777,6 +777,16 @@ void BtlChars_UpdateFreeze(void) {
     }
 #endif
 #ifdef PORT
+    {   /* (Tag Team final scenes: the fighter whose scene plays is not stopped by the other's pose) */
+        extern BtlMgrChr *sPortWinShow;
+        for (i = 0; i < BtlChar_GetCount(); i++) {
+            chr = BtlChar_Get(i);
+            if (chr == sPortWinShow) {
+                chr->freezeNext = 0;
+                chr->freezeDelay = 0;
+            }
+        }
+    }
     {   /* (testing, BT3_TRACE_SEQ: who is frozen next frame while a level 2 hit-stop runs, every 10th fight frame) */
         extern char *getenv(const char *);
         extern int printf(const char *, ...);
@@ -825,6 +835,18 @@ void BtlChars_UpdateObjFlag2(void) {
             break;
         }
     }
+#ifdef PORT
+    {   /* (Tag Team final scenes, btl_seq.c: the fighter whose scene plays is the one shown, not the first with 0x12A) */
+        extern BtlMgrChr *sPortWinShow;
+        if (sPortWinShow != NULL) {
+            for (i = 0; i < BtlChar_GetCount(); i++) {
+                if (BtlChar_Get(i) == sPortWinShow) {
+                    found = i;
+                }
+            }
+        }
+    }
+#endif
     if (found < 0) {
         for (i = 0; i < BtlChar_GetCount(); i++) {
             chr = BtlChar_Get(i);

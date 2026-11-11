@@ -629,4 +629,15 @@ void BtlChar_PortWarp(BtlCtlChr *chr, Vec4 *pos) {
     Vec4_Copy(&rot, &BtlChar_GetPos(chr)->rot);
     BtlChar_Place(chr, pos, &rot, BtlStage_FindZoneNear(-1, pos));
 }
+
+/* Tag Team final scenes (btl_seq.c, part 53): the fighter whose scene plays is the one shown (the win / lose poses of every
+   fighter raise 0x12A, and BtlChars_UpdateObjFlag2 shows only one) and not stopped by the others' poses
+   (BtlChars_UpdateFreeze). NULL outside the scenes. (Game state.) */
+BtlCtlChr *sPortWinShow;
+void BtlChar_PortWinShow(BtlCtlChr *chr) {
+    sPortWinShow = chr;
+}
+void BtlChar_PortWinClear(void) {
+    sPortWinShow = NULL;
+}
 #endif
