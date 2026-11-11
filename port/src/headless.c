@@ -227,6 +227,14 @@ int __wrap_Progress_Main(int arg) {
         /* BT3_MATCH (testing, Tag Team PC port): a versus fight of the match setup (port/src/bt3_match.c), straight from
            the start; the game ends when the fight is left (as with BT3_DEMO) */
         extern void Demo_PortSetupMatch(void);
+        extern int File_LoadPartitionNw(int pt), File_WaitPartition(int pt), File_IsPartitionLoaded(int pt);
+        /* AFS partition 2 (pzs3us2: the fighters' voice lines, the announcer, the streamed effects) is opened by the menus'
+           first-run sequence (src/menu/menu_i_c.c FirstRun_Main), which this path never runs: without it every voice
+           stream was silently not found (playtest 2026-11-11: no entrance lines, no idle taunts). */
+        if (!File_IsPartitionLoaded(2)) {
+            File_LoadPartitionNw(2);
+            File_WaitPartition(2);
+        }
         Demo_PortSetupMatch();
         printf("bt3: match-setup battle\n");
     } else {

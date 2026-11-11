@@ -165,6 +165,17 @@ void Adx_ResumeSeVoice(void) {
 
 /* Starts file `id` on a player with the given volume and pan; a voice channel that is reserved is left alone. */
 void Adx_Play(s32 ch, s32 id, s32 vol, s32 pan) {
+#ifdef PORT
+    {   /* BT3_TRACE_VOICE (testing): a voice stream asked for, and the script reservations that can drop it */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (ch >= ADX_CH_VOICE0 && getenv("BT3_TRACE_VOICE") != NULL) {
+            printf("bt3: voice: adx channel %d file %#x vol %d, script slots %d %d %d %d%c", (int)ch, (unsigned)id, (int)vol,
+                   (int)BtlScript_IsSlotBusy(0, 0), (int)BtlScript_IsSlotBusy(0, 1), (int)BtlScript_IsSlotBusy(1, 0),
+                   (int)BtlScript_IsSlotBusy(1, 1), 10);
+        }
+    }
+#endif
     switch (ch) {
     case ADX_CH_VOICE0:
         if (BtlScript_IsSlotBusy(0, 0)) {

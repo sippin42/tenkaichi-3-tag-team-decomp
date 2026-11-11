@@ -381,6 +381,20 @@ void BtlChar_PlayVoice(BtlCharGetChr *chr, s32 kind) {
     BtlVoiceEntry *ent;
     s32 line;
 
+#ifdef PORT
+    {   /* BT3_TRACE_VOICE (testing): every voice request of a fighter and why it is dropped */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static s32 on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_VOICE") != NULL;
+        }
+        if (on) {
+            printf("bt3: voice: fighter %d kind 0x%X frame %d%s%s%c", (int)chr->side, (int)kind, (int)BtlChar_GetFrame(),
+                   BtlChar_IsDead(chr) ? " (dead)" : "", chr->voice.timer[kind] > 0 ? " (cooldown)" : "", 10);
+        }
+    }
+#endif
     if (BtlChar_IsDead(chr)) {
         return;
     }
