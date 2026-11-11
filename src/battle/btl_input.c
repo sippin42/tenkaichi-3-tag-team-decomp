@@ -476,7 +476,11 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                     if (every < 0) {
                         every = getenv("BT3_TEST_L3") != NULL ? atoi(getenv("BT3_TEST_L3")) : 0;
                     }
-                    if (every > 0 && BtlChar_GetFrame() % every < 2) {
+                    static s32 only = -2; /* BT3_TEST_L3_ONLY=<f> (testing, part 61): only fighter f gets it */
+                    if (only == -2) {
+                        only = getenv("BT3_TEST_L3_ONLY") != NULL ? atoi(getenv("BT3_TEST_L3_ONLY")) : -1;
+                    }
+                    if (every > 0 && BtlChar_GetFrame() % every < 2 && (only < 0 || only == f)) {
                         held |= PAD_L3;
                     }
                 }

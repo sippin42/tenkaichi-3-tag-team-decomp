@@ -615,6 +615,17 @@ s32 BtlAct_CheckTechniqueInput(BtlActJChr *chr) {
     if (!BtlChar_IsFree(chr)) {
         return 0;
     }
+#ifdef PORT
+    {   /* Part 61 (owner's rule, always on; the PS2 mod's patch 182): a rush / chaser does not start unless its target
+           targets this fighter too; any accepted technique locks the fighter's target (bt3_tagteam.c) */
+        extern int Bt3TagTeam_RushAllowed(int i, int kind);
+        extern void Bt3TagTeam_TechniqueLaunched(int i);
+        if (!Bt3TagTeam_RushAllowed(*(s32 *)((u8 *)chr + 8), BtlSuper_GetType(chr, slot))) {
+            return 0;
+        }
+        Bt3TagTeam_TechniqueLaunched(*(s32 *)((u8 *)chr + 8));
+    }
+#endif
     if (BtlChar_TestFlag(chr, 0x13)) {
         flags = BtlSuper_GetFlags(chr, slot) & 0x200;
         kind = BtlSuper_GetType(chr, slot);

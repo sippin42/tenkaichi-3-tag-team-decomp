@@ -82,6 +82,8 @@ void Bt3TagTeam_SetPair(int a, int b) {
     sSeqHold[a] = sSeqHold[b] = 60; /* (2 s at least: a throw's reaction outlasts its attacker's action) */
 }
 
+static void Bt3TagTeam_UpdateTechLock(void); /* (part 61, below) */
+
 /* Once a frame (BtlChars_UpdateMain): a connected sequence ends when neither fighter is in a sequence of its own and its
    minimum is over. */
 void Bt3TagTeam_UpdateSequences(void) {
@@ -89,6 +91,7 @@ void Bt3TagTeam_UpdateSequences(void) {
     if (!Bt3TagTeam_Enabled()) {
         return;
     }
+    Bt3TagTeam_UpdateTechLock(); /* (part 61) */
     /* (playtest 2026-11-09d #3: a fighter whose camera takes the whole screen (flag 0xD3) outside a technique, a skill
        or a rush of its own -- the Z counter / vanish war's face-on camera, the Dragon Homing finisher's stomp -- is in
        a connected sequence with the fighter it is fighting: their cameras in their own quadrants, the freeze on them
@@ -182,6 +185,90 @@ void Bt3TagTeam_UpdateSequences(void) {
     }
 }
 
+/* Part 61, the rush / chaser target rule (owner, always on, every mode; the design of the PS2 mod's patch 182,
+   LGATE + LATCH):
+   1. A rush or chaser technique (technique kinds 4 / 5 / 6 = rush with a dash, 10 = rush struck from where the fighter
+      stands: the same set the ISO's gate covers) cannot START unless the fighter's target targets it too
+      (Bt3TagTeam_GetOpponent of each, the notion every other rule of the port uses). The input does nothing: no
+      pre-cinematic, no ki, the same as "not enough ki". A target that is knocked out, or no target at all (fewer than 3
+      fighters, Tag Team off), leaves the original rule: with two fighters the opponent always targets you, so 1v1 never
+      changes. CPUs go through the same input path (the AI only injects buttons), so it holds for them too.
+   2. From the moment a technique's input is accepted (rush or not), the fighter's target is locked until the
+      technique and its sequence are over: sTechLock covers the frames before the technique action itself (the
+      step back, action 0x1B, queued before it when the opponent is close, and the frame the queue is taken), the
+      rest was already covered by Bt3TagTeam_InOwnSequence (technique actions 0x105..0x132: the pre-cinematic pose,
+      the travel, the sequence, the finish; the rush sequence; the cinematic's camera).
+   Game state (PORT_STATE): sTechLock[i] = frames since the launch, 0 none. */
+static int sTechLock[4];
+
+static int Bt3TagTeam_TraceRush(void) {
+    extern char *getenv(const char *name);
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_RUSH") != 0;
+    }
+    return on;
+}
+
+int Bt3TagTeam_RushAllowed(int i, int kind) {
+    int t;
+    if (kind != 4 && kind != 5 && kind != 6 && kind != 10) {
+        return 1;
+    }
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4 || BtlChar_GetCount() <= 2) {
+        return 1;
+    }
+    t = Bt3TagTeam_GetOpponent(i);
+    if (t < 0 || t >= BtlChar_GetCount() || t % 2 == i % 2 || Bt3TagTeam_IsOut(t)) {
+        return 1; /* (no living target: the original rule) */
+    }
+    if (Bt3TagTeam_GetOpponent(t) == i) {
+        if (Bt3TagTeam_TraceRush()) {
+            extern int printf(const char *, ...);
+            extern int BtlChar_GetFrame(void);
+            printf("bt3: rush: fighter %d's rush (kind %d) on %d allowed (mutual), fight frame %d%c", i, kind, t, BtlChar_GetFrame(), 10);
+        }
+        return 1;
+    }
+    if (Bt3TagTeam_TraceRush()) {
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void);
+        static int lastFrame[4] = {-1, -1, -1, -1};
+        if (lastFrame[i] != BtlChar_GetFrame()) { /* (once a frame: the input is tested more than once) */
+            lastFrame[i] = BtlChar_GetFrame();
+            printf("bt3: rush: fighter %d's rush (kind %d) on %d refused: %d targets %d, fight frame %d%c", i, kind, t, t,
+                   Bt3TagTeam_GetOpponent(t), BtlChar_GetFrame(), 10);
+        }
+    }
+    return 0;
+}
+
+/* A technique's input was accepted (btl_act_j.c BtlAct_CheckTechniqueInput): its fighter's target is locked from now. */
+void Bt3TagTeam_TechniqueLaunched(int i) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return;
+    }
+    sTechLock[i] = 1;
+}
+
+/* Once a frame (Bt3TagTeam_UpdateSequences): the lock ends once the fighter is neither in the step back before the
+   technique nor in a sequence of its own (after 2 frames at least: the queued action starts the frame after). */
+static void Bt3TagTeam_UpdateTechLock(void) {
+    int i;
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        extern int BtlAct_GetCurrent(void *chr);
+        if (sTechLock[i] <= 0) {
+            continue;
+        }
+        if (sTechLock[i] < 1000) {
+            sTechLock[i]++;
+        }
+        if (sTechLock[i] > 2 && BtlAct_GetCurrent(BtlChar_Get(i)) != 0x1B && !Bt3TagTeam_InOwnSequence(i)) {
+            sTechLock[i] = 0;
+        }
+    }
+}
+
 /* Fighter i's partner in a connected sequence, -1 none. */
 int Bt3TagTeam_SeqPartner(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
@@ -254,6 +341,22 @@ void Bt3TagTeam_ResetTargets(void) {
         sClashWith[i] = -1;
         sClashHold[i] = 0;
         sVictim[i] = -1;
+        sTechLock[i] = 0;
+    }
+    {   /* BT3_TEST_TARGETS=a,b,c,d (testing, part 61): each fighter's starting target as given, NOT made mutual (-1 none;
+           e.g. "1,2,-1,-1": 0 targets 1, 1 targets 2) */
+        extern char *getenv(const char *name);
+        extern long strtol(const char *s, char **end, int base);
+        const char *p = getenv("BT3_TEST_TARGETS");
+        for (i = 0; p != 0 && i < 4; i++) {
+            char *end;
+            sTarget[i] = (int)strtol(p, &end, 10);
+            if (end == p) {
+                sTarget[i] = -1;
+                break;
+            }
+            p = *end == ',' ? end + 1 : end;
+        }
     }
     {   /* BT3_TEST_TARGET0=<fighter> (testing): fighter 0 starts the fight targeting that fighter (a cross pair, e.g. 3) */
         extern char *getenv(const char *name);
@@ -377,8 +480,16 @@ void Bt3TagTeam_CycleTarget(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
         return;
     }
-    if (sSeqPartner[i] >= 0 || Bt3TagTeam_InOwnSequence(i)) {
-        return; /* (6b: no change of target during a sequence: its damage goes to its victim) */
+    if (sSeqPartner[i] >= 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0) {
+        /* (6b: no change of target during a sequence: its damage goes to its victim; part 61: nor from the moment a
+           technique's input was accepted) */
+        if (Bt3TagTeam_TraceRush()) {
+            extern int printf(const char *, ...);
+            extern int BtlChar_GetFrame(void), BtlAct_GetCurrent(void *chr);
+            printf("bt3: rush: fighter %d's change of target refused (locked: action 0x%X, seq %d, launch %d), fight frame %d%c", i,
+                   BtlAct_GetCurrent(BtlChar_Get(i)), sSeqPartner[i], sTechLock[i], BtlChar_GetFrame(), 10);
+        }
+        return;
     }
     n = BtlChar_GetCount();
     cur = Bt3TagTeam_GetOpponent(i);
