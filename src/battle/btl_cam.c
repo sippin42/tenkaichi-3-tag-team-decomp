@@ -729,6 +729,12 @@ void BtlCam_SetLayout(s32 split, s32 apply) {
     if (Battle_IsSplitScreen()) {
         BtlCamView *view = gBtlCam->cur;
 
+#ifdef PORT
+        /* (match setup: a view that is the only one shown has the whole screen as its own layout) */
+        if (split == 1 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_ViewIsFull(view->index & 3)) {
+            split = 0;
+        }
+#endif
         if (split != view->split) {
             if (split == 1) {
 #ifdef PORT
@@ -778,8 +784,9 @@ s32 BtlCam_GetPriorityView(void) {
         if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_ViewFighter(i) != i) {
             pri = 0;
         }
-        /* (match setup: an absent fighter's view shares its leader's camera, priority included; it never competes) */
-        if (Bt3TagTeam_Enabled() && !Bt3TagTeam_ViewShown(i)) {
+        /* (match setup: an absent fighter's view shares its leader's camera, priority included; it never competes. A
+           hidden CPU's view still does: its pre-cinematic takes the whole screen as anyone's) */
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_Absent(i)) {
             pri = 0;
         }
         /* (part 60: a transformation waiting in the change queue behind another fighter's change (part 59) does not take
@@ -863,7 +870,12 @@ extern int Port_NetView(void); /* port/src/gs/net.c: the local player's view (0 
 static s32 sPortDemoWide;
 #define BTLCAM_QUAD_SCREEN_DIST 433.0f
 static void BtlCam_PortDemoFov(View *view, s32 v, s32 on) {
-    f32 want = on ? BTLCAM_QUAD_SCREEN_DIST * 0.5f : BTLCAM_QUAD_SCREEN_DIST;
+    f32 want;
+
+    if (on && Bt3TagTeam_ViewIsFull(v)) { /* (match setup: a full-screen view shows the cinematic as the full screen does) */
+        on = 0;
+    }
+    want = on ? BTLCAM_QUAD_SCREEN_DIST * 0.5f : BTLCAM_QUAD_SCREEN_DIST;
 
     if (view->screenDist != want) {
         view->screenDist = want;

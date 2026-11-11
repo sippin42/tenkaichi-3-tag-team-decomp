@@ -854,7 +854,7 @@ static s32 Hud_PortFighterDataSide(s32 fighter) {
    the top of the screen (gauges, team panel, timer, combo) in the half's upper quarter and the button prompts, made for
    the screen's bottom, in its lower quarter: nothing stretched, nothing in the middle of the picture, nothing over the
    other half. sPortHudLow: the part being drawn belongs to the bottom of the screen.) */
-extern int Bt3TagTeam_ViewIsHalf(int v), Bt3TagTeam_ViewShown(int v);
+extern int Bt3TagTeam_ViewIsHalf(int v), Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewIsFull(int v), Bt3TagTeam_ViewCol(int v);
 static s32 sPortHudLow;
 
 /* Starts drawing into quadrant q (0 top left, 1 top right, 2 bottom left, 3 bottom right). */
@@ -865,8 +865,14 @@ static void Hud_PortQuadBegin(s32 q) {
 
     /* about the quadrant's centre (128 / 384, 112 / 336): at 0.5 the frame's (0, 0) .. (512, 448) is the quarter */
     gPortHudQuadS = s;
-    gPortHudQuadOx = ((q & 1) ? 384.0f : 128.0f) - 256.0f * s;
+    gPortHudQuadOx = (Bt3TagTeam_ViewCol(q) == 1 ? 384.0f : 128.0f) - 256.0f * s;
     gPortHudQuadOy = (low ? 336.0f : 112.0f) - 224.0f * s;
+    if (Bt3TagTeam_ViewIsFull(q)) { /* (match setup: the only view shown, the whole screen: the ordinary HUD's size) */
+        s = 1.0f;
+        gPortHudQuadS = s;
+        gPortHudQuadOx = 0.0f;
+        gPortHudQuadOy = 0.0f;
+    }
     gPortHudQuadPass = 1;
     Mtx_StoreIdentity(m);
     m[0][0] = s;
@@ -981,7 +987,9 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
 
 static void Hud_PortDrawQuads(void) {
     sPortHudDrawBank = 0;
-    Hud_PortDrawQuadsBank(0);
+    if (Bt3TagTeam_ViewShown(0)) { /* (match setup: fighter 0 always has a view today; guarded all the same) */
+        Hud_PortDrawQuadsBank(0);
+    }
     if (Hud_PortBankOn()) {
         s32 b;
         for (b = 1; b < HUD_PORT_BANKS; b++) {

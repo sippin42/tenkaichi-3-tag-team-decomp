@@ -95,6 +95,8 @@ int Bt3TagTeam_Absent(int f);
 int Bt3TagTeam_ViewLayout(int v);
 int Bt3TagTeam_ViewShown(int v);
 int Bt3TagTeam_ViewIsHalf(int v);
+int Bt3TagTeam_ViewIsFull(int v);
+int Bt3TagTeam_ViewCol(int v);
 void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 int Bt3TagTeam_ObjInQuadrant(int objId);
 

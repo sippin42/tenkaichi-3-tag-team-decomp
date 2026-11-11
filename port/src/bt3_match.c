@@ -168,6 +168,12 @@ int Bt3Match_Pad(int f) {
     return sCtrl[f] == 0 || sCtrl[f] == 1 ? sCtrl[f] : -1;
 }
 
+/* 1 when slot f asks for a human (controllers 1..4, even 3 / 4 that the CPU plays today): such a slot has a view on
+   screen (bt3_tagteam.c Bt3TagTeam_BuildLayout). */
+int Bt3Match_IsHuman(int f) {
+    return Bt3Match_Active() && f >= 0 && f < 4 && sCtrl[f] >= 0 && sCtrl[f] <= 3;
+}
+
 int Bt3Match_Chara(int f) {
     return Bt3Match_Active() && f >= 0 && f < 4 ? sChara[f] : -1;
 }

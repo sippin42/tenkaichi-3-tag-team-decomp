@@ -1001,7 +1001,8 @@ void GfxWater_DrawView(s32 split, s32 view) {
         w = 0x100;
         cols = 5;
 #ifdef PORT
-        if ((view & 1) == 0) { /* (view % 2: the left half or quadrants 0 / 2) */
+        extern int Bt3TagTeam_ViewCol(int v); /* (the view's column: v % 2, or the match setup's layout) */
+        if ((Port_BattleQuadrants() ? Bt3TagTeam_ViewCol(view) : (view & 1)) == 0) { /* (the left half or quadrants 0 / 2) */
 #else
         if (view == 0) {
 #endif
@@ -1204,16 +1205,16 @@ void GfxWater_Draw(void) {
     if (Port_BattleQuadrants() && !BtlScene_IsSingleView()) {
         s32 test = getenv("BT3_TEST_WOBBLE") != NULL ? atoi(getenv("BT3_TEST_WOBBLE")) : 0;
         for (i = 0; i < 4 && i < sPortWaterLayers; i++) {
-            extern int Bt3TagTeam_ViewShown(int v);
+            extern int Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewIsFull(int v); /* (a full-screen view: drawn as one screen) */
             if (!Bt3TagTeam_ViewShown(i)) { /* (match setup: an absent fighter's view is not on screen) */
                 continue;
             }
             if (test & (1 << i)) { /* BT3_TEST_WOBBLE=<mask of views> (testing): those quadrants' wobble on any stage */
-                GfxWater_DrawView(1, i);
+                GfxWater_DrawView(!Bt3TagTeam_ViewIsFull(i), i);
             } else if (test == 0 && BtlStage_GetWaterLevel(&level)) {
                 Mtx_InverseRT(&cam, &gBtlCam->views[i].mtx40);
                 if (level < cam.m[3][1]) {
-                    GfxWater_DrawView(1, i);
+                    GfxWater_DrawView(!Bt3TagTeam_ViewIsFull(i), i);
                 }
             }
         }

@@ -607,38 +607,125 @@ int Port_BattleQuadrants(void) {
 }
 
 /* Screen layout of the Tag Team views in split screen (presentation: decided only by the fight's fixed setup, the same
-   on every machine). Team A (fighters 0 / 2) on the left half, team B (1 / 3) on the right half; a team of two splits
-   its half into two quadrants (the fighter 0 / 1 on top), a team of one (its partner absent, match setup: 2 vs 1,
-   1 vs 2) fills its whole half with its one fighter's view: the console's own split-screen half (VIEW_LAYOUT_LEFT /
-   RIGHT, btl_cam.c View_InitLayout: the half's own projection, no stretching). An absent fighter's view is not shown.
-   Without an absent fighter: the four quadrants, as before. */
-#define TT_LAYOUT_LEFT 1  /* VIEW_LAYOUT_LEFT, include/battle/btl_cam.h */
+   on every machine; the simulation runs every fighter's camera whether its view is shown or not). Which views are shown:
+   - without the match setup, or in a match where BOTH teams have a human (2 vs 1, 1 vs 2, 2 vs 2 one human per side, the
+     owner-approved layouts): every fighter in the fight has a view (CPUs included);
+   - in a match where only ONE team has humans (`team`: 2 humans vs 2 CPU; `1h`: 1 human + CPU vs 2 CPU): only the humans'
+     views (the owner's rule: a CPU's camera is not shown, HUMAN_VIEWS_RECON.md);
+   - in a match without humans (`com`): one observer view, fighter 0's, full screen.
+   Layout of the shown views: one = the whole screen; two = the console's split-screen halves (VIEW_LAYOUT_LEFT / RIGHT:
+   by team when the two are rivals, else the lower fighter number on the left); three or four = team A (0 / 2) on the
+   left half, team B (1 / 3) on the right half, a team with two shown views in two quadrants (fighter 0 / 1 on top), a team
+   with one in its whole half. An absent fighter's view, or a CPU's hidden one, is not drawn. */
+#define TT_LAYOUT_FULL 0  /* VIEW_LAYOUT_FULL, include/battle/btl_cam.h */
+#define TT_LAYOUT_LEFT 1  /* VIEW_LAYOUT_LEFT */
 #define TT_LAYOUT_RIGHT 2 /* VIEW_LAYOUT_RIGHT */
 #define TT_LAYOUT_QUAD0 3 /* VIEW_LAYOUT_TOP_LEFT; + v for view v */
-int Bt3TagTeam_ViewShown(int v) {
-    return v >= 0 && v < 4 && !Bt3TagTeam_Absent(v);
-}
+extern int Bt3Match_IsHuman(int f); /* bt3_match.c */
+static signed char sViewLayout[4];
+static int sViewLayoutReady;
 
-int Bt3TagTeam_ViewIsHalf(int v) {
-    return Bt3TagTeam_ViewShown(v) && Bt3TagTeam_Absent(v ^ 2);
+static void Bt3TagTeam_BuildLayout(void) {
+    int shown[4], f, n = 0, a = -1, b = -1, humans[2] = {0, 0}, all = 1;
+
+    for (f = 0; f < 4; f++) {
+        shown[f] = !Bt3TagTeam_Absent(f);
+        if (shown[f] && Bt3Match_Active() && Bt3Match_IsHuman(f)) {
+            humans[f & 1]++;
+        }
+    }
+    if (Bt3Match_Active() && !(humans[0] > 0 && humans[1] > 0)) {
+        all = 0;
+    }
+    for (f = 0; f < 4; f++) {
+        if (!all) {
+            shown[f] = shown[f] && Bt3Match_IsHuman(f);
+        }
+    }
+    if (!all && humans[0] + humans[1] == 0) {
+        shown[0] = 1; /* (no human: one observer view, fighter 0's) */
+    }
+    for (f = 0; f < 4; f++) {
+        sViewLayout[f] = -1;
+        if (shown[f]) {
+            n++;
+            if (a < 0) {
+                a = f;
+            } else if (b < 0) {
+                b = f;
+            }
+        }
+    }
+    if (n == 1) {
+        sViewLayout[a] = TT_LAYOUT_FULL;
+    } else if (n == 2) {
+        if ((a & 1) != (b & 1)) {
+            sViewLayout[a] = (a & 1) ? TT_LAYOUT_RIGHT : TT_LAYOUT_LEFT;
+            sViewLayout[b] = (b & 1) ? TT_LAYOUT_RIGHT : TT_LAYOUT_LEFT;
+        } else {
+            sViewLayout[a] = TT_LAYOUT_LEFT;
+            sViewLayout[b] = TT_LAYOUT_RIGHT;
+        }
+    } else {
+        for (f = 0; f < 4; f++) {
+            if (shown[f]) {
+                sViewLayout[f] = shown[f ^ 2] ? TT_LAYOUT_QUAD0 + f : ((f & 1) ? TT_LAYOUT_RIGHT : TT_LAYOUT_LEFT);
+            }
+        }
+    }
+    sViewLayoutReady = 1;
 }
 
 int Bt3TagTeam_ViewLayout(int v) {
-    if (!Bt3TagTeam_ViewShown(v)) {
+    if (v < 0 || v >= 4) {
         return -1;
     }
-    if (Bt3TagTeam_ViewIsHalf(v)) {
-        return (v & 1) ? TT_LAYOUT_RIGHT : TT_LAYOUT_LEFT;
+    if (!sViewLayoutReady) {
+        Bt3TagTeam_BuildLayout();
     }
-    return TT_LAYOUT_QUAD0 + v;
+    return sViewLayout[v];
+}
+
+int Bt3TagTeam_ViewShown(int v) {
+    return Bt3TagTeam_ViewLayout(v) >= 0;
+}
+
+int Bt3TagTeam_ViewIsHalf(int v) {
+    int l = Bt3TagTeam_ViewLayout(v);
+    return l == TT_LAYOUT_LEFT || l == TT_LAYOUT_RIGHT;
+}
+
+int Bt3TagTeam_ViewIsFull(int v) {
+    return Bt3TagTeam_ViewLayout(v) == TT_LAYOUT_FULL;
+}
+
+/* The column of view v: 0 left, 1 right, -1 the whole width (a full-screen view). A view not shown: v & 1. */
+int Bt3TagTeam_ViewCol(int v) {
+    int l = Bt3TagTeam_ViewLayout(v);
+    if (l == TT_LAYOUT_FULL) {
+        return -1;
+    }
+    if (l == TT_LAYOUT_LEFT) {
+        return 0;
+    }
+    if (l == TT_LAYOUT_RIGHT) {
+        return 1;
+    }
+    return v & 1;
 }
 
 /* View v's rectangle in the GS coordinates of the game's 2D (the screen 0x7000..0x9000 x 0x7200..0x8E00, 16 per pixel):
-   a quadrant 0x1000 x 0xE00, a full-height half 0x1000 x 0x1C00. */
+   a quadrant 0x1000 x 0xE00, a full-height half 0x1000 x 0x1C00, the whole screen. */
 void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
-    *x0 = 0x7000 + (v & 1) * 0x1000;
-    *x1 = *x0 + 0x1000;
-    if (Bt3TagTeam_ViewIsHalf(v)) {
+    int col = Bt3TagTeam_ViewCol(v);
+    if (col < 0) {
+        *x0 = 0x7000;
+        *x1 = 0x9000;
+    } else {
+        *x0 = 0x7000 + col * 0x1000;
+        *x1 = *x0 + 0x1000;
+    }
+    if (col < 0 || Bt3TagTeam_ViewIsHalf(v)) {
         *y0 = 0x7200;
         *y1 = 0x7200 + 0x1C00;
     } else {
@@ -648,11 +735,20 @@ void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
 }
 
 /* 1 when the fighter of object objId is seen in a quadrant (a quarter of the screen): its cameras go back as the owner
-   set for quadrants (btl_char_cam.c, btl_char_cam_cut.c). 0 for the one fighter of a side of one, whose half is the
-   console's own split-screen half (its cameras as the console's split screen). */
+   set for quadrants (btl_char_cam.c, btl_char_cam_cut.c). 0 for a fighter seen in a half or full screen (the console's
+   own framing). A fighter without a view (a hidden CPU): as the shown views (its cuts appear in them): 1 when one of them
+   is a quadrant. */
 int Bt3TagTeam_ObjInQuadrant(int objId) {
-    int f = Bt3TagTeam_FighterOfObj(objId);
-    return !(f >= 0 && f < 4 && Bt3TagTeam_ViewIsHalf(f));
+    int f = Bt3TagTeam_FighterOfObj(objId), v;
+    if (f >= 0 && f < 4 && Bt3TagTeam_ViewShown(f)) {
+        return Bt3TagTeam_ViewLayout(f) >= TT_LAYOUT_QUAD0;
+    }
+    for (v = 0; v < 4; v++) {
+        if (Bt3TagTeam_ViewLayout(v) >= TT_LAYOUT_QUAD0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* The player's L3: fighter i's target becomes the next living enemy after the current one (fighter order). Nothing
