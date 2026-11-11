@@ -39,6 +39,12 @@ extern f32 BtlAct_GetFacingRelCam(BtlInputChr *chr); /* wrap(pose heading - figh
 extern s32 BattleReplay_IsActive(void); /* 0x12A9E8: a replay is being played back */
 extern BtlInputSwitchEntry *BtlSuper_GetPromptRow(BtlInputChr *chr, s32 arg);
 extern s32 BtlChars_IsTimeStopped(void);          /* gBtlChars->unk274 */
+#ifdef PORT
+extern s32 BtlChars_PortTimeStopFor(void *chr); /* (part 55: a connected sequence's change stops only its pair) */
+#define BTL_TIMESTOP_FOR(chr) BtlChars_PortTimeStopFor(chr)
+#else
+#define BTL_TIMESTOP_FOR(chr) BtlChars_IsTimeStopped()
+#endif
 extern void BtlReplay_Play(BtlInputChr *chr, u32 *buttons, u8 *stick);              /* replay: read this frame */
 extern void BtlReplay_Record(BtlInputChr *chr, u32 buttons, u32 commands, u8 *stick); /* replay: record this frame */
 extern s32 BtlChar_IsStage4Or27(void);          /* Battle_GetStage() is 4 or 27 */
@@ -495,7 +501,7 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
     active = 0;
     if (BtlChar_TestFlag(chr, 2) || BtlChar_TestFlag(chr, 3)) {
         if (!BtlChar_TestFlag(chr, 0x136)) {
-            active = BtlChars_IsTimeStopped() == 0;
+            active = BTL_TIMESTOP_FOR(chr) == 0;
         }
     }
     if (active) {
@@ -520,7 +526,7 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
     chr->input.rec.stickY = stick[1];
     chr->input.rec.commands = commands;
     chr->input.rec.unk5 = 0;
-    if (!BtlChars_IsTimeStopped()) {
+    if (!BTL_TIMESTOP_FOR(chr)) {
         BtlInput_TickCounters(&chr->input.recCount, buttons, buttons & ~prevButtons, prevButtons & ~buttons);
         BtlInput_TickCounters(&chr->input.recCmdCount, commands, commands & ~prevCommands, prevCommands & ~commands);
     }
@@ -549,6 +555,24 @@ void BtlInput_Fetch(BtlInputChr *chr, u32 *outButtons, u32 *outCommands, u8 *sti
         BtlChar_TestFlag(chr, 0xB1)) {
         block = 1;
     }
+#ifdef PORT
+    {   /* BT3_TRACE_INPUT=<n> (testing): every n fight frames, each fighter's record, why it is blocked or filtered */
+        extern s32 BtlChar_GetFrame(void);
+        extern int printf(const char *, ...);
+        static s32 every = -2;
+        if (every == -2) {
+            every = getenv("BT3_TRACE_INPUT") != NULL ? atoi(getenv("BT3_TRACE_INPUT")) : 0;
+        }
+        if (every > 0 && BtlChar_GetFrame() % every == 0) {
+            printf("input f%d: fighter %d rec %x/%x got %x blk %d flt %d bflags %x f2 %d f3 %d f136 %d f11E %d f11F %d fB1 %d%c",
+                   (int)BtlChar_GetFrame(), (int)(*(s32 *)((u8 *)chr + 8)), (unsigned)chr->input.rec.buttons,
+                   (unsigned)chr->input.rec.commands, (unsigned)buttons, (int)block, (int)filter,
+                   (unsigned)(Battle_GetWork()->flags & (BTL_INPUT_FLAG_FILTER | BTL_INPUT_FLAG_BLOCK)),
+                   (int)BtlChar_TestFlag(chr, 2), (int)BtlChar_TestFlag(chr, 3), (int)BtlChar_TestFlag(chr, 0x136),
+                   (int)BtlChar_TestFlag(chr, 0x11E), (int)BtlChar_TestFlag(chr, 0x11F), (int)BtlChar_TestFlag(chr, 0xB1), 10);
+        }
+    }
+#endif
     if (filter) {
         buttons &= BTLB_FILTER_MASK;
         commands &= BTLC_FILTER_MASK;
@@ -709,7 +733,7 @@ void BtlInput_Update(BtlInputChr *chr) {
     in->cmdHeld = commands;
     in->stickRaw[0] = BtlInput_ByteToStick(stick[0]);
     in->stickRaw[1] = BtlInput_ByteToStick(stick[1]);
-    if (BtlChars_IsTimeStopped()) {
+    if (BTL_TIMESTOP_FOR(chr)) {
         in->stick[0] = in->stickRaw[0];
         in->stick[1] = in->stickRaw[1];
     } else {
@@ -729,7 +753,7 @@ void BtlInput_Update(BtlInputChr *chr) {
     } else {
         in->stickTurn = 0.0f;
     }
-    if (!BtlChars_IsTimeStopped()) {
+    if (!BTL_TIMESTOP_FOR(chr)) {
         BtlInput_TickCounters(&in->count, in->held, in->pressed, in->released);
         BtlInput_TickCounters(&in->cmdCount, in->cmdHeld, in->cmdPressed, in->cmdReleased);
     }

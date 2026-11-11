@@ -83,6 +83,12 @@ extern void BtlChar_GetSnapPos(BtlMoveChr *chr, Vec4 *out, s32 slot);
 extern void BtlOpp_GetSnapPos(BtlMoveChr *chr, Vec4 *out, s32 slot);
 extern void BtlChar_GetSnapDelta(BtlMoveChr *chr, Vec4 *out, s32 a, s32 b);
 extern s32 BtlChars_IsTimeStopped(void);
+#ifdef PORT
+extern s32 BtlChars_PortTimeStopFor(void *chr); /* (part 55: a connected sequence's change stops only its pair) */
+#define BTL_TIMESTOP_FOR(chr) BtlChars_PortTimeStopFor(chr)
+#else
+#define BTL_TIMESTOP_FOR(chr) BtlChars_IsTimeStopped()
+#endif
 extern s32 BtlInput_TestAction(BtlMoveChr *chr, s32 id, s32 arg);
 extern f32 BtlMember_GetHealthRatio(BtlMoveChr *chr);
 extern s32 BtlMember_HasAbility(BtlMoveChr *chr, s32 ability);
@@ -1558,7 +1564,7 @@ void BtlMove_DeflectAtStageLimit(BtlMoveChr *chr, s32 back) {
 s32 BtlMove_ApplyImpulse(BtlMoveChr *chr) {
     BtlMovePose *pose = BtlChar_GetPos(chr);
 
-    if (!BtlChars_IsTimeStopped()) {
+    if (!BTL_TIMESTOP_FOR(chr)) {
         Vec4 *vel = &pose->unk70;
         f32 len;
 
@@ -1582,7 +1588,7 @@ void BtlMove_UpdateHoverOffset(BtlMoveChr *chr) {
     if (BtlChar_TestFlag(chr, 0x29)) {
         pose->unkA8 = 0.0f;
     }
-    if (BtlChars_IsTimeStopped()) {
+    if (BTL_TIMESTOP_FOR(chr)) {
         return;
     }
     if (BtlChar_TestFlag(chr, 0xE) && BtlChar_TestFlag(chr, 0x1C)) {

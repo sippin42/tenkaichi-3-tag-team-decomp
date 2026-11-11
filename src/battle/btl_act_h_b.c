@@ -1425,6 +1425,12 @@ extern s32 BtlChange_IsLoadedFor(s32 player);
 extern void BtlChange_SetReady(s32 player);
 extern void BtlChange_SetDone(s32 player);
 extern s32 BtlChars_IsTimeStopped(void);
+#ifdef PORT
+extern s32 BtlChars_PortTimeStopFor(void *chr); /* (part 55: a connected sequence's change stops only its pair) */
+#define BTL_TIMESTOP_FOR(chr) BtlChars_PortTimeStopFor(chr)
+#else
+#define BTL_TIMESTOP_FOR(chr) BtlChars_IsTimeStopped()
+#endif
 extern void BtlStage_GetStartPlace(s32 player, Vec4 *pos, Vec4 *rot, s32 arg3); /* start placement of a player (stage side) */
 extern void BtlObj_SetColorMode(BtlActIObj *obj, s32 arg1, s32 arg2);        /* battle object: called for object flag 0x40000 */
 
@@ -1928,7 +1934,7 @@ void BtlSkill_Apply(BtlActIChr *chr, s32 slot) {
 
 /* Per-frame countdown of the skill timers (not while time is stopped). */
 void BtlSkill_UpdateTimers(BtlActIChr *chr) {
-    if (BtlChars_IsTimeStopped()) {
+    if (BTL_TIMESTOP_FOR(chr)) {
         return;
     }
     if (--chr->skillTimerE < 0) {

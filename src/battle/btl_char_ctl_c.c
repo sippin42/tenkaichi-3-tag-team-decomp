@@ -1,5 +1,11 @@
 #include "common.h"
 #include "battle/btl_char_ctl.h"
+#ifdef PORT
+extern s32 BtlChars_PortTimeStopFor(void *chr); /* (part 55: a connected sequence's change stops only its pair) */
+#define BTL_TIMESTOP_FOR(chr) BtlChars_PortTimeStopFor(chr)
+#else
+#define BTL_TIMESTOP_FOR(chr) BtlChars_IsTimeStopped()
+#endif
 
 /*
  * Head tracking: 0x1D6438..0x1D70E8.
@@ -74,7 +80,7 @@ void BtlChar_UpdateLookOffset(BtlCtlChr *chr) {
     BtlCtlLook *look = &chr->look;
     BtlCtlObj *obj = BtlChar_GetObj(chr);
 
-    if (BtlChars_IsTimeStopped()) {
+    if (BTL_TIMESTOP_FOR(chr)) {
         BtlChar_ResetLook(chr);
     } else {
         BtlCtlNode *node = BtlObj_GetNode(obj, 0x2F);

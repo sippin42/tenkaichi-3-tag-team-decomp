@@ -97,6 +97,12 @@ extern s32 BtlMember_HasAbilityOf(BtlActChr *chr, s32 member, s32 ability);
 extern void BtlChar_SetFxBit(BtlActChr *chr, s32 bit);             /* request bit at chr + 0x1262 */
 
 extern s32 BtlChars_IsTimeStopped(void);                                 /* roster "time stopped" word */
+#ifdef PORT
+extern s32 BtlChars_PortTimeStopFor(void *chr); /* (part 55: a connected sequence's change stops only its pair) */
+#define BTL_TIMESTOP_FOR(chr) BtlChars_PortTimeStopFor(chr)
+#else
+#define BTL_TIMESTOP_FOR(chr) BtlChars_IsTimeStopped()
+#endif
 extern void BtlChar_ApplyRootYaw(BtlActChr *chr);
 extern void BtlCharSnd_PlayCommon(BtlActChr *chr, s32 sound);
 extern void BtlChar_SetStage(BtlActChr *chr, s32 stage);           /* per-frame stage number */
@@ -964,7 +970,7 @@ void BtlAct_UpdateGauges(BtlActChr *chr) {
     BtlActVitals *v;
     s32 cap;
 
-    if (BtlChars_IsTimeStopped()) {
+    if (BTL_TIMESTOP_FOR(chr)) {
         return;
     }
     if (!BtlChar_TestFlag(chr, 3)) {
@@ -1127,7 +1133,7 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
     if (BtlChar_TestFlag(chr, 0x8B)) {
         Vec4_Add(&BtlChar_GetPos(chr)->pos, &BtlChar_GetPos(chr)->pos, &chr->unkF30);
     }
-    if (BtlChars_IsTimeStopped()) {
+    if (BTL_TIMESTOP_FOR(chr)) {
         return;
     }
     if (!BtlChar_TestFlag(chr, 0x82)) {

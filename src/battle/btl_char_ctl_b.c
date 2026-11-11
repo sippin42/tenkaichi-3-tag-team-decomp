@@ -23,6 +23,9 @@
 extern void *memset(void *dst, s32 c, u32 n);
 
 extern BtlCtlRoster *gBtlChars;
+#ifdef PORT
+s32 BtlChange_PortPairMask(void);
+#endif
 
 /* Reserves the next slot of the request ring, or returns NULL when it is full. */
 BtlChangeReq *BtlChange_Alloc(void) {
@@ -74,6 +77,23 @@ void BtlChange_Update(void) {
     } else {
         q->timeStop = 1;
     }
+#ifdef PORT
+    {   /* BT3_TRACE_SEQ (testing): every change of the time-stop word / its owner, and whether it is a pair-only stop */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern int fflush(void *);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 lastStop = 0, lastOwner = -1;
+        s32 owner = q->cur != NULL ? q->cur->player : -1;
+        if ((q->timeStop != lastStop || owner != lastOwner) && getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: timestop: %d owner %d pair mask %d at fight frame %d%c", (int)q->timeStop, (int)owner,
+                   (int)BtlChange_PortPairMask(), (int)BtlChar_GetFrame(), 10);
+            fflush(NULL);
+        }
+        lastStop = q->timeStop;
+        lastOwner = owner;
+    }
+#endif
 }
 
 /* Queues a character model change (transformation, fusion, member switch) for a player. */
@@ -162,8 +182,62 @@ s32 BtlChange_IsLoaded(void) {
     return 0;
 }
 
+#ifdef PORT
+/* Phase 1, sub-step 6b (part 55, owner's rule: a CONNECTION cinematic stops only its two fighters). A model change asked
+   for inside a connected sequence (the victim's torn clothes at an ultimate's connection, Genkidama; an object a
+   technique loads) raised the time-stop word for EVERYONE until the cinematic let it go: the fighters outside the pair
+   took no input and did not move ("they just cannot move"). With Tag Team, when the active request's owner (the
+   fighter, BTLCHG_WHO) is in a connected sequence, the stop is the pair's only: the mask of the two fighters, else 0
+   (no stop, or a stop for everyone: transformations and other changes outside a sequence, as the original). Game
+   state only (the queue and the sequence pairs). BT3_NO_TSFIX=1 (testing) turns it off for comparison. */
+s32 BtlChange_PortPairMask(void) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_SeqPartner(int i);
+    extern char *getenv(const char *);
+    static s32 off = -1;
+    BtlChangeQueue *q = &gBtlChars->change;
+    s32 who;
+    s32 partner;
+
+    if (q->timeStop == 0 || q->cur == NULL || !Bt3TagTeam_Enabled()) {
+        return 0;
+    }
+    if (off < 0) {
+        off = getenv("BT3_NO_TSFIX") != NULL;
+    }
+    who = q->cur->player;
+    if (off || who < 0 || who > 3) {
+        return 0;
+    }
+    partner = Bt3TagTeam_SeqPartner(who);
+    if (partner < 0 || partner > 3) {
+        return 0;
+    }
+    return (1 << who) | (1 << partner);
+}
+
+/* The time-stop word as seen by one fighter (offset 8 = the fighter index): the pair-only stop of a connected sequence's
+   change (BtlChange_PortPairMask) stops only that pair; otherwise the word itself. */
+s32 BtlChars_PortTimeStopFor(void *chr) {
+    s32 mask = BtlChange_PortPairMask();
+    s32 f;
+
+    if (mask == 0) {
+        return gBtlChars->change.timeStop;
+    }
+    f = *(s32 *)((u8 *)chr + 8);
+    return f >= 0 && f < 4 && ((mask >> f) & 1) ? gBtlChars->change.timeStop : 0;
+}
+#endif
+
 /* Returns the time-stop word: non-zero while a change request is active. */
 s32 BtlChars_IsTimeStopped(void) {
+#ifdef PORT
+    /* (part 55: a pair-only stop does not stop the world: the frame counter, the random generators and every fighter
+       outside the pair go on; the pair's own code asks BtlChars_PortTimeStopFor) */
+    if (BtlChange_PortPairMask() != 0) {
+        return 0;
+    }
+#endif
     return gBtlChars->change.timeStop;
 }
 
