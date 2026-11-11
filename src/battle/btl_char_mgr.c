@@ -807,7 +807,20 @@ void BtlChars_UpdateFreeze(void) {
                     mask |= 1 << i;
                 }
             }
-            printf("bt3: freeze: mask %d (max level %d) at fight frame %d%c", (int)mask, (int)max, (int)BtlChar_GetFrame(), 10);
+            printf("bt3: freeze: mask %d (max level %d) at fight frame %d", (int)mask, (int)max, (int)BtlChar_GetFrame());
+            {   /* (part 60, testing: what a cinematic does while stopped: the demo camera's time, each fighter's motion frame) */
+                extern f32 DemoCam_GetTime(void);
+                extern s32 DemoCam_IsActive(void);
+                extern int Bt3TagTeam_GetRealObjId(int f);
+                extern int BtlObj_PortAnimId(int id), BtlObj_PortAnimFrameMilli(int id);
+                s32 k;
+                printf(" demo %d t %d |", (int)DemoCam_IsActive(), (int)(DemoCam_GetTime() * 1000.0f));
+                for (k = 0; k < BtlChar_GetCount() && k < 4; k++) {
+                    s32 o = Bt3TagTeam_GetRealObjId(k);
+                    printf(" %d:%x/%d", (int)k, (unsigned)BtlObj_PortAnimId(o), (int)BtlObj_PortAnimFrameMilli(o));
+                }
+            }
+            printf("%c", 10);
         }
     }
 #endif
@@ -847,6 +860,14 @@ void BtlChars_UpdateObjFlag2(void) {
     BtlMgrChr *chr;
 
     for (i = 0; i < BtlChar_GetCount(); i++) {
+#ifdef PORT
+        {   /* (part 60: a transformation waiting behind another fighter's change does not hide the others yet) */
+            extern s32 BtlChange_PortWaitsBehind(s32 who);
+            if (Bt3TagTeam_Enabled() && BtlChange_PortWaitsBehind(i)) {
+                continue;
+            }
+        }
+#endif
         if (BtlChar_TestFlag(BtlChar_Get(i), 0x12A)) {
             found = i;
             break;

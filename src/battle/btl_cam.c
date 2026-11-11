@@ -774,6 +774,15 @@ s32 BtlCam_GetPriorityView(void) {
         if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_ViewFighter(i) != i) {
             pri = 0;
         }
+        /* (part 60: a transformation waiting in the change queue behind another fighter's change (part 59) does not take
+           the full screen yet: its pre-cinematic shows, and stops everyone, when its turn comes. Before, its wind-up took
+           the screen while the connected pair's cinematic went on unseen behind it.) */
+        {
+            extern s32 BtlChange_PortWaitsBehind(s32 who);
+            if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && BtlChange_PortWaitsBehind(Bt3TagTeam_ViewFighter(i))) {
+                pri = 0;
+            }
+        }
 #endif
 
         if (bestPri < pri) {

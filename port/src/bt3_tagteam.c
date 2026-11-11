@@ -141,6 +141,12 @@ void Bt3TagTeam_UpdateSequences(void) {
                 sSeqAge[i] = 0;
                 continue;
             }
+            {   /* (part 60: a sequence stopped by another fighter's pre-cinematic does not age meanwhile) */
+                extern int BtlChar_IsFrozen(void *chr);
+                if (p < 4 && BtlChar_IsFrozen(BtlChar_Get(i))) {
+                    continue;
+                }
+            }
             if (p >= 4 || sSeqPartner[p] != i || ++sSeqAge[i] > 900) {
                 extern char *getenv(const char *name);
                 if (getenv("BT3_TRACE_SEQ") != 0) {
@@ -159,7 +165,8 @@ void Bt3TagTeam_UpdateSequences(void) {
     }
     for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
         int p = sSeqPartner[i];
-        if (sSeqHold[i] > 0) {
+        extern int BtlChar_IsFrozen(void *chr);
+        if (sSeqHold[i] > 0 && !BtlChar_IsFrozen(BtlChar_Get(i))) { /* (part 60: not while stopped) */
             sSeqHold[i]--;
         }
         if (sSeqRecent[i] > 0) {

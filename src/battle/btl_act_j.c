@@ -191,6 +191,20 @@ s32 BtlAct_QueueComboFinish(BtlActJChr *chr) {
  * state, no target, a target the side may not use, kind 3 on a stage without flag 0x10, or (needBlast) not enough
  * blast gauge; needAllowed also requires form.allowed.
  */
+#ifdef PORT
+/* Phase 1, sub-step 6b (part 60, owner's rule: a transformation ALWAYS stops everyone, full screen, at once). The game serves
+   one model change at a time; while another fighter's change is in the queue (a connection's torn clothes, a summoned model,
+   another transformation) a new one could only wait behind it: stopping everyone at once then deadlocked (part 59), and
+   waiting showed the wind-up while the others went on (rejected by the owner). So with Tag Team a transformation, fusion or
+   member switch cannot START meanwhile (the owner's fallback): the input does nothing until that change is over. Game state
+   only (the change queue). */
+static s32 BtlAct_PortChangeBusy(BtlActJChr *chr) {
+    extern int Bt3TagTeam_Enabled(void);
+    extern s32 BtlChange_PortOtherBusy(s32 who);
+    return Bt3TagTeam_Enabled() && BtlChange_PortOtherBusy(*(s32 *)((u8 *)chr + 8));
+}
+#endif
+
 s32 BtlAct_CanTransform(BtlActJChr *chr, u32 index, s32 needBlast, s32 needAllowed) {
     s32 chara;
     s32 cost;
@@ -199,6 +213,11 @@ s32 BtlAct_CanTransform(BtlActJChr *chr, u32 index, s32 needBlast, s32 needAllow
     if (index >= 4) {
         return 0;
     }
+#ifdef PORT
+    if (BtlAct_PortChangeBusy(chr)) {
+        return 0;
+    }
+#endif
     if (needAllowed && chr->form.allowed == 0) {
         return 0;
     }
@@ -326,6 +345,11 @@ s32 BtlAct_CanFuse(BtlActJChr *chr, s32 index, s32 needBlast, s32 needAllowed, s
     s32 member;
     s32 i;
 
+#ifdef PORT
+    if (BtlAct_PortChangeBusy(chr)) { /* (part 60) */
+        return 0;
+    }
+#endif
     if (needAllowed && chr->form.allowed == 0) {
         return 0;
     }
@@ -447,6 +471,11 @@ s32 BtlAct_QueueFusion(BtlActJChr *chr, s32 index, s32 partner) {
 
 /* Can the fighter switch member? Needs two living members, no flag 0xAF, and (needGauge) a full switch gauge. */
 s32 BtlAct_CanSwitch(BtlActJChr *chr, s32 needGauge, s32 needAllowed) {
+#ifdef PORT
+    if (BtlAct_PortChangeBusy(chr)) { /* (part 60) */
+        return 0;
+    }
+#endif
     if (needAllowed && chr->form.allowed == 0) {
         return 0;
     }
