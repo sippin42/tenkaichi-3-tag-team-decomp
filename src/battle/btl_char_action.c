@@ -912,6 +912,18 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             tid = getenv("BT3_TEST_ACTION_ID") != NULL ? atoi(getenv("BT3_TEST_ACTION_ID")) : 0;
             tev = getenv("BT3_TEST_ACTION_EVERY") != NULL ? atoi(getenv("BT3_TEST_ACTION_EVERY")) : 0;
         }
+        {   /* BT3_TEST_ACTION2=<fighter> _ID2 _EVERY2 (testing, part 69): a second fighter's forced action (e.g. a ki blast
+               0xB2 = 178 every few frames while BT3_TEST_ACTION forces a catch 0xB7 = 183 on another) */
+            static s32 ta2 = -2, tid2, tev2;
+            if (ta2 == -2) {
+                ta2 = getenv("BT3_TEST_ACTION2") != NULL ? atoi(getenv("BT3_TEST_ACTION2")) : -1;
+                tid2 = getenv("BT3_TEST_ACTION_ID2") != NULL ? atoi(getenv("BT3_TEST_ACTION_ID2")) : 0;
+                tev2 = getenv("BT3_TEST_ACTION_EVERY2") != NULL ? atoi(getenv("BT3_TEST_ACTION_EVERY2")) : 0;
+            }
+            if (ta2 >= 0 && tev2 > 0 && *(s32 *)((u8 *)chr + 8) == ta2 && BtlChar_GetFrame() % tev2 == tev2 - 1) {
+                BtlAct_Request(chr, tid2);
+            }
+        }
         if (ta >= 0 && tev > 0 && *(s32 *)((u8 *)chr + 8) == ta && BtlChar_GetFrame() % tev == tev - 1) {
             BtlAct_Request(chr, tid);
             if (getenv("BT3_TEST_NORECOV") != NULL) { /* (testing, part 64: the forced knock-down carries a technique's "no recovery") */

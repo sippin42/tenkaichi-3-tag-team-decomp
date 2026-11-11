@@ -881,7 +881,27 @@ static s32 BtlChars_PortOutsideThrow(s32 i, s32 found) {
     if (!Bt3TagTeam_Enabled() || found < 0 || found >= 4 || i >= 4) {
         return 0;
     }
+    {   /* BT3_KIBLASTFIX=0 / 68 (testing, part 69): the behaviour before part 68 / of part 68, for comparison */
+        static s32 mode = -2;
+        if (mode == -2) {
+            mode = getenv("BT3_KIBLASTFIX") != NULL ? atoi(getenv("BT3_KIBLASTFIX")) : -1;
+        }
+        if (mode == 0) {
+            return 0;
+        }
+        if (mode == 68 && Bt3TagTeam_SeqPartner(found) < 0) {
+            return 0;
+        }
+    }
     p = Bt3TagTeam_SeqPartner(found);
+    if (p < 0 && BtlChars_GetHitStopLevel(BtlChar_Get(found)) >= 2) {
+        return 0; /* (a pre-cinematic: it hides the others as the original, full screen, everyone stopped) */
+    }
+    if (p < 0) {
+        /* (part 69: the catch raises 0x12A before the throw connects and pairs the two (and a CPU's throw, a whiff, a
+           technique's flag 0x12A have no pair at all): the fighter it is aimed at, its target, stands for the pair) */
+        p = Bt3TagTeam_GetOpponent(found);
+    }
     if (p < 0 || i == found || i == p) {
         return 0;
     }
