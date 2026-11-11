@@ -759,9 +759,10 @@ void BtlChars_UpdateFreeze(void) {
             }
             if (h >= 0) {
                 s32 act = BtlAct_GetCurrent(BtlChar_Get(h));
-                /* (only a technique's pre-cinematic: BtlSuper_RequestHitStop sets 0x12A with 0x125; the K.O. final blow,
-                   a charged smash's wind-up and the like keep stopping everyone) */
-                if (!(act >= 0xEC && act <= 0xF8) && BtlChar_TestFlag(BtlChar_Get(h), 0x12A)) {
+                /* (only a technique's / skill's pre-cinematic: they set 0x12A with 0x125; the win / lose poses (actions 2, 3:
+                   they set 0x12A too) and a charged smash's wind-up (0x4D..0x52) keep stopping everyone) */
+                if (!(act >= 0xEC && act <= 0xF8) && act != 2 && act != 3 && !(act >= 0x4D && act <= 0x52) &&
+                    BtlChar_TestFlag(BtlChar_Get(h), 0x12A)) {
                     opp = Bt3TagTeam_GetOpponent(h);
                     for (i = 0; i < BtlChar_GetCount(); i++) {
                         if (i != h && i != opp && BtlChars_GetHitStopLevel(BtlChar_Get(i)) != max) {
