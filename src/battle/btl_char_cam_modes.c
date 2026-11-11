@@ -600,6 +600,10 @@ void ChrCam_UpdateDemo(ChrCamChr *chr) {
     }
 #endif
     if (BtlChar_TestFlag(chr, 0xDA)) {
+#ifdef PORT
+        extern s32 DemoCam_PortForeignCut(s32 objId);
+        if (!DemoCam_PortForeignCut(chr->side)) /* (part 50: not another pair's running cinematic) */
+#endif
         DemoCam_Stop();
     }
     if (BtlChar_TestFlag(chr, 0xD7)) {

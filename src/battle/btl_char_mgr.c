@@ -745,6 +745,49 @@ void BtlChars_UpdateFreeze(void) {
                     chr->freezeDelay = 0;
                 }
             }
+        } else if (max >= 2 && BtlChar_GetCount() == 4) {
+            /* Part 50 (owner's decision 2026-11-10): a technique's pre-cinematic (Genkidama, Spirit Bomb...) used to stop
+               everyone for its ~4 s; now it stops only who is involved: the fighter that does it runs, its opponent (its
+               target) is frozen, a fighter that also waits for its own pre-cinematic stays frozen (they queue, the screen
+               goes to the first, btl_cam.c), every other fighter fights on. A character change (a transformation, a
+               fusion: actions 0xEC..0xF8) keeps the owner's earlier rule (everyone stopped). */
+            s32 h = -1, opp;
+            for (i = 0; i < BtlChar_GetCount() && h < 0; i++) {
+                if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max) {
+                    h = i;
+                }
+            }
+            if (h >= 0) {
+                s32 act = BtlAct_GetCurrent(BtlChar_Get(h));
+                /* (only a technique's pre-cinematic: BtlSuper_RequestHitStop sets 0x12A with 0x125; the K.O. final blow,
+                   a charged smash's wind-up and the like keep stopping everyone) */
+                if (!(act >= 0xEC && act <= 0xF8) && BtlChar_TestFlag(BtlChar_Get(h), 0x12A)) {
+                    opp = Bt3TagTeam_GetOpponent(h);
+                    for (i = 0; i < BtlChar_GetCount(); i++) {
+                        if (i != h && i != opp && BtlChars_GetHitStopLevel(BtlChar_Get(i)) != max) {
+                            chr = BtlChar_Get(i);
+                            chr->freezeNext = 0;
+                            chr->freezeDelay = 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+#endif
+#ifdef PORT
+    {   /* (testing, BT3_TRACE_SEQ: who is frozen next frame while a level 2 hit-stop runs, every 10th fight frame) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (max >= 2 && Bt3TagTeam_Enabled() && getenv("BT3_TRACE_SEQ") != NULL) {
+            s32 mask = 0;
+            for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+                if (BtlChar_Get(i)->freezeNext != 0 || BtlChar_Get(i)->freeze > 0) {
+                    mask |= 1 << i;
+                }
+            }
+            printf("bt3: freeze: mask %d (max level %d) at fight frame %d%c", (int)mask, (int)max, (int)BtlChar_GetFrame(), 10);
         }
     }
 #endif

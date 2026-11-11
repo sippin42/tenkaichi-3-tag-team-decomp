@@ -435,6 +435,25 @@ DemoCam *DemoCam_PortEnter(s32 objId, s32 start) {
     return NULL;
 }
 
+/* 1 when the demo camera now selected (after DemoCam_PortEnter) plays a connected sequence's cinematic of a pair that
+   fighter objId is not in: a stop request of that fighter (flag 0xDA) must not end it (part 49 pattern: one pair's
+   action reaching another pair's camera). */
+s32 DemoCam_PortForeignCut(s32 objId) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_SeqPartner(int i);
+    s32 f, p, g;
+
+    if (sPortDemoCam1 == NULL || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4) {
+        return 0;
+    }
+    f = Bt3TagTeam_FighterOfObj(objId);
+    if (f < 0 || f > 3) {
+        return 0;
+    }
+    p = Bt3TagTeam_SeqPartner(f);
+    g = DemoCam_PortOwner(gDemoCam);
+    return g >= 0 && g != f && g != p && Bt3TagTeam_SeqPartner(g) >= 0;
+}
+
 void DemoCam_PortLeave(DemoCam *saved) {
     if (saved != NULL) {
         gDemoCam = saved;
