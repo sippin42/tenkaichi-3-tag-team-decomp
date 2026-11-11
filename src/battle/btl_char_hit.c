@@ -1157,6 +1157,56 @@ void BtlHit_TestHit(HitChr *chr) {
             }
         }
 #endif
+#ifdef PORT
+        if (Bt3TagTeam_Enabled() && (obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < 4) {
+            /* Part 52 (owner's bug: fighter 0 targeting 1 hit fighter 3 standing in front of it, and the blow went to 1):
+               the strike volumes' contact (BtlBodyHit_Update, hit-flag bits 0x18.. = the defender's object) says whom the
+               blow really touched; the target is used only when it is one of them. Else the nearest enemy touched (alive).
+               Not for proximity waves / contact (flag 0x65), which keep the area rules above. */
+            s32 hitMask = (s32)((obj->work->unk18020 >> 24) & 0xF), b, f, best = -1, tgtHit = 0;
+            f32 bestDist = 0.0f;
+            extern char *getenv(const char *);
+            static s32 off = -1;
+            if (off < 0) {
+                off = getenv("BT3_NO_HITFIX") != NULL; /* (testing: the old behaviour, for comparison) */
+            }
+            if (getenv("BT3_TEST_WRONGTARGET") != NULL) { /* (testing: the target is the OTHER enemy, as a player who locked on the far one) */
+                s32 o;
+                for (o = 0; o < 4; o++) {
+                    if (o % 2 != chr->side % 2 && o != oppIdx) {
+                        oppIdx = o;
+                        break;
+                    }
+                }
+            }
+            for (b = 0; b < 4 && !off; b++) {
+                if (hitMask & (1 << b)) {
+                    f = Bt3TagTeam_FighterOfObj(b);
+                    if (f >= 0 && f < 4 && f % 2 != chr->side % 2 && !Bt3TagTeam_IsOut(f)) {
+                        Vec4 d;
+                        f32 dist;
+                        Vec4_Sub(&d, &BtlChar_GetPos(BtlChar_Get(f))->pos, &BtlChar_GetPos(chr)->pos);
+                        dist = BtlUtil_LengthXZ(&d);
+                        if (f == oppIdx) {
+                            tgtHit = 1;
+                        }
+                        if (best < 0 || dist < bestDist) {
+                            best = f;
+                            bestDist = dist;
+                        }
+                    }
+                }
+            }
+            if (!off && !tgtHit && best >= 0) {
+                if (getenv("BT3_TRACE_HITS") != NULL) { /* (testing) */
+                    extern int printf(const char *, ...);
+                    printf("bt3: hit: fighter %d's blow touched %d, not its target %d%c", (int)chr->side, (int)best, (int)oppIdx, 10);
+                }
+                oppIdx = best; /* (the blow's real victim, not the target) */
+                areaOther = 1;
+            }
+        }
+#endif
         opp = BtlChar_Get(oppIdx);
 #ifdef PORT
         {   /* (6b: a fighter in a connected sequence with someone else cannot be hit) */
@@ -1316,6 +1366,17 @@ void BtlHit_ApplyHit(HitChr *atk) {
     if (atk->status.target < 0) {
         return;
     }
+#ifdef PORT
+    {   /* (testing, BT3_TRACE_HITS: every applied hit) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_HITS") != NULL) {
+            printf("bt3: hit: fighter %d hits %d (attack %d) at fight frame %d%c", (int)atk->side, (int)atk->status.target,
+                   (int)BtlAtk_GetId(atk), (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     def = BtlChar_Get(atk->status.target);
     dobj = BtlChar_GetObj(def);
     kind = BtlAtk_GetId(atk);
