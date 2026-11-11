@@ -816,6 +816,19 @@ void BtlCam_SelectView(s32 idx) {
     gBtlCamView = &gBtlCam->cur->view;
 }
 
+#ifdef PORT
+/* The index of the view BtlCam_SelectView chose last (the view being drawn): 0..3. (Drawing code only.) */
+s32 BtlCam_PortCurView(void) {
+    s32 v;
+
+    if (gBtlCam == NULL || gBtlCam->cur == NULL) {
+        return 0;
+    }
+    v = (s32)(gBtlCam->cur - gBtlCam->views);
+    return v >= 0 && v < 4 ? v : 0;
+}
+#endif
+
 /* Loads the selected view's matrices (and scissor) for drawing. */
 void BtlCam_ApplyView(s32 scissor) {
     View_Apply(&gBtlCam->cur->view, scissor);

@@ -581,6 +581,10 @@ void EftWeatherPtcl_Update(void) {
 void EftWeatherPtcl_PostUpdate(void) {
 }
 
+#ifdef PORT
+static s32 sPortWeatherCopied; /* (part 56, EftWeatherPtcl_Draw) */
+#endif
+
 /* Particle task reset: random position within +-51 units of the camera, random texture (4 rand() each). */
 void EftWeatherPtcl_Reset(EftTask *task) {
     EftWeatherPtcl *p = task->work;
@@ -601,6 +605,9 @@ void EftWeatherPtcl_Reset(EftTask *task) {
         p++;
     }
     gEftWeather->enabled = 1;
+#ifdef PORT
+    sPortWeatherCopied = 0; /* (part 56: quadrants 2 / 3 take their half-sets again at their next draw) */
+#endif
 }
 
 /* Draws count particles as sprites of size * 16. */
@@ -618,6 +625,19 @@ void EftWeather_DrawPtcls(EftWeatherPtcl *p, s32 count) {
     Vu0Cur_Pop();
 }
 
+#ifdef PORT
+/* Phase 1, sub-step 6b (part 56, owner's report: the wind on Kami's Lookout ran far too fast around fighters 1, 2 and 3).
+   The weather particles (wind streaks, leaves, rain, snow) live around each view's camera and are moved by the draw
+   callback, once per view drawn. The console split them in two halves, the first view's and "the second view's"; in
+   Tag Team's quadrants views 1, 2 and 3 are all "not the first view", so the second half was moved three times a frame
+   (three times the speed) and its camera tracking jumped between three cameras (the "camera jumped" fade every frame).
+   Here views 2 and 3 have their own half-set of particles and their own camera tracking: each quadrant moves its own
+   particles once a frame, at the console's speed. Drawing only (the libc rand() calls stay as many as before: each
+   view still moves its own count). */
+static EftWeatherPtcl sPortWeatherPtcl[2][EFT_WEATHER_PTCL_MAX / 2];
+static EftWeatherView sPortWeatherView;
+#endif
+
 /* Particle task draw: moves this view's particles (unless paused), then draws them. In split-screen each
    view owns half of the particles. */
 void EftWeatherPtcl_Draw(EftTask *task) {
@@ -625,6 +645,49 @@ void EftWeatherPtcl_Draw(EftTask *task) {
     EftWeatherPtcl *p = task->work;
     s32 count = gEftWeather->count;
 
+#ifdef PORT
+    {
+        extern int Port_BattleQuadrants(void);
+        extern s32 BtlCam_PortCurView(void);
+        s32 v = BtlCam_PortCurView();
+        if (gEftWeather->enabled && Port_BattleQuadrants() && !BtlScene_IsSingleView() && v >= 2) {
+            if (!sPortWeatherCopied) { /* (each extra half-set starts as the scattered second half, see Reset) */
+                __builtin_memcpy(sPortWeatherPtcl[0], p + EFT_WEATHER_PTCL_MAX / 2, sizeof(sPortWeatherPtcl[0]));
+                __builtin_memcpy(sPortWeatherPtcl[1], p + EFT_WEATHER_PTCL_MAX / 2, sizeof(sPortWeatherPtcl[1]));
+                memset(&sPortWeatherView, 0, sizeof(sPortWeatherView));
+                sPortWeatherCopied = 1;
+            }
+            p = sPortWeatherPtcl[v - 2];
+            count /= 2;
+            if (count > EFT_WEATHER_PTCL_MAX / 2) {
+                count = EFT_WEATHER_PTCL_MAX / 2;
+            }
+            if (!(Battle_GetWork()->flags & 0x100)) {
+                /* (the view's own tracking slot: EftWeather_Move keeps it at [IsSecondView], = 1 here) */
+                EftWeatherView save = gEftWeather->view;
+                gEftWeather->view.camPos[1] = sPortWeatherView.camPos[v - 2];
+                gEftWeather->view.moveCnt[1] = sPortWeatherView.moveCnt[v - 2];
+                EftWeather_Move(p, &gEftWeather->view, count);
+                sPortWeatherView.camPos[v - 2] = gEftWeather->view.camPos[1];
+                sPortWeatherView.moveCnt[v - 2] = gEftWeather->view.moveCnt[1];
+                gEftWeather->view = save;
+            }
+            if (!(gBtlStage->flags & 1)) {
+                extern int Port_FxOff(int bit); /* port/src/gs/gs_draw.c */
+                if (Port_FxOff(64)) {
+                    return;
+                }
+                if (Port_FxOff(128)) {
+                    count = (count + 1) / 2;
+                }
+                if (EftStage_IsDrawOn()) {
+                    EftWeather_DrawPtcls(p, count);
+                }
+            }
+            return;
+        }
+    }
+#endif
     if (gEftWeather->enabled) {
         if (!(Battle_GetWork()->flags & 0x100)) {
             if (Battle_IsSplitScreen()) {
