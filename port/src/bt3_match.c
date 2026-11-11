@@ -46,6 +46,8 @@ static int sOn;
 static int sCtrl[4];    /* as asked: 0..3, MATCH_CPU, MATCH_NONE */
 static int sChara[4];
 static int sCostume[4];
+static int sNoAi[4];    /* (testing: BT3_MATCH_AI=0 or BT3_SLOTn=...:noai: a CPU slot that gets no input at all) */
+extern char *strstr(const char *s, const char *sub);
 
 static int Match_Eq(const char *a, const char *b) {
     while (*a != 0 && *a == *b) {
@@ -111,6 +113,9 @@ static void Match_Parse(void) {
         if (s == 0 || s[0] == 0) {
             continue;
         }
+        if (strstr(s, ":noai") != 0) { /* (BT3_SLOTn=cpu[:chara[:costume]]:noai: that CPU gets no input) */
+            sNoAi[i] = 1;
+        }
         c = Match_ParseCtrl(s, &e);
         if (c == -2) {
             printf("bt3: match: %s=%s: the controller must be p1..p4, cpu or none%c", key, s, 10);
@@ -126,6 +131,11 @@ static void Match_Parse(void) {
             if (*e2 == ':') {
                 sCostume[i] = (int)strtol(e2 + 1, 0, 0);
             }
+        }
+    }
+    if (getenv("BT3_MATCH_AI") != 0 && strtol(getenv("BT3_MATCH_AI"), 0, 0) == 0) { /* (every CPU slot without input) */
+        for (i = 0; i < 4; i++) {
+            sNoAi[i] = 1;
         }
     }
     for (i = 0; i < 2; i++) {
@@ -172,6 +182,12 @@ int Bt3Match_Pad(int f) {
    screen (bt3_tagteam.c Bt3TagTeam_BuildLayout). */
 int Bt3Match_IsHuman(int f) {
     return Bt3Match_Active() && f >= 0 && f < 4 && sCtrl[f] >= 0 && sCtrl[f] <= 3;
+}
+
+/* 1 when slot f is a CPU that must get no input (testing, BT3_MATCH_AI=0 / ":noai"): it stands still, alive, can be hit
+   and grabbed, never moves, attacks or guards (btl_ai_mgr.c skips its AI). */
+int Bt3Match_NoAi(int f) {
+    return Bt3Match_Active() && f >= 0 && f < 4 && sNoAi[f] && Bt3Match_Pad(f) < 0;
 }
 
 int Bt3Match_Chara(int f) {

@@ -312,8 +312,11 @@ void BtlAiMgr_Update(void) {
            s->objId is already the right value: set once by AiThink_ResetSide (btl_ai_cond.c). */
 #ifdef PORT
         {   /* (match setup: an absent fighter has no AI; its work would drive its leader's object, which it shares) */
-            extern int Bt3TagTeam_Absent(int f);
+            extern int Bt3TagTeam_Absent(int f), Bt3Match_NoAi(int f);
             if (Bt3TagTeam_Absent(i)) {
+                continue;
+            }
+            if (Bt3Match_NoAi(i)) { /* (testing, BT3_MATCH_AI=0 / :noai: this CPU gets no input) */
                 continue;
             }
         }
