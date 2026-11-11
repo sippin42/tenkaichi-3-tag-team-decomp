@@ -65,7 +65,8 @@ This package contains no game data. The game's data comes from your disc and sta
 
 The port's own code is under the GNU AGPL, version 3 (licenses/tenkaichi3decomp-agpl.txt; code from before the
 change of licence also under MIT, licenses/tenkaichi3decomp-mit.txt). Its source, this release's tag included:
-https://github.com/z3xox/Tenkaichi3Decomp
+https://github.com/sippin42/tenkaichi-3-tag-team-decomp
+It is a fork of Tenkaichi3Decomp by z3xox, whose work this builds on: https://github.com/z3xox/Tenkaichi3Decomp
 """
 
 WIN_README = README.replace("(Linux, 64-bit)", "(Windows, 64-bit)").replace("Start  Tenkaichi3Decomp-setup\n", "Start  Tenkaichi3Decomp-setup.exe\n") \
