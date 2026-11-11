@@ -856,6 +856,7 @@ static s32 Hud_PortFighterDataSide(s32 fighter) {
    other half. sPortHudLow: the part being drawn belongs to the bottom of the screen.) */
 extern int Bt3TagTeam_ViewIsHalf(int v), Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewIsFull(int v), Bt3TagTeam_ViewCol(int v);
 static s32 sPortHudLow;
+static s32 sPortHudTicked; /* (part 67 C, Hud_PortTickRest) */
 
 /* Starts drawing into quadrant q (0 top left, 1 top right, 2 bottom left, 3 bottom right). */
 static void Hud_PortQuadBegin(s32 q) {
@@ -913,6 +914,7 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
         }
     }
     if (gHud->flags & HUD_SHOW_GAUGES) {
+        sPortHudTicked |= 1 << q0; /* (this bank's gauges are updated here this frame) */
         for (s = 0; s < 2; s++) {
             HudGfx_ClearAlpha();
             HudGauge_SelectSide(Hud_PortFighterDataSide(s));
@@ -985,6 +987,29 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
     Hud_PortQuadEnd();
 }
 
+/* (playtest 2026-11-11, part 67 C: a bank whose HUD was not drawn for a while -- a hidden CPU's, or every bank but the
+   full-screen one during a cinematic -- had its gauges' animation stopped while their health went on changing: when it
+   was shown again, the life bar played the red damage trail for all of it at once. Every bank's gauges now run every
+   frame, drawn or not. sPortHudTicked: banks whose gauges this frame's drawing already updated.) */
+static void Hud_PortTickRest(void) {
+    s32 b, s;
+
+    if (!Hud_PortBankOn() || Battle_GetMode() == 7 || BtlGame_IsReplay() || !(gHud->flags & HUD_SHOW_GAUGES)) {
+        return;
+    }
+    for (b = 0; b < HUD_PORT_BANKS; b++) {
+        if (sPortHudTicked & (1 << b)) {
+            continue;
+        }
+        Hud_PortBankSwap(b);
+        for (s = 0; s < 2; s++) {
+            HudGauge_SelectSide(Hud_PortFighterDataSide(s));
+            HudNode_Update(gHud->gauge);
+        }
+        Hud_PortBankSwap(b);
+    }
+}
+
 static void Hud_PortDrawQuads(void) {
     sPortHudDrawBank = 0;
     if (Bt3TagTeam_ViewShown(0)) { /* (match setup: fighter 0 always has a view today; guarded all the same) */
@@ -1020,6 +1045,9 @@ static void Hud_PortDrawQuads(void) {
    gHud->replayMode picks what happens: 0 updates everything and draws only the caption part, 1 draws everything
    but the caption part, 2 only updates. */
 void Hud_Draw(void) {
+#ifdef PORT
+    sPortHudTicked = 0;
+#endif
     Vu0Cur_ResetStack();
     Vu0Cur_LoadIdentity();
     HudGfx_SetEnv();
@@ -1237,9 +1265,11 @@ void Hud_Draw(void) {
             Hud_PortBankSwap(fullBank);
             sPortHudDrawBank = 0;
         }
+        sPortHudTicked |= 1 << fullBank;
 #endif
     }
 #ifdef PORT
+    Hud_PortTickRest();
     {
         extern void PortTbo_SparSign(void); /* menu/port_tbo.c: Train While Waiting's sign over its sparring fight */
 

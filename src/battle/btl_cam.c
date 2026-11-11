@@ -868,11 +868,23 @@ extern int Port_NetView(void); /* port/src/gs/net.c: the local player's view (0 
    halved: the full screen's field of view, the same framing as the cinematic full screen. Bit v of sPortDemoWide:
    quadrant view v has it (game state: the view's projection is). */
 static s32 sPortDemoWide;
+/* (part 67: bit v: view v shows a cinematic's camera this frame, BtlScene_IsCharInView; presentation) */
+static s32 sPortDemoShown;
+s32 BtlCam_PortViewShowsDemo(s32 v) {
+    return v >= 0 && v < 4 && (sPortDemoShown & (1 << v)) != 0;
+}
 #define BTLCAM_QUAD_SCREEN_DIST 433.0f
 static void BtlCam_PortDemoFov(View *view, s32 v, s32 on) {
     f32 want;
 
-    if (on && Bt3TagTeam_ViewIsFull(v)) { /* (match setup: a full-screen view shows the cinematic as the full screen does) */
+    if (on) {
+        sPortDemoShown |= 1 << v;
+    }
+    /* (match setup: a full-screen view shows the cinematic as the full screen does. Part 67 D: a full-height half too:
+       widened, the cinematic's screen-space filters, made for the full screen's field of view, covered only the middle
+       of the half's height; at the console's own distance they cover the half, the picture its middle width, as the
+       console's split screen) */
+    if (on && (Bt3TagTeam_ViewIsFull(v) || Bt3TagTeam_ViewIsHalf(v))) {
         on = 0;
     }
     want = on ? BTLCAM_QUAD_SCREEN_DIST * 0.5f : BTLCAM_QUAD_SCREEN_DIST;
@@ -929,10 +941,18 @@ s32 BtlCam_UpdateOverride(void) {
             BtlCam_SetLayout(0, 1);
 #ifdef PORT
             portPrio = idx;
+            /* (part 67 A: SetLayout applies the view only when its layout changes. A view that already has the whole
+               screen (match setup: the only view shown, 1h / com) was not applied again: the scissor and matrices of the
+               last view updated (view 3, the bottom-right quadrant) were left in place, and the pre-cinematic's picture
+               was drawn into that quadrant only, over its dark backdrop. The chosen view is applied always.) */
+            if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+                BtlCam_ApplyView(1);
+            }
 #endif
         }
     }
 #ifdef PORT
+    sPortDemoShown = 0;
     if (sPortDemoWide != 0) { /* (back to the quadrant's own field of view; a cinematic still on sets it again below) */
         for (idx = 0; idx < 4; idx++) {
             if (sPortDemoWide & (1 << idx)) {

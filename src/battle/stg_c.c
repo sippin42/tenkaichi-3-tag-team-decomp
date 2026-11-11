@@ -1067,7 +1067,14 @@ void StgBlur_Draw(s32 split, s32 view, Mtx44 *viewMtx) {
     if (split) {
         width = 0x100;
         half = 0x80;
+#ifdef PORT
+        {   /* (Tag Team: the view's column, not view 1 = right: part 67) */
+            extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewCol(int v);
+            xOffset = (Port_BattleQuadrants() ? Bt3TagTeam_ViewCol(view) == 1 : view == 1) ? 0x100 : 0;
+        }
+#else
         xOffset = (view == 1) ? 0x100 : 0;
+#endif
         x1 = xOffset + width;
         u1 = x1;
     } else {
@@ -1247,6 +1254,28 @@ void StgBlur_DrawAll(void) {
             StgBlur_Draw(0, gBtlCam->cur->index, &gBtlCam->views[gBtlCam->cur->index].view.world2view2);
             return;
         }
+#ifdef PORT
+        {   /* (Tag Team, part 67 A: the blur of the shown views, each with its own camera: the match setup's layouts put
+               fighter 2's view in the right half (team) or one view on the whole screen (1h, com); the console's two
+               halves drew fighter 1's camera there, a hidden CPU's. A team's quadrants keep the console's halves of
+               views 0 / 1, as before.) */
+            extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewIsFull(int v), Bt3TagTeam_ViewIsHalf(int v);
+            if (Port_BattleQuadrants()) {
+                s32 v;
+                for (v = 0; v < 4; v++) {
+                    if (!Bt3TagTeam_ViewShown(v)) {
+                        continue;
+                    }
+                    if (Bt3TagTeam_ViewIsFull(v)) {
+                        StgBlur_Draw(0, v, &gBtlCam->views[v].view.world2view2);
+                    } else if (Bt3TagTeam_ViewIsHalf(v) || v < 2) {
+                        StgBlur_Draw(1, v, &gBtlCam->views[v].view.world2view2);
+                    }
+                }
+                return;
+            }
+        }
+#endif
         StgBlur_Draw(1, 0, &gBtlCam->views[0].view.world2view2);
         StgBlur_Draw(1, 1, &gBtlCam->views[1].view.world2view2);
         return;

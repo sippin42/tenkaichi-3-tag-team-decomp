@@ -383,6 +383,42 @@ s32 BtlScene_IsCharInView(s32 objId) {
 #endif
             return BtlCharApi_IsCamShown(objId);
         }
+#ifdef PORT
+        /* (Tag Team, 4 fighters, part 67 A / B: "only in its own fighter's view" was "object 1 in every view but the
+           first" (notFirstView is 0 / 1): fighter 1's own effects -- an aura in front, a skill's veil, the parts of a
+           power -- were drawn in quadrants 2 and 3 too, fighters 2 / 3's never in their own, and in a view showing a
+           connection cinematic the attacker's were missing (a CPU's power not seen in the human's view). Now: the
+           object of the fighter the view being drawn shows; every object in a view that shows a cinematic's camera,
+           as the console's full-screen cinematic (BtlCharApi_IsCamShown: DemoCam on = 1). Drawing only.) */
+        {
+            extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_ViewFighter(int view);
+            extern int Bt3TagTeam_GetRealObjId(int f);
+            extern s32 BtlCam_PortCurView(void), BtlCam_PortViewShowsDemo(s32 v);
+            if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Port_NetView() < 0) {
+                s32 v = BtlCam_PortCurView();
+                s32 r = BtlCam_PortViewShowsDemo(v) || objId == Bt3TagTeam_GetRealObjId(Bt3TagTeam_ViewFighter(v));
+                {   /* BT3_TRACE_VIEWFX (testing): where this answer differs from the console's (notFirstView == objId) */
+                    extern char *getenv(const char *);
+                    extern int printf(const char *, ...);
+                    static s32 on = -1, said;
+                    if (on < 0) {
+                        on = getenv("BT3_TRACE_VIEWFX") != NULL;
+                    }
+                    if (on && r != (BtlScene_IsSecondView() == objId) && said < 400) {
+                        said++;
+                        printf("bt3: viewfx: view %d (fighter %d%s) object %d: console %d, now %d%c", (int)v,
+                               Bt3TagTeam_ViewFighter(v), BtlCam_PortViewShowsDemo(v) ? ", cinematic" : "", (int)objId,
+                               (int)(BtlScene_IsSecondView() == objId), (int)r, 10);
+                        {
+                            extern int fflush(void *f);
+                            fflush((void *)0); /* (a window run is stopped from outside: nothing kept back) */
+                        }
+                    }
+                }
+                return r;
+            }
+        }
+#endif
         return BtlScene_IsSecondView() == objId;
     }
     return BtlCharApi_IsCamShown(objId);
