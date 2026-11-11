@@ -286,6 +286,11 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
         def->stopLen = 3;
         def->stopDelay = 0;
 #ifdef PORT
+        {   /* (part 63, the PS2 mod's patch 78: the counter Z answers the fighter that struck: they target each other before the
+               counter's action starts, so its vanishing attack goes to that fighter, bt3_tagteam.c) */
+            extern void Bt3TagTeam_CounterPair(int def, int atk, int kind);
+            Bt3TagTeam_CounterPair(def->side, atk->side, 0);
+        }
         if (Bt3NewMech_Get()->zcKiGain > 0) { /* (part 62, mechanic 4: each counter Z gives its fighter 1 bar of ki) */
             s32 before = BtlMember_GetActiveGauge(def)->ki;
             BtlMember_AddKi(def, Bt3NewMech_Get()->zcKiGain);
@@ -737,6 +742,10 @@ s32 BtlHit_CheckDodge(HitChr *atk, HitChr *def) {
                     printf("bt3: newmech: fighter %d dodged fighter %d's action 0x%X (paid %d, ki %d), fight frame %d%c", (int)def->side,
                            (int)atk->side, (int)a, (int)paid, (int)BtlMember_GetActiveGauge(def)->ki, (int)BtlChar_GetFrame(), 10);
                 }
+            }
+            if (free) { /* (part 63: a Circle vanish / dodge answers the fighter that struck: they target each other, bt3_tagteam.c) */
+                extern void Bt3TagTeam_CounterPair(int def, int atk, int kind);
+                Bt3TagTeam_CounterPair(def->side, atk->side, 1);
             }
 #endif
             if (paid) {

@@ -83,6 +83,8 @@ void Bt3TagTeam_SetPair(int a, int b) {
 }
 
 static void Bt3TagTeam_UpdateTechLock(void); /* (part 61, below) */
+static void Bt3TagTeam_UpdateWarHold(void);  /* (part 63, below) */
+void Bt3TagTeam_CycleTarget(int i);
 
 /* Once a frame (BtlChars_UpdateMain): a connected sequence ends when neither fighter is in a sequence of its own and its
    minimum is over. */
@@ -92,6 +94,7 @@ void Bt3TagTeam_UpdateSequences(void) {
         return;
     }
     Bt3TagTeam_UpdateTechLock(); /* (part 61) */
+    Bt3TagTeam_UpdateWarHold();  /* (part 63) */
     /* (playtest 2026-11-09d #3: a fighter whose camera takes the whole screen (flag 0xD3) outside a technique, a skill
        or a rush of its own -- the Z counter / vanish war's face-on camera, the Dragon Homing finisher's stomp -- is in
        a connected sequence with the fighter it is fighting: their cameras in their own quadrants, the freeze on them
@@ -269,6 +272,97 @@ static void Bt3TagTeam_UpdateTechLock(void) {
     }
 }
 
+/* Part 63 (a bug of the original with more than 2 fighters; the design of the PS2 mod's patches 77 / 78 / 79): a counter Z
+   (flag 0x7B) or a Circle vanish / dodge (0x7C paid, 0x74..0x76) answers the fighter that really struck, but what follows
+   (the counter's vanishing attack, the vanish war's warps, BtlAct_GetEvasionAttack) goes to the fighter's TARGET: with
+   fighter 0 targeting 1 and fighter 3 striking 0, 0's counter warped next to 1. At that moment (btl_char_hit.c, where both
+   are known) the two take each other as target, as the ISO's g_target[defender] = attacker (here both ways: in the port the
+   attacker may have struck a fighter it did not target, part 52). Always on with Tag Team (the ISO's fix was not gated); with
+   two fighters they already target each other (no change).
+   Then, during the vanish war, neither fighter's target can change (L3 refused): sWarHold[i] > 0 while i is in one of the
+   war's actions (counter 0x39, vanishing steps 0x20..0x23, the approaches / warps 0x2B..0x32, the evasion attacks
+   0x89..0x8C, the broken blow 0xCA) and for 1 s after. Game state. */
+static int sWarHold[4];
+
+void Bt3TagTeam_CounterPair(int def, int atk, int kind) {
+    if (!Bt3TagTeam_Enabled() || def < 0 || atk < 0 || def >= 4 || atk >= 4 || def % 2 == atk % 2 || BtlChar_GetCount() <= 2) {
+        return;
+    }
+    {   /* BT3_NO_WARFIX=1 (testing): the original behaviour, for comparison */
+        extern char *getenv(const char *name);
+        static int off = -1;
+        if (off < 0) {
+            off = getenv("BT3_NO_WARFIX") != 0;
+        }
+        if (off) {
+            return;
+        }
+    }
+    if (Bt3TagTeam_TraceRush()) {
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void);
+        printf("bt3: war: fighter %d's %s against fighter %d: targets %d -> %d, %d -> %d, fight frame %d%c", def,
+               kind == 0 ? "counter Z" : "vanish", atk, Bt3TagTeam_GetOpponent(def), atk, Bt3TagTeam_GetOpponent(atk), def,
+               BtlChar_GetFrame(), 10);
+    }
+    sTarget[def] = atk;
+    sTarget[atk] = def;
+    sWarHold[def] = sWarHold[atk] = 30;
+}
+
+static int Bt3TagTeam_InWarAction(int i) {
+    extern int BtlAct_GetCurrent(void *chr);
+    int a = BtlAct_GetCurrent(BtlChar_Get(i));
+    return (a >= 0x20 && a <= 0x23) || (a >= 0x2B && a <= 0x32) || a == 0x39 || (a >= 0x89 && a <= 0x8C) || a == 0xCA;
+}
+
+static void Bt3TagTeam_UpdateWarHold(void) {
+    int i;
+    if (Bt3TagTeam_TraceRush()) { /* (testing: a fighter in a war action, its opponent and its distance to each enemy) */
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void), BtlAct_GetCurrent(void *chr);
+        extern void BtlCharApi_GetNodePos(int objId, int node, float *out);
+        static int last[4];
+        for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+            int a = BtlAct_GetCurrent(BtlChar_Get(i));
+            if (Bt3TagTeam_InWarAction(i) && a != last[i]) {
+                float p[4], q[4], r[4];
+                int e1 = (i + 1) % 4, e2 = (i + 3) % 4;
+                BtlCharApi_GetNodePos(BtlChar_GetObjId(i), 3, p);
+                BtlCharApi_GetNodePos(BtlChar_GetObjId(e1), 3, q);
+                BtlCharApi_GetNodePos(BtlChar_GetObjId(e2), 3, r);
+                printf("bt3: war: fighter %d action 0x%X opponent %d, distance to %d: %d, to %d: %d, fight frame %d%c", i, a,
+                       Bt3TagTeam_GetOpponent(i), e1,
+                       (int)__builtin_sqrtf((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2])), e2,
+                       (int)__builtin_sqrtf((r[0] - p[0]) * (r[0] - p[0]) + (r[1] - p[1]) * (r[1] - p[1]) + (r[2] - p[2]) * (r[2] - p[2])),
+                       BtlChar_GetFrame(), 10);
+            }
+            last[i] = a;
+        }
+    }
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        if (sWarHold[i] <= 0) {
+            continue;
+        }
+        if (Bt3TagTeam_InWarAction(i) && !Bt3TagTeam_IsOut(i)) {
+            sWarHold[i] = 30;
+        } else {
+            sWarHold[i]--;
+        }
+        {   /* BT3_TEST_WARL3=1 (testing): every fighter held by a vanish war tries L3 every 5 frames (must be refused) */
+            extern char *getenv(const char *name);
+            extern int BtlChar_GetFrame(void);
+            static int on = -1;
+            if (on < 0) {
+                on = getenv("BT3_TEST_WARL3") != 0;
+            }
+            if (on && sWarHold[i] > 0 && BtlChar_GetFrame() % 5 == 0) {
+                Bt3TagTeam_CycleTarget(i);
+            }
+        }
+    }
+}
+
 /* Fighter i's partner in a connected sequence, -1 none. */
 int Bt3TagTeam_SeqPartner(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
@@ -342,6 +436,7 @@ void Bt3TagTeam_ResetTargets(void) {
         sClashHold[i] = 0;
         sVictim[i] = -1;
         sTechLock[i] = 0;
+        sWarHold[i] = 0;
     }
     {   /* BT3_TEST_TARGETS=a,b,c,d (testing, part 61): each fighter's starting target as given, NOT made mutual (-1 none;
            e.g. "1,2,-1,-1": 0 targets 1, 1 targets 2) */
@@ -480,14 +575,14 @@ void Bt3TagTeam_CycleTarget(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
         return;
     }
-    if (sSeqPartner[i] >= 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0) {
+    if (sSeqPartner[i] >= 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0 || sWarHold[i] > 0) {
         /* (6b: no change of target during a sequence: its damage goes to its victim; part 61: nor from the moment a
            technique's input was accepted) */
         if (Bt3TagTeam_TraceRush()) {
             extern int printf(const char *, ...);
             extern int BtlChar_GetFrame(void), BtlAct_GetCurrent(void *chr);
-            printf("bt3: rush: fighter %d's change of target refused (locked: action 0x%X, seq %d, launch %d), fight frame %d%c", i,
-                   BtlAct_GetCurrent(BtlChar_Get(i)), sSeqPartner[i], sTechLock[i], BtlChar_GetFrame(), 10);
+            printf("bt3: rush: fighter %d's change of target refused (locked: action 0x%X, seq %d, launch %d, war %d), fight frame %d%c", i,
+                   BtlAct_GetCurrent(BtlChar_Get(i)), sSeqPartner[i], sTechLock[i], sWarHold[i], BtlChar_GetFrame(), 10);
         }
         return;
     }
