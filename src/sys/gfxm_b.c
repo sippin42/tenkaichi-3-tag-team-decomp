@@ -827,11 +827,27 @@ void GfxAlphaKey_Draw(void) {
     Dma_AddZbuf(GFX_ZBP, 0);
 }
 
+#ifdef PORT
+extern char *getenv(const char *name);
+extern int atoi(const char *s);
+extern s32 BtlScene_IsSingleView(void);
+/* Phase 1, sub-step 6b (part 57): one water layer per view, 4 with Tag Team (its quadrants; the console's 2 otherwise). */
+extern int Bt3TagTeam_Enabled(void), Port_BattleQuadrants(void);
+/* The layers in use: the console's two on the heap, or (Tag Team) four of a static array, the heap block kept as it
+   was (the heap's layout does not change). Drawing state only. */
+static GfxWaterLayer sPortWater4[4];
+static GfxWaterLayer *sPortWaterHeap;
+static s32 sPortWaterLayers = 2;
+#define GFXWATER_LAYERS sPortWaterLayers
+#else
+#define GFXWATER_LAYERS 2
+#endif
+
 /* Gives both water layers their default scroll speeds and an opaque grey. */
 void GfxWater_Reset(void) {
     s32 i;
 
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < GFXWATER_LAYERS; i++) {
         gGfxWater[i].speedU = 0.06f;
         gGfxWater[i].speedV = 0.04f;
         GfxWater_SetColor(i, 0x5C, 0x5C, 0x80, 0x80);
@@ -842,11 +858,29 @@ void GfxWater_Reset(void) {
 void GfxWater_Init(void) {
     gGfxWater = Heap_Alloc(sizeof(GfxWaterLayer) * 2, 0x20, 0, HEAP_ANY);
     memset(gGfxWater, 0, sizeof(GfxWaterLayer) * 2);
+#ifdef PORT
+    sPortWaterHeap = gGfxWater;
+    sPortWaterLayers = 2;
+    if (Bt3TagTeam_Enabled()) {
+        memset(sPortWater4, 0, sizeof(sPortWater4));
+        gGfxWater = sPortWater4;
+        sPortWaterLayers = 4;
+    }
+#endif
     GfxWater_Reset();
 }
 
 /* Frees the water layers. */
 void GfxWater_Term(void) {
+#ifdef PORT
+    if (sPortWaterHeap != NULL) {
+        Heap_Free(sPortWaterHeap);
+        sPortWaterHeap = NULL;
+    }
+    gGfxWater = NULL;
+    sPortWaterLayers = 2;
+    return;
+#endif
     if (gGfxWater != NULL) {
         Heap_Free(gGfxWater);
         gGfxWater = NULL;
@@ -861,6 +895,12 @@ void GfxWater_LoadStageColor(void) {
         if (st->flags & 1) {
             GfxWater_SetColor(0, st->r, st->g, st->b, st->a);
             GfxWater_SetColor(1, st->r, st->g, st->b, st->a);
+#ifdef PORT
+            if (GFXWATER_LAYERS == 4) {
+                GfxWater_SetColor(2, st->r, st->g, st->b, st->a);
+                GfxWater_SetColor(3, st->r, st->g, st->b, st->a);
+            }
+#endif
         }
     }
 }
@@ -924,13 +964,26 @@ void GfxWater_DrawView(s32 split, s32 view) {
     f32 ph;
     s32 h = 0xE0;
     s32 srcH = 0x1C0;
+#ifdef PORT
+    /* (a quadrant: its own 224 rows, copied 1:1 into the work buffer's 224 and drawn back to the same rows) */
+    s32 quad = split != 0 && Port_BattleQuadrants();
+    s32 srcY0 = quad && view >= 2 ? 0xE0 : 0;
+    s32 srcRows = quad ? 0xE0 : 0x1C0;
+#endif
 
     if (Battle_GetWork()->flags & 0x2000) {
         return;
     }
+#ifdef PORT
+    /* BT3_TEST_WOBBLE=1 (testing): the underwater wobble on any stage and with any camera (to see its quadrants) */
+    if (!(BtlStage_GetList90()->flags & 1) && getenv("BT3_TEST_WOBBLE") == NULL) {
+        return;
+    }
+#else
     if (!(BtlStage_GetList90()->flags & 1)) {
         return;
     }
+#endif
     if (!(Battle_GetWork()->flags & 0x100)) {
         gGfxWater[view].phaseU += gGfxWater[view].speedU;
         if (gGfxWater[view].phaseU > 3.14159265f) {
@@ -945,7 +998,11 @@ void GfxWater_DrawView(s32 split, s32 view) {
         srcW = 0x100;
         w = 0x100;
         cols = 5;
+#ifdef PORT
+        if ((view & 1) == 0) { /* (view % 2: the left half or quadrants 0 / 2) */
+#else
         if (view == 0) {
+#endif
             x0 = 0;
             x1 = 0x100;
         } else {
@@ -1044,10 +1101,17 @@ void GfxWater_DrawView(s32 split, s32 view) {
     p[1] = 0x5353;
     p += 2;
     for (row = 0; row < n; row++) {
+#ifdef PORT
+        p[0] = ((x0 + row * 32) << 4) | ((u64)(srcY0 << 4) << 16);
+        p[1] = (GFX_OFX + ((row * step) << 4)) | (0x7200 << 16);
+        p += 2;
+        p[0] = ((x0 + (row + 1) * 32) << 4) | ((u64)((srcY0 + srcRows) << 4) << 16);
+#else
         p[0] = (x0 + row * 32) << 4;
         p[1] = (GFX_OFX + ((row * step) << 4)) | (0x7200 << 16);
         p += 2;
         p[0] = ((x0 + (row + 1) * 32) << 4) | (0x1C00 << 16);
+#endif
         p[1] = (s64)(GFX_OFX + (((row + 1) * step) << 4)) | ((u64)0x8000 << 16);
         p += 2;
     }
@@ -1060,7 +1124,11 @@ void GfxWater_DrawView(s32 split, s32 view) {
     p[0] = !(gGfx.frame & 1) ? 0x80070 : 0x80000;
     p[1] = GS_FRAME_1;
     p += 2;
+#ifdef PORT
+    p[0] = (s64)x0 | ((s64)(x1 - 1) << 16) | ((u64)srcY0 << 32) | ((u64)(srcY0 + srcRows - 1) << 48);
+#else
     p[0] = (s64)x0 | ((s64)(x1 - 1) << 16) | ((u64)0x1BF << 48);
+#endif
     p[1] = GS_SCISSOR_1;
     p += 2;
     p[0] = ((s64)w << 14) | ((s64)h << 34) | 0xA;
@@ -1081,10 +1149,19 @@ void GfxWater_DrawView(s32 split, s32 view) {
         for (col = 0; col < cols; col++) {
             sx = ((x0 + col * srcW / (cols - 1)) << 4) + GFX_OFX;
             p[0] = (s64)gu[row][col] | ((s64)gv[row][col] << 16);
+#ifdef PORT
+            p[1] = (s64)sx | ((s64)((((srcY0 + srcRows * row / 5)) << 4) + GFX_OFY) << 16);
+            (void)srcH;
+#else
             p[1] = (s64)sx | ((s64)(((srcH * row / 5) << 4) + GFX_OFY) << 16);
+#endif
             p += 2;
             p[0] = (s64)gu[row + 1][col] | ((s64)gv[row + 1][col] << 16);
+#ifdef PORT
+            p[1] = (s64)sx | ((s64)((((srcY0 + srcRows * (row + 1) / 5)) << 4) + GFX_OFY) << 16);
+#else
             p[1] = (s64)sx | ((s64)(((srcH * (row + 1) / 5) << 4) + GFX_OFY) << 16);
+#endif
             p += 2;
         }
     }
@@ -1115,6 +1192,28 @@ void GfxWater_Draw(void) {
     if (gBtlCam == NULL) {
         return;
     }
+#ifdef PORT
+    /* Phase 1, sub-step 6b (part 57, owner's report: under water, the wobble covered the left / right HALF of the screen for
+       fighters 0 / 1 and never showed for 2 / 3). In Tag Team's quadrants each quadrant has its own wobble: drawn when
+       ITS view's camera (the camera of the fighter that quadrant shows) is below the water level, over that quadrant
+       only, with its own phases (4 water layers). Also while a pair's connection cinematic plays in its own quadrants
+       (the demo camera is on, the screen is still in quadrants); a full-screen picture (BtlScene_IsSingleView) keeps the
+       console's single view. Drawing only: nothing of the fight reads it. */
+    if (Port_BattleQuadrants() && !BtlScene_IsSingleView()) {
+        s32 test = getenv("BT3_TEST_WOBBLE") != NULL ? atoi(getenv("BT3_TEST_WOBBLE")) : 0;
+        for (i = 0; i < 4 && i < sPortWaterLayers; i++) {
+            if (test & (1 << i)) { /* BT3_TEST_WOBBLE=<mask of views> (testing): those quadrants' wobble on any stage */
+                GfxWater_DrawView(1, i);
+            } else if (test == 0 && BtlStage_GetWaterLevel(&level)) {
+                Mtx_InverseRT(&cam, &gBtlCam->views[i].mtx40);
+                if (level < cam.m[3][1]) {
+                    GfxWater_DrawView(1, i);
+                }
+            }
+        }
+        return;
+    }
+#endif
     if (Battle_IsSplitScreen() && !DemoCam_IsActive() && gBtlCam->view->unk280 != 0) {
         split = 1;
         views = 2;
@@ -1122,6 +1221,12 @@ void GfxWater_Draw(void) {
     if (views >= 2) {
         for (i = 0; i < views; i++) {
             GfxLensCam *c = gBtlCam;
+#ifdef PORT
+            if (getenv("BT3_TEST_WOBBLE") != NULL) {
+                GfxWater_DrawView(split, i);
+                continue;
+            }
+#endif
 
             if (BtlStage_GetWaterLevel(&level)) {
                 Mtx_InverseRT(&cam, &c->views[i].mtx40);
@@ -1132,6 +1237,12 @@ void GfxWater_Draw(void) {
         }
     } else {
         v = gBtlCamView;
+#ifdef PORT
+        if (getenv("BT3_TEST_WOBBLE") != NULL) {
+            GfxWater_DrawView(split, 0);
+            return;
+        }
+#endif
         if (BtlStage_GetWaterLevel(&level)) {
             Mtx_InverseRT(&cam, &v->mtx40);
             if (level < cam.m[3][1]) {
