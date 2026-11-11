@@ -212,7 +212,8 @@ void ChrCam_CalcCut(ChrCamChr *chr, Vec4 *eye, Vec4 *rot, Vec4 *target) {
         extern int Bt3TagTeam_Enabled(void);
         extern int Bt3TagTeam_FighterCount(void);
         extern int Battle_IsSplitScreen(void);
-        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
+        extern int Bt3TagTeam_ObjInQuadrant(int objId); /* (the one fighter of a side of one: a half, no factor) */
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && Bt3TagTeam_ObjInQuadrant(chr->objId)) {
             Vec4 back;
             Vec4_Sub(&back, eye, &look);
             Vec4_Scale(&back, &back, 1.85f - 1.0f);

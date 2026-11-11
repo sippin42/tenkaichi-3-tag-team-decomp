@@ -336,6 +336,11 @@ s32 Battle_DrawSplit(void) {
     Dbg_ProfMark(gBattleProf);
     Gfx_MarkPass(1);
     for (i = 0; i < viewCount; i++) {
+#ifdef PORT
+        if (!Bt3TagTeam_ViewShown(i)) { /* (match setup: an absent fighter's view is not on screen) */
+            continue;
+        }
+#endif
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         StgModel_Cull(gBtlCamView);
@@ -359,6 +364,11 @@ s32 Battle_DrawSplit(void) {
     OBJ_CHECK("draw: stage and objects");
     Gfx_AddDefaultEnv();
     for (i = 0; i < viewCount; i++) {
+#ifdef PORT
+        if (!Bt3TagTeam_ViewShown(i)) {
+            continue;
+        }
+#endif
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
         BtlScene_Draw(i == 0);

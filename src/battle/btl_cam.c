@@ -413,8 +413,11 @@ void BtlCam_InitViews(void) {
             static const s32 kQuad[4] = {VIEW_LAYOUT_TOP_LEFT, VIEW_LAYOUT_TOP_RIGHT, VIEW_LAYOUT_BOTTOM_LEFT,
                                           VIEW_LAYOUT_BOTTOM_RIGHT};
             for (i = 0; i < 4; i++) {
+                /* (match setup, 2 vs 1 / 1 vs 2: a side of one fills its half; an absent fighter's view keeps a quadrant's
+                   projection but is never shown: bt3_tagteam.c Bt3TagTeam_ViewLayout) */
+                s32 layout = Bt3TagTeam_ViewLayout(i);
                 gBtlCam->views[i].index = i;
-                BtlCam_SetViewLayout(&gBtlCam->views[i], kQuad[i]);
+                BtlCam_SetViewLayout(&gBtlCam->views[i], layout >= 0 ? layout : kQuad[i]);
             }
             return;
         }
@@ -734,7 +737,8 @@ void BtlCam_SetLayout(s32 split, s32 apply) {
                 if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
                     static const s32 kQuad[4] = {VIEW_LAYOUT_TOP_LEFT, VIEW_LAYOUT_TOP_RIGHT, VIEW_LAYOUT_BOTTOM_LEFT,
                                                   VIEW_LAYOUT_BOTTOM_RIGHT};
-                    BtlCam_SetViewLayout(view, kQuad[view->index & 3]);
+                    s32 layout = Bt3TagTeam_ViewLayout(view->index & 3); /* (a side of one: its half) */
+                    BtlCam_SetViewLayout(view, layout >= 0 ? layout : kQuad[view->index & 3]);
                 } else
 #endif
                 BtlCam_SetViewLayout(view, view->index == 0 ? VIEW_LAYOUT_LEFT : VIEW_LAYOUT_RIGHT);
@@ -772,6 +776,10 @@ s32 BtlCam_GetPriorityView(void) {
            priority: a pre-cinematic of the watched fighter then had two views with priority, a tie, and the full
            screen went to the default view 0 instead of the cinematic. A spectating view never competes.) */
         if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_ViewFighter(i) != i) {
+            pri = 0;
+        }
+        /* (match setup: an absent fighter's view shares its leader's camera, priority included; it never competes) */
+        if (Bt3TagTeam_Enabled() && !Bt3TagTeam_ViewShown(i)) {
             pri = 0;
         }
         /* (part 60: a transformation waiting in the change queue behind another fighter's change (part 59) does not take

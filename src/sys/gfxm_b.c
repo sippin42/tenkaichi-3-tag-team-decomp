@@ -966,7 +966,9 @@ void GfxWater_DrawView(s32 split, s32 view) {
     s32 srcH = 0x1C0;
 #ifdef PORT
     /* (a quadrant: its own 224 rows, copied 1:1 into the work buffer's 224 and drawn back to the same rows) */
-    s32 quad = split != 0 && Port_BattleQuadrants();
+    /* (match setup: the one fighter of a side of one has a full-height half, as the console's split screen) */
+    extern int Bt3TagTeam_ViewIsHalf(int v);
+    s32 quad = split != 0 && Port_BattleQuadrants() && !Bt3TagTeam_ViewIsHalf(view);
     s32 srcY0 = quad && view >= 2 ? 0xE0 : 0;
     s32 srcRows = quad ? 0xE0 : 0x1C0;
 #endif
@@ -1202,6 +1204,10 @@ void GfxWater_Draw(void) {
     if (Port_BattleQuadrants() && !BtlScene_IsSingleView()) {
         s32 test = getenv("BT3_TEST_WOBBLE") != NULL ? atoi(getenv("BT3_TEST_WOBBLE")) : 0;
         for (i = 0; i < 4 && i < sPortWaterLayers; i++) {
+            extern int Bt3TagTeam_ViewShown(int v);
+            if (!Bt3TagTeam_ViewShown(i)) { /* (match setup: an absent fighter's view is not on screen) */
+                continue;
+            }
             if (test & (1 << i)) { /* BT3_TEST_WOBBLE=<mask of views> (testing): those quadrants' wobble on any stage */
                 GfxWater_DrawView(1, i);
             } else if (test == 0 && BtlStage_GetWaterLevel(&level)) {

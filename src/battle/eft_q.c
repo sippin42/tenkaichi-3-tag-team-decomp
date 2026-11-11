@@ -1282,10 +1282,13 @@ void EftFlash_Draw(EftQTask *task) {
             }
             if (who != 0) {
                 for (v = 0; v < 4; v++) {
+                    extern int Bt3TagTeam_ViewShown(int v);
+                    extern void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
                     f = Bt3TagTeam_ViewFighter(v);
-                    if (f >= 0 && f < 4 && (who & (1 << f))) {
-                        s32 x0 = 0x7000 + (v & 1) * 0x1000, y0 = 0x7200 + (v >> 1) * 0xE00;
-                        EftFlash_DrawRect(&col, x0, y0, x0 + 0x1000, y0 + 0xE00);
+                    if (f >= 0 && f < 4 && (who & (1 << f)) && Bt3TagTeam_ViewShown(v)) {
+                        int x0, y0, x1, y1; /* (the view's rectangle: a quadrant, or the half of a side of one) */
+                        Bt3TagTeam_ViewRectGs(v, &x0, &y0, &x1, &y1);
+                        EftFlash_DrawRect(&col, x0, y0, x1, y1);
                     }
                 }
                 return;

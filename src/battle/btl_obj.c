@@ -1092,6 +1092,15 @@ void BtlObj_UpdateVisibility(s32 view) {
         }
     }
     BtlObj_BuildDrawList(BtlObjVis_GetListExt(idx), idx);
+#ifdef PORT
+    {   /* (match setup, 2 vs 1 / 1 vs 2: the view of an absent fighter is not on screen: nothing is drawn in it; its
+           quadrant would lie over the half of its team's one fighter, bt3_tagteam.c Bt3TagTeam_ViewLayout) */
+        extern int Bt3TagTeam_ViewShown(int v);
+        if (Battle_IsSplitScreen() && !Bt3TagTeam_ViewShown(idx)) {
+            BtlObjVis_GetListExt(idx)->count = 0;
+        }
+    }
+#endif
 }
 
 /* Combines the view records into per-object and global flags, then sends the alpha table. */

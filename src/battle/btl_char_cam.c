@@ -37,9 +37,13 @@ f32 ChrCam_GetOffset(ChrCamChr *chr, Vec4 *out, s32 mode) {
         extern int Bt3TagTeam_Enabled(void);
         extern int Bt3TagTeam_FighterCount(void);
         extern int Battle_IsSplitScreen(void);
-        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
+        extern int Bt3TagTeam_ObjInQuadrant(int objId);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() &&
+            Bt3TagTeam_ObjInQuadrant(chr->objId)) {
             /* quadrant: a quarter of the screen's area, not a half. Set by the owner by eye in a
-               live-tuning session against the full single view (the same for all four quadrants). */
+               live-tuning session against the full single view (the same for all four quadrants).
+               (The one fighter of a side of one, match setup: its view is the console's split-screen half,
+               framed by the console's own distance: no factor.) */
             zScale = 1.85f;
         }
     }

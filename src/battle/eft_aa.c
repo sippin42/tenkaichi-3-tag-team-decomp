@@ -1337,7 +1337,8 @@ void EftBlind_Draw(void) {
         if (Port_BattleQuadrants() && !BtlScene_IsSingleView()) {
             s32 v;
             for (v = 0; v < 4; v++) {
-                s32 w = Bt3TagTeam_ViewFighter(v);
+                extern int Bt3TagTeam_ViewShown(int v);
+                s32 w = Bt3TagTeam_ViewShown(v) ? Bt3TagTeam_ViewFighter(v) : -1; /* (an absent fighter's view: none) */
                 f32 a = w >= 0 ? EFT_BLIND_CLAMP(BtlCharApi_GetBlindRatio(Bt3TagTeam_GetRealObjId(w)) * 255.0f) : 0.0f;
                 {   /* BT3_TEST_BLIND_VIEWS=<mask> (testing, drawing only): those quadrants' veils always on */
                     extern char *getenv(const char *);
@@ -1422,10 +1423,11 @@ void EftBlind_DrawOverlay(s32 view, s32 full, f32 alpha) {
     p->rgbaq.q = 1.0f;
 #ifdef PORT
     if (full == 0 && view >= 0x10) { /* (a Tag Team quadrant, EftBlind_Draw: x by column, y by row) */
-        s32 q = view - 0x10;
-        s32 x0 = 0x7000 + (q & 1) * 0x1000;
-        s32 y0 = 0x7200 + (q >> 1) * 0xE00;
-        EftBlind_SetRect(p, x0, y0, x0 + 0x1000, y0 + 0xE00);
+        /* (the view's rectangle: a quadrant, or the full-height half of a side of one, match setup) */
+        extern void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
+        int x0, y0, x1, y1;
+        Bt3TagTeam_ViewRectGs(view - 0x10, &x0, &y0, &x1, &y1);
+        EftBlind_SetRect(p, x0, y0, x1, y1);
     } else
 #endif
     if (full == 0) {

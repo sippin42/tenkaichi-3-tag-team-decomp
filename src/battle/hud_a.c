@@ -849,15 +849,24 @@ static s32 Hud_PortFighterDataSide(s32 fighter) {
     return fighter & 1;
 }
 
+/* (match setup, 2 vs 1 / 1 vs 2: the one fighter of a side of one has a full-height half, bt3_tagteam.c
+   Bt3TagTeam_ViewIsHalf. Its HUD is the quadrant HUD, the same size (the half is a quadrant's width), with the parts at
+   the top of the screen (gauges, team panel, timer, combo) in the half's upper quarter and the button prompts, made for
+   the screen's bottom, in its lower quarter: nothing stretched, nothing in the middle of the picture, nothing over the
+   other half. sPortHudLow: the part being drawn belongs to the bottom of the screen.) */
+extern int Bt3TagTeam_ViewIsHalf(int v), Bt3TagTeam_ViewShown(int v);
+static s32 sPortHudLow;
+
 /* Starts drawing into quadrant q (0 top left, 1 top right, 2 bottom left, 3 bottom right). */
 static void Hud_PortQuadBegin(s32 q) {
     HudMtx m;
     f32 s = HUD_QUAD_SCALE;
+    s32 low = Bt3TagTeam_ViewIsHalf(q) ? sPortHudLow : (q & 2) != 0;
 
     /* about the quadrant's centre (128 / 384, 112 / 336): at 0.5 the frame's (0, 0) .. (512, 448) is the quarter */
     gPortHudQuadS = s;
     gPortHudQuadOx = ((q & 1) ? 384.0f : 128.0f) - 256.0f * s;
-    gPortHudQuadOy = ((q & 2) ? 336.0f : 112.0f) - 224.0f * s;
+    gPortHudQuadOy = (low ? 336.0f : 112.0f) - 224.0f * s;
     gPortHudQuadPass = 1;
     Mtx_StoreIdentity(m);
     m[0][0] = s;
@@ -924,10 +933,12 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
         for (s = 0; s < 2; s++) {
             HudPrompt_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->prompt);
+            sPortHudLow = 1; /* (the prompts: the bottom of the screen) */
             for (q = q0; q < q1; q++) {
                 Hud_PortQuadBegin(q);
                 HudNode_Draw(gHud->prompt, 0);
             }
+            sPortHudLow = 0;
             Hud_PortQuadEnd();
         }
     }
@@ -944,6 +955,19 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
     }
     /* the texts (prompt names, technique names) of both sides, in each quadrant */
     for (q = q0; q < q1; q++) {
+        if (Bt3TagTeam_ViewIsHalf(q)) { /* (a half: the prompts' names low, the combo's text high) */
+            if (gHud->flags & HUD_SHOW_PROMPT) {
+                sPortHudLow = 1;
+                Hud_PortQuadBegin(q);
+                HudPrompt_DrawNames();
+                sPortHudLow = 0;
+            }
+            Hud_PortQuadBegin(q);
+            if (gHud->flags & HUD_SHOW_COMBO) {
+                HudCombo_DrawText();
+            }
+            continue;
+        }
         Hud_PortQuadBegin(q);
         if (gHud->flags & HUD_SHOW_PROMPT) {
             HudPrompt_DrawNames();
@@ -961,6 +985,9 @@ static void Hud_PortDrawQuads(void) {
     if (Hud_PortBankOn()) {
         s32 b;
         for (b = 1; b < HUD_PORT_BANKS; b++) {
+        if (!Bt3TagTeam_ViewShown(b)) { /* (match setup: an absent fighter has no view, so no HUD) */
+            continue;
+        }
         Hud_PortBankSwap(b);
         sPortHudDrawBank = b;
         /* The sheets' pictures go to the GS once a frame (a mark per picture). Fighters 2 / 3's face pictures, sent
