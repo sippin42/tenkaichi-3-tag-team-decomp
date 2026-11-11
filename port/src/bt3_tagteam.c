@@ -236,7 +236,9 @@ int Bt3TagTeam_IsShielded(int who, int by) {
 }
 
 void Bt3TagTeam_ResetTargets(void) {
+    extern void BtlChar_PortWinClear(void);
     int i;
+    BtlChar_PortWinClear(); /* (the final scenes' shown fighter, btl_seq.c) */
     for (i = 0; i < 4; i++) {
         sTarget[i] = -1;
         sSeqPartner[i] = -1;

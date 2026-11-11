@@ -913,9 +913,38 @@ s32 BtlSeqIntroTalk_Enter(BtlSeqTalkCtx *ctx) {
     return 1;
 }
 
+#ifdef PORT
+/* Part 54 (owner): in a Tag Team fight with four fighters the entrance scenes of fighters 2 and 3 follow those of 0 and 1
+   (steps 10..14), each skippable like the original's (the skip button ends them all). The same pose, camera cut and voice
+   line routine, with the fighter index instead of the side. */
+extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_GetRealObjId(int f);
+extern void *BtlChar_Get(s32 i);
+static s32 BtlSeq_PortIntroMore(void) {
+    return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
+}
+static void BtlSeq_PortIntroStart(BtlSeqTalkCtx *ctx, s32 f) {
+    BtlSeqObj *o = (BtlSeqObj *)BtlObj_Get(Bt3TagTeam_GetRealObjId(f));
+    BtlCtrl_StartEntrance(f);
+    Ramp_Start(&ctx->timer, 10.0f, 0.0f, 1.0f);
+    DemoCam_PlayObjAnim(Bt3TagTeam_GetRealObjId(f), 0);
+    Voice_PlayChara(f, o->chara, ctx->line[f & 1]);
+    BtlObj_SetSubState((void *)o, 2, ctx->line[f & 1]);
+}
+#endif
+
 /* State 1 preUpdate: at steps 0 and 2 starts a speaker's pose, camera cut, voice line and talk animation. */
 s32 BtlSeqIntroTalk_PreUpdate(BtlSeqTalkCtx *ctx) {
     switch (ctx->step) {
+#ifdef PORT
+    case 10:
+        BtlSeq_PortIntroStart(ctx, 2);
+        ctx->step = 11;
+        break;
+    case 12:
+        BtlSeq_PortIntroStart(ctx, 3);
+        ctx->step = 13;
+        break;
+#endif
     case 0:
         BtlCtrl_StartEntrance(ctx->side[0]);
         Ramp_Start(&ctx->timer, 10.0f, 0.0f, 1.0f);
@@ -966,7 +995,30 @@ s32 BtlSeqIntroTalk_Update(BtlSeqTalkCtx *ctx) {
         }
         break;
     case 4:
+#ifdef PORT
+        if (BtlSeq_PortIntroMore()) {
+            ctx->step = 10;
+            break;
+        }
+#endif
         return 2;
+#ifdef PORT
+    case 10:
+    case 12:
+        break; /* (PreUpdate starts the scene) */
+    case 11:
+    case 13:
+        if (BtlCtrl_IsPoseReached(ctx->step == 11 ? 2 : 3)) {
+            if (Voice_IsStopped(ctx->step == 11 ? 2 : 3) || Ramp_Step(&ctx->timer)) {
+                ScrXfade_RequestCapture();
+                ScrXfade_Start(1, 1.0f);
+                ctx->step = ctx->step == 11 ? 12 : 14;
+            }
+        }
+        break;
+    case 14:
+        return 2;
+#endif
     case 99:
         if (ctx->skip) {
             ScrXfade_RequestCapture();
@@ -998,6 +1050,12 @@ s32 BtlSeqIntroTalk_Exit(BtlSeqTalkCtx *ctx) {
         DemoCam_Stop();
         BtlCtrl_EndEntrance(ctx->side[0]);
         BtlCtrl_EndEntrance(ctx->side[1]);
+#ifdef PORT
+        if (BtlSeq_PortIntroMore()) {
+            BtlCtrl_EndEntrance(2);
+            BtlCtrl_EndEntrance(3);
+        }
+#endif
     }
     return 1;
 }
@@ -1273,9 +1331,8 @@ done:
 
 /* State 5 exit: stops the talk (not in mode 1). */
 s32 BtlSeqWinTalk_Exit(BtlSeqTalkCtx *ctx) {
-#ifdef PORT
-    BtlChar_PortWinClear();
-#endif
+    /* (the shown fighter stays set through the result menu, state 6: the first fighter's model must not come back behind the
+       partner's camera; it is cleared when the next fight starts, Bt3TagTeam_ResetTargets) */
     if (Battle_GetMode() != 1) {
         BtlSeq_StopTalk();
     }
@@ -1412,7 +1469,23 @@ extern s32 BtlSeq_TickClocksExt(void) __asm__("BtlSeq_TickClocks");
    fighter 0 / 1 is (Bt3TagTeam_IsTeamOut); the same as before with Tag Team off. */
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_IsTeamOut(int team);
 #define BTLSEQ_TEAM_DEAD(t) (Bt3TagTeam_Enabled() ? Bt3TagTeam_IsTeamOut(t) : BtlCtrl_IsTeamDead(t))
+/* Part 54 (owner, World Tournament stage): the ring-out flag (fighter flag 7) counts for ANY fighter of the team: a team loses
+   when one of its fighters leaves the ring (as the original's one fighter), not only fighters 0 / 1. */
+static s32 BtlSeq_PortFlag7(s32 team) {
+    s32 i;
+    if (!Bt3TagTeam_Enabled()) {
+        return BtlCtrl_TestFlag7(team);
+    }
+    for (i = team; i < 4 && i < Bt3TagTeam_FighterCount(); i += 2) {
+        if (BtlCtrl_TestFlag7(i)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#define BTLSEQ_FLAG7(t) BtlSeq_PortFlag7(t)
 #else
+#define BTLSEQ_FLAG7(t) BtlCtrl_TestFlag7(t)
 #define BTLSEQ_TEAM_DEAD(t) BtlCtrl_IsTeamDead(t)
 #endif
 
@@ -1444,17 +1517,17 @@ s32 BtlSeq_CheckBattleEnd(void) {
         BtlSeq_JudgeByHealth(result);
         return 1;
     }
-    if (BtlCtrl_TestFlag7(0) && BtlCtrl_TestFlag7(1)) {
+    if (BTLSEQ_FLAG7(0) && BTLSEQ_FLAG7(1)) {
         result->reason = BTL_REASON_FLAG7;
         BtlSeq_JudgeByHealth(result);
         return 1;
     }
-    if (BtlCtrl_TestFlag7(1)) {
+    if (BTLSEQ_FLAG7(1)) {
         result->winner = BTL_RESULT_WIN_P1;
         result->reason = BTL_REASON_FLAG7;
         return 1;
     }
-    if (BtlCtrl_TestFlag7(0)) {
+    if (BTLSEQ_FLAG7(0)) {
         result->winner = BTL_RESULT_WIN_P2;
         result->reason = BTL_REASON_FLAG7;
         return 1;

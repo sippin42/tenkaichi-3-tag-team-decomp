@@ -181,12 +181,48 @@ void BtlChar_Place(BtlCtlChr *chr, Vec4 *pos, Vec4 *rot, s32 area) {
     BtlObjBody_Reset(obj);
 }
 
+#ifdef PORT
+extern int Bt3TagTeam_Enabled(void);
+/* Part 54 (owner): the team's second fighter (fighter 2 / 3) does not start on the leader's spot: it stands to the leader's
+   RIGHT (fighter 2) or LEFT (fighter 3, so that 2 and 3 face each other), `gap` units away: 2.4 times the two bodies' radii, at
+   least 60 (room for two giants of a team). Fighters 0 / 1 and Tag Team off: unchanged. */
+static s32 BtlChar_PortSpread(BtlCtlChr *chr, Vec4 *pos, Vec4 *rot) {
+    s32 f = *(s32 *)((u8 *)chr + 8);
+    if (Bt3TagTeam_Enabled() && f >= 2 && f < 4) {
+        BtlCtlChr *lead = BtlChar_Get(f - 2);
+        f32 gap = (BtlCharApi_GetRadius(chr->objId) + (lead != NULL ? BtlCharApi_GetRadius(lead->objId) : 0.0f)) * 2.4f;
+        f32 sign = f == 2 ? 1.0f : -1.0f;
+        if (gap < 60.0f) {
+            gap = 60.0f;
+        }
+        pos->x += Mathf_Cos(rot->y) * gap * sign;
+        pos->z -= Mathf_Sin(rot->y) * gap * sign;
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 /* Places the fighter at its player's start position of the stage. */
 void BtlChar_PlaceAtStart(BtlCtlChr *chr) {
     Vec4 pos;
     Vec4 rot;
+    s32 area = BtlStage_GetStartPlace(chr->player, &pos, &rot, 0);
 
-    BtlChar_Place(chr, &pos, &rot, BtlStage_GetStartPlace(chr->player, &pos, &rot, 0));
+#ifdef PORT
+    if (BtlChar_PortSpread(chr, &pos, &rot)) {
+        area = BtlStage_FindZoneNear(-1, &pos);
+    }
+    {   /* (testing, BT3_TRACE_SEQ: where each fighter starts) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (Bt3TagTeam_Enabled() && getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: spawn: fighter %d at (%d, %d, %d) yaw %d%c", (int)*(s32 *)((u8 *)chr + 8), (int)pos.x, (int)pos.y, (int)pos.z,
+                   (int)(rot.y * 57.3f), 10);
+        }
+    }
+#endif
+    BtlChar_Place(chr, &pos, &rot, area);
 }
 
 /* Flag 0xF3: places the fighter at its player's second start position. */
@@ -195,7 +231,13 @@ void BtlChar_PlaceRestart(BtlCtlChr *chr) {
     Vec4 rot;
 
     if (BtlChar_TestFlag(chr, 0xF3)) {
-        BtlChar_Place(chr, &pos, &rot, BtlStage_GetStartPlace(chr->player, &pos, &rot, 1));
+        s32 area = BtlStage_GetStartPlace(chr->player, &pos, &rot, 1);
+#ifdef PORT
+        if (BtlChar_PortSpread(chr, &pos, &rot)) {
+            area = BtlStage_FindZoneNear(-1, &pos);
+        }
+#endif
+        BtlChar_Place(chr, &pos, &rot, area);
     }
 }
 

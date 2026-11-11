@@ -737,40 +737,28 @@ void BtlChars_UpdateFreeze(void) {
                 m = i;
             }
         }
-        if (m >= 0) {
+        /* Part 54 (owner, correcting part 50): a FULL-SCREEN pre-cinematic (a power's, level 2 hit-stop of a fighter that is in no
+           connected sequence) stops EVERYONE else, always, including another pair's running connection cinematic (the
+           owner's example: fighter 0 rushing at 1 and fighter 2's power with its pre-cinematic on 3: 0 and 1 kept running).
+           The fighter that does it is the one not stopped (the first such in fighter order, as the original's queue). */
+        s32 pre = -1;
+        for (i = 0; i < BtlChar_GetCount() && pre < 0 && max >= 2; i++) {
+            if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max && Bt3TagTeam_SeqPartner(i) < 0) {
+                pre = i;
+            }
+        }
+        if (pre >= 0) {
+            for (i = 0; i < BtlChar_GetCount(); i++) {
+                chr = BtlChar_Get(i);
+                chr->freezeNext = i == pre ? 0 : 1;
+                chr->freezeDelay = 0;
+            }
+        } else if (m >= 0) {
             for (i = 0; i < BtlChar_GetCount(); i++) {
                 if (i != m && i != Bt3TagTeam_SeqPartner(m)) {
                     chr = BtlChar_Get(i);
                     chr->freezeNext = 0;
                     chr->freezeDelay = 0;
-                }
-            }
-        } else if (max >= 2 && BtlChar_GetCount() == 4) {
-            /* Part 50 (owner's decision 2026-11-10): a technique's pre-cinematic (Genkidama, Spirit Bomb...) used to stop
-               everyone for its ~4 s; now it stops only who is involved: the fighter that does it runs, its opponent (its
-               target) is frozen, a fighter that also waits for its own pre-cinematic stays frozen (they queue, the screen
-               goes to the first, btl_cam.c), every other fighter fights on. A character change (a transformation, a
-               fusion: actions 0xEC..0xF8) keeps the owner's earlier rule (everyone stopped). */
-            s32 h = -1, opp;
-            for (i = 0; i < BtlChar_GetCount() && h < 0; i++) {
-                if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max) {
-                    h = i;
-                }
-            }
-            if (h >= 0) {
-                s32 act = BtlAct_GetCurrent(BtlChar_Get(h));
-                /* (only a technique's / skill's pre-cinematic: they set 0x12A with 0x125; the win / lose poses (actions 2, 3:
-                   they set 0x12A too) and a charged smash's wind-up (0x4D..0x52) keep stopping everyone) */
-                if (!(act >= 0xEC && act <= 0xF8) && act != 2 && act != 3 && !(act >= 0x4D && act <= 0x52) &&
-                    BtlChar_TestFlag(BtlChar_Get(h), 0x12A)) {
-                    opp = Bt3TagTeam_GetOpponent(h);
-                    for (i = 0; i < BtlChar_GetCount(); i++) {
-                        if (i != h && i != opp && BtlChars_GetHitStopLevel(BtlChar_Get(i)) != max) {
-                            chr = BtlChar_Get(i);
-                            chr->freezeNext = 0;
-                            chr->freezeDelay = 0;
-                        }
-                    }
                 }
             }
         }
