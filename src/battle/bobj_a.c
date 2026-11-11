@@ -2028,6 +2028,11 @@ void BtlObj_CreateFace(BObj *obj) {
     }
     if (flags != 0) {
         face = BtlObjPool70_Alloc();
+#ifdef PORT
+        if (face == NULL) { /* (part 58: the pool empty: the object goes without a face state, as one without eyes) */
+            return;
+        }
+#endif
         memset(face, 0, sizeof(BObjFace));
         face->flags = flags;
         if (flags & BOBJ_FACE_EYES) {

@@ -422,6 +422,19 @@ void BtlObjPool70_Init(void) {
     for (i = 0; i < 4; i++) {
         SList_PushFront(&pool->free, &pool->nodes[i].link);
     }
+#ifdef PORT
+    {   /* Phase 1, sub-step 6b (part 58, owner's crash: Mr. Satan's ultimate summoning Majin Buu in a Tag Team fight). The face
+           states (eyes / mouth, BtlObj_CreateFace) come from this 4-node pool, sized for the console's 2 fighters and 2 extra
+           objects: with 4 fighters all 4 nodes are taken and the summoned model got NULL (memset on address 0). 8 more nodes,
+           a game global (in the rollback state like the rest of the game's variables), put BEHIND the console's 4: they are
+           used only once those are taken, so a fight that never needed more is unchanged. */
+        static BtlObjPool70 sPortFaceExtra[8];
+        memset(sPortFaceExtra, 0, sizeof(sPortFaceExtra));
+        for (i = 0; i < 8; i++) {
+            SList_PushBack(&pool->free, &sPortFaceExtra[i].link);
+        }
+    }
+#endif
 }
 
 /* Takes a 0x70-byte node. */
