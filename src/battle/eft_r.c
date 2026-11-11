@@ -1311,6 +1311,24 @@ void EftKiBlast_Update(EftRTask *task) {
     EftKiBlast *w = task->work;
     EftRArg *arg = &w->arg;
 
+#ifdef PORT
+    {   /* BT3_TRACE_KIBLAST (testing, part 69): a particle ki blast whose update is skipped this frame (an effect stop) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern int fflush(void *f);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 on = -1, lastFrame = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_KIBLAST") != NULL;
+        }
+        if (on && BtlScene_IsEffectStopped(arg->objId, 0) && lastFrame != BtlChar_GetFrame()) {
+            lastFrame = BtlChar_GetFrame();
+            printf("bt3: kiblast: frame %d particle blast of object %d NOT UPDATED (a fighter stopped)%c", (int)lastFrame,
+                   (int)arg->objId, 10);
+            fflush((void *)0);
+        }
+    }
+#endif
     if (!BtlScene_IsEffectStopped(arg->objId, 0)) {
         if (!(w->flags & EFT_KIBLAST_STOPPED)) {
             if (w->flags & EFT_KIBLAST_HOMING) {

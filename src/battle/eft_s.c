@@ -189,6 +189,26 @@ void EftKiObj_PostUpdate(EftTask *task) {
     EftKiProp *w = task->work;
 
     if (w->flags & EFT_KIPROP_SHOWN) {
+#ifdef PORT
+        {   /* BT3_TRACE_KIBLAST (testing, part 69): a ki blast model hidden, and the owner's state that hides it */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern int fflush(void *f);
+            extern s32 BtlCharApi_IsHidden(s32 objId), BtlCharApi_AnyFrozen(void), BtlCharApi_IsChanging(s32 objId);
+            extern s32 BtlChar_GetFrame(void);
+            static s32 on = -1, said;
+            if (on < 0) {
+                on = getenv("BT3_TRACE_KIBLAST") != NULL;
+            }
+            if (on && said < 800 && BtlScene_IsEffectHidden(w->arg.owner, 0)) {
+                said++;
+                printf("bt3: kiblast: frame %d model %d of object %d HIDDEN: owner hidden (bit 1 clear) %d, a fighter stopped %d, owner changing %d%c",
+                       (int)BtlChar_GetFrame(), (int)w->modelObj, (int)w->arg.owner, (int)BtlCharApi_IsHidden(w->arg.owner),
+                       (int)BtlCharApi_AnyFrozen(), (int)BtlCharApi_IsChanging(w->arg.owner), 10);
+                fflush((void *)0);
+            }
+        }
+#endif
         if (!BtlScene_IsEffectHidden(w->arg.owner, 0)) {
             EftObj_SetVisible(w->modelObj, 1);
         } else {

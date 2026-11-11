@@ -942,6 +942,32 @@ void BtlChars_UpdateObjFlag2(void) {
         }
     }
 #endif
+#ifdef PORT
+    {   /* BT3_TRACE_KIBLAST (testing, part 69): who holds flag 0x12A and what each fighter's object bit 1 becomes, on every
+           change while any fighter is in a connected sequence or has 0x12A */
+        extern int printf(const char *, ...);
+        extern int fflush(void *f);
+        static s32 on = -1, lastKey = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_KIBLAST") != NULL;
+        }
+        if (on) {
+            s32 k, key = (found + 1) & 7, seq = 0;
+            for (k = 0; k < BtlChar_GetCount() && k < 4; k++) {
+                key |= (BtlChar_TestFlag(BtlChar_Get(k), 0x12A) ? 1 : 0) << (3 + k);
+                key |= (Bt3TagTeam_SeqPartner(k) & 7) << (7 + 3 * k);
+                seq |= Bt3TagTeam_SeqPartner(k) >= 0;
+            }
+            if (key != lastKey && (seq || found >= 0)) {
+                printf("bt3: kiblast: frame %d flag2: found %d, 0x12A of fighters %d%d%d%d, partners %d %d %d %d%c",
+                       (int)gBtlChars->frame, (int)found, (key >> 3) & 1, (key >> 4) & 1, (key >> 5) & 1, (key >> 6) & 1,
+                       Bt3TagTeam_SeqPartner(0), Bt3TagTeam_SeqPartner(1), Bt3TagTeam_SeqPartner(2), Bt3TagTeam_SeqPartner(3), 10);
+                fflush((void *)0);
+            }
+            lastKey = key;
+        }
+    }
+#endif
     if (found < 0) {
         for (i = 0; i < BtlChar_GetCount(); i++) {
             chr = BtlChar_Get(i);

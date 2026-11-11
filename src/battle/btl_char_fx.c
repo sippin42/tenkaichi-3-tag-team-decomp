@@ -1485,6 +1485,24 @@ void BtlFx_FireKiBlast(FxChr *chr) {
                 }
                 break;
             }
+#ifdef PORT
+            {   /* BT3_TRACE_KIBLAST (testing, part 69): every ki blast fired, its owner and class */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                extern int fflush(void *f);
+                extern s32 BtlChar_GetFrame(void);
+                static s32 on = -1;
+                if (on < 0) {
+                    on = getenv("BT3_TRACE_KIBLAST") != NULL;
+                }
+                if (on) {
+                    printf("bt3: kiblast: frame %d fired by object %d, type %d (%s)%c", (int)BtlChar_GetFrame(), (int)chr->objId,
+                           (int)arg.type, arg.type == 2 ? "model EftKiObj" : arg.type == 3 ? "bomb EftKiBomb" :
+                           arg.type >= 4 ? "disc" : "particles EftKiBlast", 10);
+                    fflush((void *)0);
+                }
+            }
+#endif
             if (arg.type == 5) {
                 EftDisc_SpawnFromNode(&arg);
             } else if (arg.type == 4) {
