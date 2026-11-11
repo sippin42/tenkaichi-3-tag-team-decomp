@@ -1,20 +1,62 @@
-# Tenkaichi3Decomp
+# Tenkaichi 3 Tag Team Decomp
 
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RsPFr4pkaN)
+A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678) that adds a
+**Tag Team mode: up to four fighters in the same fight, two per side**. It is a fork of
+[Tenkaichi3Decomp by z3xox](https://github.com/z3xox/Tenkaichi3Decomp), the real PC port of the game's own
+code, with a new renderer, sound and input layer underneath; it is not an emulator.
 
-A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA release, SLUS-21678), built on
-the matching decompilation in **BT3-Decompiled**. It is the game's own code compiled for PC, with a new
-renderer, sound and input layer underneath; it is not an emulator.
+> **Work in progress.** Tag Team is a development build, tested locally. There is no online Tag Team yet and no
+> release of this fork yet; see [What this fork adds](#what-this-fork-adds) for what works and what is planned.
+
+## Credits
+
+This project exists thanks to the work of others:
+
+- **[z3xox](https://github.com/z3xox)**, author of
+  [Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp): the native PC port this fork is built on (the
+  64-bit build, the renderer, sound, input, saves, online play with rollback, the settings window and the
+  updater). Everything under "What works" below is theirs, and every Tag Team feature stands on it. **If you like
+  this, go and support the original project.**
+- **BT3-Decompiled**: the matching decompilation of the game's code that the port is built on.
+- **[RexxColder](https://github.com/RexxColder)** and **JosephLlacchua**: contributions to the original project
+  (see [Contributors](#contributors)).
+- The **BT3 Tag Team Project**, the PS2 mod whose design (fighter roles, cinematics and mechanics) this port
+  follows.
+
+This fork is not affiliated with or endorsed by z3xox.
 
 This repository contains **no game data**. You need your own disc image of that release: the setup reads the
 game's data from it, and it stays on your computer.
 
-> **Official source.** This project lives only at
-> [github.com/z3xox/Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), and it never ships the game:
-> you need your own disc. We do not make, run or endorse any website that lets you play Budokai Tenkaichi 3 in a
-> browser, with or without ads; such sites are not affiliated with this project. A site that runs the game
-> without your own disc is handing out the game's copyrighted code and data. Our releases are free and have no
-> ads, accounts or payments.
+> **Source.** This repository is a fork of
+> [github.com/z3xox/Tenkaichi3Decomp](https://github.com/z3xox/Tenkaichi3Decomp), and like the original it never
+> ships the game: you need your own disc. We do not make, run or endorse any website that lets you play Budokai
+> Tenkaichi 3 in a browser, with or without ads; such sites are not affiliated with this project. A site that runs
+> the game without your own disc is handing out the game's copyrighted code and data.
+
+## What this fork adds
+
+Tag Team: each side has a **leader** and a **partner**, so a fight has up to four fighters at once (actors 0 and 1
+are the leaders; 2 is the partner of 0 and 3 the partner of 1). In development; switched on with the `tagteam`
+setting (`tagteam=1` in the settings file). With it off the game plays as in the original.
+
+Working now (local play):
+- Four fighters in one fight, each shown in its own quadrant of the screen with its own camera, HUD and effects
+  (flashes, weather and the underwater wobble are drawn per quadrant).
+- Cinematics adapted to four fighters: the power's pre-cinematic and transformations stop everyone; the cinematic
+  of a connected attack only involves the two fighters in it; the entrance scenes of all four, in order; the win
+  and lose scenes of the leader and then the partner.
+- Rules: a rush or chaser only starts if its target is also targeting you, and the target is locked once it has
+  started; blows hit the fighter they really touch, not just the one you target; ring-outs count for all four
+  fighters; extra fighters appear beside their leader.
+- **New mechanics** (one option, on by default in Tag Team, easy to switch off): a longer counter Z window, counter Z
+  inside a vanish war, no Circle dodge without ki, +1 ki bar for each counter Z, and a way out of the repeated
+  ground throw. They follow the PS2 mod's patches.
+- Test controllers for the extra fighters (F1, "Tag Team test controllers").
+
+Planned: a real third and fourth controller, cameras for 2 against 1 and 1 against 2, a new menu and character
+selection, and online Tag Team (quick match, lobbies and a ranking, with every match going through a relay), with
+3 against 3 only if it turns out to work well.
 
 ## What works
 
@@ -161,11 +203,15 @@ This project was made with the help of AI.
 
 ## Contributors
 
+Of the original project:
+
 - [RexxColder](https://github.com/RexxColder): the OpenGL 3.3 renderer beside Vulkan (the split of the renderer
   into a shared recorder and two back ends), and stages and songs from outside the disc (the manifest, the
   install scripts, the menu changes and their documentation), in
   [pull request #1](https://github.com/z3xox/Tenkaichi3Decomp/pull/1). Both were brought onto the main line
   with changes; the documents under `docs/port/` say which.
+
+This fork: Tag Team mode, by [sippin42](https://github.com/sippin42).
 
 ## Licence
 
@@ -177,6 +223,7 @@ MIT keep their MIT notice inside the AGPL whole. Whoever passes the program on, 
 changed version for others over a network (a lobby or relay server, a web page), has to offer its source under
 the same licence. The libraries in `port/third_party/` keep their own licences (Dear ImGui: MIT; newlib's maths
 library: its BSD-style terms, in that folder).
+The Tag Team additions of this fork follow the same licence as the port's own code (AGPL-3.0-only).
 The game's code in `src/` and `include/` comes from the decompilation and is not ours to license: it belongs
 to the game's rights holders.
 
