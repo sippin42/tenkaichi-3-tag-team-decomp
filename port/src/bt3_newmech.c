@@ -8,7 +8,11 @@
  *      vanish; the war's damage escalation (+0xD88 of both) starts again (btl_char_hit.c BtlHit_CheckDodge / CheckGuard);
  *   3. no Circle dodge without 1 bar of ki against a vanish war's blow or a Dragon Homing blow (X 0x53..0x57,
  *      Triangle 0x5A..0x5D): the blow lands; counter Z is still allowed (btl_char_hit.c BtlHit_CheckDodge);
- *   4. each counter Z gives its fighter 1 bar of ki (btl_char_hit.c BtlHit_ApplyGuard, result 8).
+ *   4. each counter Z gives its fighter 1 bar of ki (btl_char_hit.c BtlHit_ApplyGuard, result 8);
+ *   5. (part 64, the ISO's patches 190 + 192) the "ground throw" loop (Up + Triangle on a downed fighter, repeated on a
+ *      fighter knocked down by a technique or a combo of fewer than 10 hits) can be broken: the ground throw clears the
+ *      victim's "no recovery" flag 0x1D (btl_act_h_b.c BtlAct_Thrown), and the landing of a combo with a ground throw in
+ *      it accepts the Circle get-up like a combo of 10+ hits (btl_act_c.c BtlAct_DownHandler).
  * Off: every caller takes the original path. This file's statics are game state (port/tools/make_state.py PORT_STATE).
  * Presentation never reads or writes them. */
 #include "bt3_newmech.h"
@@ -48,6 +52,8 @@ void Bt3NewMech_BeginFight(void) {
     sRules.vanishNeedsKi = on;
     sRules.vanishKi = BT3_NEWMECH_VANISH_KI;
     sRules.zcKiGain = on ? BT3_NEWMECH_ZC_KI_GAIN : 0;
+    sRules.groundThrowClear = on;
+    sRules.groundThrowMin = on ? BT3_NEWMECH_GROUND_THROW_MIN : 0;
     if (Bt3NewMech_Trace()) {
         extern int printf(const char *, ...);
         printf("bt3: newmech: %s (window %d / %d ticks, war counter %d, dodge needs ki %d, counter ki %d)%c", on ? "on" : "off",
@@ -70,6 +76,42 @@ int Bt3NewMech_ZcWindow(void *chr) {
         return BT3_NEWMECH_ZC_WINDOW_VANILLA;
     }
     return BtlCharApi_IsInputInjected(*(int *)((char *)chr + 0xC)) ? sRules.zcWindowCpu : sRules.zcWindowHuman;
+}
+
+/* Mechanic 5 (part 64): fighter `chr` enters the ground-thrown action 0xBA (btl_act_h_b.c BtlAct_Thrown). */
+void Bt3NewMech_GroundThrown(void *chr) {
+    extern int BtlChar_TestFlag(void *chr, int n);
+    extern void BtlChar_ClearFlag(void *chr, int n);
+    if (!sRules.groundThrowClear || chr == 0) {
+        return;
+    }
+    if (Bt3NewMech_Trace()) {
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void);
+        printf("bt3: newmech: fighter %d ground-thrown, no-recovery flag 0x1D %d -> 0, fight frame %d%c", *(int *)((char *)chr + 8),
+               BtlChar_TestFlag(chr, 0x1D) != 0, BtlChar_GetFrame(), 10);
+    }
+    BtlChar_ClearFlag(chr, 0x1D);
+}
+
+/* Mechanic 5 (part 64): 1 when the landing of a combo with `throws` ground throws in it accepts the Circle get-up although
+   the combo has fewer than 10 hits (btl_act_c.c BtlAct_DownHandler; asked only then). */
+int Bt3NewMech_GroundThrowRise(void *chr, int throws) {
+    static int lastFrame[4] = {-1, -1, -1, -1};
+    if (sRules.groundThrowMin <= 0 || throws < sRules.groundThrowMin) {
+        return 0;
+    }
+    if (Bt3NewMech_Trace() && chr != 0) {
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void);
+        int f = *(int *)((char *)chr + 8) & 3;
+        if (lastFrame[f] != BtlChar_GetFrame() - 1) { /* (once per landing) */
+            printf("bt3: newmech: fighter %d may get up from the landing (%d ground throw(s), fewer than 10 hits), fight frame %d%c", f,
+                   throws, BtlChar_GetFrame(), 10);
+        }
+        lastFrame[f] = BtlChar_GetFrame();
+    }
+    return 1;
 }
 
 int Bt3NewMech_Trace(void) {

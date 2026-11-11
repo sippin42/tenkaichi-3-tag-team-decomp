@@ -110,6 +110,15 @@ s32 BtlAct_Thrown(BtlActHChr *chr, s32 phase) {
     if (phase == 0) {
         BtlAnim_Play(chr, BtlAct_GetCurrent(chr) == 0xBA ? 0x189 : 0x97, chr->react.unk10 != 0 ? 0.0f : 0.3f);
         BtlChar_SetHeldFlag(chr, 0xE);
+#ifdef PORT
+        if (BtlAct_GetCurrent(chr) == 0xBA) {
+            /* (part 64, New mechanics 5, the PS2 mod's patch 192: a ground throw clears the "no recovery" flag 0x1D the
+               knock-down before left on its victim (only a frame whose animation is neither downed nor damage clears it,
+               which never comes in the loop), so this throw's flight and fall accept the recoveries as any throw's) */
+            extern void Bt3NewMech_GroundThrown(void *chr);
+            Bt3NewMech_GroundThrown(chr);
+        }
+#endif
         BtlActThrow_TurnByRootYaw(chr);
     }
     if (phase == 1) {

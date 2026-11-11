@@ -914,6 +914,9 @@ void BtlAct_CheckForced(BtlActChr *chr) {
         }
         if (ta >= 0 && tev > 0 && *(s32 *)((u8 *)chr + 8) == ta && BtlChar_GetFrame() % tev == tev - 1) {
             BtlAct_Request(chr, tid);
+            if (getenv("BT3_TEST_NORECOV") != NULL) { /* (testing, part 64: the forced knock-down carries a technique's "no recovery") */
+                BtlChar_SetHeldFlag(chr, 0x1D);
+            }
         }
     }
 #endif

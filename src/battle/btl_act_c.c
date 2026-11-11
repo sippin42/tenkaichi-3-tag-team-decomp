@@ -212,6 +212,20 @@ s32 BtlAct_DownHandler(Chr *chr, s32 phase) {
         if (clear) {
             BtlChar_ClearFlag(chr, 0xE);
         }
+#ifdef PORT
+        {   /* BT3_TEST_NORECOV=<f> (testing, part 64): fighter f's knock-downs carry the "no recovery" flag 0x1D, as a technique's */
+            extern char *getenv(const char *name);
+            extern int atoi(const char *s);
+            extern void BtlChar_SetHeldFlag(Chr *chr, s32 n);
+            static s32 f = -2;
+            if (f == -2) {
+                f = getenv("BT3_TEST_NORECOV") != NULL ? atoi(getenv("BT3_TEST_NORECOV")) : -1;
+            }
+            if (f >= 0 && *(s32 *)((u8 *)chr + 8) == f && chr->unk1004[0x16] == 0) { /* (the first knock-down of the combo) */
+                BtlChar_SetHeldFlag(chr, 0x1D);
+            }
+        }
+#endif
         if (voice >= 0) {
             BtlChar_PlayVoice(chr, voice);
         }
@@ -255,7 +269,14 @@ s32 BtlAct_DownHandler(Chr *chr, s32 phase) {
     if (phase == 2) {
         if (BtlChar_IsFree(chr)) {
             if (BtlMember_GetActiveGauge(chr)->unk28 == 0 || chr->unk1000 <= 0) {
+#ifdef PORT
+                /* (part 64, New mechanics 5, the PS2 mod's patch 190: a combo with a ground throw in it (reaction 0x16,
+                   counted at + 0x1004 + 0x16) lets its landing be got up from with Circle like a combo of 10+ hits) */
+                extern int Bt3NewMech_GroundThrowRise(void *chr, int throws);
+                if (chr->unkD44 >= 10 || Bt3NewMech_GroundThrowRise(chr, chr->unk1004[0x16])) {
+#else
                 if (chr->unkD44 >= 10) {
+#endif
                     if (BtlAct_CheckRecoveryInput(chr, 0)) {
                         BtlAct_Request(chr, BtlAct_GetQueued(chr));
                     }

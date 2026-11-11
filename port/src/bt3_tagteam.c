@@ -95,6 +95,26 @@ void Bt3TagTeam_UpdateSequences(void) {
     }
     Bt3TagTeam_UpdateTechLock(); /* (part 61) */
     Bt3TagTeam_UpdateWarHold();  /* (part 63) */
+    {   /* BT3_TRACE_ACTS=1 (testing): the four fighters' actions whenever one changes */
+        extern char *getenv(const char *name);
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void), BtlAct_GetCurrent(void *chr);
+        static int on = -1, last[4];
+        if (on < 0) {
+            on = getenv("BT3_TRACE_ACTS") != 0;
+        }
+        if (on && BtlChar_GetCount() >= 4) {
+            int a[4], k, ch = 0;
+            for (k = 0; k < 4; k++) {
+                a[k] = BtlAct_GetCurrent(BtlChar_Get(k));
+                ch |= a[k] != last[k];
+                last[k] = a[k];
+            }
+            if (ch) {
+                printf("bt3: acts %d: %X %X %X %X%c", BtlChar_GetFrame(), a[0], a[1], a[2], a[3], 10);
+            }
+        }
+    }
     /* (playtest 2026-11-09d #3: a fighter whose camera takes the whole screen (flag 0xD3) outside a technique, a skill
        or a rush of its own -- the Z counter / vanish war's face-on camera, the Dragon Homing finisher's stomp -- is in
        a connected sequence with the fighter it is fighting: their cameras in their own quadrants, the freeze on them

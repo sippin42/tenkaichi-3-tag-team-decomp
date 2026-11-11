@@ -19,6 +19,9 @@
 #define BT3_NEWMECH_ZC_WINDOW_CPU     1     /* the CPU keeps the original window (as the ISO: W_CPU = 1) */
 #define BT3_NEWMECH_VANISH_KI         20000 /* mechanic 3: a Circle vanish needs (and the game charges) 1 bar */
 #define BT3_NEWMECH_ZC_KI_GAIN        20000 /* mechanic 4: each counter Z gives 1 bar */
+#define BT3_NEWMECH_GROUND_THROW_MIN  1     /* mechanic 5 (part 64): ground throws taken in the combo that let the landing
+                                               be got up from with Circle although the combo has fewer than 10 hits
+                                               (the ISO's GTMIN = 1; 0 = off) */
 
 typedef struct Bt3NewMech {
     int on;           /* the option for this fight (0: everything below is the original rule) */
@@ -28,6 +31,9 @@ typedef struct Bt3NewMech {
     int vanishNeedsKi; /* mechanic 3: no Circle dodge of a war / Dragon Homing blow without vanishKi */
     int vanishKi;     /* mechanic 3: the ki that dodge needs */
     int zcKiGain;     /* mechanic 4: ki given by each counter Z (0 none) */
+    int groundThrowClear; /* mechanic 5: a ground throw (Up + Triangle on a downed fighter) clears its victim's
+                             "no recovery" flag 0x1D left by the knock-down before (the ISO's patch 192) */
+    int groundThrowMin;   /* mechanic 5: see BT3_NEWMECH_GROUND_THROW_MIN (the ISO's patch 190), 0 = original */
 } Bt3NewMech;
 
 void Bt3NewMech_BeginFight(void);           /* takes the option for the fight that starts */
