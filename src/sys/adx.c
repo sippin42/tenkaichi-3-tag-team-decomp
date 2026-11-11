@@ -466,3 +466,58 @@ s32 StreamSe_IsStopped(s32 se) {
 void StreamSe_FadeOutStep(s32 se) {
     Adx_FadeOutStep(se + ADX_CH_SE0);
 }
+
+#ifdef PORT
+/* Phase 1, sub-step 6b (part 59, the owner's request): a fighter stopped by another fighter's pre-cinematic (a power's, a
+   transformation's) has its sounds paused with it, so that a connection cinematic stopped in the middle resumes with its
+   voice and sounds still on its animation. Bit f of `frozen`: fighter f is stopped by a pre-cinematic (BtlChars_UpdateFreeze,
+   Tag Team only; 0 otherwise). Paused: the fighter's voice player and its own sample bank (fighters 2 / 3: 0x40 / 0x80 when
+   loaded, else the team's 0x10 / 0x20), each only when EVERY fighter using it is stopped (a shared one keeps playing for
+   the one who is not). The common banks 4 / 8 (hits, explosions of everybody) are not paused. Presentation only: it
+   follows the game's freeze, nothing of the fight reads it. The pause of a voice player is set again every frame (the
+   battle's pause menu resumes all of them when it closes). */
+extern void Snd_SetPause(s32 mask, s32 on);
+extern s32 Snd_IsBankLoaded(u32 mask);
+extern char *getenv(const char *);
+extern int printf(const char *, ...);
+void Adx_PortFreezeAudio(s32 frozen, s32 fighters) {
+    static s32 sBanks; /* banks this paused */
+    static s32 sVoices; /* voice channels this paused (bit = channel) */
+    s32 users[8] = {0, 0, 0, 0, 0, 0, 0, 0};   /* per voice channel: fighters using it */
+    s32 bankUsers[8] = {0, 0, 0, 0, 0, 0, 0, 0}; /* per bank bit 0x10..0x80 (index 4..7) */
+    s32 voices = 0, banks = 0, f, c;
+
+    for (f = 0; f < fighters && f < 4; f++) {
+        s32 bank = f == 2 && Snd_IsBankLoaded(0x40) ? 6 : f == 3 && Snd_IsBankLoaded(0x80) ? 7 : 4 + (f & 1);
+        users[ADX_VOICE_CH(f)] |= 1 << f;
+        bankUsers[bank] |= 1 << f;
+    }
+    for (c = 0; c < 8; c++) {
+        if (users[c] != 0 && (users[c] & frozen) == users[c]) {
+            voices |= 1 << c;
+        }
+        if (bankUsers[c] != 0 && (bankUsers[c] & frozen) == bankUsers[c]) {
+            banks |= 1 << c;
+        }
+    }
+    for (c = ADX_CH_VOICE0; c < 8; c++) {
+        if (((voices | sVoices) >> c) & 1) {
+            if ((c < ADX_PLAYER_COUNT || gPortAdxVoice23[c - ADX_PLAYER_COUNT].adxt != NULL) && ADX_P(c).adxt != NULL) {
+                ADXT_Pause(ADX_P(c).adxt, (voices >> c) & 1);
+            }
+        }
+    }
+    if ((voices != sVoices || banks != sBanks) && getenv("BT3_TRACE_SEQ") != NULL) { /* (testing) */
+        printf("bt3: freeze audio: fighters %d, voice channels paused %x, banks paused %x%c", (int)frozen, (unsigned)voices,
+               (unsigned)banks, 10);
+    }
+    sVoices = voices;
+    if (banks & ~sBanks) {
+        Snd_SetPause(banks & ~sBanks, 1);
+    }
+    if (sBanks & ~banks) {
+        Snd_SetPause(sBanks & ~banks, 0);
+    }
+    sBanks = banks;
+}
+#endif

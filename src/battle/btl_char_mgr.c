@@ -662,6 +662,15 @@ void BtlChar_ResetObjWork(BtlMgrChr *chr) {
    specific changes. This sidesteps it by never touching level[]'s declaration at all. */
 static s32 BtlChars_GetHitStopLevel(BtlMgrChr *chr) {
     if (BtlChar_TestFlag(chr, 0x125)) {
+        /* Part 59 (owner's softlock: Genkidama connecting, and another fighter transforms during its connection cinematic).
+           The transformation's pre-cinematic stopped everyone else, the connected pair too, but its model change waited in
+           the change queue behind the pair's own (the victim's torn clothes), which only the pair's cinematic finishes: both
+           waited for ever. A pre-cinematic whose fighter waits in the queue behind another fighter's change stops nobody
+           until its turn comes (the fighter loops its wind-up meanwhile); then it stops everyone, as the rule says. */
+        extern s32 BtlChange_PortWaitsBehind(s32 who);
+        if (Bt3TagTeam_Enabled() && BtlChange_PortWaitsBehind(*(s32 *)((u8 *)chr + 8))) {
+            return 0;
+        }
         return 2;
     }
     if (BtlChar_TestFlag(chr, 0x126)) {
@@ -678,6 +687,9 @@ void BtlChars_UpdateFreeze(void) {
     s32 max;
     u8 *bytes;
     BtlMgrChr *chr;
+#ifdef PORT
+    s32 preFrozen = 0; /* (part 59: fighters stopped by a pre-cinematic this frame) */
+#endif
 
     max = 0;
     bytes = (u8 *)level;
@@ -758,6 +770,9 @@ void BtlChars_UpdateFreeze(void) {
                 chr = BtlChar_Get(i);
                 chr->freezeNext = i == pre ? 0 : 1;
                 chr->freezeDelay = 0;
+                if (i != pre && i < 4) {
+                    preFrozen |= 1 << i;
+                }
             }
         } else if (m >= 0) {
             for (i = 0; i < BtlChar_GetCount(); i++) {
@@ -793,6 +808,14 @@ void BtlChars_UpdateFreeze(void) {
                 }
             }
             printf("bt3: freeze: mask %d (max level %d) at fight frame %d%c", (int)mask, (int)max, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
+#ifdef PORT
+    {   /* (part 59: the sounds of the fighters a pre-cinematic stops are paused with them, src/sys/adx.c; presentation only) */
+        extern void Adx_PortFreezeAudio(s32 frozen, s32 fighters);
+        if (Bt3TagTeam_Enabled()) {
+            Adx_PortFreezeAudio(preFrozen, BtlChar_GetCount());
         }
     }
 #endif

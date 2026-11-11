@@ -215,6 +215,23 @@ s32 BtlChange_PortPairMask(void) {
     return (1 << who) | (1 << partner);
 }
 
+/* Part 59: 1 when fighter `who` has a change request WAITING in the ring behind another fighter's active one (its
+   transformation cannot go on before that one is served). Game state only. */
+s32 BtlChange_PortWaitsBehind(s32 who) {
+    BtlChangeQueue *q = &gBtlChars->change;
+    s32 r;
+
+    if (q->cur == NULL || q->cur->player == who) {
+        return 0;
+    }
+    for (r = q->read; r != q->write; r = (r + 1) % BTL_CHANGE_RING) {
+        if (q->req[r].player == who) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The time-stop word as seen by one fighter (offset 8 = the fighter index): the pair-only stop of a connected sequence's
    change (BtlChange_PortPairMask) stops only that pair; otherwise the word itself. */
 s32 BtlChars_PortTimeStopFor(void *chr) {
