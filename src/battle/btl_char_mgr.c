@@ -805,6 +805,11 @@ void BtlChars_UpdateFreeze(void) {
             if (chr == sPortWinShow) {
                 chr->freezeNext = 0;
                 chr->freezeDelay = 0;
+                /* (part 68: its voice is not paused with the stopped fighters either, Adx_PortFreezeAudio below: the
+                   partner's line of a final scene (Krillin's defeat line) started and was paused at once, unheard) */
+                if (i < 4) {
+                    preFrozen &= ~(1 << i);
+                }
             }
         }
     }
@@ -865,6 +870,26 @@ void BtlChars_UpdateFreeze(void) {
     }
 }
 
+#ifdef PORT
+/* (part 68) 1 when fighter i is outside the connected sequence (a throw) of fighter `found` and has an object of its own:
+   Tag Team on, `found` in a sequence, i neither it nor its partner, i's object not theirs (a fighter without a pair
+   shares its leader's object). */
+static s32 BtlChars_PortOutsideThrow(s32 i, s32 found) {
+    s32 p;
+    BtlMgrObj *o;
+
+    if (!Bt3TagTeam_Enabled() || found < 0 || found >= 4 || i >= 4) {
+        return 0;
+    }
+    p = Bt3TagTeam_SeqPartner(found);
+    if (p < 0 || i == found || i == p) {
+        return 0;
+    }
+    o = BtlChar_GetObj(BtlChar_Get(i));
+    return o != BtlChar_GetObj(BtlChar_Get(found)) && o != BtlChar_GetObj(BtlChar_Get(p));
+}
+#endif
+
 /* Sets bit 1 of every fighter object's flags: for the fighter with flag 0x12A only, or for all without one. */
 void BtlChars_UpdateObjFlag2(void) {
     s32 i;
@@ -919,7 +944,15 @@ void BtlChars_UpdateObjFlag2(void) {
                 continue;
             }
 #endif
-            if (i == found) {
+            if (i == found
+#ifdef PORT
+                /* (part 68: a throw (flag 0x12A) between two fighters showed only the thrower's things: with Tag Team the
+                   others fight on, and their plain ki blasts, which draw only while their fighter's object has bit 1,
+                   vanished for as long as the throw lasted (they still hit). A fighter outside the throw's connected
+                   sequence, with an object of its own, keeps its own bit.) */
+                || BtlChars_PortOutsideThrow(i, found)
+#endif
+            ) {
                 if (BtlChar_TestFlag(chr, 0x30) || BtlChar_TestFlag(chr, 0xB)) {
                     BtlChar_GetObj(chr)->flags &= ~2;
                 } else {
