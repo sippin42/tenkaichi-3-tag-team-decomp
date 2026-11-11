@@ -4,8 +4,20 @@
 
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 
+extern int Bt3Match_Active(void), Bt3Match_Present(int f), Bt3Match_Chara(int f), Bt3Match_Costume(int f); /* bt3_match.c */
+
 int Bt3TagTeam_Enabled(void) {
-    return Port_Setting("tagteam", 0) != 0;
+    return Port_Setting("tagteam", 0) != 0 || Bt3Match_Active(); /* (BT3_MATCH, testing: always a Tag Team fight) */
+}
+
+/* The match setup (BT3_MATCH, bt3_match.c, MATCH_SETUP_MODES.md): fighter f's slot has no fighter (a side of one in a
+   2 vs 1 / 1 vs 2). Only fighters 2 / 3 can be absent; such a fighter has no pair on its side (Bt3TagTeam_HasPair 0), so
+   its record still shares its leader's object (as before 6b) but it is left inert: never reset or updated
+   (btl_char_mgr.c), out of every fighter-against-fighter test (btl_char_hit.c, eft_det_a.c) and of the AI (btl_ai_mgr.c),
+   knocked out from the start (its health is the cleared record's 0: no target, never counted for its team) and without
+   a view (the screen layouts below). Always 0 without the match setup: every other fight is unchanged. */
+int Bt3TagTeam_Absent(int f) {
+    return f >= 2 && f < 4 && Bt3Match_Active() && !Bt3Match_Present(f);
 }
 
 int Bt3TagTeam_FighterCount(void) {
@@ -553,6 +565,9 @@ int Bt3TagTeam_Char2(int side) {
     if (!Bt3TagTeam_Enabled() || side < 0 || side > 1) {
         return -1;
     }
+    if (Bt3Match_Active()) { /* (the match setup's partner: slot side + 2, none = no pair) */
+        return Bt3Match_Present(side + 2) ? Bt3Match_Chara(side + 2) : -1;
+    }
     return Port_Setting(side == 0 ? "tagteam_p1_char2" : "tagteam_p2_char2", -1);
 }
 
@@ -560,6 +575,9 @@ int Bt3TagTeam_Costume2(int side) {
     int c;
     if (side < 0 || side > 1) {
         return 0;
+    }
+    if (Bt3Match_Active()) {
+        return Bt3Match_Costume(side + 2);
     }
     c = Port_Setting(side == 0 ? "tagteam_p1_costume2" : "tagteam_p2_costume2", 0);
     return c < 0 ? 0 : c;
@@ -586,6 +604,55 @@ int Bt3TagTeam_FighterOfObj(int objId) {
 extern int Battle_IsSplitScreen(void);
 int Port_BattleQuadrants(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen();
+}
+
+/* Screen layout of the Tag Team views in split screen (presentation: decided only by the fight's fixed setup, the same
+   on every machine). Team A (fighters 0 / 2) on the left half, team B (1 / 3) on the right half; a team of two splits
+   its half into two quadrants (the fighter 0 / 1 on top), a team of one (its partner absent, match setup: 2 vs 1,
+   1 vs 2) fills its whole half with its one fighter's view: the console's own split-screen half (VIEW_LAYOUT_LEFT /
+   RIGHT, btl_cam.c View_InitLayout: the half's own projection, no stretching). An absent fighter's view is not shown.
+   Without an absent fighter: the four quadrants, as before. */
+#define TT_LAYOUT_LEFT 1  /* VIEW_LAYOUT_LEFT, include/battle/btl_cam.h */
+#define TT_LAYOUT_RIGHT 2 /* VIEW_LAYOUT_RIGHT */
+#define TT_LAYOUT_QUAD0 3 /* VIEW_LAYOUT_TOP_LEFT; + v for view v */
+int Bt3TagTeam_ViewShown(int v) {
+    return v >= 0 && v < 4 && !Bt3TagTeam_Absent(v);
+}
+
+int Bt3TagTeam_ViewIsHalf(int v) {
+    return Bt3TagTeam_ViewShown(v) && Bt3TagTeam_Absent(v ^ 2);
+}
+
+int Bt3TagTeam_ViewLayout(int v) {
+    if (!Bt3TagTeam_ViewShown(v)) {
+        return -1;
+    }
+    if (Bt3TagTeam_ViewIsHalf(v)) {
+        return (v & 1) ? TT_LAYOUT_RIGHT : TT_LAYOUT_LEFT;
+    }
+    return TT_LAYOUT_QUAD0 + v;
+}
+
+/* View v's rectangle in the GS coordinates of the game's 2D (the screen 0x7000..0x9000 x 0x7200..0x8E00, 16 per pixel):
+   a quadrant 0x1000 x 0xE00, a full-height half 0x1000 x 0x1C00. */
+void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
+    *x0 = 0x7000 + (v & 1) * 0x1000;
+    *x1 = *x0 + 0x1000;
+    if (Bt3TagTeam_ViewIsHalf(v)) {
+        *y0 = 0x7200;
+        *y1 = 0x7200 + 0x1C00;
+    } else {
+        *y0 = 0x7200 + ((v >> 1) & 1) * 0xE00;
+        *y1 = *y0 + 0xE00;
+    }
+}
+
+/* 1 when the fighter of object objId is seen in a quadrant (a quarter of the screen): its cameras go back as the owner
+   set for quadrants (btl_char_cam.c, btl_char_cam_cut.c). 0 for the one fighter of a side of one, whose half is the
+   console's own split-screen half (its cameras as the console's split screen). */
+int Bt3TagTeam_ObjInQuadrant(int objId) {
+    int f = Bt3TagTeam_FighterOfObj(objId);
+    return !(f >= 0 && f < 4 && Bt3TagTeam_ViewIsHalf(f));
 }
 
 /* The player's L3: fighter i's target becomes the next living enemy after the current one (fighter order). Nothing

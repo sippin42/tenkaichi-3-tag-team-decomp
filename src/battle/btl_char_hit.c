@@ -47,6 +47,13 @@ extern s32 BtlChar_GetFrame(void);
 
 /* Fighter accessors and flags. */
 extern s32 BtlChar_GetCount(void);
+#ifdef PORT
+/* (match setup, BT3_MATCH: a fighter absent from the fight (bt3_tagteam.c Bt3TagTeam_Absent) takes part in no test) */
+extern int Bt3TagTeam_Absent(int f);
+#define HIT_ABSENT(i) Bt3TagTeam_Absent(i)
+#else
+#define HIT_ABSENT(i) 0
+#endif
 extern HitChr *BtlChar_Get(s32 i);
 extern HitPose *BtlChar_GetPos(HitChr *chr);
 extern HitObj *BtlChar_GetObj(HitChr *chr);
@@ -1022,6 +1029,9 @@ s32 BtlHit_CheckClash(void) {
         HitChr *b = BtlChar_Get(BtlOpp_GetPlayer(a));
 
 #ifdef PORT
+        if (HIT_ABSENT(i) || HIT_ABSENT(BtlOpp_GetPlayer(a))) {
+            continue;
+        }
         /* Tag Team (playtest 2026-11-09b, as the PS2 mod): a clash of blows only between two fighters that target
            each other. Fighter 1 rushing at fighter 0 while 0 rushed at 1 but targeted 3 started a clash whose pair
            the clash code (pairs by target) never formed: fighter 1 stayed in the clash action. */
@@ -1112,6 +1122,11 @@ s32 BtlHit_CheckRush(void) {
         u32 tf;
         s32 flag;
 
+#ifdef PORT
+        if (HIT_ABSENT(i) || HIT_ABSENT(BtlOpp_GetPlayer(a))) {
+            continue;
+        }
+#endif
         if (!BtlChar_TestFlag(a, 0x49)) {
             continue;
         }
@@ -1238,6 +1253,11 @@ void BtlHit_CheckProximityAll(void) {
 
     for (i = 0; i < BtlChar_GetCount(); i++) {
         for (j = 0; j < BtlChar_GetCount(); j++) {
+#ifdef PORT
+            if (HIT_ABSENT(i) || HIT_ABSENT(j)) {
+                continue;
+            }
+#endif
             if (i != j) {
                 HitChr *a = BtlChar_Get(i);
                 HitChr *b = BtlChar_Get(j);
@@ -1406,6 +1426,11 @@ void BtlHit_ResolveTrades(void) {
             HitChr *b = BtlChar_Get(j);
             HitStatus *sa = &a->status;
             HitStatus *sb = &b->status;
+#ifdef PORT
+            if (HIT_ABSENT(i) || HIT_ABSENT(j)) {
+                continue;
+            }
+#endif
 
 #ifdef PORT
             /* (targets are fighter indices, BtlOpp_GetPlayer: +8, the same as +0 for fighters 0/1) */
@@ -1822,6 +1847,11 @@ void BtlColl_Update(void) {
     HitChr *chr;
 
     for (i = 0; i < BtlChar_GetCount(); i++) {
+#ifdef PORT
+        if (HIT_ABSENT(i)) {
+            continue;
+        }
+#endif
         BtlHit_BeginFrame(BtlChar_Get(i));
     }
     if (BtlHit_CheckClash()) {
@@ -1832,10 +1862,20 @@ void BtlColl_Update(void) {
         for (i = 0; i < BtlChar_GetCount(); i++) {
             chr = BtlChar_Get(i);
             BtlColl_UpdateFrozen(chr);
+#ifdef PORT
+            if (HIT_ABSENT(i)) {
+                continue;
+            }
+#endif
             BtlHit_TestHit(chr);
         }
         BtlHit_ResolveTrades();
         for (i = 0; i < BtlChar_GetCount(); i++) {
+#ifdef PORT
+            if (HIT_ABSENT(i)) {
+                continue;
+            }
+#endif
             BtlHit_ApplyHit(BtlChar_Get(i));
 #ifdef PORT
             BtlHit_PortApplyArea(BtlChar_Get(i));

@@ -1,0 +1,177 @@
+/* Tag Team PC port: the match setup for testing (tagteam_pc_port/MATCH_SETUP_MODES.md). One structure, 4 slots (one per
+ * actor / fighter 0..3; team = slot % 2: slots 0 and 2 are team A, 1 and 3 team B), each with its controller (human on
+ * controller 1..4, CPU, or none) and its character. Taken from the environment once, when first asked:
+ *
+ *   BT3_MATCH=<preset>                 2v1, 1v2, 2v2, 2v2_4h, team, 1h, com, 2v1_com, 1v2_com (table below)
+ *   BT3_SLOT<n>=<ctrl>[:<chara>[:<costume>]]   n = 0..3; ctrl p1 / p2 / p3 / p4 / cpu / none (overrides the preset)
+ *   BT3_MATCH_STAGE, BT3_MATCH_TIME, BT3_MATCH_CPU      stage id, time limit (game's rule value), CPU level 0..4
+ *
+ * With BT3_MATCH set the game starts straight in a versus fight set up from it (port/src/headless.c, like BT3_DEMO) and
+ * Tag Team is on for it whatever the settings say. Only two controllers exist today: a slot on controller 3 / 4 is played
+ * by the CPU (said once on stderr). Slots 0 / 1 (the team leaders) always have a fighter: "none" there becomes a CPU.
+ * A slot 2 / 3 with "none" has no fighter: its side plays one fighter (2 vs 1 / 1 vs 2); the fighter record of that slot
+ * stays inert (Bt3TagTeam_Absent, bt3_tagteam.c) and has no view on screen.
+ * The setup is fixed for the run (it is read once and never changes): the same on every machine that reads the same
+ * environment, so nothing of it needs to be in the saved state. Never used online (Bt3Match_Active is 0 in a session). */
+
+extern char *getenv(const char *name);
+extern long strtol(const char *s, char **end, int base);
+extern int printf(const char *fmt, ...);
+
+#define MATCH_NONE -1
+#define MATCH_CPU 9
+
+typedef struct {
+    const char *name;
+    signed char ctrl[4]; /* 0..3 = controller 1..4, MATCH_CPU, MATCH_NONE */
+} MatchPreset;
+
+static const MatchPreset kPresets[] = {
+    {"2v1", {0, 1, MATCH_CPU, MATCH_NONE}},          /* actors 0 + 2 vs 1 */
+    {"1v2", {0, 1, MATCH_NONE, MATCH_CPU}},          /* actor 0 vs 1 + 3 */
+    {"2v2", {0, 1, MATCH_CPU, MATCH_CPU}},           /* one human per side, each with a CPU partner */
+    {"2v2_4h", {0, 1, 2, 3}},                        /* two humans per side (controllers 3 / 4 play as CPU today) */
+    {"team", {0, MATCH_CPU, 1, MATCH_CPU}},          /* two humans in team A against two CPU */
+    {"1h", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU}},    /* one human + CPU partner against two CPU */
+    {"com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},  /* COM vs COM, 2 vs 2 */
+    {"2v1_com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_NONE}},
+    {"1v2_com", {MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_CPU}},
+};
+
+/* default characters per slot: Goku (Early), the attract demo's sixth pairing's rival, Krillin, Freeza (1st form) */
+static const int kDefaultChara[4] = {0, 0x1E, 25, 91};
+
+static int sParsed;
+static int sOn;
+static int sCtrl[4];    /* as asked: 0..3, MATCH_CPU, MATCH_NONE */
+static int sChara[4];
+static int sCostume[4];
+
+static int Match_Eq(const char *a, const char *b) {
+    while (*a != 0 && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* "p1".."p4", "cpu", "none" up to ':' or the end; -2 when not one of them */
+static int Match_ParseCtrl(const char *p, const char **end) {
+    char w[8];
+    int n = 0;
+    while (p[n] != 0 && p[n] != ':' && n < 7) {
+        w[n] = (char)(p[n] >= 'A' && p[n] <= 'Z' ? p[n] - 'A' + 'a' : p[n]);
+        n++;
+    }
+    w[n] = 0;
+    *end = p + n;
+    if (w[0] == 'p' && w[1] >= '1' && w[1] <= '4' && w[2] == 0) {
+        return w[1] - '1';
+    }
+    if (Match_Eq(w, "cpu") || Match_Eq(w, "com")) {
+        return MATCH_CPU;
+    }
+    if (Match_Eq(w, "none") || Match_Eq(w, "-")) {
+        return MATCH_NONE;
+    }
+    return -2;
+}
+
+static void Match_Parse(void) {
+    const char *m = getenv("BT3_MATCH");
+    int i, k;
+
+    sParsed = 1;
+    if (m == 0 || m[0] == 0) {
+        return;
+    }
+    sOn = 1;
+    for (i = 0; i < 4; i++) {
+        sCtrl[i] = kPresets[0].ctrl[i];
+        sChara[i] = kDefaultChara[i];
+        sCostume[i] = 0;
+    }
+    for (k = 0; k < (int)(sizeof(kPresets) / sizeof(kPresets[0])); k++) {
+        if (Match_Eq(m, kPresets[k].name)) {
+            for (i = 0; i < 4; i++) {
+                sCtrl[i] = kPresets[k].ctrl[i];
+            }
+            break;
+        }
+    }
+    if (k == (int)(sizeof(kPresets) / sizeof(kPresets[0])) && !Match_Eq(m, "custom")) {
+        printf("bt3: match: unknown preset \"%s\": 2v1 (see MATCH_SETUP_MODES.md)%c", m, 10);
+    }
+    for (i = 0; i < 4; i++) {
+        char key[10] = "BT3_SLOT0";
+        const char *s, *e;
+        int c;
+        key[8] = (char)('0' + i);
+        s = getenv(key);
+        if (s == 0 || s[0] == 0) {
+            continue;
+        }
+        c = Match_ParseCtrl(s, &e);
+        if (c == -2) {
+            printf("bt3: match: %s=%s: the controller must be p1..p4, cpu or none%c", key, s, 10);
+        } else {
+            sCtrl[i] = c;
+        }
+        if (*e == ':') {
+            char *e2;
+            long v = strtol(e + 1, &e2, 0);
+            if (e2 != e + 1) {
+                sChara[i] = (int)v;
+            }
+            if (*e2 == ':') {
+                sCostume[i] = (int)strtol(e2 + 1, 0, 0);
+            }
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        if (sCtrl[i] == MATCH_NONE) {
+            printf("bt3: match: slot %d leads its team and cannot be empty: CPU%c", i, 10);
+            sCtrl[i] = MATCH_CPU;
+        }
+    }
+    printf("bt3: match: %s: slot 0 %s %d, slot 1 %s %d, slot 2 %s %d, slot 3 %s %d%c", m,
+           sCtrl[0] == MATCH_CPU ? "cpu" : sCtrl[0] == MATCH_NONE ? "none" : sCtrl[0] == 0 ? "p1" : sCtrl[0] == 1 ? "p2" : sCtrl[0] == 2 ? "p3" : "p4", sChara[0],
+           sCtrl[1] == MATCH_CPU ? "cpu" : sCtrl[1] == MATCH_NONE ? "none" : sCtrl[1] == 0 ? "p1" : sCtrl[1] == 1 ? "p2" : sCtrl[1] == 2 ? "p3" : "p4", sChara[1],
+           sCtrl[2] == MATCH_CPU ? "cpu" : sCtrl[2] == MATCH_NONE ? "none" : sCtrl[2] == 0 ? "p1" : sCtrl[2] == 1 ? "p2" : sCtrl[2] == 2 ? "p3" : "p4", sChara[2],
+           sCtrl[3] == MATCH_CPU ? "cpu" : sCtrl[3] == MATCH_NONE ? "none" : sCtrl[3] == 0 ? "p1" : sCtrl[3] == 1 ? "p2" : sCtrl[3] == 2 ? "p3" : "p4", sChara[3], 10);
+    for (i = 0; i < 4; i++) {
+        if (sCtrl[i] == 2 || sCtrl[i] == 3) {
+            printf("bt3: match: slot %d asks for controller %d: only controllers 1 and 2 are read today, the CPU plays it%c", i,
+                   sCtrl[i] + 1, 10);
+        }
+    }
+}
+
+/* 1 when the run was started with BT3_MATCH. */
+int Bt3Match_Active(void) {
+    if (!sParsed) {
+        Match_Parse();
+    }
+    return sOn;
+}
+
+/* 1 when slot f (0..3) has a fighter. */
+int Bt3Match_Present(int f) {
+    return Bt3Match_Active() && f >= 0 && f < 4 && sCtrl[f] != MATCH_NONE;
+}
+
+/* The game's pad (0 / 1) a slot's human plays on, -1 for a CPU (controllers 3 / 4 included) or no fighter. */
+int Bt3Match_Pad(int f) {
+    if (!Bt3Match_Active() || f < 0 || f >= 4) {
+        return -1;
+    }
+    return sCtrl[f] == 0 || sCtrl[f] == 1 ? sCtrl[f] : -1;
+}
+
+int Bt3Match_Chara(int f) {
+    return Bt3Match_Active() && f >= 0 && f < 4 ? sChara[f] : -1;
+}
+
+int Bt3Match_Costume(int f) {
+    return Bt3Match_Active() && f >= 0 && f < 4 && sCostume[f] > 0 ? sCostume[f] : 0;
+}

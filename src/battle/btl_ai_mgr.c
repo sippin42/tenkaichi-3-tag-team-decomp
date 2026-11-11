@@ -310,6 +310,14 @@ void BtlAiMgr_Update(void) {
            failure (no crash, which is why SYNCTEST alone didn't catch it), exactly the PS2 mod's own
            historical "zero visible input" bug this sub-step's acceptance bar explicitly names.
            s->objId is already the right value: set once by AiThink_ResetSide (btl_ai_cond.c). */
+#ifdef PORT
+        {   /* (match setup: an absent fighter has no AI; its work would drive its leader's object, which it shares) */
+            extern int Bt3TagTeam_Absent(int f);
+            if (Bt3TagTeam_Absent(i)) {
+                continue;
+            }
+        }
+#endif
         if (BtlCharApi_IsInputInjected(s->objId) && s->param != NULL) {
 #ifdef PORT
             if (Bt3TagTeam_Enabled()) {

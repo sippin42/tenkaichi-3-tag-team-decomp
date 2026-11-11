@@ -215,6 +215,12 @@ extern s32 BtlUtil_Max(s32 a, s32 b);
 extern BtlMgrObj *BtlChar_GetObj(BtlMgrChr *chr);
 extern BtlMgrPose *BtlChar_GetPos(BtlMgrChr *chr);
 extern s32 BtlChar_IsFrozen(BtlMgrChr *chr);
+#ifdef PORT
+/* (match setup, BT3_MATCH: the record of a fighter absent from the fight is never updated, Bt3TagTeam_Absent) */
+#define BTLMGR_STOPPED(chr) (BtlChar_IsFrozen(chr) || Bt3TagTeam_Absent((chr)->index))
+#else
+#define BTLMGR_STOPPED(chr) BtlChar_IsFrozen(chr)
+#endif
 extern s32 BtlChar_TestMemberUnk70(BtlMgrChr *chr);
 extern void BtlChar_UpdateVibration(BtlMgrChr *chr);
 extern void BtlChar_StopVoiceOnFlag(BtlMgrChr *chr);
@@ -381,6 +387,12 @@ void BtlChar_Reset(BtlMgrChr *chr) {
         s32 tp;
         key[14] = (char)('0' + chr->index);
         tp = Port_Setting(key, -1);
+        {   /* (the match setup, BT3_MATCH, port/src/bt3_match.c: each slot's controller, a CPU otherwise) */
+            extern int Bt3Match_Active(void), Bt3Match_Pad(int f);
+            if (Bt3Match_Active()) {
+                tp = Bt3Match_Pad(chr->index) >= 0 ? Bt3Match_Pad(chr->index) : 9;
+            }
+        }
         if (tp == 0 || tp == 1) {
             chr->injectOn = 0;
             chr->pad = tp;
@@ -888,6 +900,11 @@ void BtlChars_UpdateObjFlag2(void) {
     if (found < 0) {
         for (i = 0; i < BtlChar_GetCount(); i++) {
             chr = BtlChar_Get(i);
+#ifdef PORT
+            if (Bt3TagTeam_Absent(i)) { /* (match setup: an absent fighter's record shares its leader's object) */
+                continue;
+            }
+#endif
             if (BtlChar_TestFlag(chr, 0x30) || BtlChar_TestFlag(chr, 0xB)) {
                 BtlChar_GetObj(chr)->flags &= ~2;
             } else {
@@ -897,6 +914,11 @@ void BtlChars_UpdateObjFlag2(void) {
     } else {
         for (i = 0; i < BtlChar_GetCount(); i++) {
             chr = BtlChar_Get(i);
+#ifdef PORT
+            if (Bt3TagTeam_Absent(i)) {
+                continue;
+            }
+#endif
             if (i == found) {
                 if (BtlChar_TestFlag(chr, 0x30) || BtlChar_TestFlag(chr, 0xB)) {
                     BtlChar_GetObj(chr)->flags &= ~2;
@@ -1207,6 +1229,11 @@ void BtlChars_CheckRoundReset(void) {
     }
     if (any) {
         for (i = 0; i < BtlChar_GetCount(); i++) {
+#ifdef PORT
+            if (Bt3TagTeam_Absent(i)) { /* (match setup: an absent fighter is never reset) */
+                continue;
+            }
+#endif
             BtlChar_ResetRound(BtlChar_Get(i));
         }
         BtlScene_Reset(BTL_SCENE_RESET_2000);
@@ -1239,7 +1266,7 @@ void BtlChar_ApplyAbilityRequests(BtlMgrChr *chr) {
 
 /* Phase 2 body: builds this frame's input record from the pad. */
 void BtlChar_SampleInput(BtlMgrChr *chr) {
-    if (!BtlChar_IsFrozen(chr)) {
+    if (!BTLMGR_STOPPED(chr)) {
         BtlChar_SetStage(chr, BTL_CHR_STAGE_SAMPLE);
         BtlInput_Sample(chr);
     }
@@ -1247,7 +1274,7 @@ void BtlChar_SampleInput(BtlMgrChr *chr) {
 
 /* Phase 3 body: keeps last frame's values, clears the per-frame state and consumes the input record. */
 void BtlChar_BeginFrame(BtlMgrChr *chr) {
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         BtlInput_Stub(chr);
         return;
     }
@@ -1311,7 +1338,7 @@ void BtlChar_BeginFrame(BtlMgrChr *chr) {
 
 /* Phase 3 body: sets the held flag of the sequence state (1 intro, 2 ready, 3 fight, 4 after) and flag 0x135. */
 void BtlChar_UpdateSeqFlags(BtlMgrChr *chr) {
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         return;
     }
     BtlChar_ClearFlag(chr, 1);
@@ -1353,7 +1380,7 @@ void BtlChar_UpdateSeqFlags(BtlMgrChr *chr) {
 void BtlChar_UpdateMotion(BtlMgrChr *chr) {
     BtlMgrObj *obj = BtlChar_GetObj(chr);
 
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         return;
     }
     BtlMove_UpdateAction(chr);
@@ -1381,7 +1408,7 @@ void BtlChar_UpdateMotion(BtlMgrChr *chr) {
 
 /* Phase 4 body 2 (stage 6). */
 void BtlChar_UpdateStage6(BtlMgrChr *chr) {
-    if (!BtlChar_IsFrozen(chr)) {
+    if (!BTLMGR_STOPPED(chr)) {
         BtlChar_SetStage(chr, BTL_CHR_STAGE_6);
         BtlOpp_MirrorFlags(chr);
         BtlPartner_Update(chr);
@@ -1392,7 +1419,7 @@ void BtlChar_UpdateStage6(BtlMgrChr *chr) {
 void BtlChar_UpdateStage7(BtlMgrChr *chr) {
     BtlMgrObj *obj = BtlChar_GetObj(chr);
 
-    if (!BtlChar_IsFrozen(chr)) {
+    if (!BTLMGR_STOPPED(chr)) {
         BtlChar_SetStage(chr, BTL_CHR_STAGE_7);
         BtlMove_PushOut(chr);
         BtlMove_ApplyOrbit(chr);
@@ -1409,7 +1436,7 @@ void BtlChar_UpdateStage8(BtlMgrChr *chr) {
     s32 started;
 
     obj = BtlChar_GetObj(chr);
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         return;
     }
     BtlChar_SetStage(chr, BTL_CHR_STAGE_8);
@@ -1436,7 +1463,7 @@ void BtlChar_UpdateStage8(BtlMgrChr *chr) {
 void BtlChar_UpdateStage9(BtlMgrChr *chr) {
     BtlMgrObj *obj = BtlChar_GetObj(chr);
 
-    if (!BtlChar_IsFrozen(chr)) {
+    if (!BTLMGR_STOPPED(chr)) {
         BtlChar_SetStage(chr, BTL_CHR_STAGE_9);
         BtlColl_UpdateGround(chr);
         BtlChar_PoseToObj(chr, 0);
@@ -1448,7 +1475,7 @@ void BtlChar_UpdateStage9(BtlMgrChr *chr) {
 void BtlChar_UpdateCamera(BtlMgrChr *chr) {
     BtlMgrObj *obj = BtlChar_GetObj(chr);
 
-    if (!BtlChar_IsFrozen(chr)) {
+    if (!BTLMGR_STOPPED(chr)) {
         ChrCam_StartCut(chr);
         ChrCam_UpdateDemo(chr);
         ChrCam_UpdateInput(chr);
@@ -1463,7 +1490,7 @@ void BtlChar_UpdateCamera(BtlMgrChr *chr) {
 
 /* Phase 4 body 7 (stage 10). */
 void BtlChar_UpdateStage10(BtlMgrChr *chr) {
-    if (!BtlChar_IsFrozen(chr)) {
+    if (!BTLMGR_STOPPED(chr)) {
         BtlChar_SetStage(chr, BTL_CHR_STAGE_10);
         BtlPartner_UpdateEvents(chr);
         BtlFx_UpdateAfterHits(chr);
@@ -1474,7 +1501,7 @@ void BtlChar_UpdateStage10(BtlMgrChr *chr) {
 void BtlChar_PostScene(BtlMgrChr *chr) {
     BtlMgrChr *opp;
 
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         return;
     }
     BtlChar_ObjToPose(chr);
@@ -1507,7 +1534,7 @@ void BtlChar_PostScene(BtlMgrChr *chr) {
 void BtlChar_UpdateLate(BtlMgrChr *chr) {
     BtlMgrObj *obj = BtlChar_GetObj(chr);
 
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         return;
     }
     BtlFx_UpdateLate(chr);
@@ -1530,7 +1557,7 @@ void BtlChar_UpdateLate(BtlMgrChr *chr) {
 void BtlChar_EndFrame(BtlMgrChr *chr) {
     BtlMgrPose *pose = BtlChar_GetPos(chr);
 
-    if (BtlChar_IsFrozen(chr)) {
+    if (BTLMGR_STOPPED(chr)) {
         return;
     }
     BtlChar_SetStage(chr, BTL_CHR_STAGE_EVENTS);
@@ -1642,6 +1669,11 @@ void BtlChar_ResetAll(void) {
         chr->index = i;
         chr->pad = pad;
         BtlChar_BindObject(chr);
+#ifdef PORT
+        if (Bt3TagTeam_Absent(i)) { /* (match setup: no fighter in this slot; its cleared record stays as it is) */
+            continue;
+        }
+#endif
         BtlChar_Reset(chr);
     }
 }
@@ -1660,6 +1692,11 @@ void BtlChars_OnStageLoaded(void) {
     s32 i;
 
     for (i = 0; i < BtlChar_GetCount(); i++) {
+#ifdef PORT
+        if (Bt3TagTeam_Absent(i)) { /* (match setup: an absent fighter is never updated) */
+            continue;
+        }
+#endif
         BtlChar_OnStageLoaded(BtlChar_Get(i));
     }
 }

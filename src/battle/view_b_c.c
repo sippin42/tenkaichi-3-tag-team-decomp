@@ -217,6 +217,46 @@ void Demo_SetupBattle(void) {
     BattleSetup_Finish();
 }
 
+#ifdef PORT
+/* Tag Team PC port (BT3_MATCH, port/src/bt3_match.c, tagteam_pc_port/MATCH_SETUP_MODES.md): the versus fight of the
+   match setup, in place of the attract demo's (port/src/headless.c): versus rules (mode 0), split screen, each team
+   leader's side human (on its controller) or CPU, with the leaders' characters; the partners (slots 2 / 3) are added
+   by BattleSetup_FinishEx (Bt3TagTeam_Char2). Stage BT3_MATCH_STAGE (1), time limit BT3_MATCH_TIME (the rule's value,
+   0 none), CPU level BT3_MATCH_CPU (0..4, 2). */
+extern int Bt3Match_Pad(int f), Bt3Match_Chara(int f), Bt3Match_Costume(int f);
+extern char *getenv(const char *name);
+extern int atoi(const char *s);
+void Demo_PortSetupMatch(void) {
+    s32 side;
+    s32 stage = 1;
+    s32 timeLimit = 0;
+    s32 level = 2;
+    s32 mode = 0;
+
+    if (getenv("BT3_MATCH_STAGE") != NULL) {
+        stage = atoi(getenv("BT3_MATCH_STAGE"));
+    }
+    if (getenv("BT3_MATCH_TIME") != NULL) {
+        timeLimit = atoi(getenv("BT3_MATCH_TIME"));
+    }
+    if (getenv("BT3_MATCH_CPU") != NULL) {
+        level = atoi(getenv("BT3_MATCH_CPU"));
+        level = level < 0 ? 0 : level > 4 ? 4 : level;
+    }
+    if (getenv("BT3_MATCH_MODE") != NULL) { /* (testing: the battle mode, 0 versus) */
+        mode = atoi(getenv("BT3_MATCH_MODE"));
+    }
+    Battle_ClearWork();
+    BattleSetup_SetRule(1, mode, 8, timeLimit, 4, stage, 0);
+    for (side = 0; side < 2; side++) {
+        s32 pad = Bt3Match_Pad(side);
+        BattleSetup_SetSide(side, pad >= 0 ? 0 : 2, pad >= 0 ? pad : side, 1, 1, 1, 0, NULL);
+        BattleSetup_SetMember(side, 0, Bt3Match_Chara(side), Bt3Match_Costume(side), 0, CpuLevel_FromSetting(level), 100.0f, NULL);
+    }
+    BattleSetup_Finish();
+}
+#endif
+
 /* Sorts an id into one of eight classes by its value. No caller. */
 s32 MenuUtil_ClassifyId(s32 id) {
     if ((u32)(id - 20102) < 8 || (u32)(id - 20111) < 889) {

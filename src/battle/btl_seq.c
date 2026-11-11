@@ -917,7 +917,7 @@ s32 BtlSeqIntroTalk_Enter(BtlSeqTalkCtx *ctx) {
 /* Part 54 (owner): in a Tag Team fight with four fighters the entrance scenes of fighters 2 and 3 follow those of 0 and 1
    (steps 10..14), each skippable like the original's (the skip button ends them all). The same pose, camera cut and voice
    line routine, with the fighter index instead of the side. */
-extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_GetRealObjId(int f);
+extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_Absent(int f);
 extern void *BtlChar_Get(s32 i);
 static s32 BtlSeq_PortIntroMore(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
@@ -937,10 +937,18 @@ s32 BtlSeqIntroTalk_PreUpdate(BtlSeqTalkCtx *ctx) {
     switch (ctx->step) {
 #ifdef PORT
     case 10:
+        if (Bt3TagTeam_Absent(2)) { /* (match setup, 1 vs 2: no fighter 2, no entrance scene for it) */
+            ctx->step = 12;
+            break;
+        }
         BtlSeq_PortIntroStart(ctx, 2);
         ctx->step = 11;
         break;
     case 12:
+        if (Bt3TagTeam_Absent(3)) { /* (2 vs 1: no fighter 3) */
+            ctx->step = 14;
+            break;
+        }
         BtlSeq_PortIntroStart(ctx, 3);
         ctx->step = 13;
         break;

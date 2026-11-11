@@ -728,7 +728,9 @@ void BtlBodyHit_Update(void) {
         s32 i, j, n = BtlChar_GetCount();
         for (i = 0; i < n; i++) {
             for (j = 0; j < n; j++) {
-                if (i % 2 != j % 2 && !Bt3TagTeam_IsShielded(j, i) && !Bt3TagTeam_IsShielded(i, j)) {
+                extern int Bt3TagTeam_Absent(int f); /* (match setup: an absent fighter is in no test) */
+                if (i % 2 != j % 2 && !Bt3TagTeam_IsShielded(j, i) && !Bt3TagTeam_IsShielded(i, j) && !Bt3TagTeam_Absent(i) &&
+                    !Bt3TagTeam_Absent(j)) {
                     BtlBodyHit_Test(BtlObj_Get(BtlChar_GetObjId(i)), BtlObj_Get(BtlChar_GetObjId(j)));
                 }
             }

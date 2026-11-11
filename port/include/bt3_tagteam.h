@@ -85,6 +85,19 @@ int Bt3TagTeam_Costume2(int side);
 int Bt3TagTeam_HasPair(int side);
 int Bt3TagTeam_RosterIndex(int fighterIndex);
 
+/* Match setup (BT3_MATCH, port/src/bt3_match.c, tagteam_pc_port/MATCH_SETUP_MODES.md): fighter f (2 / 3) has no slot
+ * in this fight (2 vs 1, 1 vs 2): its record is inert. 0 in every fight without the match setup. */
+int Bt3TagTeam_Absent(int f);
+/* Screen layout of the Tag Team views (presentation; derived only from the fight's fixed setup, the same on every
+ * machine). Bt3TagTeam_ViewLayout(v): the VIEW_LAYOUT_* of view v in split screen (quadrant, or a full-height half for
+ * the one fighter of a side of one), -1 for a view not shown (an absent fighter's). Bt3TagTeam_ViewIsHalf(v): 1 for a
+ * full-height half. Bt3TagTeam_ViewRectGs(v, ...): its rectangle in GS coordinates (0x7000.. / 0x7200.., 16 per px). */
+int Bt3TagTeam_ViewLayout(int v);
+int Bt3TagTeam_ViewShown(int v);
+int Bt3TagTeam_ViewIsHalf(int v);
+void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
+int Bt3TagTeam_ObjInQuadrant(int objId);
+
 #ifdef __cplusplus
 }
 #endif
