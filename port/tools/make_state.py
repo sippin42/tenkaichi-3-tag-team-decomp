@@ -16,7 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from toolchain import OBJ, DATA, EXE, MAC
 
 PORT_STATE = {"headless", "mathf_pc", "plat_file", "plat_libm", "plat_mc", "plat_mem", "plat_sndstate", "plat_stub", "plat_sys", "softfloat_ps2",
-              "vu0_a", "vu0_b", "gs_marker", "bt3_tagteam"}
+              "vu0_a", "vu0_b", "gs_marker", "bt3_tagteam", "bt3_newmech"}
 WRITABLE = (".data", ".bss", ".sdata", ".sbss", ".ldata", ".lbss", ".tbss", ".tdata")
 
 def is_game(obj):

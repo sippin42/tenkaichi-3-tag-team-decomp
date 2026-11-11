@@ -1674,7 +1674,13 @@ void BtlMove_UpdateDefenseTimers(BtlMoveChr *chr) {
     if (chr->unk1070 < -30) {
         chr->unk1070 = -30;
         if (BtlInput_TestAction(chr, 0x26, 1)) {
+#ifdef PORT
+            /* (part 62, New mechanics 1: the counter-Z window, 1 tick originally, is Bt3NewMech_ZcWindow ticks) */
+            extern int Bt3NewMech_ZcWindow(void *chr);
+            chr->unk1070 = Bt3NewMech_ZcWindow(chr);
+#else
             chr->unk1070 = 1;
+#endif
         }
     } else {
         if (BtlInput_TestAction(chr, 0x26, 1)) {

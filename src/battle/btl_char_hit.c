@@ -3,6 +3,10 @@
 #ifdef PORT
 #include "bt3_zcounter2.h"
 #include "bt3_gameplay_rules.h"
+#ifdef PORT
+#include "bt3_newmech.h"
+extern s32 BtlChar_GetFrame(void);
+#endif
 #endif
 
 /* Fighter hit resolution, 0x1C7B30-0x1CA6D0. The frame flow and the structures are in battle/btl_char_hit.h.
@@ -281,6 +285,21 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
         BtlChar_SetFlag(def, 0x7B);
         def->stopLen = 3;
         def->stopDelay = 0;
+#ifdef PORT
+        if (Bt3NewMech_Get()->zcKiGain > 0) { /* (part 62, mechanic 4: each counter Z gives its fighter 1 bar of ki) */
+            s32 before = BtlMember_GetActiveGauge(def)->ki;
+            BtlMember_AddKi(def, Bt3NewMech_Get()->zcKiGain);
+            if (Bt3NewMech_Trace()) {
+                extern int printf(const char *, ...);
+                printf("bt3: newmech: fighter %d's counter Z on fighter %d: ki %d -> %d, fight frame %d%c", (int)def->side,
+                       (int)atk->side, (int)before, (int)BtlMember_GetActiveGauge(def)->ki, (int)BtlChar_GetFrame(), 10);
+            }
+        } else if (Bt3NewMech_Trace()) {
+            extern int printf(const char *, ...);
+            printf("bt3: newmech: fighter %d's counter Z on fighter %d (no ki given), fight frame %d%c", (int)def->side,
+                   (int)atk->side, (int)BtlChar_GetFrame(), 10);
+        }
+#endif
         break;
     }
     pose = BtlChar_GetPos(atk);
@@ -543,6 +562,72 @@ s32 BtlHit_IsVoid(HitChr *atk, HitChr *def) {
     return 0;
 }
 
+#ifdef PORT
+/* Part 62, "New mechanics" (port/src/bt3_newmech.c; the design of the PS2 ISO's patch 121 B + the no-ki dodge block, gated
+   as its patches 155 / 157 / 277): */
+
+/* A vanish war's blow: the evasion attacks 0x89..0x8C (BtlAct_GetEvasionAttack, after a counter Z or a paid vanish) with the
+   charged flag 0x100000 (the ISO's test: action 0x89..0x8C + 0x100000). */
+static s32 BtlHit_PortWarBlow(HitChr *atk) {
+    return (u32)(BtlAct_GetCurrent(atk) - 0x89) <= 3 && (BtlAtk_GetFlags(atk) & 0x100000) != 0;
+}
+
+/* Mechanic 2: the defender answers a war blow with Up + Square (its counter-Z window open, +0x1070 > 0) and no Circle in time
+   (the Circle dodge of BtlHit_CheckDodge would not take it), on the blow's first hit, while not already in an animation the
+   original counter Z takes (flags 0x31: there the original path does it). It becomes a real counter Z (BtlHit_CheckGuard). */
+static s32 BtlHit_PortWarCounter(HitChr *atk, HitChr *def) {
+    s32 lvl;
+    u32 flags;
+
+    if (!Bt3NewMech_Get()->warZCounter || !BtlHit_PortWarBlow(atk) || def->unk1070 <= 0 || BtlChar_GetObj(atk)->hitNo != 0) {
+        return 0;
+    }
+    flags = BtlAtk_GetFlags(atk);
+    lvl = def->unk1068 - ((flags & 0x4000000) ? 1 : 0);
+    if (lvl > 0 && (flags & 1) && BtlHit_GetHitNo(atk) == 0) {
+        return 0; /* (Circle in time: the vanish, as the original) */
+    }
+    if (BtlAnim_GetFlags(BtlAnim_GetId(def)) & 0x31) {
+        return 0;
+    }
+    return 1;
+}
+
+/* Mechanic 3: a Circle dodge needs the vanish's ki (1 bar) against a war blow or a Dragon Homing blow (X 0x53..0x57,
+   Triangle 0x5A..0x5D). Without it the Circle does nothing and the blow lands. */
+static s32 BtlHit_PortDodgeNeedsKi(HitChr *atk, HitChr *def) {
+    s32 act;
+
+    if (!Bt3NewMech_Get()->vanishNeedsKi || BtlMember_HasKi(def, Bt3NewMech_Get()->vanishKi)) {
+        return 0;
+    }
+    act = BtlAct_GetCurrent(atk);
+    return BtlHit_PortWarBlow(atk) || (u32)(act - 0x53) <= 4 || (u32)(act - 0x5A) <= 3;
+}
+
+/* Test hooks (testing only, read once): BT3_TEST_ZC=<f> fighter f presses Up + Square just in time for every blow it gets,
+   BT3_TEST_DODGE=<f> the same with Circle, BT3_TEST_NOKI=<f> fighter f has no ki whenever it is hit. */
+static void BtlHit_PortTestDefender(HitChr *def) {
+    extern char *getenv(const char *name);
+    extern int atoi(const char *s);
+    static s32 zc = -2, dodge = -2, noKi = -2;
+    if (zc == -2) {
+        zc = getenv("BT3_TEST_ZC") != NULL ? atoi(getenv("BT3_TEST_ZC")) : -1;
+        dodge = getenv("BT3_TEST_DODGE") != NULL ? atoi(getenv("BT3_TEST_DODGE")) : -1;
+        noKi = getenv("BT3_TEST_NOKI") != NULL ? atoi(getenv("BT3_TEST_NOKI")) : -1;
+    }
+    if (def->side == zc && def->unk1070 <= 0) {
+        def->unk1070 = 1;
+    }
+    if (def->side == dodge && def->unk1068 <= 0) {
+        def->unk1068 = 4;
+    }
+    if (def->side == noKi) {
+        BtlMember_GetActiveGauge(def)->ki = 0;
+    }
+}
+#endif
+
 /* Automatic evasion. With the defender free, not flagged 0x5A and in an animation with flags 0xB1 (or flag 0x200000
  * with the hit counter condition / flag 0x60): the attack is avoided when the defender's level (+0x1068) beats the
  * attack and it is its first hit, or a counter at +0xE00 / +0xE04 is left (one is used up), or flags 0x56 / 0x57 are
@@ -561,12 +646,20 @@ s32 BtlHit_CheckDodge(HitChr *atk, HitChr *def) {
     s32 paid;
     s32 dir;
 
+#ifdef PORT
+    BtlHit_PortTestDefender(def);
+#endif
     if (!BtlChar_IsFree(def)) {
         return 0;
     }
     if (BtlChar_TestFlag(def, 0x5A)) {
         return 0;
     }
+#ifdef PORT
+    if (BtlHit_PortWarCounter(atk, def)) {
+        return 0; /* (part 62, mechanic 2: no dodge of any kind; BtlHit_CheckGuard makes it a counter Z) */
+    }
+#endif
     st = BtlAnim_GetFlags(BtlAnim_GetId(def));
     on = 0;
     if (st & 0xB1) {
@@ -595,6 +688,18 @@ s32 BtlHit_CheckDodge(HitChr *atk, HitChr *def) {
             half = 1;
         }
         lvl -= half;
+#ifdef PORT
+        if (lvl > 0 && (flags & 1) && BtlHit_GetHitNo(atk) == 0 && BtlHit_PortDodgeNeedsKi(atk, def)) {
+            /* (part 62, mechanic 3: the Circle does nothing without 1 bar against a war / Dragon Homing blow) */
+            if (Bt3NewMech_Trace()) {
+                extern int printf(const char *, ...);
+                printf("bt3: newmech: fighter %d's Circle refused, no ki (%d) against fighter %d's action 0x%X, fight frame %d%c",
+                       (int)def->side, (int)BtlMember_GetActiveGauge(def)->ki, (int)atk->side, (int)BtlAct_GetCurrent(atk),
+                       (int)BtlChar_GetFrame(), 10);
+            }
+            lvl = 0;
+        }
+#endif
         if (lvl > 0 && (flags & 1) && BtlHit_GetHitNo(atk) == 0) {
             BtlChar_SetFlag(def, 0x12C);
             done = 1;
@@ -624,6 +729,16 @@ s32 BtlHit_CheckDodge(HitChr *atk, HitChr *def) {
             }
         }
         if (done) {
+#ifdef PORT
+            if (Bt3NewMech_Trace()) { /* (testing: every dodge of a war / Dragon Homing blow) */
+                s32 a = BtlAct_GetCurrent(atk);
+                if (BtlHit_PortWarBlow(atk) || (u32)(a - 0x53) <= 4 || (u32)(a - 0x5A) <= 3) {
+                    extern int printf(const char *, ...);
+                    printf("bt3: newmech: fighter %d dodged fighter %d's action 0x%X (paid %d, ki %d), fight frame %d%c", (int)def->side,
+                           (int)atk->side, (int)a, (int)paid, (int)BtlMember_GetActiveGauge(def)->ki, (int)BtlChar_GetFrame(), 10);
+                }
+            }
+#endif
             if (paid) {
                 BtlChar_SetFlag(def, 0x7C);
                 BtlMember_SpendKi(def, 20000, 0);
@@ -727,6 +842,23 @@ s32 BtlHit_CheckGuard(HitChr *atk, HitChr *def, s32 *full) {
         return 0;
     }
     guard = BtlColl_GetGuardKind(def);
+#ifdef PORT
+    if (BtlHit_PortWarCounter(atk, def)) {
+        /* (part 62, mechanic 2: Up + Square against a vanish war's blow = the real counter Z, the fighter's own counter
+           (flag 0x7B -> action 0x39), not a vanish; the war's damage escalation starts again for both: +0xD88) */
+        if (Bt3NewMech_Trace()) {
+            extern int printf(const char *, ...);
+            printf("bt3: newmech: fighter %d's counter Z against fighter %d's war blow (action 0x%X, escalation %d + %d), fight frame %d%c",
+                   (int)def->side, (int)atk->side, (int)BtlAct_GetCurrent(atk), (int)atk->unkD88, (int)def->unkD88,
+                   (int)BtlChar_GetFrame(), 10);
+        }
+        atk->unkD88 = 0;
+        def->unkD88 = 0;
+        BtlHit_ApplyGuard(atk, def, 8);
+        *full = 0;
+        return 1;
+    }
+#endif
     if (BtlChar_GetObj(atk)->hitNo == 0 && (BtlAnim_GetFlags(BtlAnim_GetId(def)) & 0x31) && def->unk1070 > 0) {
         BtlHit_ApplyGuard(atk, def, 8);
         *full = 0;

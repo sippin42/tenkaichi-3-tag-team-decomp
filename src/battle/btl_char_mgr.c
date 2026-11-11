@@ -1576,6 +1576,10 @@ void BtlChar_AllocAll(s32 count) {
             Bt3Gameplay_BeginMatch(&rules, BT3_GAMEPLAY_OFFLINE);
         }
     }
+    {   /* Part 62: the Tag Team "New mechanics" option for this fight (port/src/bt3_newmech.c), taken once, kept in the game state */
+        extern void Bt3NewMech_BeginFight(void);
+        Bt3NewMech_BeginFight();
+    }
 #endif
 }
 

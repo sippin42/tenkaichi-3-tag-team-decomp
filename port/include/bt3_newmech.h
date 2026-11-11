@@ -1,0 +1,40 @@
+/* "New mechanics" (Tag Team PC port, part 62): the PS2 Tag Team mod's own fight rules, reimplemented in C, behind ONE
+ * option. Off = the game's original rules, exactly. See port/src/bt3_newmech.c for the design and the sources.
+ *
+ * Settings (bt3_settings.txt, the normal settings system): new_mechanics=1 (default) / 0. Environment override for one
+ * run (tests): BT3_NEW_MECH=0 / 1. The value is taken ONCE per fight, when the roster is built (BtlChar_AllocAll), and
+ * kept in the game state (PORT_STATE): the same on every machine of a match and through a rollback. Online, the host's
+ * value is the match's (Bt3NewMech_SetHostValue, to be fed by the future Tag Team session setup); the local setting is
+ * then ignored.
+ *
+ * Scope: Tag Team fights only (tagteam=1); 1v1 keeps the original rules (DECISIONS_PENDING part 62). */
+#ifndef BT3_NEWMECH_H
+#define BT3_NEWMECH_H
+
+/* The numbers of each mechanic, in one place (a later menu can switch each one). Units: fight ticks (the fight
+   runs 30 ticks a second at any display rate: one tick = 2 vertical blanks) and ki points (1 bar = 20000, 5 bars =
+   kiMax 100000). */
+#define BT3_NEWMECH_ZC_WINDOW_VANILLA 1     /* the original counter-Z window: 1 tick (33 ms) */
+#define BT3_NEWMECH_ZC_WINDOW_HUMAN   2     /* mechanic 1: doubled for a player (2 ticks, 67 ms) */
+#define BT3_NEWMECH_ZC_WINDOW_CPU     1     /* the CPU keeps the original window (as the ISO: W_CPU = 1) */
+#define BT3_NEWMECH_VANISH_KI         20000 /* mechanic 3: a Circle vanish needs (and the game charges) 1 bar */
+#define BT3_NEWMECH_ZC_KI_GAIN        20000 /* mechanic 4: each counter Z gives 1 bar */
+
+typedef struct Bt3NewMech {
+    int on;           /* the option for this fight (0: everything below is the original rule) */
+    int zcWindowHuman; /* mechanic 1: counter-Z window of a player, ticks */
+    int zcWindowCpu;  /* mechanic 1: the CPU's, ticks */
+    int warZCounter;  /* mechanic 2: Up + Square answers a vanish war's blow with a real counter Z */
+    int vanishNeedsKi; /* mechanic 3: no Circle dodge of a war / Dragon Homing blow without vanishKi */
+    int vanishKi;     /* mechanic 3: the ki that dodge needs */
+    int zcKiGain;     /* mechanic 4: ki given by each counter Z (0 none) */
+} Bt3NewMech;
+
+void Bt3NewMech_BeginFight(void);           /* takes the option for the fight that starts */
+void Bt3NewMech_SetHostValue(int value);    /* online: the host's option (-1: none, use the local setting) */
+const Bt3NewMech *Bt3NewMech_Get(void);     /* the fight's rules (never NULL) */
+int Bt3NewMech_On(void);                    /* Bt3NewMech_Get()->on */
+int Bt3NewMech_ZcWindow(void *chr);         /* counter-Z window of that fighter, ticks */
+int Bt3NewMech_Trace(void);                 /* BT3_TRACE_NEWMECH=1 (testing) */
+
+#endif
