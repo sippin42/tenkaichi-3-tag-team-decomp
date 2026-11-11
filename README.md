@@ -20,7 +20,7 @@ This project exists thanks to the work of others:
 - **BT3-Decompiled**: the matching decompilation of the game's code that the port is built on.
 - **[RexxColder](https://github.com/RexxColder)** and **JosephLlacchua**: contributions to the original project
   (see [Contributors](#contributors)).
-- The **BT3 Tag Team Project**, the PS2 mod whose design (fighter roles, cinematics and mechanics) this port
+- The **BT3 Tag Team Project**, the PS2 mod by [sippin42](https://github.com/sippin42) ([YouTube channel](https://www.youtube.com/@sippin42)) whose design (fighter roles, cinematics and mechanics) this port
   follows.
 
 This fork is not affiliated with or endorsed by z3xox.
@@ -211,7 +211,7 @@ Of the original project:
   [pull request #1](https://github.com/z3xox/Tenkaichi3Decomp/pull/1). Both were brought onto the main line
   with changes; the documents under `docs/port/` say which.
 
-This fork: Tag Team mode, by [sippin42](https://github.com/sippin42).
+This fork: the Tag Team mode, by [sippin42](https://github.com/sippin42) ([YouTube channel](https://www.youtube.com/@sippin42)).
 
 ## Licence
 
