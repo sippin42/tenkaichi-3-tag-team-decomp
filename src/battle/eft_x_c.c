@@ -224,6 +224,12 @@ void EftQuad_Draw(EftXTask *task) {
     if (em->tex == NULL) {
         return;
     }
+#ifdef PORT
+    {
+        extern void BtlScene_PortTraceDraw(const char *who, s32 objId, s32 kind, s32 front); /* (testing) */
+        BtlScene_PortTraceDraw("quad", em->objId, em->kind, (em->flags & EFT_PART9_VIEWONLY) != 0);
+    }
+#endif
     if (BtlScene_IsEffectHidden(em->objId, em->kind)) {
         return;
     }

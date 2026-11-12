@@ -424,6 +424,45 @@ s32 BtlScene_IsCharInView(s32 objId) {
     return BtlCharApi_IsCamShown(objId);
 }
 
+#ifdef PORT
+/* BT3_TRACE_KIBLAST (testing, part 71): a particle renderer's decision for a fighter's effect in the view being drawn,
+   while a connected sequence runs: one line per (frame, renderer, view, object, kind, answer). Drawing only. */
+void BtlScene_PortTraceDraw(const char *who, s32 objId, s32 kind, s32 front) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern int fflush(void *f);
+    extern s32 BtlChar_GetFrame(void);
+    extern s32 BtlCam_PortCurView(void);
+    extern int Bt3TagTeam_SeqPartner(int i);
+    static s32 on = -1, said, lastKey[64];
+    s32 k, seq = 0, hidden, notInView, key, slot;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_KIBLAST") != NULL;
+    }
+    if (!on || said > 4000 || objId < 0 || objId > 3) {
+        return;
+    }
+    for (k = 0; k < 4; k++) {
+        seq |= Bt3TagTeam_SeqPartner(k) >= 0;
+    }
+    if (!seq) {
+        return;
+    }
+    hidden = BtlScene_IsEffectHidden(objId, kind);
+    notInView = !hidden && front && !BtlScene_IsCharInView(objId);
+    slot = (who[0] & 3) * 16 + (BtlCam_PortCurView() & 3) * 4 + (objId & 3);
+    key = BtlChar_GetFrame() * 64 + kind * 4 + hidden * 2 + notInView;
+    if (lastKey[slot] == key) {
+        return;
+    }
+    lastKey[slot] = key;
+    said++;
+    printf("bt3: kiblast: frame %d %s view %d object %d kind %d front %d: %s%c", (int)BtlChar_GetFrame(), who,
+           (int)BtlCam_PortCurView(), (int)objId, (int)kind, (int)front, hidden ? "HIDDEN" : notInView ? "NOT IN VIEW" : "drawn", 10);
+    fflush((void *)0);
+}
+#endif
+
 /* Returns 1 on stages 3, 15, 16, 24, 26, 30 and 32, else byte 0x58 of the block at 0x31C4A0. */
 s32 BtlScene_IsStageFlagOn(void) {
     u8 *p;
@@ -649,7 +688,7 @@ s32 BtlScene_IsEffectHidden(s32 objId, s32 kind) {
                     }
                 }
             }
-            return result;
+            goto port_out;
         }
 #endif
         if (BtlCharApi_AnyCamPriority()) {
@@ -660,6 +699,27 @@ s32 BtlScene_IsEffectHidden(s32 objId, s32 kind) {
             result = 1;
         }
     }
+#ifdef PORT
+port_out:
+    {   /* BT3_TRACE_KIBLAST (testing, part 71): each change of the answer for a fighter object and kind */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern int fflush(void *f);
+        extern s32 BtlChar_GetFrame(void);
+        extern s32 BtlCharApi_AnyFrozen(void);
+        static s32 on = -1, last[8][8];
+        if (on < 0) {
+            on = getenv("BT3_TRACE_KIBLAST") != NULL;
+        }
+        if (on && objId >= 0 && objId < 8 && kind >= 0 && kind < 8 && last[objId][kind] != result + 1) {
+            last[objId][kind] = result + 1;
+            printf("bt3: kiblast: frame %d effects of object %d kind %d %s (owner hidden %d, any stopped %d, any camera priority %d, changing %d)%c",
+                   (int)BtlChar_GetFrame(), (int)objId, (int)kind, result ? "HIDDEN" : "shown", (int)BtlCharApi_IsHidden(objId),
+                   (int)BtlCharApi_AnyFrozen(), (int)BtlCharApi_AnyCamPriority(), (int)BtlCharApi_IsChanging(objId), 10);
+            fflush((void *)0);
+        }
+    }
+#endif
     return result;
 }
 #endif

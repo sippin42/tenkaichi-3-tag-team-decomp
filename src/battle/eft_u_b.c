@@ -1307,6 +1307,12 @@ void EftPtcl_Draw(EftVTask *task) {
     EftPtclWork *w = task->work;
     EftPtclDef *def = w->arg.def;
 
+#ifdef PORT
+    {
+        extern void BtlScene_PortTraceDraw(const char *who, s32 objId, s32 kind, s32 front); /* (testing) */
+        BtlScene_PortTraceDraw("ptcl", w->arg.objId, w->type, (w->flags & EFT_PTCL_FRONT) != 0);
+    }
+#endif
     if (BtlScene_IsEffectHidden(w->arg.objId, w->type)) {
         return;
     }

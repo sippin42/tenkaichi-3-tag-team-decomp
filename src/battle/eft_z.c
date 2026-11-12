@@ -668,6 +668,12 @@ void EftBill_Draw(EftZTask *task) {
     EftBill *w = task->work;
     EftBillDef *def = w->arg.def;
 
+#ifdef PORT
+    {
+        extern void BtlScene_PortTraceDraw(const char *who, s32 objId, s32 kind, s32 front); /* (testing) */
+        BtlScene_PortTraceDraw("bill", w->arg.chr, w->type, (w->flags & EFT_BILL_FRONT) != 0);
+    }
+#endif
     if (BtlScene_IsEffectHidden(w->arg.chr, w->type)) {
         return;
     }

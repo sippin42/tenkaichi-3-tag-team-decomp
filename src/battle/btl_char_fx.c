@@ -1496,8 +1496,9 @@ void BtlFx_FireKiBlast(FxChr *chr) {
                     on = getenv("BT3_TRACE_KIBLAST") != NULL;
                 }
                 if (on) {
-                    printf("bt3: kiblast: frame %d fired by object %d, type %d (%s)%c", (int)BtlChar_GetFrame(), (int)chr->objId,
-                           (int)arg.type, arg.type == 2 ? "model EftKiObj" : arg.type == 3 ? "bomb EftKiBomb" :
+                    extern unsigned gGsFrame; /* the picture number BT3_SHOT_FROM / _TO count */
+                    printf("bt3: kiblast: frame %d (picture %u) fired by object %d, type %d (%s)%c", (int)BtlChar_GetFrame(), gGsFrame,
+                           (int)chr->objId, (int)arg.type, arg.type == 2 ? "model EftKiObj" : arg.type == 3 ? "bomb EftKiBomb" :
                            arg.type >= 4 ? "disc" : "particles EftKiBlast", 10);
                     fflush((void *)0);
                 }

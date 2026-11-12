@@ -1230,6 +1230,22 @@ void EftKiBlast_SpawnParts(s32 objId, EftRTask *task, EftRSet *set, s32 reset) {
                     f = EftEmit_GetResetFlags(set, &w->state, part, sub);
                 }
                 if (f != 0) {
+#ifdef PORT
+                    {   /* BT3_TRACE_KIBLAST (testing, part 71): each particle group a ki blast emits, with its spawn flags */
+                        extern char *getenv(const char *);
+                        extern int printf(const char *, ...);
+                        extern s32 BtlChar_GetFrame(void);
+                        static s32 on = -1, said;
+                        if (on < 0) {
+                            on = getenv("BT3_TRACE_KIBLAST") != NULL;
+                        }
+                        if (on && said < 3000) {
+                            said++;
+                            printf("bt3: kiblast: frame %d blast of object %d spawns group %d emitter %d flags 0x%X%c",
+                                   (int)BtlChar_GetFrame(), (int)objId, (int)part, (int)sub, (unsigned)f, 10);
+                        }
+                    }
+#endif
                     EftEmit_Spawn(set, &w->state, &w->nodes, &w->pose.pos, &w->pose.dir, objId, 0, 0, part, sub, f,
                                   w->radius);
                 }

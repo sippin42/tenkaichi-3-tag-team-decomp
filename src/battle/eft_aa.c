@@ -1653,6 +1653,13 @@ void EftAnimPart_Draw(EftAaTask *task) {
     s32 chr = w->arg.chr;
     s32 other = 0;
 
+#ifdef PORT
+    {
+        extern void BtlScene_PortTraceDraw(const char *who, s32 objId, s32 kind, s32 front); /* (testing) */
+        BtlScene_PortTraceDraw(EftCam_IsActive() ? "anim/eftcam" : "anim", chr, w->type,
+                               w->arg.mode == 1 || w->arg.mode == 3 || w->arg.mode == 8);
+    }
+#endif
     if (BtlScene_IsEffectHidden(chr, w->type)) {
         return;
     }
