@@ -341,6 +341,31 @@ void BtlAiMgr_Update(void) {
             if (on < 0) {
                 on = getenv("BT3_TRACE_AI") != NULL;
             }
+            {   /* (part 75) per fighter: stretches of more than 120 AI frames with no input at all, the longest, and the
+                   share of frames with UP held; summed up every 600 AI frames */
+                static s32 streak[4], stalls[4], longest[4], ups[4], frames[4];
+                if (on && i < 4) {
+                    s32 none = s->out.buttons == 0 && s->out.stickX == 0.0f && s->out.stickY == 0.0f;
+                    frames[i]++;
+                    ups[i] += (s->out.buttons & 0x10) != 0;
+                    if (none) {
+                        streak[i]++;
+                        if (streak[i] > longest[i]) {
+                            longest[i] = streak[i];
+                        }
+                    } else {
+                        if (streak[i] > 120) {
+                            stalls[i]++;
+                        }
+                        streak[i] = 0;
+                    }
+                    if (gBtlAi->frame % 600 == 0) {
+                        printf("bt3: ai: summary frame %d fighter %d: stalls>120 %d (now %d frames without input), longest %d, UP held %d of %d frames%c",
+                               (int)BtlChar_GetFrame(), (int)i, (int)(stalls[i] + (streak[i] > 120)), (int)streak[i],
+                               (int)longest[i], (int)ups[i], (int)frames[i], 10);
+                    }
+                }
+            }
             if (on && gBtlAi->frame % 60 == 0) {
                 printf("bt3: ai: frame %d fighter %d obj %d injected %d param %d buttons 0x%x stick %d %d opp %d | level %d type %d depth %d phase %d step %d timer %d flags 0x%x ruleSet %d cooldown %d dist %d sight %d%c",
                        (int)BtlChar_GetFrame(), (int)i, (int)s->objId, (int)BtlCharApi_IsInputInjected(s->objId),
@@ -516,9 +541,15 @@ s32 BtlAiMove_BuildPath(BtlAiWork *s) {
         extern char *getenv(const char *);
         extern int printf(const char *, ...);
         extern s32 BtlChar_GetFrame(void), StgNav_IsReady(void), StgNav_PortDebug(s32 *ready, s32 *count);
-        static s32 on = -1, said;
+        extern void StgNav_PortCheckGraph(void);
+        extern s32 Battle_GetStage(void);
+        static s32 on = -1, said, checked = -1;
         if (on < 0) {
             on = getenv("BT3_TRACE_AI") != NULL;
+        }
+        if (on && checked != Battle_GetStage()) { /* (once per stage: the graph against the stage's collision) */
+            checked = Battle_GetStage();
+            StgNav_PortCheckGraph();
         }
         if (on && said < 300) {
             s32 rd = -9, cnt = -9, bind = StgNav_PortDebug(&rd, &cnt);
