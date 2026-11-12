@@ -38,6 +38,91 @@ s32 StgNav_IsReady(void) {
     return BtlStage_IsReady() != 0;
 }
 
+#ifdef PORT
+/* (part 75, the owner's go, playtest 2026-11-12: CPUs standing still) The split-screen stage models (files 0x198 + stage)
+   carry no navigation graph; the full-screen ones (0x171 + stage) do (member 16 of the pack, the same stage). The
+   console used the split-screen models only for its 2-player human versus, where no AI runs; every Tag Team fight is
+   split screen, and its CPUs, finding no path round a rock, stood still for good (btl_ai_mgr.c BtlAiMove_Check). The
+   graph member of the full-screen model is read, byte for byte, into the stage buffer right after the split-screen
+   model (the buffer is sized for the larger full-screen models, so there is room; nothing else of that file is
+   loaded), and bound from there: the same way points the console's own CPU fight on that stage uses. In the stage
+   buffer it is game memory like the original's (saved / rolled back with it). Read again at every bind (battle start,
+   stage change). NULL: not a disc stage in split screen, or it does not fit / cannot be read. */
+#define STGNAV_PORT_FILE_FULL 0x171  /* BTL_FILE_STAGE, battle_work.h */
+#define STGNAV_PORT_FILE_SPLIT 0x198 /* BTL_FILE_STAGE_SPLIT */
+static StgNavData *StgNav_PortGraphFromFull(u32 *file) {
+    extern s32 Battle_IsSplitScreen(void);
+    extern long Port_GameFileSize(int id);
+    extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    s32 stage = Battle_GetStage();
+    s32 bufSize = *(s32 *)((u8 *)gCommonRes + 0x20 + 0x2C); /* BattleRes.stageSize */
+    u32 range[2];
+    long splitSize;
+    u32 place;
+    u8 *dst;
+
+    if (!Battle_IsSplitScreen() || stage < 0 || stage >= 0x24) {
+        return NULL;
+    }
+    if (getenv("BT3_TEST_NAV_OFF") != NULL) { /* (testing: the old behaviour, no graph in split screen, to compare) */
+        return NULL;
+    }
+    splitSize = Port_GameFileSize(STGNAV_PORT_FILE_SPLIT + stage);
+    if (splitSize <= 0 || Port_GameFileReadAt(STGNAV_PORT_FILE_FULL + stage, 0x40, range, 8) != 8 || range[1] <= range[0]) {
+        return NULL;
+    }
+    place = ((u32)splitSize + 0x3F) & ~0x3Fu;
+    if (place + (range[1] - range[0]) > (u32)bufSize) {
+        return NULL;
+    }
+    dst = (u8 *)file + place;
+    if (Port_GameFileReadAt(STGNAV_PORT_FILE_FULL + stage, (long)range[0], dst, (int)(range[1] - range[0])) !=
+        (int)(range[1] - range[0])) {
+        return NULL;
+    }
+    if (getenv("BT3_TRACE_AI") != NULL) { /* (testing) */
+        printf("bt3: ai: stage %d: navigation graph of the full-screen model (%u bytes, %d way points) bound after the split-screen model%c",
+               (int)stage, (unsigned)(range[1] - range[0]), (int)((StgNavData *)dst)->count, 10);
+    }
+    return (StgNavData *)dst;
+}
+#endif
+
+#ifdef PORT
+/* (testing, part 75, BT3_TRACE_AI) Checks the bound graph against the loaded stage's collision: every link between two
+   usable way points, 20 units above both, is tested with the stage line test; prints how many are blocked. A graph
+   made for another geometry or scale would have many links through rock or ground. */
+void StgNav_PortCheckGraph(void) {
+    s32 i, k, links = 0, blocked = 0;
+    StgColSeg seg;
+
+    if (!StgNav_IsReady()) {
+        return;
+    }
+    for (i = 0; i < gStgNav->data->count; i++) {
+        StgNavNode *a = &gStgNav->data->nodes[i];
+        for (k = 0; k < 8; k++) {
+            StgNavNode *b;
+            if (a->link[k] < 0 || a->link[k] >= gStgNav->data->count) {
+                continue;
+            }
+            b = &gStgNav->data->nodes[a->link[k]];
+            Vec4_Set(&seg.a, a->pos.v[0], a->pos.v[1] - 20.0f, a->pos.v[2], 1.0f);
+            Vec4_Set(&seg.b, b->pos.v[0], b->pos.v[1] - 20.0f, b->pos.v[2], 1.0f);
+            links++;
+            blocked += StgCol_TraceSegment(&seg) != 0;
+        }
+    }
+    {
+        extern int printf(const char *, ...);
+        printf("bt3: ai: graph check: stage %d, %d way points, %d links, %d blocked by the loaded stage's collision%c",
+               (int)Battle_GetStage(), (int)gStgNav->data->count, (int)links, (int)blocked, 10);
+    }
+}
+#endif
+
 /* Binds the graph of the loaded stage file (header words +0x40 / +0x44: start and end offset of the member).
    0 on success, -1 already bound, -2 the stage has no graph, -3 wrong version. */
 s32 StgNav_Bind(void) {
@@ -53,9 +138,20 @@ s32 StgNav_Bind(void) {
     start = file[0x10];
     end = file[0x11];
     data = (StgNavData *)&file[start / 4];
+#ifdef PORT
+    if (end == start) {
+        data = StgNav_PortGraphFromFull(file);
+        if (data != NULL) {
+            goto bind;
+        }
+    }
+#endif
     if (end == start) {
         return -2;
     }
+#ifdef PORT
+bind:
+#endif
     gStgNav->data = data;
     gStgNav->data->nodes = (StgNavNode *)((u8 *)data + 0x10);
     if (gStgNav->data->version != 1) {

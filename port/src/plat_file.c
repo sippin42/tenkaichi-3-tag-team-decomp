@@ -80,6 +80,27 @@ static const char *alias_target(const char *rel) {
     return NULL;
 }
 
+/* (part 75) The game's file `id` (File_OpenById's numbering: 1..0xD47 partition 1, the rest partition 2): its size in
+   bytes (-1 missing), and `bytes` of it read at `offset` (the count read). For code that needs a piece of a file the
+   game does not load (the stage navigation graph of the full-screen stage model, eft_det_b_b.c). */
+static void game_rel(int id, char *rel, size_t n) {
+    int pt = id <= 0 ? 0 : id < 0xD48 ? 1 : 2;
+    int fl = id <= 0 ? id : id < 0xD48 ? id - 1 : id - 0xD48;
+    snprintf(rel, n, "%s/%05d.bin", sPartDir[pt], fl);
+}
+
+long Port_GameFileSize(int id) {
+    char rel[128];
+    game_rel(id, rel, sizeof(rel));
+    return Port_FileSize(rel);
+}
+
+int Port_GameFileReadAt(int id, long offset, void *buf, int bytes) {
+    char rel[128];
+    game_rel(id, rel, sizeof(rel));
+    return (int)Port_FileReadAt(rel, offset, buf, (size_t)bytes);
+}
+
 static PortFile *open_rel(const char *rel) {
     PortFile *f;
     long size = Port_FileSize(rel); /* (says so itself when the file is missing) */
