@@ -301,6 +301,17 @@ void BtlClash_SetPathCut(s32 holder, s32 n) {
 }
 
 #ifdef PORT
+/* BT3_TEST_CLASHFIX_OLD=1 (testing, part 79): the two orientation fixes of P0 off (struggle point and end camera as
+   before), to compare */
+static s32 BtlClash_PortOldFix(void) {
+    extern char *getenv(const char *);
+    static s32 old = -1;
+    if (old < 0) {
+        old = getenv("BT3_TEST_CLASHFIX_OLD") != NULL;
+    }
+    return old;
+}
+
 /* (Tag Team, playtest 2026-11-09g #3: the balance of the clash slot that fighter object objId is in, for its beam
    struggle (eft_r.c); the console's single clash balance is slot 0's) */
 f32 BtlClash_PortBiasOf(s32 objId) {
@@ -309,7 +320,10 @@ f32 BtlClash_PortBiasOf(s32 objId) {
     for (slot = 0; slot < ClashSlotCount(); slot++) {
         ClashPair(slot, &lo, &hi);
         if (f == lo || f == hi) {
-            return gBtlChars->clashA[slot].bias;
+            /* (part 79, P0: the slot's bias is lo's point of view -- lead > 0 = lo winning. The struggle puts its team-0
+               fighter in rec[0] and reads the bias for it, so when that fighter is the pair's hi (pair 1-2: lo = 1 is
+               team 1) the sign is flipped. Pairs 0-x and 2-3 have lo = team 0: unchanged.) */
+            return f == lo || BtlClash_PortOldFix() ? gBtlChars->clashA[slot].bias : -gBtlChars->clashA[slot].bias;
         }
     }
     return gBtlChars->clashA[0].bias;
@@ -471,8 +485,27 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
             }
             BtlChar_RaiseFirstClash(winner);
             c->winner = winner->player;
+#ifdef PORT
+            {   /* BT3_TRACE_SEQ (testing, part 79): who won the clash of blows and around whom the end camera orbits */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                if (getenv("BT3_TRACE_SEQ") != NULL) {
+                    s32 cam = c->winner == (BtlClash_PortOldFix() ? 0 : chr0->player) ? hi : lo;
+                    s32 won = winner == chr0 ? lo : hi;
+                    printf("bt3: clash %d: %d-%d won by fighter %d (side %d, lead %d), end camera orbits %d (the %s)%c", (int)slot,
+                           (int)lo, (int)hi, (int)won, (int)c->winner, (int)c->lead, (int)cam, cam == won ? "WINNER" : "loser", 10);
+                }
+            }
+#endif
         }
+#ifdef PORT
+        /* (part 79, P0: the end camera orbits the loser. winner is the winner's side (its `player`, 0 / 1); the console
+           compared it with side 0 -- its lo's. For pair 1-2 lo is fighter 1, side 1: when fighter 2 won the camera
+           orbited fighter 2, the winner. Compared with lo's own side: unchanged for every pair whose lo is side 0.) */
+        if (c->winner == (BtlClash_PortOldFix() ? 0 : chr0->player)) {
+#else
         if (c->winner == 0) {
+#endif
             BtlClash_SetOrbitCut(hi, 0, 0);
         } else {
             BtlClash_SetOrbitCut(lo, 1, 0);
