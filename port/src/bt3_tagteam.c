@@ -444,7 +444,21 @@ int Bt3TagTeam_SeqCamera(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
         return 0;
     }
-    return sSeqPartner[i] >= 0 || sSeqRecent[i] > 0;
+    if (sSeqPartner[i] >= 0) {
+        return 1;
+    }
+    /* (part 72, playtest 2026-11-12, 1h: a CPU's power cast within the 4 s after its connected sequence ended stopped
+       everyone -- its pre-cinematic, BtlChars_UpdateFreeze: level 2 hit-stop, no sequence partner -- but its camera did
+       not compete for the full screen: the cinematic played in its own view, hidden in 1h / team / com, and the screen
+       showed the frozen fight until the 4 s ran out, then the rest of the cinematic. A sequence ends only when neither
+       fighter is in a technique or skill of its own (Bt3TagTeam_UpdateSequences), so a technique or skill running in that
+       window is a new one: its pre-cinematic takes the full screen, as the freeze already says. sTechLock (part 61, set when
+       the technique's input is accepted) covers the first frame, before the technique action itself.) */
+    if (sSeqRecent[i] > 0) {
+        int obj = BtlChar_GetObjId(i);
+        return !BtlCharApi_IsInTechnique(obj) && !BtlCharApi_IsInSkill(obj) && sTechLock[i] == 0;
+    }
+    return 0;
 }
 
 /* 1 when fighter `who` may not be hit by fighter `by`: it is in a connected sequence with someone else. */
