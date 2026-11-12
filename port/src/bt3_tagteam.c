@@ -969,7 +969,8 @@ void Bt3TagTeam_PortUpdateFollow(void) {
             }
         }
         if (n != sFollow && getenv("BT3_TRACE_FOLLOW") != 0) { /* (testing) */
-            printf("bt3: follow: fighter %d -> %d at fight frame %d%c", sFollow, n, f, 10);
+            extern unsigned gGsFrame; /* (the picture number BT3_SHOT_FROM / _TO count) */
+            printf("bt3: follow: fighter %d -> %d at fight frame %d picture %u%c", sFollow, n, f, gGsFrame, 10);
         }
         sFollow = n;
         sFollowOut = 0;

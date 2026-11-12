@@ -413,7 +413,9 @@ static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fig
 /* (playtest 2026-11-09i #3, the owner's rule: in every quadrant the quadrant's own fighter on the LEFT panel (side 0)
    and its target on the right (side 1); the right-hand quadrants had their own fighter on the right, by team) */
 static s32 Hud_PortBankFighter(s32 bank, s32 side) {
-    extern int Bt3TagTeam_ViewFighterOwn(int view); /* (part 73: not the COM spectator's choice: the HUD stays as it was) */
+    /* (part 73: the game's own view fighter, not the COM spectator's choice: each bank stays its fighter's panel; part 74
+       shows the followed fighter's bank instead) */
+    extern int Bt3TagTeam_ViewFighterOwn(int view);
     if (side != 0 && Bt3TagTeam_ViewFighterOwn(bank) != bank) {
         return Bt3TagTeam_ViewFighterOwn(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
     }
@@ -874,10 +876,16 @@ static s32 sPortHudLow;
 static s32 sPortHudTicked; /* (part 67 C, Hud_PortTickRest) */
 
 /* Starts drawing into quadrant q (0 top left, 1 top right, 2 bottom left, 3 bottom right). */
+static s32 sPortHudPlace = -1; /* (part 74: the view whose place a bank is drawn in, when not its own) */
 static void Hud_PortQuadBegin(s32 q) {
     HudMtx m;
     f32 s = HUD_QUAD_SCALE;
-    s32 low = Bt3TagTeam_ViewIsHalf(q) ? sPortHudLow : (q & 2) != 0;
+    s32 low;
+
+    if (sPortHudPlace >= 0) {
+        q = sPortHudPlace;
+    }
+    low = Bt3TagTeam_ViewIsHalf(q) ? sPortHudLow : (q & 2) != 0;
 
     /* about the quadrant's centre (128 / 384, 112 / 336): at 0.5 the frame's (0, 0) .. (512, 448) is the quarter */
     gPortHudQuadS = s;
@@ -943,7 +951,7 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
         }
     }
     if (gHud->flags & HUD_SHOW_TIMER) {
-        if (q0 == 0) {
+        if (q0 == 0 || sPortHudPlace >= 0) { /* (part 74: the spectator draws one bank, maybe not bank 0) */
             HudNode_Update(gHud->timer); /* (once a frame: its state is not banked) */
         }
         for (q = q0; q < q1; q++) {
@@ -1022,13 +1030,38 @@ static void Hud_PortTickRest(void) {
             HudGauge_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->gauge);
             HudCombo_PortTickText(s); /* (part 73: its technique names run out too, hud_c_b.c) */
+            if (Battle_GetMode() != 1) { /* (part 74: the team panel too: no catch-up when the spectator shows it) */
+                HudTeam_SelectSide(Hud_PortFighterDataSide(s));
+                HudNode_Update(gHud->team);
+            }
         }
         Hud_PortBankSwap(b);
     }
 }
 
 static void Hud_PortDrawQuads(void) {
+    extern int Bt3TagTeam_PortFollowed(void);
+    s32 follow = Bt3TagTeam_PortFollowed();
+
     sPortHudDrawBank = 0;
+    if (follow >= 0 && follow < HUD_PORT_BANKS && Bt3TagTeam_ViewShown(0)) {
+        /* (part 74, playtest 2026-11-12: the COM spectator's one view shows the HUD of the fighter it follows -- that
+           fighter's own panel left, its target right, as its own view would -- drawn in view 0's place. Every bank's
+           parts run every frame (Hud_PortTickRest), so a switch shows settled gauges, no damage trail.) */
+        if (follow > 0) {
+            Hud_PortBankSwap(follow);
+            Hud_ClearTexMarks();
+        }
+        sPortHudDrawBank = follow;
+        sPortHudPlace = 0;
+        Hud_PortDrawQuadsBank(follow);
+        sPortHudPlace = -1;
+        sPortHudDrawBank = 0;
+        if (follow > 0) {
+            Hud_PortBankSwap(follow);
+        }
+        goto notice;
+    }
     if (Bt3TagTeam_ViewShown(0)) { /* (match setup: fighter 0 always has a view today; guarded all the same) */
         Hud_PortDrawQuadsBank(0);
     }
@@ -1050,6 +1083,7 @@ static void Hud_PortDrawQuads(void) {
         }
         sPortHudDrawBank = 0;
     }
+notice:
     if (gHud->flags & HUD_SHOW_NOTICE) {
         Port_GsMarker(PORT_2D_CENTER);
         HudNode_Update(gHud->notice);
