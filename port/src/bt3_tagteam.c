@@ -145,6 +145,38 @@ int Bt3TagTeam_AssistTakeOver(int a) {
     return 1;
 }
 
+/* (part 81) The struggle fighter a assisted is resolved: its assist action is over (its own action runs again: the
+   neutral one, or the loss 0x104 for a losing side), but it stays a MEMBER of the pair's sequence until that sequence
+   ends -- in the pair's freeze, the torn-clothes stop (BtlChange_PortPairMask) and the shield, as the losing fighter
+   it fell with (the ISO's 173-175 lesson: an assistant dropped from the sequence while its loss cut and level-2
+   hit-stop run would stop everyone as a pre-cinematic). */
+void Bt3TagTeam_FinishAssist(int a) {
+    if (a >= 0 && a < 4) {
+        sAssistLive[a] = 0;
+        sAssistEnemy[a] = -1;
+    }
+}
+
+/* (part 81) 1 while fighter a's assist action runs (joined, struggle not resolved yet). */
+int Bt3TagTeam_AssistActive(int a) {
+    return a >= 0 && a < 4 && sAssistOf[a] >= 0 && sAssistLive[a];
+}
+
+/* (part 81) 1 while an assistant of fighter a or b still plays its own part of the clash's end (its loss action
+   0x104, a camera cut or cinematic of its own): the pair's sequence does not end before it. */
+static int Bt3TagTeam_InOwnSequence(int i); /* (below) */
+static int Bt3TagTeam_AssistBusy(int a, int b) {
+    extern int BtlAct_GetCurrent(void *chr);
+    int j;
+    for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
+        if (sAssistOf[j] >= 0 && (sAssistOf[j] == a || sAssistOf[j] == b) &&
+            (sAssistLive[j] || Bt3TagTeam_InOwnSequence(j) || BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
     int j;
@@ -408,7 +440,7 @@ void Bt3TagTeam_UpdateSequences(void) {
         /* (with one of the two knocked out, the minimum hold does not apply: the sequence ends with the other's own one,
            and its opponent is a standing fighter again, Bt3TagTeam_GetOpponent) */
         if (p >= 0 && p > i && (sSeqHold[i] == 0 || Bt3TagTeam_IsOut(i) || Bt3TagTeam_IsOut(p)) && !Bt3TagTeam_InOwnSequence(i) &&
-            !Bt3TagTeam_InOwnSequence(p)) {
+            !Bt3TagTeam_InOwnSequence(p) && !Bt3TagTeam_AssistBusy(i, p) /* (part 81) */) {
             Bt3TagTeam_DropAssists(i, p); /* (part 79) */
             sSeqPartner[i] = sSeqPartner[p] = -1;
             sSeqRecent[i] = sSeqRecent[p] = 120;

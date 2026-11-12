@@ -612,6 +612,12 @@ void BtlCam_UpdateView(s32 side) {
         /* (part 79, P1: any member of the sequence -- the partner first, then an assistant -- whose camera has the cut;
            with the pair alone this is the partner as before) */
         s32 mask = f >= 0 ? Bt3TagTeam_SeqMask(f) : 0, g;
+        if (f >= 0 && Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) <= 8) {
+            /* (part 81, as the ISO's patch 170: while the assistant vanishes its quadrant stays on its OWN camera -- it
+               sees itself disappear --, and cuts to the clash when it reappears beside its teammate) */
+            mask = 0;
+            p = -1;
+        }
         if (p < 0 && mask != 0) {
             p = Bt3TagTeam_AssistOf(f); /* (an assistant: the fighter it assists) */
             /* (part 80, the supervisor's rule: an assistant's view shows another ASSISTANT's cut first -- the leading

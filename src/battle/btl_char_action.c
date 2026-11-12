@@ -1351,7 +1351,7 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
 static s32 BtlAct_PortAssist(BtlActChr *chr) {
     extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_GetRealObjId(int f);
     extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistFrame(int a), Bt3TagTeam_AssistSlot(int a);
-    extern int Bt3TagTeam_AssistEnemy(int a), Bt3TagTeam_AssistTakeOver(int a);
+    extern int Bt3TagTeam_AssistEnemy(int a), Bt3TagTeam_AssistTakeOver(int a), Bt3TagTeam_AssistActive(int a);
     extern void Bt3TagTeam_AssistTick(int a);
     extern void BtlClash_PortAssistMash(s32 a);
     extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
@@ -1368,12 +1368,15 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
     if (f < 0 || f >= 4) {
         return 0;
     }
-    if (Bt3TagTeam_AssistTakeOver(f)) { /* (the assist is over: back to the neutral action) */
-        BtlAct_Request(chr, 0xB);
+    if (Bt3TagTeam_AssistTakeOver(f)) { /* (the assist ended before its struggle was resolved: back to neutral) */
+        if (chr->act.request == -1) {
+            BtlAct_Request(chr, 0xB);
+        }
         return 0;
     }
     ally = Bt3TagTeam_AssistOf(f);
-    if (ally < 0 || chr->act.current != 0xB || chr->act.request != -1) {
+    /* (part 81: once its struggle is resolved, Bt3TagTeam_FinishAssist, its own action runs: neutral, or the loss) */
+    if (ally < 0 || !Bt3TagTeam_AssistActive(f) || chr->act.current != 0xB || chr->act.request != -1) {
         return 0; /* (not assisting, or the switch to 0xB is still to be made by the dispatcher) */
     }
     chr->act.request = -1;
@@ -1384,13 +1387,24 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
     BtlAnim_FlushRequestKeep(chr);
     BtlAnim_FlushSubToMain(chr);
     BtlChar_ApplyRootYaw(chr);
+    if (frame == 0 || frame == 8) { /* BT3_TRACE_ASSIST (testing, part 81): where it vanishes / reappears */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_ASSIST") != NULL) {
+            Vec4 at;
+            BtlCharApi_GetBasePos(chr->objId, &at);
+            printf("bt3: assist: fighter %d %s at (%d, %d, %d): teleport effect + sound requested%c", (int)f,
+                   frame == 0 ? "vanishes" : "reappears (before the warp)", (int)at.x, (int)at.y, (int)at.z, 10);
+        }
+    }
     if (frame == 0) {
         BtlAnim_Play(chr, 0xF6, 0.1f);
         BtlChar_SetFxBit(chr, 0xC);
         BtlCharSnd_PlayCommon(chr, 0x20);
     } else if (frame < 8) {
-        if (BtlAnim_Advance(chr, 0)) {
-            BtlChar_SetFlag(chr, 0xB); /* (hidden, as the clash C vanish) */
+        BtlAnim_Advance(chr, 0);
+        if (frame >= 2) {
+            BtlChar_SetFlag(chr, 0xB); /* (part 81: hidden from frame 2 on, as the high-speed vanish dodge, btl_act_a.c) */
         }
     } else if (frame == 8) {
         Vec4 a, e, d, p;
@@ -1414,6 +1428,7 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         p.w = 1.0f;
         BtlChar_PortWarp(chr, &p);
         BtlChar_SetFxBit(chr, 0xC);
+        BtlCharSnd_PlayCommon(chr, 0x20); /* (part 81: the teleport sound again where it reappears, as the ISO) */
         BtlAnim_Play(chr, (slot < 2 || slot > 4 ? 2 : slot) * 0x22 + 0xC1 + 3, 0.0f);
     } else {
         BtlAnim_AdvanceLoop(chr, 0);
