@@ -65,6 +65,30 @@ s32 StgNav_Bind(void) {
     return 0;
 }
 
+#ifdef PORT
+/* (testing, part 73: BT3_TRACE_AI) the graph's state: gStgNav->ready, its node count, and what binding the loaded stage
+   file now would answer (0 bound, -1 already, -2 no graph in the file, -3 wrong version), without binding it. */
+s32 StgNav_PortDebug(s32 *ready, s32 *count) {
+    u32 *file;
+    StgNavData *data;
+
+    if (gStgNav == NULL) {
+        return -9;
+    }
+    *ready = gStgNav->ready;
+    *count = gStgNav->data != NULL ? gStgNav->data->count : -1;
+    file = STGNAV_RES->stageFile;
+    if (file == NULL) {
+        return -8;
+    }
+    if (file[0x11] == file[0x10]) {
+        return -2;
+    }
+    data = (StgNavData *)&file[file[0x10] / 4];
+    return data->version != 1 ? -3 : gStgNav->ready == 1 ? -1 : 0;
+}
+#endif
+
 /* Frees the manager and its two lists. */
 void StgNav_Term(void) {
     if (gStgNav != NULL) {

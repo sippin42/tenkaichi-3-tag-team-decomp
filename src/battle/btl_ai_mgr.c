@@ -332,6 +332,25 @@ void BtlAiMgr_Update(void) {
             BtlAi_RunSeq(s);
             BtlAi_SendInput(s);
         }
+#ifdef PORT
+        {   /* BT3_TRACE_AI (testing, part 73): every 60 AI frames, each fighter's AI: run or not and what it sends */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            static s32 on = -1;
+            if (on < 0) {
+                on = getenv("BT3_TRACE_AI") != NULL;
+            }
+            if (on && gBtlAi->frame % 60 == 0) {
+                printf("bt3: ai: frame %d fighter %d obj %d injected %d param %d buttons 0x%x stick %d %d opp %d | level %d type %d depth %d phase %d step %d timer %d flags 0x%x ruleSet %d cooldown %d dist %d sight %d%c",
+                       (int)BtlChar_GetFrame(), (int)i, (int)s->objId, (int)BtlCharApi_IsInputInjected(s->objId),
+                       s->param != NULL, (unsigned)s->out.buttons, (int)(s->out.stickX * 100), (int)(s->out.stickY * 100),
+                       Bt3TagTeam_GetOpponent(i), (int)s->level, (int)s->type, (int)s->seq.depth, (int)s->seq.phase,
+                       (int)s->seq.step, (int)s->seq.timer, (unsigned)s->seq.flags, (int)s->seq.ruleSet,
+                       (int)s->plan.cooldown, (int)gBtlAi->dist, (int)gBtlAi->sight, 10);
+            }
+        }
+#endif
     }
 }
 
@@ -492,6 +511,25 @@ s32 BtlAiMove_BuildPath(BtlAiWork *s) {
 
     BtlCharApi_GetPos(s->objId, &pos);
     StgNav_FindPath(&pos, &s->move.target, path);
+#ifdef PORT
+    {   /* BT3_TRACE_AI (testing, part 73): each path asked of the stage graph */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void), StgNav_IsReady(void), StgNav_PortDebug(s32 *ready, s32 *count);
+        static s32 on = -1, said;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_AI") != NULL;
+        }
+        if (on && said < 300) {
+            s32 rd = -9, cnt = -9, bind = StgNav_PortDebug(&rd, &cnt);
+            said++;
+            printf("bt3: ai: frame %d obj %d path of %d points (graph ready %d / %d, nodes %d, bind %d) from %d %d %d to %d %d %d%c",
+                   (int)BtlChar_GetFrame(), (int)s->objId, (int)path->count, (int)StgNav_IsReady(), (int)rd, (int)cnt,
+                   (int)bind, (int)pos.x, (int)pos.y, (int)pos.z, (int)s->move.target.x, (int)s->move.target.y,
+                   (int)s->move.target.z, 10);
+        }
+    }
+#endif
     m->pathTimer = 60;
     if (path->count > 0) {
         Vec3_Sub(&d, (BtlAiVec *)&path->pts[path->count - 1], &pos);
