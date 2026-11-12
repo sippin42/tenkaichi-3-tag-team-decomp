@@ -1335,10 +1335,124 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  *             pop the queue, enter the new one; otherwise three motion-layer steps;
  *   stage 5:  run phase of the (possibly new) action, then gauges and timers.
  */
+#ifdef PORT
+/*
+ * Part 80, the clash assist (btl_char_flag_clash.c BtlClash_PortUpdateAssist): the assistant's action. It stays in the
+ * neutral action 0xB (never a clash action: the other clash slot must not see a second clash) and this replaces that
+ * action's handler while it assists:
+ *   frames 0..7   vanish (the clash C kit: motion 0xF6, the vanish effect and sound), hidden once the motion is over;
+ *   frame 8       reappears beside its teammate (on the side, a little behind), facing the enemy, the vanish effect
+ *                 again, and holds its OWN beam power's firing loop (motion SUPER_ANIM(slot, 3), as a beam struggle);
+ *   from frame 24 every frame a direction is pressed (input 51, the struggle's mash) counts for the teammate.
+ * Requests (hits, inputs, the AI) are dropped meanwhile: everyone in the clash is invulnerable (decision D8; the shield
+ * of the sequence also keeps the free enemies' techniques off). When the assist is over it goes back to 0xB.
+ * Returns 1 when it ran the fighter's action this frame.
+ */
+static s32 BtlAct_PortAssist(BtlActChr *chr) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_GetRealObjId(int f);
+    extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistFrame(int a), Bt3TagTeam_AssistSlot(int a);
+    extern int Bt3TagTeam_AssistEnemy(int a), Bt3TagTeam_AssistTakeOver(int a);
+    extern void Bt3TagTeam_AssistTick(int a);
+    extern void BtlClash_PortAssistMash(s32 a);
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern void BtlChar_PortWarp(void *c, Vec4 *pos);
+    extern void BtlMove_TurnYaw(BtlActChr *chr, s32 mode, f32 maxStep);
+    extern s32 BtlInput_IsCmdHeld(BtlActChr *chr, u32 mask);
+    extern f32 sqrtf(f32 x);
+    s32 f, ally, frame, slot;
+
+    if (!Bt3TagTeam_Enabled()) {
+        return 0;
+    }
+    f = *(s32 *)((u8 *)chr + 8);
+    if (f < 0 || f >= 4) {
+        return 0;
+    }
+    if (Bt3TagTeam_AssistTakeOver(f)) { /* (the assist is over: back to the neutral action) */
+        BtlAct_Request(chr, 0xB);
+        return 0;
+    }
+    ally = Bt3TagTeam_AssistOf(f);
+    if (ally < 0 || chr->act.current != 0xB || chr->act.request != -1) {
+        return 0; /* (not assisting, or the switch to 0xB is still to be made by the dispatcher) */
+    }
+    chr->act.request = -1;
+    frame = Bt3TagTeam_AssistFrame(f);
+    slot = Bt3TagTeam_AssistSlot(f);
+    BtlChar_SetStage(chr, 4);
+    BtlAnim_FlushRequest(chr); /* (the dispatcher's steps of a frame without a new action) */
+    BtlAnim_FlushRequestKeep(chr);
+    BtlAnim_FlushSubToMain(chr);
+    BtlChar_ApplyRootYaw(chr);
+    if (frame == 0) {
+        BtlAnim_Play(chr, 0xF6, 0.1f);
+        BtlChar_SetFxBit(chr, 0xC);
+        BtlCharSnd_PlayCommon(chr, 0x20);
+    } else if (frame < 8) {
+        if (BtlAnim_Advance(chr, 0)) {
+            BtlChar_SetFlag(chr, 0xB); /* (hidden, as the clash C vanish) */
+        }
+    } else if (frame == 8) {
+        Vec4 a, e, d, p;
+        f32 len;
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(ally), &a);
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(Bt3TagTeam_AssistEnemy(f) >= 0 ? Bt3TagTeam_AssistEnemy(f) : ally), &e);
+        d.x = e.x - a.x;
+        d.z = e.z - a.z;
+        len = sqrtf(d.x * d.x + d.z * d.z);
+        if (len < 1.0f) {
+            d.x = 0.0f;
+            d.z = 1.0f;
+        } else {
+            d.x /= len;
+            d.z /= len;
+        }
+        /* (beside the teammate: 70 units to its side, 15 behind it, at its height) */
+        p.x = a.x + d.z * 70.0f - d.x * 15.0f;
+        p.y = a.y;
+        p.z = a.z - d.x * 70.0f - d.z * 15.0f;
+        p.w = 1.0f;
+        BtlChar_PortWarp(chr, &p);
+        BtlChar_SetFxBit(chr, 0xC);
+        BtlAnim_Play(chr, (slot < 2 || slot > 4 ? 2 : slot) * 0x22 + 0xC1 + 3, 0.0f);
+    } else {
+        BtlAnim_AdvanceLoop(chr, 0);
+        if (frame >= 24 && BtlInput_IsCmdHeld(chr, 0x02000000 /* BTLC_DIR_P: input 51 */)) {
+            BtlClash_PortAssistMash(f);
+        }
+    }
+    if (frame >= 8) {
+        BtlMove_TurnYaw(chr, 2, 3.14159265f);
+        BtlChar_SetFlag(chr, 0xBB);
+        BtlChar_SetFlag(chr, 0x128);
+        BtlChar_SetFxBit(chr, 0x10);
+    }
+    BtlMove_Step(chr, 2, 5, 2, 0.0f, 100.0f * 1000.0f / 3600.0f * (1.0f / 30.0f));
+    BtlMove_ApplyGravity(chr);
+    BtlChar_SetFlag(chr, 0x42);
+    BtlChar_SetFlag(chr, 0x43);
+    BtlChar_SetFlag(chr, 0x44);
+    BtlChar_SetFlag(chr, 0x45);
+    BtlChar_SetFlag(chr, 0x46);
+    BtlChar_SetFlag(chr, 0x134);
+    Bt3TagTeam_AssistTick(f);
+    BtlChar_SetStage(chr, 5);
+    chr->holdAction = 0;
+    BtlAct_UpdateGauges(chr);
+    BtlAct_UpdateTimers(chr);
+    return 1;
+}
+#endif
+
 void BtlAct_Update(BtlActChr *chr) {
     BtlActState *act = &chr->act;
     BtlActHandler *tbl = gBtlActHandlers;
 
+#ifdef PORT
+    if (BtlAct_PortAssist(chr)) { /* (part 80: the clash assistant's action) */
+        return;
+    }
+#endif
     BtlChar_SetStage(chr, 4);
     if (tbl[act->current] != NULL) {
         tbl[act->current](chr, BTLACT_PHASE_DECIDE);

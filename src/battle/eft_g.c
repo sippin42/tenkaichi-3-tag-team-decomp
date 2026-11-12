@@ -1836,3 +1836,25 @@ s32 EftShot_InitSlot(s32 chr, s32 slot, void *pack) {
     EftShot_BuildParam(chr, slot, &c->def[slot], 0);
     return 1;
 }
+
+#ifdef PORT
+/* Part 80 (the clash assist: only a character with a beam power that can start a beam struggle may assist). The
+   technique in slot (2..4) of the character of battle object objId, by its own effect data (the slot's shot
+   definition, the record's "def" that EftHit_ClashTech tests when two shots meet): 1 when it can start a struggle
+   (class not 0, kind 0..2 or 8, no "cannot clash" flag 0x100, byte 9 below 2), 0 when not, -1 when the slot has no
+   shot (a rush, a throw, a transformation...). Reads only. */
+s32 EftShot_PortCanStruggle(s32 objId, s32 slot) {
+    EftShotDef *d;
+    s8 cls;
+    s8 unk9;
+
+    if (gEftShot == NULL || gEftShot->chr == NULL || objId < 0 || objId >= gEftShot->count || slot < 0 ||
+        slot >= EFT_SHOT_SLOTS || gEftShot->chr[objId].slot[slot].pack == NULL) {
+        return -1;
+    }
+    d = &gEftShot->chr[objId].def[slot];
+    cls = d->unk4;
+    unk9 = ((s8 *)d)[9];
+    return cls != 0 && ((d->kind >= 0 && d->kind <= 2) || d->kind == 8) && !(d->flags & 0x100) && unk9 < 2;
+}
+#endif

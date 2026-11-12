@@ -405,6 +405,21 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
         } else {
             BtlClash_SetOrbitCut(hi, 0, 2);
         }
+#ifdef PORT
+        {   /* (part 80, the supervisor's rule for the struggle's close-up on the side taking the lead -- the winner's face
+               firing its power, these 16 frames: the console's "end cut"): the views of the fighters who started the clash
+               show the leading one's face (the cut above: the other's view shows its partner's cut, btl_cam.c); the
+               views of the assistants show the face of the leading side's ASSISTANT, if it has one (its own close-up,
+               here), else the leading fighter's (btl_cam.c BtlCam_UpdateView). Presentation only (camera cuts). */
+            extern int Bt3TagTeam_AssistOf(int a);
+            s32 lead = c->lead > 0 ? lo : hi, a;
+            for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
+                if (Bt3TagTeam_Enabled() && Bt3TagTeam_AssistOf(a) == lead && Bt3TagTeam_AssistFrame(a) > 8) {
+                    BtlClash_SetOrbitCut(a, lead == lo, 2);
+                }
+            }
+        }
+#endif
         c->timer++;
         if (c->timer >= 0x10) {
             c->timer = 0;
@@ -777,6 +792,206 @@ static void BtlClash_UpdateSlot(s32 slot) {
 #endif
 }
 
+#ifdef PORT
+/*
+ * Part 80: the clash assist (user's decisions, ROADMAP_NEXT.md "CLASH ASSIST"), core for humans.
+ * A fighter whose teammate is in a running beam struggle (clash A, states 1..4, both fighters in a struggle of beam
+ * techniques) presses L3+R3 and, when eligible, pays 3 ki bars, vanishes, reappears beside its teammate and holds its
+ * OWN beam power's firing pose facing the enemy; every frame it mashes (input 51, a direction) counts in full for its
+ * teammate's score (clashPower). It is a member of the pair's connected sequence (sAssistOf): stopped with it,
+ * shielded, its view shows the clash. It is NOT in a clash action (0x130..0x132 / 0xFA..0xFC): the other clash slot
+ * cannot see a second, phantom clash. It is let go when the struggle ends (the resolution rules are part 81).
+ * Only in Tag Team fights of 4; eligibility is by team (the teammate f ^ 2).
+ */
+extern s32 BtlSuper_GetType(BtlFlagChr *chr, s32 slot);
+extern s32 BtlMember_HasKi(BtlFlagChr *chr, s32 amount);
+extern s32 BtlMember_SpendKi(BtlFlagChr *chr, s32 amount, s32 force);
+extern s32 BtlInput_IsPressed(BtlFlagChr *chr, u32 mask);
+extern s32 BtlChar_IsFree(BtlFlagChr *chr);
+extern s32 BtlChar_IsFrozen(BtlFlagChr *chr);
+extern void BtlAct_Request(BtlFlagChr *chr, s32 id);
+extern s32 BtlCharApi_IsInTechnique(s32 objId);
+extern s32 BtlCharApi_IsInSkill(s32 objId);
+extern s32 BtlCharApi_IsInRushSequence(s32 objId);
+extern s32 BtlCharApi_HasCamPriority(s32 objId);
+extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+
+#define BTL_ASSIST_KI 60000 /* 3 bars */
+
+/* 1 when technique type t is an energy technique (the game's own classes: 0, 1, 7 normal energy, 2, 3 chargeable
+   energy, 9 energy after a teleport; 4, 6 rushes, 8 assault, 10 throw). */
+static s32 BtlClash_PortIsEnergyType(s32 t) {
+    return t == 0 || t == 1 || t == 2 || t == 3 || t == 7 || t == 9;
+}
+
+/* A technique slot (2..4) of the fighter's skill tree whose technique is a beam power that can start a beam struggle:
+   an energy technique whose own effect data says it clashes head-on (eft_g.c EftShot_PortCanStruggle: the very test
+   EftHit_ClashTech makes when two shots meet); the first one, -1 none. */
+s32 BtlClash_PortBeamSlot(BtlFlagChr *chr) {
+    extern s32 EftShot_PortCanStruggle(s32 objId, s32 slot);
+    s32 s;
+    for (s = 2; s <= 4; s++) {
+        if (BtlClash_PortIsEnergyType(BtlSuper_GetType(chr, s)) && EftShot_PortCanStruggle(chr->objId, s) == 1) {
+            return s;
+        }
+    }
+    return -1;
+}
+
+/* 1 when the fighter is in a beam struggle: a clash A action of an energy technique (not a rush clash). */
+static s32 BtlClash_PortInBeamStruggle(BtlFlagChr *chr) {
+    s32 cls;
+    if (!BtlCharApi_IsInClashA(chr->objId)) {
+        return 0;
+    }
+    cls = BtlAct_GetCurrentClass(chr);
+    if (cls < 2 || cls > 4) {
+        return 0;
+    }
+    return BtlClash_PortIsEnergyType(BtlSuper_GetType(chr, cls));
+}
+
+/* The running beam struggle fighter f is in (its slot, the other fighter), -1 none. */
+static s32 BtlClash_PortStruggleOf(s32 f, s32 *enemy) {
+    s32 slot, lo, hi;
+    for (slot = 0; slot < ClashSlotCount(); slot++) {
+        s32 st = gBtlChars->clashState[slot];
+        ClashPair(slot, &lo, &hi);
+        if (st >= 1 && st <= 5 && (f == lo || f == hi) && BtlClash_PortInBeamStruggle(BtlChar_Get(lo)) &&
+            BtlClash_PortInBeamStruggle(BtlChar_Get(hi))) {
+            *enemy = f == lo ? hi : lo;
+            return slot;
+        }
+    }
+    return -1;
+}
+
+static s32 BtlClash_PortAssistTrace(void) {
+    extern char *getenv(const char *);
+    static s32 on = -1;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_ASSIST") != NULL;
+    }
+    return on;
+}
+
+/* Why fighter t may not join its teammate's struggle now (0 = it may). */
+static const char *BtlClash_PortAssistRefusal(s32 t) {
+    BtlFlagChr *chr = BtlChar_Get(t);
+    s32 obj = chr->objId, act = BtlAct_GetCurrent(chr);
+    if (Bt3TagTeam_Absent(t) || Bt3TagTeam_IsOut(t) || !BtlChar_IsFree(chr)) {
+        return "not free (out, down or in a reaction)";
+    }
+    if (Bt3TagTeam_AssistOf(t) >= 0 || Bt3TagTeam_SeqMask(t) != 0) {
+        return "already in a sequence";
+    }
+    if (BtlCharApi_IsInClashA(obj) || (act >= 0xFA && act <= 0xFC) || BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) ||
+        BtlCharApi_IsInRushSequence(obj) || BtlCharApi_HasCamPriority(obj) || BtlChar_IsFrozen(chr)) {
+        return "busy (technique, skill, clash, cinematic or stopped)";
+    }
+    if (BtlClash_PortBeamSlot(chr) < 0) {
+        return "no beam power that starts a struggle";
+    }
+    if (!BtlMember_HasKi(chr, BTL_ASSIST_KI)) {
+        return "less than 3 ki bars";
+    }
+    return NULL;
+}
+
+/* BT3_TEST_ASSIST=<fighter> (and BT3_TEST_ASSIST_ALSO=<fighter>) (testing): that fighter presses L3+R3 every frame. */
+static s32 BtlClash_PortTestAssist(s32 t) {
+    extern char *getenv(const char *);
+    extern s32 atoi(const char *);
+    static s32 a = -2, b;
+    if (a == -2) {
+        a = getenv("BT3_TEST_ASSIST") != NULL ? atoi(getenv("BT3_TEST_ASSIST")) : -1;
+        b = getenv("BT3_TEST_ASSIST_ALSO") != NULL ? atoi(getenv("BT3_TEST_ASSIST_ALSO")) : -1;
+    }
+    return t >= 0 && (t == a || t == b);
+}
+
+/* Fighter a's assist mash this frame (btl_char_action.c, its assist action): counts for the teammate it assists. */
+void BtlClash_PortAssistMash(s32 a) {
+    s32 m = Bt3TagTeam_AssistOf(a);
+    if (m >= 0 && m < BtlChar_GetCount()) {
+        BtlChar_Get(m)->clashCountA++;
+    }
+}
+
+/* Once a frame, after the slots ran: ends the assists whose struggle is over, then lets the teammates of fighters in a
+   running beam struggle join on L3+R3. */
+static void BtlClash_PortUpdateAssist(void) {
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    static const char *sLastRefusal[4];
+    s32 a, f, enemy;
+
+    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || BtlChar_GetCount() < 4) {
+        return;
+    }
+    for (a = 0; a < 4; a++) {
+        s32 m = Bt3TagTeam_AssistOf(a);
+        if (m < 0) {
+            continue;
+        }
+        if (BtlClash_PortStruggleOf(m, &enemy) < 0 || Bt3TagTeam_IsOut(a) || Bt3TagTeam_AssistFrame(a) > 1800) {
+            if (BtlClash_PortAssistTrace()) {
+                printf("bt3: assist: fighter %d stops assisting %d (struggle over), %d frames, fight frame %d%c", (int)a, (int)m,
+                       Bt3TagTeam_AssistFrame(a), (int)BtlChar_GetFrame(), 10);
+            }
+            Bt3TagTeam_EndAssist(a);
+        }
+    }
+    for (f = 0; f < 4; f++) {
+        s32 t = f ^ 2, slot = BtlClash_PortStruggleOf(f, &enemy);
+        const char *why;
+        if (slot < 0 || gBtlChars->clashState[slot] > 4) {
+            sLastRefusal[t] = NULL;
+            continue;
+        }
+        why = BtlClash_PortAssistRefusal(t);
+        if (why != NULL) {
+            if (BtlClash_PortAssistTrace() && why != sLastRefusal[t] && Bt3TagTeam_AssistOf(t) != f) {
+                printf("bt3: assist: fighter %d cannot assist %d: %s, fight frame %d%c", (int)t, (int)f, why,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+            sLastRefusal[t] = why;
+            continue;
+        }
+        sLastRefusal[t] = NULL;
+        if (BtlInput_IsPressed(BtlChar_Get(t), 0x8000 /* BTLB_L3R3 */) || BtlClash_PortTestAssist(t)) {
+            BtlFlagChr *chr = BtlChar_Get(t);
+            s32 beam = BtlClash_PortBeamSlot(chr);
+            BtlMember_SpendKi(chr, BTL_ASSIST_KI, 1);
+            Bt3TagTeam_StartAssist(t, f, enemy, beam);
+            BtlAct_Request(chr, 0xB);
+            if (BtlClash_PortAssistTrace()) {
+                printf("bt3: assist: fighter %d joins %d against %d (clash %d, state %d), beam slot %d (type %d), fight frame %d%c",
+                       (int)t, (int)f, (int)enemy, (int)slot, (int)gBtlChars->clashState[slot], (int)beam,
+                       (int)BtlSuper_GetType(chr, beam), (int)BtlChar_GetFrame(), 10);
+            }
+        }
+    }
+    if (BtlClash_PortAssistTrace() && BtlChar_GetFrame() % 15 == 0) {
+        s32 slot, lo, hi;
+        for (slot = 0; slot < ClashSlotCount(); slot++) {
+            ClashPair(slot, &lo, &hi);
+            if (gBtlChars->clashState[slot] >= 1 && gBtlChars->clashState[slot] <= 5) {
+                printf("bt3: assist: clash %d: technique slot %d type %d / slot %d type %d, beam struggle %d %d%c", (int)slot,
+                       (int)BtlAct_GetCurrentClass(BtlChar_Get(lo)), (int)BtlSuper_GetType(BtlChar_Get(lo), BtlAct_GetCurrentClass(BtlChar_Get(lo))),
+                       (int)BtlAct_GetCurrentClass(BtlChar_Get(hi)), (int)BtlSuper_GetType(BtlChar_Get(hi), BtlAct_GetCurrentClass(BtlChar_Get(hi))),
+                       (int)BtlClash_PortInBeamStruggle(BtlChar_Get(lo)), (int)BtlClash_PortInBeamStruggle(BtlChar_Get(hi)), 10);
+                printf("bt3: assist: clash %d state %d: score %d (fighter %d%s) vs %d (fighter %d%s), lead %d, fight frame %d%c",
+                       (int)slot, (int)gBtlChars->clashState[slot], (int)BtlChar_Get(lo)->clashCountA, (int)lo,
+                       Bt3TagTeam_AssistOf(lo ^ 2) == lo ? ", assisted" : "", (int)BtlChar_Get(hi)->clashCountA, (int)hi,
+                       Bt3TagTeam_AssistOf(hi ^ 2) == hi ? ", assisted" : "", (int)gBtlChars->clashA[slot].lead,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
+    }
+}
+#endif
+
 /* Runs the clash sequences: one slot without Tag Team (vanilla, pair (0,1)), up to
    PORT_TAGTEAM_CLASH_MAX independent slots with it -- so two disjoint pairs (e.g. 0-1 and 2-3) can
    clash and resolve at the same moment instead of one hardcoded pair leaving the other stuck. */
@@ -835,6 +1050,28 @@ void BtlClash_Update(void) {
                 }
                 BtlClash_HoldClashA(f);
                 BtlClash_EndActionFA(f);
+            }
+        }
+        BtlClash_PortUpdateAssist(); /* (part 80) */
+        {   /* BT3_TEST_BEAMSCAN=1 (testing, part 80): at fight frame 1 prints each fighter's technique types (slots 2..4)
+               and the beam slot the assist would use (-1: it cannot assist), then ends the program */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern void exit(int);
+            extern s32 BtlChar_GetFrame(void);
+            if (BtlChar_GetFrame() == 1 && getenv("BT3_TEST_BEAMSCAN") != NULL) {
+                for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+                    BtlFlagChr *c = BtlChar_Get(f);
+                    printf("bt3: beamscan: fighter %d types %d %d %d beam slot %d%c", (int)f, (int)BtlSuper_GetType(c, 2),
+                           (int)BtlSuper_GetType(c, 3), (int)BtlSuper_GetType(c, 4), (int)BtlClash_PortBeamSlot(c), 10);
+                    {
+                        extern s32 EftShot_PortCanStruggle(s32 objId, s32 slot);
+                        printf("bt3: beamscan: fighter %d object %d struggle %d %d %d%c", (int)f, (int)c->objId,
+                               (int)EftShot_PortCanStruggle(c->objId, 2), (int)EftShot_PortCanStruggle(c->objId, 3),
+                               (int)EftShot_PortCanStruggle(c->objId, 4), 10);
+                    }
+                }
+                exit(0);
             }
         }
     }

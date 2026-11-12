@@ -90,6 +90,61 @@ int Bt3TagTeam_AssistOf(int i) {
     return sAssistOf[i];
 }
 
+/* (part 80, the clash assist for humans; the logic is btl_char_flag_clash.c BtlClash_PortUpdateAssist and the
+   assistant's action btl_char_action.c BtlAct_PortAssist) Per fighter: frames since it joined (0 = the vanish starts),
+   the technique slot of the beam power whose firing pose it holds, the enemy it faces, and whether its assist action
+   is still to be let go (set while assisting, cleared once it is back to the neutral action). Game state. */
+static int sAssistFrame[4], sAssistSlot[4], sAssistEnemy[4] = {-1, -1, -1, -1}, sAssistLive[4];
+
+void Bt3TagTeam_StartAssist(int a, int ally, int enemy, int slot) {
+    if (!Bt3TagTeam_Enabled() || a < 0 || a >= 4 || ally < 0 || ally >= 4) {
+        return;
+    }
+    sAssistOf[a] = ally;
+    sAssistFrame[a] = 0;
+    sAssistSlot[a] = slot;
+    sAssistEnemy[a] = enemy;
+    sAssistLive[a] = 1;
+    if (enemy >= 0 && enemy < 4) {
+        sTarget[a] = enemy; /* (it faces the ally's clash enemy; its target is locked meanwhile: SeqMask) */
+    }
+}
+
+void Bt3TagTeam_EndAssist(int a) {
+    if (a >= 0 && a < 4) {
+        sAssistOf[a] = -1;
+    }
+}
+
+int Bt3TagTeam_AssistFrame(int a) {
+    return a >= 0 && a < 4 ? sAssistFrame[a] : 0;
+}
+
+void Bt3TagTeam_AssistTick(int a) {
+    if (a >= 0 && a < 4) {
+        sAssistFrame[a]++;
+    }
+}
+
+int Bt3TagTeam_AssistSlot(int a) {
+    return a >= 0 && a < 4 ? sAssistSlot[a] : 2;
+}
+
+int Bt3TagTeam_AssistEnemy(int a) {
+    return a >= 0 && a < 4 ? sAssistEnemy[a] : -1;
+}
+
+/* 1 once per assist that is over (sAssistOf cleared by its end or by the sequence's): the assistant goes back to the
+   neutral action. */
+int Bt3TagTeam_AssistTakeOver(int a) {
+    if (a < 0 || a >= 4 || !sAssistLive[a] || sAssistOf[a] >= 0) {
+        return 0;
+    }
+    sAssistLive[a] = 0;
+    sAssistEnemy[a] = -1;
+    return 1;
+}
+
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
     int j;
@@ -291,7 +346,8 @@ void Bt3TagTeam_UpdateSequences(void) {
         int obj = BtlChar_GetObjId(i), o, act = BtlAct_GetCurrent(BtlChar_Get(i));
         /* (not a character change, 0xEC..0xF8: a transformation, a fusion, a switch: the owner's rule, playtest
            2026-11-09e #3: full screen, everyone stopped, as the original's pre-cinematic) */
-        if (sSeqPartner[i] >= 0 || !BtlCharApi_HasCamPriority(obj) || BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) ||
+        if (sSeqPartner[i] >= 0 || sAssistOf[i] >= 0 /* (part 80: an assistant's cuts are the clash's) */ ||
+            !BtlCharApi_HasCamPriority(obj) || BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) ||
             BtlCharApi_IsInRushSequence(obj) || Bt3TagTeam_IsOut(i) || (act >= 0xEC && act <= 0xF8) ||
             Bt3TagTeam_IsMaxSmash(act)) {
             continue;
@@ -621,6 +677,8 @@ void Bt3TagTeam_ResetTargets(void) {
         sTarget[i] = -1;
         sSeqPartner[i] = -1;
         sAssistOf[i] = -1; /* (part 79) */
+        sAssistFrame[i] = sAssistSlot[i] = sAssistLive[i] = 0; /* (part 80) */
+        sAssistEnemy[i] = -1;
         sSeqHold[i] = 0;
         sSeqRecent[i] = 0;
         sClashWith[i] = -1;

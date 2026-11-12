@@ -614,6 +614,15 @@ void BtlCam_UpdateView(s32 side) {
         s32 mask = f >= 0 ? Bt3TagTeam_SeqMask(f) : 0, g;
         if (p < 0 && mask != 0) {
             p = Bt3TagTeam_AssistOf(f); /* (an assistant: the fighter it assists) */
+            /* (part 80, the supervisor's rule: an assistant's view shows another ASSISTANT's cut first -- the leading
+               side's assistant's close-up of the struggle -- then the fighters' of the clash) */
+            for (g = 0; g < 4 && !BtlCharApi_HasCamPriority(objId); g++) {
+                if (g != f && ((mask >> g) & 1) && Bt3TagTeam_AssistOf(g) >= 0 &&
+                    BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(g))) {
+                    p = g;
+                    break;
+                }
+            }
         }
         if (p >= 0 && !BtlCharApi_HasCamPriority(objId) && !BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(p))) {
             for (g = 0; g < 4; g++) {
