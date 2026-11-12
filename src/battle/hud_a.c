@@ -436,6 +436,19 @@ static s32 Hud_PortBankOn(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
 }
 
+/* (part 79, user's decision) The team panel under the health bar -- the reserve member a switch would bring in, its
+   health and the switch gauge -- belongs to the member switch, which Tag Team has no more (btl_act_j.c
+   BtlAct_CanSwitch): with Tag Team it is not drawn (still updated, as before, so nothing else changes).
+   BT3_TEST_TEAMPANEL_OLD=1 (testing): drawn as before, to compare. */
+static s32 Hud_PortTeamPanelShown(void) {
+    extern char *getenv(const char *);
+    static s32 old = -1;
+    if (old < 0) {
+        old = getenv("BT3_TEST_TEAMPANEL_OLD") != NULL;
+    }
+    return old || !Bt3TagTeam_Enabled();
+}
+
 static void Hud_PortBankSwap(s32 bank) {
     s32 k;
 
@@ -929,7 +942,7 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
         for (s = 0; s < 2; s++) {
             HudTeam_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->team);
-            for (q = q0; q < q1; q++) {
+            for (q = q0; q < q1 && Hud_PortTeamPanelShown(); q++) { /* (part 79) */
                 Hud_PortQuadBegin(q);
                 HudNode_Draw(gHud->team, 0);
             }
@@ -1154,10 +1167,16 @@ void Hud_Draw(void) {
                 if (gHud->flags & HUD_SHOW_GAUGES) {
                     HudTeam_SelectSide(0);
                     HudNode_Update(gHud->team);
-                    HudNode_Draw(gHud->team, 0);
+#ifdef PORT
+                    if (Hud_PortTeamPanelShown()) /* (part 79) */
+#endif
+                        HudNode_Draw(gHud->team, 0);
                     HudTeam_SelectSide(1);
                     HudNode_Update(gHud->team);
-                    HudNode_Draw(gHud->team, 0);
+#ifdef PORT
+                    if (Hud_PortTeamPanelShown()) /* (part 79) */
+#endif
+                        HudNode_Draw(gHud->team, 0);
                 }
                 if (gHud->flags & HUD_SHOW_GAUGES) {
                     HudGfx_ClearAlpha();
@@ -1267,10 +1286,16 @@ void Hud_Draw(void) {
             if (gHud->flags & HUD_SHOW_GAUGES) {
                 HudTeam_SelectSide(0);
                 HudNode_Update(gHud->team);
-                HudNode_Draw(gHud->team, 0);
+#ifdef PORT
+                if (Hud_PortTeamPanelShown()) /* (part 79) */
+#endif
+                    HudNode_Draw(gHud->team, 0);
                 HudTeam_SelectSide(1);
                 HudNode_Update(gHud->team);
-                HudNode_Draw(gHud->team, 0);
+#ifdef PORT
+                if (Hud_PortTeamPanelShown()) /* (part 79) */
+#endif
+                    HudNode_Draw(gHud->team, 0);
             }
         }
         if (gHud->flags & HUD_SHOW_GAUGES) {

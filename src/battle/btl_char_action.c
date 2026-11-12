@@ -1247,8 +1247,15 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
         BtlChar_ClearFlag(chr, 0x1E);
     }
     /* Member switch on the right stick (input bits 25 / 26) with three or more members. */
+#ifdef PORT
+    /* (part 79: Tag Team has no member switch, btl_act_j.c BtlAct_CanSwitch: nor the choice of the member it brings in) */
+    extern int Bt3TagTeam_Enabled(void);
+    if (BattleSide_GetUnk200(chr->player) && Battle_GetMode() != 1 && !BtlChar_TestFlag(chr, 0x134) &&
+        BtlMember_CountAlive(chr) >= 3 && !Bt3TagTeam_Enabled()) {
+#else
     if (BattleSide_GetUnk200(chr->player) && Battle_GetMode() != 1 && !BtlChar_TestFlag(chr, 0x134) &&
         BtlMember_CountAlive(chr) >= 3) {
+#endif
         if (BtlInput_IsPressed(chr, 0x2000000)) {
             BtlMember_PrevSwitchTarget(chr);
             BtlChar_SetFlag(chr, 0xE4);

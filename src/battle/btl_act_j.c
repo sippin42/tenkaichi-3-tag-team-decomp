@@ -475,6 +475,20 @@ s32 BtlAct_CanSwitch(BtlActJChr *chr, s32 needGauge, s32 needAllowed) {
     if (BtlAct_PortChangeBusy(chr)) { /* (part 60) */
         return 0;
     }
+    {   /* (part 79, user's decision) Tag Team has no member switch: the partner is roster member 1 of its leader, so L3+R3
+           (input 107, BtlAct_CheckSwitchInput) with a full switch gauge could swap the leader's model for the partner's,
+           as in a team Duel; nor does the CPU (BtlCharApi_CanSwitch) or a script (BtlCtrl_ChangeMember on a standing
+           fighter) switch. L3+R3 is kept for the clash assist. BT3_TEST_SWITCH_OLD=1 (testing): the switch as before. */
+        extern int Bt3TagTeam_Enabled(void);
+        extern char *getenv(const char *);
+        static s32 old = -1;
+        if (old < 0) {
+            old = getenv("BT3_TEST_SWITCH_OLD") != NULL;
+        }
+        if (Bt3TagTeam_Enabled() && !old) {
+            return 0;
+        }
+    }
 #endif
     if (needAllowed && chr->form.allowed == 0) {
         return 0;
@@ -497,6 +511,18 @@ s32 BtlAct_CheckSwitchInput(BtlActJChr *chr) {
     if (!BtlInput_TestAction(chr, 0x6B, 1)) {
         return 0;
     }
+#ifdef PORT
+    {   /* BT3_TRACE_SWITCH=1 (testing, part 79): L3+R3 seen, and whether the member switch may start */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_SWITCH") != NULL) {
+            printf("bt3: switch: fighter %d pressed L3+R3: gauge %d, members alive %d, allowed %d, fight frame %d%c",
+                   (int)*(s32 *)((u8 *)chr + 8), (int)chr->switchGauge, (int)BtlMember_CountAlive(chr),
+                   (int)BtlAct_CanSwitch(chr, 1, !BtlChar_TestFlag(chr, 0x10F)), (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     if (!BtlAct_CanSwitch(chr, 1, !BtlChar_TestFlag(chr, 0x10F))) {
         return 0;
     }
