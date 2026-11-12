@@ -626,6 +626,32 @@ s32 BtlScene_IsEffectHidden(s32 objId, s32 kind) {
         }
     }
     if (kind == 0) {
+#ifdef PORT
+        /* (Tag Team, part 71, playtest 2026-11-11: a fighter's plain ki blasts (EftKiBlast, kind 0) were not drawn while ANY
+           fighter's camera had priority or a rush sequence ran -- in the console's 1 vs 1 that is the full-screen
+           cinematic of a throw or rush, where everything else is hidden. With Tag Team the other pairs fight on: a
+           grab between Krillin and Freeza hid Goku's blasts in every view while they still flew and hit. Only a camera
+           priority / rush of a fighter in no connected sequence (a pre-cinematic: full screen, everyone stopped), or of
+           the effect's own fighter or its sequence partner, hides it. Drawing only.) */
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_SeqPartner(int i);
+        extern int Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_Absent(int f);
+        extern s32 BtlCharApi_HasCamPriority(s32 objId);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+            s32 own = Bt3TagTeam_FighterOfObj(objId), f;
+            for (f = 0; f < 4 && !result; f++) {
+                s32 o = Bt3TagTeam_GetRealObjId(f);
+                if (Bt3TagTeam_Absent(f)) { /* (BT3_MATCH 2 vs 1: shares its leader's object, never in a sequence) */
+                    continue;
+                }
+                if (BtlCharApi_HasCamPriority(o) || BtlCharApi_IsInRushSequence(o)) {
+                    if (Bt3TagTeam_SeqPartner(f) < 0 || f == own || Bt3TagTeam_SeqPartner(f) == own) {
+                        result = 1;
+                    }
+                }
+            }
+            return result;
+        }
+#endif
         if (BtlCharApi_AnyCamPriority()) {
             result = 1;
         } else if (BtlCharApi_IsInRushSequence(0)) {
