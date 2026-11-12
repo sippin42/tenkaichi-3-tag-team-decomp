@@ -329,9 +329,38 @@ f32 BtlStat_EvalCurve(s32 level, s32 row) {
            gBtlStatCurve[row][BTL_CURVE_BASE];
 }
 
+#ifdef PORT
+/* (Tag Team, part 76, the PS2 mod's patches 123b / 183: the lone fighter of a 1 vs 2 reads these few curves with its
+   level raised by its rank bonus, clamped to the game's -20..80 again; everything else reads the real level) */
+static s32 BtlStat_PortBuffed(BtlStatChr *chr, s32 level, s32 kind) {
+    extern int Bt3TagTeam_BuffRank(int f, int kind);
+    s32 bonus = Bt3TagTeam_BuffRank(*(s32 *)((u8 *)chr + 8), kind);
+    {   /* BT3_TRACE_BUFF (testing): the level raised, once per fighter and kind per change */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static s32 on = -1, last[4][5];
+        s32 f = *(s32 *)((u8 *)chr + 8);
+        if (on < 0) {
+            on = getenv("BT3_TRACE_BUFF") != NULL;
+        }
+        if (on && f >= 0 && f < 4 && last[f][kind] != bonus + 1000 * level) {
+            last[f][kind] = bonus + 1000 * level;
+            if (bonus != 0) {
+                printf("bt3: buff: fighter %d kind %d (0 melee, 1 defence, 2 speed, 3 beam, 4 ki charge): level %d -> %d%c", (int)f,
+                       (int)kind, (int)level, (int)BtlUtil_Clamp(level + bonus, -20, 80), 10);
+            }
+        }
+    }
+    return bonus != 0 ? BtlUtil_Clamp(level + bonus, -20, 80) : level;
+}
+#define PORT_BUFF(chr, level, kind) BtlStat_PortBuffed((chr), (level), (kind))
+#else
+#define PORT_BUFF(chr, level, kind) (level)
+#endif
+
 /* Curve row 0 at level 0, per frame (per-second value / 30). */
 s32 BtlStat_GetKiChargeBonus(BtlStatChr *chr) {
-    return BtlStat_EvalCurve(BtlStat_GetLevel0(chr), 0) / 30.0f;
+    return BtlStat_EvalCurve(PORT_BUFF(chr, BtlStat_GetLevel0(chr), 4), 0) / 30.0f;
 }
 
 /* Curve row 1 at level 0, per frame. */
@@ -351,7 +380,7 @@ s32 BtlStat_GetBlastGainBonus(BtlStatChr *chr) {
 
 /* Curve row 4 at level 1. */
 f32 BtlStat_GetMeleeDamageScale(BtlStatChr *chr) {
-    return BtlStat_EvalCurve(BtlStat_GetLevel1(chr), 4);
+    return BtlStat_EvalCurve(PORT_BUFF(chr, BtlStat_GetLevel1(chr), 0), 4);
 }
 
 /* Curve row 5 at level 1. */
@@ -366,12 +395,12 @@ f32 BtlStat_GetKiBlastDamageScale(BtlStatChr *chr) {
 
 /* Curve row 7 at level 2. */
 f32 BtlStat_GetScale7(BtlStatChr *chr) {
-    return BtlStat_EvalCurve(BtlStat_GetLevel2(chr), 7);
+    return BtlStat_EvalCurve(PORT_BUFF(chr, BtlStat_GetLevel2(chr), 1), 7);
 }
 
 /* Curve row 8 at level 3. */
 f32 BtlStat_GetSpeedScale(BtlStatChr *chr) {
-    return BtlStat_EvalCurve(BtlStat_GetLevel3(chr), 8);
+    return BtlStat_EvalCurve(PORT_BUFF(chr, BtlStat_GetLevel3(chr), 2), 8);
 }
 
 /* Curve row 9 at level 5. */
@@ -383,6 +412,18 @@ f32 BtlStat_GetBlast2DamageScale(BtlStatChr *chr) {
 f32 BtlStat_GetUltimateDamageScale(BtlStatChr *chr) {
     return BtlStat_EvalCurve(BtlStat_GetLevel6(chr), 10);
 }
+
+#ifdef PORT
+/* (part 76, patch 183) Rows 9 / 10 for a beam-type super of the lone fighter of a 1 vs 2: the level raised by its beam
+   rank bonus (btl_tech_b.c BtlSuper_GetBaseDamage / GetBaseGuardDamage choose when). */
+f32 BtlStat_PortBlast2DamageScaleBuffed(BtlStatChr *chr) {
+    return BtlStat_EvalCurve(PORT_BUFF(chr, BtlStat_GetLevel5(chr), 3), 9);
+}
+
+f32 BtlStat_PortUltimateDamageScaleBuffed(BtlStatChr *chr) {
+    return BtlStat_EvalCurve(PORT_BUFF(chr, BtlStat_GetLevel6(chr), 3), 10);
+}
+#endif
 
 /* Curve row 11 at level 0. */
 f32 BtlStat_GetMaxPowerChargeScale(BtlStatChr *chr) {

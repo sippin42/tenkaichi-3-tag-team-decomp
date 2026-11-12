@@ -107,6 +107,10 @@ void Bt3TagTeam_UpdateSequences(void) {
     }
     Bt3TagTeam_UpdateTechLock(); /* (part 61) */
     Bt3TagTeam_UpdateWarHold();  /* (part 63) */
+    {   /* (part 76, testing: BT3_TRACE_BUFF) */
+        extern void Bt3TagTeam_TraceBuff(void);
+        Bt3TagTeam_TraceBuff();
+    }
     {   /* BT3_TRACE_ACTS=1 (testing): the four fighters' actions whenever one changes */
         extern char *getenv(const char *name);
         extern int printf(const char *, ...);
@@ -1069,4 +1073,88 @@ int Bt3TagTeam_VictimObjOf(int objId) {
         return Bt3TagTeam_GetRealObjId(sVictim[i]);
     }
     return BtlCharApi_GetOpponentObjId(objId);
+}
+
+/* Part 76: armour / rank buffs per fighter (the PS2 mod's patches 123 / 123b / 123c / 183 / 130e, the user's "armadura
+   de remontada": BUILD_NOTES.md of dbz3_sc-main). Always on with Tag Team (the ISO has no option; T_MODE 2):
+   - who: the lone fighter of a 1 vs 2 -- its team has exactly one fighter standing while the other team has two, at the
+     moment of the query (a match setup's 2 vs 1 / 1 vs 2 from the start, a 2 vs 2 after a knock-out). A double
+     knock-out 2 vs 2 -> 1 vs 1 never gives it; it ends as soon as the 1 vs 2 ends (1 vs 1, or a revive / "fight again");
+   - armour (123): the character parameter's ARMOR bit (flag 4, Legendary Broly's) for that fighter: melee hits marked
+     "armourable" and ki blasts do not move it (the game's own rule, each absorbed melee hit costs it 2000 ki); (183) the
+     hits' armour-break value counts 10 less against it, so nobody breaks it, and the AI's "which of my hits breaks its
+     armour" answers none;
+   - ranks (123b / 183): +10 melee damage (curve row 4), +10 defence (row 7, damage taken), +10 speed (row 8), +4
+     active ki charge (row 0, charging only), +10 damage of beam-type supers (Blast 2 / Ultimate rows 9 / 10, super
+     types 0, 1, 2, 3, 7, 9), each over the game's own level and clamped to its -20..80;
+   - HUD (123c / 183): the game's own attack / defence / speed / blast icons show "up" (+10). The ISO shows no armour
+     icon (the game has none, not even for Broly).
+   Game state (PORT_STATE): sBuffExtra (a second source for later mechanics, e.g. a fusion, 0 today); the 1 vs 2 part is
+   derived from the fight's state on every query, as the ISO's CAVE_LoneEval. */
+static int sBuffExtra[4];
+
+/* The lone fighter of a 1 vs 2 now, -1 none. */
+static int Bt3TagTeam_LoneFighter(void) {
+    int alive[2] = {0, 0}, who[2] = {-1, -1}, f, t;
+    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || BtlChar_GetCount() < 4) {
+        return -1;
+    }
+    for (f = 0; f < 4; f++) {
+        if (f >= 2 && !Bt3TagTeam_HasPair(f % 2)) {
+            continue; /* (no fighter there: an absent match slot, or Tag Team without a partner) */
+        }
+        if (!Bt3TagTeam_IsOut(f)) {
+            alive[f & 1]++;
+            who[f & 1] = f;
+        }
+    }
+    for (t = 0; t < 2; t++) {
+        if (alive[t] == 1 && alive[t ^ 1] == 2) {
+            return who[t];
+        }
+    }
+    return -1;
+}
+
+/* 1 while fighter f has the lone fighter's armour and buffs (or another source gives them). */
+int Bt3TagTeam_Buffed(int f) {
+    if (f < 0 || f >= 4) {
+        return 0;
+    }
+    return sBuffExtra[f] > 0 || Bt3TagTeam_LoneFighter() == f;
+}
+
+/* Rank bonus of fighter f for kind: 0 melee damage / attack icon, 1 defence, 2 speed, 3 beam supers / blast icon,
+   4 active ki charge. 0 when not buffed. */
+int Bt3TagTeam_BuffRank(int f, int kind) {
+    static const int kRank[5] = {10, 10, 10, 10, 4};
+    if (kind < 0 || kind > 4 || !Bt3TagTeam_Buffed(f)) {
+        return 0;
+    }
+    return kRank[kind];
+}
+
+/* How much less a hit's armour-break value counts against fighter f (patch 183's ARMX), 0 when not buffed. */
+int Bt3TagTeam_BuffArmorBreakCut(int f) {
+    return Bt3TagTeam_Buffed(f) ? 10 : 0;
+}
+
+/* (testing) BT3_TRACE_BUFF: each change of who is buffed. */
+void Bt3TagTeam_TraceBuff(void) {
+    extern char *getenv(const char *name);
+    extern int printf(const char *, ...);
+    extern int BtlChar_GetFrame(void);
+    static int on = -1, last = -2;
+    int lone;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_BUFF") != 0;
+    }
+    if (!on) {
+        return;
+    }
+    lone = Bt3TagTeam_LoneFighter();
+    if (lone != last) {
+        printf("bt3: buff: fight frame %d: lone fighter of a 1 vs 2 now %d (armour + ranks; -1 none)%c", BtlChar_GetFrame(), lone, 10);
+        last = lone;
+    }
 }

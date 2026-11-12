@@ -578,12 +578,24 @@ s32 BtlCtrl_GetChangePrompt(s32 side, s32 *button, s32 *kind, s32 *padStatus) {
     return 1;
 }
 
+#ifdef PORT
+/* (Tag Team, part 76, the PS2 mod's patches 123c / 183: the HUD's attack / defence / speed / blast icons of the lone
+   fighter of a 1 vs 2 show its rank bonus, "up"; the HUD is all that reads these four) */
+static s32 BtlCtrl_PortIcon(s32 side, s32 v, s32 kind) {
+    extern int Bt3TagTeam_BuffRank(int f, int kind);
+    return v + Bt3TagTeam_BuffRank(side, kind);
+}
+#define PORT_ICON(side, v, kind) BtlCtrl_PortIcon((side), (v), (kind))
+#else
+#define PORT_ICON(side, v, kind) (v)
+#endif
+
 /* Sum of the modifiers of stat 0. */
 s32 BtlCtrl_GetStatMod0(s32 side) {
     BtlTechChr *chr = BtlChar_FindBySide(side);
 
     if (chr != NULL) {
-        return BtlStat_GetMod(chr, 0);
+        return PORT_ICON(side, BtlStat_GetMod(chr, 0), 0);
     }
     return 0;
 }
@@ -593,7 +605,7 @@ s32 BtlCtrl_GetStatMod2(s32 side) {
     BtlTechChr *chr = BtlChar_FindBySide(side);
 
     if (chr != NULL) {
-        return BtlStat_GetMod(chr, 2);
+        return PORT_ICON(side, BtlStat_GetMod(chr, 2), 2);
     }
     return 0;
 }
@@ -603,7 +615,7 @@ s32 BtlCtrl_GetStatMod1(s32 side) {
     BtlTechChr *chr = BtlChar_FindBySide(side);
 
     if (chr != NULL) {
-        return BtlStat_GetMod(chr, 1);
+        return PORT_ICON(side, BtlStat_GetMod(chr, 1), 1);
     }
     return 0;
 }
@@ -613,7 +625,7 @@ s32 BtlCtrl_GetStatMod3(s32 side) {
     BtlTechChr *chr = BtlChar_FindBySide(side);
 
     if (chr != NULL) {
-        return BtlStat_GetMod(chr, 3);
+        return PORT_ICON(side, BtlStat_GetMod(chr, 3), 3);
     }
     return 0;
 }
@@ -1322,6 +1334,14 @@ s32 BtlParam_ScaleKiCharge(BtlTechChr *chr, s32 val) {
 
 /* Parameter +0x10: flag word. */
 u32 BtlParam_GetFlags(BtlTechChr *chr) {
+#ifdef PORT
+    /* (Tag Team, part 76, the PS2 mod's patch 123: the lone fighter of a 1 vs 2 has the ARMOR bit, flag 4, as Legendary
+       Broly's data does: the melee and ki blast armour rules and the AI read it here; every other bit is the data's) */
+    extern int Bt3TagTeam_Buffed(int f);
+    if (Bt3TagTeam_Buffed(*(s32 *)((u8 *)chr + 8))) {
+        return BtlChar_GetObj(chr)->param->flags | 4;
+    }
+#endif
     return BtlChar_GetObj(chr)->param->flags;
 }
 

@@ -1610,6 +1610,23 @@ void BtlHit_ApplyHit(HitChr *atk) {
             }
         }
         lvl -= BtlAtk_GetUnk2C(atk);
+#ifdef PORT
+        {   /* (Tag Team, part 76, the PS2 mod's patch 183: against the lone fighter of a 1 vs 2 a hit's armour-break value
+               counts 10 less, so no character breaks its armour) */
+            extern int Bt3TagTeam_BuffArmorBreakCut(int f);
+            lvl += Bt3TagTeam_BuffArmorBreakCut(atk->status.target);
+            if (Bt3TagTeam_BuffArmorBreakCut(atk->status.target) != 0) { /* BT3_TRACE_BUFF (testing): each hit on it */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                extern s32 BtlChar_GetFrame(void);
+                if (getenv("BT3_TRACE_BUFF") != NULL) {
+                    printf("bt3: buff: fight frame %d: fighter %d hits the lone fighter %d, attack %d armourable %d, armour level %d: %s%c",
+                           (int)BtlChar_GetFrame(), (int)atk->side, (int)atk->status.target, (int)kind, (af & 4) != 0, (int)lvl,
+                           lvl > 0 && (af & 4) ? "ABSORBED (no flinch, 2000 ki)" : "not absorbed", 10);
+                }
+            }
+        }
+#endif
         if (lvl > 0 && (af & 4)) {
             react = 2;
             if (BtlParam_GetFlags(def) & 4) {

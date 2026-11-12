@@ -1130,6 +1130,37 @@ f32 BtlSuper_GetGuardPush(BtlTechBChr *chr, s32 slot) {
     return BtlChar_GetObj(chr)->super->guardPush[slot - 2] * 10.0f * BTL_KMH_PER_FRAME;
 }
 
+#ifdef PORT
+/* (Tag Team, part 76, the PS2 mod's patch 183) A beam-type super (types 0, 1, 2, 3, 7, 9: the ISO's mask 0x28F; rushes
+   4 / 6, assault 8, throw 10 not) of the lone fighter of a 1 vs 2: rows 9 / 10 at its level + 10 (btl_char_status.c). */
+extern f32 BtlStat_PortBlast2DamageScaleBuffed(BtlTechBChr *chr);
+extern f32 BtlStat_PortUltimateDamageScaleBuffed(BtlTechBChr *chr);
+static s32 BtlSuper_PortBeam(BtlTechBChr *chr, s32 slot) {
+    extern int Bt3TagTeam_BuffRank(int f, int kind);
+    s32 type = BtlChar_GetObj(chr)->super->type[slot - 2];
+    {   /* BT3_TRACE_BUFF (testing): each super's type as its damage is read, once per change */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static s32 on = -1, last = -1;
+        s32 key = *(s32 *)((u8 *)chr + 8) * 1000 + slot * 100 + type;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_BUFF") != NULL;
+        }
+        if (on && key != last) {
+            last = key;
+            printf("bt3: buff: fighter %d super slot %d type %d (beam %d)%c", (int)(*(s32 *)((u8 *)chr + 8)), (int)slot, (int)type,
+                   type >= 0 && type < 32 && ((0x28F >> type) & 1), 10);
+        }
+    }
+    return type >= 0 && type < 32 && ((0x28F >> type) & 1) && Bt3TagTeam_BuffRank(*(s32 *)((u8 *)chr + 8), 3) != 0;
+}
+#define BTLSUPER_PORT_BEAM(chr, slot) BtlSuper_PortBeam((chr), (slot))
+#else
+#define BTLSUPER_PORT_BEAM(chr, slot) 0
+#define BtlStat_PortBlast2DamageScaleBuffed BtlStat_GetBlast2DamageScale
+#define BtlStat_PortUltimateDamageScaleBuffed BtlStat_GetUltimateDamageScale
+#endif
+
 /* Table damage * curve row 9 (slots 2, 3) or row 10 (slot 4); per hit unless `total`. */
 s32 BtlSuper_GetBaseDamage(BtlTechBChr *chr, s32 slot, s32 total) {
     s32 damage = BtlChar_GetObj(chr)->super->damage[slot - 2];
@@ -1137,10 +1168,10 @@ s32 BtlSuper_GetBaseDamage(BtlTechBChr *chr, s32 slot, s32 total) {
     switch (slot) {
     case 2:
     case 3:
-        damage *= BtlStat_GetBlast2DamageScale(chr);
+        damage *= BTLSUPER_PORT_BEAM(chr, slot) ? BtlStat_PortBlast2DamageScaleBuffed(chr) : BtlStat_GetBlast2DamageScale(chr);
         break;
     case 4:
-        damage *= BtlStat_GetUltimateDamageScale(chr);
+        damage *= BTLSUPER_PORT_BEAM(chr, slot) ? BtlStat_PortUltimateDamageScaleBuffed(chr) : BtlStat_GetUltimateDamageScale(chr);
         break;
     }
     if (!total) {
@@ -1156,10 +1187,10 @@ s32 BtlSuper_GetBaseGuardDamage(BtlTechBChr *chr, s32 slot, s32 total) {
     switch (slot) {
     case 2:
     case 3:
-        damage *= BtlStat_GetBlast2DamageScale(chr);
+        damage *= BTLSUPER_PORT_BEAM(chr, slot) ? BtlStat_PortBlast2DamageScaleBuffed(chr) : BtlStat_GetBlast2DamageScale(chr);
         break;
     case 4:
-        damage *= BtlStat_GetUltimateDamageScale(chr);
+        damage *= BTLSUPER_PORT_BEAM(chr, slot) ? BtlStat_PortUltimateDamageScaleBuffed(chr) : BtlStat_GetUltimateDamageScale(chr);
         break;
     }
     if (!total) {

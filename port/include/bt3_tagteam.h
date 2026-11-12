@@ -100,6 +100,13 @@ int Bt3TagTeam_ViewCol(int v);
 void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 int Bt3TagTeam_ObjInQuadrant(int objId);
 
+/* Part 76: the lone fighter of a 1 vs 2 (the PS2 mod's comeback armour and rank buffs, bt3_tagteam.c): whether fighter
+ * f has them, its rank bonus per kind (0 melee, 1 defence, 2 speed, 3 beam supers, 4 active ki charge) and how much less
+ * a hit's armour-break value counts against it. All 0 for everyone outside a Tag Team 1 vs 2. */
+int Bt3TagTeam_Buffed(int f);
+int Bt3TagTeam_BuffRank(int f, int kind);
+int Bt3TagTeam_BuffArmorBreakCut(int f);
+
 #ifdef __cplusplus
 }
 #endif

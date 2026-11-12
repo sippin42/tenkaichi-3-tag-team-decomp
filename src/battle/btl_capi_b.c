@@ -1065,6 +1065,12 @@ s32 BtlCharApi_GetArmorBreakLevel(s32 objId) {
             level--;
         }
     }
+#ifdef PORT
+    {   /* (Tag Team, part 76, patch 183: the same 10 less against the lone fighter of a 1 vs 2: no hit breaks it) */
+        extern int Bt3TagTeam_BuffArmorBreakCut(int f);
+        level += Bt3TagTeam_BuffArmorBreakCut(BtlOpp_GetPlayer(chr));
+    }
+#endif
     for (i = 0; i < 5; i++) {
         if (level - BtlAtk_GetUnk2COf(chr, i) <= 0) {
             if (i < 2) {
