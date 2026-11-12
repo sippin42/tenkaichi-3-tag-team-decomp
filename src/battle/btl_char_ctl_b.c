@@ -191,7 +191,7 @@ s32 BtlChange_IsLoaded(void) {
    (no stop, or a stop for everyone: transformations and other changes outside a sequence, as the original). Game
    state only (the queue and the sequence pairs). BT3_NO_TSFIX=1 (testing) turns it off for comparison. */
 s32 BtlChange_PortPairMask(void) {
-    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_SeqPartner(int i);
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_SeqMask(int i);
     extern char *getenv(const char *);
     static s32 off = -1;
     BtlChangeQueue *q = &gBtlChars->change;
@@ -208,11 +208,10 @@ s32 BtlChange_PortPairMask(void) {
     if (off || who < 0 || who > 3) {
         return 0;
     }
-    partner = Bt3TagTeam_SeqPartner(who);
-    if (partner < 0 || partner > 3) {
-        return 0;
-    }
-    return (1 << who) | (1 << partner);
+    /* (part 79, P1: every member of the sequence, the pair plus whoever assists it -- the pair alone: the same two bits;
+       0 in none) */
+    partner = Bt3TagTeam_SeqMask(who);
+    return partner;
 }
 
 /* Part 59: 1 when fighter `who` has a change request WAITING in the ring behind another fighter's active one (its

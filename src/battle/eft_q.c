@@ -1238,7 +1238,7 @@ void EftFlash_Draw(EftQTask *task) {
            0x104 (EftFlashMgr_Update: bit 2 << object), covers only the quadrants that show that fighter or the fighter
            it is in a sequence / clash with, as the Solar Flare's veil (eft_aa.c); any other flash keeps the whole screen) */
         extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewFighter(int view), Bt3TagTeam_FighterOfObj(int objId);
-        extern int Bt3TagTeam_SeqPartner(int i), Bt3TagTeam_GetClash(int i);
+        extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_GetClash(int i); /* (part 79: the sequence's members) */
         extern s32 BtlScene_IsSingleView(void);
         if (Port_BattleQuadrants() && !BtlScene_IsSingleView() && gEftFlash != NULL) {
             s32 who = 0, o, v, f;
@@ -1247,7 +1247,7 @@ void EftFlash_Draw(EftQTask *task) {
                     f = Bt3TagTeam_FighterOfObj(o);
                     if (f >= 0 && f < 4) {
                         who |= 1 << f;
-                        if (Bt3TagTeam_SeqPartner(f) >= 0) { who |= 1 << Bt3TagTeam_SeqPartner(f); }
+                        who |= Bt3TagTeam_SeqMask(f);
                         if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
                     }
                 }
@@ -1268,14 +1268,14 @@ void EftFlash_Draw(EftQTask *task) {
                         who |= 1 << f;
                         if (Bt3TagTeam_GetOpponent(f) >= 0) { who |= 1 << Bt3TagTeam_GetOpponent(f); }
                         if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
-                        if (Bt3TagTeam_SeqPartner(f) >= 0) { who |= 1 << Bt3TagTeam_SeqPartner(f); }
+                        who |= Bt3TagTeam_SeqMask(f);
                     }
                 }
             }
             if (who == 0) { /* (playtest 2026-11-09h #3: a technique's own flash, the end of an ultimate's cinematic: the
                                quadrants of the fighters in a connected sequence; with none, the whole screen as before) */
                 for (f = 0; f < 4; f++) {
-                    if (Bt3TagTeam_SeqPartner(f) >= 0) {
+                    if (Bt3TagTeam_SeqMask(f) != 0) {
                         who |= 1 << f;
                     }
                 }

@@ -609,6 +609,20 @@ void BtlCam_UpdateView(s32 side) {
            fighter is in a sequence and has no camera cut of its own shows its partner's while the partner has one. */
         s32 f = Bt3TagTeam_ViewFighter(side);
         s32 p = f >= 0 ? Bt3TagTeam_SeqPartner(f) : -1;
+        /* (part 79, P1: any member of the sequence -- the partner first, then an assistant -- whose camera has the cut;
+           with the pair alone this is the partner as before) */
+        s32 mask = f >= 0 ? Bt3TagTeam_SeqMask(f) : 0, g;
+        if (p < 0 && mask != 0) {
+            p = Bt3TagTeam_AssistOf(f); /* (an assistant: the fighter it assists) */
+        }
+        if (p >= 0 && !BtlCharApi_HasCamPriority(objId) && !BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(p))) {
+            for (g = 0; g < 4; g++) {
+                if (g != f && g != p && ((mask >> g) & 1) && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(g))) {
+                    p = g;
+                    break;
+                }
+            }
+        }
         if (p >= 0 && !BtlCharApi_HasCamPriority(objId) && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(p))) {
             objId = Bt3TagTeam_GetRealObjId(p);
         }

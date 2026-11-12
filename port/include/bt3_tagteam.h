@@ -45,7 +45,10 @@ void Bt3TagTeam_ResetTargets(void);
 void Bt3TagTeam_SetPair(int a, int b);          /* a and b take each other as target, connected sequence (6b) */
 void Bt3TagTeam_UpdateSequences(void);          /* once a frame: ends finished sequences */
 int Bt3TagTeam_IsShielded(int who, int by);
-int Bt3TagTeam_SeqPartner(int i);               /* partner in a connected sequence, -1 none */     /* `who` is in a sequence with someone other than `by` */             /* no chosen targets (a new battle) */
+int Bt3TagTeam_SeqMask(int i);                  /* part 79: members of i's connected sequence (pair + assistants), bits; 0 none */
+int Bt3TagTeam_InSeqWith(int a, int b);         /* part 79: b is another member of a's connected sequence */
+int Bt3TagTeam_AssistOf(int i);                 /* part 79: who i assists in a clash, -1 none (always -1 until P2) */
+int Bt3TagTeam_SeqPartner(int i);              /* partner in a connected sequence, -1 none */     /* `who` is in a sequence with someone other than `by` */             /* no chosen targets (a new battle) */
 int Bt3TagTeam_FighterOfObj(int objId); /* fighter index of a battle object, -1 for none (6b) */
 int Bt3TagTeam_IsOut(int fighterIndex);  /* fighter is out of the fight (6b) */
 

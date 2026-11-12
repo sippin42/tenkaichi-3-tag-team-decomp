@@ -400,6 +400,7 @@ static s32 DemoCam_PortOwner(DemoCam *cam) {
    connected sequence; it stays with that pair (its stop goes to it). */
 DemoCam *DemoCam_PortEnter(s32 objId, s32 start) {
     extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_SeqPartner(int i);
+    extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_InSeqWith(int a, int b);
     DemoCam *saved = gDemoCam;
     s32 f, p, g;
 
@@ -416,13 +417,14 @@ DemoCam *DemoCam_PortEnter(s32 objId, s32 start) {
     }
     p = Bt3TagTeam_SeqPartner(f);
     g = DemoCam_PortOwner(&sPortDemoCam2);
-    if (g >= 0 && (g == f || (p >= 0 && g == p))) {
+    /* (part 79, P1: "f's sequence" is its member set -- the pair plus assistants; the pair alone: f and p as before) */
+    if (g >= 0 && (g == f || Bt3TagTeam_InSeqWith(f, g))) {
         gDemoCam = &sPortDemoCam2;
         return saved;
     }
-    if (start && p >= 0) {
+    if (start && Bt3TagTeam_SeqMask(f) != 0) {
         g = DemoCam_PortOwner(sPortDemoCam1);
-        if (g >= 0 && g != f && g != p && Bt3TagTeam_SeqPartner(g) >= 0) {
+        if (g >= 0 && g != f && !Bt3TagTeam_InSeqWith(f, g) && Bt3TagTeam_SeqMask(g) != 0) {
             extern char *getenv(const char *);
             extern int printf(const char *, ...);
             if (getenv("BT3_TRACE_SEQ") != NULL) { /* (testing) */
@@ -440,6 +442,7 @@ DemoCam *DemoCam_PortEnter(s32 objId, s32 start) {
    action reaching another pair's camera). */
 s32 DemoCam_PortForeignCut(s32 objId) {
     extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_SeqPartner(int i);
+    extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_InSeqWith(int a, int b);
     s32 f, p, g;
 
     if (sPortDemoCam1 == NULL || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4) {
@@ -449,9 +452,9 @@ s32 DemoCam_PortForeignCut(s32 objId) {
     if (f < 0 || f > 3) {
         return 0;
     }
-    p = Bt3TagTeam_SeqPartner(f);
+    (void)p;
     g = DemoCam_PortOwner(gDemoCam);
-    return g >= 0 && g != f && g != p && Bt3TagTeam_SeqPartner(g) >= 0;
+    return g >= 0 && g != f && !Bt3TagTeam_InSeqWith(f, g) && Bt3TagTeam_SeqMask(g) != 0; /* (part 79: the member set) */
 }
 
 void DemoCam_PortLeave(DemoCam *saved) {

@@ -763,7 +763,7 @@ void BtlChars_UpdateFreeze(void) {
            everyone, as the original. */
         s32 m = -1;
         for (i = 0; i < BtlChar_GetCount() && m < 0; i++) {
-            if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max && Bt3TagTeam_SeqPartner(i) >= 0) {
+            if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max && Bt3TagTeam_SeqMask(i) != 0) { /* (part 79: or assisting) */
                 m = i;
             }
         }
@@ -773,7 +773,7 @@ void BtlChars_UpdateFreeze(void) {
            The fighter that does it is the one not stopped (the first such in fighter order, as the original's queue). */
         s32 pre = -1;
         for (i = 0; i < BtlChar_GetCount() && pre < 0 && max >= 2; i++) {
-            if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max && Bt3TagTeam_SeqPartner(i) < 0) {
+            if (BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max && Bt3TagTeam_SeqMask(i) == 0) {
                 pre = i;
             }
         }
@@ -788,7 +788,7 @@ void BtlChars_UpdateFreeze(void) {
             }
         } else if (m >= 0) {
             for (i = 0; i < BtlChar_GetCount(); i++) {
-                if (i != m && i != Bt3TagTeam_SeqPartner(m)) {
+                if (i != m && !Bt3TagTeam_InSeqWith(m, i)) { /* (part 79: every member of m's sequence stays stopped) */
                     chr = BtlChar_Get(i);
                     chr->freezeNext = 0;
                     chr->freezeDelay = 0;

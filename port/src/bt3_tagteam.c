@@ -45,6 +45,60 @@ static int sSeqHold[4];
 /* Frames since fighter i's last connected sequence ended, counted down from 120 (playtest 2026-11-09b A: a thrown
    fighter's camera runs one more cut after the throw, e.g. on landing, which took the full screen). Game state. */
 static int sSeqRecent[4];
+/* (part 79, P1 of the clash assist, CLASH_AND_FUSION_RECON.md A.3) Who fighter i assists in a connected sequence (a
+   clash of its teammate), -1 none: a sequence may have more than its two fighters. Nobody assists yet (always -1 until
+   the assist itself, P2): every consumer of the member set below behaves exactly as with the pair. Game state. */
+static int sAssistOf[4] = {-1, -1, -1, -1};
+
+int Bt3TagTeam_Enabled(void);
+
+/* (part 79, P1) The members of fighter i's connected sequence, one bit per fighter (the pair plus whoever assists either
+   of them), 0 when it is in none. */
+int Bt3TagTeam_SeqMask(int i) {
+    int root, p, m, j;
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return 0;
+    }
+    root = sAssistOf[i] >= 0 && sAssistOf[i] < 4 ? sAssistOf[i] : i;
+    p = sSeqPartner[root];
+    if (p < 0 || p >= 4) {
+        return 0;
+    }
+    m = (1 << root) | (1 << p);
+    for (j = 0; j < 4; j++) {
+        if (sAssistOf[j] >= 0 && (sAssistOf[j] == root || sAssistOf[j] == p)) {
+            m |= 1 << j;
+        }
+    }
+    return m;
+}
+
+/* (part 79, P1) 1 when fighter b is another member of fighter a's connected sequence (with the pair alone: b is a's
+   partner). */
+int Bt3TagTeam_InSeqWith(int a, int b) {
+    if (b < 0 || b >= 4 || a == b) {
+        return 0;
+    }
+    return (Bt3TagTeam_SeqMask(a) >> b) & 1;
+}
+
+/* (part 79, P1) Fighter i's assist, -1 none. */
+int Bt3TagTeam_AssistOf(int i) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+        return -1;
+    }
+    return sAssistOf[i];
+}
+
+/* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
+static void Bt3TagTeam_DropAssists(int a, int b) {
+    int j;
+    for (j = 0; j < 4; j++) {
+        if (sAssistOf[j] >= 0 && (sAssistOf[j] == a || sAssistOf[j] == b)) {
+            sAssistOf[j] = -1;
+        }
+    }
+}
 
 extern int BtlChar_GetObjId(int i);
 extern int BtlCharApi_IsInTechnique(int objId), BtlCharApi_IsInSkill(int objId), BtlCharApi_IsInRushSequence(int objId);
@@ -221,6 +275,7 @@ void Bt3TagTeam_UpdateSequences(void) {
         extern int BtlAct_GetCurrent(void *chr);
         int act = BtlAct_GetCurrent(BtlChar_Get(i)), p = sSeqPartner[i];
         if (act >= 0xEC && act <= 0xF8 && (p >= 0 || sSeqRecent[i] > 0)) {
+            Bt3TagTeam_DropAssists(i, p); /* (part 79) */
             if (p >= 0 && p < 4) {
                 sSeqPartner[p] = -1;
                 sSeqHold[p] = 0;
@@ -274,6 +329,7 @@ void Bt3TagTeam_UpdateSequences(void) {
                     extern int printf(const char *, ...);
                     printf("bt3: seq: fighter %d's sequence with %d ended by the safe exit (age %d)%c", i, p, sSeqAge[i], 10);
                 }
+                Bt3TagTeam_DropAssists(i, p); /* (part 79) */
                 if (p < 4 && sSeqPartner[p] == i) {
                     sSeqPartner[p] = -1;
                     sSeqHold[p] = 0;
@@ -297,6 +353,7 @@ void Bt3TagTeam_UpdateSequences(void) {
            and its opponent is a standing fighter again, Bt3TagTeam_GetOpponent) */
         if (p >= 0 && p > i && (sSeqHold[i] == 0 || Bt3TagTeam_IsOut(i) || Bt3TagTeam_IsOut(p)) && !Bt3TagTeam_InOwnSequence(i) &&
             !Bt3TagTeam_InOwnSequence(p)) {
+            Bt3TagTeam_DropAssists(i, p); /* (part 79) */
             sSeqPartner[i] = sSeqPartner[p] = -1;
             sSeqRecent[i] = sSeqRecent[p] = 120;
         }
@@ -527,7 +584,7 @@ int Bt3TagTeam_SeqCamera(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
         return 0;
     }
-    if (sSeqPartner[i] >= 0) {
+    if (Bt3TagTeam_SeqMask(i) != 0) { /* (part 79: or assisting one) */
         return 1;
     }
     /* (part 72, playtest 2026-11-12, 1h: a CPU's power cast within the 4 s after its connected sequence ended stopped
@@ -552,7 +609,8 @@ int Bt3TagTeam_IsShielded(int who, int by) {
     if (!Bt3TagTeam_Enabled() || who < 0 || who >= 4) {
         return 0;
     }
-    return sSeqPartner[who] >= 0 && sSeqPartner[who] != by;
+    /* (part 79, P1: by any member of its sequence -- the pair's other fighter or an assistant -- it may still be hit) */
+    return Bt3TagTeam_SeqMask(who) != 0 && !Bt3TagTeam_InSeqWith(who, by);
 }
 
 void Bt3TagTeam_ResetTargets(void) {
@@ -562,6 +620,7 @@ void Bt3TagTeam_ResetTargets(void) {
     for (i = 0; i < 4; i++) {
         sTarget[i] = -1;
         sSeqPartner[i] = -1;
+        sAssistOf[i] = -1; /* (part 79) */
         sSeqHold[i] = 0;
         sSeqRecent[i] = 0;
         sClashWith[i] = -1;
@@ -858,7 +917,7 @@ void Bt3TagTeam_CycleTarget(int i) {
     if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
         return;
     }
-    if (sSeqPartner[i] >= 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0 || sWarHold[i] > 0) {
+    if (Bt3TagTeam_SeqMask(i) != 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0 || sWarHold[i] > 0) {
         /* (6b: no change of target during a sequence: its damage goes to its victim; part 61: nor from the moment a
            technique's input was accepted) */
         if (Bt3TagTeam_TraceRush()) {
