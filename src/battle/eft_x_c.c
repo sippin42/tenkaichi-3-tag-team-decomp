@@ -224,45 +224,6 @@ void EftQuad_Draw(EftXTask *task) {
     if (em->tex == NULL) {
         return;
     }
-#ifdef PORT
-    {   /* BT3_TRACE_KIBLAST (testing, part 69): while a connected sequence (a grab) runs, each particle emitter of a
-           fighter's object that is NOT drawn in the view being drawn, and why (owner hidden: object bit 1 clear; any
-           fighter stopped; owner stopped; only-own-view): one line per change of (view, object, kind, reason) */
-        extern char *getenv(const char *);
-        extern int printf(const char *, ...);
-        extern int fflush(void *f);
-        extern int Bt3TagTeam_SeqPartner(int i), Bt3TagTeam_FighterOfObj(int objId);
-        extern s32 BtlCam_PortCurView(void), BtlChar_GetFrame(void);
-        extern s32 BtlCharApi_IsHidden(s32 objId), BtlCharApi_AnyFrozen(void), BtlCharApi_IsFrozen(s32 objId);
-        static s32 on = -1, last[4][8], said;
-        if (on < 0) {
-            on = getenv("BT3_TRACE_KIBLAST") != NULL;
-        }
-        if (on && said < 600 && em->objId >= 0 && em->objId < 8 && Bt3TagTeam_FighterOfObj(em->objId) >= 0) {
-            s32 k, seq = 0, v = BtlCam_PortCurView() & 3, why = 0;
-            for (k = 0; k < 4; k++) {
-                seq |= Bt3TagTeam_SeqPartner(k) >= 0;
-            }
-            if (BtlScene_IsEffectHidden(em->objId, em->kind)) {
-                why = 1 | (BtlCharApi_IsHidden(em->objId) ? 2 : 0) | (BtlCharApi_AnyFrozen() ? 4 : 0) |
-                      (BtlCharApi_IsFrozen(em->objId) ? 8 : 0);
-            } else if ((em->flags & EFT_PART9_VIEWONLY) && !BtlScene_IsCharInView(em->objId)) {
-                why = 16;
-            }
-            if (seq && why != last[v][em->objId]) {
-                said++;
-                printf("bt3: kiblast: frame %d view %d object %d (fighter %d) kind %d: %s%s%s%s%s%c", (int)BtlChar_GetFrame(), (int)v,
-                       (int)em->objId, Bt3TagTeam_FighterOfObj(em->objId), (int)em->kind, why == 0 ? "drawn" : "NOT drawn:",
-                       (why & 2) ? " owner hidden (bit 1)" : "", (why & 4) ? " a fighter stopped" : "",
-                       (why & 8) ? " owner stopped" : "", (why & 16) ? " own view only" : "", 10);
-                fflush((void *)0);
-            }
-            if (seq) {
-                last[v][em->objId] = why;
-            }
-        }
-    }
-#endif
     if (BtlScene_IsEffectHidden(em->objId, em->kind)) {
         return;
     }
