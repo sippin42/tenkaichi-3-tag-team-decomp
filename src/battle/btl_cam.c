@@ -1079,6 +1079,63 @@ s32 BtlCam_UpdateOverride(void) {
     return ret;
 }
 
+#ifdef PORT
+/* BT3_TRACE_PRECINE (testing, part 72): after the camera choice of a frame (Battle_Update), one line whenever what decides
+   the full screen changes: per fighter its camera priority, whether it is frozen, its sequence partner and whether its
+   change waits behind another; per view its priority; the priority view, the view drawn, whether one view has the
+   screen, the demo camera and its owner. Reading only. */
+void BtlCam_PortTracePrecine(s32 singleView) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern int fflush(void *f);
+    extern s32 BtlChar_GetFrame(void);
+    extern void *BtlObj_Get(s32 id);
+    extern s32 BtlCharApi_IsFrozen(s32 objId);
+    extern s32 BtlCharApi_IsInRushSequence(s32 objId);
+    extern s32 BtlChange_PortWaitsBehind(s32 who);
+    extern int Bt3TagTeam_ViewShown(int v);
+    extern unsigned gGsFrame;
+    extern int sprintf(char *s, const char *fmt, ...);
+    extern int strcmp(const char *a, const char *b);
+    extern char *strcpy(char *d, const char *s);
+    static s32 on = -1, said;
+    static char last[512];
+    char cur[512]; /* (a line is about 330 characters) */
+    s32 f, n = 0, of = -1;
+    void *owner;
+
+    if (on < 0) {
+        on = getenv("BT3_TRACE_PRECINE") != NULL;
+    }
+    if (!on || said > 20000 || gBtlCam == NULL || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4) {
+        return;
+    }
+    owner = DemoCam_IsActive() ? (gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr) : NULL;
+    for (f = 0; f < 4; f++) {
+        if (owner != NULL && BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner) {
+            of = f;
+        }
+    }
+    for (f = 0; f < 4; f++) {
+        s32 o = Bt3TagTeam_GetRealObjId(f);
+        n += sprintf(cur + n, "f%d[pri %d frz %d rush %d seq %d seqcam %d wait %d] ", (int)f, (int)BtlCharApi_HasCamPriority(o),
+                     (int)BtlCharApi_IsFrozen(o), (int)BtlCharApi_IsInRushSequence(o), Bt3TagTeam_SeqPartner(f),
+                     Bt3TagTeam_SeqCamera(f), (int)BtlChange_PortWaitsBehind(f));
+    }
+    n += sprintf(cur + n, "views pri %d %d %d %d shown %d%d%d%d | prioView %d drawn %d single %d demo %d owner %d",
+                 (int)gBtlCam->views[0].priority, (int)gBtlCam->views[1].priority, (int)gBtlCam->views[2].priority,
+                 (int)gBtlCam->views[3].priority, Bt3TagTeam_ViewShown(0), Bt3TagTeam_ViewShown(1), Bt3TagTeam_ViewShown(2),
+                 Bt3TagTeam_ViewShown(3), (int)BtlCam_GetPriorityView(), (int)BtlCam_PortCurView(), (int)singleView,
+                 (int)DemoCam_IsActive(), (int)of);
+    if (strcmp(cur, last) != 0) {
+        strcpy(last, cur);
+        said++;
+        printf("bt3: precine: frame %d picture %u %s%c", (int)BtlChar_GetFrame(), gGsFrame, cur, 10);
+        fflush((void *)0);
+    }
+}
+#endif
+
 /* Clears the debug camera's own view and gives it the full-screen layout. */
 void DbgCam_Init(void) {
     memset(&gDbgCamView, 0, sizeof(View));

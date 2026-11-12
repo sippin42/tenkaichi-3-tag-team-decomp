@@ -241,6 +241,9 @@ s32 Battle_Update(void) {
     BtlCam_UpdateView(1);
 #endif
     singleView = BtlCam_UpdateOverride();
+#ifdef PORT
+    { extern void BtlCam_PortTracePrecine(s32 singleView); BtlCam_PortTracePrecine(singleView); } /* (BT3_TRACE_PRECINE) */
+#endif
     OBJ_CHECK("cameras");
     BtlChars_EndFrame();
     OBJ_CHECK("BtlChars_EndFrame");

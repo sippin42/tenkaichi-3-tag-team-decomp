@@ -379,10 +379,15 @@ static s32 sPortL3Held[4], sPortL3Spoiled[4]; /* (target cycling: L3 held / R3 s
 /* BT3_TEST_BTN=<fighter> with BT3_TEST_BTN_MASK=<buttons, decimal> and BT3_TEST_BTN_EVERY=<frames> (testing, not for
    play): that fighter's buttons (CPU or not) get the mask for 20 frames every n frames of the fight (BTLB_*: 516 =
    0x204 = L2 + Triangle, a super) */
+static u32 BtlInput_PortTestBtn2(BtlInputChr *chr);
 static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
     extern s32 BtlChar_GetFrame(void);
     static s32 who = -2, every, also;
     static u32 extra;
+    u32 second = BtlInput_PortTestBtn2(chr);
+    if (second != 0) {
+        return second;
+    }
     if (who == -2) {
         who = getenv("BT3_TEST_BTN") != NULL ? atoi(getenv("BT3_TEST_BTN")) : -1;
         also = getenv("BT3_TEST_BTN_ALSO") != NULL ? atoi(getenv("BT3_TEST_BTN_ALSO")) : -1; /* (a 2nd fighter, the same) */
@@ -407,6 +412,28 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
         }
     }
     return 0;
+}
+
+/* BT3_TEST_BTN2=<fighter> BT3_TEST_BTN2_MASK=<buttons> BT3_TEST_BTN2_EVERY=<frames> BT3_TEST_BTN2_AT=<phase> (testing, part
+   72): a second, independent press: that fighter gets the mask for 20 frames from phase AT of every n frames (e.g. a power
+   some frames after BT3_TEST_BTN's grab, by the grabber or by another fighter). Takes the place of the first hook's
+   buttons while it presses. */
+static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
+    extern s32 BtlChar_GetFrame(void);
+    static s32 who = -2, every, at;
+    static u32 mask;
+    s32 phase;
+    if (who == -2) {
+        who = getenv("BT3_TEST_BTN2") != NULL ? atoi(getenv("BT3_TEST_BTN2")) : -1;
+        mask = getenv("BT3_TEST_BTN2_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN2_MASK")) : 0;
+        every = getenv("BT3_TEST_BTN2_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN2_EVERY")) : 0;
+        at = getenv("BT3_TEST_BTN2_AT") != NULL ? atoi(getenv("BT3_TEST_BTN2_AT")) : 0;
+    }
+    if (who < 0 || every <= 0 || *(s32 *)((u8 *)chr + 8) != who) {
+        return 0;
+    }
+    phase = BtlChar_GetFrame() % every;
+    return phase >= at && phase < at + 20 ? mask : 0;
 }
 #endif
 
