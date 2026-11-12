@@ -3,6 +3,11 @@
 #ifdef PORT
 #include "bt3_bombardment.h"
 #include "bt3_gameplay_rules.h"
+#include "bt3_newmech.h"
+/* (part 78, New mechanics 6: the post-hit wind-up of the vertical moves, bt3_newmech.c Bt3NewMech_VertWindUp) */
+#define BTLACTD_WINDUP(chr) Bt3NewMech_VertWindUp((chr)->unkFF0)
+#else
+#define BTLACTD_WINDUP(chr) ((chr)->unkFF0 > 0)
 #endif
 
 /*
@@ -1067,7 +1072,7 @@ s32 BtlAct_AscendHandler(BtlActDChr *chr, s32 phase) {
 
     if (phase == PHASE_ENTER) {
         motion = 0x2B;
-        if (chr->unkFF0 > 0) {
+        if (BTLACTD_WINDUP(chr)) {
             motion = 0x2E;
             BtlCharSnd_PlayCommon(chr, 0x1F);
         }
@@ -1121,7 +1126,7 @@ s32 BtlAct_DescendHandler(BtlActDChr *chr, s32 phase) {
 
     if (phase == PHASE_ENTER) {
         motion = 0x2C;
-        if (chr->unkFF0 > 0) {
+        if (BTLACTD_WINDUP(chr)) {
             motion = 0x1F;
             BtlCharSnd_PlayCommon(chr, 0x1F);
         }
@@ -1242,7 +1247,7 @@ s32 BtlAct_FastAscendHandler(BtlActDChr *chr, s32 phase) {
     if (phase == PHASE_ENTER) {
         BtlAnim_Play(chr, 0x2E, 0.15f);
         BtlChar_SetHeldFlag(chr, 0xE);
-        if (chr->unkFF0 > 0) {
+        if (BTLACTD_WINDUP(chr)) {
             chr->work[0] |= 1;
         }
     }
@@ -1317,7 +1322,7 @@ s32 BtlAct_FastDescendHandler(BtlActDChr *chr, s32 phase) {
     if (phase == PHASE_ENTER) {
         BtlAnim_Play(chr, 0x31, 0.15f);
         BtlChar_SetHeldFlag(chr, 0xE);
-        if (chr->unkFF0 > 0) {
+        if (BTLACTD_WINDUP(chr)) {
             chr->work[0] |= 1;
         }
     }

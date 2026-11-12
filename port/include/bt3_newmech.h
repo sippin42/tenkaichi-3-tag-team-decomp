@@ -34,6 +34,8 @@ typedef struct Bt3NewMech {
     int groundThrowClear; /* mechanic 5: a ground throw (Up + Triangle on a downed fighter) clears its victim's
                              "no recovery" flag 0x1D left by the knock-down before (the ISO's patch 192) */
     int groundThrowMin;   /* mechanic 5: see BT3_NEWMECH_GROUND_THROW_MIN (the ISO's patch 190), 0 = original */
+    int vertNoStun;       /* mechanic 6 (part 78): R1 / R2 right after a hit reaction start the vertical move at once
+                             (no "quick start" wind-up of fighter +0xFF0, btl_act_d.c) */
 } Bt3NewMech;
 
 void Bt3NewMech_BeginFight(void);           /* takes the option for the fight that starts */
@@ -42,5 +44,7 @@ const Bt3NewMech *Bt3NewMech_Get(void);     /* the fight's rules (never NULL) */
 int Bt3NewMech_On(void);                    /* Bt3NewMech_Get()->on */
 int Bt3NewMech_ZcWindow(void *chr);         /* counter-Z window of that fighter, ticks */
 int Bt3NewMech_Trace(void);                 /* BT3_TRACE_NEWMECH=1 (testing) */
+int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical move takes the post-hit wind-up, given
+                                               the fighter's +0xFF0 countdown (the original: countdown > 0) */
 
 #endif

@@ -54,11 +54,32 @@ void Bt3NewMech_BeginFight(void) {
     sRules.zcKiGain = on ? BT3_NEWMECH_ZC_KI_GAIN : 0;
     sRules.groundThrowClear = on;
     sRules.groundThrowMin = on ? BT3_NEWMECH_GROUND_THROW_MIN : 0;
+    sRules.vertNoStun = on;
     if (Bt3NewMech_Trace()) {
         extern int printf(const char *, ...);
         printf("bt3: newmech: %s (window %d / %d ticks, war counter %d, dodge needs ki %d, counter ki %d)%c", on ? "on" : "off",
                sRules.zcWindowHuman, sRules.zcWindowCpu, sRules.warZCounter, sRules.vanishNeedsKi, sRules.zcKiGain, 10);
     }
+}
+
+/* Mechanic 6 (part 78, playtest: "a strange stun after being hit before R1 / R2 move"). Leaving a hit reaction (actions
+   0xBD, 0xC0..0xCC) sets fighter +0xFF0 = 15, counted down each frame and cleared once the opponent is not close (flag
+   0x13). While it runs, ascend / descend (actions 0x14 / 0x15) start with a wind-up motion (0x2E / 0x1F, 0.35 s, no
+   vertical speed) and fast ascend / descend (0x17 / 0x18) hold their start motion 0.5 s (no vertical speed): the
+   fighter animates in place before it moves. The original game's rule (btl_act_d.c, unchanged in the ISO). On: the
+   vertical move starts as it does any other time. */
+int Bt3NewMech_VertWindUp(int countdown) {
+    if (countdown <= 0) {
+        return 0;
+    }
+    if (sRules.vertNoStun) {
+        if (Bt3NewMech_Trace()) {
+            extern int printf(const char *, ...);
+            printf("bt3: newmech: vertical move right after a hit: no wind-up (countdown %d)%c", countdown, 10);
+        }
+        return 0;
+    }
+    return 1;
 }
 
 const Bt3NewMech *Bt3NewMech_Get(void) {
