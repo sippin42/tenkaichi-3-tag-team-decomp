@@ -420,10 +420,11 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
    buttons while it presses. */
 static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
     extern s32 BtlChar_GetFrame(void);
-    static s32 who = -2, every, at;
+    static s32 who = -2, every, at, len = 20;
     static u32 mask;
     s32 phase;
     if (who == -2) {
+        len = getenv("BT3_TEST_BTN2_LEN") != NULL ? atoi(getenv("BT3_TEST_BTN2_LEN")) : 20; /* (part 77: frames held) */
         who = getenv("BT3_TEST_BTN2") != NULL ? atoi(getenv("BT3_TEST_BTN2")) : -1;
         mask = getenv("BT3_TEST_BTN2_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN2_MASK")) : 0;
         every = getenv("BT3_TEST_BTN2_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN2_EVERY")) : 0;
@@ -433,7 +434,7 @@ static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
         return 0;
     }
     phase = BtlChar_GetFrame() % every;
-    return phase >= at && phase < at + 20 ? mask : 0;
+    return phase >= at && phase < at + len ? mask : 0;
 }
 #endif
 
