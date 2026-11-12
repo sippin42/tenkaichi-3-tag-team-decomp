@@ -689,6 +689,25 @@ void EftStruggle_Step(EftRTask *task) {
     }
     Vec3_Lerp(&w->pos, &r1->pose.start, &r0->pose.start, w->bias);
     w->pos.w = one;
+#ifdef PORT
+    {   /* BT3_TRACE_CLASHPT=1 (testing, part 79): every 15 frames of a beam struggle, its two fighters (rec 0 = team 0's)
+           and how far the meeting point is from each one's beam start (it moves away from the one winning) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static s32 on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_CLASHPT") != NULL;
+        }
+        if (on && w->frames % 15 == 0) {
+            extern s32 BtlChar_GetFrame(void);
+            printf("bt3: struggle: fighters %d (rec 0) / %d (rec 1): point %d from %d, %d from %d (bias x100 %d), fight frame %d%c",
+                   Bt3TagTeam_FighterOfObj(r0->objId), Bt3TagTeam_FighterOfObj(r1->objId),
+                   (int)Vec3_Dist(&w->pos, &r0->pose.start), Bt3TagTeam_FighterOfObj(r0->objId),
+                   (int)Vec3_Dist(&w->pos, &r1->pose.start), Bt3TagTeam_FighterOfObj(r1->objId), (int)(w->bias * 100.0f),
+                   (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     t = r0->src->def->unk30;
     t = p0 * t * k;
     Vec4_Sub(&v, &r0->pose.start, &w->pos);
