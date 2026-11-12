@@ -126,6 +126,30 @@ void Bt3TagTeam_UpdateSequences(void) {
         extern void Bt3TagTeam_TraceBuff(void);
         Bt3TagTeam_TraceBuff();
     }
+    {   /* (part 78, testing: BT3_TRACE_VMOVE=<fighter>) that fighter's action / animation / height every frame while
+           R1 / R2 is held or its action changes: how long after a hit the vertical move starts */
+        extern char *getenv(const char *name);
+        extern int printf(const char *, ...);
+        extern int atoi(const char *s);
+        extern int BtlChar_GetFrame(void), BtlAct_GetCurrent(void *chr), BtlAnim_GetId(void *chr);
+        extern int BtlInput_IsHeld(void *chr, unsigned mask);
+        extern void BtlCharApi_GetPos(int objId, float *out);
+        static int who = -2, lastAct = -1;
+        if (who == -2) {
+            who = getenv("BT3_TRACE_VMOVE") != 0 ? atoi(getenv("BT3_TRACE_VMOVE")) : -1;
+        }
+        if (who >= 0 && who < BtlChar_GetCount()) {
+            void *c = BtlChar_Get(who);
+            int a = BtlAct_GetCurrent(c), held = BtlInput_IsHeld(c, 0x1800);
+            float p[4] __attribute__((aligned(16)));
+            if (held || a != lastAct) {
+                BtlCharApi_GetPos(BtlChar_GetObjId(who), p);
+                printf("bt3: vmove: frame %d fighter %d action 0x%X anim 0x%X y*10 %d R1/R2 held %d%c", BtlChar_GetFrame(), who, a,
+                       BtlAnim_GetId(c), (int)(p[1] * 10.0f), held != 0, 10);
+            }
+            lastAct = a;
+        }
+    }
     {   /* (part 77, testing: BT3_TRACE_SMASH) once a fight: which fighters can do the max-power smash (parameter word
            +0x18 bit 0x200, BtlAct_TestPoweredSkill), then every action change into or out of it (0x47..0x52) */
         extern char *getenv(const char *name);

@@ -418,11 +418,16 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
    72): a second, independent press: that fighter gets the mask for 20 frames from phase AT of every n frames (e.g. a power
    some frames after BT3_TEST_BTN's grab, by the grabber or by another fighter). Takes the place of the first hook's
    buttons while it presses. */
+static u32 BtlInput_PortTestAfterHit(BtlInputChr *chr);
 static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
     extern s32 BtlChar_GetFrame(void);
     static s32 who = -2, every, at, len = 20;
     static u32 mask;
     s32 phase;
+    u32 after = BtlInput_PortTestAfterHit(chr);
+    if (after != 0) {
+        return after;
+    }
     if (who == -2) {
         len = getenv("BT3_TEST_BTN2_LEN") != NULL ? atoi(getenv("BT3_TEST_BTN2_LEN")) : 20; /* (part 77: frames held) */
         who = getenv("BT3_TEST_BTN2") != NULL ? atoi(getenv("BT3_TEST_BTN2")) : -1;
@@ -435,6 +440,36 @@ static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
     }
     phase = BtlChar_GetFrame() % every;
     return phase >= at && phase < at + len ? mask : 0;
+}
+
+/* BT3_TEST_AFTERHIT=<fighter> BT3_TEST_AFTERHIT_MASK=<buttons> BT3_TEST_AFTERHIT_DELAY=<frames> BT3_TEST_AFTERHIT_LEN=<frames>
+   (testing, part 78): that fighter gets the mask for LEN frames (default 15) starting DELAY frames (default 0) after it
+   leaves a hit reaction (actions 0xBD, 0xC0..0xCC), e.g. R1 / R2 right after being hit. */
+static u32 BtlInput_PortTestAfterHit(BtlInputChr *chr) {
+    extern s32 BtlAct_GetCurrent(void *chr);
+    static s32 who = -2, delay, len, last = -1, since = 100000;
+    static u32 mask;
+    s32 a, stagger;
+    if (who == -2) {
+        who = getenv("BT3_TEST_AFTERHIT") != NULL ? atoi(getenv("BT3_TEST_AFTERHIT")) : -1;
+        mask = getenv("BT3_TEST_AFTERHIT_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_AFTERHIT_MASK")) : 0;
+        delay = getenv("BT3_TEST_AFTERHIT_DELAY") != NULL ? atoi(getenv("BT3_TEST_AFTERHIT_DELAY")) : 0;
+        len = getenv("BT3_TEST_AFTERHIT_LEN") != NULL ? atoi(getenv("BT3_TEST_AFTERHIT_LEN")) : 15;
+    }
+    if (who < 0 || *(s32 *)((u8 *)chr + 8) != who) {
+        return 0;
+    }
+    a = BtlAct_GetCurrent(chr);
+    stagger = a == 0xBD || (a >= 0xC0 && a <= 0xCC);
+    if (stagger) {
+        since = -1;
+    } else if (last == 1) {
+        since = 0;
+    } else if (since < 100000) {
+        since++;
+    }
+    last = stagger;
+    return since >= delay && since < delay + len ? mask : 0;
 }
 #endif
 
