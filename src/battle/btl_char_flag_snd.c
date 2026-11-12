@@ -361,6 +361,19 @@ void BtlCharSnd_PlayRequests(void) {
                 BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
                 handle = Snd_PlaySeEx(gBtlSndBankMask[req->p.kind], req->p.id, vol, pan, 0);
                 BtlCharSnd_StoreHandle(BtlCharSnd_GetSet(chr), handle, owner, req->p.kind, req->p.id, 1);
+#ifdef PORT
+                {   /* BT3_TRACE_ASSIST (testing, part 81): the sounds an assistant starts (its teleport: common 0x20) */
+                    extern char *getenv(const char *);
+                    extern int printf(const char *, ...);
+                    extern int Bt3TagTeam_AssistOf(int a);
+                    extern s32 BtlChar_GetFrame(void);
+                    if (owner >= 0 && owner < 4 && Bt3TagTeam_AssistOf(owner) >= 0 && getenv("BT3_TRACE_ASSIST") != NULL) {
+                        printf("bt3: assist: fighter %d sound kind %d id 0x%X started: volume %d pan %d handle %d, fight frame %d%c",
+                               (int)owner, (int)req->p.kind, (int)req->p.id, (int)vol, (int)pan, (int)handle,
+                               (int)BtlChar_GetFrame(), 10);
+                    }
+                }
+#endif
             }
             break;
         }

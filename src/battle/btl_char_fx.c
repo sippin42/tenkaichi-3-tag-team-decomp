@@ -753,6 +753,22 @@ void BtlFx_UpdateScreenFilter(FxChr *chr) {
 void BtlFx_SpawnBurstReqC(FxChr *chr) {
     if (BtlChar_TestFxBit(chr, 0xC)) {
         EftShotFx_Start(chr->objId, 0);
+#ifdef PORT
+        {   /* BT3_TRACE_ASSIST (testing, part 81): an assistant's teleport effect (one-shot effect 0) starts */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_FighterOfObj(int objId);
+            extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+            extern s32 BtlChar_GetFrame(void);
+            s32 f = Bt3TagTeam_FighterOfObj(chr->objId);
+            if (f >= 0 && f < 4 && Bt3TagTeam_AssistOf(f) >= 0 && getenv("BT3_TRACE_ASSIST") != NULL) {
+                Vec4 at;
+                BtlCharApi_GetBasePos(chr->objId, &at);
+                printf("bt3: assist: fighter %d teleport effect started at (%d, %d, %d), fight frame %d%c", (int)f, (int)at.x,
+                       (int)at.y, (int)at.z, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
     }
     if (BtlChar_TestFxBit(chr, 0xD)) {
         EftShotFx_Start(chr->objId, 1);
