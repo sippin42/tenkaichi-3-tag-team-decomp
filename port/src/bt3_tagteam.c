@@ -94,6 +94,21 @@ void Bt3TagTeam_SetPair(int a, int b) {
     sSeqHold[a] = sSeqHold[b] = 60; /* (2 s at least: a throw's reaction outlasts its attacker's action) */
 }
 
+/* (part 77, playtest 2026-11-12) Actions 0x4D..0x52: the fully charged smash at MAX POWER (btl_act_a.c
+   BtlAct_SmashFullHandler): a camera cut in front of the fighter with the level-2 hit-stop (flag 0x125) that stops the
+   fight, i.e. a pre-cinematic. With four fighters it was taken for a "whole-screen camera outside a technique" (the
+   Z counter rule below) and paired with its opponent: its camera stayed in the fighter's own view and only the pair
+   was stopped. It is a pre-cinematic: full screen for everyone, everyone stopped. BT3_TEST_SMASHCAM_OLD=1 (testing):
+   the old behaviour, to compare. */
+static int Bt3TagTeam_IsMaxSmash(int act) {
+    extern char *getenv(const char *name);
+    static int old = -1;
+    if (old < 0) {
+        old = getenv("BT3_TEST_SMASHCAM_OLD") != 0;
+    }
+    return !old && act >= 0x4D && act <= 0x52;
+}
+
 static void Bt3TagTeam_UpdateTechLock(void); /* (part 61, below) */
 static void Bt3TagTeam_UpdateWarHold(void);  /* (part 63, below) */
 void Bt3TagTeam_CycleTarget(int i);
@@ -110,6 +125,45 @@ void Bt3TagTeam_UpdateSequences(void) {
     {   /* (part 76, testing: BT3_TRACE_BUFF) */
         extern void Bt3TagTeam_TraceBuff(void);
         Bt3TagTeam_TraceBuff();
+    }
+    {   /* (part 77, testing: BT3_TRACE_SMASH) once a fight: which fighters can do the max-power smash (parameter word
+           +0x18 bit 0x200, BtlAct_TestPoweredSkill), then every action change into or out of it (0x47..0x52) */
+        extern char *getenv(const char *name);
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void), BtlAct_GetCurrent(void *chr);
+        extern unsigned BtlParam_GetFlags3(void *chr);
+        extern unsigned gGsFrame;
+        static int on = -1, said = -1, last[4];
+        int k;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_SMASH") != 0;
+        }
+        if (on && BtlChar_GetCount() >= 4) {
+            if (said != 1 || BtlChar_GetFrame() < 2) {
+                if (said != 1) {
+                    for (k = 0; k < 4; k++) {
+                        printf("bt3: smash: fighter %d chara %d parameter flags3 0x%x (max-power smash %d)%c", k, Bt3Match_Chara(k),
+                               BtlParam_GetFlags3(BtlChar_Get(k)), (BtlParam_GetFlags3(BtlChar_Get(k)) & 0x200) != 0, 10);
+                    }
+                }
+                said = 1;
+            }
+            for (k = 0; k < 4; k++) {
+                int a = BtlAct_GetCurrent(BtlChar_Get(k));
+                int in = a >= 0x47 && a <= 0x52;
+                if ((in || (last[k] >= 0x47 && last[k] <= 0x52)) && a != last[k]) {
+                    printf("bt3: smash: frame %d picture %u fighter %d action 0x%X%s%c", BtlChar_GetFrame(), gGsFrame, k, a,
+                           a >= 0x4D && a <= 0x52 ? " (FULL, max-power camera)" : "", 10);
+                }
+                if (a >= 0x47 && a <= 0x4C && (BtlChar_GetFrame() & 7) == 0) {
+                    extern int BtlChar_TestFlag(void *chr, int flag);
+                    printf("bt3: smash: frame %d fighter %d charging: charge-full frames %d, max power (flag 6) %d, opponent close (flag 0x13) %d%c",
+                           BtlChar_GetFrame(), k, *(int *)((char *)BtlChar_Get(k) + 0xD84), BtlChar_TestFlag(BtlChar_Get(k), 6),
+                           BtlChar_TestFlag(BtlChar_Get(k), 0x13), 10);
+                }
+                last[k] = a;
+            }
+        }
     }
     {   /* BT3_TRACE_ACTS=1 (testing): the four fighters' actions whenever one changes */
         extern char *getenv(const char *name);
@@ -159,7 +213,8 @@ void Bt3TagTeam_UpdateSequences(void) {
         /* (not a character change, 0xEC..0xF8: a transformation, a fusion, a switch: the owner's rule, playtest
            2026-11-09e #3: full screen, everyone stopped, as the original's pre-cinematic) */
         if (sSeqPartner[i] >= 0 || !BtlCharApi_HasCamPriority(obj) || BtlCharApi_IsInTechnique(obj) || BtlCharApi_IsInSkill(obj) ||
-            BtlCharApi_IsInRushSequence(obj) || Bt3TagTeam_IsOut(i) || (act >= 0xEC && act <= 0xF8)) {
+            BtlCharApi_IsInRushSequence(obj) || Bt3TagTeam_IsOut(i) || (act >= 0xEC && act <= 0xF8) ||
+            Bt3TagTeam_IsMaxSmash(act)) {
             continue;
         }
         o = Bt3TagTeam_GetOpponent(i);
@@ -459,8 +514,11 @@ int Bt3TagTeam_SeqCamera(int i) {
        window is a new one: its pre-cinematic takes the full screen, as the freeze already says. sTechLock (part 61, set when
        the technique's input is accepted) covers the first frame, before the technique action itself.) */
     if (sSeqRecent[i] > 0) {
+        extern int BtlAct_GetCurrent(void *chr);
         int obj = BtlChar_GetObjId(i);
-        return !BtlCharApi_IsInTechnique(obj) && !BtlCharApi_IsInSkill(obj) && sTechLock[i] == 0;
+        /* (part 77: the max-power smash's cut is a pre-cinematic too) */
+        return !BtlCharApi_IsInTechnique(obj) && !BtlCharApi_IsInSkill(obj) && sTechLock[i] == 0 &&
+               !Bt3TagTeam_IsMaxSmash(BtlAct_GetCurrent(BtlChar_Get(i)));
     }
     return 0;
 }
