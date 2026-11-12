@@ -765,6 +765,22 @@ void HudCombo_DrawText(void) {
             {   /* (the fighter this side of the panel shows: its own techniques' names, playtest 2026-11-09d #5) */
                 extern s32 Hud_PortSideFighter(s32 side);
                 BtlMenu_SetScript2(BtlCtrl_GetObj(Hud_PortSideFighter(side))->skillScript);
+                {   /* BT3_TRACE_HUDTEXT (testing, part 73): a technique name drawn, once per change */
+                    extern char *getenv(const char *);
+                    extern int printf(const char *, ...);
+                    extern s32 BtlChar_GetFrame(void);
+                    static s32 on = -1, last[2] = {-1, -1};
+                    s32 key = Hud_PortSideFighter(side) * 16 + gHudCombo->text[side];
+                    if (on < 0) {
+                        on = getenv("BT3_TRACE_HUDTEXT") != NULL;
+                    }
+                    if (on && last[side] != key) {
+                        last[side] = key;
+                        printf("bt3: hudtext: frame %d DRAWN side %d fighter %d text %d (state %d)%c", (int)BtlChar_GetFrame(),
+                               (int)side, (int)Hud_PortSideFighter(side), (int)gHudCombo->text[side],
+                               (int)gHudCombo->textState[side], 10);
+                    }
+                }
             }
 #else
             BtlMenu_SetScript2(BtlCtrl_GetObj(side)->skillScript);
@@ -974,5 +990,52 @@ void HudCombo_Reset(void) {
 void *HudCombo_PortWork(u32 *size) {
     *size = sizeof(HudCombo);
     return gHudCombo;
+}
+
+/* (part 73, playtest 2026-11-12: Krillin's Solar Flare took the full screen with his HUD bank, and under his target
+   Freeza's panel "Death Beam" appeared: a technique name of Freeza's set into that bank long before, while the bank was
+   not drawn (a hidden CPU's), whose text had never run -- its state stays "start" until the part is updated, i.e.
+   drawn. A bank not drawn this frame has its technique texts timed here as HudCombo_UpdateText would (fade in 0.1 s,
+   hold 1.2 s, fade out 0.1 s), without drawing and without the rest of the part (no random numbers). Drawing only.) */
+void HudCombo_PortTickText(s32 side) {
+    Ramp *ramp = &gHudCombo->textRamp[side];
+    s32 done;
+    static s32 off = -1;
+
+    if (off < 0) { /* BT3_TEST_HUDTEXT_OLD=1 (testing): the old behaviour, to compare */
+        extern char *getenv(const char *);
+        off = getenv("BT3_TEST_HUDTEXT_OLD") != NULL;
+    }
+    if (off) {
+        return;
+    }
+    switch (gHudCombo->textState[side]) {
+    case 0:
+        Ramp_Start(ramp, 0.1f, 0.0f, 1.0f);
+        gHudCombo->textState[side]++;
+        /* fall through */
+    case 1:
+        done = !HUDC_PAUSED() && Ramp_Step(ramp);
+        if (done) {
+            Ramp_Start(ramp, 1.2f, 0.0f, 1.0f);
+            gHudCombo->textState[side]++;
+        }
+        break;
+    case 2:
+        done = !HUDC_PAUSED() && Ramp_Step(ramp);
+        if (done) {
+            Ramp_Start(ramp, 0.1f, 1.0f, 0.0f);
+            gHudCombo->textState[side]++;
+        }
+        break;
+    case 3:
+        done = !HUDC_PAUSED() && Ramp_Step(ramp);
+        if (done) {
+            gHudCombo->textState[side]++;
+        }
+        break;
+    default:
+        break;
+    }
 }
 #endif

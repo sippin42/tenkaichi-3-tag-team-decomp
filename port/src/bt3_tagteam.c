@@ -895,9 +895,100 @@ void Bt3TagTeam_UpdateSpectators(void) {
     }
 }
 
-/* The fighter whose camera view `view` shows: its own, or the one it watches (above). */
-int Bt3TagTeam_ViewFighter(int view) {
+/* Part 73, the COM-vs-COM spectator (playtest 2026-11-12): in a match setup without any human fighter (`com`, any all-CPU
+   setup) the one full-screen view (view 0) follows the fighter the person picks with controller 1: R1 / D-pad right the
+   next fighter, L1 / D-pad left the previous one (knocked-out fighters skipped; a followed fighter knocked out passes to
+   the next standing one after 1 s). Nothing of the fight reads it: it only chooses the camera, the effects shown "in its
+   fighter's view" and the full-screen arbitration of view 0, all drawing; it is not part of the game's state and differs
+   freely between machines (a match setup is never online). BT3_TEST_FOLLOW_EVERY=<n> (testing): "next" every n fight
+   frames, without a controller. sFollow -1: no spectator. */
+static int sFollow = -1, sFollowReady, sFollowOut;
+
+static int Bt3TagTeam_SpectatorMatch(void) {
+    int f;
+    if (!Bt3Match_Active() || !Bt3TagTeam_Enabled() || BtlChar_GetCount() < 4) {
+        return 0;
+    }
+    for (f = 0; f < 4; f++) {
+        if (!Bt3TagTeam_Absent(f) && Bt3Match_IsHuman(f)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int Bt3TagTeam_PortFollowed(void) {
+    return sFollow;
+}
+
+/* Once a battle frame, before the cameras (Battle_Update): the spectator's choice. */
+void Bt3TagTeam_PortUpdateFollow(void) {
+    extern int Pad_IsPressed(int pad, unsigned mask);
+    extern char *getenv(const char *name);
+    extern int atoi(const char *s);
+    extern int BtlChar_GetFrame(void), printf(const char *, ...);
+    static int every = -1, lastFrame = -1;
+    int step = 0, f;
+
+    if (!sFollowReady) {
+        sFollowReady = 1;
+        every = getenv("BT3_TEST_FOLLOW_EVERY") != 0 ? atoi(getenv("BT3_TEST_FOLLOW_EVERY")) : 0;
+    }
+    if (!Bt3TagTeam_SpectatorMatch()) {
+        sFollow = -1;
+        return;
+    }
+    if (sFollow < 0) {
+        sFollow = 0;
+        sFollowOut = 0;
+    }
+    if (Pad_IsPressed(0, 0x800 | 0x20)) { /* PAD_R1 | PAD_RIGHT */
+        step = 1;
+    } else if (Pad_IsPressed(0, 0x400 | 0x80)) { /* PAD_L1 | PAD_LEFT */
+        step = -1;
+    }
+    f = BtlChar_GetFrame();
+    if (every > 0 && f > 0 && f % every == 0 && f != lastFrame) {
+        step = 1;
+    }
+    lastFrame = f;
+    if (Bt3TagTeam_IsOut(sFollow)) {
+        if (++sFollowOut >= 60 && step == 0) {
+            step = 1;
+        }
+    } else {
+        sFollowOut = 0;
+    }
+    if (step != 0) {
+        int k, n = sFollow;
+        for (k = 1; k <= 4; k++) {
+            int c = ((sFollow + step * k) % 4 + 4) % 4;
+            if (!Bt3TagTeam_IsOut(c) && !Bt3TagTeam_Absent(c)) {
+                n = c;
+                break;
+            }
+        }
+        if (n != sFollow && getenv("BT3_TRACE_FOLLOW") != 0) { /* (testing) */
+            printf("bt3: follow: fighter %d -> %d at fight frame %d%c", sFollow, n, f, 10);
+        }
+        sFollow = n;
+        sFollowOut = 0;
+    }
+}
+
+/* The fighter whose camera view `view` shows by the game's own rules: its own, or the one it watches (above). The HUD's
+   panels use this one (the spectator does not change them). */
+int Bt3TagTeam_ViewFighterOwn(int view) {
     return view >= 0 && view < 4 && sSpectate[view] >= 0 ? sSpectate[view] : view;
+}
+
+/* The fighter whose camera view `view` shows: its own, the one it watches (above), or for the spectator's view 0 the
+   fighter followed. Drawing / camera only. */
+int Bt3TagTeam_ViewFighter(int view) {
+    if (view == 0 && sFollow >= 0) {
+        return sFollow;
+    }
+    return Bt3TagTeam_ViewFighterOwn(view);
 }
 
 /* Playtest 2026-11-09d #1, a safe exit: once a fight frame (BtlChars_UpdateInput), while fighting. The demo camera (a

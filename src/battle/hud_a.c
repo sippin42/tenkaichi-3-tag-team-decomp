@@ -413,9 +413,9 @@ static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fig
 /* (playtest 2026-11-09i #3, the owner's rule: in every quadrant the quadrant's own fighter on the LEFT panel (side 0)
    and its target on the right (side 1); the right-hand quadrants had their own fighter on the right, by team) */
 static s32 Hud_PortBankFighter(s32 bank, s32 side) {
-    extern int Bt3TagTeam_ViewFighter(int view);
-    if (side != 0 && Bt3TagTeam_ViewFighter(bank) != bank) {
-        return Bt3TagTeam_ViewFighter(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
+    extern int Bt3TagTeam_ViewFighterOwn(int view); /* (part 73: not the COM spectator's choice: the HUD stays as it was) */
+    if (side != 0 && Bt3TagTeam_ViewFighterOwn(bank) != bank) {
+        return Bt3TagTeam_ViewFighterOwn(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
     }
     return side == 0 ? bank : Bt3TagTeam_GetOpponent(bank);
 }
@@ -600,6 +600,21 @@ void Hud_PreUpdate(void) {
         v = BtlCtrl_GetFlagDEtoE2(HUD_FS);
         if (v >= 0) {
             HudCombo_SetText(side, v);
+#ifdef PORT
+            {   /* BT3_TRACE_HUDTEXT (testing, part 73): a technique name given to a HUD bank's side */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                extern s32 BtlChar_GetFrame(void);
+                static s32 on = -1;
+                if (on < 0) {
+                    on = getenv("BT3_TRACE_HUDTEXT") != NULL;
+                }
+                if (on) {
+                    printf("bt3: hudtext: frame %d bank %d side %d fighter %d text %d%c", (int)BtlChar_GetFrame(),
+                           (int)sPortHudBank, (int)side, (int)HUD_FS, (int)v, 10);
+                }
+            }
+#endif
         }
         if (BtlCtrl_IsFlag6Raised(HUD_FS)) {
             HudCombo_SetMessage(side, 1);
@@ -1003,8 +1018,10 @@ static void Hud_PortTickRest(void) {
         }
         Hud_PortBankSwap(b);
         for (s = 0; s < 2; s++) {
+            extern void HudCombo_PortTickText(s32 side);
             HudGauge_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->gauge);
+            HudCombo_PortTickText(s); /* (part 73: its technique names run out too, hud_c_b.c) */
         }
         Hud_PortBankSwap(b);
     }

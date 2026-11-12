@@ -229,6 +229,7 @@ s32 Battle_Update(void) {
 #ifdef PORT
     {
         s32 viewCount = Battle_IsSplitScreen() ? Bt3TagTeam_FighterCount() : 1;
+        { extern void Bt3TagTeam_PortUpdateFollow(void); Bt3TagTeam_PortUpdateFollow(); } /* (part 73: COM spectator, drawing) */
         for (i = 0; i < viewCount; i++) {
             BtlCam_SelectView(i);
             BtlCam_UpdateView(i);
