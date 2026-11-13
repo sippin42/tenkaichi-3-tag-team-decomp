@@ -194,6 +194,19 @@ void BtlChar_SpawnFxBits3C(BtlMemberChr *chr) {
             break;
         }
         EftShot_Request(&req);
+#ifdef PORT
+        {   /* BT3_TRACE_ASSIST (testing, part 83): a clash assistant's technique effect starts */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_FighterOfObj(int objId);
+            extern s32 BtlChar_GetFrame(void);
+            s32 who = Bt3TagTeam_FighterOfObj(chr->objId);
+            if (who >= 0 && who < 4 && Bt3TagTeam_AssistOf(who) >= 0 && getenv("BT3_TRACE_ASSIST") != NULL) {
+                printf("bt3: assist: fighter %d technique effect of slot %d started, fight frame %d%c", (int)who, (int)kind,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
     }
 }
 
