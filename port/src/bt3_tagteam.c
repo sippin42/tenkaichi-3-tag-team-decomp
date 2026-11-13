@@ -95,6 +95,7 @@ int Bt3TagTeam_AssistOf(int i) {
    the technique slot of the beam power whose firing pose it holds, the enemy it faces, and whether its assist action
    is still to be let go (set while assisting, cleared once it is back to the neutral action). Game state. */
 static int sAssistFrame[4], sAssistSlot[4], sAssistEnemy[4] = {-1, -1, -1, -1}, sAssistLive[4];
+static int sAssistCine[4], sAssistCineHp[4]; /* (part 85: Bt3TagTeam_SetAssistCine below) */
 
 void Bt3TagTeam_StartAssist(int a, int ally, int enemy, int slot) {
     if (!Bt3TagTeam_Enabled() || a < 0 || a >= 4 || ally < 0 || ally >= 4) {
@@ -153,8 +154,29 @@ int Bt3TagTeam_AssistTakeOver(int a) {
 void Bt3TagTeam_FinishAssist(int a) {
     if (a >= 0 && a < 4) {
         sAssistLive[a] = 0;
+        sAssistCine[a] = 0; /* (part 85) */
         sAssistEnemy[a] = -1;
     }
+}
+
+/* (part 85, the assistant inside a connection cinematic) The struggle fighter a assisted was won by a power that starts
+   a connection cinematic (BtlSuper_IsThrow: e.g. Goku (End)'s Genki Dama): its assist action goes on through the
+   cinematic: 1 = the winning side's assistant, shown beside the caster in its own pose; 2 = the losing side's, which
+   takes the loser's damage and the loss when the cinematic ends. 0 none. With the loser's health at the resolution.
+   Game state. */
+void Bt3TagTeam_SetAssistCine(int a, int role, int hp) {
+    if (a >= 0 && a < 4) {
+        sAssistCine[a] = role;
+        sAssistCineHp[a] = hp;
+    }
+}
+
+int Bt3TagTeam_AssistCine(int a) {
+    return a >= 0 && a < 4 && sAssistOf[a] >= 0 && sAssistLive[a] ? sAssistCine[a] : 0;
+}
+
+int Bt3TagTeam_AssistCineHp(int a) {
+    return a >= 0 && a < 4 ? sAssistCineHp[a] : 0;
 }
 
 /* (part 81) 1 while fighter a's assist action runs (joined, struggle not resolved yet). */
@@ -737,6 +759,7 @@ void Bt3TagTeam_ResetTargets(void) {
         sAssistOf[i] = -1; /* (part 79) */
         sAssistFrame[i] = sAssistSlot[i] = sAssistLive[i] = 0; /* (part 80) */
         sAssistEnemy[i] = -1;
+        sAssistCine[i] = sAssistCineHp[i] = 0; /* (part 85) */
         sSeqHold[i] = 0;
         sSeqRecent[i] = 0;
         sClashWith[i] = -1;

@@ -413,7 +413,12 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
     }
     if (who >= 0 && every > 0 && (*(s32 *)((u8 *)chr + 8) == who || *(s32 *)((u8 *)chr + 8) == also ||
                                   getenv("BT3_TEST_BTN_ALL") != NULL)) { /* (_ALL: every fighter) */
-        s32 phase = BtlChar_GetFrame() % every;
+        static s32 at = -2; /* (part 85: BT3_TEST_BTN_AT=<phase>, the press starts that many frames into the period) */
+        s32 phase;
+        if (at == -2) {
+            at = getenv("BT3_TEST_BTN_AT") != NULL ? atoi(getenv("BT3_TEST_BTN_AT")) : 0;
+        }
+        phase = (BtlChar_GetFrame() - at + every * 1000) % every;
         if (getenv("BT3_TEST_BTN_HOLD") != NULL && BtlChar_GetFrame() >= every) { /* (_HOLD: held from frame `every` on) */
             return extra;
         }

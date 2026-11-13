@@ -884,6 +884,12 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             s32 to = getenv("BT3_TEST_NEAR_TO") != NULL ? atoi(getenv("BT3_TEST_NEAR_TO")) : Bt3TagTeam_GetOpponent(nr);
             BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(to), &v);
             v.x += getenv("BT3_TEST_NEAR_DX") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DX")) : 60.0f; /* (_DX: another gap) */
+            /* (part 85, _DY=<units>: that much HIGHER (the game's +y is down), held by the warp every frame of the window, but
+               only once the fighter is in a technique (actions 0x105..0x132): set in the air before, it falls (action
+               0x11) and its technique is not taken) */
+            if (chr->act.current >= 0x105 && chr->act.current <= 0x132) {
+                v.y -= getenv("BT3_TEST_NEAR_DY") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DY")) : 0.0f;
+            }
             { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
             nr = nrSaved;
         }
@@ -899,6 +905,9 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                 s32 to = getenv("BT3_TEST_NEAR_TO") != NULL ? atoi(getenv("BT3_TEST_NEAR_TO")) : Bt3TagTeam_GetOpponent(nr);
                 BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(to), &v);
                 v.x -= getenv("BT3_TEST_NEAR_DX") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DX")) : 60.0f;
+                if (chr->act.current >= 0x105 && chr->act.current <= 0x132) { /* (part 85, the same _DY) */
+                    v.y -= getenv("BT3_TEST_NEAR_DY") != NULL ? (f32)atoi(getenv("BT3_TEST_NEAR_DY")) : 0.0f;
+                }
                 { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
             }
         }
@@ -1372,6 +1381,7 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
     extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistFrame(int a), Bt3TagTeam_AssistSlot(int a);
     extern int Bt3TagTeam_AssistEnemy(int a), Bt3TagTeam_AssistTakeOver(int a), Bt3TagTeam_AssistActive(int a);
     extern void Bt3TagTeam_AssistTick(int a);
+    extern int Bt3TagTeam_AssistCine(int a);
     extern void BtlClash_PortAssistMash(s32 a);
     extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
     extern void BtlChar_PortWarp(void *c, Vec4 *pos);
@@ -1473,11 +1483,13 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         }
         BtlChar_SetFlag(chr, 0xD5); /* (the technique's per-frame firing flags, BtlSuper_SetFiringFlags) */
         BtlChar_SetFlag(chr, 0x127);
-        if (frame >= 24 && BtlInput_IsCmdHeld(chr, 0x02000000 /* BTLC_DIR_P: input 51 */)) {
+        if (frame >= 24 && Bt3TagTeam_AssistCine(f) == 0 && BtlInput_IsCmdHeld(chr, 0x02000000 /* BTLC_DIR_P: input 51 */)) {
             BtlClash_PortAssistMash(f);
         }
     }
-    if (frame >= 8) {
+    if (frame >= 8 && Bt3TagTeam_AssistCine(f) != 0) {
+        BtlMove_TurnYaw(chr, 2, 3.14159265f); /* (part 85: in a connection cinematic: no struggle any more, no shake) */
+    } else if (frame >= 8) {
         /* (part 82: once beside its teammate, every frame the same as a fighter of the struggle gets from its own
            action, btl_act_f.c BtlAct_ClashStruggleHandler: its camera's shake (5.0), the controller vibration and the
            per-frame camera / screen flags 0xE6 and 0xD2, so its quadrant shakes and flashes as the two fighters' do) */
@@ -1494,6 +1506,69 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
     }
     BtlMove_Step(chr, 2, 5, 2, 0.0f, 100.0f * 1000.0f / 3600.0f * (1.0f / 30.0f));
     BtlMove_ApplyGravity(chr);
+    if (frame >= 8 && Bt3TagTeam_AssistCine(f) == 1) {
+        /* (part 85, the user's idea) The winning side's assistant inside its teammate's connection cinematic: every frame
+           beside the caster wherever the cinematic DRAWS it, its model centre 45 units to the right of the caster's (the
+           side seen from behind it, facing its victim), at its height, in its own beam pose (the loops above). 45: in
+           frame in the cinematic's wide shot of the caster flying with the ball (Goku (End), screenshots); 90 was out
+           of every shot. */
+        Vec4 c, v, d, p;
+        f32 len, right = 45.0f, back = 0.0f, up = 0.0f;
+        {   /* BT3_TEST_CINE_RIGHT / _BACK / _UP=<units> (testing): another offset, to compare placements */
+            extern char *getenv(const char *);
+            extern int atoi(const char *s);
+            if (getenv("BT3_TEST_CINE_RIGHT") != NULL) {
+                right = (f32)atoi(getenv("BT3_TEST_CINE_RIGHT"));
+            }
+            if (getenv("BT3_TEST_CINE_BACK") != NULL) {
+                back = (f32)atoi(getenv("BT3_TEST_CINE_BACK"));
+            }
+            if (getenv("BT3_TEST_CINE_UP") != NULL) {
+                up = (f32)atoi(getenv("BT3_TEST_CINE_UP"));
+            }
+        }
+        Vec4 cb, mn, mb;
+        /* (where the cinematic DRAWS the caster: its animation moves the model away from the fighter's position (the
+           flight up beside the ball), so the caster's and victim's model centres, node 3, and the assistant's own
+           centre-to-position offset) */
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(ally), &cb);
+        BtlCharApi_GetNodePos(Bt3TagTeam_GetRealObjId(ally), 3, &c);
+        BtlCharApi_GetNodePos(Bt3TagTeam_GetRealObjId(Bt3TagTeam_AssistEnemy(f) >= 0 ? Bt3TagTeam_AssistEnemy(f) : ally), 3, &v);
+        BtlCharApi_GetNodePos(chr->objId, 3, &mn);
+        BtlCharApi_GetBasePos(chr->objId, &mb);
+        {   /* BT3_TEST_CINE_ONVICTIM=1 (testing): beside the VICTIM instead (is it drawn in the cinematic's views at all?) */
+            extern char *getenv(const char *);
+            if (getenv("BT3_TEST_CINE_ONVICTIM") != NULL) {
+                Vec4 t = c;
+                c = v;
+                v = t;
+            }
+        }
+        d.x = v.x - c.x;
+        d.z = v.z - c.z;
+        len = sqrtf(d.x * d.x + d.z * d.z);
+        if (len < 1.0f) {
+            d.x = 0.0f;
+            d.z = 1.0f;
+        } else {
+            d.x /= len;
+            d.z /= len;
+        }
+        p.x = c.x + d.z * right - d.x * back - (mn.x - mb.x);
+        p.y = c.y - up - (mn.y - mb.y);
+        p.z = c.z - d.x * right - d.z * back - (mn.z - mb.z);
+        p.w = 1.0f;
+        BtlChar_PortWarp(chr, &p);
+        {   /* BT3_TRACE_ASSIST (testing): where, every 30 frames */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            if (getenv("BT3_TRACE_ASSIST") != NULL && frame % 10 == 0) {
+                printf("bt3: assist: fighter %d in the cinematic beside caster %d at (%d, %d, %d) (caster drawn at (%d, %d, %d), its position (%d, %d, %d), victim drawn at (%d, %d, %d)), anim 0x%X, assist frame %d%c",
+                       (int)f, (int)ally, (int)p.x, (int)p.y, (int)p.z, (int)c.x, (int)c.y, (int)c.z, (int)cb.x, (int)cb.y, (int)cb.z,
+                       (int)v.x, (int)v.y, (int)v.z, (int)BtlAnim_GetId(chr), (int)frame, 10);
+            }
+        }
+    }
     BtlChar_SetFlag(chr, 0x42);
     BtlChar_SetFlag(chr, 0x43);
     BtlChar_SetFlag(chr, 0x44);

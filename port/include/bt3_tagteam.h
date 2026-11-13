@@ -57,6 +57,9 @@ int Bt3TagTeam_AssistEnemy(int a);
 int Bt3TagTeam_AssistTakeOver(int a);
 void Bt3TagTeam_FinishAssist(int a);              /* part 81 */
 int Bt3TagTeam_AssistActive(int a);
+void Bt3TagTeam_SetAssistCine(int a, int role, int hp); /* part 85: the assistant inside a connection cinematic */
+int Bt3TagTeam_AssistCine(int a);
+int Bt3TagTeam_AssistCineHp(int a);
 void Bt3TagTeam_SetAssistPrompt(int f, int on);    /* part 83 */
 int Bt3TagTeam_AssistPromptView(int v);
 int Bt3TagTeam_SeqPartner(int i);             /* partner in a connected sequence, -1 none */     /* `who` is in a sequence with someone other than `by` */             /* no chosen targets (a new battle) */

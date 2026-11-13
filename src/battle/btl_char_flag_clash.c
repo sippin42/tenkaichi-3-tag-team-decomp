@@ -335,6 +335,7 @@ f32 BtlClash_PortBiasOf(s32 objId) {
    a clash's two fighters, and what the assistants get when it is resolved. */
 static s32 BtlClash_PortAssistCount(s32 lo, s32 hi);
 static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags);
+static void BtlClash_PortCineAssists(s32 won, s32 lost);
 
 /* (part 82, the supervisor's rule, one rule for every orbit cut of the struggle: the intro orbits, the camera behind
    the side that is losing ground, the leading side's face close-up, the end orbit) A one-frame orbit cut on fighter x of
@@ -519,6 +520,7 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
                     extern void EftStruggle_PortSetPair(s32 objA, s32 objB);
                     EftStruggle_PortSetPair(winner->objId, loser->objId);
                 }
+                BtlClash_PortCineAssists(winner == chr0 ? lo : hi, winner == chr0 ? hi : lo); /* (part 85) */
 #endif
                 EftStruggle_End(winner->objId);
             } else {
@@ -1006,6 +1008,7 @@ static s32 BtlClash_PortAssistCount(s32 lo, s32 hi) {
    (BtlChange_PortPairMask), shielded. */
 /* (part 84, testing) Fight frame a losing assistant was given its loss, -1 none: BT3_TRACE_ASSIST checks it reaches 0x104. */
 static s32 sPortLossAt[4] = {-1, -1, -1, -1};
+static void BtlClash_PortAssistLoss(s32 a, s32 damage, s32 flags);
 
 static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags) {
     extern s32 BtlChar_GetFrame(void);
@@ -1022,27 +1025,7 @@ static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags
         }
         Bt3TagTeam_FinishAssist(a);
         if (m == lost) {
-            {
-                extern s32 BtlCharApi_GetHp(s32 objId);
-                s32 hp0 = BtlCharApi_GetHp(chr->objId), got;
-                got = ((s32 (*)(BtlFlagChr *, s32, s32))BtlMember_Damage)(chr, damage, flags);
-                if (BtlClash_PortAssistTrace()) {
-                    printf("bt3: assist: fighter %d health %d -> %d (damage applied %d of %d)%c", (int)a, (int)hp0,
-                           (int)BtlCharApi_GetHp(chr->objId), (int)got, (int)damage, 10);
-                }
-            }
-            BtlChar_PlayVoice(chr, 0x16);
-            BtlChar_SetHeldFlag(chr, 0xC2);
-            /* (part 84, user's playtest: sometimes the losing assistant took the damage but no fall / torn clothes. Cause,
-               reproduced with the assistant pressing Triangle at the end (BT3_TEST_BTN2 mask 4): the plain request of
-               0x104 was overwritten the next frame by its neutral action's own request (a ki blast, 0xAE) before the
-               dispatcher served it. The loss is now forced as the game forces a finishing technique's loss: held flag
-               0xAB, turned into 0x104 by BtlAct_CheckForced AFTER the action's own decisions.) */
-            BtlChar_SetHeldFlag(chr, 0xAB);
-            BtlAct_Request(chr, 0x104);
-            if (a < 4) {
-                sPortLossAt[a] = BtlChar_GetFrame();
-            }
+            BtlClash_PortAssistLoss(a, damage, flags);
         } else {
             BtlAct_Request(chr, 0xB);
         }
@@ -1053,6 +1036,62 @@ static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags
             if (m == lost) {
                 printf("bt3: assist: damage %d to fighter %d and to its assistant %d%c", (int)damage, (int)lost, (int)a, 10);
             }
+        }
+    }
+}
+
+/* The losing side's assistant a: the damage (with the loser's flags), the voice, and the loss action 0x104. */
+static void BtlClash_PortAssistLoss(s32 a, s32 damage, s32 flags) {
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    extern s32 BtlCharApi_GetHp(s32 objId);
+    BtlFlagChr *chr = BtlChar_Get(a);
+    s32 hp0 = BtlCharApi_GetHp(chr->objId), got;
+    got = ((s32 (*)(BtlFlagChr *, s32, s32))BtlMember_Damage)(chr, damage, flags);
+    if (BtlClash_PortAssistTrace()) {
+        printf("bt3: assist: fighter %d health %d -> %d (damage applied %d of %d)%c", (int)a, (int)hp0,
+               (int)BtlCharApi_GetHp(chr->objId), (int)got, (int)damage, 10);
+    }
+    BtlChar_PlayVoice(chr, 0x16);
+    BtlChar_SetHeldFlag(chr, 0xC2);
+    /* (part 84, user's playtest: sometimes the losing assistant took the damage but no fall / torn clothes. Cause,
+       reproduced with the assistant pressing Triangle at the end (BT3_TEST_BTN2 mask 4): the plain request of 0x104 was
+       overwritten the next frame by its neutral action's own request (a ki blast, 0xAE) before the dispatcher served it.
+       The loss is now forced as the game forces a finishing technique's loss: held flag 0xAB, turned into 0x104 by
+       BtlAct_CheckForced AFTER the action's own decisions.) */
+    BtlChar_SetHeldFlag(chr, 0xAB);
+    BtlAct_Request(chr, 0x104);
+    if (a >= 0 && a < 4) {
+        sPortLossAt[a] = BtlChar_GetFrame();
+    }
+}
+
+/* (part 85, the user's idea: the assistant inside the connection cinematic) The struggle was won by a power that starts a
+   connection cinematic (the branch above: BtlColl_StartThrow, the winner 0x12F, the loser 0x13B). The assistants keep
+   their assist action through the cinematic (still members of the pair's sequence: stopped / shielded with it, its
+   cameras): the winning side's is set beside the caster, a little to its right, every frame, in its own beam pose
+   (btl_char_action.c BtlAct_PortAssist); the losing side's keeps its pose where it is. When the cinematic is over (the
+   winner out of its technique actions) BtlClash_PortUpdateAssist ends them: the winning side's goes back to neutral,
+   the losing side's takes the damage the loser took in the cinematic (its health at the resolution minus its health
+   then) with the loss action 0x104, the same frame the loser falls. */
+static void BtlClash_PortCineAssists(s32 won, s32 lost) {
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    extern s32 BtlCharApi_GetHp(s32 objId);
+    s32 a;
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
+        s32 m = Bt3TagTeam_AssistOf(a);
+        if (!Bt3TagTeam_AssistActive(a) || (m != won && m != lost)) {
+            continue;
+        }
+        Bt3TagTeam_SetAssistCine(a, m == won ? 1 : 2, BtlCharApi_GetHp(BtlChar_Get(lost)->objId));
+        if (BtlClash_PortAssistTrace()) {
+            printf("bt3: assist: fighter %d (assisting %d) enters the connection cinematic of %d on %d: %s (loser health %d), fight frame %d%c",
+                   (int)a, (int)m, (int)won, (int)lost, m == won ? "beside the caster, its own pose" : "its pose, the loss at the end",
+                   (int)Bt3TagTeam_AssistCineHp(a), (int)BtlChar_GetFrame(), 10);
         }
     }
 }
@@ -1073,6 +1112,36 @@ static void BtlClash_PortUpdateAssist(void) {
         s32 m = Bt3TagTeam_AssistOf(a);
         if (m < 0 || !Bt3TagTeam_AssistActive(a)) {
             continue; /* (a resolved assist stays a member of the pair's sequence until it ends: bt3_tagteam.c) */
+        }
+        if (Bt3TagTeam_AssistCine(a) != 0) { /* (part 85: in a connection cinematic, until it is over) */
+            extern s32 BtlCharApi_GetHp(s32 objId);
+            s32 role = Bt3TagTeam_AssistCine(a), e = Bt3TagTeam_AssistEnemy(a);
+            s32 w = role == 1 ? m : e, l = role == 1 ? e : m, wa;
+            if (w < 0 || w >= 4 || l < 0 || l >= 4) {
+                Bt3TagTeam_FinishAssist(a);
+                BtlAct_Request(BtlChar_Get(a), 0xB);
+                continue;
+            }
+            wa = BtlAct_GetCurrent(BtlChar_Get(w));
+            if (wa >= 0x105 && wa <= 0x132 && !Bt3TagTeam_IsOut(l) && Bt3TagTeam_AssistFrame(a) <= 1800) {
+                continue;
+            }
+            Bt3TagTeam_FinishAssist(a);
+            if (role == 2) {
+                s32 took = Bt3TagTeam_AssistCineHp(a) - BtlCharApi_GetHp(BtlChar_Get(l)->objId);
+                if (BtlClash_PortAssistTrace()) {
+                    printf("bt3: assist: connection cinematic of %d on %d over: fighter %d (assisting %d) LOSES: the loser took %d, the same to it, loss action 0x104, fight frame %d%c",
+                           (int)w, (int)l, (int)a, (int)m, (int)took, (int)BtlChar_GetFrame(), 10);
+                }
+                BtlClash_PortAssistLoss(a, took > 0 ? took : 0, 0);
+            } else {
+                if (BtlClash_PortAssistTrace()) {
+                    printf("bt3: assist: connection cinematic of %d on %d over: fighter %d (assisting %d) wins: back to neutral, fight frame %d%c",
+                           (int)w, (int)l, (int)a, (int)m, (int)BtlChar_GetFrame(), 10);
+                }
+                BtlAct_Request(BtlChar_Get(a), 0xB);
+            }
+            continue;
         }
         /* (the struggle ended without its resolution -- cut short -- or a safety: back to neutral, no loss) */
         if (BtlClash_PortStruggleOf(m, &enemy) < 0 || Bt3TagTeam_IsOut(a) || Bt3TagTeam_AssistFrame(a) > 1800) {
