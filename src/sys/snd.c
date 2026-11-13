@@ -680,6 +680,23 @@ play:
         volume = 0;
     }
 #endif
+#ifdef PORT
+    {   /* BT3_TRACE_SE=1 (testing, part 82): every sound effect started, with its bank, loop flag and handle */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_SE") != NULL;
+        }
+        if (on) {
+            s32 h = Snd_QueuePlay(mask, id, volume, pan, pitch, Snd_IsLoopSe(mask, id));
+            printf("bt3: se: bank 0x%X id 0x%X loop %d volume %d -> handle %d, fight frame %d%c", (unsigned)mask, (int)id,
+                   (int)Snd_IsLoopSe(mask, id), (int)volume, (int)h, (int)BtlChar_GetFrame(), 10);
+            return h;
+        }
+    }
+#endif
     return Snd_QueuePlay(mask, id, volume, pan, pitch, Snd_IsLoopSe(mask, id));
 }
 
@@ -692,6 +709,16 @@ void Snd_StopSe(u32 mask, s32 id) {
 
 /* Stops the voice a Snd_PlaySe call returned `handle` for. */
 void Snd_StopHandle(s32 handle) {
+#ifdef PORT
+    {   /* BT3_TRACE_SE=1 (testing, part 82) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_SE") != NULL) {
+            printf("bt3: se: stop handle %d, fight frame %d%c", (int)handle, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     Snd_QueueStopHandle(handle);
 }
 

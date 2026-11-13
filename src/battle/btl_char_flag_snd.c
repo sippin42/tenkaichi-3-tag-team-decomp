@@ -205,6 +205,17 @@ void BtlCharSnd_StopUnrequestedLoops(BtlFlagChr *chr) {
 
     for (i = 0; i < 4; i++, slot++) {
         if (slot->handle >= 0 && !BtlCharSnd_IsRequested(SND_OWNER(chr), slot->kind, slot->id)) {
+#ifdef PORT
+            {   /* BT3_TRACE_SND_LOOPS=1 (testing, part 82): a fighter's looping sound stopped (nobody asked for it) */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                extern s32 BtlChar_GetFrame(void);
+                if (getenv("BT3_TRACE_SND_LOOPS") != NULL) {
+                    printf("bt3: snd: fighter %d loop kind %d id 0x%X stopped, fight frame %d%c", (int)SND_OWNER(chr), (int)slot->kind,
+                           (int)slot->id, (int)BtlChar_GetFrame(), 10);
+                }
+            }
+#endif
             Snd_StopHandle(slot->handle);
             slot->handle = -1;
         }
@@ -356,6 +367,17 @@ void BtlCharSnd_PlayRequests(void) {
                     BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
                     handle = Snd_PlaySeEx(gBtlSndBankMask[req->p.kind], req->p.id, vol, pan, 0);
                     BtlCharSnd_StoreHandle(BtlCharSnd_GetLoopSet(chr), handle, owner, req->p.kind, req->p.id, 0);
+#ifdef PORT
+                    {   /* BT3_TRACE_SND_LOOPS=1 (testing, part 82): a fighter's looping sound started */
+                        extern char *getenv(const char *);
+                        extern int printf(const char *, ...);
+                        extern s32 BtlChar_GetFrame(void);
+                        if (getenv("BT3_TRACE_SND_LOOPS") != NULL) {
+                            printf("bt3: snd: fighter %d loop kind %d id 0x%X started (handle %d), fight frame %d%c", (int)owner,
+                                   (int)req->p.kind, (int)req->p.id, (int)handle, (int)BtlChar_GetFrame(), 10);
+                        }
+                    }
+#endif
                 }
             } else {
                 BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
