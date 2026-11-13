@@ -583,7 +583,8 @@ static void BtlSeq_PortLogForms(const char *when) {
     n = BtlChar_GetCount();
     printf("bt3: test: forms %s:", when);
     for (f = 0; f < n && f < 4; f++) {
-        printf(" f%d %d", (int)f, (int)BtlObj_Get(Bt3TagTeam_GetRealObjId(f))->chara);
+        extern s32 BtlLoad_PortLoadedVariant(s32 side);
+        printf(" f%d %d (costume variant %d)", (int)f, (int)BtlObj_Get(Bt3TagTeam_GetRealObjId(f))->chara, (int)BtlLoad_PortLoadedVariant(f));
     }
     printf("%c", 10);
 }

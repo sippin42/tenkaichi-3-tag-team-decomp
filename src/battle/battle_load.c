@@ -59,6 +59,15 @@ static s32 BtlLoad_ObjIdOf(s32 f) {
 /* Tag Team fighter 2 / 3 changed form (character / costume change) since the battle was loaded: BtlLoad_Reload puts
    its starting form back on "fight again" (game state: saved and rewound with the rest of this file's variables). */
 static s32 sPortForm2Changed[2];
+/* (part 90, user's playtest: a fighter's torn clothes stayed after "fight again") The costume variant of the model each
+   fighter (side 0..3) has loaded now, -1 unknown: set by every load job and by the second change lane's swap. On "fight
+   again" a fighter whose loaded variant is not its starting one is reloaded too, whatever else says its form did not
+   change. Game state. */
+static s32 sPortLoadedVar[4] = {-1, -1, -1, -1};
+static s32 sPortLane2Var = -1;
+s32 BtlLoad_PortLoadedVariant(s32 side) {
+    return side >= 0 && side < 4 ? sPortLoadedVar[side] : -1;
+}
 #else
 #define BTLLOAD_SLOT(f) BattleSide_GetModelSlot(f)
 #define BTLLOAD_OBJ(f) BattleSide_GetObjId(f)
@@ -547,6 +556,11 @@ s32 BtlLoad_StepChara(BtlJob *job) {
             }
         }
         BtlObj_Rebind(BTLLOAD_OBJ(job->side), BTLLOAD_SLOT(job->side));
+#ifdef PORT
+        if (job->side >= 0 && job->side < 4) {
+            sPortLoadedVar[job->side] = job->variant; /* (part 90) */
+        }
+#endif
         switch (job->kind) {
         case 0:
             BtlObjAnim_PlayAuto(BtlObj_Get(BTLLOAD_OBJ(job->side)), 0, 2);
@@ -896,6 +910,7 @@ static void BtlLoad_PortStepLane2(void) {
         }
         sPortLane2Side = side;
         sPortLane2Swapped = 0;
+        sPortLane2Var = variant; /* (part 90) */
         BtlChange_PortLane2Set(2 /* BTL_CHANGE_TAKEN */);
         if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
             printf("bt3: change lane 2: fighter %d model %d requested (model only), fight frame %d%c", (int)player, (int)model,
@@ -924,6 +939,9 @@ static void BtlLoad_PortStepLane2(void) {
         BtlObj_Rebind(BTLLOAD_OBJ(side), BTLLOAD_SLOT(side));
         BtlChars_OnModelLoaded(side);
         sPortLane2Swapped = 1;
+        if (side >= 0 && side < 4) {
+            sPortLoadedVar[side] = sPortLane2Var; /* (part 90) */
+        }
         if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
             printf("bt3: change lane 2: side %d new model swapped in, fight frame %d%c", (int)side, (int)BtlChar_GetFrame(), 10);
         }
@@ -1005,7 +1023,12 @@ void BtlLoad_Reload(void) {
     /* The original passes a second argument (0) that the function does not have. */
     ((s32 (*)(s32, s32))BtlLoad_RequestStageReload)(Battle_GetStartStage(), 0);
     for (side = 0; side < 2; side++) {
+#ifdef PORT
+        if (BattleSide_IsFormChanged(side) ||
+            (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetStartVariant(side))) { /* (part 90) */
+#else
         if (BattleSide_IsFormChanged(side)) {
+#endif
             chara = BattleSide_GetStartChara(side);
             costume = BattleSide_GetStartCostume(side);
             variant = BattleSide_GetStartVariant(side);
@@ -1034,7 +1057,9 @@ void BtlLoad_Reload(void) {
        on "fight again": the loop above only knew the sides' first fighters. Its starting form is its roster member 1
        (the one it was loaded with, BtlLoad_StepInitial); the same reload, through its own model slot and bank. */
     for (side = 2; side < BTLLOAD_FIGHTERS; side++) {
-        if (sPortForm2Changed[side - 2] && Bt3TagTeam_HasPair(side & 1)) {
+        if ((sPortForm2Changed[side - 2] ||
+             (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetMemberVariant(side & 1, 1))) && /* (part 90) */
+            Bt3TagTeam_HasPair(side & 1)) {
             sPortForm2Changed[side - 2] = 0;
             chara = BattleSide_GetMemberChara(side & 1, 1);
             costume = BattleSide_GetMemberCostume(side & 1, 1);

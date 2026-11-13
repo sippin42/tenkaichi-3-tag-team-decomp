@@ -767,6 +767,13 @@ void Bt3TagTeam_ResetTargets(void) {
         sAssistFrame[i] = sAssistSlot[i] = sAssistLive[i] = 0; /* (part 80) */
         sAssistEnemy[i] = -1;
         sAssistCine[i] = sAssistCineHp[i] = 0; /* (part 85) */
+        if (i == 0) { /* (part 90: the assist's other per-fighter state, in the effect, action and clash code: a new fight
+                         starts clean, "fight again" included) */
+            extern void EftDet_PortAssistReset(void), BtlAct_PortAssistReset(void), BtlClash_PortAssistReset(void);
+            EftDet_PortAssistReset();
+            BtlAct_PortAssistReset();
+            BtlClash_PortAssistReset();
+        }
         sSeqHold[i] = 0;
         sSeqRecent[i] = 0;
         sClashWith[i] = -1;

@@ -853,6 +853,15 @@ static s32 EftDet_PortKillOwner(BtlTaskList *list, u32 tag) {
     return n;
 }
 
+void EftDet_PortAssistReset(void) { /* (part 90: a new fight) */
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        sPortAssistBeam[f] = 0;
+        sPortAssistDirty[f] = 0;
+        sPortAssistCheckAt[f] = -1;
+    }
+}
+
 void EftDet_PortAssistCleanup(int f) {
     extern void *BtlScene_PortRoot(void);
     extern s32 BtlTask_PortOwnerTag(s32 id, s32 isFighterIndex);

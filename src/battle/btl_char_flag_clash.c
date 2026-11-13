@@ -1113,6 +1113,14 @@ static void BtlClash_PortCineAssists(s32 won, s32 lost) {
 /* (per second victim: its victim reached its part of the cinematic; game state) */
 static s32 sPortCineSeen[4];
 
+void BtlClash_PortAssistReset(void) { /* (part 90: a new fight) */
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        sPortCineSeen[f] = 0;
+        sPortLossAt[f] = -1;
+    }
+}
+
 void BtlClash_PortSecondVictimEnd(s32 a, s32 m) {
     extern s32 BtlChar_GetFrame(void);
     extern int printf(const char *, ...);

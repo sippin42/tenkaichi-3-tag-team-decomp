@@ -3091,6 +3091,12 @@ void BtlAct_ClashStruggleHandler(ActGChr *chr, s32 phase) {
    frame the victim's is; at the end it takes the victim's next action, not 0x104 (btl_char_flag_clash.c).) Per fighter:
    0 none, 1 asked for, 2 swapped (game state). */
 static s32 sPortTear[4];
+void BtlAct_PortSecondVictimReset(void) { /* (part 90: a new fight) */
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        sPortTear[f] = 0;
+    }
+}
 
 void BtlAct_PortSecondVictimTear(ActGChr *chr) {
     extern int printf(const char *, ...);
