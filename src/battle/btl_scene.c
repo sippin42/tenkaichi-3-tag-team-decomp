@@ -397,6 +397,20 @@ s32 BtlScene_IsCharInView(s32 objId) {
             if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Port_NetView() < 0) {
                 s32 v = BtlCam_PortCurView();
                 s32 r = BtlCam_PortViewShowsDemo(v) || objId == Bt3TagTeam_GetRealObjId(Bt3TagTeam_ViewFighter(v));
+                {   /* (part 84, user's playtest of the clash assist: the right-hand quadrants lacked the struggle's own
+                       effects -- the rays and glows of the beams -- that the left ones showed. They are "the owner's
+                       view only" effects; in a beam struggle every member's quadrant shows the clash's cameras, so
+                       a struggling fighter's or an assistant's effects are drawn in the quadrants of every member of
+                       its clash, as a cinematic's are in every view that shows it. Drawing only.) */
+                    extern int Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_InSeqWith(int a, int b);
+                    extern int Bt3TagTeam_AssistActive(int a), Bt3TagTeam_AssistOf(int a);
+                    extern s32 BtlCharApi_IsInClashA(s32 objId);
+                    s32 fo = Bt3TagTeam_FighterOfObj(objId), fv = Bt3TagTeam_ViewFighter(v);
+                    if (!r && fo >= 0 && fo < 4 && fv >= 0 && fv < 4 && fv != fo && Bt3TagTeam_InSeqWith(fv, fo) &&
+                        (BtlCharApi_IsInClashA(objId) || Bt3TagTeam_AssistActive(fo))) {
+                        r = 1;
+                    }
+                }
                 {   /* BT3_TRACE_VIEWFX (testing): where this answer differs from the console's (notFirstView == objId) */
                     extern char *getenv(const char *);
                     extern int printf(const char *, ...);
