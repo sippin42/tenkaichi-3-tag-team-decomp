@@ -1777,6 +1777,21 @@ void EftShotChar_Term(EftTask *task) {
 void EftShotChar_Update(void) {
     EftShotChar *chr;
     s32 i;
+#ifdef PORT
+    {   /* (part 88, testing) */
+        extern void EftShot_PortTestKill(void);
+        static s32 lastFrame = -1;
+        extern s32 BtlChar_GetFrame(void);
+        if (BtlChar_GetFrame() != lastFrame) {
+            lastFrame = BtlChar_GetFrame();
+            EftShot_PortTestKill();
+            {
+                extern void EftShot_PortCheckGroups(void);
+                EftShot_PortCheckGroups();
+            }
+        }
+    }
+#endif
 
     for (i = 0; i < gEftShot->count; i++) {
         chr = &gEftShot->chr[i];

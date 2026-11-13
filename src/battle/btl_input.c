@@ -443,7 +443,7 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
 static u32 BtlInput_PortTestAfterHit(BtlInputChr *chr);
 static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
     extern s32 BtlChar_GetFrame(void);
-    static s32 who = -2, every, at, len = 20;
+    static s32 who = -2, every, at, len = 20, also = -1;
     static u32 mask;
     s32 phase;
     u32 after = BtlInput_PortTestAfterHit(chr);
@@ -456,8 +456,10 @@ static u32 BtlInput_PortTestBtn2(BtlInputChr *chr) {
         mask = getenv("BT3_TEST_BTN2_MASK") != NULL ? (u32)atoi(getenv("BT3_TEST_BTN2_MASK")) : 0;
         every = getenv("BT3_TEST_BTN2_EVERY") != NULL ? atoi(getenv("BT3_TEST_BTN2_EVERY")) : 0;
         at = getenv("BT3_TEST_BTN2_AT") != NULL ? atoi(getenv("BT3_TEST_BTN2_AT")) : 0;
+        /* (part 88, _ALSO=<fighter>: a second fighter gets the same presses, as two players sharing one controller) */
+        also = getenv("BT3_TEST_BTN2_ALSO") != NULL ? atoi(getenv("BT3_TEST_BTN2_ALSO")) : -1;
     }
-    if (who < 0 || every <= 0 || *(s32 *)((u8 *)chr + 8) != who) {
+    if (who < 0 || every <= 0 || (*(s32 *)((u8 *)chr + 8) != who && *(s32 *)((u8 *)chr + 8) != also)) {
         return 0;
     }
     phase = BtlChar_GetFrame() % every;

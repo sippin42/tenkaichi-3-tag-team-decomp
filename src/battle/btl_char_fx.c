@@ -193,6 +193,17 @@ void BtlChar_SpawnFxBits3C(BtlMemberChr *chr) {
             req.unk18 = BtlSuper_GetShotTurnRate(chr, kind);
             break;
         }
+#ifdef PORT
+        {   /* BT3_TRACE_SHOT (testing, part 88): which fighter starts which technique effect */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            if (getenv("BT3_TRACE_SHOT") != NULL) {
+                printf("bt3: shot: fighter record %p object %d starts the effect of slot %d, fight frame %d%c", (void *)chr, (int)chr->objId, (int)kind,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
         EftShot_Request(&req);
 #ifdef PORT
         {   /* BT3_TRACE_ASSIST (testing, part 83): a clash assistant's technique effect starts */

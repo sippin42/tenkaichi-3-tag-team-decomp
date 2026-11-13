@@ -310,6 +310,65 @@ void EftShot_CreateSlotTask(s32 chr, s32 slot) {
     }
 }
 
+#ifdef PORT
+/* (part 88) Once a frame: a technique slot of a fighter whose group task stopped being a live task of its character's
+   list is reported once (stdout), with the frame: what killed it is not known yet (the user's crash). */
+void EftShot_PortCheckGroups(void) {
+    extern int printf(const char *fmt, ...);
+    extern s32 BtlChar_GetFrame(void);
+    static u32 said;
+    s32 o, k;
+    if (gEftShot == NULL || gEftShot->chars == NULL) {
+        return;
+    }
+    for (o = 0; o < 4; o++) {
+        EftHChar *c = &gEftShot->chars[o];
+        if (c->task == NULL) {
+            continue;
+        }
+        for (k = 2; k < 5; k++) {
+            EftHSlot *s = &c->slot[k];
+            u32 bit = 1u << (o * 8 + k);
+            if (s->pack != NULL && s->task != NULL && (s->task->children == NULL || s->task->list != c->list)) {
+                if (!(said & bit)) {
+                    said |= bit;
+                    printf("bt3: CHECK FAILED object %d technique slot %d: its effect group task is gone, fight frame %d%c", (int)o,
+                            (int)k, (int)BtlChar_GetFrame(), 10);
+                }
+            } else {
+                said &= ~bit;
+            }
+        }
+    }
+}
+
+/* BT3_TEST_SHOTKILL=<object> BT3_TEST_SHOTKILL_AT=<fight frame> BT3_TEST_SHOTKILL_SLOT=<slot, default 2> (testing, part 88):
+   at that frame the slot's group task of that object is killed, the slot still pointing at it: the state of the user's
+   crash (EftShot_Start). BT3_TEST_SHOTGUARD_OFF=1: without the guard (the crash itself). Called once a frame. */
+void EftShot_PortTestKill(void) {
+    extern char *getenv(const char *);
+    extern int atoi(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    static s32 obj = -2, at, slot;
+    EftHSlot *s;
+    if (obj == -2) {
+        obj = getenv("BT3_TEST_SHOTKILL") != NULL ? atoi(getenv("BT3_TEST_SHOTKILL")) : -1;
+        at = getenv("BT3_TEST_SHOTKILL_AT") != NULL ? atoi(getenv("BT3_TEST_SHOTKILL_AT")) : 0;
+        slot = getenv("BT3_TEST_SHOTKILL_SLOT") != NULL ? atoi(getenv("BT3_TEST_SHOTKILL_SLOT")) : 2;
+    }
+    if (obj < 0 || gEftShot == NULL || BtlChar_GetFrame() != at) {
+        return;
+    }
+    s = &gEftShot->chars[obj].slot[slot];
+    if (s->task != NULL) {
+        printf("bt3: test: object %d slot %d group task %p killed (the slot keeps pointing at it), fight frame %d%c", (int)obj, (int)slot,
+               (void *)s->task, (int)BtlChar_GetFrame(), 10);
+        BtlTask_Kill((void *)s->task);
+    }
+}
+#endif
+
 /* Starts the effect of a technique: stores the request in the slot, overrides the life and shot parameters
    with the request's and adds an instance task under the slot's group task. */
 void EftShot_Start(EftHStartArg *arg) {
@@ -328,6 +387,34 @@ void EftShot_Start(EftHStartArg *arg) {
         return;
     }
     group = s->task;
+#ifdef PORT
+    {   /* (part 88, the user's crash, twice in fullscreen, Tenkaichi3Decomp.exe+0xAE2B5: BtlTaskList_AddTail(NULL) reached
+           from here. The fighter starting the effect was fighter 3 (Krillin, the automatic clash assistant: its record
+           0x312EDFA0 in the crash's registers is fighter 3's in the same build and setup), its technique slot's group
+           task was gone (killed: its child list NULL) while the slot still pointed at it. A slot whose group task is not
+           a live task of this character's list gets a new one (EftShot_CreateSlotTask, as at the character's creation);
+           with no character task at all nothing is started. BT3_TRACE_ASSIST / BT3_TRACE_SHOT say so.) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        EftHChar *c = &gEftShot->chars[arg->chr];
+        if ((group == NULL || group->children == NULL || c->task == NULL || group->list != c->list) && getenv("BT3_TEST_SHOTGUARD_OFF") == NULL) {
+            s32 trace = getenv("BT3_TRACE_ASSIST") != NULL || getenv("BT3_TRACE_SHOT") != NULL;
+            if (c->task != NULL && c->list != NULL) {
+                EftShot_CreateSlotTask(arg->chr, arg->slot);
+                group = s->task;
+            }
+            if (trace) {
+                printf("bt3: shot: object %d slot %d had no live group task (character task %p): %s, fight frame %d%c", (int)arg->chr,
+                       (int)arg->slot, c->task, group != NULL && group->children != NULL ? "a new one made" : "not started",
+                       (int)BtlChar_GetFrame(), 10);
+            }
+            if (group == NULL || group->children == NULL) {
+                return;
+            }
+        }
+    }
+#endif
     s->arg = *arg;
     s->unk40 = 0;
     s->param->life = arg->time * 30.0f;
@@ -344,6 +431,16 @@ void EftShot_Start(EftHStartArg *arg) {
 /* Kills the character task of the layer, after resetting the scene tasks that belong to the character. */
 void EftShot_DestroyChar(s32 chr) {
     EftHChar *c = &gEftShot->chars[chr];
+#ifdef PORT
+    {   /* BT3_TRACE_SHOT (testing, part 88) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_SHOT") != NULL) {
+            printf("bt3: shot: character %d's effect task destroyed (task %p), fight frame %d%c", (int)chr, c->task, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
 
     if (c->task != NULL) {
 #ifdef PORT
@@ -369,6 +466,17 @@ void EftShot_CreateChar(s32 chr) {
         arg = chr;
         c->task = BtlTaskList_AddTail(gEftShot->list, &gEftShotCharClass, &arg);
     }
+#ifdef PORT
+    {   /* BT3_TRACE_SHOT (testing, part 88): where its slots are */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_SHOT") != NULL) {
+            printf("bt3: shot: character %d's effect task created (task %p, slots at %p, slot 2 %p group %p), fight frame %d%c", (int)chr, c->task,
+                   (void *)&c->slot[0], (void *)&c->slot[2], c->slot[2].task, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
 }
 
 /* Frames between the start of a technique's effect and its first shot, by kind of technique: 0.85 s; a technique
