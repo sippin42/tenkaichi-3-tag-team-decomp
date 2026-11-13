@@ -112,8 +112,11 @@ void Bt3TagTeam_StartAssist(int a, int ally, int enemy, int slot) {
 }
 
 void Bt3TagTeam_EndAssist(int a) {
+    extern void EftDet_PortAssistCleanup(int f);
     if (a >= 0 && a < 4) {
+        EftDet_PortAssistCleanup(a); /* (part 87: its beam and effects go, whatever ended it) */
         sAssistOf[a] = -1;
+        sAssistCine[a] = 0;
     }
 }
 
@@ -152,18 +155,19 @@ int Bt3TagTeam_AssistTakeOver(int a) {
    it fell with (the ISO's 173-175 lesson: an assistant dropped from the sequence while its loss cut and level-2
    hit-stop run would stop everyone as a pre-cinematic). */
 void Bt3TagTeam_FinishAssist(int a) {
+    extern void EftDet_PortAssistCleanup(int f);
     if (a >= 0 && a < 4) {
+        EftDet_PortAssistCleanup(a); /* (part 87: its beam and effects go at once) */
         sAssistLive[a] = 0;
         sAssistCine[a] = 0; /* (part 85) */
         sAssistEnemy[a] = -1;
     }
 }
 
-/* (part 85, the assistant inside a connection cinematic) The struggle fighter a assisted was won by a power that starts
-   a connection cinematic (BtlSuper_IsThrow: e.g. Goku (End)'s Genki Dama): its assist action goes on through the
-   cinematic: 1 = the winning side's assistant, shown beside the caster in its own pose; 2 = the losing side's, which
-   takes the loser's damage and the loss when the cinematic ends. 0 none. With the loser's health at the resolution.
-   Game state. */
+/* (part 87, replacing part 85's) The struggle fighter a assisted was won by a power that starts a connection cinematic
+   (BtlSuper_IsThrow: e.g. Goku (End)'s Genki Dama) and a was the LOSING side's assistant: 2 = it is a second victim of
+   the cinematic (still a member of the pair's sequence, its assist over), until the cinematic ends and it takes the
+   loser's damage and the loss. 0 none. With the loser's health at the resolution. Game state. */
 void Bt3TagTeam_SetAssistCine(int a, int role, int hp) {
     if (a >= 0 && a < 4) {
         sAssistCine[a] = role;
@@ -172,7 +176,7 @@ void Bt3TagTeam_SetAssistCine(int a, int role, int hp) {
 }
 
 int Bt3TagTeam_AssistCine(int a) {
-    return a >= 0 && a < 4 && sAssistOf[a] >= 0 && sAssistLive[a] ? sAssistCine[a] : 0;
+    return a >= 0 && a < 4 && sAssistOf[a] >= 0 ? sAssistCine[a] : 0; /* (part 87: 2 = a second victim) */
 }
 
 int Bt3TagTeam_AssistCineHp(int a) {
@@ -192,7 +196,7 @@ static int Bt3TagTeam_AssistBusy(int a, int b) {
     int j;
     for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
         if (sAssistOf[j] >= 0 && (sAssistOf[j] == a || sAssistOf[j] == b) &&
-            (sAssistLive[j] || Bt3TagTeam_InOwnSequence(j) || BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104)) {
+            (sAssistLive[j] || sAssistCine[j] || Bt3TagTeam_InOwnSequence(j) || BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104)) {
             return 1;
         }
     }
@@ -227,9 +231,12 @@ int Bt3TagTeam_AssistPromptView(int v) {
 
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
+    extern void EftDet_PortAssistCleanup(int f);
     int j;
     for (j = 0; j < 4; j++) {
         if (sAssistOf[j] >= 0 && (sAssistOf[j] == a || sAssistOf[j] == b)) {
+            EftDet_PortAssistCleanup(j); /* (part 87) */
+            sAssistCine[j] = 0;
             sAssistOf[j] = -1;
         }
     }

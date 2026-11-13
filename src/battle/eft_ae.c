@@ -1564,6 +1564,42 @@ s32 BtlTask_PortOwnerTag(s32 id, s32 isFighterIndex) {
 }
 #endif
 
+#ifdef PORT
+/* (part 87, testing / the assist beam's clean-up) Walks the task tree: for each Tag Team fighter f (owner tag
+   BtlTask_PortOwnerTag(f, 1)), count[f] = its live tasks, held[f] = those held by a struggle (tag bit 0x100). */
+static void BtlTask_PortScanList(BtlTaskList *list, s32 *count, s32 *held) {
+    BtlTask *task;
+    s32 f;
+    if (list == NULL) {
+        return;
+    }
+    for (task = list->head; task != NULL; task = task->next) {
+        if (BTL_TASK_BITS(task)->dead) {
+            continue;
+        }
+        for (f = 0; f < 4; f++) {
+            if (task->tag & (u32)BtlTask_PortOwnerTag(f, 1)) {
+                count[f]++;
+                if (task->tag & 0x100) {
+                    held[f]++;
+                }
+                break;
+            }
+        }
+        BtlTask_PortScanList(task->child, count, held);
+    }
+}
+
+void BtlTask_PortOwnerScan(s32 *count, s32 *held) {
+    extern void *BtlScene_PortRoot(void);
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        count[f] = held[f] = 0;
+    }
+    BtlTask_PortScanList((BtlTaskList *)BtlScene_PortRoot(), count, held);
+}
+#endif
+
 /* Sets bits of a task's tag word; used to tag a task with its owner (0x800 object id 0, else 0x1000). */
 void BtlTask_SetOwnerTag(BtlTask *task, s32 bits) {
     task->tag |= bits;

@@ -2,6 +2,7 @@
 #include "battle/eft_det_a.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
+#include "battle/eft_ae.h" /* (part 87: the task tree, EftDet_PortAssistCleanup) */
 extern s32 BtlChar_GetObjId(s32 i);
 extern s32 BtlChar_GetCount(void);
 #endif
@@ -819,6 +820,59 @@ s32 EftDet_PortAssistFiring(s32 objId) {
     return Bt3TagTeam_Enabled() && f >= 0 && f < 4 && Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8;
 }
 
+/*
+ * (part 87, user's playtest: assist beams stayed on the map after the assist, in a connection cinematic for ever)
+ * Cause, traced (BT3_TRACE_TASKS): only the beam's shot task (its hit record) was removed when the assist ended; the
+ * rest of the beam -- body, glows, rays: about 10 more tasks of the assistant -- lived on as long as nothing ended the
+ * technique they belong to (the assistant is never in a technique: EftDet_PortAssistFiring stands for it). After a
+ * normal struggle they faded out on their own; after the resolution into a cinematic they stayed (10-11 tasks for ever).
+ * Now, whenever an assist ends in any way (Bt3TagTeam_FinishAssist / EndAssist / the sequence's end), every effect task
+ * of that assistant is removed at once (owner tag BtlTask_PortOwnerTag: before it joined, an assistant has none; its
+ * loss effects come after). Per fighter: it has assisted since its last clean-up (game state).
+ */
+static s32 sPortAssistDirty[4];
+static s32 sPortAssistCheckAt[4] = {-1, -1, -1, -1}; /* (testing: when to check, BT3_TRACE_ASSIST) */
+
+static s32 EftDet_PortKillOwner(BtlTaskList *list, u32 tag) {
+    BtlTask *task;
+    s32 n = 0;
+    if (list == NULL) {
+        return 0;
+    }
+    for (task = list->head; task != NULL; task = task->next) {
+        if (BTL_TASK_BITS(task)->dead) {
+            continue;
+        }
+        if (task->tag & tag) {
+            BtlTask_SetDead(task);
+            n++;
+            continue;
+        }
+        n += EftDet_PortKillOwner(task->child, tag);
+    }
+    return n;
+}
+
+void EftDet_PortAssistCleanup(int f) {
+    extern void *BtlScene_PortRoot(void);
+    extern s32 BtlTask_PortOwnerTag(s32 id, s32 isFighterIndex);
+    extern s32 BtlChar_GetFrame(void);
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    s32 n;
+    if (f < 0 || f >= 4 || !sPortAssistDirty[f]) {
+        return;
+    }
+    sPortAssistDirty[f] = 0;
+    sPortAssistBeam[f] = 0;
+    n = EftDet_PortKillOwner((BtlTaskList *)BtlScene_PortRoot(), (u32)BtlTask_PortOwnerTag(f, 1));
+    if (getenv("BT3_TRACE_ASSIST") != NULL) {
+        printf("bt3: assist: fighter %d's assist is over: its beam and %d effect task(s) removed, fight frame %d%c", (int)f, (int)n,
+               (int)BtlChar_GetFrame(), 10);
+        sPortAssistCheckAt[f] = BtlChar_GetFrame() + 1;
+    }
+}
+
 static void EftDet_PortAssistBeams(void) {
     extern int Bt3TagTeam_AssistActive(int a), Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistFrame(int a);
     extern int Bt3TagTeam_GetRealObjId(int f);
@@ -898,6 +952,59 @@ static void EftDet_PortAssistBeams(void) {
     for (f = 0; f < 4; f++) {
         if (sPortAssistBeam[f] && !((seen >> f) & 1) && !Bt3TagTeam_AssistActive(f)) {
             sPortAssistBeam[f] = 0;
+        }
+        if (Bt3TagTeam_AssistActive(f)) {
+            sPortAssistDirty[f] = 1; /* (part 87) */
+        } else if (sPortAssistDirty[f]) {
+            EftDet_PortAssistCleanup(f); /* (part 87: a safety: an assist that ended without its clean-up) */
+        }
+    }
+    {   /* BT3_TRACE_ASSIST (testing, part 87): the frame after a clean-up, none of the old assistant's effect tasks is
+           alive (a task alive then was born after it: nothing of the beam survives); afterwards, every frame, no task
+           of a fighter that is neither assisting nor in a struggle nor in a technique is held at a clash point */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        extern void BtlTask_PortOwnerScan(s32 *count, s32 *held);
+        extern s32 BtlCharApi_IsInClashA(s32 objId), BtlCharApi_IsInTechnique(s32 objId);
+        static s32 on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_ASSIST") != NULL;
+        }
+        if (on) {
+            s32 c[4], h[4];
+            BtlTask_PortOwnerScan(c, h);
+            for (f = 0; f < 4; f++) {
+                s32 obj = Bt3TagTeam_GetRealObjId(f);
+                if (sPortAssistCheckAt[f] >= 0 && BtlChar_GetFrame() >= sPortAssistCheckAt[f]) {
+                    printf("bt3: assist: CHECK fighter %d's assist effects: %d task(s) alive the frame after the clean-up%s, fight frame %d%c",
+                           (int)f, (int)c[f], c[f] == 0 ? " (none)" : " (born after it)", (int)BtlChar_GetFrame(), 10);
+                    sPortAssistCheckAt[f] = -1;
+                }
+                if (h[f] > 0 && !Bt3TagTeam_AssistActive(f) && !BtlCharApi_IsInClashA(obj) && !BtlCharApi_IsInTechnique(obj) &&
+                    BtlChar_GetFrame() % 30 == 0) {
+                    printf("bt3: assist: CHECK FAILED fighter %d has %d effect task(s) held at a clash point, not assisting nor struggling, fight frame %d%c",
+                           (int)f, (int)h[f], (int)BtlChar_GetFrame(), 10);
+                }
+            }
+        }
+    }
+    {   /* BT3_TRACE_TASKS (testing, part 87): every 30 frames, each fighter's live effect tasks and held ones */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        extern void BtlTask_PortOwnerScan(s32 *count, s32 *held);
+        static s32 on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_TASKS") != NULL;
+        }
+        if (on && BtlChar_GetFrame() % 30 == 0) {
+            s32 c[4], h[4];
+            BtlTask_PortOwnerScan(c, h);
+            printf("bt3: tasks: frame %d tasks %d %d %d %d held %d %d %d %d assist %d %d %d %d pinned %d %d %d %d%c", (int)BtlChar_GetFrame(),
+                   (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)h[0], (int)h[1], (int)h[2], (int)h[3],
+                   Bt3TagTeam_AssistOf(0), Bt3TagTeam_AssistOf(1), Bt3TagTeam_AssistOf(2), Bt3TagTeam_AssistOf(3),
+                   (int)sPortAssistBeam[0], (int)sPortAssistBeam[1], (int)sPortAssistBeam[2], (int)sPortAssistBeam[3], 10);
         }
     }
 }

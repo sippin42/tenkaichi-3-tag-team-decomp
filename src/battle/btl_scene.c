@@ -190,6 +190,13 @@ void BtlScene_PostUpdate(void) {
     EftHit_SpawnImpacts();
 }
 
+#ifdef PORT
+/* (part 87) The task tree's root list (eft_ae.c BtlTask_PortOwnerScan). */
+void *BtlScene_PortRoot(void) {
+    return gBtlScene != NULL ? gBtlScene->root : NULL;
+}
+#endif
+
 /* Resets the tasks selected by mode (BTL_SCENE_RESET_*) and drops a pending stage change request. */
 void BtlScene_Reset(s32 mode) {
 #ifdef PORT

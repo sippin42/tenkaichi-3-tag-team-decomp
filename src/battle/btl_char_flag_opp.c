@@ -140,6 +140,14 @@ f32 BtlOpp_GetYaw(BtlFlagChr *chr) {
     return atan2f(d.x, d.z);
 }
 
+#ifdef PORT
+/* (part 87) dst faces as src does (the second victim of a connection cinematic). */
+void BtlOpp_PortCopyYaw(BtlFlagChr *dst, BtlFlagChr *src) {
+    BtlChar_GetPos(dst)->rot.y = BtlChar_GetPos(src)->rot.y;
+    BtlChar_GetPos(dst)->unk64 = BtlChar_GetPos(src)->unk64;
+}
+#endif
+
 /* Yaw to the opponent relative to the fighter's own rotation. */
 f32 BtlOpp_GetYawFromFacing(BtlFlagChr *chr) {
     f32 yaw = BtlOpp_GetYaw(chr);

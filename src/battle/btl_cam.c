@@ -902,6 +902,12 @@ static s32 sPortDemoShown;
 s32 BtlCam_PortViewShowsDemo(s32 v) {
     return v >= 0 && v < 4 && (sPortDemoShown & (1 << v)) != 0;
 }
+/* (part 87) 1 when fighter w is the second victim (the losing side's clash assistant, bt3_tagteam.c) of the connection
+   cinematic of pair a / b: its quadrant shows the cinematic as the victim's does. */
+static s32 BtlCam_PortSecondVictim(s32 w, s32 a, s32 b) {
+    extern int Bt3TagTeam_AssistCine(int f), Bt3TagTeam_AssistOf(int f);
+    return w >= 0 && w < 4 && Bt3TagTeam_AssistCine(w) == 2 && (Bt3TagTeam_AssistOf(w) == a || Bt3TagTeam_AssistOf(w) == b);
+}
 #define BTLCAM_QUAD_SCREEN_DIST 433.0f
 static void BtlCam_PortDemoFov(View *view, s32 v, s32 on) {
     f32 want;
@@ -1014,7 +1020,7 @@ s32 BtlCam_UpdateOverride(void) {
                     DemoCam_Update();
                     for (v = 0; v < 4; v++) {
                         s32 w = Bt3TagTeam_ViewFighter(v);
-                        if (w == a || w == b2) {
+                        if (w == a || w == b2 || BtlCam_PortSecondVictim(w, a, b2)) { /* (part 87) */
                             View *dst = &gBtlCam->views[v].view;
                             BtlCam_PortDemoFov(dst, v, 1);
                             Mtx_Copy(&dst->world2view, &gDemoCam->view.world2view2);
@@ -1061,7 +1067,7 @@ s32 BtlCam_UpdateOverride(void) {
                 DemoCam_Update(); /* (the pose of this frame, in gDemoCam->view) */
                 for (v = 0; v < 4; v++) {
                     s32 w = Bt3TagTeam_ViewFighter(v);
-                    if (w == a || w == b2) {
+                    if (w == a || w == b2 || BtlCam_PortSecondVictim(w, a, b2)) { /* (part 87) */
                         View *dst = &gBtlCam->views[v].view;
                         BtlCam_PortDemoFov(dst, v, 1);
                         Mtx_Copy(&dst->world2view, &gDemoCam->view.world2view2);

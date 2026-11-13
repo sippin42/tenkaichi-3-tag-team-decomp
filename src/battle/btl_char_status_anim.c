@@ -300,6 +300,24 @@ void BtlAnim_EnableHandle(BtlStatChr *chr) {
     BtlObjAnim_ZeroRootAxes(BtlChar_GetObj(chr)->anim.handle, 1, 1, 1);
 }
 
+#ifdef PORT
+/* (part 87) dst plays exactly src's main animation: the same id (started without a blend when it differs) at the same
+   frame and step (the second victim of a connection cinematic, btl_char_action.c BtlAct_PortCineVictim). */
+void BtlAnim_PortMirror(BtlStatChr *dst, BtlStatChr *src) {
+    BtlAnimObj *a, *b;
+
+    if (src->anim.cur >= 0 && dst->anim.cur != src->anim.cur) {
+        BtlAnim_Play(dst, src->anim.cur, 0.0f);
+    }
+    a = &BtlChar_GetObj(dst)->anim;
+    b = &BtlChar_GetObj(src)->anim;
+    a->blend = 0.0f;
+    a->step = b->step;
+    a->prevFrame = b->prevFrame;
+    a->frame = b->frame < a->length ? b->frame : a->length;
+}
+#endif
+
 /* Current animation id. */
 s32 BtlAnim_GetId(BtlStatChr *chr) {
     return chr->anim.cur;
