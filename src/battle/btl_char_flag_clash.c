@@ -336,6 +336,7 @@ f32 BtlClash_PortBiasOf(s32 objId) {
 static s32 BtlClash_PortAssistCount(s32 lo, s32 hi);
 static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags);
 static void BtlClash_PortCineAssists(s32 won, s32 lost);
+void BtlClash_PortSecondVictimEnd(s32 a, s32 m);
 
 /* (part 82, the supervisor's rule, one rule for every orbit cut of the struggle: the intro orbits, the camera behind
    the side that is losing ground, the leading side's face close-up, the end orbit) A one-frame orbit cut on fighter x of
@@ -1104,6 +1105,54 @@ static void BtlClash_PortCineAssists(s32 won, s32 lost) {
     }
 }
 
+/* (part 89) The end of a connection cinematic for its second victim a (victim m has left its part of the cinematic,
+   0x139..0x13B, into its next action): the damage the victim took in the cinematic, the victim's held landing flags,
+   and the victim's next action (forced after its own decisions); a victim knocked out (0xEB) gives a standing second
+   victim the cinematic's knockdown 0xD5. Called from the victim's dispatch the frame it leaves (btl_char_action.c),
+   or from BtlClash_PortUpdateAssist as a fallback. */
+/* (per second victim: its victim reached its part of the cinematic; game state) */
+static s32 sPortCineSeen[4];
+
+void BtlClash_PortSecondVictimEnd(s32 a, s32 m) {
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    extern s32 BtlCharApi_GetHp(s32 objId);
+    extern void BtlAct_PortForce(s32 f, s32 action);
+    extern void BtlAct_PortSecondVictimClear(s32 f);
+    s32 w = Bt3TagTeam_SeqPartner(m), va = BtlAct_GetCurrent(BtlChar_Get(m)), took, k;
+    static const s32 kCopy[] = {0x1D, 0x1E, 0x33, 0x35};
+    if (a < 0 || a >= 4 || Bt3TagTeam_AssistCine(a) != 2) {
+        return;
+    }
+    sPortCineSeen[a] = 0;
+    took = Bt3TagTeam_AssistCineHp(a) - BtlCharApi_GetHp(BtlChar_Get(m)->objId);
+    Bt3TagTeam_SetAssistCine(a, 0, 0);
+    BtlAct_PortSecondVictimClear(a);
+    if (BtlClash_PortAssistTrace()) {
+        printf("bt3: assist: connection cinematic of %d on %d over: second victim %d LOSES: the loser took %d, the same to it, the victim's next action 0x%X, fight frame %d%c",
+               (int)w, (int)m, (int)a, (int)took, (int)va, (int)BtlChar_GetFrame(), 10);
+    }
+    {
+        BtlFlagChr *chr = BtlChar_Get(a);
+        s32 hp0 = BtlCharApi_GetHp(chr->objId);
+        if (took > 0) {
+            ((s32 (*)(BtlFlagChr *, s32, s32))BtlMember_Damage)(chr, took, 0);
+        }
+        if (BtlClash_PortAssistTrace()) {
+            printf("bt3: assist: fighter %d health %d -> %d%c", (int)a, (int)hp0, (int)BtlCharApi_GetHp(chr->objId), 10);
+        }
+        for (k = 0; k < 4; k++) {
+            if (BtlChar_TestFlag(BtlChar_Get(m), kCopy[k])) {
+                BtlChar_SetHeldFlag(chr, kCopy[k]);
+            }
+        }
+        /* (a victim knocked out by the cinematic goes to its knock-out action 0xEB: a second victim still standing
+           takes the cinematic's knockdown 0xD5 instead) */
+        BtlAct_PortForce(a, va == 0xEB && BtlCharApi_GetHp(chr->objId) > 0 ? 0xD5 : va < 0x139 || va > 0x13B ? va : 0xD5);
+        sPortLossAt[a] = -1;
+    }
+}
+
 /* Once a frame, after the slots ran: ends the assists whose struggle is over, then lets the teammates of fighters in a
    running beam struggle join on L3+R3. */
 static void BtlClash_PortUpdateAssist(void) {
@@ -1119,21 +1168,18 @@ static void BtlClash_PortUpdateAssist(void) {
     for (a = 0; a < 4; a++) {
         s32 m = Bt3TagTeam_AssistOf(a);
         if (m >= 0 && Bt3TagTeam_AssistCine(a) == 2) { /* (part 87: a second victim, until the cinematic is over) */
-            extern s32 BtlCharApi_GetHp(s32 objId);
-            s32 w = Bt3TagTeam_SeqPartner(m), wa = -1, took;
-            if (w >= 0 && w < 4) {
-                wa = BtlAct_GetCurrent(BtlChar_Get(w));
+            s32 va = BtlAct_GetCurrent(BtlChar_Get(m));
+            /* (part 89: over when the victim leaves its part of the cinematic (0x139..0x13B): the second victim takes the
+               victim's next action -- its landing / knockdown, as the cinematic's own end gives it -- with the same held
+               flags, and the damage the victim took; not the clash loss 0x104) */
+            if (va >= 0x139 && va <= 0x13B) {
+                sPortCineSeen[a] = 1;
             }
-            if (wa >= 0x105 && wa <= 0x132 && !Bt3TagTeam_IsOut(m) && Bt3TagTeam_AssistFrame(a) <= 2400) {
+            if ((!sPortCineSeen[a] || (va >= 0x139 && va <= 0x13B)) && Bt3TagTeam_AssistFrame(a) <= 2400) {
                 continue;
             }
-            took = Bt3TagTeam_AssistCineHp(a) - BtlCharApi_GetHp(BtlChar_Get(m)->objId);
-            Bt3TagTeam_SetAssistCine(a, 0, 0);
-            if (BtlClash_PortAssistTrace()) {
-                printf("bt3: assist: connection cinematic of %d on %d over: second victim %d LOSES: the loser took %d, the same to it, loss action 0x104, fight frame %d%c",
-                       (int)w, (int)m, (int)a, (int)took, (int)BtlChar_GetFrame(), 10);
-            }
-            BtlClash_PortAssistLoss(a, took > 0 ? took : 0, 0);
+            sPortCineSeen[a] = 0;
+            BtlClash_PortSecondVictimEnd(a, m);
             continue;
         }
         if (m < 0 || !Bt3TagTeam_AssistActive(a)) {

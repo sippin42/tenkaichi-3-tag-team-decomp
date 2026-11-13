@@ -88,6 +88,12 @@ static s32 BtlChange_PortLane2Takes(s32 player) {
     BtlChangeQueue *q = &gBtlChars->change;
     s32 x, r, has;
 
+    if (Bt3TagTeam_Enabled() && sPortLane2State == BTL_CHANGE_IDLE && player >= 0 && player <= 3) {
+        extern int Bt3TagTeam_AssistCine(int a);
+        if (Bt3TagTeam_AssistCine(player) == 2) {
+            return 1; /* (part 89: a connection cinematic's second victim, at the same time as the victim) */
+        }
+    }
     if (!Bt3TagTeam_Enabled() || sPortLane2State != BTL_CHANGE_IDLE || player < 0 || player > 3 ||
         BtlAct_GetCurrent(BtlChar_Get(player)) != 0x104) {
         return 0;
@@ -232,6 +238,22 @@ void BtlChange_RequestChara(s32 player, s32 chara, s32 costume, s32 variant, s32
         req->kind = BTL_CHANGE_KIND_CHARA;
         req->slot = 0;
     }
+#ifdef PORT
+    {   /* (part 89) the victim of a connection cinematic with a second victim: the second victim's torn clothes are asked
+           for now too (the second lane) */
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_AssistCine(int a), Bt3TagTeam_AssistOf(int a);
+        extern void BtlAct_PortSecondVictimTear(void *chr);
+        extern void *BtlChar_Get(s32 i);
+        s32 f;
+        if (req != NULL && Bt3TagTeam_Enabled()) {
+            for (f = 0; f < 4; f++) {
+                if (f != player && Bt3TagTeam_AssistCine(f) == 2 && Bt3TagTeam_AssistOf(f) == player) {
+                    BtlAct_PortSecondVictimTear(BtlChar_Get(f));
+                }
+            }
+        }
+    }
+#endif
 }
 
 /* Queues the load of an extra object for a player. */
@@ -441,6 +463,24 @@ s32 BtlChange_GetPlayer(void) {
     return -1;
 }
 
+#ifdef PORT
+/* (part 89) 1 when fighter player has no character change in the ring, or its active one is READY or over (its new model
+   swapped in): the second victim's swap follows the victim's. */
+s32 BtlChange_PortRingSwapped(s32 player) {
+    BtlChangeQueue *q = &gBtlChars->change;
+    s32 r;
+    if (q->cur != NULL && q->cur->player == player) {
+        return q->state >= BTL_CHANGE_READY;
+    }
+    for (r = q->read; r != q->write; r = (r + 1) % BTL_CHANGE_RING) {
+        if (q->req[r].player == player) {
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 /* The owning fighter is ready for the new model to be swapped in. */
 void BtlChange_SetReady(s32 player) {
     BtlChangeQueue *q = &gBtlChars->change;
@@ -457,6 +497,25 @@ void BtlChange_SetReady(s32 player) {
 
     if (q->cur != NULL && q->cur->player == player) {
         q->state = BTL_CHANGE_READY;
+#ifdef PORT
+        {   /* BT3_TRACE_SEQ / BT3_TRACE_ASSIST (testing, part 89): the frame a model change of the queue is swapped in */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
+                printf("bt3: change: fighter %d ready for the swap (queue), fight frame %d%c", (int)player, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+        {   /* (part 89) a connection cinematic's second victim of this fighter whose torn model waits in the second lane is
+               swapped in the same frame */
+            extern int Bt3TagTeam_AssistCine(int a), Bt3TagTeam_AssistOf(int a);
+            if (sPortLane2State == BTL_CHANGE_LOADED && Bt3TagTeam_AssistCine(sPortLane2Req.player) == 2 &&
+                Bt3TagTeam_AssistOf(sPortLane2Req.player) == player) {
+                sPortLane2State = BTL_CHANGE_READY;
+                BtlChange_PortLane2Trace("ready for the swap, with the victim's (same frame)");
+            }
+        }
+#endif
     }
 }
 

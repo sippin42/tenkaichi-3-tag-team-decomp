@@ -3083,6 +3083,73 @@ void BtlAct_ClashStruggleHandler(ActGChr *chr, s32 phase) {
  * action then also waits for BtlChange_IsLoadedFor before it ends. Next action 0xD9; leaving adds 4 s to the
  * stage timer and clears the clash flags 0xBF..0xC3.
  */
+#ifdef PORT
+/* (part 89, user's playtest: at the end of the connection cinematic the two victims tore their clothes in different
+   ways -- the victim in the cinematic's own step, the second victim (the losing clash assistant) with the clash loss
+   0x104 at the end. Now the second victim does exactly the victim's: its torn-clothes model is asked for in the same
+   call as the victim's (btl_char_ctl_b.c BtlChange_RequestChara: the second change lane, part 83) and swapped in the
+   frame the victim's is; at the end it takes the victim's next action, not 0x104 (btl_char_flag_clash.c).) Per fighter:
+   0 none, 1 asked for, 2 swapped (game state). */
+static s32 sPortTear[4];
+
+void BtlAct_PortSecondVictimTear(ActGChr *chr) {
+    extern int printf(const char *, ...);
+    extern char *getenv(const char *);
+    extern s32 BtlChar_GetFrame(void);
+    s32 f = BTLCHG_WHO(chr);
+    if (f < 0 || f >= 4 || sPortTear[f] != 0) {
+        return;
+    }
+    if (BtlMember_GetActiveGauge(chr)->variant != 0) {
+        return; /* (its costume is already the damaged one) */
+    }
+    BtlAct_SetFormCurrent(chr);
+    BtlChar_SavePlacement(chr);
+    sPortTear[f] = 1;
+    BtlChange_RequestChara(f, chr->form.chara, chr->form.costume, chr->form.unk14, chr->form.unk18, chr->form.unk1C, chr->form.unk20);
+    if (getenv("BT3_TRACE_ASSIST") != NULL) {
+        printf("bt3: assist: second victim %d asks for its torn-clothes model with the victim's, fight frame %d%c", (int)f,
+               (int)BtlChar_GetFrame(), 10);
+    }
+}
+
+/* Every frame of the second victim (btl_char_action.c BtlAct_PortCineVictim): when its model is loaded and the
+   victim's has been swapped in (the ring's request of the victim READY or over), it is swapped in too. */
+void BtlAct_PortSecondVictimSwap(ActGChr *chr, s32 victim) {
+    extern int printf(const char *, ...);
+    extern char *getenv(const char *);
+    extern s32 BtlChar_GetFrame(void);
+    extern s32 BtlChange_PortRingSwapped(s32 player);
+    s32 f = BTLCHG_WHO(chr);
+    if (f < 0 || f >= 4) {
+        return;
+    }
+    if (sPortTear[f] == 1 && BtlChange_IsLoadedFor(f) && BtlChange_PortRingSwapped(victim)) {
+        BtlChange_SetReady(f);
+        sPortTear[f] = 2;
+        if (getenv("BT3_TRACE_ASSIST") != NULL) {
+            printf("bt3: assist: second victim %d's torn-clothes model swapped in with victim %d's, fight frame %d%c", (int)f, (int)victim,
+                   (int)BtlChar_GetFrame(), 10);
+        }
+    } else if (sPortTear[f] == 2) {
+        BtlChange_SetDone(f);
+        BtlChar_SetFlag(chr, 0xF5);
+        BtlChar_SetFlag(chr, 0x55);
+        sPortTear[f] = 0;
+    }
+}
+
+/* (part 89) A second victim's role is over (its loss applied, or the sequence ended): no swap left pending. */
+void BtlAct_PortSecondVictimClear(s32 f) {
+    if (f >= 0 && f < 4) {
+        if (sPortTear[f] != 0) {
+            BtlChange_SetDone(f);
+        }
+        sPortTear[f] = 0;
+    }
+}
+#endif
+
 void BtlAct_ClashLostHandler(ActGChr *chr, s32 phase) {
     s32 *step = &chr->work[2];
 

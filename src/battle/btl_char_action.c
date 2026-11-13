@@ -1375,6 +1375,15 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  * Returns 1 when it ran the fighter's action this frame.
  */
 extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
+/* (part 89) Per fighter: an action to switch to on its next dispatch, after its current action's own decisions (which
+   would overwrite a plain request: the part 84 lesson), -1 none. Game state. */
+static s32 sPortForce[4] = {-1, -1, -1, -1};
+void BtlAct_PortForce(s32 f, s32 action) {
+    if (f >= 0 && f < 4) {
+        sPortForce[f] = action;
+    }
+}
+
 /*
  * Part 87 (the user's design): the LOSING side's assistant in a connection cinematic is a second victim. From the
  * struggle's resolution (btl_char_flag_clash.c BtlClash_PortCineAssists) until the cinematic is over, every frame it
@@ -1412,6 +1421,11 @@ static void BtlAct_PortCineVictim(BtlActChr *chr, s32 f, s32 victim) {
     BtlChar_SetStage(chr, 4);
     BtlAnim_PortMirror(chr, v);
     BtlOpp_PortCopyYaw(chr, v);
+    {   /* (part 89) its torn-clothes model (asked for with the victim's, btl_act_f.c BtlAct_PortSecondVictimTear) is swapped
+           in when the victim's is */
+        extern void BtlAct_PortSecondVictimSwap(void *chr, s32 victim);
+        BtlAct_PortSecondVictimSwap(chr, victim);
+    }
     BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(victim), &vp);
     BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(caster >= 0 && caster < 4 ? caster : victim), &cp);
     d.x = cp.x - vp.x;
@@ -1588,6 +1602,27 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
     }
     BtlMove_Step(chr, 2, 5, 2, 0.0f, 100.0f * 1000.0f / 3600.0f * (1.0f / 30.0f));
     BtlMove_ApplyGravity(chr);
+    if (frame >= 8) {
+        /* (part 89, user's playtest: the assistant reappeared at its teammate's height, then fell to the floor under
+           gravity while its teammate struggled in the air: its beam came from below. From the reappearance on it keeps
+           the height of the teammate it assists, every frame (on the ground when the teammate is)) */
+        Vec4 me, al;
+        BtlCharApi_GetBasePos(chr->objId, &me);
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(ally), &al);
+        if (me.y != al.y) {
+            me.y = al.y;
+            me.w = 1.0f;
+            BtlChar_PortWarp(chr, &me);
+        }
+        {   /* BT3_TRACE_ASSIST (testing): its height and the teammate's, every 30 frames */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            if (frame % 30 == 8 % 30 && getenv("BT3_TRACE_ASSIST") != NULL) {
+                printf("bt3: assist: fighter %d height %d, its teammate %d's %d, assist frame %d%c", (int)f, (int)me.y, (int)ally, (int)al.y,
+                       (int)frame, 10);
+            }
+        }
+    }
     BtlChar_SetFlag(chr, 0x42);
     BtlChar_SetFlag(chr, 0x43);
     BtlChar_SetFlag(chr, 0x44);
@@ -1617,7 +1652,19 @@ void BtlAct_Update(BtlActChr *chr) {
         tbl[act->current](chr, BTLACT_PHASE_DECIDE);
     }
     BtlAct_CheckForced(chr);
+#ifdef PORT
+    {   /* (part 89) an action forced by the port (BtlAct_PortForce), after the action's own decisions */
+        s32 f = *(s32 *)((u8 *)chr + 8);
+        if (f >= 0 && f < 4 && sPortForce[f] >= 0) {
+            act->request = sPortForce[f];
+            sPortForce[f] = -1;
+        }
+    }
+#endif
     if (act->request != -1) {
+#ifdef PORT
+        s32 portOld = act->current;
+#endif
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_LEAVE);
         }
@@ -1643,6 +1690,23 @@ void BtlAct_Update(BtlActChr *chr) {
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_ENTER);
         }
+#ifdef PORT
+        if (portOld >= 0x139 && portOld <= 0x13B && (act->current < 0x139 || act->current > 0x13B)) {
+            /* (part 89) the victim of a connection cinematic leaves it: its second victim takes the same next action in
+               this frame (dispatched again now when it was already this frame, a lower fighter index) */
+            extern int Bt3TagTeam_AssistCine(int a), Bt3TagTeam_AssistOf(int a);
+            extern void BtlClash_PortSecondVictimEnd(s32 a, s32 m);
+            s32 me = *(s32 *)((u8 *)chr + 8), a2;
+            for (a2 = 0; a2 < 4 && me >= 0 && me < 4; a2++) {
+                if (Bt3TagTeam_AssistCine(a2) == 2 && Bt3TagTeam_AssistOf(a2) == me) {
+                    BtlClash_PortSecondVictimEnd(a2, me);
+                    if (a2 < me) {
+                        BtlAct_Update(BtlChar_Get(a2));
+                    }
+                }
+            }
+        }
+#endif
     } else {
         BtlAnim_FlushRequest(chr);
         BtlAnim_FlushRequestKeep(chr);
