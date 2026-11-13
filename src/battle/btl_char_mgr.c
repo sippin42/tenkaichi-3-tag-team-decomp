@@ -793,6 +793,17 @@ void BtlChars_UpdateFreeze(void) {
                     chr->freezeNext = 0;
                     chr->freezeDelay = 0;
                 }
+                /* (part 83, user's playtest of the clash assist: the losing fighter and its losing assistant are both in
+                   their loss action 0x104, both at this level-2 hit-stop: the console runs one hit-stop at a time, so the
+                   second loser stayed stopped until the first one's loss was over and the two losses ran one after the
+                   other. A member of m's sequence that is itself in 0x104 at the same level is not stopped: both run
+                   together.) */
+                if (i != m && i < 4 && Bt3TagTeam_InSeqWith(m, i) && BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max &&
+                    BtlAct_GetCurrent(BtlChar_Get(i)) == 0x104 && BtlAct_GetCurrent(BtlChar_Get(m)) == 0x104) {
+                    chr = BtlChar_Get(i);
+                    chr->freezeNext = 0;
+                    chr->freezeDelay = 0;
+                }
             }
         }
     }

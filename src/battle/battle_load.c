@@ -865,6 +865,72 @@ void BtlLoad_PollObjectRequest(void) {
     }
 }
 
+#ifdef PORT
+/* Part 83: the second change lane (btl_char_ctl_b.c): a second loser's torn-clothes model, loaded and swapped in at the
+   same time as the first loser's, which the job queue serves. Model only (the same character's other costume); its
+   staging is the other half's (fighters 0 / 1: BtlRes_Reload, 2 / 3: BtlRes_ReloadBig), never the one the job uses.
+   Its files go in the same file queue: the job's own wait pumps it (File_UpdateRequests); when no job runs this
+   pumps it itself. Called once a frame from BtlLoad_PollCharaRequest. Game state: sPortLane2Side / sPortLane2Swapped. */
+static s32 sPortLane2Side = -1;
+static s32 sPortLane2Swapped;
+static void BtlLoad_PortStepLane2(void) {
+    extern s32 BtlChange_PortLane2Pending(s32 *player, s32 *chara, s32 *costume, s32 *variant);
+    extern s32 BtlChange_PortLane2State(void);
+    extern void BtlChange_PortLane2Set(s32 state);
+    extern s32 File_GetPendingCount(void);
+    extern s32 Job_GetCount(void);
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    s32 player, chara, costume, variant, model, side, st;
+
+    if (BtlChange_PortLane2Pending(&player, &chara, &costume, &variant)) {
+        side = BTLLOAD_WHO(player);
+        model = chara * 10 + costume + (variant != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
+        if (side >= 2) {
+            BtlRes_ReloadBig(BTLLOAD_SLOT(side), model, -1, -1);
+            sPortForm2Changed[side - 2] = 1;
+        } else {
+            BtlRes_Reload(BattleSide_GetModelSlot(side), model, -1, -1);
+            BattleSide_SetForm(side, chara, costume, variant);
+        }
+        sPortLane2Side = side;
+        sPortLane2Swapped = 0;
+        BtlChange_PortLane2Set(2 /* BTL_CHANGE_TAKEN */);
+        if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
+            printf("bt3: change lane 2: fighter %d model %d requested (model only), fight frame %d%c", (int)player, (int)model,
+                   (int)BtlChar_GetFrame(), 10);
+        }
+        return;
+    }
+    st = BtlChange_PortLane2State();
+    if (st == 2 /* TAKEN */) {
+        if (File_GetPendingCount() != 0 && Job_GetCount() == 0) {
+            File_UpdateRequests(); /* (no job is pumping the file queue) */
+        }
+        if (File_GetPendingCount() == 0) {
+            BtlChange_PortLane2Set(3 /* LOADED */);
+            if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
+                printf("bt3: change lane 2: side %d files in, fight frame %d%c", (int)sPortLane2Side, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+    } else if (st == 4 /* READY */ && !sPortLane2Swapped && !(Battle_GetWork()->flags & 0x100)) {
+        side = sPortLane2Side;
+        if (side >= 2) {
+            BtlRes_CommitReloadBig();
+        } else {
+            BtlRes_CommitReload2();
+        }
+        BtlObj_Rebind(BTLLOAD_OBJ(side), BTLLOAD_SLOT(side));
+        BtlChars_OnModelLoaded(side);
+        sPortLane2Swapped = 1;
+        if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
+            printf("bt3: change lane 2: side %d new model swapped in, fight frame %d%c", (int)side, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+}
+#endif
+
 /* Per frame: turns a pending type-0 request (character change) into a BtlLoad_StepChara job. */
 void BtlLoad_PollCharaRequest(void) {
     s32 chara;
@@ -912,6 +978,9 @@ void BtlLoad_PollCharaRequest(void) {
             BtlChange_NotifyTaken();
         }
     }
+#ifdef PORT
+    BtlLoad_PortStepLane2(); /* (part 83) */
+#endif
 }
 
 /* Restart: drops running jobs and reloads the initial stage / characters where they changed (blocking). */

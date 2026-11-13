@@ -25,6 +25,88 @@ extern void *memset(void *dst, s32 c, u32 n);
 extern BtlCtlRoster *gBtlChars;
 #ifdef PORT
 s32 BtlChange_PortPairMask(void);
+
+/*
+ * Part 83 (user's playtest of the clash assist: the two losers' torn-clothes sequences ran one after the other, the
+ * white flash twice as long as a single loss). A SECOND change lane, port only, for exactly that case: when a fighter
+ * in its loss action 0x104 asks for its model change while another loser of the same connected sequence, of the
+ * OTHER half of the fighters (0 / 1 vs 2 / 3: their model reloads have separate staging, btl_obj.c BtlRes_Reload /
+ * BtlRes_ReloadBig), already has one active or waiting in the ring, the request goes to this lane instead of the
+ * ring and is served at the same time (battle_load.c BtlLoad_PortStepLane2). It is a model-only reload (the torn
+ * costume of the same character: the animations, voice bank and data stay; the shared voice bank buffer is never
+ * touched by this lane). The owner sees the same protocol (BtlChange_IsLoadedFor / SetReady / SetDone). Game state.
+ */
+static BtlChangeReq sPortLane2Req;
+static s32 sPortLane2State; /* BTL_CHANGE_*: IDLE (free), STARTED, TAKEN, LOADED, READY, DONE */
+static s32 sPortLane2Stop;  /* its time-stop word: raised / lowered by BtlChange_Update, as the queue's own */
+
+/* 1 while the lane holds a request (from its start to the owner's SetDone). */
+s32 BtlChange_PortLane2Active(void) {
+    return sPortLane2State != BTL_CHANGE_IDLE;
+}
+
+/* The lane's owner, -1 none. */
+s32 BtlChange_PortLane2Player(void) {
+    return sPortLane2State != BTL_CHANGE_IDLE ? sPortLane2Req.player : -1;
+}
+
+/* For the loader: 1 (and the request's words) when the lane's request waits to be taken. */
+s32 BtlChange_PortLane2Pending(s32 *player, s32 *chara, s32 *costume, s32 *variant) {
+    if (sPortLane2State != BTL_CHANGE_STARTED) {
+        return 0;
+    }
+    *player = sPortLane2Req.player;
+    *chara = sPortLane2Req.chara;
+    *costume = sPortLane2Req.costume;
+    *variant = sPortLane2Req.variant;
+    return 1;
+}
+
+s32 BtlChange_PortLane2State(void) {
+    return sPortLane2State;
+}
+
+void BtlChange_PortLane2Set(s32 state) {
+    sPortLane2State = state;
+}
+
+static void BtlChange_PortLane2Trace(const char *what) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {
+        printf("bt3: change lane 2: fighter %d %s, fight frame %d%c", (int)sPortLane2Req.player, what, (int)BtlChar_GetFrame(), 10);
+    }
+}
+
+/* Whether a CHARA request of fighter `player` goes to the second lane (see above). */
+static s32 BtlChange_PortLane2Takes(s32 player) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_InSeqWith(int a, int b);
+    extern s32 BtlAct_GetCurrent(void *chr);
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_GetCount(void);
+    BtlChangeQueue *q = &gBtlChars->change;
+    s32 x, r, has;
+
+    if (!Bt3TagTeam_Enabled() || sPortLane2State != BTL_CHANGE_IDLE || player < 0 || player > 3 ||
+        BtlAct_GetCurrent(BtlChar_Get(player)) != 0x104) {
+        return 0;
+    }
+    for (x = 0; x < 4 && x < BtlChar_GetCount(); x++) {
+        if (x == player || (x < 2) == (player < 2) || !Bt3TagTeam_InSeqWith(player, x) ||
+            BtlAct_GetCurrent(BtlChar_Get(x)) != 0x104) {
+            continue;
+        }
+        has = q->cur != NULL && q->state != BTL_CHANGE_DONE && q->cur->player == x && q->cur->kind == BTL_CHANGE_KIND_CHARA;
+        for (r = q->read; r != q->write && !has; r = (r + 1) % BTL_CHANGE_RING) {
+            has = q->req[r].player == x && q->req[r].kind == BTL_CHANGE_KIND_CHARA;
+        }
+        if (has) {
+            return 1;
+        }
+    }
+    return 0;
+}
 #endif
 
 /* Reserves the next slot of the request ring, or returns NULL when it is full. */
@@ -54,11 +136,23 @@ BtlChangeReq *BtlChange_Pop(void) {
 /* Empties the request queue and clears the time-stop word. */
 void BtlChange_Reset(void) {
     memset(&gBtlChars->change, 0, sizeof(BtlChangeQueue));
+#ifdef PORT
+    sPortLane2State = BTL_CHANGE_IDLE; /* (part 83) */
+    sPortLane2Stop = 0;
+#endif
 }
 
 /* Once per frame: retires a finished request, starts the next one, and sets the time-stop word while one is active. */
 void BtlChange_Update(void) {
     BtlChangeQueue *q = &gBtlChars->change;
+
+#ifdef PORT
+    if (sPortLane2State == BTL_CHANGE_DONE) { /* (part 83: the second lane's request is retired the same way) */
+        BtlChange_PortLane2Trace("done (lane free)");
+        sPortLane2State = BTL_CHANGE_IDLE;
+    }
+    sPortLane2Stop = sPortLane2State != BTL_CHANGE_IDLE; /* (from the frame after the request, as the queue's word) */
+#endif
 
     if (q->state == BTL_CHANGE_DONE) {
         q->state = BTL_CHANGE_IDLE;
@@ -98,7 +192,24 @@ void BtlChange_Update(void) {
 
 /* Queues a character model change (transformation, fusion, member switch) for a player. */
 void BtlChange_RequestChara(s32 player, s32 chara, s32 costume, s32 variant, s32 animChara, s32 unk18, s32 voiceChara) {
-    BtlChangeReq *req = BtlChange_Alloc();
+    BtlChangeReq *req;
+#ifdef PORT
+    if (BtlChange_PortLane2Takes(player)) { /* (part 83: a second loser's torn clothes, at the same time as the first's) */
+        sPortLane2Req.player = player;
+        sPortLane2Req.kind = BTL_CHANGE_KIND_CHARA;
+        sPortLane2Req.chara = chara;
+        sPortLane2Req.costume = costume;
+        sPortLane2Req.variant = variant;
+        sPortLane2Req.animChara = animChara;
+        sPortLane2Req.unk18 = unk18;
+        sPortLane2Req.voiceChara = voiceChara;
+        sPortLane2Req.slot = 0;
+        sPortLane2State = BTL_CHANGE_STARTED;
+        BtlChange_PortLane2Trace("asks for its model change: second lane");
+        return;
+    }
+#endif
+    req = BtlChange_Alloc();
 #ifdef PORT
     {   /* BT3_TRACE_SEQ (testing): every model change asked for */
         extern char *getenv(const char *);
@@ -162,6 +273,12 @@ void BtlChange_SetLoaded(void) {
 /* Tells a player whether the files of its own active request are in memory. */
 s32 BtlChange_IsLoadedFor(s32 player) {
     BtlChangeQueue *q = &gBtlChars->change;
+
+#ifdef PORT
+    if (sPortLane2State != BTL_CHANGE_IDLE && sPortLane2Req.player == player) { /* (part 83) */
+        return sPortLane2State >= BTL_CHANGE_LOADED;
+    }
+#endif
 
     if (q->cur == NULL) {
         return 0;
@@ -258,19 +375,46 @@ s32 BtlChange_PortOtherBusy(s32 who) {
             return 1;
         }
     }
+    if (sPortLane2State != BTL_CHANGE_IDLE && sPortLane2Req.player != who) { /* (part 83: the second lane too) */
+        return 1;
+    }
     return 0;
+}
+
+/* (part 83) The fighters the second lane's change stops: its owner's connected sequence (pair + assistants), but not
+   another member that is itself in its loss action 0x104 (as BtlChange_PortPairMask). */
+static s32 BtlChange_PortLane2Mask(void) {
+    extern int Bt3TagTeam_SeqMask(int i);
+    extern s32 BtlAct_GetCurrent(void *chr);
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_GetCount(void);
+    s32 who, mask, j;
+
+    if (sPortLane2State == BTL_CHANGE_IDLE) {
+        return 0;
+    }
+    who = sPortLane2Req.player;
+    mask = Bt3TagTeam_SeqMask(who) | (1 << who);
+    for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
+        if (j != who && ((mask >> j) & 1) && BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104) {
+            mask &= ~(1 << j);
+        }
+    }
+    return mask;
 }
 
 /* The time-stop word as seen by one fighter (offset 8 = the fighter index): the pair-only stop of a connected sequence's
    change (BtlChange_PortPairMask) stops only that pair; otherwise the word itself. */
 s32 BtlChars_PortTimeStopFor(void *chr) {
     s32 mask = BtlChange_PortPairMask();
-    s32 f;
+    s32 f = *(s32 *)((u8 *)chr + 8);
 
+    if (sPortLane2Stop && sPortLane2State != BTL_CHANGE_IDLE && f >= 0 && f < 4 && ((BtlChange_PortLane2Mask() >> f) & 1)) {
+        return 1; /* (part 83: the second lane's change stops its sequence as the first's does) */
+    }
     if (mask == 0) {
         return gBtlChars->change.timeStop;
     }
-    f = *(s32 *)((u8 *)chr + 8);
     return f >= 0 && f < 4 && ((mask >> f) & 1) ? gBtlChars->change.timeStop : 0;
 }
 #endif
@@ -301,6 +445,16 @@ s32 BtlChange_GetPlayer(void) {
 void BtlChange_SetReady(s32 player) {
     BtlChangeQueue *q = &gBtlChars->change;
 
+#ifdef PORT
+    if (sPortLane2State != BTL_CHANGE_IDLE && sPortLane2Req.player == player) { /* (part 83) */
+        if (sPortLane2State == BTL_CHANGE_LOADED) {
+            sPortLane2State = BTL_CHANGE_READY;
+            BtlChange_PortLane2Trace("ready for the swap");
+        }
+        return;
+    }
+#endif
+
     if (q->cur != NULL && q->cur->player == player) {
         q->state = BTL_CHANGE_READY;
     }
@@ -309,6 +463,13 @@ void BtlChange_SetReady(s32 player) {
 /* The owning fighter has finished with the request; BtlChange_Update retires it. */
 void BtlChange_SetDone(s32 player) {
     BtlChangeQueue *q = &gBtlChars->change;
+
+#ifdef PORT
+    if (sPortLane2State != BTL_CHANGE_IDLE && sPortLane2Req.player == player) { /* (part 83) */
+        sPortLane2State = BTL_CHANGE_DONE;
+        return;
+    }
+#endif
 
     if (q->cur != NULL && q->cur->player == player) {
         q->state = BTL_CHANGE_DONE;
