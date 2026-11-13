@@ -793,11 +793,120 @@ void EftDet_PrepareAll(void) {
     }
 }
 
+#ifdef PORT
+/*
+ * Part 83, the clash assist's visible beam (decisions D7 / D11): the assistant fires its own beam power
+ * (btl_char_action.c BtlAct_PortAssist starts the shot of its beam slot when it reappears); every frame its shot is
+ * held (tag bit 0x100, as the struggle holds the two beams) with its head at the struggle's meeting point, a little
+ * back towards the assistant, so the beam runs from the assistant's hands to the clash; the technique timers are kept
+ * stopped (as the struggle's). The shot never hits nor clashes with anything (EftHit_CanHit, eft_a.c): it is a picture
+ * of the assist, the assist itself is the mash. When the assist is over its shot is removed. Per fighter: its shot is
+ * pinned (game state).
+ */
+static s32 sPortAssistBeam[4];
+
+/* 1 when object objId's technique shot is an assist beam (no hit, no clash). */
+s32 EftDet_PortAssistBeamOf(s32 objId) {
+    s32 f = Bt3TagTeam_FighterOfObj(objId);
+    return Bt3TagTeam_Enabled() && f >= 0 && f < 4 && sPortAssistBeam[f];
+}
+
+/* 1 while object objId is a clash assistant firing its beam (beside its teammate): its technique effect lives as
+   if it were in its technique (eft_g.c / eft_k.c ask BtlCharApi_IsInTechnique; its action is the neutral one). */
+s32 EftDet_PortAssistFiring(s32 objId) {
+    extern int Bt3TagTeam_AssistActive(int a), Bt3TagTeam_AssistFrame(int a);
+    s32 f = Bt3TagTeam_FighterOfObj(objId);
+    return Bt3TagTeam_Enabled() && f >= 0 && f < 4 && Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8;
+}
+
+static void EftDet_PortAssistBeams(void) {
+    extern int Bt3TagTeam_AssistActive(int a), Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistFrame(int a);
+    extern int Bt3TagTeam_GetRealObjId(int f);
+    extern s32 EftStruggle_PortPointOf(s32 objId, EftDetVec *point);
+    extern void EftHit_PortPinTask(void *task, f32 x, f32 y, f32 z, s32 kill);
+    extern void EftTechEvt_RequestStop(s32 objId);
+    extern f32 sqrtf(f32 x);
+    EftDetList *list;
+    s32 i, f, seen = 0;
+
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    list = EftHit_GetList();
+    for (i = 0; i < list->count; i++) {
+        EftDetRec *rec = &list->rec[i];
+        f = Bt3TagTeam_FighterOfObj(rec->objId);
+        if (f < 0 || f >= 4 || rec->src == NULL || rec->task == NULL) {
+            continue;
+        }
+        if (Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8) {
+            EftDetVec pt, h, head;
+            f32 len;
+            if (!EftStruggle_PortPointOf(Bt3TagTeam_GetRealObjId(Bt3TagTeam_AssistOf(f)), &pt)) {
+                continue;
+            }
+            BtlCharApi_GetNodePos(rec->objId, 0x11, &h);
+            h.x -= pt.x;
+            h.y -= pt.y;
+            h.z -= pt.z;
+            len = sqrtf(h.x * h.x + h.y * h.y + h.z * h.z);
+            if (len < 1.0f) {
+                len = 1.0f;
+            }
+            head = pt;
+            head.x += h.x / len * 30.0f;
+            head.y += h.y / len * 30.0f;
+            head.z += h.z / len * 30.0f;
+            EftHit_PortPinTask(rec->task, head.x, head.y, head.z, 0);
+            EftTechEvt_RequestStop(rec->objId);
+            if (!sPortAssistBeam[f]) { /* BT3_TRACE_ASSIST (testing) */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                extern s32 BtlChar_GetFrame(void);
+                if (getenv("BT3_TRACE_ASSIST") != NULL) {
+                    printf("bt3: assist: fighter %d's beam (record %d, shot kind %d) held at the clash point (%d, %d, %d), fight frame %d%c",
+                           (int)f, (int)i, (int)rec->src->def->kind, (int)head.x, (int)head.y, (int)head.z, (int)BtlChar_GetFrame(), 10);
+                }
+            }
+            sPortAssistBeam[f] = 1;
+            seen |= 1 << f;
+        } else if (sPortAssistBeam[f]) {
+            EftHit_PortPinTask(rec->task, 0.0f, 0.0f, 0.0f, 1); /* (the assist is over: its beam goes) */
+            seen |= 1 << f;
+        }
+    }
+    {   /* BT3_TRACE_ASSIST (testing): an assistant whose beam has no hit record yet, every 30 frames */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        for (f = 0; f < 4; f++) {
+            if (Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8 && !((seen >> f) & 1) && BtlChar_GetFrame() % 30 == 0 &&
+                getenv("BT3_TRACE_ASSIST") != NULL) {
+                s32 k, n = 0;
+                for (k = 0; k < list->count; k++) {
+                    n += Bt3TagTeam_FighterOfObj(list->rec[k].objId) == f;
+                }
+                printf("bt3: assist: fighter %d: no beam record yet (%d records of its own, %d in all), fight frame %d%c", (int)f, (int)n,
+                       (int)list->count, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+    }
+    for (f = 0; f < 4; f++) {
+        if (sPortAssistBeam[f] && !((seen >> f) & 1) && !Bt3TagTeam_AssistActive(f)) {
+            sPortAssistBeam[f] = 0;
+        }
+    }
+}
+#endif
+
 /* The hit detection of one frame; nothing while the battle is paused. */
 void EftDet_Update(void) {
     if (Battle_GetWork()->flags & 0x100) {
         return;
     }
+#ifdef PORT
+    EftDet_PortAssistBeams(); /* (part 83) */
+#endif
     EftDet_PrepareAll();
     EftDet_ClashPass();
     EftDet_StagePass();

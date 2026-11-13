@@ -177,6 +177,32 @@ static int Bt3TagTeam_AssistBusy(int a, int b) {
     return 0;
 }
 
+/* (part 83, the assist prompt, decision D1) 1 for a fighter that may join its teammate's beam struggle with L3+R3 right
+   now (btl_char_flag_clash.c BtlClash_PortUpdateAssist, every frame); the port's overlay (gs/ui.cpp) writes
+   "L3 + R3  ASSIST" in its quadrant when it is a human. Written by the game every frame from the game state. */
+static int sAssistPrompt[4];
+
+void Bt3TagTeam_SetAssistPrompt(int f, int on) {
+    if (f >= 0 && f < 4) {
+        sAssistPrompt[f] = on;
+    }
+}
+
+/* 1 when view v shows a human fighter that may join a struggle now (the overlay's question). */
+int Bt3TagTeam_AssistPromptView(int v) {
+    extern int Bt3Match_Active(void), Bt3Match_Pad(int f);
+    extern int Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewFighterOwn(int view);
+    int f;
+    if (!Bt3TagTeam_Enabled() || v < 0 || v >= 4 || !Bt3TagTeam_ViewShown(v)) {
+        return 0;
+    }
+    f = Bt3TagTeam_ViewFighterOwn(v);
+    if (f < 0 || f >= 4 || !sAssistPrompt[f]) {
+        return 0;
+    }
+    return Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2;
+}
+
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
     int j;

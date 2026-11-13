@@ -216,6 +216,28 @@ void EftHit_SetTaskFlag(u32 idx, s32 bits, EftVec pos) {
     }
 }
 
+#ifdef PORT
+/* (part 83, the clash assist's visible beam, eft_det_a.c) Holds a shot task (tag bit 0x100, as the struggle holds its
+   two beams) with its head at (x, y, z), or (kill) removes it. */
+void EftHit_PortPinTask(void *task, f32 x, f32 y, f32 z, s32 kill) {
+    extern void BtlTask_SetDead(EftHitTask *task);
+    EftVec pos;
+    if (task == NULL) {
+        return;
+    }
+    if (kill) {
+        BtlTask_SetDead((EftHitTask *)task);
+        return;
+    }
+    pos.x = x;
+    pos.y = y;
+    pos.z = z;
+    pos.w = 1.0f;
+    BtlTask_SetTagBits((EftHitTask *)task, 0x100);
+    BtlTask_SetPos((EftHitTask *)task, pos);
+}
+#endif
+
 /* Spawns the impact effect of every record whose task was hit this frame, once per task. */
 void EftHit_SpawnImpacts(void) {
     EftHitRec *rec;
@@ -252,6 +274,14 @@ s32 EftHit_CanHit(EftHitRec *rec, s32 mode) {
     if (rec->task == NULL) {
         return 0;
     }
+#ifdef PORT
+    {   /* (part 83: the clash assistant's beam is a picture of the assist: it never hits nor clashes, eft_det_a.c) */
+        extern s32 EftDet_PortAssistBeamOf(s32 objId);
+        if (rec->src != NULL && EftDet_PortAssistBeamOf(rec->objId)) {
+            return 0;
+        }
+    }
+#endif
     flags = rec->task->flags;
     if (rec->type == EFT_HIT_BLAST) {
         if (mode == 0) {

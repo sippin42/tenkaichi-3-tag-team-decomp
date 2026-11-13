@@ -1043,6 +1043,7 @@ static void BtlClash_PortUpdateAssist(void) {
     extern s32 BtlChar_GetFrame(void);
     extern int printf(const char *, ...);
     static const char *sLastRefusal[4];
+    static s32 sPromptWas[4], sPromptOn; /* (testing: the prompt trace) */
     s32 a, f, enemy;
 
     if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || BtlChar_GetCount() < 4) {
@@ -1064,6 +1065,10 @@ static void BtlClash_PortUpdateAssist(void) {
         }
     }
     for (f = 0; f < 4; f++) {
+        Bt3TagTeam_SetAssistPrompt(f, 0); /* (part 83: set again below while eligible) */
+    }
+    sPromptOn = 0;
+    for (f = 0; f < 4; f++) {
         s32 t = f ^ 2, slot = BtlClash_PortStruggleOf(f, &enemy);
         const char *why;
         if (slot < 0 || gBtlChars->clashState[slot] > 4) {
@@ -1080,6 +1085,12 @@ static void BtlClash_PortUpdateAssist(void) {
             continue;
         }
         sLastRefusal[t] = NULL;
+        Bt3TagTeam_SetAssistPrompt(t, 1); /* (part 83: the HUD prompt) */
+        if (BtlClash_PortAssistTrace() && !sPromptWas[t]) {
+            printf("bt3: assist: prompt \"L3 + R3  ASSIST\" shown for fighter %d (its teammate %d struggles), fight frame %d%c", (int)t,
+                   (int)f, (int)BtlChar_GetFrame(), 10);
+        }
+        sPromptOn |= 1 << t;
         if (BtlInput_IsPressed(BtlChar_Get(t), 0x8000 /* BTLB_L3R3 */) || BtlClash_PortTestAssist(t)) {
             BtlFlagChr *chr = BtlChar_Get(t);
             s32 beam = BtlClash_PortBeamSlot(chr);
@@ -1092,6 +1103,9 @@ static void BtlClash_PortUpdateAssist(void) {
                        (int)BtlSuper_GetType(chr, beam), (int)BtlChar_GetFrame(), 10);
             }
         }
+    }
+    for (f = 0; f < 4; f++) {
+        sPromptWas[f] = (sPromptOn >> f) & 1;
     }
     if (BtlClash_PortAssistTrace() && BtlChar_GetFrame() % 15 == 0) {
         s32 slot, lo, hi;
@@ -1187,9 +1201,9 @@ void BtlClash_Update(void) {
                            (int)BtlSuper_GetType(c, 3), (int)BtlSuper_GetType(c, 4), (int)BtlClash_PortBeamSlot(c), 10);
                     {
                         extern s32 EftShot_PortCanStruggle(s32 objId, s32 slot);
-                        printf("bt3: beamscan: fighter %d object %d struggle %d %d %d%c", (int)f, (int)c->objId,
+                        printf("bt3: beamscan: fighter %d object %d struggle %d %d %d cinematic %d %d %d%c", (int)f, (int)c->objId,
                                (int)EftShot_PortCanStruggle(c->objId, 2), (int)EftShot_PortCanStruggle(c->objId, 3),
-                               (int)EftShot_PortCanStruggle(c->objId, 4), 10);
+                               (int)EftShot_PortCanStruggle(c->objId, 4), (int)BtlSuper_IsThrow(c, 2), (int)BtlSuper_IsThrow(c, 3), (int)BtlSuper_IsThrow(c, 4), 10);
                     }
                 }
                 exit(0);

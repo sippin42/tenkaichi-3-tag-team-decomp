@@ -1348,6 +1348,8 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  * of the sequence also keeps the free enemies' techniques off). When the assist is over it goes back to 0xB.
  * Returns 1 when it ran the fighter's action this frame.
  */
+extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
+#define BTL_PORT_ASSIST_ANIM(slot, n) (((slot) < 2 || (slot) > 4 ? 2 : (slot)) * 0x22 + 0xC1 + (n))
 static s32 BtlAct_PortAssist(BtlActChr *chr) {
     extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_GetRealObjId(int f);
     extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistFrame(int a), Bt3TagTeam_AssistSlot(int a);
@@ -1429,9 +1431,31 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         BtlChar_PortWarp(chr, &p);
         BtlChar_SetFxBit(chr, 0xC);
         BtlCharSnd_PlayCommon(chr, 0x20); /* (part 81: the teleport sound again where it reappears, as the ISO) */
-        BtlAnim_Play(chr, (slot < 2 || slot > 4 ? 2 : slot) * 0x22 + 0xC1 + 3, 0.0f);
+        /* (part 83, D7 / D11: it plays its OWN beam power as the technique does -- start motion, charge loop until
+           the technique's effect raises 0xA7 (60 frames at most), fire, firing loop -- with the effect of that
+           technique slot started as the technique starts it (BtlSuper_SetStartFx: fx bit 0x3C + slot). Its beam is
+           then held at the clash point by eft_det_a.c EftDet_PortAssistBeams, and never hits nor clashes) */
+        BtlAnim_Play(chr, BTL_PORT_ASSIST_ANIM(slot, 0), 0.0f);
+        if (slot >= 2 && slot <= 4) {
+            BtlChar_SetFxBit(chr, 0x3C + slot);
+        }
+        BtlChar_ClearFlag(chr, 0xA7);
     } else {
-        BtlAnim_AdvanceLoop(chr, 0);
+        s32 anim = BtlAnim_GetId(chr);
+        if (anim == BTL_PORT_ASSIST_ANIM(slot, 0)) {
+            BtlAnim_AdvanceThen(chr, BTL_PORT_ASSIST_ANIM(slot, 1), 0.0f, 0);
+        } else if (anim == BTL_PORT_ASSIST_ANIM(slot, 1)) {
+            BtlAnim_AdvanceLoop(chr, 0);
+            if (BtlChar_TestFlag(chr, 0xA7) || frame > 8 + 60) {
+                BtlAnim_Request(chr, BTL_PORT_ASSIST_ANIM(slot, 2), 0.0f);
+            }
+        } else if (anim == BTL_PORT_ASSIST_ANIM(slot, 2)) {
+            BtlAnim_AdvanceThen(chr, BTL_PORT_ASSIST_ANIM(slot, 3), 0.0f, 0);
+        } else {
+            BtlAnim_AdvanceLoop(chr, 0);
+        }
+        BtlChar_SetFlag(chr, 0xD5); /* (the technique's per-frame firing flags, BtlSuper_SetFiringFlags) */
+        BtlChar_SetFlag(chr, 0x127);
         if (frame >= 24 && BtlInput_IsCmdHeld(chr, 0x02000000 /* BTLC_DIR_P: input 51 */)) {
             BtlClash_PortAssistMash(f);
         }

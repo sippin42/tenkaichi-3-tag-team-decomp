@@ -137,7 +137,13 @@ typedef struct EftAeVramEntry {
 
 /* The effect VRAM allocator (gEftVram): a list rebuilt every frame. */
 typedef struct EftAeVram {
+#ifdef PORT
+    /* (part 83: 512, not 128: four technique effects at once -- a beam struggle and its two assistants' beams --
+       queued more than 128 textures in a frame and the count ran past the array; EftVram_Entry bounds it) */
+    EftAeVramEntry entry[512];
+#else
     /* 0x000 */ EftAeVramEntry entry[128];
+#endif
     /* 0x800 */ u32 count;
     /* 0x804 */ s32 imageNext;  /* next free block for images, 0x2B00 at the start of a frame (grows up) */
     /* 0x808 */ s32 clutNext;   /* next free block for CLUTs, 0x2A00 at the start of a frame (grows up) */

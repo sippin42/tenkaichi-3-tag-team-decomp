@@ -920,7 +920,12 @@ void EftTechEvtTask_UpdateRush(EftKTask *task) {
     if (w->flags & 8) {
         w->frame++;
     }
+#ifdef PORT
+    extern s32 EftDet_PortAssistFiring(s32 objId); /* (part 83: the clash assistant's beam) */
+    if (!BtlCharApi_IsInTechnique(src->objId) && !EftDet_PortAssistFiring(src->objId)) {
+#else
     if (!BtlCharApi_IsInTechnique(src->objId)) {
+#endif
         e = &gEftTechEvt->entries[src->objId];
         e->events |= EFT_TECH_EVT_ABORT;
         BtlTask_SetDead(task);
@@ -1057,6 +1062,12 @@ s32 EftTechEvt_IsInSkill(s32 objId) {
 
 /* The fighter is in a technique action. */
 s32 EftTechEvt_IsInTechnique(s32 objId) {
+#ifdef PORT
+    extern s32 EftDet_PortAssistFiring(s32 objId); /* (part 83) */
+    if (EftDet_PortAssistFiring(objId)) {
+        return 1;
+    }
+#endif
     return BtlCharApi_IsInTechnique(objId);
 }
 

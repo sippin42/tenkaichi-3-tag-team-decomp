@@ -1192,7 +1192,12 @@ void EftBound_BuildWall(EftBoundChar *work, EftBoundChar *src) {
         mesh->phase += param->phaseRate * 6.2831853f;
         mesh->phase = EftMath_WrapAngle(mesh->phase);
     }
+#ifdef PORT
+    extern s32 EftDet_PortAssistFiring(s32 objId); /* (part 83: the clash assistant's beam) */
+    if (BtlCharApi_IsInTechnique(src->objId) || BtlCharApi_IsRushConnected(src->objId) || EftDet_PortAssistFiring(src->objId)) {
+#else
     if (BtlCharApi_IsInTechnique(src->objId) || BtlCharApi_IsRushConnected(src->objId)) {
+#endif
         fade = 0.0f;
     }
     if (!(fade > 0.0f)) {
@@ -1775,7 +1780,12 @@ void EftShotChar_Update(void) {
 
     for (i = 0; i < gEftShot->count; i++) {
         chr = &gEftShot->chr[i];
+#ifdef PORT
+        extern s32 EftDet_PortAssistFiring(s32 objId); /* (part 83) */
+        if (!BtlCharApi_IsInTechnique(i) && !BtlCharApi_IsInSkill(i) && !EftDet_PortAssistFiring(i)) {
+#else
         if (!BtlCharApi_IsInTechnique(i) && !BtlCharApi_IsInSkill(i)) {
+#endif
             chr->curSlot = -1;
         }
     }

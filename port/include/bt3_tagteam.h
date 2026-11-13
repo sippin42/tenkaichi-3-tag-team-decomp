@@ -57,6 +57,8 @@ int Bt3TagTeam_AssistEnemy(int a);
 int Bt3TagTeam_AssistTakeOver(int a);
 void Bt3TagTeam_FinishAssist(int a);              /* part 81 */
 int Bt3TagTeam_AssistActive(int a);
+void Bt3TagTeam_SetAssistPrompt(int f, int on);    /* part 83 */
+int Bt3TagTeam_AssistPromptView(int v);
 int Bt3TagTeam_SeqPartner(int i);             /* partner in a connected sequence, -1 none */     /* `who` is in a sequence with someone other than `by` */             /* no chosen targets (a new battle) */
 int Bt3TagTeam_FighterOfObj(int objId); /* fighter index of a battle object, -1 for none (6b) */
 int Bt3TagTeam_IsOut(int fighterIndex);  /* fighter is out of the fight (6b) */

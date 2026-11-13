@@ -246,6 +246,22 @@ s32 EftStruggle_PortIsActiveFor(s32 objA, s32 objB) {
     }
     return sPortStruggleTask[0] != NULL && sPortStruggleTask[1] != NULL; /* (both places taken) */
 }
+/* (part 83, the clash assist's visible beam) The meeting point of the running struggle object objId is in, and the beam
+   start of that object's side; 0 when it is in none. */
+s32 EftStruggle_PortPointOf(s32 objId, EftRVec *point) {
+    s32 k;
+    for (k = 0; k < 2; k++) {
+        EftRTask *task = sPortStruggleTask[k];
+        if (task != NULL && !EFT_TASK_IS_DEAD(task)) {
+            EftStruggle *w = task->work;
+            if (!(w->flags & EFT_STRUGGLE_END) && (w->arg.rec[0].objId == objId || w->arg.rec[1].objId == objId)) {
+                *point = w->pos;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
 static s32 sPortStruggleObj[2] = {-1, -1};
 /* The two objects of the struggle about to end (btl_char_flag_clash.c, just before EftStruggle_End). */
 void EftStruggle_PortSetPair(s32 objA, s32 objB) {

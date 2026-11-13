@@ -112,6 +112,8 @@ static bool sNet;                              // the open window is the online 
 extern "C" volatile int gPortSpecMenuAsk;
 volatile int gPortSpecMenuAsk;
 extern "C" void Port_UiNotice(const char *text);
+extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist prompt)
+extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
 void ModsUi_Tab(void);                          // gs/mods_ui.cpp: the settings window's Mods tab
 void ModsUi_Draw(void);                         // ... the script mods' shapes over the picture
@@ -3116,6 +3118,38 @@ static bool frame_build(void) {
             }
         }
         dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 236, 120, 255), sBanner, NULL, wrap);
+    }
+    { // (part 83, the clash assist prompt, decision D1) "L3 + R3  ASSIST" in the quadrant of a human who may join its
+      // teammate's beam struggle right now (bt3_tagteam.c Bt3TagTeam_AssistPromptView). The quadrant: the GS 2D
+      // rectangle of the view (0x7000..0x9000 x 0x7200..0x8E00) mapped onto the picture's window rectangle.
+        for (int v = 0; v < 4; v++) {
+            if (!Bt3TagTeam_AssistPromptView(v)) {
+                continue;
+            }
+            int gx0, gy0, gx1, gy1;
+            Bt3TagTeam_ViewRectGs(v, &gx0, &gy0, &gx1, &gy1);
+            float px = (float)gUiPresentX, py = (float)gUiPresentY, pw = (float)gUiPresentW, ph = (float)gUiPresentH;
+            float x0 = px + (float)(gx0 - 0x7000) / 8192.0f * pw, x1 = px + (float)(gx1 - 0x7000) / 8192.0f * pw;
+            float y0 = py + (float)(gy0 - 0x7200) / 7168.0f * ph, y1 = py + (float)(gy1 - 0x7200) / 7168.0f * ph;
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            ImFont *font = ImGui::GetFont();
+            const char *text = "L3 + R3  ASSIST";
+            float size = (y1 - y0) * 0.075f;
+            size = size < 14.0f ? 14.0f : size;
+            ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+            float x = (x0 + x1 - ext.x) * 0.5f, y = y0 + (y1 - y0) * 0.70f;
+            float pulse = 0.75f + 0.25f * sinf((float)now * 0.008f);
+            dl->AddRectFilled(ImVec2(x - size * 0.6f, y - size * 0.3f), ImVec2(x + ext.x + size * 0.6f, y + ext.y + size * 0.3f),
+                              IM_COL32(10, 14, 40, 190), size * 0.3f);
+            for (int ox = -1; ox <= 1; ox++) {
+                for (int oy = -1; oy <= 1; oy++) {
+                    if (ox != 0 || oy != 0) {
+                        dl->AddText(font, size, ImVec2(x + (float)ox * 2.0f, y + (float)oy * 2.0f), IM_COL32(0, 0, 0, 230), text);
+                    }
+                }
+            }
+            dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 236, 120, (int)(255.0f * pulse)), text);
+        }
     }
     if (saving) {
         save_icon_draw(now);

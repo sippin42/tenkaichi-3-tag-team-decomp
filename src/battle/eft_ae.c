@@ -1614,8 +1614,24 @@ void EftVram_GetCursor(s32 *imageBlock, s32 *clutBlock) {
 
 /* Gives a texture VRAM for this frame (image and CLUT), queues its upload and returns its TEX0 with the new
    TBP0 / CBP and the given TCC / TFX. The entry's own TEX0 keeps the base and palette fields cleared. */
+#ifdef PORT
+/* (part 83) The next entry of this frame's list, never past the array: when it is full the last entry is reused (one
+   texture of that frame is not uploaded) instead of writing past it. */
+static EftAeVramEntry *EftVram_PortEntry(void) {
+    u32 cap = sizeof(gEftVram->entry) / sizeof(gEftVram->entry[0]);
+    if (gEftVram->count >= cap) {
+        gEftVram->count = cap - 1;
+    }
+    return &gEftVram->entry[gEftVram->count];
+}
+#endif
+
 u64 EftVram_AddTex(EftAeTex *tex, s32 tcc, s32 tfx) {
+#ifdef PORT
+    EftAeVramEntry *e = EftVram_PortEntry();
+#else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
+#endif
     u64 tex0;
 
     e->tex = tex;
@@ -1633,7 +1649,11 @@ u64 EftVram_AddTex(EftAeTex *tex, s32 tcc, s32 tfx) {
 
 /* The same for the image only (the CLUT field stays cleared). */
 u64 EftVram_AddImage(EftAeTex *tex, s32 tcc, s32 tfx) {
+#ifdef PORT
+    EftAeVramEntry *e = EftVram_PortEntry();
+#else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
+#endif
     u64 tex0;
 
     e->tex = tex;
@@ -1649,7 +1669,11 @@ u64 EftVram_AddImage(EftAeTex *tex, s32 tcc, s32 tfx) {
 
 /* Gives a texture's CLUT VRAM for this frame and returns its block. */
 u64 EftVram_AddClut(EftAeTex *tex) {
+#ifdef PORT
+    EftAeVramEntry *e = EftVram_PortEntry();
+#else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
+#endif
     u64 block;
 
     e->tex = tex;
@@ -1664,7 +1688,11 @@ u64 EftVram_AddClut(EftAeTex *tex) {
 
 /* Queues a texture's upload at given blocks and returns its TEX0. No caller. */
 u64 EftVram_AddTexAt(EftAeTex *tex, s32 imageBlock, s32 clutBlock, s32 tcc, s32 tfx) {
+#ifdef PORT
+    EftAeVramEntry *e = EftVram_PortEntry();
+#else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
+#endif
 
     e->flags = 3;
     e->imageBlock = imageBlock;
