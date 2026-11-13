@@ -521,6 +521,10 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
                     extern void EftStruggle_PortSetPair(s32 objA, s32 objB);
                     EftStruggle_PortSetPair(winner->objId, loser->objId);
                 }
+                {   /* (part 93, the user's decision 1: decision D5 for the connection cinematics too) */
+                    extern void BtlClash_PortCineArm(s32 lost, s32 n);
+                    BtlClash_PortCineArm(winner == chr0 ? hi : lo, BtlClash_PortAssistCount(lo, hi));
+                }
                 BtlClash_PortCineAssists(winner == chr0 ? lo : hi, winner == chr0 ? hi : lo); /* (part 85) */
 #endif
                 EftStruggle_End(winner->objId);
@@ -1113,11 +1117,57 @@ static void BtlClash_PortCineAssists(s32 won, s32 lost) {
 /* (per second victim: its victim reached its part of the cinematic; game state) */
 static s32 sPortCineSeen[4];
 
+/* (part 93, the user's decision 1) Decision D5 -- every assistant of the clash, either side, adds +50 % -- applied to a
+   connection cinematic's damage too, as the normal resolution applies it to the struggle's damage (BtlClash_UpdateA
+   state 5). The cinematic deals its own damage on its hit events; when the victim leaves its part of the cinematic
+   (btl_char_action.c, the victim's dispatch) the damage it took in it is known: the victim then takes that x n / 2 more
+   (n assistants), exactly, and a second victim takes the whole (cinematic + D5), as the losing assistant of a normal
+   clash takes the whole amount. Per victim: the assistants counted at the resolution (0 none) and its health then. */
+static s32 sPortCineN[4], sPortCineHp0[4];
+
+void BtlClash_PortCineArm(s32 lost, s32 n) {
+    extern s32 BtlCharApi_GetHp(s32 objId);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    if (lost < 0 || lost >= 4) {
+        return;
+    }
+    sPortCineN[lost] = n;
+    sPortCineHp0[lost] = BtlCharApi_GetHp(BtlChar_Get(lost)->objId);
+    if (n > 0 && BtlClash_PortAssistTrace()) {
+        printf("bt3: assist: connection cinematic on %d with %d assistant(s): its damage x%d/2 (D5), health now %d, fight frame %d%c", (int)lost,
+               (int)n, (int)(2 + n), (int)sPortCineHp0[lost], (int)BtlChar_GetFrame(), 10);
+    }
+}
+
+void BtlClash_PortCineVictimLeft(s32 m) {
+    extern s32 BtlCharApi_GetHp(s32 objId);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    s32 took, extra, hp;
+    if (m < 0 || m >= 4 || sPortCineN[m] <= 0) {
+        return;
+    }
+    hp = BtlCharApi_GetHp(BtlChar_Get(m)->objId);
+    took = sPortCineHp0[m] - hp;
+    extra = took > 0 ? took * sPortCineN[m] / 2 : 0;
+    if (extra > 0) {
+        ((s32 (*)(BtlFlagChr *, s32, s32))BtlMember_Damage)(BtlChar_Get(m), extra, 0x1C3 /* exact, no defense / scaling / halving */);
+    }
+    if (BtlClash_PortAssistTrace()) {
+        printf("bt3: assist: connection cinematic on %d over: it took %d in the cinematic, D5 with %d assistant(s) adds %d: %d in all (x%d/2), health %d -> %d, fight frame %d%c",
+               (int)m, (int)took, (int)sPortCineN[m], (int)extra, (int)(took + extra), (int)(2 + sPortCineN[m]), (int)hp,
+               (int)BtlCharApi_GetHp(BtlChar_Get(m)->objId), (int)BtlChar_GetFrame(), 10);
+    }
+    sPortCineN[m] = 0;
+}
+
 static s32 sPortLowDone; /* (testing, BT3_TEST_LOWHP) */
 void BtlClash_PortAssistReset(void) { /* (part 90: a new fight) */
     s32 f;
     sPortLowDone = 0;
     for (f = 0; f < 4; f++) {
+        sPortCineN[f] = 0; /* (part 93) */
         sPortCineSeen[f] = 0;
         sPortLossAt[f] = -1;
     }

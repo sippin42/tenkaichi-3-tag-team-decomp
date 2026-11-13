@@ -1832,7 +1832,9 @@ void BtlAct_Update(BtlActChr *chr) {
                this frame (dispatched again now when it was already this frame, a lower fighter index) */
             extern int Bt3TagTeam_AssistCine(int a), Bt3TagTeam_AssistOf(int a);
             extern void BtlClash_PortSecondVictimEnd(s32 a, s32 m);
+            extern void BtlClash_PortCineVictimLeft(s32 m);
             s32 me = *(s32 *)((u8 *)chr + 8), a2;
+            BtlClash_PortCineVictimLeft(me); /* (part 93: D5 on the cinematic's damage, before a second victim copies it) */
             for (a2 = 0; a2 < 4 && me >= 0 && me < 4; a2++) {
                 if (Bt3TagTeam_AssistCine(a2) == 2 && Bt3TagTeam_AssistOf(a2) == me) {
                     BtlClash_PortSecondVictimEnd(a2, me);
