@@ -1378,11 +1378,137 @@ extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
 /* (part 89) Per fighter: an action to switch to on its next dispatch, after its current action's own decisions (which
    would overwrite a plain request: the part 84 lesson), -1 none. Game state. */
 static s32 sPortForce[4] = {-1, -1, -1, -1};
+void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
+    extern void BtlAct_PortSecondVictimReset(void);
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        sPortForce[f] = -1;
+    }
+    BtlAct_PortSecondVictimReset();
+}
 void BtlAct_PortForce(s32 f, s32 action) {
     if (f >= 0 && f < 4) {
         sPortForce[f] = action;
     }
 }
+
+/*
+ * Part 90 (user's playtest: as an assistant beside a giant clash fighter standing against the stage's boundary, the
+ * user was put UNDER the stage and stayed there). Every position a clash assistant or a cinematic's second victim is
+ * put at goes through this: the spot at `dist` to the side (sx, sz) of the anchor (and `back` along (bx, bz)), on the
+ * preferred side (*side = +1 / -1); when it is outside the fighters' limit circle (the stage's inner radius less the
+ * fighter's own radius and a margin) or has no floor under it, the other side; when neither fits, the preferred one
+ * pulled inside the limit. Then the height: never below the floor at that point (+y is down): when the stage's ground
+ * probe finds no floor under the spot, it is put on the floor found from above. *side keeps the side used.
+ */
+extern f32 sqrtf(f32 x);
+typedef struct { f32 x, y, z; u8 pad[0x24]; } BtlActPortGround; /* (StgGroundHit, battle/stg_a.h) */
+static f32 BtlAct_PortFloorBelow(Vec4 *at) { /* the floor's height at or below `at`, a huge value when none */
+    extern s32 BtlStage_ProbeGround(s32 zone, Vec4 *pos, void *out);
+    BtlActPortGround g;
+    g.y = 1.0e30f;
+    BtlStage_ProbeGround(0, at, &g);
+    if (g.y >= 1.0e29f && at->y < -7000.0f) { /* (from the top: the probe looks 8000 down; deeper floors, once more) */
+        Vec4 lower = *at;
+        lower.y = 500.0f;
+        g.y = 1.0e30f;
+        BtlStage_ProbeGround(0, &lower, &g);
+    }
+    return g.y;
+}
+
+static s32 BtlAct_PortSpotFits(BtlActChr *chr, Vec4 *p, f32 limit) {
+    Vec4 top;
+    if (sqrtf(p->x * p->x + p->z * p->z) > limit) {
+        return 0;
+    }
+    top = *p;
+    top.y = -7500.0f; /* (the probe looks 8000 down) */
+    return BtlAct_PortFloorBelow(&top) < 1.0e29f;
+}
+
+/* The fighters' limit circle for chr (stage inner radius less its radius); BT3_TEST_SPOT_LIMIT=<units> (testing): a
+   smaller one, to see the other side / the pull inside at work on any stage. */
+static f32 BtlAct_PortSpotLimit(BtlActChr *chr) {
+    extern f32 BtlStage_GetInnerRadius(void);
+    extern f32 BtlCharApi_GetRadius(s32 objId);
+    extern char *getenv(const char *);
+    extern int atoi(const char *s);
+    f32 limit = BtlStage_GetInnerRadius() - BtlCharApi_GetRadius(chr->objId);
+    if (getenv("BT3_TEST_SPOT_LIMIT") != NULL && (f32)atoi(getenv("BT3_TEST_SPOT_LIMIT")) < limit) {
+        limit = (f32)atoi(getenv("BT3_TEST_SPOT_LIMIT"));
+    }
+    return limit;
+}
+
+static s32 sPortSpotHow; /* (testing: 0 its side, 1 the other side, 2 pulled inside) */
+void BtlAct_PortSafeSpot(BtlActChr *chr, Vec4 *anchor, f32 sx, f32 sz, f32 dist, f32 bx, f32 bz, f32 back, f32 y, s32 *side,
+                         Vec4 *out) {
+    extern f32 BtlStage_GetInnerRadius(void);
+    extern f32 BtlCharApi_GetRadius(s32 objId);
+    Vec4 c[2], top;
+    f32 limit = BtlAct_PortSpotLimit(chr) - 20.0f, len, fl;
+    s32 k, pick = -1, s0 = *side >= 0 ? 1 : -1;
+
+    for (k = 0; k < 2; k++) {
+        f32 s = k == 0 ? (f32)s0 : (f32)-s0;
+        c[k].x = anchor->x + sx * dist * s - bx * back;
+        c[k].y = y;
+        c[k].z = anchor->z + sz * dist * s - bz * back;
+        c[k].w = 1.0f;
+        if (pick < 0 && BtlAct_PortSpotFits(chr, &c[k], limit)) {
+            pick = k;
+        }
+    }
+    sPortSpotHow = pick;
+    if (pick < 0) { /* (neither side fits: the preferred one, pulled inside the limit) */
+        pick = 0;
+        sPortSpotHow = 2;
+        len = sqrtf(c[0].x * c[0].x + c[0].z * c[0].z);
+        if (len > limit && len > 1.0f) {
+            c[0].x *= limit / len;
+            c[0].z *= limit / len;
+        }
+    }
+    *side = pick == 0 ? s0 : -s0;
+    *out = c[pick];
+    fl = BtlAct_PortFloorBelow(out);
+    if (fl >= 1.0e29f) { /* (no floor under it: it is below the stage's floor, or off it) */
+        top = *out;
+        top.y = -7500.0f; /* (the probe looks 8000 down) */
+        fl = BtlAct_PortFloorBelow(&top);
+        if (fl < 1.0e29f && out->y > fl) {
+            out->y = fl;
+        }
+    }
+}
+
+/* BT3_TRACE_ASSIST (testing, part 90): where fighter f was put, its floor and its distance from the stage's centre. */
+void BtlAct_PortSpotCheck(BtlActChr *chr, s32 f, const char *what, Vec4 *p) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    extern f32 BtlStage_GetInnerRadius(void);
+    extern f32 BtlCharApi_GetRadius(s32 objId);
+    Vec4 top;
+    f32 fl, r, limit;
+    s32 ok;
+    if (getenv("BT3_TRACE_ASSIST") == NULL) {
+        return;
+    }
+    top = *p;
+    top.y = -7500.0f; /* (the probe looks 8000 down) */
+    fl = BtlAct_PortFloorBelow(&top);
+    r = sqrtf(p->x * p->x + p->z * p->z);
+    limit = BtlAct_PortSpotLimit(chr);
+    ok = (fl >= 1.0e29f || p->y <= fl + 1.0f) && r <= limit + 1.0f;
+    printf("bt3: assist: CHECK%s fighter %d %s at (%d, %d, %d): top floor %d (%s), %d from the centre, limit %d, fight frame %d%c",
+           ok ? "" : " FAILED", (int)f, what, (int)p->x, (int)p->y, (int)p->z, fl >= 1.0e29f ? 99999 : (int)fl,
+           fl >= 1.0e29f ? "none" : p->y <= fl + 1.0f ? "above it" : "BELOW it", (int)r, (int)limit, (int)BtlChar_GetFrame(), 10);
+}
+
+/* Per fighter: the side its assist / second-victim spot uses (+1 / -1, BtlAct_PortSafeSpot). Game state. */
+static s32 sPortSpotSide[4] = {1, 1, 1, 1};
 
 /*
  * Part 87 (the user's design): the LOSING side's assistant in a connection cinematic is a second victim. From the
@@ -1441,11 +1567,13 @@ static void BtlAct_PortCineVictim(BtlActChr *chr, s32 f, s32 victim) {
     /* (the side (-d.z, d.x), d towards the caster: the one in frame in the cinematic's shots from behind the victim
        pushing the bomb, part 87 screenshots; the other side was hidden by the shot's edge. BT3_TEST_CINE_RIGHT=-40:
        the other side) */
-    p.x = vp.x - d.z * right - d.x * back;
-    p.y = vp.y - up;
-    p.z = vp.z + d.x * right - d.z * back;
-    p.w = 1.0f;
+    /* (part 90: a safe spot -- the other side when this one is outside the stage or has no floor; never below the
+       floor) */
+    BtlAct_PortSafeSpot(chr, &vp, -d.z, d.x, right, d.x, d.z, back, vp.y - up, &sPortSpotSide[f], &p);
     BtlChar_PortWarp(chr, &p);
+    if (Bt3TagTeam_AssistFrame(f) % 30 == 0) {
+        BtlAct_PortSpotCheck(chr, f, "second victim", &p);
+    }
     if (getenv("BT3_TRACE_ASSIST") != NULL && Bt3TagTeam_AssistFrame(f) % 10 == 0) { /* (testing) */
         extern int printf(const char *, ...);
         extern f32 BtlAnim_GetFrame(BtlActChr *chr);
@@ -1548,12 +1676,12 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
             d.x /= len;
             d.z /= len;
         }
-        /* (beside the teammate: 70 units to its side, 15 behind it, at its height) */
-        p.x = a.x + d.z * 70.0f - d.x * 15.0f;
-        p.y = a.y;
-        p.z = a.z - d.x * 70.0f - d.z * 15.0f;
-        p.w = 1.0f;
+        /* (beside the teammate: 70 units to its side, 15 behind it, at its height; part 90: the other side when this one
+           is outside the stage or has no floor, never below the floor) */
+        sPortSpotSide[f] = 1;
+        BtlAct_PortSafeSpot(chr, &a, d.z, -d.x, 70.0f, d.x, d.z, 15.0f, a.y, &sPortSpotSide[f], &p);
         BtlChar_PortWarp(chr, &p);
+        BtlAct_PortSpotCheck(chr, f, sPortSpotHow == 0 ? "reappears (its side)" : sPortSpotHow == 1 ? "reappears (the OTHER side)" : "reappears (neither side fits: pulled inside)", &p);
         BtlChar_SetFxBit(chr, 0xC);
         BtlCharSnd_PlayCommon(chr, 0x20); /* (part 81: the teleport sound again where it reappears, as the ISO) */
         /* (part 83, D7 / D11: it plays its OWN beam power as the technique does -- start motion, charge loop until
@@ -1606,13 +1734,21 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         /* (part 89, user's playtest: the assistant reappeared at its teammate's height, then fell to the floor under
            gravity while its teammate struggled in the air: its beam came from below. From the reappearance on it keeps
            the height of the teammate it assists, every frame (on the ground when the teammate is)) */
-        Vec4 me, al;
+        Vec4 me, al, safe;
         BtlCharApi_GetBasePos(chr->objId, &me);
         BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(ally), &al);
-        if (me.y != al.y) {
-            me.y = al.y;
+        /* (part 90: kept inside the stage and above its floor too, every frame) */
+        {
+            s32 side = 1;
+            BtlAct_PortSafeSpot(chr, &me, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, al.y, &side, &safe);
+        }
+        if (me.y != safe.y || me.x != safe.x || me.z != safe.z) {
+            me = safe;
             me.w = 1.0f;
             BtlChar_PortWarp(chr, &me);
+        }
+        if (frame % 30 == 8 % 30) {
+            BtlAct_PortSpotCheck(chr, f, "assisting", &me);
         }
         {   /* BT3_TRACE_ASSIST (testing): its height and the teammate's, every 30 frames */
             extern char *getenv(const char *);
