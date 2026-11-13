@@ -65,8 +65,14 @@ static s32 sPortForm2Changed[2];
    change. Game state. */
 static s32 sPortLoadedVar[4] = {-1, -1, -1, -1};
 static s32 sPortLane2Var = -1;
+static s32 sPortWrongModel[4]; /* (part 91: BtlLoad_Reload) */
 s32 BtlLoad_PortLoadedVariant(s32 side) {
     return side >= 0 && side < 4 ? sPortLoadedVar[side] : -1;
+}
+/* (part 91, testing) The model file id fighter `side`'s model slot holds now (its costume variant: +4 when torn). */
+s32 BtlLoad_PortModelFile(s32 side) {
+    extern s32 BtlRes_PortModelId(s32 number);
+    return side >= 0 && side < 4 ? BtlRes_PortModelId(BTLLOAD_SLOT(side)) : -1;
 }
 #else
 #define BTLLOAD_SLOT(f) BattleSide_GetModelSlot(f)
@@ -1017,14 +1023,67 @@ void BtlLoad_Reload(void) {
         Heap_Free(res->transition);
         res->transition = NULL;
     }
+#ifdef PORT
+    {   /* BT3_TEST_PENDTORN=<fighter 2 / 3> (testing, part 91): that fighter's torn-clothes reload left pending, as a fight that
+           ended before its swap leaves it */
+        extern char *getenv(const char *);
+        extern int atoi(const char *s);
+        extern void BtlRes_ReloadBig(s32 number, s32 model, s32 anim0, s32 anim1);
+        s32 t = getenv("BT3_TEST_PENDTORN") != NULL ? atoi(getenv("BT3_TEST_PENDTORN")) : -1;
+        if (t >= 2 && t < 4 && Bt3TagTeam_HasPair(t & 1)) {
+            BtlRes_ReloadBig(BTLLOAD_SLOT(t), BattleSide_GetMemberChara(t & 1, 1) * 10 + BattleSide_GetMemberCostume(t & 1, 1) + BTL_FILE_CHARA + 4,
+                             -1, -1);
+            sPortForm2Changed[t - 2] = 1;
+        }
+    }
+#endif
     BtlRes_CommitReloadEx();
+#ifdef PORT
+    {   /* (part 91) a 2nd fighter's pending reload (btl_obj.c BtlRes_PortDiscardBig) goes; the second lane is idle */
+        extern s32 BtlRes_PortDiscardBig(void);
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        s32 had = getenv("BT3_TEST_NODISCARD") != NULL ? 0 : BtlRes_PortDiscardBig(); /* (_NODISCARD, testing: as before) */
+        if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL || getenv("BT3_TEST_RESTART") != NULL) {
+            printf("bt3: restart: a 2nd fighter's pending model reload %s; second lane side %d swapped %d%c",
+                   had ? "DISCARDED (it was left unfinished)" : "none", (int)sPortLane2Side, (int)sPortLane2Swapped, 10);
+        }
+        sPortLane2Side = -1;
+        sPortLane2Swapped = 0;
+    }
+    {   /* (part 91) whatever path left a torn (or any other) model in a fighter's slot, the slot itself is checked: a
+           fighter whose model file is not its starting costume's is reloaded below */
+        extern int printf(const char *, ...);
+        extern char *getenv(const char *);
+        s32 f2, want, have;
+        for (f2 = 0; f2 < 4; f2++) {
+            sPortWrongModel[f2] = 0;
+            if (f2 >= 2 && !Bt3TagTeam_HasPair(f2 & 1)) {
+                continue;
+            }
+            if (f2 < 2) {
+                want = BattleSide_GetStartChara(f2) * 10 + BattleSide_GetStartCostume(f2) +
+                       (BattleSide_GetStartVariant(f2) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
+            } else {
+                want = BattleSide_GetMemberChara(f2 & 1, 1) * 10 + BattleSide_GetMemberCostume(f2 & 1, 1) +
+                       (BattleSide_GetMemberVariant(f2 & 1, 1) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
+            }
+            have = BtlLoad_PortModelFile(f2);
+            sPortWrongModel[f2] = have >= 0 && have != want;
+            if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL || getenv("BT3_TEST_RESTART") != NULL) {
+                printf("bt3: restart: fighter %d model file %d, its starting costume's %d%s%c", (int)f2, (int)have, (int)want,
+                       sPortWrongModel[f2] ? ": RELOADED" : "", 10);
+            }
+        }
+    }
+#endif
     Job_Clear();
     BtlJob_InitPool();
     /* The original passes a second argument (0) that the function does not have. */
     ((s32 (*)(s32, s32))BtlLoad_RequestStageReload)(Battle_GetStartStage(), 0);
     for (side = 0; side < 2; side++) {
 #ifdef PORT
-        if (BattleSide_IsFormChanged(side) ||
+        if (BattleSide_IsFormChanged(side) || sPortWrongModel[side] /* (part 91) */ ||
             (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetStartVariant(side))) { /* (part 90) */
 #else
         if (BattleSide_IsFormChanged(side)) {
@@ -1057,7 +1116,7 @@ void BtlLoad_Reload(void) {
        on "fight again": the loop above only knew the sides' first fighters. Its starting form is its roster member 1
        (the one it was loaded with, BtlLoad_StepInitial); the same reload, through its own model slot and bank. */
     for (side = 2; side < BTLLOAD_FIGHTERS; side++) {
-        if ((sPortForm2Changed[side - 2] ||
+        if ((sPortForm2Changed[side - 2] || sPortWrongModel[side] /* (part 91) */ ||
              (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetMemberVariant(side & 1, 1))) && /* (part 90) */
             Bt3TagTeam_HasPair(side & 1)) {
             sPortForm2Changed[side - 2] = 0;

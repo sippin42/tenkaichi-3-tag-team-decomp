@@ -1432,6 +1432,8 @@ s32 BtlRes_Request(s32 fixed, s32 model, s32 anim0, s32 anim1) {
    can read the new files over them the way the fixed slots do. Returns the slot number or -1. */
 static s32 sPortBigPending = -1; /* (BtlRes_ReloadBig, below) */
 static BtlResFile sPortBigNext;
+static BtlResFile sPortBigRetired[4];             /* (part 91: old models kept until their slot's next swap) */
+static s32 sPortBigRetiredSlot[4] = {-1, -1, -1, -1};
 
 static void BtlRes_PortLoadBig(BtlResFile *file, s32 minSize) {
     extern unsigned Port_GameBigAlloc(int size);
@@ -1450,10 +1452,39 @@ static void BtlRes_PortLoadBig(BtlResFile *file, s32 minSize) {
     file->buf = File_Request3(file->id, file->buf, file->size);
 }
 
+/* (part 91, the user's playtest: after "fight again" a Tag Team 2nd fighter kept its torn clothes and its beam was not
+   drawn) A torn-clothes reload of a 2nd fighter left pending at the end of a fight -- loaded but never swapped, e.g. by
+   a fighter knocked out by the loss before its loss action swapped it in -- made the restart's reload of its starting
+   costume a no-op (one pending reload at a time), and the restart then swapped the PENDING torn model in. The restart
+   discards it first (battle_load.c BtlLoad_Reload). Returns 1 when there was one. */
+/* (part 91, testing) The file id of the model a resource slot holds now, -1 none. */
+s32 BtlRes_PortModelId(s32 number) {
+    BtlResSlot *slot = BtlRes_GetSlot(number);
+    return slot != NULL ? slot->file[0].id : -1;
+}
+
+s32 BtlRes_PortDiscardBig(void) {
+    if (sPortBigPending < 0) {
+        return 0;
+    }
+    BtlRes_FreeFile(&sPortBigNext);
+    sPortBigPending = -1;
+    return 1;
+}
+
 s32 BtlRes_RequestBig(s32 model, s32 anim0, s32 anim1) {
     if (sPortBigPending >= 0) { /* (a reload a previous battle left unfinished) */
         BtlRes_FreeFile(&sPortBigNext);
         sPortBigPending = -1;
+    }
+    {   /* (part 91) the old models a previous battle kept (BtlRes_CommitReloadBig) */
+        s32 k;
+        for (k = 0; k < 4; k++) {
+            if (sPortBigRetiredSlot[k] >= 0) {
+                BtlRes_FreeFile(&sPortBigRetired[k]);
+                sPortBigRetiredSlot[k] = -1;
+            }
+        }
     }
     {
     BtlResSlot *slot = BtlRes_AllocSlot();
@@ -1510,7 +1541,30 @@ s32 BtlRes_CommitReloadBig(void) {
         BtlRes_FreeFile(&sPortBigNext);
         return 0;
     }
-    BtlRes_FreeFile(&slot->file[0]);
+    /* (part 91, the user's "beam not drawn after fight again" / part 88's crash family) The old model was freed here at
+       once, but things built from it outlive the swap: the fighter's technique effect slots point into its effect packs
+       (EftShot_InitSlot: the object's +0x9C table, bound from the model), and a torn-clothes swap is model-only (no
+       effect character made again). Once the block was reused, its techniques' effects read garbage. The fixed slots
+       keep the old model as their next staging buffer (BtlRes_SwapFile), so it stays valid until the next reload; this
+       does the same: the old model is kept, and freed at this slot's next swap. */
+    {
+        s32 k, freeK = -1;
+        for (k = 0; k < 4; k++) {
+            if (sPortBigRetiredSlot[k] == slot->number) {
+                BtlRes_FreeFile(&sPortBigRetired[k]);
+                sPortBigRetiredSlot[k] = -1;
+            }
+            if (sPortBigRetiredSlot[k] < 0 && freeK < 0) {
+                freeK = k;
+            }
+        }
+        if (freeK >= 0) {
+            sPortBigRetired[freeK] = slot->file[0];
+            sPortBigRetiredSlot[freeK] = slot->number;
+        } else {
+            BtlRes_FreeFile(&slot->file[0]);
+        }
+    }
     slot->file[0] = sPortBigNext;
     memset(&sPortBigNext, 0, sizeof(sPortBigNext));
     return 1;

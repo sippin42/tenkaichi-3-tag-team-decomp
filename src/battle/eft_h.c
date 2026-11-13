@@ -331,9 +331,14 @@ void EftShot_PortCheckGroups(void) {
             u32 bit = 1u << (o * 8 + k);
             if (s->pack != NULL && s->task != NULL && (s->task->children == NULL || s->task->list != c->list)) {
                 if (!(said & bit)) {
+                    extern void Port_CheckLog(const char *line);
+                    extern int snprintf(char *s, unsigned long n, const char *f, ...);
+                    char line[160];
                     said |= bit;
-                    printf("bt3: CHECK FAILED object %d technique slot %d: its effect group task is gone, fight frame %d%c", (int)o,
-                            (int)k, (int)BtlChar_GetFrame(), 10);
+                    snprintf(line, sizeof(line), "bt3: CHECK FAILED object %d technique slot %d: its effect group task is gone, fight frame %d",
+                             (int)o, (int)k, (int)BtlChar_GetFrame());
+                    printf("%s%c", line, 10);
+                    Port_CheckLog(line);
                 }
             } else {
                 said &= ~bit;
@@ -369,6 +374,9 @@ void EftShot_PortTestKill(void) {
 }
 #endif
 
+#ifdef PORT
+void EftShot_CreateChar(s32 chr); /* (part 91, below) */
+#endif
 /* Starts the effect of a technique: stores the request in the slot, overrides the life and shot parameters
    with the request's and adds an instance task under the slot's group task. */
 void EftShot_Start(EftHStartArg *arg) {
@@ -400,14 +408,29 @@ void EftShot_Start(EftHStartArg *arg) {
         EftHChar *c = &gEftShot->chars[arg->chr];
         if ((group == NULL || group->children == NULL || c->task == NULL || group->list != c->list) && getenv("BT3_TEST_SHOTGUARD_OFF") == NULL) {
             s32 trace = getenv("BT3_TRACE_ASSIST") != NULL || getenv("BT3_TRACE_SHOT") != NULL;
-            if (c->task != NULL && c->list != NULL) {
+            s32 hadChar = c->task != NULL;
+            if (c->task == NULL) {
+                /* (part 91: no character task at all -- the user's "beam not drawn after fight again": the effect
+                   character of this fighter was freed and never made again. It is made now, as the loader makes it
+                   when a model is streamed in, with its slots and their group tasks) */
+                EftShot_CreateChar(arg->chr);
+                group = s->task;
+            }
+            if (c->task != NULL && c->list != NULL && (group == NULL || group->children == NULL || group->list != c->list)) {
                 EftShot_CreateSlotTask(arg->chr, arg->slot);
                 group = s->task;
             }
-            if (trace) {
-                printf("bt3: shot: object %d slot %d had no live group task (character task %p): %s, fight frame %d%c", (int)arg->chr,
-                       (int)arg->slot, c->task, group != NULL && group->children != NULL ? "a new one made" : "not started",
-                       (int)BtlChar_GetFrame(), 10);
+            {
+                extern void Port_CheckLog(const char *line);
+                char line[200];
+                extern int snprintf(char *s, unsigned long n, const char *f, ...);
+                snprintf(line, sizeof(line), "bt3: shot: object %d slot %d had no live %s: %s, fight frame %d", (int)arg->chr, (int)arg->slot,
+                         hadChar ? "group task" : "character task", group != NULL && group->children != NULL ? "a new one made" : "not started",
+                         (int)BtlChar_GetFrame());
+                Port_CheckLog(line);
+                if (trace) {
+                    printf("%s%c", line, 10);
+                }
             }
             if (group == NULL || group->children == NULL) {
                 return;

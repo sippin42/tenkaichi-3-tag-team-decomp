@@ -313,3 +313,15 @@ __attribute__((constructor)) static void crash_init(void) {
     }
 }
 #endif
+
+/* (part 91) A line the game wants kept for a later report (a repaired effect slot, a CHECK FAILED): appended to
+   bt3_check.txt in the current directory, next to bt3_crash.txt, so a player's session leaves it behind. */
+#include <stdio.h>
+void Port_CheckLog(const char *line) {
+    FILE *f = fopen("bt3_check.txt", "a");
+    if (f != NULL) {
+        fputs(line, f);
+        fputs("\n", f);
+        fclose(f);
+    }
+}

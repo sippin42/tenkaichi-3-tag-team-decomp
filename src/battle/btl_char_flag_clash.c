@@ -1113,8 +1113,10 @@ static void BtlClash_PortCineAssists(s32 won, s32 lost) {
 /* (per second victim: its victim reached its part of the cinematic; game state) */
 static s32 sPortCineSeen[4];
 
+static s32 sPortLowDone; /* (testing, BT3_TEST_LOWHP) */
 void BtlClash_PortAssistReset(void) { /* (part 90: a new fight) */
     s32 f;
+    sPortLowDone = 0;
     for (f = 0; f < 4; f++) {
         sPortCineSeen[f] = 0;
         sPortLossAt[f] = -1;
@@ -1172,6 +1174,25 @@ static void BtlClash_PortUpdateAssist(void) {
 
     if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || BtlChar_GetCount() < 4) {
         return;
+    }
+    {   /* BT3_TEST_LOWHP=<fighter mask> BT3_TEST_LOWHP_TO=<health> (testing, part 91): at fight frame 10 those fighters'
+           health drops to that (default 1500), so a clash loss knocks them out */
+        extern char *getenv(const char *);
+        extern s32 atoi(const char *);
+        extern s32 BtlCharApi_GetHp(s32 objId);
+        if (BtlChar_GetFrame() >= 10 && getenv("BT3_TEST_LOWHP") != NULL && !sPortLowDone) {
+            sPortLowDone = 1;
+            s32 mask = atoi(getenv("BT3_TEST_LOWHP")), to = getenv("BT3_TEST_LOWHP_TO") != NULL ? atoi(getenv("BT3_TEST_LOWHP_TO")) : 1500;
+            for (a = 0; a < 4; a++) {
+                if ((mask >> a) & 1) {
+                    extern void BtlMember_PortSetHealth(void *chr, s32 health);
+                    extern int printf(const char *, ...);
+                    BtlMember_PortSetHealth(BtlChar_Get(a), to);
+                    printf("bt3: test: fighter %d health set to %d, fight frame %d%c", (int)a, (int)BtlCharApi_GetHp(BtlChar_Get(a)->objId),
+                           (int)BtlChar_GetFrame(), 10);
+                }
+            }
+        }
     }
     for (a = 0; a < 4; a++) {
         s32 m = Bt3TagTeam_AssistOf(a);

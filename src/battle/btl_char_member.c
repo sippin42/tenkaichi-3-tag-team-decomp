@@ -350,6 +350,13 @@ void BtlMember_PrevSwitchTarget(BtlMemberChr *chr) {
  * and +0x1C gauges are emptied.
  */
 /* Only matches with BtlColl_NextPoolMember defined above in this file (bgtz, not bgtzl, after BtlMember_CountAlive). */
+#ifdef PORT
+/* (part 91, testing: BT3_TEST_LOWHP) sets the active member's health. */
+void BtlMember_PortSetHealth(BtlMemberChr *chr, s32 health) {
+    BtlMember_GetActiveGauge(chr)->health = health;
+}
+#endif
+
 s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
     BtlMemberCombo *combo = &chr->combo;
     BtlMemberGauge *g = BtlMember_GetActiveGauge(chr);
