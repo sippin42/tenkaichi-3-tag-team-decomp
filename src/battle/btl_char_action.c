@@ -912,6 +912,23 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             tid = getenv("BT3_TEST_ACTION_ID") != NULL ? atoi(getenv("BT3_TEST_ACTION_ID")) : 0;
             tev = getenv("BT3_TEST_ACTION_EVERY") != NULL ? atoi(getenv("BT3_TEST_ACTION_EVERY")) : 0;
         }
+        {   /* BT3_TEST_FLAG=<fighter> BT3_TEST_FLAG_ID=<flag, decimal> BT3_TEST_FLAG_EVERY=<n> (testing, part 84): that held
+               flag is raised every n frames of the fight (e.g. 292 = 0x124: technique slot 4, the ultimate, as the AI asks) */
+            static s32 tf = -2, tfid, tfev, tfid2 = -1, tfat = -1;
+            if (tf == -2) {
+                tf = getenv("BT3_TEST_FLAG") != NULL ? atoi(getenv("BT3_TEST_FLAG")) : -1;
+                tfid = getenv("BT3_TEST_FLAG_ID") != NULL ? atoi(getenv("BT3_TEST_FLAG_ID")) : 0;
+                tfev = getenv("BT3_TEST_FLAG_EVERY") != NULL ? atoi(getenv("BT3_TEST_FLAG_EVERY")) : 0;
+                tfid2 = getenv("BT3_TEST_FLAG_ID2") != NULL ? atoi(getenv("BT3_TEST_FLAG_ID2")) : -1; /* (a second one, e.g. 6: max power) */
+                tfat = getenv("BT3_TEST_FLAG_AT") != NULL ? atoi(getenv("BT3_TEST_FLAG_AT")) : -1; /* (the phase; default the last frame) */
+            }
+            if (tf >= 0 && tfev > 0 && *(s32 *)((u8 *)chr + 8) == tf && BtlChar_GetFrame() % tfev == (tfat >= 0 ? tfat : tfev - 1)) {
+                BtlChar_SetHeldFlag(chr, tfid);
+                if (tfid2 >= 0) {
+                    BtlChar_SetHeldFlag(chr, tfid2);
+                }
+            }
+        }
         static s32 talso = -2; /* (part 77: BT3_TEST_ACTION_ALSO=<fighter>, a second fighter forced the same frame) */
         if (talso == -2) {
             talso = getenv("BT3_TEST_ACTION_ALSO") != NULL ? atoi(getenv("BT3_TEST_ACTION_ALSO")) : -1;
