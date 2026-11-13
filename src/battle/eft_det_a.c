@@ -843,6 +843,10 @@ static void EftDet_PortAssistBeams(void) {
             EftDetVec pt, h, head;
             f32 len;
             if (!EftStruggle_PortPointOf(Bt3TagTeam_GetRealObjId(Bt3TagTeam_AssistOf(f)), &pt)) {
+                if (sPortAssistBeam[f]) { /* (part 84: no struggle any more -- e.g. a connection cinematic: its beam goes) */
+                    EftHit_PortPinTask(rec->task, 0.0f, 0.0f, 0.0f, 1);
+                    seen |= 1 << f;
+                }
                 continue;
             }
             BtlCharApi_GetNodePos(rec->objId, 0x11, &h);
