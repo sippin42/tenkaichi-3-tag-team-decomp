@@ -1109,6 +1109,27 @@ void EftFlashMgr_Update(EftQTask *task) {
     if (gEftFlash->flags & 1) {
         gEftFlash->rushState = EftFlash_GetRushState();
     }
+#ifdef PORT
+    {   /* BT3_TRACE_FLASH=1 (testing, part 83): when the torn-clothes white flash starts and ends, and its length */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 on = -1, was, from;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_FLASH") != NULL;
+        }
+        if (on && ((gEftFlash->flags & 1) != 0) != was) {
+            was = (gEftFlash->flags & 1) != 0;
+            if (was) {
+                from = BtlChar_GetFrame();
+                printf("bt3: flash: starts (losers mask 0x%X), fight frame %d%c", (unsigned)(gEftFlash->flags & 0x1E), (int)from, 10);
+            } else {
+                printf("bt3: flash: ends, fight frame %d: %d fight frames long%c", (int)BtlChar_GetFrame(),
+                       (int)(BtlChar_GetFrame() - from), 10);
+            }
+        }
+    }
+#endif
 }
 
 /* Manager reset. */
