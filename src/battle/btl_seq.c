@@ -577,7 +577,7 @@ static void BtlSeq_PortLogForms(const char *when) {
     extern int Bt3TagTeam_GetRealObjId(int f);
     extern s32 BtlChar_GetCount(void);
     s32 f, n;
-    if (getenv("BT3_TEST_RESTART") == NULL) {
+    if (getenv("BT3_TEST_RESTART") == NULL && getenv("BT3_TRACE_SEQ") == NULL) {
         return;
     }
     n = BtlChar_GetCount();

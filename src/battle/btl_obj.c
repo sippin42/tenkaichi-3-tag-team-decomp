@@ -1510,6 +1510,14 @@ void BtlRes_ReloadBig(s32 number, s32 model, s32 anim0, s32 anim1) {
     BtlResSlot *slot = BtlRes_GetSlot(number);
     s32 modelOnly = 0;
 
+    {   /* BT3_TRACE_SEQ (testing, part 92) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: res: big slot %d reload to model %d (anims %d %d)%s%c", (int)number, (int)model, (int)anim0, (int)anim1,
+                   slot == NULL ? " NO SLOT" : sPortBigPending >= 0 ? " IGNORED: another one pending" : "", 10);
+        }
+    }
     if (slot == NULL || sPortBigPending >= 0) {
         return;
     }
@@ -1567,6 +1575,13 @@ s32 BtlRes_CommitReloadBig(void) {
     }
     slot->file[0] = sPortBigNext;
     memset(&sPortBigNext, 0, sizeof(sPortBigNext));
+    {   /* BT3_TRACE_SEQ (testing, part 92) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_SEQ") != NULL) {
+            printf("bt3: res: big slot %d now holds model %d%c", (int)slot->number, (int)slot->file[0].id, 10);
+        }
+    }
     return 1;
 }
 #endif

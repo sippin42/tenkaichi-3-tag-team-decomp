@@ -40,7 +40,17 @@ s32 Job_Run(void) {
 
 /* Queues a job; if nothing was ahead of it, steps it once right away and returns 1. */
 s32 Job_Push(Job *job) {
+#ifdef PORT
+    if (Queue_Push(gJobQueue, job) == NULL) { /* (part 92: never silently again) */
+        extern int printf(const char *, ...);
+        extern void Port_CheckLog(const char *line);
+        printf("bt3: CHECK FAILED job queue full: a load job was dropped%c", 10);
+        Port_CheckLog("bt3: CHECK FAILED job queue full: a load job was dropped");
+        return 0;
+    }
+#else
     Queue_Push(gJobQueue, job);
+#endif
     if (Queue_Count(gJobQueue) != 1) {
         return 0;
     }
