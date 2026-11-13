@@ -391,15 +391,16 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
     {   /* BT3_TEST_MASH=<fighter> (testing, part 79): while that fighter is in a beam struggle (actions 0x130..0x132) it
            taps Up every 4 frames, the struggle's mash (input 51) */
         extern s32 BtlAct_GetCurrent(void *chr);
-        static s32 masher = -2, masher2;
+        static s32 masher = -2, masher2, masher3;
         s32 act, me = *(s32 *)((u8 *)chr + 8);
         if (masher == -2) {
             masher = getenv("BT3_TEST_MASH") != NULL ? atoi(getenv("BT3_TEST_MASH")) : -1;
             masher2 = getenv("BT3_TEST_MASH2") != NULL ? atoi(getenv("BT3_TEST_MASH2")) : -1; /* (part 80: a second one) */
+            masher3 = getenv("BT3_TEST_MASH3") != NULL ? atoi(getenv("BT3_TEST_MASH3")) : -1; /* (part 84: a third one) */
         }
         act = BtlAct_GetCurrent(chr);
         /* (part 80: also while it assists a struggle) */
-        if (me >= 0 && (me == masher || me == masher2) &&
+        if (me >= 0 && (me == masher || me == masher2 || me == masher3) &&
             ((act >= 0x130 && act <= 0x132) || Bt3TagTeam_AssistOf(me) >= 0)) {
             return BtlChar_GetFrame() % 4 < 2 ? BTLB_UP : 0;
         }
