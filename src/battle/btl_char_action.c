@@ -1437,10 +1437,19 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         }
     }
     if (frame >= 8) {
+        /* (part 82: once beside its teammate, every frame the same as a fighter of the struggle gets from its own
+           action, btl_act_f.c BtlAct_ClashStruggleHandler: its camera's shake (5.0), the controller vibration and the
+           per-frame camera / screen flags 0xE6 and 0xD2, so its quadrant shakes and flashes as the two fighters' do) */
+        extern void ChrCam_AddShake(BtlActChr *chr, f32 amount, f32 time);
+        extern void BtlChar_Vibrate(BtlActChr *chr, f32 amount, f32 time);
         BtlMove_TurnYaw(chr, 2, 3.14159265f);
         BtlChar_SetFlag(chr, 0xBB);
         BtlChar_SetFlag(chr, 0x128);
         BtlChar_SetFxBit(chr, 0x10);
+        ChrCam_AddShake(chr, 5.0f, 0.1f);
+        BtlChar_SetFlag(chr, 0xE6);
+        BtlChar_Vibrate(chr, 1.0f, 0.1f);
+        BtlChar_SetFlag(chr, 0xD2);
     }
     BtlMove_Step(chr, 2, 5, 2, 0.0f, 100.0f * 1000.0f / 3600.0f * (1.0f / 30.0f));
     BtlMove_ApplyGravity(chr);

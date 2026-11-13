@@ -335,6 +335,31 @@ f32 BtlClash_PortBiasOf(s32 objId) {
    a clash's two fighters, and what the assistants get when it is resolved. */
 static s32 BtlClash_PortAssistCount(s32 lo, s32 hi);
 static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags);
+
+/* (part 82, the supervisor's rule, one rule for every orbit cut of the struggle: the intro orbits, the camera behind
+   the side that is losing ground, the leading side's face close-up, the end orbit) A one-frame orbit cut on fighter x of
+   the clash and the SAME cut on every fighter assisting x (once it has reappeared): the clash's two fighters see the
+   cut of the pair (a view without a cut of its own shows its partner's), the assistants the cut of the assistants
+   (an assistant's view prefers another assistant's cut, else the pair's): btl_cam.c BtlCam_UpdateView, the same
+   view selection for every cut. Presentation only (camera cuts). */
+/* (part 82) Per clash slot: the struggle's roar was started a second time (an assisted struggle, below). Game state. */
+static s32 sPortRoarAgain[PORT_TAGTEAM_CLASH_MAX];
+
+static void BtlClash_PortRoleCut(s32 x, s32 isLo, s32 type) {
+    s32 a;
+    BtlClash_SetOrbitCut(x, isLo, type);
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
+        if (Bt3TagTeam_AssistActive(a) && Bt3TagTeam_AssistOf(a) == x && Bt3TagTeam_AssistFrame(a) > 8) {
+            BtlClash_SetOrbitCut(a, isLo, type);
+        }
+    }
+}
+#define BTL_CLASH_ORBIT(x, isLo, type) BtlClash_PortRoleCut(x, isLo, type)
+#else
+#define BTL_CLASH_ORBIT(x, isLo, type) BtlClash_SetOrbitCut(x, isLo, type)
 #endif
 
 /* Squashes the clash balance into -0.8..0.8: x / (|x| + 1) with x = lead / 20. */
@@ -363,6 +388,11 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
         c->lead = 0;
         state++;
         BtlCharSnd_PlayStream(chr0, 0x8D30);
+#ifdef PORT
+        if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX) {
+            sPortRoarAgain[slot] = 0;
+        }
+#endif
         break;
     case 2:
         if (c->timer == 0) {
@@ -372,9 +402,9 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
             BtlChar_PlayVoice(chr1, 0x14);
         }
         if (c->timer < 0x1E) {
-            BtlClash_SetOrbitCut(lo, 1, 0);
+            BTL_CLASH_ORBIT(lo, 1, 0);
         } else if (c->timer < 0x3C) {
-            BtlClash_SetOrbitCut(hi, 0, 0);
+            BTL_CLASH_ORBIT(hi, 0, 0);
         } else {
             if (count1 < count0) {
                 c->lead++;
@@ -383,13 +413,34 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
                 c->lead--;
             }
             if (c->bias < -0.64f) {
-                BtlClash_SetOrbitCut(lo, 1, 1);
+                BTL_CLASH_ORBIT(lo, 1, 1);
             } else if (0.64f < c->bias) {
-                BtlClash_SetOrbitCut(hi, 0, 1);
+                BTL_CLASH_ORBIT(hi, 0, 1);
             } else {
                 BtlClash_SetMidCut(lo, hi, &c->mid, c->bias);
             }
         }
+#ifdef PORT
+        /* (part 82, user's playtest: the sound of an assisted struggle stopped half-way. Cause, by the sound trace
+           (BT3_SND_VERBOSE=1: "player 3: start .../32744.bin: 1 ch, 24000 Hz, 5.0 s, loop 0" at the struggle's start,
+           "stop player 3 at 5.0 s, status 5" = it ran out): the struggle's roar 0x8D30 is ONE one-shot stream of 5.0 s
+           = 150 fight frames, started once in state 1 and never repeated; the console's struggle (106 + 16 + 7..17
+           frames) ends within it, the assisted one (212 + ...) does not. As the ISO's patch 177: when an assisted
+           struggle passes the frame where an unassisted one would have ended (105), the roar is started once more (the
+           same channel: it replaces the copy that is ending), so from there it sounds as a console struggle does.) */
+        if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX && !sPortRoarAgain[slot] && c->timer >= 0x69 &&
+            BtlClash_PortAssistCount(lo, hi) > 0) {
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            sPortRoarAgain[slot] = 1;
+            BtlCharSnd_PlayStream(chr0, 0x8D30);
+            if (getenv("BT3_TRACE_ASSIST") != NULL) {
+                printf("bt3: assist: clash %d: the struggle's roar 0x8D30 started again at struggle frame %d (assisted), fight frame %d%c",
+                       (int)slot, (int)c->timer, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
         c->timer++;
 #ifdef PORT
         /* (part 81, decision D4 as the ISO's patch 176: an assisted struggle lasts double, 0x6A -> 0xD4 frames) */
@@ -413,25 +464,10 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
             }
         }
         if (c->lead > 0) {
-            BtlClash_SetOrbitCut(lo, 1, 2);
+            BTL_CLASH_ORBIT(lo, 1, 2);
         } else {
-            BtlClash_SetOrbitCut(hi, 0, 2);
+            BTL_CLASH_ORBIT(hi, 0, 2);
         }
-#ifdef PORT
-        {   /* (part 80, the supervisor's rule for the struggle's close-up on the side taking the lead -- the winner's face
-               firing its power, these 16 frames: the console's "end cut"): the views of the fighters who started the clash
-               show the leading one's face (the cut above: the other's view shows its partner's cut, btl_cam.c); the
-               views of the assistants show the face of the leading side's ASSISTANT, if it has one (its own close-up,
-               here), else the leading fighter's (btl_cam.c BtlCam_UpdateView). Presentation only (camera cuts). */
-            extern int Bt3TagTeam_AssistOf(int a);
-            s32 lead = c->lead > 0 ? lo : hi, a;
-            for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
-                if (Bt3TagTeam_Enabled() && Bt3TagTeam_AssistOf(a) == lead && Bt3TagTeam_AssistFrame(a) > 8) {
-                    BtlClash_SetOrbitCut(a, lead == lo, 2);
-                }
-            }
-        }
-#endif
         c->timer++;
         if (c->timer >= 0x10) {
             c->timer = 0;
@@ -548,9 +584,9 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
 #else
         if (c->winner == 0) {
 #endif
-            BtlClash_SetOrbitCut(hi, 0, 0);
+            BTL_CLASH_ORBIT(hi, 0, 0);
         } else {
-            BtlClash_SetOrbitCut(lo, 1, 0);
+            BTL_CLASH_ORBIT(lo, 1, 0);
         }
         c->lead = 0;
         state = 0;

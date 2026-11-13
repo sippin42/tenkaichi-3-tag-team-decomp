@@ -211,6 +211,20 @@ s32 BtlChange_PortPairMask(void) {
     /* (part 79, P1: every member of the sequence, the pair plus whoever assists it -- the pair alone: the same two bits;
        0 in none) */
     partner = Bt3TagTeam_SeqMask(who);
+    {   /* (part 82, user's playtest of the clash assist: the losing fighter and its losing assistant fell one after the
+           other: the torn-clothes reload of the first stopped the other in the middle of its own backwards fall. The
+           game serves one model change at a time, so the reloads stay one after the other, but another member of the
+           sequence that is itself in its loss action 0x104 is not stopped by this one: both falls run together) */
+        extern s32 BtlAct_GetCurrent(void *chr);
+        extern void *BtlChar_Get(s32 i);
+        extern s32 BtlChar_GetCount(void);
+        s32 j;
+        for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
+            if (j != who && ((partner >> j) & 1) && BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104) {
+                partner &= ~(1 << j);
+            }
+        }
+    }
     return partner;
 }
 
