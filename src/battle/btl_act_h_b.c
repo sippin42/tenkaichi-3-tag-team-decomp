@@ -2296,9 +2296,22 @@ s32 BtlDecide_Main(BtlActIChr *chr, s32 mask) {
     if ((mask & 0x100000) && BtlAct_CheckTechniqueInput(chr)) {
         return 1;
     }
+#ifdef PORT
+    {   /* (part 94) L2 + Down + Circle with the teammate knocked out: the ally revive (btl_char_action.c), not skill 1 */
+        extern s32 BtlRevive_PortTry(void *chr);
+        s32 rv = (mask & 0x800000) ? BtlRevive_PortTry(chr) : 0;
+        if (rv == 1) {
+            return 1;
+        }
+        if (rv == 0 && (mask & 0x800000) && BtlAct_CheckSkillInput(chr)) {
+            return 1;
+        }
+    }
+#else
     if ((mask & 0x800000) && BtlAct_CheckSkillInput(chr)) {
         return 1;
     }
+#endif
     if ((mask & 0x80) && !BtlChar_TestFlag(chr, 6) && !BtlChar_TestFlag(chr, 0x98)) {
         if (BtlParam_GetUnk0(chr) & 0x80) {
             if (BtlMember_IsKiFull(chr) && BtlMember_HasBlast(chr, 100000) && TEST(0x13)) {

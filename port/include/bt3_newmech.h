@@ -47,4 +47,19 @@ int Bt3NewMech_Trace(void);                 /* BT3_TRACE_NEWMECH=1 (testing) */
 int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical move takes the post-hit wind-up, given
                                                the fighter's +0xFF0 countdown (the original: countdown > 0) */
 
+/* Part 94, the ally revive (its OWN option, not under "New mechanics": ROADMAP_NEXT §1 "its own way to switch it off").
+   Settings: revive=1 (default) / 0; BT3_REVIVE=0 / 1 overrides it for one run (tests). Taken once per fight with the
+   rest (Bt3NewMech_BeginFight), game state. Tag Team fights only; online always off until the lobby has the rule
+   (TAGTEAM_ONLINE_LOBBY_DESIGN.md §4.3). The rule itself: src/battle/btl_char_action.c "Part 94". The numbers: */
+#define BT3_REVIVE_COST        400000 /* blast stock spent by the reviver: 4 skill points (the ISO's patch 189) */
+#define BT3_REVIVE_GRANT_BLAST 200000 /* the revived fighter's blast stock: 2 skill points (capped at its maximum) */
+#define BT3_REVIVE_GRANT_KI    60000  /* the revived fighter's ki: 3 bars (capped at its maximum) */
+#define BT3_REVIVE_HEALTH_DIV  2      /* the revived fighter's health: its maximum (the fight's initial health) / 2 */
+#define BT3_REVIVE_TP_FRAMES   8      /* the teleport: hidden for these frames, then beside the body (the assist's kit) */
+#define BT3_REVIVE_GAP         20     /* units between the body's and the reviver's radius at the arrival */
+#define BT3_REVIVE_CPU_DELAY   30     /* a CPU revives once it could in this many decision frames (counted since its
+                                         teammate lies down; reset when it lacks the points) */
+#define BT3_REVIVE_MSG_FRAMES  60     /* a refused press: its reason shown this many frames in the player's quadrant */
+int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight */
+
 #endif

@@ -355,6 +355,27 @@ void BtlMember_PrevSwitchTarget(BtlMemberChr *chr) {
 void BtlMember_PortSetHealth(BtlMemberChr *chr, s32 health) {
     BtlMember_GetActiveGauge(chr)->health = health;
 }
+/* (part 94, the ally revive, btl_char_action.c) the knocked-out active member stands again: health = its maximum (the
+   fight's initial health) / div (at least 1), ki and blast stock as given (each capped at its maximum). */
+void BtlMember_PortRevive(BtlMemberChr *chr, s32 div, s32 ki, s32 blast) {
+    BtlMemberGauge *g = BtlMember_GetActiveGauge(chr);
+    g->health = g->healthMax / (div > 0 ? div : 1);
+    if (g->health < 1) {
+        g->health = 1;
+    }
+    g->ki = ki < g->kiMax ? ki : g->kiMax;
+    g->blast = blast < g->blastMax ? blast : g->blastMax;
+}
+/* (part 94, traces) the active member's gauges: health, its maximum, ki, its maximum, blast stock, its maximum. */
+void BtlMember_PortGauges(BtlMemberChr *chr, s32 *out) {
+    BtlMemberGauge *g = BtlMember_GetActiveGauge(chr);
+    out[0] = g->health;
+    out[1] = g->healthMax;
+    out[2] = g->ki;
+    out[3] = g->kiMax;
+    out[4] = g->blast;
+    out[5] = g->blastMax;
+}
 #endif
 
 s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {

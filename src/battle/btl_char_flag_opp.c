@@ -146,6 +146,17 @@ void BtlOpp_PortCopyYaw(BtlFlagChr *dst, BtlFlagChr *src) {
     BtlChar_GetPos(dst)->rot.y = BtlChar_GetPos(src)->rot.y;
     BtlChar_GetPos(dst)->unk64 = BtlChar_GetPos(src)->unk64;
 }
+/* (part 94) chr faces the point (x, z) at once: model and heading (the reviver arriving beside the body). */
+void BtlOpp_PortFacePoint(BtlFlagChr *chr, f32 x, f32 z) {
+    BtlFlagPose *pose = BtlChar_GetPos(chr);
+    f32 dx = x - pose->pos.x, dz = z - pose->pos.z, yaw;
+    if (__builtin_fabsf(dx) < 0.0001f && __builtin_fabsf(dz) < 0.0001f) {
+        return;
+    }
+    yaw = atan2f(dx, dz);
+    pose->rot.y = yaw; /* (as BtlMove_SetHeading: the model's and the heading's yaw at once) */
+    *(f32 *)((u8 *)pose + 0x94) = yaw; /* (the heading yaw, BtlMovePose.yaw) */
+}
 #endif
 
 /* Yaw to the opponent relative to the fighter's own rotation. */

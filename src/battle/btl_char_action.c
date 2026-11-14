@@ -813,6 +813,41 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f] && getenv("BT3_TEST_KILL_AFTER_FORM") == NULL) {
                 BtlMember_Damage(chr, 1000000, 0);
             }
+            {   /* (part 94) BT3_TEST_DOWN<f>=<fight frame> (testing): that fighter is knocked out then AND falls (a knock-out
+                   reaction: its body lies on the floor, action 0xD8); BT3_TEST_DISINT<f>=<fight frame>: knocked out and
+                   disintegrated (action 0xEB, the hidden body of a technique's knock-out); BT3_TEST_BLAST<f>=<points> with
+                   BT3_TEST_BLAST_AT=<fight frame> (default 30): its blast stock set to that many skill points then */
+                extern void BtlMember_SubBlast(void *chr, s32 amount);
+                extern char *strchr(const char *s, int c);
+                char name[20] = "BT3_TEST_DOWN0";
+                name[13] = (char)('0' + f);
+                /* (",<frame2>": once more then, e.g. a second revive of the same fighter) */
+                if (getenv(name) != NULL && (BtlChar_GetFrame() == atoi(getenv(name)) ||
+                                             (strchr(getenv(name), ',') != NULL && BtlChar_GetFrame() == atoi(strchr(getenv(name), ',') + 1)))) {
+                    BtlMember_Damage(chr, 1000000, 0x1C3);
+                    if (BtlAct_QueueReaction(chr, 5)) {
+                        BtlAct_Request(chr, BtlAct_GetQueued_(chr));
+                    }
+                }
+                {
+                    char nd[20] = "BT3_TEST_DISINT0";
+                    nd[15] = (char)('0' + f);
+                    if (getenv(nd) != NULL && BtlChar_GetFrame() == atoi(getenv(nd))) {
+                        BtlMember_Damage(chr, 1000000, 0x1C3);
+                        BtlAct_Request(chr, 0xEB);
+                    }
+                }
+                {
+                    char nb[20] = "BT3_TEST_BLAST0";
+                    nb[14] = (char)('0' + f);
+                    if (getenv(nb) != NULL && (BtlChar_GetFrame() ==
+                            (getenv("BT3_TEST_BLAST_AT") != NULL ? atoi(getenv("BT3_TEST_BLAST_AT")) : 30) ||
+                            (getenv("BT3_TEST_BLAST_AT2") != NULL && BtlChar_GetFrame() == atoi(getenv("BT3_TEST_BLAST_AT2"))))) {
+                        BtlMember_SubBlast(chr, 100000000);
+                        BtlMember_AddBlast(chr, atoi(getenv(nb)) * 100000);
+                    }
+                }
+            }
             {   /* BT3_TEST_LOWHP<f>=<fight frame> (testing): that fighter is left with 1500 health then (the next hit, e.g.
                    an ultimate, knocks it out) */
                 extern s32 BtlCharApi_GetHp(s32 objId);
@@ -1378,9 +1413,11 @@ extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
 /* (part 89) Per fighter: an action to switch to on its next dispatch, after its current action's own decisions (which
    would overwrite a plain request: the part 84 lesson), -1 none. Game state. */
 static s32 sPortForce[4] = {-1, -1, -1, -1};
+static void BtlRevive_Reset(void); /* (part 94, below) */
 void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
     extern void BtlAct_PortSecondVictimReset(void);
     s32 f;
+    BtlRevive_Reset();
     for (f = 0; f < 4; f++) {
         sPortForce[f] = -1;
     }
@@ -1772,6 +1809,458 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
     BtlAct_UpdateTimers(chr);
     return 1;
 }
+
+/*
+ * Part 94, the ally revive (the user's design; the ISO's patches 181 / 189 / 195 as the model). A fighter whose teammate
+ * (f ^ 2) lies knocked out revives it:
+ *   - command: L2 + Down + Circle (L2 + Circle is skill 1, BTLC_CHARGE_GUARD; with Down held and the teammate knocked out
+ *     the press belongs to the revive, never to skill 1). Taken where the game takes skill 1 (BtlDecide_Main with mask
+ *     0x800000: neutral, moving, charging...; btl_act_h_b.c), free (BtlChar_IsFree) and outside a damage motion;
+ *   - the reviver vanishes (the assist's kit: motion 0xF6, effect bit 0xC, sound 0x20; hidden and not hittable for
+ *     BT3_REVIVE_TP_FRAMES frames), reappears beside the body (on the side it came from, its radius + the body's +
+ *     BT3_REVIVE_GAP; a safe spot, part 90) facing it, and plays its TAUNT (action 0x43's motion 0x185 and voice 0x23,
+ *     each character's own; nothing else of the action: its "taunted once" counter, which drives the game's automatic
+ *     taunt, is not touched). It stays in action 0x43 and can be hit;
+ *   - when the taunt ENDS: the reviver pays BT3_REVIVE_COST, the teammate gets health max / 2, 2 skill points and 3 ki
+ *     bars (BtlMember_PortRevive) and gets up by itself (its lying action 0xD8 stands it up once it is alive and free).
+ *     Anything that takes the reviver out of action 0x43 before (a hit, a throw, a technique on it, its knock-out, the
+ *     end of the fight) cancels it: nothing is paid, nothing given;
+ *   - refused (nothing spent, the reason on the player's quadrant for BT3_REVIVE_MSG_FRAMES frames): less than 4 skill
+ *     points, a disintegrated body (action 0xEB: hidden, the game's "erased" knock-out), a body still falling, the
+ *     reviver busy (a connected sequence, a clash, an assist). Not a revive at all (skill 1 as always): the option off,
+ *     no teammate in the slot (2 vs 1 / 1 vs 2 / alone), the teammate alive;
+ *   - a CPU (input injected) does not use the command (its skill 1 stays the game's): it revives once it could for
+ *     BT3_REVIVE_CPU_DELAY decision frames in a row (the ISO's patch 181 rule).
+ * Everything here is game state (src/battle statics), reset per fight (BtlAct_PortAssistReset).
+ */
+#include "bt3_newmech.h"
+static s32 sRevTarget[4] = {-1, -1, -1, -1}; /* the teammate fighter f is reviving, -1 none */
+static s32 sRevFrame[4];                     /* frames since its revive started */
+static s32 sRevStamp[4] = {-1, -1, -1, -1};  /* the fight frame its revive was decided (the taunt must start that frame) */
+static s32 sRevCpuRun[4], sRevCpuLast[4] = {-1, -1, -1, -1};
+static s32 sRevMsg[4], sRevMsgUntil[4];      /* a refused press: the reason, shown until that fight frame */
+static s32 sRevMsgLeft[4];                   /* (the overlay's copy: frames it is still shown, counted by the fighter) */
+static s32 sRevPrompt[4];                    /* 1 while fighter f (a player) can revive now (the HUD prompt) */
+static s32 sRevStartX[4], sRevStartZ[4];     /* where it vanished (the side it reappears on) */
+#define BTL_REV_OK 1
+#define BTL_REV_POINTS 2
+#define BTL_REV_GONE 3
+#define BTL_REV_FALLING 4
+#define BTL_REV_BUSY 5
+
+static s32 BtlRevive_Trace(void) {
+    extern char *getenv(const char *);
+    static s32 on = -1;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_REVIVE") != NULL;
+    }
+    return on;
+}
+
+static s32 BtlRevive_Me(BtlActChr *chr) {
+    return *(s32 *)((u8 *)chr + 8);
+}
+
+/* (trace) a fighter's gauges as text */
+static void BtlRevive_Gauges(s32 f, char *out) {
+    extern void BtlMember_PortGauges(void *chr, s32 *out);
+    extern int sprintf(char *s, const char *fmt, ...);
+    s32 g[6];
+    BtlMember_PortGauges(BtlChar_Get(f), g);
+    sprintf(out, "health %d/%d, ki %d/%d (%d.%d bars), blast %d/%d (%d.%d points)", (int)g[0], (int)g[1], (int)g[2], (int)g[3],
+            (int)(g[2] / 20000), (int)(g[2] % 20000 / 2000), (int)g[4], (int)g[5], (int)(g[4] / 100000), (int)(g[4] % 100000 / 10000));
+}
+
+/* Whether fighter f's teammate is a revive matter: 0 not at all (skill 1 as always); else BTL_REV_OK or the reason it is
+   refused. *target: the teammate. */
+static s32 BtlRevive_Check(s32 f, s32 *target) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3TagTeam_Absent(int f), Bt3TagTeam_SeqMask(int i);
+    extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_GetClash(int i), Bt3NewMech_ReviveOn(void);
+    extern s32 BtlChar_GetCount(void);
+    extern s32 BtlMember_HasBlast(void *chr, s32 amount);
+    BtlActChr *body;
+    s32 t, k;
+
+    *target = -1;
+    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_ReviveOn() || f < 0 || f >= 4) {
+        return 0;
+    }
+    t = f ^ 2;
+    if (t >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Absent(t) || Bt3TagTeam_Absent(f)) {
+        return 0;
+    }
+    body = BtlChar_Get(t);
+    if (!BtlChar_IsDead(body) || BtlChar_IsDead(BtlChar_Get(f))) {
+        return 0;
+    }
+    *target = t;
+    if (body->act.current == 0xEB || BtlChar_TestFlag(body, 0xB)) {
+        return BTL_REV_GONE;
+    }
+    if (body->act.current != 0xD8 || body->act.request != -1) {
+        return BTL_REV_FALLING;
+    }
+    for (k = 0; k < 4; k++) {
+        if (k != f && sRevTarget[k] == t) {
+            return BTL_REV_BUSY;
+        }
+    }
+    if (sRevTarget[f] >= 0 || Bt3TagTeam_SeqMask(f) != 0 || Bt3TagTeam_AssistOf(f) >= 0 || Bt3TagTeam_GetClash(f) >= 0) {
+        return BTL_REV_BUSY;
+    }
+    if (!BtlMember_HasBlast(BtlChar_Get(f), BT3_REVIVE_COST)) {
+        return BTL_REV_POINTS;
+    }
+    return BTL_REV_OK;
+}
+
+/* Called by BtlDecide_Main (btl_act_h_b.c) where skill 1 could be taken (mask 0x800000), before it is: 0 not ours (the
+   skill check runs as always); 1 the revive was decided (its taunt queued: the decision is taken); 2 the press was ours
+   but refused (no skill 1 from it, the decision goes on). */
+s32 BtlRevive_PortTry(BtlActChr *chr) {
+    extern s32 BtlCharApi_IsInputInjected(s32 objId);
+    extern s32 BtlInput_IsCmdHeld(BtlActChr *chr, u32 mask);
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 f = BtlRevive_Me(chr), t, why, now = BtlChar_GetFrame(), free;
+
+    if (f < 0 || f >= 4) {
+        return 0;
+    }
+    why = BtlRevive_Check(f, &t);
+    if (why == 0) {
+        return 0;
+    }
+    free = BtlChar_IsFree(chr) && !(BtlAnim_GetFlags(BtlAnim_GetId(chr)) & 0x10) &&
+           !(chr->act.current >= 0xBD && chr->act.current <= 0xCC);
+    if (BtlCharApi_IsInputInjected(chr->objId)) { /* (a CPU: the simple rule) */
+        /* (the decision frames it could revive in are counted since its teammate went down, not only in a row: a CPU
+           that fights is in a decision with skill 1 allowed only now and then; headless test, part 94: in a row it
+           never got there in 2000 frames of a real fight, and spent its points on its own skills meanwhile) */
+        if (why == BTL_REV_POINTS || why == BTL_REV_GONE) {
+            sRevCpuRun[f] = 0;
+            return 0;
+        }
+        if (why != BTL_REV_OK || !free) {
+            return 0;
+        }
+        if (sRevCpuLast[f] != now) {
+            sRevCpuRun[f]++;
+            sRevCpuLast[f] = now;
+        }
+        if (sRevCpuRun[f] < BT3_REVIVE_CPU_DELAY) {
+            return 0;
+        }
+        sRevCpuRun[f] = 0;
+    } else {
+        if (!BtlInput_IsCmdHeld(chr, 0x4000 /* BTLC_CHARGE_GUARD: L2 + Circle */) || !BtlInput_IsHeld(chr, 0x20 /* BTLB_DOWN */)) {
+            return 0;
+        }
+        if (why != BTL_REV_OK || !free) {
+            if (why == BTL_REV_OK) {
+                return 2; /* (not free: as skill 1 would not be taken either; nothing to say) */
+            }
+            if (sRevMsgUntil[f] < now || sRevMsg[f] != why) {
+                if (BtlRevive_Trace()) {
+                    char g[160];
+                    BtlRevive_Gauges(f, g);
+                    printf("bt3: revive: fighter %d L2+Down+Circle REFUSED (%s), nothing spent; reviver %s, fight frame %d%c", (int)f,
+                           why == BTL_REV_POINTS ? "less than 4 skill points" : why == BTL_REV_GONE ? "the body was disintegrated"
+                           : why == BTL_REV_FALLING ? "the body is not down yet" : "busy",
+                           g, (int)now, 10);
+                }
+            }
+            sRevMsg[f] = why;
+            sRevMsgUntil[f] = now + BT3_REVIVE_MSG_FRAMES;
+            sRevMsgLeft[f] = BT3_REVIVE_MSG_FRAMES;
+            return 2;
+        }
+    }
+    sRevStamp[f] = now;
+    BtlAct_SetQueue(chr, 0, 0x43);
+    if (BtlRevive_Trace()) {
+        printf("bt3: revive: fighter %d (%s) decides to revive fighter %d, from action 0x%X, fight frame %d%c", (int)f,
+               BtlCharApi_IsInputInjected(chr->objId) ? "CPU" : "player", (int)t, (int)chr->act.current, (int)now, 10);
+    }
+    return 1;
+}
+
+/* Action 0x43's enter for a revive (BtlAct_Update): 1 when it is one (the vanish started), 0 a plain taunt. */
+static s32 BtlRevive_Enter(BtlActChr *chr) {
+    extern s32 BtlChar_GetFrame(void);
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern int printf(const char *, ...);
+    s32 f = BtlRevive_Me(chr), t, now = BtlChar_GetFrame();
+    Vec4 at;
+
+    if (f < 0 || f >= 4 || sRevStamp[f] != now) {
+        if (f >= 0 && f < 4) {
+            sRevStamp[f] = -1;
+        }
+        return 0;
+    }
+    sRevStamp[f] = -1;
+    if (BtlRevive_Check(f, &t) != BTL_REV_OK) {
+        return 0;
+    }
+    sRevTarget[f] = t;
+    sRevFrame[f] = 0;
+    BtlCharApi_GetBasePos(chr->objId, &at);
+    sRevStartX[f] = (s32)at.x;
+    sRevStartZ[f] = (s32)at.z;
+    BtlAnim_Play(chr, 0xF6, 0.1f);
+    BtlChar_SetFxBit(chr, 0xC);
+    BtlCharSnd_PlayCommon(chr, 0x20);
+    if (BtlRevive_Trace()) {
+        char g[160];
+        BtlRevive_Gauges(f, g);
+        printf("bt3: revive: fighter %d TELEPORT starts at (%d, %d, %d) to fighter %d's body; reviver %s, fight frame %d%c", (int)f,
+               (int)at.x, (int)at.y, (int)at.z, (int)t, g, (int)now, 10);
+    }
+    return 1;
+}
+
+static void BtlRevive_Clear(s32 f) {
+    sRevTarget[f] = -1;
+    sRevFrame[f] = 0;
+}
+
+/* Action 0x43 left (BtlAct_Update) while a revive runs: cancelled, nothing paid. */
+static void BtlRevive_Leave(BtlActChr *chr, s32 next) {
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 f = BtlRevive_Me(chr);
+    if (f < 0 || f >= 4 || sRevTarget[f] < 0) {
+        return;
+    }
+    if (BtlRevive_Trace()) {
+        char g[160];
+        BtlRevive_Gauges(f, g);
+        printf("bt3: revive: fighter %d CANCELLED at revive frame %d (the reviver left the taunt for action 0x%X%s): nothing spent, fighter %d stays down; reviver %s, fight frame %d%c",
+               (int)f, (int)sRevFrame[f], (int)next, BtlChar_IsDead(chr) ? ", knocked out" : "", (int)sRevTarget[f], g,
+               (int)BtlChar_GetFrame(), 10);
+    }
+    BtlRevive_Clear(f);
+}
+
+/* Action 0x43's run for a revive (BtlAct_Update). */
+static void BtlRevive_Run(BtlActChr *chr) {
+    extern s32 BtlChar_GetFrame(void);
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern int Bt3TagTeam_GetRealObjId(int f);
+    extern f32 BtlCharApi_GetRadius(s32 objId);
+    extern void BtlChar_PortWarp(void *c, Vec4 *pos);
+    extern void BtlOpp_PortFacePoint(void *chr, f32 x, f32 z);
+    extern s32 BtlMember_HasBlast(void *chr, s32 amount);
+    extern void BtlMember_SubBlast(void *chr, s32 amount);
+    extern void BtlMember_PortRevive(void *chr, s32 div, s32 ki, s32 blast);
+    extern s32 BtlSeq_PortEnded(void);
+    extern void BtlMove_Step(BtlActChr *chr, s32 yawMode, s32 pitchMode, s32 dirMode, f32 speed, f32 accel);
+    extern int printf(const char *, ...);
+    extern char *getenv(const char *);
+    extern int atoi(const char *s);
+    s32 f = BtlRevive_Me(chr), t = sRevTarget[f], frame = sRevFrame[f]++, why, tt;
+    BtlActChr *body = BtlChar_Get(t);
+    s32 tpf = BT3_REVIVE_TP_FRAMES;
+
+    if (frame < tpf) {
+        if (frame > 0) {
+            BtlAnim_Advance(chr, 0);
+        }
+        if (frame >= 2) {
+            BtlChar_SetFlag(chr, 0xB); /* (hidden, as the assist's vanish) */
+        }
+        BtlChar_SetFlag(chr, 0x42); /* (not hittable while it vanishes, as the assist's vanish) */
+        BtlChar_SetFlag(chr, 0x43);
+        BtlChar_SetFlag(chr, 0x44);
+        BtlChar_SetFlag(chr, 0x45);
+        BtlMove_Step(chr, 6, 5, 2, 0.0f, 100.0f * 1000.0f / 3600.0f * (1.0f / 30.0f));
+        BtlMove_ApplyGravity(chr);
+        return;
+    }
+    if (frame == tpf) {
+        Vec4 b, p;
+        f32 dx, dz, len, dist;
+        s32 side = 1;
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(t), &b);
+        dx = (f32)sRevStartX[f] - b.x;
+        dz = (f32)sRevStartZ[f] - b.z;
+        len = sqrtf(dx * dx + dz * dz);
+        if (len < 1.0f) {
+            dx = 0.0f;
+            dz = 1.0f;
+        } else {
+            dx /= len;
+            dz /= len;
+        }
+        dist = BtlCharApi_GetRadius(Bt3TagTeam_GetRealObjId(t)) + BtlCharApi_GetRadius(chr->objId) + (f32)BT3_REVIVE_GAP;
+        if (getenv("BT3_TEST_REVIVE_GAP") != NULL) { /* (testing: another distance from the body) */
+            dist = (f32)atoi(getenv("BT3_TEST_REVIVE_GAP"));
+        }
+        BtlAct_PortSafeSpot(chr, &b, dx, dz, dist, 0.0f, 0.0f, 0.0f, b.y, &side, &p);
+        BtlChar_PortWarp(chr, &p);
+        BtlOpp_PortFacePoint(chr, b.x, b.z);
+        BtlAct_PortSpotCheck(chr, f, "revive: arrives", &p);
+        BtlChar_SetFxBit(chr, 0xC);
+        BtlCharSnd_PlayCommon(chr, 0x20);
+        BtlAnim_Play(chr, 0x185, 0.0f); /* (the taunt: each character's own) */
+        BtlChar_PlayVoice(chr, 0x23);
+        if (BtlRevive_Trace()) {
+            printf("bt3: revive: fighter %d ARRIVES at (%d, %d, %d) beside fighter %d's body at (%d, %d, %d) (%d units, %s), facing it; TAUNT starts (motion 0x185), fight frame %d%c",
+                   (int)f, (int)p.x, (int)p.y, (int)p.z, (int)t, (int)b.x, (int)b.y, (int)b.z, (int)dist,
+                   side > 0 ? "the side it came from" : "the other side", (int)BtlChar_GetFrame(), 10);
+        }
+    } else {
+        s32 done = BtlAnim_Advance(chr, 0);
+        {   /* BT3_TEST_REVIVE_HIT=<n> (testing): the reviver is hit at revive frame n (a stagger, 1000 damage);
+               BT3_TEST_REVIVE_KO=<n>: knocked out then (its team's last fighter standing: the fight ends) */
+            extern s32 BtlMember_Damage(void *chr, s32 damage, s32 flags);
+            if (getenv("BT3_TEST_REVIVE_HIT") != NULL && frame == atoi(getenv("BT3_TEST_REVIVE_HIT"))) {
+                BtlMember_Damage(chr, 1000, 0x1C3);
+                if (BtlAct_QueueReaction(chr, 5)) {
+                    BtlAct_Request(chr, BtlAct_GetQueued_(chr));
+                }
+                if (BtlRevive_Trace()) {
+                    printf("bt3: revive: TEST fighter %d hit during its taunt (revive frame %d)%c", (int)f, (int)frame, 10);
+                }
+                return;
+            }
+            if (getenv("BT3_TEST_REVIVE_KO") != NULL && frame == atoi(getenv("BT3_TEST_REVIVE_KO"))) {
+                BtlMember_Damage(chr, 1000000, 0x1C3);
+                if (BtlAct_QueueReaction(chr, 5)) {
+                    BtlAct_Request(chr, BtlAct_GetQueued_(chr));
+                }
+                if (BtlRevive_Trace()) {
+                    printf("bt3: revive: TEST fighter %d knocked out during its taunt (revive frame %d)%c", (int)f, (int)frame, 10);
+                }
+                return;
+            }
+        }
+        if (done) {
+            sRevTarget[f] = -1; /* (BtlRevive_Check: not "busy" with its own revive) */
+            why = BtlRevive_Check(f, &tt);
+            if (why == BTL_REV_OK && tt == t && BtlChar_TestFlag(chr, 3) && !BtlSeq_PortEnded()) {
+                char g0[160], g1[160], g2[160];
+                BtlRevive_Gauges(f, g0);
+                BtlRevive_Gauges(t, g1);
+                BtlMember_SubBlast(chr, BT3_REVIVE_COST);
+                BtlMember_PortRevive(body, BT3_REVIVE_HEALTH_DIV, BT3_REVIVE_GRANT_KI, BT3_REVIVE_GRANT_BLAST);
+                if (BtlRevive_Trace()) {
+                    BtlRevive_Gauges(t, g2);
+                    printf("bt3: revive: fighter %d's TAUNT ENDED at revive frame %d: fighter %d REVIVED; reviver before %s; revived before %s%c",
+                           (int)f, (int)frame, (int)t, g0, g1, 10);
+                    BtlRevive_Gauges(f, g0);
+                    printf("bt3: revive: after: reviver %s; revived %s; fight frame %d%c", g0, g2, (int)BtlChar_GetFrame(), 10);
+                    {
+                        extern int Bt3TagTeam_GetOpponent(int fighterIndex), Bt3TagTeam_IsTeamOut(int team);
+                        printf("bt3: revive: opponents now 0->%d 1->%d 2->%d 3->%d; team %d out %d%c", Bt3TagTeam_GetOpponent(0),
+                               Bt3TagTeam_GetOpponent(1), Bt3TagTeam_GetOpponent(2), Bt3TagTeam_GetOpponent(3), (int)(t % 2),
+                               Bt3TagTeam_IsTeamOut(t % 2), 10);
+                    }
+                }
+            } else if (BtlRevive_Trace()) {
+                printf("bt3: revive: fighter %d's taunt ended but the revive no longer holds (check %d, fight state %d, fight over %d): nothing spent%c",
+                       (int)f, (int)why, (int)BtlChar_TestFlag(chr, 3), (int)BtlSeq_PortEnded(), 10);
+            }
+            BtlRevive_Clear(f);
+            BtlAct_Request(chr, 0xB);
+            return;
+        }
+    }
+    BtlMove_Step(chr, 6, 5, 2, 0.0f, 100.0f * 1000.0f / 3600.0f * (1.0f / 30.0f));
+    BtlMove_ApplyGravity(chr);
+    if (BtlChar_TestFlag(chr, 0x11)) {
+        BtlChar_SetHeldFlag(chr, 0xE);
+    }
+    if (BtlRevive_Trace() && frame % 15 == 0) { /* (its facing: the model's, the heading's and the way to the body, degrees) */
+        Vec4 b;
+        BtlActPose *pose = BtlChar_GetPos(chr);
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(t), &b);
+        printf("bt3: revive: fighter %d revive frame %d: model yaw %d, heading %d, to the body %d (degrees), motion 0x%X%c", (int)f,
+               (int)frame, (int)(pose->rot.y * 57.3f), (int)(pose->facing * 57.3f),
+               (int)(atan2f(b.x - pose->pos.x, b.z - pose->pos.z) * 57.3f), (int)BtlAnim_GetId(chr), 10);
+    }
+    /* (the body must still be there: revived by nobody else, not taken away) */
+    if (!BtlChar_IsDead(body) || body->act.current != 0xD8) {
+        if (BtlRevive_Trace()) {
+            printf("bt3: revive: fighter %d stops: fighter %d's body is no longer down (action 0x%X): nothing spent%c", (int)f, (int)t,
+                   (int)body->act.current, 10);
+        }
+        BtlRevive_Clear(f);
+        BtlAct_Request(chr, 0xB);
+    }
+}
+
+/* Per frame, before a fighter's action (BtlAct_Update): the player's prompt. */
+static void BtlRevive_Frame(BtlActChr *chr) {
+    extern s32 BtlCharApi_IsInputInjected(s32 objId);
+    s32 f = BtlRevive_Me(chr), t;
+    if (f < 0 || f >= 4) {
+        return;
+    }
+    sRevPrompt[f] = sRevTarget[f] < 0 && BtlChar_TestFlag(chr, 3) && !BtlCharApi_IsInputInjected(chr->objId) &&
+                    BtlRevive_Check(f, &t) == BTL_REV_OK;
+    if (sRevMsgLeft[f] > 0) {
+        sRevMsgLeft[f]--;
+    }
+    if (BtlRevive_Trace()) { /* (every 60 frames while its teammate is down: why it can or cannot revive) */
+        extern s32 BtlChar_GetFrame(void);
+        extern int printf(const char *, ...);
+        s32 why = BtlRevive_Check(f, &t);
+        if (why != 0 && BtlChar_GetFrame() % 60 == 0) {
+            char g[160];
+            BtlRevive_Gauges(f, g);
+            printf("bt3: revive: fighter %d (%s) teammate %d down: check %d, action 0x%X, free %d, CPU run %d; %s, fight frame %d%c", (int)f,
+                   BtlCharApi_IsInputInjected(chr->objId) ? "CPU" : "player", (int)t, (int)why, (int)chr->act.current,
+                   (int)BtlChar_IsFree(chr), (int)sRevCpuRun[f], g, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+}
+
+/* (the overlay, gs/ui.cpp through bt3_tagteam.c) the text to show in fighter f's quadrant, NULL none; *warn 1 for a refusal. */
+const char *BtlRevive_PortText(s32 f, s32 *warn) {
+    *warn = 0;
+    if (f < 0 || f >= 4) { /* (only this file's statics: the overlay asks at any time, in a fight or not) */
+        return NULL;
+    }
+    if (sRevMsgLeft[f] > 0 && sRevMsg[f] > BTL_REV_OK) {
+        *warn = 1;
+        switch (sRevMsg[f]) {
+            case BTL_REV_POINTS:
+                return "REVIVE: 4 SKILL POINTS NEEDED";
+            case BTL_REV_GONE:
+                return "REVIVE: THE BODY WAS DISINTEGRATED";
+            case BTL_REV_FALLING:
+                return "REVIVE: NOT DOWN YET";
+            default:
+                return "REVIVE: NOT NOW";
+        }
+    }
+    if (sRevPrompt[f]) {
+        return "L2 + DOWN + CIRCLE  REVIVE";
+    }
+    return NULL;
+}
+
+/* 1 while fighter f revives its teammate (other code: a reviver is busy). */
+s32 BtlRevive_PortActive(s32 f) {
+    return f >= 0 && f < 4 && sRevTarget[f] >= 0;
+}
+
+static void BtlRevive_Reset(void) {
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        sRevTarget[f] = -1;
+        sRevFrame[f] = 0;
+        sRevStamp[f] = -1;
+        sRevCpuRun[f] = 0;
+        sRevCpuLast[f] = -1;
+        sRevMsg[f] = 0;
+        sRevMsgUntil[f] = 0;
+        sRevMsgLeft[f] = 0;
+        sRevPrompt[f] = 0;
+    }
+}
 #endif
 
 void BtlAct_Update(BtlActChr *chr) {
@@ -1782,6 +2271,7 @@ void BtlAct_Update(BtlActChr *chr) {
     if (BtlAct_PortAssist(chr)) { /* (part 80: the clash assistant's action) */
         return;
     }
+    BtlRevive_Frame(chr); /* (part 94) */
 #endif
     BtlChar_SetStage(chr, 4);
     if (tbl[act->current] != NULL) {
@@ -1800,6 +2290,9 @@ void BtlAct_Update(BtlActChr *chr) {
     if (act->request != -1) {
 #ifdef PORT
         s32 portOld = act->current;
+        if (portOld == 0x43) { /* (part 94: a revive's taunt left before its end: cancelled) */
+            BtlRevive_Leave(chr, act->request);
+        }
 #endif
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_LEAVE);
@@ -1823,6 +2316,10 @@ void BtlAct_Update(BtlActChr *chr) {
         chr->unkF48 = 0;
         BtlChar_SetFlag(chr, 8);
         BtlAct_ApplyFlag94(chr);
+#ifdef PORT
+        if (act->current == 0x43 && BtlRevive_Enter(chr)) { /* (part 94: the taunt of a revive) */
+        } else
+#endif
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_ENTER);
         }
@@ -1853,6 +2350,11 @@ void BtlAct_Update(BtlActChr *chr) {
     }
     BtlChar_SetStage(chr, 5);
     chr->holdAction = 0;
+#ifdef PORT
+    if (act->current == 0x43 && BtlRevive_PortActive(BtlRevive_Me(chr))) { /* (part 94: the revive's teleport and taunt) */
+        BtlRevive_Run(chr);
+    } else
+#endif
     if (gBtlActHandlers[act->current] != NULL) {
         gBtlActHandlers[act->current](chr, BTLACT_PHASE_RUN);
     }

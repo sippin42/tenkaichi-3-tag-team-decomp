@@ -26,6 +26,11 @@ extern int BtlCharApi_IsInputInjected(int objId);
 
 static Bt3NewMech sRules;      /* this fight's rules (all 0 = original) */
 static int sHostValue = -1;    /* online: the host's option, -1 none */
+static int sRevive;            /* part 94: the revive option for this fight */
+
+int Bt3NewMech_ReviveOn(void) {
+    return sRevive;
+}
 
 void Bt3NewMech_SetHostValue(int value) {
     sHostValue = value < 0 ? -1 : value != 0;
@@ -41,6 +46,23 @@ void Bt3NewMech_BeginFight(void) {
         on = atoi(env) != 0;
     } else {
         on = Port_Setting("new_mechanics", 1) != 0;
+    }
+    {   /* (part 94) the revive option: its own setting; never online until the lobby carries it */
+        const char *renv = getenv("BT3_REVIVE");
+        if (Port_NetSession() || Port_NetActive()) {
+            sRevive = 0;
+        } else if (renv != 0 && renv[0] != '\0') {
+            sRevive = atoi(renv) != 0;
+        } else {
+            sRevive = Port_Setting("revive", 1) != 0;
+        }
+        if (!Bt3TagTeam_Enabled()) {
+            sRevive = 0;
+        }
+        if (getenv("BT3_TRACE_REVIVE") != 0) {
+            extern int printf(const char *, ...);
+            printf("bt3: revive: option %s for this fight%c", sRevive ? "on" : "off", 10);
+        }
     }
     if (!Bt3TagTeam_Enabled()) {
         on = 0; /* (scope: Tag Team fights only, DECISIONS_PENDING part 62) */

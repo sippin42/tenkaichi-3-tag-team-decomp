@@ -229,6 +229,24 @@ int Bt3TagTeam_AssistPromptView(int v) {
     return Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2;
 }
 
+/* (part 94, the ally revive) the text the overlay writes in view v's quadrant for a human fighter: the prompt while it
+   can revive its teammate, or why its L2 + Down + Circle was refused (*warn 1); NULL none. Reads the game's state only. */
+const char *Bt3TagTeam_RevivePromptView(int v, int *warn) {
+    extern int Bt3Match_Active(void), Bt3Match_Pad(int f);
+    extern int Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewFighterOwn(int view);
+    extern const char *BtlRevive_PortText(int f, int *warn);
+    int f;
+    *warn = 0;
+    if (!Bt3TagTeam_Enabled() || v < 0 || v >= 4 || !Bt3TagTeam_ViewShown(v)) {
+        return 0;
+    }
+    f = Bt3TagTeam_ViewFighterOwn(v);
+    if (f != v || f < 0 || f >= 4 || !(Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2)) {
+        return 0; /* (a knocked-out player watching its teammate does not get the teammate's prompt) */
+    }
+    return BtlRevive_PortText(f, warn);
+}
+
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
     extern void EftDet_PortAssistCleanup(int f);

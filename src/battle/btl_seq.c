@@ -1500,6 +1500,13 @@ static s32 BtlSeq_PortFlag7(s32 team) {
 #define BTLSEQ_TEAM_DEAD(t) BtlCtrl_IsTeamDead(t)
 #endif
 
+#ifdef PORT
+/* (part 94) 1 once the fight's result is decided (a knock-out, a time up...): a revive no longer completes. */
+s32 BtlSeq_PortEnded(void) {
+    return (Battle_GetResult()->winner & 0x1F) != 0;
+}
+#endif
+
 s32 BtlSeq_CheckBattleEnd(void) {
     BattleResult *result = Battle_GetResult();
     s32 timeUp;
@@ -1520,6 +1527,16 @@ s32 BtlSeq_CheckBattleEnd(void) {
         return 0;
     }
     timeUp = BtlSeq_TickClocksExt();
+#ifdef PORT
+    {   /* (part 94) BT3_TEST_TIMEUP_AT=<fight frame> (testing): the time runs out then */
+        extern char *getenv(const char *);
+        extern int atoi(const char *s);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TEST_TIMEUP_AT") != NULL && BtlChar_GetFrame() >= atoi(getenv("BT3_TEST_TIMEUP_AT"))) {
+            timeUp = 1;
+        }
+    }
+#endif
     if (Battle_GetMode() == 1) {
         return 0;
     }

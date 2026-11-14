@@ -113,6 +113,7 @@ extern "C" volatile int gPortSpecMenuAsk;
 volatile int gPortSpecMenuAsk;
 extern "C" void Port_UiNotice(const char *text);
 extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist prompt)
+extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); // (part 94: the ally revive's prompt / refusal)
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
 void ModsUi_Tab(void);                          // gs/mods_ui.cpp: the settings window's Mods tab
@@ -3123,7 +3124,10 @@ static bool frame_build(void) {
       // teammate's beam struggle right now (bt3_tagteam.c Bt3TagTeam_AssistPromptView). The quadrant: the GS 2D
       // rectangle of the view (0x7000..0x9000 x 0x7200..0x8E00) mapped onto the picture's window rectangle.
         for (int v = 0; v < 4; v++) {
-            if (!Bt3TagTeam_AssistPromptView(v)) {
+            int warn = 0;
+            // (part 94: the ally revive's prompt, or why a press was refused, the same box; red for a refusal)
+            const char *revive = Bt3TagTeam_RevivePromptView(v, &warn);
+            if (!Bt3TagTeam_AssistPromptView(v) && revive == NULL) {
                 continue;
             }
             int gx0, gy0, gx1, gy1;
@@ -3133,7 +3137,7 @@ static bool frame_build(void) {
             float y0 = py + (float)(gy0 - 0x7200) / 7168.0f * ph, y1 = py + (float)(gy1 - 0x7200) / 7168.0f * ph;
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             ImFont *font = ImGui::GetFont();
-            const char *text = "L3 + R3  ASSIST";
+            const char *text = revive != NULL ? revive : "L3 + R3  ASSIST";
             float size = (y1 - y0) * 0.075f;
             size = size < 14.0f ? 14.0f : size;
             ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
@@ -3148,7 +3152,7 @@ static bool frame_build(void) {
                     }
                 }
             }
-            dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 236, 120, (int)(255.0f * pulse)), text);
+            dl->AddText(font, size, ImVec2(x, y), warn ? IM_COL32(255, 110, 90, 255) : IM_COL32(255, 236, 120, (int)(255.0f * pulse)), text);
         }
     }
     if (saving) {
