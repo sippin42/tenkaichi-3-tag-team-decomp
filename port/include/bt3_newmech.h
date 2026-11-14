@@ -62,4 +62,22 @@ int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical mo
 #define BT3_REVIVE_MSG_FRAMES  60     /* a refused press: its reason shown this many frames in the player's quadrant */
 int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight */
 
+/* Part 95, the teammate fusion (its own option: fusion=1 default ON, BT3_FUSION=0/1 for one run; Tag Team only; off
+   online). The rule: src/battle/btl_char_action.c "Part 95". The numbers (ranks: the game's level curves, each added
+   to the fighter's own level and clamped to -20..80 as the lone fighter's buffs, bt3_tagteam.c): */
+#define BT3_FUSION_FRAMES        1800 /* fused for 1 minute (fight frames) */
+#define BT3_FUSION_ASK_FRAMES    150  /* the teammate has 5 s to accept */
+#define BT3_FUSION_CPU_ACCEPT    15   /* a CPU teammate accepts after 0.5 s (when it is free) */
+#define BT3_FUSION_KI_PER_FRAME  400  /* fused: ki given every frame (12000 a second: 0.6 bar) */
+#define BT3_FUSION_RANK_MELEE    10   /* fused: ranks ON TOP of the armour's (+10 each, +4 ki charge): melee damage */
+#define BT3_FUSION_RANK_DEFENCE  10   /*   defence (damage taken) */
+#define BT3_FUSION_RANK_SPEED    5    /*   speed */
+#define BT3_FUSION_RANK_BEAM     10   /*   beam supers' damage */
+#define BT3_FUSION_RANK_KI       16   /*   ki charging */
+#define BT3_FUSION_DEBUFF_MELEE   -6  /* after the defusion, both fighters until the match ends: melee damage */
+#define BT3_FUSION_DEBUFF_DEFENCE -6  /*   defence */
+#define BT3_FUSION_DEBUFF_BEAM    -6  /*   beam supers' damage */
+#define BT3_FUSION_FLASH_FRAMES  12   /* the defusion's flash on every quadrant */
+int Bt3NewMech_FusionOn(void);              /* the fusion option for this fight */
+
 #endif

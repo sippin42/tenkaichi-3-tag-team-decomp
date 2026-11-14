@@ -1440,10 +1440,19 @@ int Bt3TagTeam_Buffed(int f) {
    4 active ki charge. 0 when not buffed. */
 int Bt3TagTeam_BuffRank(int f, int kind) {
     static const int kRank[5] = {10, 10, 10, 10, 4};
-    if (kind < 0 || kind > 4 || !Bt3TagTeam_Buffed(f)) {
+    extern int BtlFuse_PortRank(int f, int kind);
+    if (kind < 0 || kind > 4) {
         return 0;
     }
-    return kRank[kind];
+    /* (part 95) plus the fusion's: more while fused, the debuff after it (btl_char_action.c) */
+    return (Bt3TagTeam_Buffed(f) ? kRank[kind] : 0) + BtlFuse_PortRank(f, kind);
+}
+
+/* (part 95) the second source of the armour and buffs: the fused fighter. */
+void Bt3TagTeam_SetBuffExtra(int f, int v) {
+    if (f >= 0 && f < 4) {
+        sBuffExtra[f] = v;
+    }
 }
 
 /* How much less a hit's armour-break value counts against fighter f (patch 183's ARMX), 0 when not buffed. */

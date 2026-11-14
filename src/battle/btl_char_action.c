@@ -1414,10 +1414,12 @@ extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
    would overwrite a plain request: the part 84 lesson), -1 none. Game state. */
 static s32 sPortForce[4] = {-1, -1, -1, -1};
 static void BtlRevive_Reset(void); /* (part 94, below) */
+static void BtlFuse_Reset(void);   /* (part 95, below) */
 void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
     extern void BtlAct_PortSecondVictimReset(void);
     s32 f;
     BtlRevive_Reset();
+    BtlFuse_Reset();
     for (f = 0; f < 4; f++) {
         sPortForce[f] = -1;
     }
@@ -1834,6 +1836,8 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
  * Everything here is game state (src/battle statics), reset per fight (BtlAct_PortAssistReset).
  */
 #include "bt3_newmech.h"
+s32 BtlFuse_PortMerged(s32 f);                          /* (part 95, below) */
+static const char *BtlFuse_Text(s32 f, s32 *warn);      /* (part 95, below) */
 static s32 sRevTarget[4] = {-1, -1, -1, -1}; /* the teammate fighter f is reviving, -1 none */
 static s32 sRevFrame[4];                     /* frames since its revive started */
 static s32 sRevStamp[4] = {-1, -1, -1, -1};  /* the fight frame its revive was decided (the taunt must start that frame) */
@@ -1890,8 +1894,8 @@ static s32 BtlRevive_Check(s32 f, s32 *target) {
         return 0;
     }
     body = BtlChar_Get(t);
-    if (!BtlChar_IsDead(body) || BtlChar_IsDead(BtlChar_Get(f))) {
-        return 0;
+    if (!BtlChar_IsDead(body) || BtlChar_IsDead(BtlChar_Get(f)) || BtlFuse_PortMerged(t)) {
+        return 0; /* (part 95: a teammate merged in a fusion is not knocked out) */
     }
     *target = t;
     if (body->act.current == 0xEB || BtlChar_TestFlag(body, 0xB)) {
@@ -2223,6 +2227,12 @@ const char *BtlRevive_PortText(s32 f, s32 *warn) {
     if (f < 0 || f >= 4) { /* (only this file's statics: the overlay asks at any time, in a fight or not) */
         return NULL;
     }
+    {   /* (part 95) the fusion's texts first */
+        const char *fuse = BtlFuse_Text(f, warn);
+        if (fuse != NULL) {
+            return fuse;
+        }
+    }
     if (sRevMsgLeft[f] > 0 && sRevMsg[f] > BTL_REV_OK) {
         *warn = 1;
         switch (sRevMsg[f]) {
@@ -2261,6 +2271,421 @@ static void BtlRevive_Reset(void) {
         sRevPrompt[f] = 0;
     }
 }
+
+/*
+ * Part 95, the teammate fusion (the user's design, unattended part; MATCH_SETUP_MODES.md "Teammate fusion (part 95)").
+ *   - ask: HOLD R3 + Left / Up / Right (the game's own fusion input, 104..106: BtlAct_CheckFusionInput) with the teammate
+ *     standing: the request goes to the teammate (whoever asks first controls the fusion). Its quadrant shows "HOLD R3 +
+ *     UP  ACCEPT FUSION"; it accepts with the same input within BT3_FUSION_ASK_FRAMES; a CPU teammate accepts by itself
+ *     after BT3_FUSION_CPU_ACCEPT frames when it is free;
+ *   - the fusion: the teammate vanishes (it becomes "merged": hidden in action 0xEB with no health, so nothing targets,
+ *     hits or counts it, and its quadrant watches the fused fighter, as a knocked-out fighter's); the initiator plays a
+ *     transformation (action 0xEC: a full-screen pre-cinematic, everyone stopped) into the game's own fusion of the pair
+ *     when the pair is one of the game's (its fusion table), else into ITSELF (the same character reloaded: the fusion's
+ *     power-up without another character, decision F4);
+ *   - fused: health = the two fighters' initial health summed (full), ki full, the lone fighter's armour and buffs
+ *     raised further (Bt3TagTeam_BuffRank + BtlFuse_PortRank), fast ki (BT3_FUSION_KI_PER_FRAME every frame, and
+ *     charging ranks); lasts BT3_FUSION_FRAMES fight frames (1 minute);
+ *   - defusion: once it is free after the minute, a white flash on every quadrant; the canonical fusion changes back
+ *     to the initiator's own character (action 0xEC again); both fighters stand with their full initial health, the
+ *     teammate beside the initiator; then both keep the debuff ranks (BT3_FUSION_DEBUFF_*) until the match ends;
+ *   - once per team and fight ("fight again" resets it); never while either fighter is in a sequence, a clash, an assist,
+ *     a revive, a model change, or knocked out; a CPU initiates when its team is losing (BtlFuse_CpuWants).
+ * Game state (src/battle statics), reset per fight (BtlAct_PortAssistReset).
+ */
+#define BTL_FUSE_NONE 0
+#define BTL_FUSE_ASKING 1
+#define BTL_FUSE_CHANGING 2
+#define BTL_FUSE_FUSED 3
+#define BTL_FUSE_UNCHANGING 4
+static s32 sFuseState[4], sFusePartner[4] = {-1, -1, -1, -1}, sFuseLeft[4], sFuseSeen[4];
+static s32 sFuseUsed[2], sFuseMerged[4], sFuseDebuff[4], sFuseInitMax[4], sFuseChara[4] = {-1, -1, -1, -1};
+static s32 sFuseOrig[4][3];     /* the initiator's character, costume, variant before (to change back) */
+static s32 sFuseFlash;          /* defusion flash: frames left on every quadrant */
+static s32 sFuseMsg[4], sFuseMsgLeft[4];
+#define BTL_FUSE_MSG_USED 1
+#define BTL_FUSE_MSG_PARTNER 2
+#define BTL_FUSE_MSG_BUSY 3
+#define BTL_FUSE_MSG_NOANSWER 4
+
+static s32 BtlFuse_Trace(void) {
+    extern char *getenv(const char *);
+    static s32 on = -1;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_FUSION") != NULL;
+    }
+    return on;
+}
+
+s32 BtlFuse_PortMerged(s32 f) {
+    return f >= 0 && f < 4 && sFuseMerged[f];
+}
+
+/* Rank bonus of fighter f for kind (as Bt3TagTeam_BuffRank: 0 melee damage, 1 defence, 2 speed, 3 beam supers, 4 ki
+   charge), from the fusion: fused, on top of the armour's ranks; after it, the debuff. */
+int BtlFuse_PortRank(int f, int kind) {
+    static const int kFused[5] = {BT3_FUSION_RANK_MELEE, BT3_FUSION_RANK_DEFENCE, BT3_FUSION_RANK_SPEED, BT3_FUSION_RANK_BEAM,
+                                  BT3_FUSION_RANK_KI};
+    static const int kDebuff[5] = {BT3_FUSION_DEBUFF_MELEE, BT3_FUSION_DEBUFF_DEFENCE, 0, BT3_FUSION_DEBUFF_BEAM, 0};
+    if (f < 0 || f >= 4 || kind < 0 || kind > 4) {
+        return 0;
+    }
+    if (sFuseState[f] == BTL_FUSE_FUSED) {
+        return kFused[kind];
+    }
+    return sFuseDebuff[f] ? kDebuff[kind] : 0;
+}
+
+static void BtlFuse_Say(s32 f, s32 msg) {
+    if (f >= 0 && f < 4) {
+        sFuseMsg[f] = msg;
+        sFuseMsgLeft[f] = BT3_REVIVE_MSG_FRAMES;
+    }
+}
+
+/* Why fighter f cannot take part in a fusion now (0: it can): knocked out / absent / merged, or busy. */
+static s32 BtlFuse_Unfit(s32 f) {
+    extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_AssistOf(int a), Bt3TagTeam_GetClash(int i), Bt3TagTeam_Absent(int f);
+    extern s32 BtlAct_PortChangeBusyOf(void *chr);
+    BtlActChr *c = BtlChar_Get(f);
+    if (Bt3TagTeam_Absent(f) || BtlChar_IsDead(c) || sFuseMerged[f]) {
+        return BTL_FUSE_MSG_PARTNER;
+    }
+    if (Bt3TagTeam_SeqMask(f) != 0 || Bt3TagTeam_AssistOf(f) >= 0 || Bt3TagTeam_GetClash(f) >= 0 || BtlRevive_PortActive(f) ||
+        BtlAct_PortChangeBusyOf(c) || (c->act.current >= 0xEC && c->act.current <= 0xF8)) {
+        return BTL_FUSE_MSG_BUSY;
+    }
+    return 0;
+}
+
+/* Fighter f may ask its teammate for a fusion now: 0 yes, else the reason (BTL_FUSE_MSG_*); -1 not a fusion matter. */
+static s32 BtlFuse_CanAsk(s32 f) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3NewMech_FusionOn(void);
+    extern s32 BtlChar_GetCount(void);
+    s32 t = f ^ 2, why;
+    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= 4 || t >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2)) {
+        return -1;
+    }
+    if (sFuseState[t] == BTL_FUSE_ASKING) {
+        return -1; /* (its teammate asked first: this input answers it, BtlFuse_PortInput) */
+    }
+    if (sFuseUsed[f % 2] || sFuseState[f] != BTL_FUSE_NONE || sFuseState[t] != BTL_FUSE_NONE) {
+        return BTL_FUSE_MSG_USED;
+    }
+    why = BtlFuse_Unfit(f);
+    if (why == BTL_FUSE_MSG_PARTNER) {
+        return -1; /* (itself out) */
+    }
+    if (why != 0) {
+        return why;
+    }
+    return BtlFuse_Unfit(t);
+}
+
+/* A CPU asks when its team is losing: its health or its teammate's under half and the enemies' total above theirs, after
+   the first 20 s of the fight. BT3_TEST_FUSE_CPU=<fighter> (testing): that CPU asks as soon as it can. */
+static s32 BtlFuse_CpuWants(s32 f) {
+    extern s32 BtlChar_GetFrame(void);
+    extern void BtlMember_PortGauges(void *chr, s32 *out);
+    extern int Bt3TagTeam_TeamHealth(int team);
+    extern char *getenv(const char *);
+    s32 a[6], b[6];
+    if (getenv("BT3_TEST_FUSE_CPU") != NULL) {
+        extern int atoi(const char *s);
+        return atoi(getenv("BT3_TEST_FUSE_CPU")) == f && BtlChar_GetFrame() >= 300;
+    }
+    if (BtlChar_GetFrame() < 600) {
+        return 0;
+    }
+    BtlMember_PortGauges(BtlChar_Get(f), a);
+    BtlMember_PortGauges(BtlChar_Get(f ^ 2), b);
+    return (a[0] * 2 < a[1] || b[0] * 2 < b[1]) && Bt3TagTeam_TeamHealth(f % 2) < Bt3TagTeam_TeamHealth((f % 2) ^ 1);
+}
+
+static void BtlFuse_Start(s32 f);
+
+/* The fusion input (HOLD R3 + Left / Up / Right) or a CPU's turn, from BtlAct_CheckFusionInput (btl_act_j.c) when the
+   fighter is free to decide: asks, or answers its teammate's request. Always 0 (no action queued here). */
+s32 BtlFuse_PortInput(BtlActChr *chr, s32 pressed) {
+    extern s32 BtlCharApi_IsInputInjected(s32 objId);
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 f = BtlRevive_Me(chr), t, why, cpu;
+    if (f < 0 || f >= 4) {
+        return 0;
+    }
+    t = f ^ 2;
+    cpu = BtlCharApi_IsInputInjected(chr->objId);
+    if (t < 4 && sFuseState[t] == BTL_FUSE_ASKING && sFusePartner[t] == f) { /* (its teammate asks: the answer) */
+        if ((!cpu && pressed) || (cpu && sFuseLeft[t] <= BT3_FUSION_ASK_FRAMES - BT3_FUSION_CPU_ACCEPT)) {
+            if (BtlFuse_Unfit(f) == 0 && BtlFuse_Unfit(t) == 0) {
+                if (BtlFuse_Trace()) {
+                    printf("bt3: fusion: fighter %d (%s) ACCEPTS fighter %d's fusion, fight frame %d%c", (int)f, cpu ? "CPU" : "player",
+                           (int)t, (int)BtlChar_GetFrame(), 10);
+                }
+                BtlFuse_Start(t);
+            }
+        }
+        return 0;
+    }
+    if (cpu ? !BtlFuse_CpuWants(f) : !pressed) {
+        return 0;
+    }
+    why = BtlFuse_CanAsk(f);
+    if (why < 0) {
+        return 0;
+    }
+    if (why > 0) {
+        if (!cpu) {
+            if (sFuseMsgLeft[f] == 0 && BtlFuse_Trace()) {
+                printf("bt3: fusion: fighter %d's request REFUSED (%s), fight frame %d%c", (int)f,
+                       why == BTL_FUSE_MSG_USED ? "already used by its team" : why == BTL_FUSE_MSG_PARTNER ? "teammate not available" : "busy",
+                       (int)BtlChar_GetFrame(), 10);
+            }
+            BtlFuse_Say(f, why);
+        }
+        return 0;
+    }
+    sFuseState[f] = BTL_FUSE_ASKING;
+    sFusePartner[f] = t;
+    sFuseLeft[f] = BT3_FUSION_ASK_FRAMES;
+    if (BtlFuse_Trace()) {
+        printf("bt3: fusion: fighter %d (%s) ASKS fighter %d (%s) for a fusion, fight frame %d%c", (int)f, cpu ? "CPU" : "player", (int)t,
+               BtlCharApi_IsInputInjected(BtlChar_Get(t)->objId) ? "CPU" : "player", (int)BtlChar_GetFrame(), 10);
+    }
+    return 0;
+}
+
+static void BtlFuse_Start(s32 f) {
+    extern void BtlAct_PortFormNow(void *chr, s32 *out);
+    extern void BtlAct_PortSetForm(void *chr, s32 chara, s32 costume, s32 variant);
+    extern s32 BtlAct_PortFusionChara(void *chr, s32 partnerChara);
+    extern void BtlMember_PortSetHealth(void *chr, s32 health);
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 t = sFusePartner[f], pf[3], chara;
+    BtlActChr *c = BtlChar_Get(f), *p = BtlChar_Get(t);
+
+    BtlAct_PortFormNow(c, sFuseOrig[f]);
+    BtlAct_PortFormNow(p, pf);
+    chara = BtlAct_PortFusionChara(c, pf[0]);
+    if (chara < 0) {
+        chara = BtlAct_PortFusionChara(p, sFuseOrig[f][0]);
+    }
+    sFuseChara[f] = chara;
+    BtlAct_PortSetForm(c, chara >= 0 ? chara : sFuseOrig[f][0], chara >= 0 ? 0 : sFuseOrig[f][1], chara >= 0 ? 0 : sFuseOrig[f][2]);
+    BtlAct_PortForce(f, 0xEC);
+    sFuseState[f] = BTL_FUSE_CHANGING;
+    sFuseSeen[f] = 0;
+    sFuseLeft[f] = 0;
+    sFuseUsed[f % 2] = 1;
+    /* the teammate: merged (vanishes; no health, hidden, out of everything) */
+    BtlChar_SetFxBit(p, 0xC);
+    BtlCharSnd_PlayCommon(p, 0x20);
+    BtlMember_PortSetHealth(p, 0);
+    BtlAct_PortForce(t, 0xEB);
+    sFuseMerged[t] = 1;
+    if (BtlFuse_Trace()) {
+        printf("bt3: fusion: START fighter %d (character %d) + fighter %d (character %d) -> %s %d; fighter %d merged (hidden), fight frame %d%c",
+               (int)f, (int)sFuseOrig[f][0], (int)t, (int)pf[0],
+               chara >= 0 ? "the game's fusion, character" : "no fusion of the game for this pair: itself, character",
+               (int)(chara >= 0 ? chara : sFuseOrig[f][0]), (int)t, (int)BtlChar_GetFrame(), 10);
+    }
+}
+
+/* Fusion bookkeeping, once a frame per fighter (BtlAct_Update, before its action). */
+static void BtlFuse_Frame(BtlActChr *chr) {
+    extern void BtlMember_PortGauges(void *chr, s32 *out);
+    extern void BtlMember_PortFuse(void *chr, s32 healthMax, s32 health, s32 ki);
+    extern void Bt3TagTeam_SetBuffExtra(int f, int v);
+    extern void BtlAct_PortSetForm(void *chr, s32 chara, s32 costume, s32 variant);
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern void BtlChar_PortWarp(void *c, Vec4 *pos);
+    extern s32 BtlChar_GetFrame(void);
+    extern int Bt3TagTeam_SeqMask(int i);
+    extern s32 BtlAct_PortChangeBusyOf(void *chr);
+    extern int printf(const char *, ...);
+    s32 f = BtlRevive_Me(chr), t, g[6];
+
+    if (f < 0 || f >= 4) {
+        return;
+    }
+    if (sFuseInitMax[f] == 0) { /* (the fight's initial health: its first frame) */
+        BtlMember_PortGauges(chr, g);
+        sFuseInitMax[f] = g[1];
+    }
+    if (sFuseMsgLeft[f] > 0) {
+        sFuseMsgLeft[f]--;
+    }
+    if (f == 0 && sFuseFlash > 0) {
+        sFuseFlash--;
+    }
+    if (sFuseFlash > 0) {
+        BtlChar_SetFlag(chr, 0xD2); /* (the defusion's flash, on every quadrant) */
+    }
+    t = sFusePartner[f];
+    switch (sFuseState[f]) {
+    case BTL_FUSE_ASKING:
+        if (--sFuseLeft[f] <= 0 || BtlFuse_Unfit(f) == BTL_FUSE_MSG_PARTNER || BtlFuse_Unfit(t) == BTL_FUSE_MSG_PARTNER) {
+            if (BtlFuse_Trace()) {
+                printf("bt3: fusion: fighter %d's request EXPIRED (no answer, or one of them is out), fight frame %d%c", (int)f,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+            BtlFuse_Say(f, BTL_FUSE_MSG_NOANSWER);
+            sFuseState[f] = BTL_FUSE_NONE;
+            sFusePartner[f] = -1;
+        }
+        break;
+    case BTL_FUSE_CHANGING:
+    case BTL_FUSE_UNCHANGING:
+        if (chr->act.current == 0xEC) {
+            sFuseSeen[f] = 1;
+            break;
+        }
+        if (!sFuseSeen[f] && sFuseLeft[f]++ < 30) {
+            break; /* (the forced action not taken yet) */
+        }
+        if (sFuseState[f] == BTL_FUSE_CHANGING) {
+            BtlMember_PortGauges(chr, g);
+            BtlMember_PortFuse(chr, sFuseInitMax[f] + sFuseInitMax[t], sFuseInitMax[f] + sFuseInitMax[t], g[3]);
+            Bt3TagTeam_SetBuffExtra(f, 1);
+            sFuseState[f] = BTL_FUSE_FUSED;
+            sFuseLeft[f] = BT3_FUSION_FRAMES;
+            {   /* BT3_TEST_FUSE_FRAMES=<n> (testing): a shorter fusion */
+                extern char *getenv(const char *);
+                extern int atoi(const char *s);
+                if (getenv("BT3_TEST_FUSE_FRAMES") != NULL) {
+                    sFuseLeft[f] = atoi(getenv("BT3_TEST_FUSE_FRAMES"));
+                }
+            }
+            if (BtlFuse_Trace()) {
+                char s0[160];
+                BtlRevive_Gauges(f, s0);
+                printf("bt3: fusion: fighter %d FUSED (action 0x%X, saw 0xEC %d): %s; ranks melee %+d defence %+d speed %+d beam %+d ki %+d over the armour's; %d frames, fight frame %d%c",
+                       (int)f, (int)chr->act.current, (int)sFuseSeen[f], s0, BtlFuse_PortRank(f, 0), BtlFuse_PortRank(f, 1),
+                       BtlFuse_PortRank(f, 2), BtlFuse_PortRank(f, 3), BtlFuse_PortRank(f, 4), (int)BT3_FUSION_FRAMES,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        } else {
+            Vec4 a, d;
+            BtlActChr *p = BtlChar_Get(t);
+            s32 side = 1;
+            BtlMember_PortGauges(chr, g);
+            BtlMember_PortFuse(chr, sFuseInitMax[f], sFuseInitMax[f], g[2]);
+            BtlMember_PortGauges(p, g);
+            BtlMember_PortFuse(p, sFuseInitMax[t], sFuseInitMax[t], g[2]);
+            BtlCharApi_GetBasePos(chr->objId, &a);
+            BtlAct_PortSafeSpot(p, &a, 1.0f, 0.0f, 80.0f, 0.0f, 0.0f, 0.0f, a.y, &side, &d);
+            BtlChar_PortWarp(p, &d);
+            BtlChar_SetFxBit(p, 0xC);
+            BtlCharSnd_PlayCommon(p, 0x20);
+            BtlAct_PortForce(t, 0xB);
+            sFuseMerged[t] = 0;
+            sFuseDebuff[f] = sFuseDebuff[t] = 1;
+            sFuseState[f] = BTL_FUSE_NONE;
+            sFusePartner[f] = -1;
+            if (BtlFuse_Trace()) {
+                char s0[160], s1[160];
+                BtlRevive_Gauges(f, s0);
+                BtlRevive_Gauges(t, s1);
+                printf("bt3: fusion: DEFUSED: fighter %d %s; fighter %d back at (%d, %d, %d) %s; both debuffed (melee %+d defence %+d beam %+d) until the match ends, fight frame %d%c",
+                       (int)f, s0, (int)t, (int)d.x, (int)d.y, (int)d.z, s1, BtlFuse_PortRank(f, 0), BtlFuse_PortRank(f, 1),
+                       BtlFuse_PortRank(f, 3), (int)BtlChar_GetFrame(), 10);
+            }
+        }
+        break;
+    case BTL_FUSE_FUSED:
+        if (BtlChar_IsDead(chr)) {
+            break; /* (knocked out while fused: its team is out, the fight ends) */
+        }
+        BtlMember_AddKi(chr, BT3_FUSION_KI_PER_FRAME);
+        if (sFuseLeft[f] > 0) {
+            sFuseLeft[f]--;
+            if (BtlFuse_Trace() && sFuseLeft[f] % 300 == 0) {
+                char s0[160];
+                BtlRevive_Gauges(f, s0);
+                printf("bt3: fusion: fighter %d fused, %d s left: %s, fight frame %d%c", (int)f, (int)(sFuseLeft[f] / 30), s0,
+                       (int)BtlChar_GetFrame(), 10);
+            }
+            break;
+        }
+        /* (the minute is over: defused as soon as it is free -- neutral or moving, not in a sequence or a model change) */
+        if (!BtlChar_IsFree(chr) || Bt3TagTeam_SeqMask(f) != 0 || BtlAct_PortChangeBusyOf(chr) ||
+            !(chr->act.current == 0xB || (chr->act.current >= 0xC && chr->act.current <= 0x1E))) {
+            break;
+        }
+        Bt3TagTeam_SetBuffExtra(f, 0);
+        sFuseFlash = BT3_FUSION_FLASH_FRAMES;
+        if (BtlFuse_Trace()) {
+            printf("bt3: fusion: fighter %d's minute is over: DEFUSION starts (%s), flash on every quadrant, fight frame %d%c", (int)f,
+                   sFuseChara[f] >= 0 ? "back to its own character" : "no character change", (int)BtlChar_GetFrame(), 10);
+        }
+        sFuseState[f] = BTL_FUSE_UNCHANGING;
+        sFuseSeen[f] = 0;
+        sFuseLeft[f] = 0;
+        if (sFuseChara[f] >= 0) {
+            BtlAct_PortSetForm(chr, sFuseOrig[f][0], sFuseOrig[f][1], sFuseOrig[f][2]);
+            BtlAct_PortForce(f, 0xEC);
+        } else {
+            sFuseSeen[f] = 1; /* (no model change: done at once, next frame) */
+        }
+        break;
+    }
+}
+
+/* (the overlay, through BtlRevive_PortText) fusion text for fighter f, NULL none. */
+static const char *BtlFuse_Text(s32 f, s32 *warn) {
+    static char buf[48];
+    extern int sprintf(char *s, const char *fmt, ...);
+    s32 k;
+    *warn = 0;
+    for (k = 0; k < 4; k++) {
+        if (sFuseState[k] == BTL_FUSE_ASKING && sFusePartner[k] == f) {
+            sprintf(buf, "HOLD R3 + UP  ACCEPT FUSION  %d", (int)((sFuseLeft[k] + 29) / 30));
+            return buf;
+        }
+    }
+    if (sFuseState[f] == BTL_FUSE_ASKING) {
+        return "FUSION: WAITING FOR YOUR PARTNER";
+    }
+    if (sFuseState[f] == BTL_FUSE_FUSED) {
+        sprintf(buf, "FUSION  %d:%02d", (int)(sFuseLeft[f] / 1800), (int)(sFuseLeft[f] / 30 % 60));
+        return buf;
+    }
+    if (sFuseMsgLeft[f] > 0 && sFuseMsg[f] > 0) {
+        *warn = 1;
+        switch (sFuseMsg[f]) {
+            case BTL_FUSE_MSG_USED:
+                return "FUSION: ALREADY USED BY YOUR TEAM";
+            case BTL_FUSE_MSG_PARTNER:
+                return "FUSION: YOUR PARTNER CANNOT FUSE";
+            case BTL_FUSE_MSG_NOANSWER:
+                return "FUSION: NO ANSWER";
+            default:
+                return "FUSION: NOT NOW";
+        }
+    }
+    return NULL;
+}
+
+static void BtlFuse_Reset(void) {
+    s32 f;
+    for (f = 0; f < 4; f++) {
+        sFuseState[f] = BTL_FUSE_NONE;
+        sFusePartner[f] = -1;
+        sFuseLeft[f] = sFuseSeen[f] = sFuseMerged[f] = sFuseDebuff[f] = sFuseInitMax[f] = 0;
+        sFuseChara[f] = -1;
+        sFuseMsg[f] = sFuseMsgLeft[f] = 0;
+    }
+    sFuseUsed[0] = sFuseUsed[1] = 0;
+    sFuseFlash = 0;
+    {
+        extern void Bt3TagTeam_SetBuffExtra(int f, int v);
+        for (f = 0; f < 4; f++) {
+            Bt3TagTeam_SetBuffExtra(f, 0);
+        }
+    }
+}
 #endif
 
 void BtlAct_Update(BtlActChr *chr) {
@@ -2272,6 +2697,7 @@ void BtlAct_Update(BtlActChr *chr) {
         return;
     }
     BtlRevive_Frame(chr); /* (part 94) */
+    BtlFuse_Frame(chr);   /* (part 95) */
 #endif
     BtlChar_SetStage(chr, 4);
     if (tbl[act->current] != NULL) {

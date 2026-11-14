@@ -366,6 +366,13 @@ void BtlMember_PortRevive(BtlMemberChr *chr, s32 div, s32 ki, s32 blast) {
     g->ki = ki < g->kiMax ? ki : g->kiMax;
     g->blast = blast < g->blastMax ? blast : g->blastMax;
 }
+/* (part 95, the teammate fusion) the active member's health maximum and health set (health capped), ki as given (capped). */
+void BtlMember_PortFuse(BtlMemberChr *chr, s32 healthMax, s32 health, s32 ki) {
+    BtlMemberGauge *g = BtlMember_GetActiveGauge(chr);
+    g->healthMax = healthMax > 0 ? healthMax : g->healthMax;
+    g->health = health < g->healthMax ? health : g->healthMax;
+    g->ki = ki < g->kiMax ? ki : g->kiMax;
+}
 /* (part 94, traces) the active member's gauges: health, its maximum, ki, its maximum, blast stock, its maximum. */
 void BtlMember_PortGauges(BtlMemberChr *chr, s32 *out) {
     BtlMemberGauge *g = BtlMember_GetActiveGauge(chr);

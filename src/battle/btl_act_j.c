@@ -396,10 +396,66 @@ s32 BtlAct_CanFuse(BtlActJChr *chr, s32 index, s32 needBlast, s32 needAllowed, s
     return 1;
 }
 
+#ifdef PORT
+/* (part 95, the teammate fusion, btl_char_action.c) the character fighter chr fuses into with a teammate whose character is
+   partnerChara: its own fusion table (the game's fusionNo / fusionMember), -1 when the pair is not one of the game's. */
+s32 BtlAct_PortFusionChara(BtlActJChr *chr, s32 partnerChara) {
+    s32 index, n, chara;
+    for (index = 0; index < 3; index++) {
+        chara = BtlParam_GetUnkB4(chr, index);
+        if (chara == 0xFF) {
+            continue;
+        }
+        for (n = 0; n < 4; n++) {
+            if (BtlParam_GetUnkBA(chr, index, n) == partnerChara) {
+                return chara;
+            }
+        }
+    }
+    return -1;
+}
+/* (part 95) the fighter's character, costume and variant now (to come back to them), into out[0..2]. */
+void BtlAct_PortFormNow(BtlActJChr *chr, s32 *out) {
+    out[0] = BtlMember_GetActive(chr)->chara;
+    out[1] = BtlMember_GetActive(chr)->costume;
+    out[2] = BtlMember_GetActiveGauge(chr)->variant;
+}
+/* (part 95) a form change to (chara, costume, variant) filled as a transformation's (BtlAct_QueueTransform), for action
+   0xEC: free, no blast cost. The caller forces the action. */
+void BtlAct_PortSetForm(BtlActJChr *chr, s32 chara, s32 costume, s32 variant) {
+    chr->form.index = 0;
+    chr->form.chara = chara;
+    chr->form.costume = costume;
+    chr->form.cost = 0;
+    chr->form.partner = -1;
+    chr->form.kind = 0;
+    chr->form.unk24 = -1;
+    chr->form.unk28 = 0;
+    chr->form.variant = variant;
+    chr->form.animChara = chara;
+    chr->form.unk1C = chara;
+    chr->form.voiceChara = chara;
+}
+/* (part 95) 1 while another fighter's model change is pending (part 60): no fusion / defusion may start. */
+s32 BtlAct_PortChangeBusyOf(BtlActJChr *chr) {
+    return BtlAct_PortChangeBusy(chr);
+}
+#endif
+
 /* Fusion inputs: 104..106 (R3 held 12 frames with left / up / right) = fusion index 0..2. */
 s32 BtlAct_CheckFusionInput(BtlActJChr *chr) {
     s32 partner;
     s32 index = -1;
+#ifdef PORT
+    {   /* (part 95) Tag Team: the same input asks the teammate for a fusion, or answers its request (btl_char_action.c) */
+        extern int Bt3TagTeam_Enabled(void);
+        extern s32 BtlFuse_PortInput(void *chr, s32 pressed);
+        if (Bt3TagTeam_Enabled()) {
+            s32 pressed = BtlInput_TestAction(chr, 0x68, 1) || BtlInput_TestAction(chr, 0x69, 1) || BtlInput_TestAction(chr, 0x6A, 1);
+            return BtlFuse_PortInput(chr, pressed);
+        }
+    }
+#endif
 
     if (BtlInput_TestAction(chr, 0x68, 1)) {
         index = 0;
