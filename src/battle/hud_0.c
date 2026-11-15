@@ -372,6 +372,36 @@ static void PauseMenu_PortLobby(void) {
 }
 
 /* The form of the menu for the pad it runs for (a lobby's match only). */
+/* (part 106, ROADMAP_MASTER phase D: "the pause's skill list shows the leader's") the object whose skill list the pause /
+   result menu of controller `pad` shows. The original takes the SIDE's object by pad number (BattleSide_GetObjId(pad)):
+   with Tag Team's match setup a human on fighter 2 / 3 (its pad 0 or 1) saw fighter 0's / 1's list -- even the rival
+   team's. Now the fighter that pad controls (bt3_match.c Bt3Match_Pad), its real object; the original otherwise (no
+   match setup, or no fighter on that pad). BT3_TRACE_PAUSE=1 (testing) prints the choice. */
+static s32 PauseMenu_PortSkillObj(s32 pad) {
+    extern int Bt3TagTeam_Enabled(void), Bt3Match_Active(void), Bt3Match_Pad(int f), Bt3TagTeam_Absent(int f);
+    extern int Bt3TagTeam_GetRealObjId(int f);
+    extern s32 BtlChar_GetCount(void);
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    static s32 said = -1;
+    s32 f, obj = BattleSide_GetObjId(pad), who = -1;
+    if (Bt3TagTeam_Enabled() && Bt3Match_Active()) {
+        for (f = 0; f < 4 && f < BtlChar_GetCount(); f++) {
+            if (Bt3Match_Pad(f) == pad && !Bt3TagTeam_Absent(f)) {
+                who = f;
+                obj = Bt3TagTeam_GetRealObjId(f);
+                break;
+            }
+        }
+    }
+    if (getenv("BT3_TRACE_PAUSE") != NULL && said != pad * 16 + who + 1) {
+        said = pad * 16 + who + 1;
+        printf("bt3: pause: pad %d shows the skill list of fighter %d (object %d; the side's object %d)%c", (int)pad, (int)who,
+               (int)obj, (int)BattleSide_GetObjId(pad), 10);
+    }
+    return obj;
+}
+
 static void PauseMenu_PortLobbyPick(BtlMenu *menu, s32 pad) {
     extern int Port_NetLobbyOwnerSide(void);
     s32 owner = Port_NetLobbyOwnerSide(), mine;
@@ -475,7 +505,11 @@ s32 PauseMenu_Update(s32 pad, s32 which) {
 #ifdef PORT
     PauseMenu_PortLobbyPick(menu, pad);
 #endif
+#ifdef PORT
+    BtlMenu_SetScript(BtlObj_Get(PauseMenu_PortSkillObj(pad))->skillText);
+#else
     BtlMenu_SetScript(BtlObj_Get(BattleSide_GetObjId(pad))->skillText);
+#endif
     set = BattleResult_Set;
     if (BtlMenu_Update(which, NULL, menu, pad)) {
         Battle_GetWork()->flags &= ~BATTLE_FLAG_PAUSE;
