@@ -2066,7 +2066,10 @@ static void tech_tab(void) {
             }
             ImGui::EndCombo();
         }
-        ImGui::TextDisabled("Takes effect when the next fight starts. Not used online.");
+        // (part 112: say exactly when a change counts)
+        ImGui::TextDisabled("Fusion time and Fusion buffs: from the next fusion, even in the fight in progress.");
+        ImGui::TextDisabled("The others: from the next battle started from the menus (\"Fight again\" keeps the rules).");
+        ImGui::TextDisabled("Not used online.");
     }
 }
 

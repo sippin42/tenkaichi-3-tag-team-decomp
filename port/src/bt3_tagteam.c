@@ -1766,6 +1766,12 @@ static int Bt3TagTeam_LoneFighter(void) {
     }
     for (t = 0; t < 2; t++) {
         if (alive[t] == 1 && alive[t ^ 1] == 2) {
+            /* (part 112, the user: "the buff icons always show with the fusion") a fused fighter is alone only because its
+               teammate is absorbed: with the fusion's buffs off it gets no lone fighter's armour and ranks (and no icons) */
+            extern int BtlFuse_PortMerged(int f), Bt3NewMech_FusionBuffs(void);
+            if (who[t] >= 0 && BtlFuse_PortMerged(who[t] ^ 2) && !Bt3NewMech_FusionBuffs()) {
+                return -1;
+            }
             return who[t];
         }
     }

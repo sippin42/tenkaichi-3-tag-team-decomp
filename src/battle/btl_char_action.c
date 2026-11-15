@@ -2641,6 +2641,15 @@ static void BtlFuse_Start(s32 f) {
         return;
     }
     sFuseChara[f] = chara;
+    {   /* (part 112) the fusion's time and buffs as F1 says NOW (a change made during the fight counts for this fusion) */
+        extern void Bt3NewMech_FusionRefresh(void);
+        extern int Bt3NewMech_FusionFrames(void), Bt3NewMech_FusionBuffs(void);
+        Bt3NewMech_FusionRefresh();
+        if (BtlFuse_Trace()) {
+            printf("bt3: fusion: rules for this fusion: time %d frames (0 = no limit), buffs %s, fight frame %d%c",
+                   Bt3NewMech_FusionFrames(), Bt3NewMech_FusionBuffs() ? "on" : "off", (int)BtlChar_GetFrame(), 10);
+        }
+    }
     {   /* (part 104) the photo of both, before anything is spent or merged */
         extern void BtlMember_PortGauges(void *chr, s32 *out);
         s32 k, w, g[6];

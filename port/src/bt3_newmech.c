@@ -55,6 +55,22 @@ void Bt3NewMech_SetHostValue(int value) {
     sHostValue = value < 0 ? -1 : value != 0;
 }
 
+/* (part 108) the fusion's time (seconds: 30, 60, 0 = no limit; anything else -> 30) and buffs: the settings
+   fusion_time / fusion_buffs (F1 > Tech > Tag Team rules), BT3_FUSION_TIME / BT3_FUSION_BUFFS overriding them; online the
+   defaults. Taken when a fight starts and (part 112, the user: "the menu does not listen to me") again each time a
+   fusion is accepted (btl_char_action.c BtlFuse_Start): a change made in F1 during a fight applies to that fight's next
+   fusion. The values stay fixed while a fusion lasts (its ranks, countdown and the debuff after it). Game state. */
+void Bt3NewMech_FusionRefresh(void) {
+    const char *tenv = getenv("BT3_FUSION_TIME"), *benv = getenv("BT3_FUSION_BUFFS");
+    int secs = tenv != 0 && tenv[0] != '\0' ? atoi(tenv) : Port_Setting("fusion_time", 30);
+    sFusionFrames = secs == 60 ? 1800 : secs == 0 ? 0 : BT3_FUSION_FRAMES;
+    sFusionBuffs = (benv != 0 && benv[0] != '\0' ? atoi(benv) : Port_Setting("fusion_buffs", 1)) != 0;
+    if (Port_NetSession() || Port_NetActive()) {
+        sFusionFrames = BT3_FUSION_FRAMES; /* (online the fusion is off anyway; the defaults if it ever is not) */
+        sFusionBuffs = 1;
+    }
+}
+
 void Bt3NewMech_BeginFight(void) {
     int on;
     const char *env = getenv("BT3_NEW_MECH");
@@ -88,16 +104,7 @@ void Bt3NewMech_BeginFight(void) {
                 sFusion = Port_Setting("fusion", 1) != 0;
             }
         }
-        {   /* (part 108) the fusion's time (seconds: 30, 60, 0 = no limit; anything else -> 30) and buffs */
-            const char *tenv = getenv("BT3_FUSION_TIME"), *benv = getenv("BT3_FUSION_BUFFS");
-            int secs = tenv != 0 && tenv[0] != '\0' ? atoi(tenv) : Port_Setting("fusion_time", 30);
-            sFusionFrames = secs == 60 ? 1800 : secs == 0 ? 0 : BT3_FUSION_FRAMES;
-            sFusionBuffs = (benv != 0 && benv[0] != '\0' ? atoi(benv) : Port_Setting("fusion_buffs", 1)) != 0;
-            if (Port_NetSession() || Port_NetActive()) {
-                sFusionFrames = BT3_FUSION_FRAMES; /* (online the fusion is off anyway; the defaults if it ever is not) */
-                sFusionBuffs = 1;
-            }
-        }
+        Bt3NewMech_FusionRefresh(); /* (part 108; part 112: taken again when a fusion is accepted) */
         {   /* (part 105) a CPU's own clash assist: its own setting `assist_cpu` (default on; the players' assist itself is
                not an option, ROADMAP); BT3_ASSIST_CPU=0/1 overrides; online off (no CPUs there) */
             const char *aenv = getenv("BT3_ASSIST_CPU");

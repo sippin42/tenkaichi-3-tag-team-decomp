@@ -70,6 +70,7 @@ int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight 
    (no limit: fused until the fight ends), fusion_buffs = 1 (default) / 0; BT3_FUSION_TIME / BT3_FUSION_BUFFS for one
    run. Taken once per fight with the rest; off online with the fusion itself. */
 int Bt3NewMech_FusionFrames(void);          /* fused time in fight frames for this fight, 0 = no limit */
+void Bt3NewMech_FusionRefresh(void);       /* (part 112) take the fusion settings again (a fusion was accepted) */
 int Bt3NewMech_FusionBuffs(void);           /* 1: the fused fighter's ranks, armour and fast ki; 0: none */
 
 /* Part 95, the teammate fusion (its own option: fusion=1 default ON, BT3_FUSION=0/1 for one run; Tag Team only; off
