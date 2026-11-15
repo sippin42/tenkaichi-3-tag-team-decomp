@@ -270,6 +270,22 @@ int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
     return 1;
 }
 
+/* (part 100, src/battle/btl_ai_*.c AI_OPP) the object the AI of the fighter of object objId takes as its opponent: the
+   object of that fighter's own target (Bt3TagTeam_GetOpponent: its chosen target alive, else the same-slot enemy, else
+   the other), not objId ^ 1 (the 1 vs 1 original: with four fighters, after a knock-out or a fusion, that could be a
+   hidden fighter with no health while the AI's sight and distance followed the real target). Tag Team off: objId ^ 1. */
+int BtlAi_PortOpp(int objId) {
+    int f;
+    if (!Bt3TagTeam_Enabled()) {
+        return objId ^ 1;
+    }
+    f = Bt3TagTeam_FighterOfObj(objId);
+    if (f < 0 || f >= 4) {
+        return objId ^ 1;
+    }
+    return Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(f));
+}
+
 /* (part 97, the fusion's timer, gs/ui.cpp) frames of fusion left of the fighter view v shows when it is fused (its own
    view, its merged teammate's that watches it, a spectator's), -1 otherwise. Reads the game's state only. */
 int Bt3TagTeam_FusionTimerView(int v) {

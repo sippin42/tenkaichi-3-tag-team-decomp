@@ -1938,6 +1938,14 @@ s32 BtlRevive_PortTry(BtlActChr *chr) {
     free = BtlChar_IsFree(chr) && !(BtlAnim_GetFlags(BtlAnim_GetId(chr)) & 0x10) &&
            !(chr->act.current >= 0xBD && chr->act.current <= 0xCC);
     if (BtlCharApi_IsInputInjected(chr->objId)) { /* (a CPU: the simple rule) */
+        /* (part 100) only a CPU whose AI runs decides; one with its AI off (BT3_MATCH_AI=0 / ":noai") never revives
+           by itself. BT3_TEST_REVIVE_CPU=<fighter> (TESTING ONLY): that CPU revives by the rule all the same. */
+        extern int Bt3Match_NoAi(int f);
+        extern char *getenv(const char *);
+        extern int atoi(const char *s);
+        if (Bt3Match_NoAi(f) && !(getenv("BT3_TEST_REVIVE_CPU") != NULL && atoi(getenv("BT3_TEST_REVIVE_CPU")) == f)) {
+            return 0;
+        }
         /* (the decision frames it could revive in are counted since its teammate went down, not only in a row: a CPU
            that fights is in a decision with skill 1 allowed only now and then; headless test, part 94: in a row it
            never got there in 2000 frames of a real fight, and spent its points on its own skills meanwhile) */
@@ -2442,6 +2450,7 @@ static s32 BtlFuse_CanAsk(s32 f, s32 row) {
    the first 20 s of the fight; the row: the first the game allows. BT3_TEST_FUSE_CPU=<fighter> (testing): that CPU asks
    as soon as it can (from frame 300). Returns the row, -1 none. */
 static s32 BtlFuse_CpuWants(s32 f) {
+    extern int Bt3Match_NoAi(int f);
     extern s32 BtlChar_GetFrame(void);
     extern void BtlMember_PortGauges(void *chr, s32 *out);
     extern int Bt3TagTeam_TeamHealth(int team);
@@ -2451,8 +2460,10 @@ static s32 BtlFuse_CpuWants(s32 f) {
     if (!BtlFuse_PairFuses(f)) {
         return -1;
     }
-    if (getenv("BT3_TEST_FUSE_CPU") != NULL) {
+    if (getenv("BT3_TEST_FUSE_CPU") != NULL) { /* (TESTING ONLY: forced, AI on or off) */
         want = atoi(getenv("BT3_TEST_FUSE_CPU")) == f && BtlChar_GetFrame() >= 300;
+    } else if (Bt3Match_NoAi(f)) { /* (part 100: a CPU with its AI off decides nothing by itself) */
+        want = 0;
     } else {
         BtlMember_PortGauges(BtlChar_Get(f), a);
         BtlMember_PortGauges(BtlChar_Get(f ^ 2), b);
@@ -2484,11 +2495,15 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
     cpu = BtlCharApi_IsInputInjected(chr->objId);
     if (t < 4 && sFuseState[t] == BTL_FUSE_ASKING && sFusePartner[t] == f) { /* (its teammate asks: the answer) */
         s32 wait = BT3_FUSION_CPU_ACCEPT;
-        {   /* BT3_TEST_FUSE_CPU_ACCEPT=<frames> (testing): a CPU teammate answers later (to see the prompt longer) */
+        {   /* BT3_TEST_FUSE_CPU_ACCEPT=<frames> (TESTING ONLY): a CPU teammate answers after that many frames, its AI on or
+               off. (part 100) Without it, a CPU with its AI off (":noai") never accepts by itself. */
             extern char *getenv(const char *);
             extern int atoi(const char *s);
+            extern int Bt3Match_NoAi(int f);
             if (getenv("BT3_TEST_FUSE_CPU_ACCEPT") != NULL) {
                 wait = atoi(getenv("BT3_TEST_FUSE_CPU_ACCEPT"));
+            } else if (cpu && Bt3Match_NoAi(f)) {
+                wait = 1000000;
             }
         }
         if ((!cpu && dir == sFuseRow[t]) || (cpu && sFuseLeft[t] <= BT3_FUSION_ASK_FRAMES - wait)) {

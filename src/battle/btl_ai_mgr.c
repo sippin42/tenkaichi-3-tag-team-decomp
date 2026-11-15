@@ -6,6 +6,16 @@
 #include "sys/rand.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
+#ifdef PORT
+/* (part 100, ROADMAP §2 "the AI reacts to objId ^ 1 while its sight / distance follow its real target"): with Tag Team the
+   AI's opponent reads take the object of the fighter's own target (bt3_tagteam.c BtlAi_PortOpp); objId ^ 1 otherwise,
+   as the original. After a fusion the rival whose objId ^ 1 was the absorbed (hidden, no health) fighter kept reading
+   that one's place and state while it chased the fused fighter: it pushed forward and acted on the wrong fighter. */
+extern int BtlAi_PortOpp(int objId);
+#define AI_OPP(o) BtlAi_PortOpp(o)
+#else
+#define AI_OPP(o) ((o) ^ 1)
+#endif
 #endif
 
 /*
@@ -366,6 +376,37 @@ void BtlAiMgr_Update(void) {
                     }
                 }
             }
+            {   /* BT3_TRACE_AIDIR=1 (testing, part 100: "the AI sometimes keeps pushing forward"): a CPU whose AI
+                   sends the SAME direction (d-pad bits or the stick's quadrant) for more than 90 AI frames in a row is
+                   reported (at 90, then every 300 while it lasts) with what it was doing: its action, its target (the
+                   port's opponent) and whether that one is down / hidden, the object the AI's own opponent reads use (the
+                   raw objId ^ 1 of the original, and the AI_OPP object since part 100) and whether that one is down /
+                   hidden, the distance and sight. To stdout (game code: no host pointers kept). Reads the state only. */
+                static s32 aiDirOn = -1, run[4], last[4];
+                if (aiDirOn < 0) {
+                    aiDirOn = getenv("BT3_TRACE_AIDIR") != NULL;
+                }
+                if (aiDirOn && i < 4) {
+                    s32 key = (s32)(s->out.buttons & 0xF0) | (s->out.stickX > 0.5f ? 0x100 : 0) | (s->out.stickX < -0.5f ? 0x200 : 0) |
+                              (s->out.stickY > 0.5f ? 0x400 : 0) | (s->out.stickY < -0.5f ? 0x800 : 0);
+                    run[i] = key != 0 && key == last[i] ? run[i] + 1 : 0;
+                    last[i] = key;
+                    if (run[i] == 90 || (run[i] > 90 && (run[i] - 90) % 300 == 0)) {
+                        extern int Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_IsOut(int i);
+                        extern s32 BtlAct_GetCurrent(void *chr);
+                        extern s32 BtlChar_TestFlag(void *chr, s32 bit);
+                        extern int sprintf(char *s, const char *fmt, ...);
+                        char line[400];
+                        s32 opp = Bt3TagTeam_GetOpponent(i), raw = Bt3TagTeam_FighterOfObj(s->objId ^ 1);
+                        sprintf(line, "bt3: aidir: fight frame %d fighter %d (obj %d) holds direction 0x%X for %d AI frames: action 0x%X; target %d (out %d, hidden %d); the original's raw opponent obj %d = fighter %d (out %d, hidden %d); the AI's opponent obj now %d; dist %d sight %d\n",
+                                (int)BtlChar_GetFrame(), (int)i, (int)s->objId, (unsigned)key, (int)run[i], (int)BtlAct_GetCurrent((void *)BtlChar_Get(i)),
+                                (int)opp, opp >= 0 ? Bt3TagTeam_IsOut(opp) : -1, opp >= 0 ? (int)BtlChar_TestFlag((void *)BtlChar_Get(opp), 0xB) : -1,
+                                (int)(s->objId ^ 1), (int)raw, raw >= 0 ? Bt3TagTeam_IsOut(raw) : -1,
+                                raw >= 0 ? (int)BtlChar_TestFlag((void *)BtlChar_Get(raw), 0xB) : -1, (int)AI_OPP(s->objId), (int)gBtlAi->dist, (int)gBtlAi->sight);
+                        printf("%s", line);
+                    }
+                }
+            }
             if (on && gBtlAi->frame % 60 == 0) {
                 printf("bt3: ai: frame %d fighter %d obj %d injected %d param %d buttons 0x%x stick %d %d opp %d | level %d type %d depth %d phase %d step %d timer %d flags 0x%x ruleSet %d cooldown %d dist %d sight %d%c",
                        (int)BtlChar_GetFrame(), (int)i, (int)s->objId, (int)BtlCharApi_IsInputInjected(s->objId),
@@ -397,7 +438,7 @@ s32 BtlAiMove_PickDir(BtlAiWork *s, s32 mode) {
     f32 rad = BtlStage_GetInnerRadius() - 100.0f;
 
     BtlCharApi_GetPos(s->objId, &pos);
-    BtlCharApi_GetPos(s->objId ^ 1, &opp);
+    BtlCharApi_GetPos(AI_OPP(s->objId), &opp);
     list = &cand;
     list->v[0] = 0;
     if (mode == 2) {
@@ -405,7 +446,7 @@ s32 BtlAiMove_PickDir(BtlAiWork *s, s32 mode) {
             cand.v[1] = 1;
             n = 2;
         }
-        if (pos.y < BtlCharApi_GetGroundY(s->objId) - 20.0f || opp.y < BtlCharApi_GetGroundY(s->objId ^ 1) - 20.0f) {
+        if (pos.y < BtlCharApi_GetGroundY(s->objId) - 20.0f || opp.y < BtlCharApi_GetGroundY(AI_OPP(s->objId)) - 20.0f) {
             list->v[n++] = 2;
         }
     }
@@ -455,7 +496,7 @@ void BtlAiMove_CalcTarget(BtlAiWork *s) {
 
     BtlCharApi_GetPos(s->objId, &pos);
     a = pos;
-    BtlCharApi_GetPos(s->objId ^ 1, &opp);
+    BtlCharApi_GetPos(AI_OPP(s->objId), &opp);
     a.y = pos.y;
     Vec3_Sub(&dir, &a, &opp);
     Vec3_Normalize(&dir, &dir);
@@ -613,7 +654,7 @@ s32 BtlAiMove_Check(BtlAiWork *s) {
             m->remain = Vec3_Length(&d);
         }
         if (m->pathTimer == 0) {
-            BtlCharApi_GetPos(s->objId ^ 1, &opp);
+            BtlCharApi_GetPos(AI_OPP(s->objId), &opp);
             Vec3_Sub(&d, &opp, (BtlAiVec *)path);
             if (50.0f < Vec3_Length(&d)) {
                 if (BtlAiMove_BuildPath(s)) {
@@ -668,7 +709,7 @@ void BtlAiMove_Steer(BtlAiWork *s, BtlAiVec *to, s32 kind) {
     cls = tbl->actClass[BtlCharApi_GetUnk974(side)];
     fly = BtlCharApi_TestFlag0F(s->objId);
     BtlCharApi_GetPos(s->objId, &pos);
-    BtlCharApi_GetPos(s->objId ^ 1, &opp);
+    BtlCharApi_GetPos(AI_OPP(s->objId), &opp);
     dy = to->y - pos.y;
     Vec3_Sub(&d, to, &pos);
     d.y = d.w = 0.0f;
@@ -712,7 +753,7 @@ void BtlAiMove_Steer(BtlAiWork *s, BtlAiVec *to, s32 kind) {
     if (cls == 11) {
         press &= ~BTLAI_BTN_DASH;
     }
-    if (BtlCharApi_TestFlag0F(s->objId) && !BtlCharApi_TestFlag0F(s->objId ^ 1)) {
+    if (BtlCharApi_TestFlag0F(s->objId) && !BtlCharApi_TestFlag0F(AI_OPP(s->objId))) {
         if (pos.y > opp.y) {
             hold |= BTLAI_BTN_ASCEND;
         }

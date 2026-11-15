@@ -65,7 +65,7 @@ int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight 
 /* Part 95, the teammate fusion (its own option: fusion=1 default ON, BT3_FUSION=0/1 for one run; Tag Team only; off
    online). The rule: src/battle/btl_char_action.c "Part 95". The numbers (ranks: the game's level curves, each added
    to the fighter's own level and clamped to -20..80 as the lone fighter's buffs, bt3_tagteam.c): */
-#define BT3_FUSION_FRAMES        1800 /* fused for 1 minute (fight frames) */
+#define BT3_FUSION_FRAMES        900  /* fused for 30 s (fight frames; part 100, the user: 1 minute was too long) */
 #define BT3_FUSION_ASK_FRAMES    150  /* the teammate has 5 s to accept */
 #define BT3_FUSION_CPU_ACCEPT    15   /* a CPU teammate accepts after 0.5 s (when it is free) */
 #define BT3_FUSION_KI_PER_FRAME  400  /* fused: ki given every frame (12000 a second: 0.6 bar) */
