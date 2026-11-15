@@ -2349,6 +2349,12 @@ int BtlFuse_PortRank(int f, int kind) {
     return sFuseDebuff[f] ? kDebuff[kind] : 0;
 }
 
+/* (part 97, hud_a.c Hud_PortDrawFusionTimer) frames of fusion left for fighter f while fused, -1 otherwise. Reads
+   this file's statics only (the HUD asks it at any time). */
+s32 BtlFuse_PortTimer(s32 f) {
+    return f >= 0 && f < 4 && sFuseState[f] == BTL_FUSE_FUSED ? sFuseLeft[f] : -1;
+}
+
 /* (hud_a.c, the partner's quadrant) the row a teammate asks fighter f to answer (0 Left, 1 Up, 2 Right), -1 none;
    *accepted: 1 for the frames the game's "accepted" animation plays. */
 s32 BtlFuse_PortPrompt(s32 f, s32 *accepted) {
@@ -2748,10 +2754,7 @@ static const char *BtlFuse_Text(s32 f, s32 *warn) {
     if (sFuseState[f] == BTL_FUSE_ASKING) {
         return "FUSION: WAITING FOR YOUR PARTNER";
     }
-    if (sFuseState[f] == BTL_FUSE_FUSED) {
-        sprintf(buf, "FUSION  %d:%02d", (int)(sFuseLeft[f] / 1800), (int)(sFuseLeft[f] / 30 % 60));
-        return buf;
-    }
+    (void)buf; /* (part 97: the fused countdown is the game-font timer of hud_a.c, BtlFuse_PortTimer) */
     if (sFuseMsgLeft[f] > 0 && sFuseMsg[f] > 0) {
         *warn = 1;
         switch (sFuseMsg[f]) {

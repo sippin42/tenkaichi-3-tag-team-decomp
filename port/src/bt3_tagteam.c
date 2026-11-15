@@ -247,6 +247,17 @@ const char *Bt3TagTeam_RevivePromptView(int v, int *warn) {
     return BtlRevive_PortText(f, warn);
 }
 
+/* (part 97, the fusion's timer, gs/ui.cpp) frames of fusion left of the fighter view v shows when it is fused (its own
+   view, its merged teammate's that watches it, a spectator's), -1 otherwise. Reads the game's state only. */
+int Bt3TagTeam_FusionTimerView(int v) {
+    extern int BtlFuse_PortTimer(int f);
+    extern int Bt3TagTeam_ViewFighter(int view);
+    if (!Bt3TagTeam_Enabled() || v < 0 || v >= 4 || !Bt3TagTeam_ViewShown(v)) {
+        return -1;
+    }
+    return BtlFuse_PortTimer(Bt3TagTeam_ViewFighter(v));
+}
+
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
     extern void EftDet_PortAssistCleanup(int f);
