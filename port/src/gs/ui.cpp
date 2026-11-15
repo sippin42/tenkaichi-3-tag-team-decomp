@@ -116,6 +116,7 @@ extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist
 extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); // (part 94: the ally revive's prompt / refusal)
 extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's countdown)
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
+extern "C" int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1); // (part 99: full screen follows)
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
 void ModsUi_Tab(void);                          // gs/mods_ui.cpp: the settings window's Mods tab
 void ModsUi_Draw(void);                         // ... the script mods' shapes over the picture
@@ -3142,7 +3143,9 @@ static bool frame_build(void) {
                 continue;
             }
             int gx0, gy0, gx1, gy1;
-            Bt3TagTeam_ViewRectGs(v, &gx0, &gy0, &gx1, &gy1);
+            if (!Bt3TagTeam_OverlayRectGs(v, &gx0, &gy0, &gx1, &gy1)) { // (part 99: a full-screen view takes the text along)
+                continue;
+            }
             float px = (float)gUiPresentX, py = (float)gUiPresentY, pw = (float)gUiPresentW, ph = (float)gUiPresentH;
             float x1 = px + (float)(gx1 - 0x7000) / 8192.0f * pw;
             float y0 = py + (float)(gy0 - 0x7200) / 7168.0f * ph, y1 = py + (float)(gy1 - 0x7200) / 7168.0f * ph;
@@ -3177,13 +3180,49 @@ static bool frame_build(void) {
                 continue;
             }
             int gx0, gy0, gx1, gy1;
-            Bt3TagTeam_ViewRectGs(v, &gx0, &gy0, &gx1, &gy1);
+            if (!Bt3TagTeam_OverlayRectGs(v, &gx0, &gy0, &gx1, &gy1)) { // (part 99: a full-screen view takes the text along)
+                continue;
+            }
             float px = (float)gUiPresentX, py = (float)gUiPresentY, pw = (float)gUiPresentW, ph = (float)gUiPresentH;
             float x0 = px + (float)(gx0 - 0x7000) / 8192.0f * pw, x1 = px + (float)(gx1 - 0x7000) / 8192.0f * pw;
             float y0 = py + (float)(gy0 - 0x7200) / 7168.0f * ph, y1 = py + (float)(gy1 - 0x7200) / 7168.0f * ph;
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             ImFont *font = ImGui::GetFont();
             const char *text = revive != NULL ? revive : "L3 + R3  ASSIST";
+            if (revive != NULL && (warn || strncmp(revive, "FUSION: WAITING", 15) == 0)) {
+                // (part 99, user: the requester's "waiting for your partner" and the refusal notices (fusion / revive)
+                // look like the fusion's countdown: the Battle font (F1 > UI, Anton), its outline style, small, at the
+                // bottom centre of the view, a small margin above its lower edge; never over the countdown at the
+                // bottom right (the countdown keeps its place: the notice shrinks to fit left of it))
+                ImFont *bf = sFontBattle != NULL ? sFontBattle : font;
+                float nsize = (y1 - y0) * 0.05f;
+                nsize = nsize < 13.0f ? 13.0f : nsize;
+                ImVec2 nex = bf->CalcTextSizeA(nsize, FLT_MAX, 0.0f, text);
+                float right = x1 - (x1 - x0) * 0.02f;
+                if (Bt3TagTeam_FusionTimerView(v) >= 0) { // (the countdown's box, as it is drawn below)
+                    float tsize = (y1 - y0) * 0.075f;
+                    tsize = tsize < 16.0f ? 16.0f : tsize;
+                    ImVec2 tex = bf->CalcTextSizeA(tsize, FLT_MAX, 0.0f, "Fusion 0:00");
+                    right = x1 - tex.x - tsize * 0.6f - nsize * 0.6f;
+                }
+                float cx = (x0 + x1) * 0.5f;
+                float half = right - cx; // (room right of the centre)
+                if (nex.x * 0.5f > half && half > 0.0f) {
+                    nsize *= half / (nex.x * 0.5f);
+                    nex = bf->CalcTextSizeA(nsize, FLT_MAX, 0.0f, text);
+                }
+                float nx = cx - nex.x * 0.5f, ny = y1 - nex.y - nsize * 0.3f;
+                float o = nsize * 0.06f < 1.0f ? 1.0f : nsize * 0.06f;
+                for (int ox = -1; ox <= 1; ox++) {
+                    for (int oy = -1; oy <= 1; oy++) {
+                        if (ox != 0 || oy != 0) {
+                            dl->AddText(bf, nsize, ImVec2(nx + (float)ox * o, ny + (float)oy * o), IM_COL32(0, 0, 0, 235), text);
+                        }
+                    }
+                }
+                dl->AddText(bf, nsize, ImVec2(nx, ny), warn ? IM_COL32(255, 90, 70, 255) : IM_COL32(255, 236, 120, 255), text);
+                continue;
+            }
             // (part 98, user: "ALREADY USED BY YOUR TEAM" much too big: a refusal is a small notice, ~60 % of a prompt)
             float size = (y1 - y0) * (warn ? 0.045f : 0.075f);
             size = size < (warn ? 12.0f : 14.0f) ? (warn ? 12.0f : 14.0f) : size;

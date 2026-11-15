@@ -2506,6 +2506,22 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
         }
         return 0;
     }
+    /* (part 99, the bug seen on the 4-quadrant test: the requester kept pressing R3 + the direction while its request
+       waited; each press was taken as a NEW request and refused "already used by your team", and that message showed
+       when the request was accepted, over the dance. A fusion of its team in progress -- asked, changing, fused,
+       defusing, for either fighter -- takes every fusion input silently; "already used" is only for a new request after
+       the team's fusion is over.) */
+    if (sFuseState[f] != BTL_FUSE_NONE || (t < 4 && sFuseState[t] != BTL_FUSE_NONE)) {
+        if (!cpu && dir >= 0 && BtlFuse_Trace()) {
+            static s32 lastIgnored[4] = {-100, -100, -100, -100};
+            if (BtlChar_GetFrame() - lastIgnored[f] > 1) {
+                printf("bt3: fusion: fighter %d's R3 + direction IGNORED: its team's fusion is in progress (state %d / %d), no notice, fight frame %d%c",
+                       (int)f, (int)sFuseState[f], (int)(t < 4 ? sFuseState[t] : -1), (int)BtlChar_GetFrame(), 10);
+            }
+            lastIgnored[f] = BtlChar_GetFrame();
+        }
+        return 0;
+    }
     row = cpu ? BtlFuse_CpuWants(f) : dir;
     if (row < 0) {
         return 0;
@@ -2563,6 +2579,7 @@ static void BtlFuse_Start(s32 f) {
         return;
     }
     sFuseChara[f] = chara;
+    sFuseMsgLeft[f] = sFuseMsgLeft[t] = 0; /* (part 99: no earlier notice left over the dance) */
     action = BtlAct_PortFusionForm(c, sFuseRow[f], pf[1]);
     sFuseAction[f] = action;
     BtlAct_PortForce(f, action);

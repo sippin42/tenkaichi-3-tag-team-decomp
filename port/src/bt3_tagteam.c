@@ -247,6 +247,29 @@ const char *Bt3TagTeam_RevivePromptView(int v, int *warn) {
     return BtlRevive_PortText(f, warn);
 }
 
+/* (part 99, the overlay's texts: the fusion's countdown and notices, the prompts) where view v is on the screen NOW, in the
+   GS coordinates of Bt3TagTeam_ViewRectGs: while one view is drawn full screen in a split screen (a cinematic, a
+   transformation, the fusion's dance), only that view, over the whole screen; otherwise its layout's place. 0 when the
+   view is not on the screen. Reads the scene's state only. */
+int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
+    extern int BtlScene_IsSingleView(void), BtlCam_GetPriorityView(void), Port_BattleQuadrants(void);
+    if (v < 0 || v >= 4 || !Bt3TagTeam_ViewShown(v)) {
+        return 0;
+    }
+    if (Port_BattleQuadrants() && BtlScene_IsSingleView()) {
+        if (BtlCam_GetPriorityView() != v) {
+            return 0;
+        }
+        *x0 = 0x7000;
+        *x1 = 0x9000;
+        *y0 = 0x7200;
+        *y1 = 0x7200 + 0x1C00;
+        return 1;
+    }
+    Bt3TagTeam_ViewRectGs(v, x0, y0, x1, y1);
+    return 1;
+}
+
 /* (part 97, the fusion's timer, gs/ui.cpp) frames of fusion left of the fighter view v shows when it is fused (its own
    view, its merged teammate's that watches it, a spectator's), -1 otherwise. Reads the game's state only. */
 int Bt3TagTeam_FusionTimerView(int v) {
