@@ -1173,6 +1173,27 @@ s32 BtlAiStep_SwitchQueued(BtlAiWork *ai) {
 
 /* ---- Step handlers 14..23 of the table at 0x2C4708 (first object). Non-zero = step finished. ---- */
 
+#ifdef PORT
+/* (part 113, the CPU assistant mashes as the game's AI does in its own struggle) the per-frame chance (0..100) with which
+   step handler 14 below moves a struggling CPU's mash sequence on: the rate of fighter f's AI type at its level, the
+   "ahead" column (its side's score above the other's) or the "behind" one -- the very numbers BtlAiStep_Unk14 kind 2
+   uses. 0 for a fighter without AI data. */
+s32 BtlAi_PortClashRate(s32 f, s32 ahead) {
+    BtlAiWork *ai;
+    u8 *prof;
+    if (f < 0 || f >= 4 || gBtlAi == NULL || gBtlAi->data == NULL) {
+        return 0;
+    }
+    ai = &gBtlAi->work[f];
+    prof = gBtlAi->data->profile[ai->type];
+    if (prof == NULL) {
+        return 0;
+    }
+    return ahead ? BtlAi_ScaleByLevel(ai->level, prof[0x2AC + 6], prof[0x56C + 6])
+                 : BtlAi_ScaleByLevel(ai->level, prof[0x2AC + 5], prof[0x56C + 5]);
+}
+#endif
+
 /* Step handler 14: compares a fighter value of both sides (kind 1 or 2 in seq->timer), picks one of two AI-type
  * rates for it and, on a successful roll, moves seq->step on (modulo 4). */
 s32 BtlAiStep_Unk14(BtlAiWork *ai) {

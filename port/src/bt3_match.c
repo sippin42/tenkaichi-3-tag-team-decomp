@@ -187,6 +187,18 @@ int Bt3Match_IsHuman(int f) {
 /* 1 when slot f is a CPU that must get no input (testing, BT3_MATCH_AI=0 / ":noai"): it stands still, alive, can be hit
    and grabbed, never moves, attacks or guards (btl_ai_mgr.c skips its AI). */
 int Bt3Match_NoAi(int f) {
+    {   /* (part 113, testing) BT3_TEST_AI_AT=<fight frame> BT3_TEST_AI_WHO=<fighter mask>: from that frame on those ":noai"
+           CPUs get their AI (a struggle set up by the test hooks, then fought by the game's AI) */
+        extern int BtlChar_GetFrame(void);
+        static int at = -2, who;
+        if (at == -2) {
+            at = getenv("BT3_TEST_AI_AT") != NULL ? atoi(getenv("BT3_TEST_AI_AT")) : -1;
+            who = getenv("BT3_TEST_AI_WHO") != NULL ? atoi(getenv("BT3_TEST_AI_WHO")) : 0;
+        }
+        if (at >= 0 && f >= 0 && f < 4 && ((who >> f) & 1) && BtlChar_GetFrame() >= at) {
+            return 0;
+        }
+    }
     return Bt3Match_Active() && f >= 0 && f < 4 && sNoAi[f] && Bt3Match_Pad(f) < 0;
 }
 

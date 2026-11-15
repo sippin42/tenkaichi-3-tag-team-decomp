@@ -402,7 +402,14 @@ static u32 BtlInput_PortTestBtn(BtlInputChr *chr) {
         /* (part 80: also while it assists a struggle) */
         if (me >= 0 && (me == masher || me == masher2 || me == masher3) &&
             ((act >= 0x130 && act <= 0x132) || Bt3TagTeam_AssistOf(me) >= 0)) {
-            return BtlChar_GetFrame() % 4 < 2 ? BTLB_UP : 0;
+            static s32 period = -1; /* (part 113: BT3_TEST_MASH_EVERY=<frames> the tap period, default 4; held half of it) */
+            if (period < 0) {
+                period = getenv("BT3_TEST_MASH_EVERY") != NULL ? atoi(getenv("BT3_TEST_MASH_EVERY")) : 4;
+                if (period < 2) {
+                    period = 2;
+                }
+            }
+            return BtlChar_GetFrame() % period < period / 2 ? BTLB_UP : 0;
         }
     }
     if (who == -2) {

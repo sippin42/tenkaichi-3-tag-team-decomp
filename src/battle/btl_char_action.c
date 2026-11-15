@@ -1428,12 +1428,14 @@ extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
 static s32 sPortForce[4] = {-1, -1, -1, -1};
 static void BtlRevive_Reset(void); /* (part 94, below) */
 static void BtlFuse_Reset(void);   /* (part 95, below) */
+static s32 sPortCpuMashStep[4]; /* (part 113) a CPU assistant's mash sequence step (as the AI's seq->step) */
 void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
     extern void BtlAct_PortSecondVictimReset(void);
     s32 f;
     BtlRevive_Reset();
     BtlFuse_Reset();
     for (f = 0; f < 4; f++) {
+        sPortCpuMashStep[f] = 0; /* (part 113) */
         sPortForce[f] = -1;
     }
     BtlAct_PortSecondVictimReset();
@@ -1761,17 +1763,30 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         }
         BtlChar_SetFlag(chr, 0xD5); /* (the technique's per-frame firing flags, BtlSuper_SetFiringFlags) */
         BtlChar_SetFlag(chr, 0x127);
-#define BTL_ASSIST_CPU_MASH_EVERY 2 /* (part 105: a CPU assistant's mash, one count every 2 frames) */
         if (frame >= 24 && BtlInput_IsCmdHeld(chr, 0x02000000 /* BTLC_DIR_P: input 51 */)) {
             BtlClash_PortAssistMash(f);
-        } else if (frame >= 24 && frame % BTL_ASSIST_CPU_MASH_EVERY == 0) {
+        } else if (frame >= 24) {
             /* (part 105) a CPU assistant with its AI on mashes too: its AI has no rule for the port's assist action and
-               sent nothing, so it only shared the loss. One count every BTL_ASSIST_CPU_MASH_EVERY frames (a steady
-               mash, half of a direction held every frame); deterministic, no random draw. */
+               sent nothing, so it only shared the loss. (part 113, the user: "as the game's AI mashes in a normal
+               struggle") the game's own struggle rule for CPUs (btl_ai_seq.c BtlAiStep_Unk14 kind 2): every frame, with
+               the chance of its AI type and level (BtlAi_PortClashRate: the "ahead" or "behind" column by its side's
+               score), its mash sequence moves one step on (4 steps); a press -- one count, as a player's press -- every
+               second step. The simulation's random generator, as the AI's own roll. */
             extern s32 BtlCharApi_IsInputInjected(s32 objId);
             extern int Bt3Match_NoAi(int f);
-            if (BtlCharApi_IsInputInjected(chr->objId) && !Bt3Match_NoAi(f)) {
-                BtlClash_PortAssistMash(f);
+            extern s32 BtlAi_PortClashRate(s32 f, s32 ahead);
+            extern s32 Bt3TagTeam_AssistEnemy(s32 a);
+            if (BtlCharApi_IsInputInjected(chr->objId) && !Bt3Match_NoAi(f) && f >= 0 && f < 4) {
+                s32 enemy = Bt3TagTeam_AssistEnemy(f), ally = Bt3TagTeam_AssistOf(f);
+                extern s32 BtlCharApi_GetClashCountA(s32 objId);
+                extern u32 Rand_Range(u32 n);
+                extern int Bt3TagTeam_GetRealObjId(int f);
+                s32 ahead = ally >= 0 && enemy >= 0 &&
+                            BtlCharApi_GetClashCountA(Bt3TagTeam_GetRealObjId(ally)) > BtlCharApi_GetClashCountA(Bt3TagTeam_GetRealObjId(enemy));
+                if ((s32)Rand_Range(100) < BtlAi_PortClashRate(f, ahead)) {
+                    sPortCpuMashStep[f] = (sPortCpuMashStep[f] + 1) & 3;
+                    BtlClash_PortAssistMash(f);
+                }
             }
         }
     }
