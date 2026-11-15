@@ -1653,18 +1653,66 @@ void EftVram_GetCursor(s32 *imageBlock, s32 *clutBlock) {
 #ifdef PORT
 /* (part 83) The next entry of this frame's list, never past the array: when it is full the last entry is reused (one
    texture of that frame is not uploaded) instead of writing past it. */
-static EftAeVramEntry *EftVram_PortEntry(void) {
+/* (part 110, the user's crash in EftVram_Upload + texture garbage all over the stage) what each queued entry's texture
+   was WHEN it was queued (the effect's draw), checked and used at the upload (the first view's draw of the next
+   frame). Between the two, the game's update can end the effect and free / reuse the memory of its texture set (the
+   case part 6b met with a disc of Krillin's, eft_h.c): the original then uploaded whatever that memory held -- a NULL
+   image (the crash) or garbage sizes that wrote over other textures of the VRAM (the stage, the fighters). Game state
+   (this file's statics); game pointers only. */
+typedef struct EftVramPortSnap {
+    EftAeImage *image;  /* the texture's image record when queued */
+    void *pixels, *clut;
+    s32 imageSize, clutSize, imageWidth, clutWidth, imageBlocks, clutBlocks, ok;
+} EftVramPortSnap;
+static EftVramPortSnap sPortSnap[sizeof(((EftAeVram *)0)->entry) / sizeof(EftAeVramEntry)];
+
+static EftAeVramEntry *EftVram_PortEntry(EftAeTex *tex) {
     u32 cap = sizeof(gEftVram->entry) / sizeof(gEftVram->entry[0]);
+    EftVramPortSnap *sn;
     if (gEftVram->count >= cap) {
         gEftVram->count = cap - 1;
     }
+    sn = &sPortSnap[gEftVram->count];
+    sn->ok = tex != NULL && tex->image != NULL;
+    sn->image = sn->ok ? tex->image : NULL;
+    if (sn->ok) {
+        u8 *im = (u8 *)tex->image; /* (the same record as eft_det_a.h EftVramImage: sizes +0x08 / +0x0C, blocks +0x10 /
+                                      +0x14, widths +0x18 / +0x1C, pixels +0x38, CLUT +0x3C) */
+        sn->imageSize = *(s32 *)(im + 0x08);
+        sn->clutSize = *(s32 *)(im + 0x0C);
+        sn->imageBlocks = *(s32 *)(im + 0x10);
+        sn->clutBlocks = *(s32 *)(im + 0x14);
+        sn->imageWidth = *(s32 *)(im + 0x18);
+        sn->clutWidth = *(s32 *)(im + 0x1C);
+        sn->pixels = *(void **)(im + 0x38);
+        sn->clut = *(void **)(im + 0x3C);
+    }
     return &gEftVram->entry[gEftVram->count];
+}
+
+/* One line in bt3_check.txt (and stdout) per kind of refusal, at most 20 in a run. */
+static void EftVram_PortRefuse(const char *why, u32 i, EftAeVramEntry *e, EftVramPortSnap *sn) {
+    extern void Port_CheckLog(const char *line);
+    extern int sprintf(char *s, const char *fmt, ...);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    static s32 said;
+    char line[256];
+    if (said >= 20) {
+        return;
+    }
+    said++;
+    sprintf(line, "bt3: CHECK effect VRAM entry %d of %d not uploaded: %s (blocks %d / %d, sizes %d / %d, %d / %d blocks), fight frame %d",
+            (int)i, (int)gEftVram->count, why, (int)e->imageBlock, (int)e->clutBlock, (int)sn->imageSize, (int)sn->clutSize,
+            (int)sn->imageBlocks, (int)sn->clutBlocks, (int)BtlChar_GetFrame());
+    printf("%s%c", line, 10);
+    Port_CheckLog(line);
 }
 #endif
 
 u64 EftVram_AddTex(EftAeTex *tex, s32 tcc, s32 tfx) {
 #ifdef PORT
-    EftAeVramEntry *e = EftVram_PortEntry();
+    EftAeVramEntry *e = EftVram_PortEntry(tex);
 #else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
 #endif
@@ -1686,7 +1734,7 @@ u64 EftVram_AddTex(EftAeTex *tex, s32 tcc, s32 tfx) {
 /* The same for the image only (the CLUT field stays cleared). */
 u64 EftVram_AddImage(EftAeTex *tex, s32 tcc, s32 tfx) {
 #ifdef PORT
-    EftAeVramEntry *e = EftVram_PortEntry();
+    EftAeVramEntry *e = EftVram_PortEntry(tex);
 #else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
 #endif
@@ -1706,7 +1754,7 @@ u64 EftVram_AddImage(EftAeTex *tex, s32 tcc, s32 tfx) {
 /* Gives a texture's CLUT VRAM for this frame and returns its block. */
 u64 EftVram_AddClut(EftAeTex *tex) {
 #ifdef PORT
-    EftAeVramEntry *e = EftVram_PortEntry();
+    EftAeVramEntry *e = EftVram_PortEntry(tex);
 #else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
 #endif
@@ -1725,7 +1773,7 @@ u64 EftVram_AddClut(EftAeTex *tex) {
 /* Queues a texture's upload at given blocks and returns its TEX0. No caller. */
 u64 EftVram_AddTexAt(EftAeTex *tex, s32 imageBlock, s32 clutBlock, s32 tcc, s32 tfx) {
 #ifdef PORT
-    EftAeVramEntry *e = EftVram_PortEntry();
+    EftAeVramEntry *e = EftVram_PortEntry(tex);
 #else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
 #endif
@@ -1790,6 +1838,43 @@ void EftVram_UploadAll(void) {
         if (e->flags & 2) {
             clutBlock = e->clutBlock;
         }
+#ifdef PORT
+        {   /* (part 110) upload what the texture was when it was queued, and only inside the effects' VRAM: image blocks
+               0x2B00..0x3FFF, CLUT blocks 0x2A00..0x2AFF (EftVram_Reset's cursors, EftVram_GetCapacity) */
+            EftVramPortSnap *sn = &sPortSnap[i < sizeof(sPortSnap) / sizeof(sPortSnap[0]) ? i : 0];
+            struct { u8 unk0[0x08]; s32 imageSize, clutSize; u8 unk10[8]; u32 imageWidth, clutWidth; u8 unk20[0x18]; void *image, *clut; } im;
+            struct { u8 unk0[8]; void *img; } tx;
+            if (!sn->ok) {
+                EftVram_PortRefuse("no texture when queued", i, e, sn);
+                continue;
+            }
+            if (e->tex == NULL || e->tex->image != sn->image) {
+                EftVram_PortRefuse("its texture was freed or changed after it was queued (uploaded as queued)", i, e, sn);
+            }
+            if (sn->imageSize < 0 || sn->clutSize < 0 || sn->imageSize > 0x100000 || sn->clutSize > 0x10000) {
+                EftVram_PortRefuse("impossible sizes", i, e, sn);
+                continue;
+            }
+            if (imageBlock >= 0 && sn->imageSize != 0 && (imageBlock < 0x2B00 || imageBlock + sn->imageBlocks > 0x4000)) {
+                EftVram_PortRefuse("image outside the effects' VRAM (too many effect textures this frame)", i, e, sn);
+                imageBlock = -1;
+            }
+            if (clutBlock >= 0 && sn->clutSize != 0 && (clutBlock < 0x2A00 || clutBlock + sn->clutBlocks > 0x2B00)) {
+                EftVram_PortRefuse("CLUT outside the effects' VRAM (too many effect textures this frame)", i, e, sn);
+                clutBlock = -1;
+            }
+            memset(&im, 0, sizeof(im));
+            im.imageSize = sn->imageSize;
+            im.clutSize = sn->clutSize;
+            im.imageWidth = (u32)sn->imageWidth;
+            im.clutWidth = (u32)sn->clutWidth;
+            im.image = sn->pixels;
+            im.clut = sn->clut;
+            tx.img = &im;
+            EftVram_Upload((EftAeTex *)(void *)&tx, imageBlock, clutBlock);
+            continue;
+        }
+#endif
         EftVram_Upload(e->tex, imageBlock, clutBlock);
     }
 }
