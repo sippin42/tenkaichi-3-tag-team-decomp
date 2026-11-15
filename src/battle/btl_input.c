@@ -737,6 +737,25 @@ void BtlInput_Init(BtlInputChr *chr) {
 }
 
 /* Samples the fighter's controller and builds this frame's input record. */
+#ifdef PORT
+/* (part 107) 1 when fighter chr holds now a button its last record did not (btl_char_mgr.c, the first tick after a
+   freeze): the buttons BtlInput_BuildRecord would take now -- a CPU's injected ones or the pad's, remapped, plus the test
+   hooks' -- against the record's. Reads only. */
+s32 BtlInput_PortNewlyHeld(BtlInputChr *chr) {
+    u32 now;
+    if (chr->injectOn) {
+        now = chr->injectButtons;
+    } else {
+        BtlCharInput *raw = BtlInput_Get(chr);
+        if (raw == NULL) {
+            return 0;
+        }
+        now = BtlInput_RemapButtons(BtlChar_GetPad(chr)->held, raw->mask);
+    }
+    now |= BtlInput_PortTestBtn(chr);
+    return (now & ~chr->input.rec.buttons) != 0;
+}
+#endif
 void BtlInput_Sample(BtlInputChr *chr) {
     Pad *pad = BtlChar_GetPad(chr);
     BtlCharInput *in = &chr->input;

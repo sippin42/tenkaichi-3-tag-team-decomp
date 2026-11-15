@@ -1352,11 +1352,47 @@ void BtlChar_SampleInput(BtlMgrChr *chr) {
 }
 
 /* Phase 3 body: keeps last frame's values, clears the per-frame state and consumes the input record. */
+#ifdef PORT
+/* (part 107, new mechanics 7, bt3_newmech.c Bt3NewMech_FreshAfterFreeze) sPortWasStopped[i]: fighter i was stopped on
+   the frame before (its pad not sampled on this one's phase 2). sPortFresh[i]: its pad was sampled again on this frame
+   (BtlChar_PortFreshNow, read by btl_char_move.c's Circle window). Game state. */
+static s32 sPortWasStopped[8], sPortFresh[8];
+s32 BtlChar_PortFreshNow(s32 i) {
+    return i >= 0 && i < 8 ? sPortFresh[i] : 0;
+}
+#endif
 void BtlChar_BeginFrame(BtlMgrChr *chr) {
     if (BTLMGR_STOPPED(chr)) {
+#ifdef PORT
+        if (chr->index >= 0 && chr->index < 8) {
+            sPortWasStopped[chr->index] = 1;
+        }
+#endif
         BtlInput_Stub(chr);
         return;
     }
+#ifdef PORT
+    if (chr->index >= 0 && chr->index < 8) {
+        sPortFresh[chr->index] = 0;
+    }
+    if (chr->index >= 0 && chr->index < 8 && sPortWasStopped[chr->index]) {
+        extern int Bt3NewMech_FreshAfterFreeze(void), Bt3NewMech_Trace(void);
+        extern s32 BtlInput_PortNewlyHeld(void *chr);
+        sPortWasStopped[chr->index] = 0;
+        /* (only when the live pad holds a button the stale record does not: a button pressed during the freeze and still
+           held. A press made on the freeze's first tick and already let go keeps the stale record, which sees it: that
+           way of dodging stays as the original) */
+        if (Bt3NewMech_FreshAfterFreeze() && BtlInput_PortNewlyHeld(chr)) {
+            if (Bt3NewMech_Trace()) {
+                extern int printf(const char *, ...);
+                printf("bt3: newmech: fighter %d unfrozen at fight frame %d holding a new button: its pad sampled again%c",
+                       (int)chr->index, (int)gBtlChars->frame, 10);
+            }
+            BtlInput_Sample(chr);
+            sPortFresh[chr->index] = 1;
+        }
+    }
+#endif
     BtlChar_SetStage(chr, BTL_CHR_STAGE_INPUT);
     chr->prevPose = chr->pose;
 #ifdef PORT

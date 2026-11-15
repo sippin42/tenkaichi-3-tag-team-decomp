@@ -1664,6 +1664,16 @@ void BtlMove_UpdateDefenseTimers(BtlMoveChr *chr) {
             } else {
                 chr->unk106C = 2;
             }
+#ifdef PORT
+            {   /* (part 107, new mechanics 7) opened by the pad sampled again on the first tick after a freeze (one tick
+                   earlier than the original saw it): one tick longer, so it still covers the tick the original window
+                   ended on -- the "0" powers keep working, the "-1" ones (hit on that first tick) now work too */
+                extern s32 BtlChar_PortFreshNow(s32 i);
+                if (BtlChar_PortFreshNow(*(s32 *)((u8 *)chr + 8))) {
+                    chr->unk106C++;
+                }
+            }
+#endif
         }
     } else {
         if (on) {

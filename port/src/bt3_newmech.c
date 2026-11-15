@@ -108,6 +108,7 @@ void Bt3NewMech_BeginFight(void) {
     sRules.groundThrowClear = on;
     sRules.groundThrowMin = on ? BT3_NEWMECH_GROUND_THROW_MIN : 0;
     sRules.vertNoStun = on;
+    sRules.freshAfterFreeze = on; /* (part 107) */
     if (Bt3NewMech_Trace()) {
         extern int printf(const char *, ...);
         printf("bt3: newmech: %s (window %d / %d ticks, war counter %d, dodge needs ki %d, counter ki %d)%c", on ? "on" : "off",
@@ -141,6 +142,17 @@ const Bt3NewMech *Bt3NewMech_Get(void) {
 
 int Bt3NewMech_On(void) {
     return sRules.on;
+}
+
+/* Mechanic 7 (part 107, the user's decision on the dodge timing, DODGE_MEASUREMENTS.md / ROADMAP_NEXT "DODGE TIMING"): a
+   fighter's input is sampled before the frame decides who is frozen, and consumed after. So on U, the first tick it is
+   unfrozen, it consumes the record sampled on the FIRST tick of the freeze (stale) and its live pad is read only from
+   U+1: a power whose hit lands on U (the "-1" class: volleys, the Genki Dama of Goku End) can only be dodged by a press
+   before the freeze. On: the pad is sampled again on U (one sample per tick still: the skipped one), so Circle held
+   through the freeze opens the window on U -- the "-1" powers behave as "0". The "0" and "1" classes are unchanged
+   (holding through the freeze already worked for "0"; a press during the freeze is still not read). Off: the original. */
+int Bt3NewMech_FreshAfterFreeze(void) {
+    return sRules.freshAfterFreeze;
 }
 
 /* The counter-Z window of fighter `chr` (a fighter of any layout: +0xC is its battle object id): a CPU (its input

@@ -36,6 +36,10 @@ typedef struct Bt3NewMech {
     int groundThrowMin;   /* mechanic 5: see BT3_NEWMECH_GROUND_THROW_MIN (the ISO's patch 190), 0 = original */
     int vertNoStun;       /* mechanic 6 (part 78): R1 / R2 right after a hit reaction start the vertical move at once
                              (no "quick start" wind-up of fighter +0xFF0, btl_act_d.c) */
+    int freshAfterFreeze; /* mechanic 7 (part 107, the dodge timing, ROADMAP_MASTER D.10): on the first tick a fighter is
+                             no longer frozen its pad is read again (btl_char_mgr.c BtlChar_BeginFrame), instead of the
+                             stale record of the freeze's first tick: the "-1" Circle dodges become "0" (hold Circle
+                             through the freeze) */
 } Bt3NewMech;
 
 void Bt3NewMech_BeginFight(void);           /* takes the option for the fight that starts */
@@ -44,6 +48,7 @@ const Bt3NewMech *Bt3NewMech_Get(void);     /* the fight's rules (never NULL) */
 int Bt3NewMech_On(void);                    /* Bt3NewMech_Get()->on */
 int Bt3NewMech_ZcWindow(void *chr);         /* counter-Z window of that fighter, ticks */
 int Bt3NewMech_Trace(void);                 /* BT3_TRACE_NEWMECH=1 (testing) */
+int Bt3NewMech_FreshAfterFreeze(void);      /* mechanic 7 (part 107) */
 int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical move takes the post-hit wind-up, given
                                                the fighter's +0xFF0 countdown (the original: countdown > 0) */
 
