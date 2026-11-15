@@ -200,6 +200,12 @@ void HudPrompt_ApplyIconDef(HudESprite *spr, HudPromptIconDef *def, HudPromptIco
 /* The same, looking the definition up by the icon number: 0..15 and 16..32 in the two tables of this part, above
    that in the icon sheet's own table. */
 void HudPrompt_ApplyIcon(HudESprite *spr, HudPromptIcon *icon) {
+#ifdef PORT
+    if (icon->icon >= 0x100) { /* (part 96: 0x100 + n = the icon sheet's own definition n, the skill list's icons) */
+        HudPrompt_ApplyIconDef(spr, &gHudPrompt->iconDefs[icon->icon - 0x100], icon);
+        return;
+    }
+#endif
     if (icon->icon < 16) {
         HudPrompt_ApplyIconDef(spr, &gHudPromptIconDefs[icon->icon], icon);
     } else if (icon->icon < 33) {

@@ -688,6 +688,33 @@ void Hud_PreUpdate(void) {
            one icon: 5 for kind 3, else the row + 0x47. Otherwise the 1 or 2 button icons are spread to the
            even slots with icon 0x20 (kind 2) between them; icons 0x10..0x13 are moved by 4 * pad status, and
            icons below 0x10 get the kind map[kind]. */
+#ifdef PORT
+        {   /* (part 96) a teammate asks this fighter for a fusion: the game's command row, with the skill list's own icons
+               -- the row's yellow arrow, "+", R3 being pressed -- as the Transformation page shows the row's command; the
+               game's "accepted" animation when it answers (btl_char_action.c BtlFuse_PortPrompt). Only in the fighter's
+               own panel. */
+            extern s32 BtlFuse_PortPrompt(s32 f, s32 *accepted);
+            extern s32 FontIcon_PortIndex(const u16 *name);
+            static const u16 kArrow[3][2] = {{0x2190, 0}, {0x2191, 0}, {0x2192, 0}};
+            static const u16 kPlus[2] = {0xFF0B, 0};
+            static const u16 kR3[4] = {0xFF32, 0xFF13, 0x2642, 0};
+            s32 accepted, row = BtlFuse_PortPrompt(HUD_FS, &accepted);
+            if (accepted && (!Hud_PortBankOn() || side == 0)) {
+                HudPrompt_AcceptCommand(side);
+                goto portFusionPrompt;
+            }
+            if (row >= 0 && row < 3 && (!Hud_PortBankOn() || side == 0)) {
+                s32 b[3], k[3] = {2, 2, 2};
+                b[0] = 0x100 + FontIcon_PortIndex(kArrow[row]);
+                b[1] = 0x100 + FontIcon_PortIndex(kPlus);
+                b[2] = 0x100 + FontIcon_PortIndex(kR3);
+                if (b[0] >= 0x100 && b[1] >= 0x100 && b[2] >= 0x100) {
+                    HudPrompt_SetCommand(side, 3, b, k, -1);
+                    goto portFusionPrompt;
+                }
+            }
+        }
+#endif
         if (BtlCtrl_IsFlag9ERaised(HUD_FS)) {
             HudPrompt_AcceptCommand(side);
         } else {
@@ -738,6 +765,7 @@ void Hud_PreUpdate(void) {
             }
         }
 #ifdef PORT
+    portFusionPrompt:
     portRivalPrompts:
         if (Hud_PortBankOn() && side != 0) {
             /* (playtest 2026-11-09i #2: a button prompt -- mash Circle to recover, a technique's command -- is the

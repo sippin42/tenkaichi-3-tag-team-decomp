@@ -69,7 +69,8 @@ int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight 
 #define BT3_FUSION_ASK_FRAMES    150  /* the teammate has 5 s to accept */
 #define BT3_FUSION_CPU_ACCEPT    15   /* a CPU teammate accepts after 0.5 s (when it is free) */
 #define BT3_FUSION_KI_PER_FRAME  400  /* fused: ki given every frame (12000 a second: 0.6 bar) */
-#define BT3_FUSION_RANK_MELEE    10   /* fused: ranks ON TOP of the armour's (+10 each, +4 ki charge): melee damage */
+#define BT3_FUSION_RANK_MELEE    30   /* fused: ranks ON TOP of the armour's (+10 each, +4 ki charge): melee damage
+                                         (part 96, the user: about double: +40 in all, was +20) */
 #define BT3_FUSION_RANK_DEFENCE  10   /*   defence (damage taken) */
 #define BT3_FUSION_RANK_SPEED    5    /*   speed */
 #define BT3_FUSION_RANK_BEAM     10   /*   beam supers' damage */
@@ -77,7 +78,6 @@ int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight 
 #define BT3_FUSION_DEBUFF_MELEE   -6  /* after the defusion, both fighters until the match ends: melee damage */
 #define BT3_FUSION_DEBUFF_DEFENCE -6  /*   defence */
 #define BT3_FUSION_DEBUFF_BEAM    -6  /*   beam supers' damage */
-#define BT3_FUSION_FLASH_FRAMES  12   /* the defusion's flash on every quadrant */
 int Bt3NewMech_FusionOn(void);              /* the fusion option for this fight */
 
 #endif

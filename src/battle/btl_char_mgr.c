@@ -529,6 +529,15 @@ void BtlChar_OnModelLoaded(BtlMgrChr *chr) {
         m = BtlMember_GetActive(chr);
         g = &m->gauge;
         other = BtlMember_Get(chr, chr->fusionMember);
+#ifdef PORT
+        {   /* (part 96) a Tag Team teammate fusion: the partner is another fighter, not a reserve member -- no merge here
+               (its health and the rest: btl_char_action.c BtlFuse_Frame) */
+            extern s32 BtlFuse_PortChanging(s32 f);
+            if (BtlFuse_PortChanging(*(s32 *)((u8 *)chr + 8))) {
+                other = NULL;
+            }
+        }
+#endif
         if (other != NULL) {
             og = &other->gauge;
             m->bonus[0] = BtlUtil_Clamp(m->bonus[0] + other->bonus[0], -20, 40);

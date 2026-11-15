@@ -1017,6 +1017,38 @@ EftQTask *EftFlash_Start(EftFlashArg *arg) {
 #endif
 }
 
+#ifdef PORT
+/* (part 96, the fusion's defusion, btl_char_action.c) the torn-clothes white flash (the same argument as
+   EftFlashMgr_Update's: white, 0.5 s in, 1 s hold, 0.5 s out), owned by nobody: the whole screen, every quadrant
+   (EftFlash_Draw). Its hold does not end before EftFlash_PortRelease (the model swap), as the torn-clothes flash waits
+   for its fighter's model; 180 frames end it regardless (the game's own limit). Game state. */
+static EftQTask *sPortHeldFlash;
+static s32 sPortHeldFlashOn;
+void EftFlash_PortStartAll(void) {
+    EftFlashArg arg = { { 255.0f, 255.0f, 255.0f, 128.0f }, 0.5f, 1.0f, 0.5f, -1, 0 };
+    if (gEftFlash == NULL) {
+        return;
+    }
+    sPortHeldFlash = EftFlash_Start(&arg);
+    sPortHeldFlashOn = 1;
+    {   /* BT3_TRACE_FLASH (testing) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TRACE_FLASH") != NULL) {
+            printf("bt3: flash: the defusion's whole-screen flash starts (held), fight frame %d%c", (int)BtlChar_GetFrame(), 10);
+        }
+    }
+}
+void EftFlash_PortRelease(void) {
+    sPortHeldFlashOn = 0;
+}
+void EftFlash_PortReset(void) {
+    sPortHeldFlash = NULL;
+    sPortHeldFlashOn = 0;
+}
+#endif
+
 /* Starts a flash and keeps the owner. No caller. */
 EftQTask *EftFlash_StartOwned(EftFlashArg *arg) {
     return BtlTaskList_AddTail(gEftFlash->list, gEftFlashClass, arg);
@@ -1137,6 +1169,9 @@ void EftFlashMgr_Reset(EftQTask *task) {
     if (gEftFlash != NULL) {
         gEftFlash->flags = 0;
     }
+#ifdef PORT
+    EftFlash_PortReset();
+#endif
 }
 
 /* Task init: copies the argument and turns its three times into frames. */
@@ -1194,6 +1229,11 @@ void EftFlash_Update(EftQTask *task) {
         if (w->frames >= 180) {
             task->step = 2;
         }
+#ifdef PORT
+        if (task == sPortHeldFlash && sPortHeldFlashOn && w->frames < 180) {
+            break; /* (part 96: held until the defusion's model swap) */
+        }
+#endif
         if (w->arg.wait != 0) {
             if (gEftFlash->rushState == 2) {
                 task->step = 2;

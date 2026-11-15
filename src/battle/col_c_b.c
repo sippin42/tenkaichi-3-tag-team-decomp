@@ -489,6 +489,26 @@ FontIconDef *FontIcon_GetDefs(void) {
     return D_002C6838;
 }
 
+#ifdef PORT
+/* (part 96, the fusion's prompt, hud_a.c) the number of the icon a tag name stands for in the controller type in use
+   (the skill list's own icons: e.g. {0x2190} the yellow left arrow, {0xFF0B} "+", {0xFF32, 0xFF13, 0x2642} R3 held),
+   -1 none: a number of FontIcon_GetDefs' table. */
+s32 FontIcon_PortIndex(const u16 *name) {
+    u16 buf[8];
+    s32 i;
+    FontIconEntry *e;
+    for (i = 0; i < 7 && name[i] != 0; i++) {
+        buf[i] = name[i];
+    }
+    buf[i] = 0;
+    e = FontIcon_Find(buf, gFontIconPadType);
+    if (e == NULL || e->icon == NULL) {
+        return -1;
+    }
+    return (s32)(e->icon - D_002C6838);
+}
+#endif
+
 /* Restarts the icon animation clock. */
 void FontIcon_ResetAnim(void) {
     gFontIconFrame = 0;

@@ -397,22 +397,82 @@ s32 BtlAct_CanFuse(BtlActJChr *chr, s32 index, s32 needBlast, s32 needAllowed, s
 }
 
 #ifdef PORT
-/* (part 95, the teammate fusion, btl_char_action.c) the character fighter chr fuses into with a teammate whose character is
-   partnerChara: its own fusion table (the game's fusionNo / fusionMember), -1 when the pair is not one of the game's. */
-s32 BtlAct_PortFusionChara(BtlActJChr *chr, s32 partnerChara) {
-    s32 index, n, chara;
+/* (part 95 / 96, the teammate fusion, btl_char_action.c) Fusion row `index` (0..2: the game's command Left / Up / Right
+   + R3 held, the skill list's "Fusion [...]" rows) of fighter chr with a teammate whose character is partnerChara,
+   checked as the game's BtlAct_CanFuse checks it -- except that the partner is the teammate (another fighter), not a
+   reserve member: the row exists (fusion result != 0xFF), the teammate's character is one of the row's partners, the
+   same refusals as a transformation (form.allowed unless flag 0x10F, ability 0x5E, flag 0xAF, member +0x70, the result
+   character usable, the row's blast cost when needBlast, a model change pending elsewhere), and a sequence the game
+   knows (1: the fusion dance, action 0xF1; 2: Potara, 0xF2). Returns the fused character, -1 when not allowed. */
+s32 BtlAct_PortFusionRow(BtlActJChr *chr, s32 index, s32 partnerChara, s32 needBlast) {
+    s32 chara, n, seq;
+    if (index < 0 || index > 2 || BtlAct_PortChangeBusy(chr)) {
+        return -1;
+    }
+    if (!BtlChar_TestFlag(chr, 0x10F) && chr->form.allowed == 0) {
+        return -1;
+    }
+    if (BtlMember_HasAbility(chr, 0x5E) || BtlChar_TestFlag(chr, 0xAF) || BtlChar_TestMemberUnk70(chr)) {
+        return -1;
+    }
+    chara = BtlParam_GetUnkB4(chr, index);
+    if (chara == 0xFF || !BattleSide_IsCharaUsable(chr->player, chara)) {
+        return -1;
+    }
+    if (needBlast && !BtlMember_HasBlast(chr, BtlParam_GetCostAE(chr, index))) {
+        return -1;
+    }
+    seq = BtlParam_GetUnkB1(chr, index);
+    if (seq != 1 && seq != 2) {
+        return -1;
+    }
+    for (n = 0; n < 4; n++) {
+        if (BtlParam_GetUnkBA(chr, index, n) == partnerChara) {
+            return chara;
+        }
+    }
+    return -1;
+}
+/* (part 96) 1 when the PAIR has a fusion in the game at all (any row, cost and refusals aside): the only pairs that
+   may ask, answer or see the prompt. */
+s32 BtlAct_PortPairFuses(BtlActJChr *chr, s32 partnerChara) {
+    s32 index, n;
     for (index = 0; index < 3; index++) {
-        chara = BtlParam_GetUnkB4(chr, index);
-        if (chara == 0xFF) {
+        if (BtlParam_GetUnkB4(chr, index) == 0xFF) {
             continue;
         }
         for (n = 0; n < 4; n++) {
             if (BtlParam_GetUnkBA(chr, index, n) == partnerChara) {
-                return chara;
+                return 1;
             }
         }
     }
-    return -1;
+    return 0;
+}
+/* (part 96) the row's blast cost (trace) */
+s32 BtlAct_PortFusionCost(BtlActJChr *chr, s32 index) {
+    return BtlParam_GetCostAE(chr, index);
+}
+/* (part 96) fills the form request of fusion row `index` as the game's BtlAct_QueueFusion does, the partner being the
+   teammate fighter (its costume for the dance's partner object); the partner member index is the fighter's own (the
+   merge of a reserve member is skipped: btl_char_mgr.c BtlChar_OnModelLoaded). Returns the action (0xF1 / 0xF2). */
+s32 BtlAct_PortFusionForm(BtlActJChr *chr, s32 index, s32 partnerCostume) {
+    extern s32 BtlMember_GetActiveIndex(BtlActJChr *chr);
+    s32 chara = BtlParam_GetUnkB4(chr, index);
+    chr->form.index = index;
+    chr->form.cost = BtlParam_GetCostAE(chr, index);
+    chr->form.kind = 5;
+    chr->form.unk24 = BtlParam_GetUnkB7(chr, index);
+    chr->form.chara = chara;
+    chr->form.costume = 0;
+    chr->form.partner = BtlMember_GetActiveIndex(chr);
+    chr->form.unk28 = partnerCostume;
+    chr->form.unk30 = 0;
+    chr->form.variant = BtlMember_GetActiveGauge(chr)->variant;
+    chr->form.animChara = chara;
+    chr->form.unk1C = chara;
+    chr->form.voiceChara = chara;
+    return BtlParam_GetUnkB1(chr, index) == 2 ? 0xF2 : 0xF1;
 }
 /* (part 95) the fighter's character, costume and variant now (to come back to them), into out[0..2]. */
 void BtlAct_PortFormNow(BtlActJChr *chr, s32 *out) {
@@ -451,7 +511,9 @@ s32 BtlAct_CheckFusionInput(BtlActJChr *chr) {
         extern int Bt3TagTeam_Enabled(void);
         extern s32 BtlFuse_PortInput(void *chr, s32 pressed);
         if (Bt3TagTeam_Enabled()) {
-            s32 pressed = BtlInput_TestAction(chr, 0x68, 1) || BtlInput_TestAction(chr, 0x69, 1) || BtlInput_TestAction(chr, 0x6A, 1);
+            /* (part 96: the direction picks the row, as the game: Left 0, Up 1, Right 2; -1 none) */
+            s32 pressed = BtlInput_TestAction(chr, 0x68, 1) ? 0 : BtlInput_TestAction(chr, 0x69, 1) ? 1 :
+                          BtlInput_TestAction(chr, 0x6A, 1) ? 2 : -1;
             return BtlFuse_PortInput(chr, pressed);
         }
     }
