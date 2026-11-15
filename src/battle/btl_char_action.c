@@ -2341,6 +2341,21 @@ s32 BtlFuse_PortMerged(s32 f) {
 s32 BtlFuse_PortChanging(s32 f) {
     return f >= 0 && f < 4 && sFuseState[f] == BTL_FUSE_CHANGING;
 }
+/* (part 103, bt3_tagteam.c: a CPU does not change its target meanwhile) 1 while fighter f's team fusion is asked, danced or
+   undone (f or its teammate in ASKING / CHANGING / UNCHANGING). */
+s32 BtlFuse_PortBusy(s32 f) {
+    s32 n, k;
+    if (f < 0 || f >= 4) {
+        return 0;
+    }
+    for (n = 0; n < 2; n++) {
+        k = n == 0 ? f : (f ^ 2);
+        if (sFuseState[k] == BTL_FUSE_ASKING || sFuseState[k] == BTL_FUSE_CHANGING || sFuseState[k] == BTL_FUSE_UNCHANGING) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 /* Rank bonus of fighter f for kind (as Bt3TagTeam_BuffRank: 0 melee damage, 1 defence, 2 speed, 3 beam supers, 4 ki
    charge), from the fusion: fused, on top of the armour's ranks; after it, the debuff. */

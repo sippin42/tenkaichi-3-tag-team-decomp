@@ -274,3 +274,44 @@ necesita ajuste en vivo.
 - **Q5** ¿Quiere un indicador visible del objetivo de cada CPU (sobre el personaje o en el HUD) para entender qué
   hace? (Hoy no hay ninguno.)
 - **Q6** Tiempos iniciales: estancado 6 s, enfriamiento 6 s (la ISO: 360/180 cuadros sin confirmar 30 o 60 cps).
+
+---
+
+## 8. Decisiones del usuario (2026-11-15) e implementación (partes 102 y 103)
+
+**Respuestas:** Q1 v1 = ISO 120 con los bloqueos propuestos; Q2 las 2 CPU rivales PUEDEN juntarse contra un mismo humano
+(no hay regla de "repartirse"); Q3 al revivir a alguien sus rivales NO vuelven a él (siguen con quien tenían, como la
+ISO 99); Q4 sin nivel de IA que cambie la frecuencia; Q5 sin indicador visible (solo la traza `BT3_TRACE_AITARGET`);
+Q6 6 s de estancado y 6 s de enfriamiento, constantes ajustables.
+
+**60 o 30 cps (Q6) [VERIFICADO]:** el bucle de batalla corre a **30 cuadros por segundo**: el reloj de la pelea
+(`btl_seq.c` `BtlClock_Tick`, llamado una vez por cuadro de batalla por `BtlSeq_TickClocks`) suma 34 + 32 + 34 ms cada
+tres cuadros (100 ms / 3). `ComManager::step` (= `BtlAiMgr_Update`, donde se enganchaba la cueva del parche 120) corre
+una vez por cuadro de batalla. Así que los valores de la ISO eran **360 = 12 s** de estancado y **180 = 6 s** de
+enfriamiento. Port: 6 s = **180** cuadros para ambos (`BT3_AITGT_STALE`, `BT3_AITGT_COOLDOWN` en bt3_tagteam.c).
+
+**Parte 102 (prerrequisito, sin cambio de reglas):**
+- Las 19 lecturas `side ^ 1` de `btl_ai_act.c` pasan por `AI_OPP` (objeto del objetivo real) y el controlador del rival
+  por `AI_OPP_IDX` (`BtlAi_PortOppIdx`: índice de luchador de ese objeto). "El rival está detrás de mí" (que el original
+  preguntaba al controlador del rival, cuyo rival era `side ^ 1` = yo) pasa a ser un par explícito
+  (`BtlAiSense_PortBehindPair(rival, yo)`, mismas operaciones; también en `btl_ai_seq.c` `BtlAiStep_ChargeKi`).
+  Tag Team apagado: `side ^ 1` como el original.
+- Arreglo menor: en `btl_ai_cond.c` y `btl_ai_mgr.c` el bloque `AI_OPP` de p100 estaba anidado dentro de `#ifdef PORT`
+  (sin PORT no existía `AI_OPP`); ahora queda al mismo nivel que en `btl_ai_seq.c`.
+- [VERIFICADO por traza] en estas peleas los objetos de los luchadores 0-3 son 0-3 (el lado de la IA = índice = objeto).
+- Traza `BT3_TRACE_AITARGET=1` (solo stdout): cada cambio del objetivo que sigue una CPU con su motivo, y cada 1800
+  cuadros por CPU: cambios (y por minuto), oscilaciones (vuelta al anterior en < 10 s), cuadros sin objetivo válido.
+
+**Parte 103 (v1):** pasada propia del port antes de `UpdateSightPair` (`Bt3TagTeam_AiRetarget`), solo escribe `sTarget`,
+el árbol de IA intacto, sin azar (la ISO 120 tampoco tenía):
+1. bloqueos: secuencia/asistencia (`SeqMask`), técnica/skill/rush/corte propio, `sTechLock`, guerra, asistiendo, fusión
+   de su equipo pedida/danza/defusión (`BtlFuse_PortBusy`), revive propio, una vista a pantalla completa (cinemática,
+   transformación, danza) y 1 s después de cada golpe que conecta (combo). Bloqueada no cuenta "sin contacto";
+2. (todos los luchadores, humanos incluidos: `Bt3TagTeam_PinTargets` una vez por cuadro) objetivo KO/absorbido/ausente
+   -> el enemigo de respaldo, y QUEDA escrito: el revivido no recupera a sus atacantes (Q3);
+3. HIT_BY: le pegó un enemigo que no es su objetivo y su objetivo no lo tiene a él -> ese enemigo (golpe real, anotado
+   en `BtlHit_ApplyHit`: `Bt3TagTeam_NoteHit`);
+4. STALE: 180 cuadros sin golpe entre él y su objetivo (en cualquier sentido) -> el enemigo en pie más cercano;
+5. 3 y 4 esperan 180 cuadros desde su último cambio por 3 o 4.
+Solo CPU con IA encendida (el bucle de la IA ya salta `:noai` y ausentes) y >= 2 enemigos en pie (1v2, 2v1 con el
+solitario sin elección, equipo fusionado: no hace nada salvo la regla 2).

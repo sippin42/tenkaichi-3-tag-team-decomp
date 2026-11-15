@@ -1542,6 +1542,10 @@ void BtlHit_ApplyHit(HitChr *atk) {
                    (int)BtlAtk_GetId(atk), (int)BtlChar_GetFrame(), 10);
         }
     }
+    {   /* (part 103: who hit whom, for the CPU's change of target, bt3_tagteam.c Bt3TagTeam_NoteHit) */
+        extern void Bt3TagTeam_NoteHit(int atk, int def);
+        Bt3TagTeam_NoteHit((int)atk->side, (int)atk->status.target);
+    }
 #endif
     def = BtlChar_Get(atk->status.target);
     dobj = BtlChar_GetObj(def);

@@ -836,9 +836,11 @@ int Bt3TagTeam_IsShielded(int who, int by) {
     return Bt3TagTeam_SeqMask(who) != 0 && !Bt3TagTeam_InSeqWith(who, by);
 }
 
+static void Bt3TagTeam_AiReset(void); /* (part 103, below) */
 void Bt3TagTeam_ResetTargets(void) {
     extern void BtlChar_PortWinClear(void);
     int i;
+    Bt3TagTeam_AiReset();
     BtlChar_PortWinClear(); /* (the final scenes' shown fighter, btl_seq.c) */
     for (i = 0; i < 4; i++) {
         sTarget[i] = -1;
@@ -1215,8 +1217,8 @@ static int Bt3TagTeam_ValidEnemy(int i, int t) {
     return t >= 0 && t < 4 && t < BtlChar_GetCount() && t % 2 != i % 2 && !Bt3TagTeam_Absent(t) && !BtlChar_IsDead(BtlChar_Get(t));
 }
 
-/* Called by btl_ai_mgr.c for each CPU whose AI ran this frame. */
-void Bt3TagTeam_AiTargetObserve(int i) {
+/* Called by btl_ai_mgr.c for each CPU whose AI ran this frame (aiObj: its AI side, the object id its AI uses). */
+void Bt3TagTeam_AiTargetObserve(int i, int aiObj) {
     extern int printf(const char *, ...);
     extern int BtlChar_GetFrame(void);
     int frame, t, k;
@@ -1231,8 +1233,8 @@ void Bt3TagTeam_AiTargetObserve(int i) {
         }
     }
     if (sAiTrFrames[i] == 0) {
-        printf("bt3: aitarget: fighter %d: AI side %d, object %d, AI opponent object %d (controller %d)%c", i, i,
-               BtlChar_GetObjId(i), BtlAi_PortOpp(i), BtlAi_PortOppIdx(i), 10);
+        printf("bt3: aitarget: fighter %d: AI side (object) %d, fighter's object %d, AI opponent object %d (controller %d)%c", i,
+               aiObj, BtlChar_GetObjId(i), BtlAi_PortOpp(aiObj), BtlAi_PortOppIdx(aiObj), 10);
     }
     sAiTrFight = frame;
     sAiTrFrames[i]++;
@@ -1276,6 +1278,180 @@ void Bt3TagTeam_AiTargetObserve(int i) {
                frame, i, sAiTrChanges[i], sAiTrChanges[i] * 1800 / (sAiTrFrames[i] ? sAiTrFrames[i] : 1),
                sAiTrChanges[i] * 18000 / (sAiTrFrames[i] ? sAiTrFrames[i] : 1) % 10, sAiTrOsc[i], sAiTrInvalid[i], sAiTrFrames[i], 10);
     }
+}
+
+/* (part 103, AI_TARGET_SWITCH.md: the CPU's change of target, the PS2 mod's patch 120 decided by the user) Before its AI
+   thinks (btl_ai_mgr.c, before the sight pair), a CPU with its AI on and two or more enemies standing may change the
+   target it follows. Only this file's sTarget is written; the AI's tree is untouched and reads the new target through
+   AI_OPP in the same frame. In order:
+   1. locks: no change while it is in a sequence or assist (SeqMask), in a technique / skill / rush / camera cut of its own,
+      from the moment a technique's input was accepted (sTechLock), in a counter war, assisting, while its team's fusion
+      is asked / danced / undone, while it revives its teammate, while one view fills the screen (a cinematic, a
+      transformation, the fusion's dance), and for 1 s after each hit it lands (its combo). While locked the "no contact"
+      count does not grow;
+   2. (every fighter, Bt3TagTeam_PinTargets) a target knocked out, absorbed or absent is replaced by the enemy the game
+      falls back on, and kept: the user's Q3, a revived fighter does not get its attackers back (the PS2 mod's patch 99);
+   3. HIT_BY: an enemy that is not its target hit it, and its target does not have it as target -> that enemy;
+   4. STALE: BT3_AITGT_STALE frames without a hit between it and its target (either way) -> the nearest enemy standing
+      (when that is another one);
+   5. 3 and 4 wait BT3_AITGT_COOLDOWN frames after its last change by 3 or 4.
+   The PS2 mod's values were 360 / 180 frames of the battle loop, which runs 30 times per second (the battle clock,
+   btl_seq.c BtlClock_Tick, adds 34 + 32 + 34 ms every three battle frames: 100 ms / 3): 12 s / 6 s. The user chose 6 s
+   and 6 s: 180 / 180 fight frames here (the same 30 per second). No random
+   draw (the patch had none either). Game state: this file's statics, reset per fight (Bt3TagTeam_ResetTargets). */
+#define BT3_AITGT_STALE 180    /* 6 s */
+#define BT3_AITGT_COOLDOWN 180 /* 6 s */
+#define BT3_AITGT_COMBO 30     /* 1 s after a hit it lands */
+static int sAiHitBy[4] = {-1, -1, -1, -1}; /* the enemy whose hit fighter i took last, -1 none (taken by its pass) */
+static int sAiContact[4];                  /* fight frame of the last hit between fighter i and the target it follows */
+static int sAiSwitched[4];                 /* fight frame of its last change by HIT_BY / STALE */
+static int sAiDealt[4];                    /* fight frame of the last hit it landed */
+
+static void Bt3TagTeam_AiReset(void) {
+    int i;
+    for (i = 0; i < 4; i++) {
+        sAiHitBy[i] = -1;
+        sAiContact[i] = 0;
+        sAiSwitched[i] = -100000;
+        sAiDealt[i] = -100000;
+        sAiReason[i] = AIR_NONE;
+    }
+}
+
+/* (src/battle/btl_char_hit.c BtlHit_ApplyHit) fighter atk's hit is applied to fighter def. */
+void Bt3TagTeam_NoteHit(int atk, int def) {
+    extern int BtlChar_GetFrame(void);
+    int frame;
+    if (!Bt3TagTeam_Enabled() || atk < 0 || atk >= 4 || def < 0 || def >= 4 || atk % 2 == def % 2) {
+        return;
+    }
+    frame = BtlChar_GetFrame();
+    sAiHitBy[def] = atk;
+    sAiDealt[atk] = frame;
+    if (Bt3TagTeam_GetOpponent(atk) == def) {
+        sAiContact[atk] = frame;
+    }
+    if (Bt3TagTeam_GetOpponent(def) == atk) {
+        sAiContact[def] = frame;
+    }
+}
+
+/* The enemy the game falls back on for fighter i (GetOpponent without a chosen target): the same-slot enemy standing, else
+   the other; -1 none standing. */
+static int Bt3TagTeam_FallbackEnemy(int i) {
+    int other = 1 - i % 2;
+    int sameSlot = other + (i < 2 ? 0 : 2), otherSlot = other + (i < 2 ? 2 : 0);
+    if (Bt3TagTeam_ValidEnemy(i, sameSlot)) {
+        return sameSlot;
+    }
+    if (Bt3TagTeam_ValidEnemy(i, otherSlot)) {
+        return otherSlot;
+    }
+    return -1;
+}
+
+/* Rule 2 for every fighter standing (humans too: the Q3 rule is about who is targeted), once per frame. */
+void Bt3TagTeam_PinTargets(void) {
+    extern int BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    int i, e;
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    for (i = 0; i < 4 && i < BtlChar_GetCount(); i++) {
+        if (Bt3TagTeam_Absent(i) || BtlChar_IsDead(BtlChar_Get(i)) || Bt3TagTeam_ValidEnemy(i, sTarget[i])) {
+            continue;
+        }
+        e = Bt3TagTeam_FallbackEnemy(i);
+        if (e < 0) {
+            continue;
+        }
+        if (sTarget[i] >= 0 && Bt3TagTeam_AiTraceOn()) {
+            printf("bt3: aitarget: fight frame %d fighter %d's target %d is out: kept on %d%c", BtlChar_GetFrame(), i, sTarget[i], e, 10);
+        }
+        sAiReason[i] = sTarget[i] >= 0 ? AIR_DEAD : AIR_PIN;
+        sTarget[i] = e;
+    }
+}
+
+static int Bt3TagTeam_AiLocked(int i, int frame) {
+    extern int BtlFuse_PortBusy(int f), BtlRevive_PortActive(int f);
+    extern int BtlScene_IsSingleView(void);
+    return Bt3TagTeam_SeqMask(i) != 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0 || sWarHold[i] > 0 || sAssistOf[i] >= 0 ||
+           BtlFuse_PortBusy(i) || BtlRevive_PortActive(i) || BtlScene_IsSingleView() || frame - sAiDealt[i] < BT3_AITGT_COMBO;
+}
+
+static float Bt3TagTeam_AiDist2(int a, int b) {
+    extern void BtlCharApi_GetPos(int objId, float *out);
+    float pa[4], pb[4], dx, dy, dz;
+    BtlCharApi_GetPos(BtlChar_GetObjId(a), pa);
+    BtlCharApi_GetPos(BtlChar_GetObjId(b), pb);
+    dx = pa[0] - pb[0];
+    dy = pa[1] - pb[1];
+    dz = pa[2] - pb[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+
+/* Rules 1 and 3-5 for CPU fighter i (btl_ai_mgr.c, its AI on and running this frame). */
+void Bt3TagTeam_AiRetarget(int i) {
+    extern int BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    int frame, cur, hit, n, k, j, why = AIR_NONE, to = -1;
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4 || BtlChar_GetCount() <= 2 || BtlChar_IsDead(BtlChar_Get(i))) {
+        return;
+    }
+    frame = BtlChar_GetFrame();
+    hit = sAiHitBy[i];
+    sAiHitBy[i] = -1;
+    for (n = 0, k = 0; k < 4; k++) {
+        n += Bt3TagTeam_ValidEnemy(i, k);
+    }
+    if (n < 2) {
+        return; /* (one enemy standing -- 1 vs 2, 2 vs 1, a fused team: nothing to choose) */
+    }
+    cur = Bt3TagTeam_GetOpponent(i);
+    if (hit >= 0 && hit != cur && Bt3TagTeam_ValidEnemy(i, hit) && Bt3TagTeam_GetOpponent(cur) != i) {
+        why = AIR_HIT_BY;
+        to = hit;
+    } else if (frame - sAiContact[i] >= BT3_AITGT_STALE) {
+        float best = 0.0f;
+        for (k = 0; k < 4; k++) {
+            if (Bt3TagTeam_ValidEnemy(i, k)) {
+                float d = Bt3TagTeam_AiDist2(i, k);
+                if (to < 0 || d < best) {
+                    best = d;
+                    to = k;
+                }
+            }
+        }
+        if (to != cur) {
+            why = AIR_STALE;
+        }
+    }
+    if (Bt3TagTeam_AiLocked(i, frame)) {
+        sAiContact[i] = frame; /* (locked: no "no contact" time) */
+        if (why == AIR_HIT_BY && Bt3TagTeam_AiTraceOn()) {
+            printf("bt3: aitarget: fight frame %d fighter %d: HIT_BY %d refused (locked: seq %d own %d launch %d war %d assist %d "
+                   "dealt %d)%c", frame, i, to, Bt3TagTeam_SeqMask(i) != 0, Bt3TagTeam_InOwnSequence(i), sTechLock[i], sWarHold[i],
+                   sAssistOf[i], frame - sAiDealt[i], 10);
+        }
+        return;
+    }
+    if (why == AIR_NONE) {
+        return;
+    }
+    if (frame - sAiSwitched[i] < BT3_AITGT_COOLDOWN) {
+        if (why == AIR_HIT_BY && Bt3TagTeam_AiTraceOn()) {
+            printf("bt3: aitarget: fight frame %d fighter %d: HIT_BY %d refused (cooldown, %d frames left)%c", frame, i, to,
+                   BT3_AITGT_COOLDOWN - (frame - sAiSwitched[i]), 10);
+        }
+        return;
+    }
+    j = to;
+    sTarget[i] = j;
+    sAiSwitched[i] = frame;
+    sAiContact[i] = frame;
+    sAiReason[i] = why;
 }
 
 /* 1 when fighter i is out of the fight (BtlChar_IsDead). */

@@ -308,6 +308,12 @@ void BtlAiMgr_Update(void) {
     }
     BtlAiMgr_UpdateSight();
     gBtlAi->frame++;
+#ifdef PORT
+    {   /* (part 103, the user's Q3) a target knocked out / absorbed / absent is replaced and kept, for every fighter */
+        extern void Bt3TagTeam_PinTargets(void);
+        Bt3TagTeam_PinTargets();
+    }
+#endif
     for (i = 0; i < BtlChar_GetCount() && i < Bt3TagTeam_FighterCount(); i++) {
         BtlAiWork *s = &gBtlAi->work[i];
 
@@ -334,6 +340,8 @@ void BtlAiMgr_Update(void) {
         if (BtlCharApi_IsInputInjected(s->objId) && s->param != NULL) {
 #ifdef PORT
             if (Bt3TagTeam_Enabled()) {
+                extern void Bt3TagTeam_AiRetarget(int i);
+                Bt3TagTeam_AiRetarget(i); /* (part 103: the CPU's own change of target, AI_TARGET_SWITCH.md) */
                 BtlAiMgr_UpdateSightPair(s->objId, Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(i)));
             }
 #endif
@@ -343,8 +351,8 @@ void BtlAiMgr_Update(void) {
             BtlAi_SendInput(s);
 #ifdef PORT
             {   /* (part 102, testing: BT3_TRACE_AITARGET, the CPU's target changes and counts) */
-                extern void Bt3TagTeam_AiTargetObserve(int i);
-                Bt3TagTeam_AiTargetObserve(i);
+                extern void Bt3TagTeam_AiTargetObserve(int i, int aiObj);
+                Bt3TagTeam_AiTargetObserve(i, s->objId);
             }
 #endif
         }
