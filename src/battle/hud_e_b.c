@@ -818,6 +818,12 @@ void HudPrompt_UpdateCommand(HudENode *node) {
         HudSprite_Move(&ghostGlow[i], x, 0);
         if (i < count - 1) {
             x += icon[i].pos[1] - icon[i].pos[0];
+#ifdef PORT
+            if (icons[i].icon >= 0x100) {
+                x += 12; /* (part 98: the fusion prompt's skill-list icons, a gap between them; HUD units, scaled with the
+                            quadrant) */
+            }
+#endif
         }
         HudSprite_SetColor(&icon[i], 0x80, 0x80, 0x80, (u8)(ramp->value * 128.0f));
     }

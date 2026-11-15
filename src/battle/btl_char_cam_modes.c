@@ -581,18 +581,34 @@ void ChrCam_AddShake(ChrCamChr *chr, f32 strength, f32 time) {
 /* Fighter flags 0xDA / 0xD7 / 0xD8 / 0xD9: stop the scripted camera / play one of the character's three camera animations. */
 void ChrCam_UpdateDemo(ChrCamChr *chr) {
 #ifdef PORT
+    /* (part 98, the ISO's patch 98: the character camera animation -- the fusion / Potara / scene camera of flags 0xD7..0xD9
+       -- is anchored to the object of `side`, the fighter's TEAM: for fighters 2 / 3 that is fighters 0 / 1's object, so a
+       fusion started by fighter 2 played its camera at fighter 0. With Tag Team, fighters 2 / 3 use their own object.) */
+    s32 camObj = chr->side;
+    {
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_GetRealObjId(int f);
+        s32 f = *(s32 *)((u8 *)chr + 8);
+        if (Bt3TagTeam_Enabled() && f >= 2 && f < 4) {
+            camObj = Bt3TagTeam_GetRealObjId(f);
+        }
+    }
+#define CHRCAM_DEMO_OBJ camObj
+#else
+#define CHRCAM_DEMO_OBJ chr->side
+#endif
+#ifdef PORT
     /* (Tag Team, N3: a second connected sequence's cinematic on the second demo camera: btl_demo_cam.c) */
     extern void *DemoCam_PortEnter(s32 objId, s32 start);
     extern void DemoCam_PortLeave(void *saved);
     void *portSaved = NULL;
     if (BtlChar_TestFlag(chr, 0xDA) || BtlChar_TestFlag(chr, 0xD7) || BtlChar_TestFlag(chr, 0xD8) || BtlChar_TestFlag(chr, 0xD9)) {
-        portSaved = DemoCam_PortEnter(chr->side, !BtlChar_TestFlag(chr, 0xDA));
+        portSaved = DemoCam_PortEnter(CHRCAM_DEMO_OBJ, !BtlChar_TestFlag(chr, 0xDA));
         {   /* (testing N3) */
             extern char *getenv(const char *);
             extern int printf(const char *, ...);
             extern s32 BtlChar_GetFrame(void);
             if (getenv("BT3_TRACE_SEQ") != NULL) {
-                printf("bt3: chrcam: object %d flags stop %d play %d%d%d at fight frame %d (second camera %d)%c", (int)chr->side,
+                printf("bt3: chrcam: object %d flags stop %d play %d%d%d at fight frame %d (second camera %d)%c", (int)CHRCAM_DEMO_OBJ,
                        (int)BtlChar_TestFlag(chr, 0xDA), (int)BtlChar_TestFlag(chr, 0xD7), (int)BtlChar_TestFlag(chr, 0xD8),
                        (int)BtlChar_TestFlag(chr, 0xD9), (int)BtlChar_GetFrame(), portSaved != NULL, 10);
             }
@@ -602,23 +618,24 @@ void ChrCam_UpdateDemo(ChrCamChr *chr) {
     if (BtlChar_TestFlag(chr, 0xDA)) {
 #ifdef PORT
         extern s32 DemoCam_PortForeignCut(s32 objId);
-        if (!DemoCam_PortForeignCut(chr->side)) /* (part 50: not another pair's running cinematic) */
+        if (!DemoCam_PortForeignCut(CHRCAM_DEMO_OBJ)) /* (part 50: not another pair's running cinematic) */
 #endif
         DemoCam_Stop();
     }
     if (BtlChar_TestFlag(chr, 0xD7)) {
-        DemoCam_PlayCharAnim0(chr->side);
+        DemoCam_PlayCharAnim0(CHRCAM_DEMO_OBJ);
     }
     if (BtlChar_TestFlag(chr, 0xD8)) {
-        DemoCam_PlayCharAnim1(chr->side);
+        DemoCam_PlayCharAnim1(CHRCAM_DEMO_OBJ);
     }
     if (BtlChar_TestFlag(chr, 0xD9)) {
-        DemoCam_PlayCharAnim2(chr->side);
+        DemoCam_PlayCharAnim2(CHRCAM_DEMO_OBJ);
     }
 #ifdef PORT
     DemoCam_PortLeave(portSaved);
 #endif
 }
+#undef CHRCAM_DEMO_OBJ
 
 /* Starts a camera cut from explicit (start, delta) pairs. */
 void ChrCam_SetCut(ChrCamChr *chr, Vec4 *vecA, Vec4 *vecADelta, Vec4 *vecB, Vec4 *vecBDelta, Vec4 *vecC,

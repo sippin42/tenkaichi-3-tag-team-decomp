@@ -3184,8 +3184,9 @@ static bool frame_build(void) {
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             ImFont *font = ImGui::GetFont();
             const char *text = revive != NULL ? revive : "L3 + R3  ASSIST";
-            float size = (y1 - y0) * 0.075f;
-            size = size < 14.0f ? 14.0f : size;
+            // (part 98, user: "ALREADY USED BY YOUR TEAM" much too big: a refusal is a small notice, ~60 % of a prompt)
+            float size = (y1 - y0) * (warn ? 0.045f : 0.075f);
+            size = size < (warn ? 12.0f : 14.0f) ? (warn ? 12.0f : 14.0f) : size;
             ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
             float x = (x0 + x1 - ext.x) * 0.5f, y = y0 + (y1 - y0) * 0.70f;
             float pulse = 0.75f + 0.25f * sinf((float)now * 0.008f);
