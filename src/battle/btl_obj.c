@@ -1062,6 +1062,15 @@ void BtlObj_UpdateAll(void) {
     }
 }
 
+#ifdef PORT
+/* (part 111) 1 while Battle_Update builds the split frame's per-view lists (view = fighter view number), 0 for a
+   single-view frame's one list. Drawing only. */
+static s32 sPortSplitVis;
+void BtlObj_PortSetSplitVis(s32 on) {
+    sPortSplitVis = on;
+}
+#endif
+
 /* Builds every object's record and the draw list for one view (the current gBtlCamView). */
 void BtlObj_UpdateVisibility(s32 view) {
     BtlObjVis *vis = BtlObjVis_Get();
@@ -1095,8 +1104,12 @@ void BtlObj_UpdateVisibility(s32 view) {
 #ifdef PORT
     {   /* (match setup, 2 vs 1 / 1 vs 2: the view of an absent fighter is not on screen: nothing is drawn in it; its
            quadrant would lie over the half of its team's one fighter, bt3_tagteam.c Bt3TagTeam_ViewLayout) */
+        /* (part 111, the user's "no fighters in the entry intro": a single-view frame -- the entry intro, a
+           cinematic, a full-screen pre-cinematic -- builds its one list with view = 0, which there means "the one
+           view", not fighter 0's: with fighter 0's view hidden (the only human on fighter 1's side) that list was
+           emptied and no fighter was drawn, only their effects. Only the split frame's lists are per fighter view.) */
         extern int Bt3TagTeam_ViewShown(int v);
-        if (Battle_IsSplitScreen() && !Bt3TagTeam_ViewShown(idx)) {
+        if (Battle_IsSplitScreen() && sPortSplitVis && !Bt3TagTeam_ViewShown(idx)) {
             BtlObjVis_GetListExt(idx)->count = 0;
         }
     }

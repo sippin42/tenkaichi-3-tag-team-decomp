@@ -253,11 +253,14 @@ s32 Battle_Update(void) {
     if (Battle_IsSplitScreen() && !singleView) {
 #ifdef PORT
         s32 viewCount = Bt3TagTeam_FighterCount();
+        extern void BtlObj_PortSetSplitVis(s32 on); /* (part 111, btl_obj.c) */
+        BtlObj_PortSetSplitVis(1);
         for (i = 0; i < viewCount; i++) {
             BtlCam_SelectView(i);
             BtlCam_ApplyView(0);
             BtlObj_UpdateVisibility(i);
         }
+        BtlObj_PortSetSplitVis(0);
         BtlObj_FinishVisibility(1);
 #else
         for (i = 0; i < 2; i++) {
@@ -375,7 +378,27 @@ s32 Battle_DrawSplit(void) {
 #endif
         BtlCam_SelectView(i);
         BtlCam_ApplyView(1);
+#ifdef PORT
+        {   /* (part 111, the user's "no fighters in the entry intro, blocks of colour all over the stage, crash in
+               EftVram_Upload": a match where only fighter 1's side has a human -- slot 0 a CPU, e.g. mode_dodge,
+               mode_assist_cpu -- shows view 1 only, so view 0 was never drawn and BtlScene_Draw(1) never ran: the
+               frame's shared effect work (EftSurf_BuildPalettes, EftVram_UploadAll, EftVram_Reset) was skipped every
+               frame. The effects' VRAM cursors then grew without end -- each effect drawn with a TEX0 pointing farther
+               into the GS memory (the stage's and the fighters' textures, garbage bits above the 14-bit field) -- and
+               the first single-view frame (a cinematic) uploaded that whole list over the stage and the fighters. The
+               shared work now runs with the FIRST SHOWN view; the view's own "second view" answer stays its number
+               (i != 0), as before. With every view shown (tagteam=0, both teams with a human) the first shown view is
+               view 0: unchanged.) */
+            extern void BtlScene_PortDrawView(s32 shared, s32 notFirstView);
+            s32 firstShown = 0;
+            while (firstShown < viewCount - 1 && !Bt3TagTeam_ViewShown(firstShown)) {
+                firstShown++;
+            }
+            BtlScene_PortDrawView(i == firstShown, i != 0);
+        }
+#else
         BtlScene_Draw(i == 0);
+#endif
         OBJ_CHECK(i == 0 ? "draw: effects of view 0" : i == 1 ? "draw: effects of view 1" : i == 2 ? "draw: effects of view 2" : "draw: effects of view 3");
         Ot_Draw();
         OBJ_CHECK("draw: Ot_Draw");

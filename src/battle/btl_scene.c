@@ -253,6 +253,25 @@ void BtlScene_Draw(s32 first) {
     BtlTaskList_Draw(gBtlScene->root);
 }
 
+#ifdef PORT
+/* (part 111) BtlScene_Draw for one view of the split draw, with the frame's shared effect work (`shared`: the first
+   view SHOWN on screen) and the view's own "second view" answer (`notFirstView`: its number is not 0) given apart:
+   when view 0 is not on screen (a match setup with the only human on fighter 1's side) the shared work still runs once
+   a frame, with the first shown view. For view 0 shown both are BtlScene_Draw(i == 0). Drawing only. */
+void BtlScene_PortDrawView(s32 shared, s32 notFirstView) {
+    gBtlScene->notFirstView = notFirstView != 0;
+    if (shared) {
+        EftSurf_BuildPalettes();
+        if (BtlStage_IsReady()) {
+            EftVram_UploadAll();
+        }
+        EftVram_Reset();
+    }
+    EftGfx_UpdateClipPlanes();
+    BtlTaskList_Draw(gBtlScene->root);
+}
+#endif
+
 /* Returns entry idx of the offset table at the start of common file 3 (gCommonRes->data[1]). */
 s32 *BtlScene_GetCommonEntry(s32 idx) {
     s32 *base = gCommonRes->data[1];

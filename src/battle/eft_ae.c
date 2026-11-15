@@ -1672,6 +1672,24 @@ static EftAeVramEntry *EftVram_PortEntry(EftAeTex *tex) {
     if (gEftVram->count >= cap) {
         gEftVram->count = cap - 1;
     }
+    {   /* (part 111, detector) the effects' VRAM cursors must stay inside image 0x2B00..0x3FFF / CLUT 0x2A00..0x2AFF:
+           past them a queued texture's TEX0 points into the stage's / fighters' textures (and its upload would write
+           there). Seen when the frame's EftVram_Reset did not run (the view-0-hidden bug of part 111). One line in
+           bt3_check.txt per run, at most 5. */
+        static s32 saidCursor;
+        if ((gEftVram->imageNext > 0x4000 || gEftVram->clutNext > 0x2B00) && saidCursor < 5) {
+            extern void Port_CheckLog(const char *line);
+            extern int sprintf(char *s, const char *fmt, ...);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            char line[200];
+            saidCursor++;
+            sprintf(line, "bt3: CHECK effect VRAM cursors past the effects' area when queueing (image block 0x%X, CLUT block 0x%X, %d entries this frame), fight frame %d",
+                    (unsigned)gEftVram->imageNext, (unsigned)gEftVram->clutNext, (int)gEftVram->count, (int)BtlChar_GetFrame());
+            printf("%s%c", line, 10);
+            Port_CheckLog(line);
+        }
+    }
     sn = &sPortSnap[gEftVram->count];
     sn->ok = tex != NULL && tex->image != NULL;
     sn->image = sn->ok ? tex->image : NULL;
