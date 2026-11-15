@@ -66,6 +66,11 @@ int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical mo
                                          teammate lies down; reset when it lacks the points) */
 #define BT3_REVIVE_MSG_FRAMES  60     /* a refused press: its reason shown this many frames in the player's quadrant */
 int Bt3NewMech_ReviveOn(void);              /* the revive option for this fight */
+/* Part 108, the user's "Battle settings -> Fusion" (ROADMAP_MASTER phase C 5): fusion_time = 30 (default) / 60 / 0
+   (no limit: fused until the fight ends), fusion_buffs = 1 (default) / 0; BT3_FUSION_TIME / BT3_FUSION_BUFFS for one
+   run. Taken once per fight with the rest; off online with the fusion itself. */
+int Bt3NewMech_FusionFrames(void);          /* fused time in fight frames for this fight, 0 = no limit */
+int Bt3NewMech_FusionBuffs(void);           /* 1: the fused fighter's ranks, armour and fast ki; 0: none */
 
 /* Part 95, the teammate fusion (its own option: fusion=1 default ON, BT3_FUSION=0/1 for one run; Tag Team only; off
    online). The rule: src/battle/btl_char_action.c "Part 95". The numbers (ranks: the game's level curves, each added

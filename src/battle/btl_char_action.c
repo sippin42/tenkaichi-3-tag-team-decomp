@@ -2394,7 +2394,8 @@ int BtlFuse_PortRank(int f, int kind) {
         return 0;
     }
     if (sFuseState[f] == BTL_FUSE_FUSED) {
-        return kFused[kind];
+        extern int Bt3NewMech_FusionBuffs(void);
+        return Bt3NewMech_FusionBuffs() ? kFused[kind] : 0; /* (part 108: "Buffs off") */
     }
     return sFuseDebuff[f] ? kDebuff[kind] : 0;
 }
@@ -2402,6 +2403,10 @@ int BtlFuse_PortRank(int f, int kind) {
 /* (part 97, hud_a.c Hud_PortDrawFusionTimer) frames of fusion left for fighter f while fused, -1 otherwise. Reads
    this file's statics only (the HUD asks it at any time). */
 s32 BtlFuse_PortTimer(s32 f) {
+    extern int Bt3NewMech_FusionFrames(void);
+    if (Bt3NewMech_FusionFrames() == 0) {
+        return -1; /* (part 108: no limit, no countdown) */
+    }
     return f >= 0 && f < 4 && sFuseState[f] == BTL_FUSE_FUSED ? sFuseLeft[f] : -1;
 }
 
@@ -2783,9 +2788,15 @@ static void BtlFuse_Frame(BtlActChr *chr) {
             BtlMember_PortGauges(chr, g);
             sFuseSum[f] = sFuseInitMax[f] + sFuseInitMax[t];
             BtlMember_PortFuse(chr, sFuseSum[f], sFuseSum[f], g[3]);
-            Bt3TagTeam_SetBuffExtra(f, 1);
+            {   /* (part 108) "Buffs off": no armour + ranks of the lone fighter's kit either */
+                extern int Bt3NewMech_FusionBuffs(void);
+                Bt3TagTeam_SetBuffExtra(f, Bt3NewMech_FusionBuffs());
+            }
             sFuseState[f] = BTL_FUSE_FUSED;
-            sFuseLeft[f] = BT3_FUSION_FRAMES;
+            {   /* (part 108) the fight's fusion time (30 s by default, 60 s, or no limit = 0) */
+                extern int Bt3NewMech_FusionFrames(void);
+                sFuseLeft[f] = Bt3NewMech_FusionFrames();
+            }
             {   /* BT3_TEST_FUSE_FRAMES=<n> (testing): a shorter fusion */
                 extern char *getenv(const char *);
                 extern int atoi(const char *s);
@@ -2845,7 +2856,18 @@ static void BtlFuse_Frame(BtlActChr *chr) {
             }
             BtlMember_PortFuse(chr, sFuseSum[f], h, g[2]);
         }
-        BtlMember_AddKi(chr, BT3_FUSION_KI_PER_FRAME);
+        {   /* (part 108: the fast ki is one of the buffs) */
+            extern int Bt3NewMech_FusionBuffs(void);
+            if (Bt3NewMech_FusionBuffs()) {
+                BtlMember_AddKi(chr, BT3_FUSION_KI_PER_FRAME);
+            }
+        }
+        {   /* (part 108: no limit -- fused until the fight ends) */
+            extern int Bt3NewMech_FusionFrames(void);
+            if (Bt3NewMech_FusionFrames() == 0) {
+                break;
+            }
+        }
         if (sFuseLeft[f] > 0) {
             sFuseLeft[f]--;
             if (BtlFuse_Trace() && sFuseLeft[f] % 300 == 0) {

@@ -29,6 +29,7 @@ static int sHostValue = -1;    /* online: the host's option, -1 none */
 static int sRevive;            /* part 94: the revive option for this fight */
 static int sFusion;            /* part 95: the fusion option for this fight */
 static int sAssistCpu;         /* part 105: a CPU joins its teammate's beam struggle by itself */
+static int sFusionFrames = 900, sFusionBuffs = 1; /* part 108: the fusion's time and buffs for this fight */
 
 int Bt3NewMech_FusionOn(void) {
     return sFusion;
@@ -40,6 +41,14 @@ int Bt3NewMech_ReviveOn(void) {
 
 int Bt3NewMech_AssistCpuOn(void) {
     return sAssistCpu;
+}
+
+int Bt3NewMech_FusionFrames(void) {
+    return sFusionFrames;
+}
+
+int Bt3NewMech_FusionBuffs(void) {
+    return sFusionBuffs;
 }
 
 void Bt3NewMech_SetHostValue(int value) {
@@ -77,6 +86,16 @@ void Bt3NewMech_BeginFight(void) {
                 sFusion = atoi(fenv) != 0;
             } else {
                 sFusion = Port_Setting("fusion", 1) != 0;
+            }
+        }
+        {   /* (part 108) the fusion's time (seconds: 30, 60, 0 = no limit; anything else -> 30) and buffs */
+            const char *tenv = getenv("BT3_FUSION_TIME"), *benv = getenv("BT3_FUSION_BUFFS");
+            int secs = tenv != 0 && tenv[0] != '\0' ? atoi(tenv) : Port_Setting("fusion_time", 30);
+            sFusionFrames = secs == 60 ? 1800 : secs == 0 ? 0 : BT3_FUSION_FRAMES;
+            sFusionBuffs = (benv != 0 && benv[0] != '\0' ? atoi(benv) : Port_Setting("fusion_buffs", 1)) != 0;
+            if (Port_NetSession() || Port_NetActive()) {
+                sFusionFrames = BT3_FUSION_FRAMES; /* (online the fusion is off anyway; the defaults if it ever is not) */
+                sFusionBuffs = 1;
             }
         }
         {   /* (part 105) a CPU's own clash assist: its own setting `assist_cpu` (default on; the players' assist itself is
