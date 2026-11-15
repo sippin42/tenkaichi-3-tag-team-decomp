@@ -2828,7 +2828,10 @@ static void BtlFuse_Frame(BtlActChr *chr) {
             BtlCharSnd_PlayCommon(p, 0x20);
             BtlAct_PortForce(t, 0xB);
             sFuseMerged[t] = 0;
-            sFuseDebuff[f] = sFuseDebuff[t] = 1;
+            {   /* (part 109, the user: with "Buffs off" no debuff either -- the fusion is only the summed health and the time) */
+                extern int Bt3NewMech_FusionBuffs(void);
+                sFuseDebuff[f] = sFuseDebuff[t] = Bt3NewMech_FusionBuffs() != 0;
+            }
             sFuseState[f] = BTL_FUSE_NONE;
             sFusePartner[f] = -1;
             if (BtlFuse_Trace()) {
