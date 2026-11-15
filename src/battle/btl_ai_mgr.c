@@ -350,6 +350,15 @@ void BtlAiMgr_Update(void) {
             BtlAi_RunSeq(s);
             BtlAi_SendInput(s);
 #ifdef PORT
+            {   /* (part 105) while this CPU assists its teammate's beam struggle, its AI's buttons are not sent: the AI has
+                   no rule for the port's assist action and its presses (a guard, a dash) could take the fighter out of it;
+                   the assistant's mash is its own (btl_char_action.c BTL_ASSIST_CPU_MASH_EVERY) */
+                extern int Bt3TagTeam_AssistActive(int a);
+                extern void BtlCharApi_SetInjectedInput(s32 objId, u32 buttons, f32 x, f32 y);
+                if (Bt3TagTeam_Enabled() && Bt3TagTeam_AssistActive(i)) {
+                    BtlCharApi_SetInjectedInput(s->objId, 0, 0.0f, 0.0f);
+                }
+            }
             {   /* (part 102, testing: BT3_TRACE_AITARGET, the CPU's target changes and counts) */
                 extern void Bt3TagTeam_AiTargetObserve(int i, int aiObj);
                 Bt3TagTeam_AiTargetObserve(i, s->objId);

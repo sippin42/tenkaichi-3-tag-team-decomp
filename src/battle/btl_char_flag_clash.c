@@ -980,6 +980,53 @@ static s32 BtlClash_PortTestAssist(s32 t) {
     return t >= 0 && (t == a || t == b);
 }
 
+/* (part 105, ROADMAP_MASTER phase B: the CPU helps its teammate in a beam struggle) A CPU with its AI on (and the option
+   `assist_cpu`, bt3_newmech.c) joins its teammate's struggle as a player would with L3 + R3 -- the same eligibility
+   (BtlClash_PortAssistRefusal: free, not in a sequence, technique, skill, clash or cinematic, a beam power, 3 ki bars),
+   the same cost and the same assist -- when:
+   - it has been able to for BTL_ASSIST_CPU_DELAY frames in a row (a reaction time; the same 0.5 s as a CPU's fusion
+     answer). Alternative (the PS2 mod's patch 184): at once, the first frame it is free and able;
+   - its teammate is not ahead in the struggle (its score is not above the enemy's): a struggle it can lose. Alternative
+     (patch 184): always;
+   - it is not asking for / answering / dancing a fusion, nor reviving (the locks of the other CPU decisions);
+   - its last CPU assist started BTL_ASSIST_CPU_COOLDOWN frames ago or more (once per struggle in practice).
+   No random draw (the patch had none either). Its streak and its last assist are game state (this file's statics),
+   reset per fight (BtlClash_PortAssistReset). BT3_TRACE_ASSIST prints each decision. */
+#define BTL_ASSIST_CPU_DELAY 15     /* 0.5 s */
+#define BTL_ASSIST_CPU_COOLDOWN 300 /* 10 s */
+static s32 sCpuAssistFrom[4], sCpuAssistSeen[4] = {-10, -10, -10, -10}, sCpuAssistLast[4] = {-100000, -100000, -100000, -100000};
+static s32 BtlClash_PortAssistTrace(void);
+static s32 BtlClash_PortCpuAssist(s32 t, s32 f, s32 enemy) {
+    extern s32 BtlCharApi_IsInputInjected(s32 objId);
+    extern int Bt3Match_NoAi(int f), Bt3NewMech_AssistCpuOn(void);
+    extern s32 BtlFuse_PortBusy(s32 f), BtlRevive_PortActive(s32 f);
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 now = BtlChar_GetFrame(), mine, theirs;
+    if (!Bt3NewMech_AssistCpuOn() || !BtlCharApi_IsInputInjected(BtlChar_Get(t)->objId) || Bt3Match_NoAi(t) ||
+        BtlFuse_PortBusy(t) || BtlRevive_PortActive(t) || now - sCpuAssistLast[t] < BTL_ASSIST_CPU_COOLDOWN) {
+        return 0;
+    }
+    if (sCpuAssistSeen[t] != now - 1) { /* (a new streak of frames it could assist) */
+        sCpuAssistFrom[t] = now;
+    }
+    sCpuAssistSeen[t] = now;
+    if (now - sCpuAssistFrom[t] < BTL_ASSIST_CPU_DELAY) {
+        return 0;
+    }
+    mine = BtlChar_Get(f)->clashCountA;
+    theirs = enemy >= 0 && enemy < BtlChar_GetCount() ? BtlChar_Get(enemy)->clashCountA : 0;
+    if (mine > theirs) {
+        return 0; /* (its teammate is ahead: not needed now; asked again every frame) */
+    }
+    sCpuAssistLast[t] = now;
+    if (BtlClash_PortAssistTrace()) {
+        printf("bt3: assist: CPU fighter %d decides to assist %d (able for %d frames, score %d vs %d), fight frame %d%c", (int)t, (int)f,
+               (int)(now - sCpuAssistFrom[t]), (int)mine, (int)theirs, (int)now, 10);
+    }
+    return 1;
+}
+
 /* Fighter a's assist mash this frame (btl_char_action.c, its assist action): counts for the teammate it assists. */
 void BtlClash_PortAssistMash(s32 a) {
     s32 m = Bt3TagTeam_AssistOf(a);
@@ -1167,6 +1214,9 @@ void BtlClash_PortAssistReset(void) { /* (part 90: a new fight) */
     s32 f;
     sPortLowDone = 0;
     for (f = 0; f < 4; f++) {
+        sCpuAssistFrom[f] = 0; /* (part 105) */
+        sCpuAssistSeen[f] = -10;
+        sCpuAssistLast[f] = -100000;
         sPortCineN[f] = 0; /* (part 93) */
         sPortCineSeen[f] = 0;
         sPortLossAt[f] = -1;
@@ -1318,7 +1368,8 @@ static void BtlClash_PortUpdateAssist(void) {
                    (int)f, (int)BtlChar_GetFrame(), 10);
         }
         sPromptOn |= 1 << t;
-        if (BtlInput_IsPressed(BtlChar_Get(t), 0x8000 /* BTLB_L3R3 */) || BtlClash_PortTestAssist(t)) {
+        if (BtlInput_IsPressed(BtlChar_Get(t), 0x8000 /* BTLB_L3R3 */) || BtlClash_PortTestAssist(t) ||
+            BtlClash_PortCpuAssist(t, f, enemy)) { /* (part 105: a CPU by itself) */
             BtlFlagChr *chr = BtlChar_Get(t);
             s32 beam = BtlClash_PortBeamSlot(chr);
             BtlMember_SpendKi(chr, BTL_ASSIST_KI, 1);

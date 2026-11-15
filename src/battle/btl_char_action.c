@@ -1761,8 +1761,18 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         }
         BtlChar_SetFlag(chr, 0xD5); /* (the technique's per-frame firing flags, BtlSuper_SetFiringFlags) */
         BtlChar_SetFlag(chr, 0x127);
+#define BTL_ASSIST_CPU_MASH_EVERY 2 /* (part 105: a CPU assistant's mash, one count every 2 frames) */
         if (frame >= 24 && BtlInput_IsCmdHeld(chr, 0x02000000 /* BTLC_DIR_P: input 51 */)) {
             BtlClash_PortAssistMash(f);
+        } else if (frame >= 24 && frame % BTL_ASSIST_CPU_MASH_EVERY == 0) {
+            /* (part 105) a CPU assistant with its AI on mashes too: its AI has no rule for the port's assist action and
+               sent nothing, so it only shared the loss. One count every BTL_ASSIST_CPU_MASH_EVERY frames (a steady
+               mash, half of a direction held every frame); deterministic, no random draw. */
+            extern s32 BtlCharApi_IsInputInjected(s32 objId);
+            extern int Bt3Match_NoAi(int f);
+            if (BtlCharApi_IsInputInjected(chr->objId) && !Bt3Match_NoAi(f)) {
+                BtlClash_PortAssistMash(f);
+            }
         }
     }
     if (frame >= 8) {
