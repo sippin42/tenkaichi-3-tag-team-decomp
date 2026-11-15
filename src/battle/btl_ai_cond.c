@@ -6,6 +6,7 @@
 #include "sys/rand.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
+#endif
 #ifdef PORT
 /* (part 100, ROADMAP §2 "the AI reacts to objId ^ 1 while its sight / distance follow its real target"): with Tag Team the
    AI's opponent reads take the object of the fighter's own target (bt3_tagteam.c BtlAi_PortOpp); objId ^ 1 otherwise,
@@ -15,7 +16,6 @@ extern int BtlAi_PortOpp(int objId);
 #define AI_OPP(o) BtlAi_PortOpp(o)
 #else
 #define AI_OPP(o) ((o) ^ 1)
-#endif
 #endif
 
 /*

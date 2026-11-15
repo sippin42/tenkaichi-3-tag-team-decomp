@@ -6,6 +6,7 @@
 #include "sys/rand.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
+#endif
 #ifdef PORT
 /* (part 100, ROADMAP §2 "the AI reacts to objId ^ 1 while its sight / distance follow its real target"): with Tag Team the
    AI's opponent reads take the object of the fighter's own target (bt3_tagteam.c BtlAi_PortOpp); objId ^ 1 otherwise,
@@ -15,7 +16,6 @@ extern int BtlAi_PortOpp(int objId);
 #define AI_OPP(o) BtlAi_PortOpp(o)
 #else
 #define AI_OPP(o) ((o) ^ 1)
-#endif
 #endif
 
 /*
@@ -341,6 +341,12 @@ void BtlAiMgr_Update(void) {
             AiThink_Think(s);
             BtlAi_RunSeq(s);
             BtlAi_SendInput(s);
+#ifdef PORT
+            {   /* (part 102, testing: BT3_TRACE_AITARGET, the CPU's target changes and counts) */
+                extern void Bt3TagTeam_AiTargetObserve(int i);
+                Bt3TagTeam_AiTargetObserve(i);
+            }
+#endif
         }
 #ifdef PORT
         {   /* BT3_TRACE_AI (testing, part 73): every 60 AI frames, each fighter's AI: run or not and what it sends */

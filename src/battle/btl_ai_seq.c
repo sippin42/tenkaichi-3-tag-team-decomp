@@ -8,6 +8,7 @@
    that one's place and state while it chased the fused fighter: it pushed forward and acted on the wrong fighter. */
 extern int BtlAi_PortOpp(int objId);
 #define AI_OPP(o) BtlAi_PortOpp(o)
+extern s32 BtlAiSense_PortBehindPair(s32 a, s32 b); /* (part 102, btl_ai_act.c) */
 #else
 #define AI_OPP(o) ((o) ^ 1)
 #endif
@@ -904,7 +905,12 @@ s32 BtlAiStep_ChargeKi(BtlAiWork *ai) {
     s32 ki = BtlSide_GetKi(ai->objId);
     s32 want = (f32)seq->timer / 100.0f * 100000.0f;
 
+#ifdef PORT
+    /* (part 102: "the opponent is behind me" as the pair -- with Tag Team the opponent's own target may not be me) */
+    if (BtlAiSense_PortBehindPair(AI_OPP(ai->objId), ai->objId) != 0) {
+#else
     if (BtlAiSense_IsBehindOpponent(&gBtlAi->work[AI_OPP(ai->objId)]) != 0) {
+#endif
         return 1;
     }
     if (seq->timer == 101) {

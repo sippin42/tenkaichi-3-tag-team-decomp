@@ -286,6 +286,18 @@ int BtlAi_PortOpp(int objId) {
     return Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(f));
 }
 
+/* (part 102, src/battle/btl_ai_act.c AI_OPP_IDX) the index of the AI controller (gBtlAi->side[], one per fighter) of the
+   opponent BtlAi_PortOpp gives: that object's fighter. Tag Team off (or an object of no fighter): objId ^ 1, the original. */
+int BtlAi_PortOppIdx(int objId) {
+    int f;
+    if (!Bt3TagTeam_Enabled()) {
+        return objId ^ 1;
+    }
+    f = Bt3TagTeam_FighterOfObj(BtlAi_PortOpp(objId));
+    return f >= 0 && f < 4 ? f : objId ^ 1;
+}
+
+
 /* (part 97, the fusion's timer, gs/ui.cpp) frames of fusion left of the fighter view v shows when it is fused (its own
    view, its merged teammate's that watches it, a spectator's), -1 otherwise. Reads the game's state only. */
 int Bt3TagTeam_FusionTimerView(int v) {
@@ -1157,6 +1169,112 @@ void Bt3TagTeam_CycleTarget(int i) {
             sTarget[i] = j;
             return;
         }
+    }
+}
+
+/* (part 102, AI_TARGET_SWITCH.md section 5) BT3_TRACE_AITARGET=1 (testing, stdout only): every change of a CPU's target (the one
+   its AI follows, Bt3TagTeam_GetOpponent) with its reason, and every 1800 fight frames (1 minute) each CPU's counts since
+   the fight started: changes (and per minute), oscillations (back to the target it had before within 300 frames = 10 s),
+   frames without a valid target (the one it follows knocked out, absorbed or absent). The reason is the one the AI's own
+   choice gave this frame (part 103, sAiReason) or else what the state shows (DEAD: the one it had is out; SEQ: a
+   connected sequence; ASSIST; WAR: a counter war; BACK: the one it had before came back; OTHER). Its counters are this
+   file's statics (game state, like everything here; they only move with the trace on). */
+static int sAiTrOn = -1, sAiTrFight = -1;
+static int sAiTrCur[4] = {-1, -1, -1, -1}, sAiTrPrev[4] = {-1, -1, -1, -1}, sAiTrSince[4], sAiTrChanges[4], sAiTrOsc[4],
+           sAiTrInvalid[4], sAiTrFrames[4];
+static int sAiReason[4]; /* (part 103) this frame's reason of the AI's own choice, 0 none */
+#define AIR_NONE 0
+#define AIR_DEAD 1
+#define AIR_HIT_BY 2
+#define AIR_STALE 3
+#define AIR_PIN 4
+
+static const char *Bt3TagTeam_AiReasonName(int r) {
+    switch (r) {
+    case AIR_DEAD:
+        return "DEAD";
+    case AIR_HIT_BY:
+        return "HIT_BY";
+    case AIR_STALE:
+        return "STALE";
+    case AIR_PIN:
+        return "PIN";
+    }
+    return "?";
+}
+
+int Bt3TagTeam_AiTraceOn(void) {
+    extern char *getenv(const char *name);
+    if (sAiTrOn < 0) {
+        sAiTrOn = getenv("BT3_TRACE_AITARGET") != 0;
+    }
+    return sAiTrOn;
+}
+
+static int Bt3TagTeam_ValidEnemy(int i, int t) {
+    return t >= 0 && t < 4 && t < BtlChar_GetCount() && t % 2 != i % 2 && !Bt3TagTeam_Absent(t) && !BtlChar_IsDead(BtlChar_Get(t));
+}
+
+/* Called by btl_ai_mgr.c for each CPU whose AI ran this frame. */
+void Bt3TagTeam_AiTargetObserve(int i) {
+    extern int printf(const char *, ...);
+    extern int BtlChar_GetFrame(void);
+    int frame, t, k;
+    if (!Bt3TagTeam_Enabled() || !Bt3TagTeam_AiTraceOn() || i < 0 || i >= 4) {
+        return;
+    }
+    frame = BtlChar_GetFrame();
+    if (frame < sAiTrFight) { /* (a new fight) */
+        for (k = 0; k < 4; k++) {
+            sAiTrCur[k] = sAiTrPrev[k] = -1;
+            sAiTrSince[k] = sAiTrChanges[k] = sAiTrOsc[k] = sAiTrInvalid[k] = sAiTrFrames[k] = 0;
+        }
+    }
+    if (sAiTrFrames[i] == 0) {
+        printf("bt3: aitarget: fighter %d: AI side %d, object %d, AI opponent object %d (controller %d)%c", i, i,
+               BtlChar_GetObjId(i), BtlAi_PortOpp(i), BtlAi_PortOppIdx(i), 10);
+    }
+    sAiTrFight = frame;
+    sAiTrFrames[i]++;
+    t = Bt3TagTeam_GetOpponent(i);
+    if (!Bt3TagTeam_ValidEnemy(i, t)) {
+        sAiTrInvalid[i]++;
+    }
+    if (t != sAiTrCur[i]) {
+        if (sAiTrCur[i] >= 0) {
+            const char *why;
+            int old = sAiTrCur[i];
+            sAiTrChanges[i]++;
+            if (t == sAiTrPrev[i] && frame - sAiTrSince[i] < 300) {
+                sAiTrOsc[i]++;
+            }
+            if (sAiReason[i] != AIR_NONE) {
+                why = Bt3TagTeam_AiReasonName(sAiReason[i]);
+            } else if (!Bt3TagTeam_ValidEnemy(i, old)) {
+                why = "DEAD";
+            } else if (sSeqPartner[i] == t) {
+                why = "SEQ";
+            } else if (sAssistOf[i] >= 0) {
+                why = "ASSIST";
+            } else if (sWarHold[i] > 0) {
+                why = "WAR";
+            } else if (t == sAiTrPrev[i]) {
+                why = "BACK";
+            } else {
+                why = "OTHER";
+            }
+            printf("bt3: aitarget: fight frame %d fighter %d target %d -> %d (%s)%c", frame, i, old, t, why, 10);
+        }
+        sAiTrPrev[i] = sAiTrCur[i];
+        sAiTrCur[i] = t;
+        sAiTrSince[i] = frame;
+    }
+    sAiReason[i] = AIR_NONE;
+    if (frame > 0 && frame % 1800 == 0) {
+        printf("bt3: aitarget: summary fight frame %d fighter %d: changes %d (%d.%d per minute), oscillations %d, frames without a "
+               "valid target %d of %d%c",
+               frame, i, sAiTrChanges[i], sAiTrChanges[i] * 1800 / (sAiTrFrames[i] ? sAiTrFrames[i] : 1),
+               sAiTrChanges[i] * 18000 / (sAiTrFrames[i] ? sAiTrFrames[i] : 1) % 10, sAiTrOsc[i], sAiTrInvalid[i], sAiTrFrames[i], 10);
     }
 }
 
