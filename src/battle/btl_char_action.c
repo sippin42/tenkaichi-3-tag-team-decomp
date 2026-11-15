@@ -848,6 +848,19 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                     }
                 }
             }
+            {   /* (part 104) BT3_TEST_HPPCT<f>=<percent> (testing): at the BT3_TEST_BLAST_AT frame (default 30) that fighter's
+                   health becomes that percent of its maximum */
+                extern void BtlMember_PortGauges(void *chr, s32 *out);
+                extern void BtlMember_PortSetHealth(void *chr, s32 health);
+                char nh[20] = "BT3_TEST_HPPCT0";
+                s32 hg[6];
+                nh[14] = (char)('0' + f);
+                if (getenv(nh) != NULL && BtlChar_GetFrame() ==
+                        (getenv("BT3_TEST_BLAST_AT") != NULL ? atoi(getenv("BT3_TEST_BLAST_AT")) : 30)) {
+                    BtlMember_PortGauges(chr, hg);
+                    BtlMember_PortSetHealth(chr, hg[1] * atoi(getenv(nh)) / 100 > 0 ? hg[1] * atoi(getenv(nh)) / 100 : 1);
+                }
+            }
             {   /* BT3_TEST_LOWHP<f>=<fight frame> (testing): that fighter is left with 1500 health then (the next hit, e.g.
                    an ultimate, knocks it out) */
                 extern s32 BtlCharApi_GetHp(s32 objId);
@@ -2319,6 +2332,10 @@ static s32 sFuseOrig[4][3];     /* the initiator's character, costume, variant b
 static s32 sFuseSwapped[4];     /* defusion: the model is back (the flash released) */
 static s32 sFuseAccepted[4];    /* frames the partner's command row plays the game's "accepted" animation */
 static s32 sFuseMsg[4], sFuseMsgLeft[4];
+/* (part 104, the user: at the defusion each fighter is back as it was when the fusion was accepted) the photo taken at
+   BtlFuse_Start, per fighter (the initiator and its teammate): health, its maximum, ki, blast stock, and the row's blast
+   cost the initiator's action pays (0 for the teammate); sFuseSnapOn[f] 1 while it holds a photo. */
+static s32 sFuseSnap[4][5], sFuseSnapOn[4];
 #define BTL_FUSE_MSG_USED 1
 #define BTL_FUSE_MSG_PARTNER 2
 #define BTL_FUSE_MSG_BUSY 3
@@ -2609,6 +2626,25 @@ static void BtlFuse_Start(s32 f) {
         return;
     }
     sFuseChara[f] = chara;
+    {   /* (part 104) the photo of both, before anything is spent or merged */
+        extern void BtlMember_PortGauges(void *chr, s32 *out);
+        s32 k, w, g[6];
+        for (k = 0; k < 2; k++) {
+            w = k == 0 ? f : t;
+            BtlMember_PortGauges(BtlChar_Get(w), g);
+            sFuseSnap[w][0] = g[0];
+            sFuseSnap[w][1] = g[1];
+            sFuseSnap[w][2] = g[2];
+            sFuseSnap[w][3] = g[4];
+            sFuseSnap[w][4] = k == 0 ? BtlAct_PortFusionCost(c, sFuseRow[f]) : 0;
+            sFuseSnapOn[w] = 1;
+            if (BtlFuse_Trace()) {
+                printf("bt3: fusion: PHOTO fighter %d (%s): health %d/%d, ki %d, blast %d (cost to pay %d), fight frame %d%c", (int)w,
+                       k == 0 ? "initiator" : "teammate", (int)g[0], (int)g[1], (int)g[2], (int)g[4], (int)sFuseSnap[w][4],
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
+    }
     sFuseMsgLeft[f] = sFuseMsgLeft[t] = 0; /* (part 99: no earlier notice left over the dance) */
     action = BtlAct_PortFusionForm(c, sFuseRow[f], pf[1]);
     sFuseAction[f] = action;
@@ -2627,6 +2663,47 @@ static void BtlFuse_Start(s32 f) {
                (int)f, (int)sFuseOrig[f][0], (int)t, (int)pf[0], (int)pf[1], (int)sFuseRow[f], (int)chara, (int)action,
                action == 0xF1 ? "the fusion dance" : "Potara", (int)BtlAct_PortFusionCost(c, sFuseRow[f]), (int)t, (int)BtlChar_GetFrame(), 10);
     }
+}
+
+/* (part 104, replacing parts 95 / 96's "both back with their full initial health") fighter w at the defusion: its
+   health, health maximum, ki and blast stock of the photo (BtlFuse_Start), the initiator's blast less the row's cost its
+   action paid (at least 0); nothing the fused fighter gained or lost carries over. The ki is restored too (the user's
+   rule for health and points, applied to the ki: the fused fighter's full-and-fast ki is the fusion's, not its own). The
+   photo's health is kept within 1 .. its maximum; an invalid photo (none, a health of 0 or less, a maximum of 0) falls back
+   to the fight's initial health (the old rule), and the trace says so. The debuff is kept (sFuseDebuff). */
+static void BtlFuse_Restore(s32 w, BtlActChr *chr) {
+    extern void BtlMember_PortGauges(void *chr, s32 *out);
+    extern void BtlMember_PortFuse(void *chr, s32 healthMax, s32 health, s32 ki);
+    extern void BtlMember_SubBlast(void *chr, s32 amount);
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 g[6], max, hp, ki, blast, bad = 0;
+    BtlMember_PortGauges(chr, g);
+    max = sFuseSnapOn[w] && sFuseSnap[w][1] > 0 ? sFuseSnap[w][1] : sFuseInitMax[w];
+    hp = sFuseSnap[w][0];
+    if (!sFuseSnapOn[w] || hp <= 0 || max <= 0) {
+        bad = 1;
+        max = sFuseInitMax[w] > 0 ? sFuseInitMax[w] : g[1];
+        hp = max;
+    } else if (hp > max) {
+        hp = max;
+    }
+    ki = sFuseSnapOn[w] ? sFuseSnap[w][2] : g[2];
+    blast = sFuseSnapOn[w] ? sFuseSnap[w][3] - sFuseSnap[w][4] : g[4];
+    if (blast < 0) {
+        blast = 0;
+    }
+    BtlMember_PortFuse(chr, max, hp, ki);
+    BtlMember_SubBlast(chr, 100000000);
+    BtlMember_AddBlast(chr, blast);
+    if (BtlFuse_Trace()) {
+        BtlMember_PortGauges(chr, g);
+        printf("bt3: fusion: RESTORE fighter %d%s: health %d/%d, ki %d, blast %d (photo: health %d/%d, ki %d, blast %d, cost %d), fight frame %d%c",
+               (int)w, bad ? " (INVALID photo: the initial health instead)" : "", (int)g[0], (int)g[1], (int)g[2], (int)g[4],
+               (int)sFuseSnap[w][0], (int)sFuseSnap[w][1], (int)sFuseSnap[w][2], (int)sFuseSnap[w][3], (int)sFuseSnap[w][4],
+               (int)BtlChar_GetFrame(), 10);
+    }
+    sFuseSnapOn[w] = 0;
 }
 
 /* Fusion bookkeeping, once a frame per fighter (BtlAct_Update, before its action). */
@@ -2721,10 +2798,8 @@ static void BtlFuse_Frame(BtlActChr *chr) {
             if (!sFuseSwapped[f]) {
                 EftFlash_PortRelease();
             }
-            BtlMember_PortGauges(chr, g);
-            BtlMember_PortFuse(chr, sFuseInitMax[f], sFuseInitMax[f], g[2]);
-            BtlMember_PortGauges(p, g);
-            BtlMember_PortFuse(p, sFuseInitMax[t], sFuseInitMax[t], g[2]);
+            BtlFuse_Restore(f, chr);
+            BtlFuse_Restore(t, p);
             BtlCharApi_GetBasePos(chr->objId, &a);
             BtlAct_PortSafeSpot(p, &a, 1.0f, 0.0f, 80.0f, 0.0f, 0.0f, 0.0f, a.y, &side, &d);
             BtlChar_PortWarp(p, &d);
@@ -2829,6 +2904,8 @@ static void BtlFuse_Reset(void) {
         sFuseRow[f] = sFuseAction[f] = sFuseSum[f] = sFuseSwapped[f] = sFuseAccepted[f] = 0;
         sFuseChara[f] = -1;
         sFuseMsg[f] = sFuseMsgLeft[f] = 0;
+        sFuseSnapOn[f] = 0; /* (part 104: "fight again" clears the photo) */
+        sFuseSnap[f][0] = sFuseSnap[f][1] = sFuseSnap[f][2] = sFuseSnap[f][3] = sFuseSnap[f][4] = 0;
     }
     sFuseUsed[0] = sFuseUsed[1] = 0;
     {
