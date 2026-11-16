@@ -784,15 +784,13 @@ s32 PortTt_TeamActive(void) {
 /* The most members a side may choose (the slots shown), and the fewest it may end its team with. */
 s32 PortTt_TeamFfa(void);
 s32 PortTt_TeamMax(s32 side) {
-    extern s32 TeamSel_PortMemberCount(s32 side);
+    (void)side;
     if (!PortTt_TeamActive()) {
         return 5;
     }
-    /* (part 125) the players' free-for-all: fighters take controllers 1..n in order (2: 1 + 2, 3: + 3, 4: + 4): team B's
-       second slot (fighter 3, controller 4) only once team A has its second (fighter 2, controller 3) */
-    if (side == 1 && PortTt_TeamFfa() && gPortTtFight / TT_ROWS == 1 && TeamSel_PortMemberCount(0) < 2) {
-        return 1;
-    }
+    /* (part 125b) the free-for-all too: two slots a bar (top: fighters 0 / 2 = controllers 1 / 3, bottom: fighters 1 / 3
+       = controllers 2 / 4), each player its own; 2..4 fighters. (Part 125 capped the bottom bar at one while the top had
+       fewer than two: the select hides the slots past this once, when it opens, so the bottom's second never showed.) */
     return TT_TEAM_MAX;
 }
 
