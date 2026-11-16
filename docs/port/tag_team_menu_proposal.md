@@ -1,5 +1,15 @@
 # TAG_TEAM_MENU_PROPOSAL — the in-game Tag Team menu, the user's design (part 118, recon + proposal, nothing implemented)
 
+**FINAL VERSION (part 119b, 2026-11-15), with the user's answers to part 118's questions:** icon = Dragon Net Battle's
+WITHOUT hiding the vanilla TBO entry (the shared-icon conflict: section 1.1b); item right after Duel; disabled modes in
+grey with "Coming later" ("Próximamente") in the message window; the mod's options open with **SQUARE** from Battle
+Settings (Triangle is "back" in the game; Square is free there, section 1.4); free-for-all: revive, fusion and assist
+off; free-for-all after the team modes. Correction: the free-for-all the user meant IS in the user's Tag Team ISO
+(the mod), reached from the menu as **COM vs COM -> Team** (section 1.6b): the proposal follows it. Parts renumbered:
+p120 item / screen / sub-panels / options, p121 runtime fight + team select, p122 free-for-all, p123 pause / end menus
+(section 5). **Not implemented: waiting for the user's approval of this final version.** Where a section below still
+says Triangle, part 117/118 numbering or "no menu integration", sections 1.1b, 1.4, 1.6b and 5 here supersede it.
+
 2026-11-15. Base: branch `tagteam` at cc2abe7. This version replaces part 117's: the user rejected its flows A / B / C
 and gave their own design (below). The part 117 text is kept as an appendix ("discarded"). Marks: **[VERIFICADO]** read
 in the code / docs or seen in a window capture; **[INFERIDO]** reasoning without a run. Captures of this part (window
@@ -42,6 +52,24 @@ only): `$s\r118_main.png` (main menu), `$s\r118_duel.png` (the Duel / "Versus Me
      different texture and size].
   3. **Duel's own icon (the scouter)**: the closest in meaning (Tag Team is a Duel), but it IS used by Duel.
   Recommendation: 1 if TBO is hidden now; else 2.
+
+### 1.1b The icon, final (user: Dragon Net Battle's icon, the TBO entry stays)
+
+- The conflict: TBO already shows item 4's icon (`MM_ICON`), and Tag Team goes right after Duel, so the ring would show
+  Duel, **Tag Team, Tenkaichi Budokai Online** with the same picture twice, side by side [VERIFICADO: TBO is inserted
+  right after Duel, menu_a.c 218-232].
+- Options, cleanest first:
+  1. **Share the icon** (Tag Team and TBO both on cell 4): one line (`MM_ICON` maps the new item to 4 as it does TBO);
+     the plates still differ by their labels; the cursor's animated icon (the "play" sheet, row 4) is the same too.
+     Cost: none; look: two identical icons in a row.
+  2. Move TBO to another icon: there is no free cell to move it to -- every one of cells 0..10 is an item's
+     [VERIFICADO]; the static sheet is a 4 x 3 grid read as `(icon % 4, icon / 4)`, so a 12th cell (11) exists in the
+     texture's layout [VERIFICADO the arithmetic] but whether it holds a picture or is empty is not known
+     [INFERIDO: to look at in p120; the animated sheet has rows for icons 0..10 only as far as the code reads].
+  3. If the shared icon looks wrong in the capture: the dragon emblem of the "Main Menu" heading for Tag Team
+     (candidate 2 of 1.1; candidate 3, Duel's scouter, would repeat Duel's icon right next to Duel -- worse).
+- Recommendation: **1 (shared)**; p120 delivers the window capture of the ring with both and, beside it, the same
+  ring with option 3 (the dragon emblem), so the user picks on the picture.
 - The item's label "Tag Team" on the plate (purple letters) is composed from the disc's own letters of the main menu's
   labels (`MenuLabels_MainItem`, the TBO precedent): T (from "Tour"), a, g (from "Dragon"), e, m (from "Ultimate") are
   all on the main menu's plates [INFERIDO from the visible labels; the composer logs a missing letter].
@@ -79,6 +107,12 @@ only): `$s\r118_main.png` (main menu), `$s\r118_duel.png` (the Duel / "Versus Me
   - (c) relabel the 4th top plate "Battle Settings" -> keep it, and add the mod options as a second page reached with
     Right from the settings list [INFERIDO: the settings level would need a page state].
   Recommendation: **(b)**.
+- **Final (user): (b) with SQUARE, not Triangle** (Triangle is "back" in the game). Square is free on that screen
+  [VERIFICADO: the Duel menu's input (menu_g_c.c 599-890, every level: top plates, type, DP, settings, value) reads
+  only Up / Down / Left / Right, Cross (confirm) and Triangle (back) on pad 0; `PADG_SQUARE` is read nowhere in
+  menu_g_b.c / menu_g_c.c nor by the port's code for that screen]. Square opens TAG TEAM OPTIONS from the settings
+  list (not while a value is being edited); the prompt "Square: Tag Team options" is drawn with the game's button
+  picture (as the revive prompt, p114).
 
 ### 1.5 The team select (mode 40) [VERIFICADO, MENU_RECON 1.1 / 3, menu_e_b.c / menu_e.h / menu_f.h]
 
@@ -112,6 +146,40 @@ only): `$s\r118_main.png` (main menu), `$s\r118_duel.png` (the Duel / "Versus Me
 - In FFA every fighter is its own team: no teammate -> **revive, fusion, the clash assist and "CPU assists" are off**
   [proposal, as the ISO had none]; the lone fighter's 1 vs 2 armour never applies.
 
+### 1.6b Correction: the free-for-all IS in the user's Tag Team ISO, reached from the menu (part 119b)
+
+Part 118 said "no menu integration" -- true only of patch 194 alone. The later patches of the user's mod integrated it
+[VERIFICADO in dbz3_sc-main\ghidra\index\BUILD_NOTES.md, patches 194-215 and 232-234, and PENDING2.md; all merged in
+the stable ISO `test_current.iso` = patches 143-240, "Merge ... 2026-10-21"; 211 was reverted]:
+
+| What | How the mod does it | Patches |
+|---|---|---|
+| Menu path | Duel ("DragonNet" in the notes) -> **COM vs COM -> Team** -> the team select -> fight with `G_FFA` = 1 set automatically (only for that entry; every other mode leaves it as it was) | 200, 205 |
+| Who plays | despite the name, **up to 4 HUMANS, no CPU, no AI**: it takes the same route as "1P vs 2P -> Team" (multitap pads; pad 2 picks side 1 in the select; actors 2 / 3 get pads 3 / 4) | 200-202, 204, 207, 234 |
+| Sizes | the select's splits 1+1, 1+2, 2+1, 2+2 (2 sides x up to 2 picks); FFA in all of them (patch 200 only did 2+2, 208 the rest) | 208, 212, 214 |
+| Hostility | every "same side" test forced to "different" (melee pairs, effect victims, beam / effect clashes, L3 target cycles, auto-retarget, Solar Flare); L3 never targets oneself | 194, 197-199 |
+| Victory | K.O.: **last standing** (`CAVE_FFA_Gate` over the shared side-dead test); the 1P / 2P winner text is the survivor's ORIGINAL side (cosmetic); a double K.O. falls into the game's own "both K.O." path | 194 |
+| Time up / ring out | NOT adapted: still `hp[0]` against `hp[1]` (side totals) -- a known limit the mod accepted | (item 18, open) |
+| Camera / views | one quadrant per human (4, or 3 for 1+2 / 2+1); the victory pose, camera, voice and lips follow the real survivor, not the side's leader | 137-153, 212-215, 232, 261 |
+| HUD | the per-quadrant HUD of the team mode (own / rival bank); no FFA-specific HUD | 138-140 |
+| Team mechanics | revive OFF (210); the lone fighter's comeback armour OFF ("these are not teams", 209); fusion does not exist in the ISO; clash assists not mentioned for FFA | 209, 210 |
+| Pause | the pause menu for pads 3 / 4 (later, for all team modes) | 241-250 |
+
+What this defines for the port's free-for-all (p122):
+- **The rules are the mod's:** last standing, everyone hostile, revive / fusion / assists / lone armour off (= the
+  user's answer 5), the survivor poses. The port adds what the mod left open: time up by the most health per
+  FIGHTER (not per side), and the result naming the winner (fighter / player), not "1P / 2P".
+- **The menu path:** the user's own design (part 118) puts FFA under Players vs Players (humans) and COM vs COM
+  (CPUs). The mod's path was COM vs COM -> Team with humans. Proposal: keep the part 118 design (the name matches who
+  plays) -- humans in Players vs Players -> Free-for-all; CPUs in COM vs COM -> Free-for-all; mixed (2 pads + 2
+  CPUs) in Players vs Players -> Free-for-all with the empty slots as CPU. [the user may prefer the mod's path:
+  question 2 of section 6]
+- **The port's starting point is not the mod's:** the port's two-side assumptions (section 1.6 above: `% 2`
+  everywhere, `objId ^ 1` in the AI, the HUD banks) are code of its own, not the mod's hooks; the mod's list of 7
+  hostility branches is the checklist of places to find in the port (p122's first step is that inventory, with a
+  trace per place).
+- Pads 3 / 4 are disabled for now (the user): the port's FFA of 4 starts with up to 2 humans + CPUs, or 4 CPUs.
+
 ## 2. Mock-ups (text)
 
 ### 2.1 Main menu with the item
@@ -135,7 +203,7 @@ only): `$s\r118_main.png` (main menu), `$s\r118_duel.png` (the Duel / "Versus Me
   > PLAYERS VS COM        ( 1P VS COM plate, relabelled )
     PLAYERS VS PLAYERS    ( 1P VS 2P )
     COM VS COM
-    Battle Settings       ( Triangle: Tag Team options -> 2.4 )
+    Battle Settings       ( Square: Tag Team options -> 2.4 )
 ```
 
 ### 2.3 The three mode sub-panels (the type panel's 3 rows; "up to" = fewer may be picked in the team select)
@@ -148,21 +216,22 @@ only): `$s\r118_main.png` (main menu), `$s\r118_duel.png` (the Duel / "Versus Me
     3 Players  [grey: > 4 fighters /     Free-for-all  (up to 4: 2 pads
                 3 screens]                  now, others CPU)
 ```
-Disabled rows (more than 4 fighters, 3 screens, pads 3 / 4): **visible in grey** with "Coming later" in the message
-window (recommended: the user sees what is planned; a grey row is the movie's own "unavailable" look, as "1P VS 2P"
+Disabled rows (more than 4 fighters, 3 screens, pads 3 / 4): **visible in grey** with "Coming later" ("Próximamente"
+in Spanish) in the message window -- **decided by the user** (recommended: the user sees what is planned; a grey row is the movie's own "unavailable" look, as "1P VS 2P"
 without a second pad [VERIFICADO DuelMenu greys it]).
 
 ### 2.4 Battle Settings + the mod's options
 
 ```
-  Battle Settings (the game's)                        TAG TEAM OPTIONS (port screen, kit rows over the same background)
-    Time limit        [ 240 ]                          > New mechanics         [ ON  ]
-    COM level         [ 5   ]   (one level, all CPUs)    Revive                [ ON  ]
-    Referee           [ ON  ]                            Fusion                [ ON  ]
-    Transformations   [ ON  ]                              Fusion time         [ 30 s / 60 s / No limit ]
-    Map setting       [ ... ]                              Fusion buffs        [ ON  ]
+  Battle Settings (the game's, unchanged)             TAG TEAM OPTIONS (port screen, kit rows over the same background)
+    Time limit        [ ... ]                          > New mechanics         [ ON  ]
+    COM level         [ ... ]   (one level, all CPUs)    Revive                [ ON  ]
+    (the game's other 3 rules, as they are)              Fusion                [ ON  ]
+    ...                                                    Fusion time         [ 30 s / 60 s / No limit ]
+    ...                                                    Fusion buffs        [ ON  ]
     Default                                              CPU assists clashes   [ ON  ]
-  (Triangle) Tag Team options                            Restore defaults
+  [Square] Tag Team options   (the game's picture)       Restore defaults
+                                                       Triangle: back to Battle Settings (saved on leaving)
                                                        Applies to the next battle; Fusion time / buffs also to the
                                                        next fusion of a battle in progress. Online: the room's owner.
 ```
@@ -197,26 +266,28 @@ The room's owner sets the rules in the Tag Team lobby; they travel in the lobby'
 `TtRules` on every peer (TAGTEAM_ONLINE_LOBBY_DESIGN.md 4.3); revive / fusion stay off online until the lobby carries
 them (the code forces them off online today [VERIFICADO bt3_newmech.c]); the options screen of 2.4 is the owner's page.
 
-## 5. Parts (p119 on), risks, tests
+## 5. Parts (p120 on, renumbered in part 119b: p119 was the PERFECT rule), risks, tests
 
 | Part | Content | Test | Risk |
 |---|---|---|---|
-| p119 | Main-menu item "Tag Team" (icon per answer Q1, plate label composed) -> the Duel screen in "Tag Team" mode: title composed (1.2), branch plates relabelled, the mode sub-panels (2.3) with grey rows, Battle Settings + Triangle -> Tag Team options screen (2.4) writing the settings | pad recordings of the menu path; window captures; the settings file | medium: the orange title's letters (fallback: capitals / Menu font); the movie's relabelling |
-| p120 | Runtime match setup: the chosen branch / mode fills `bt3_match.c` (ctrl, team table for FFA later); the team select in "Tag Team" mode (cap 2 per side, pads by branch, 1-member sides = absent slots); Start builds the battle (split screen on); `tt_*` remembered | recordings of each mode reaching the fight; the same fights as the BT3_MATCH presets (smoke) | medium |
-| p121 | Free-for-all of 4: team table + `Bt3TagTeam_SameTeam` everywhere, last-standing victory, time up by fighter, the AI's target over 3 enemies, revive / fusion / assist off; HUD rival = the target | headless com FFA traces; window captures; SYNCTEST (team modes unchanged) | high: the "% 2" assumption is in many places |
-| p122 | Per-player pause / end menus (one per human, in its own view; the winning team's end menu) | recordings with 2 pads | medium |
-| later | pads 3 / 4 (PADS_3_4.md), 3 screens, more than 4 fighters, teams of 3 (revive / fusion rules above) | -- | the user adds them |
+| p120 | Main-menu item "Tag Team" right after Duel (icon: Dragon Net Battle's shared with TBO, plus a capture of the dragon-emblem option, 1.1b; plate label composed) -> the Duel screen in "Tag Team" mode: orange title composed (1.2), branch plates relabelled, the mode sub-panels (2.3) with grey "Coming later" rows, Battle Settings + **Square** -> TAG TEAM OPTIONS (2.4) writing the settings | pad recordings of the menu path (BT3_PAD_PLAY); window captures of each screen; the settings file before / after; Duel (vanilla) unchanged (capture + SYNCTEST) | medium: the orange title's letters (fallback: capitals / Menu font); the movie's relabelling; leaving the Duel screen in its vanilla state when entered from Duel |
+| p121 | Runtime fight + team select: the chosen branch / mode fills the match setup at run time (`bt3_match.c` ctrl / chara, not only env); the team select in "Tag Team" mode (cap 2 per side, pads by branch, a 1-member side = absent slot); Start builds the battle (split screen when 2 humans); `tt_*` remembered | recordings of each mode reaching the fight; the same fights as the BT3_MATCH presets (smoke); restart / "Fight again" / back to the menu | medium: the team select's 7 movies and its pad reads (41) |
+| p122 | Free-for-all of 4 (the mod's rules, 1.6b): team table + `Bt3TagTeam_SameTeam` at every "same team" test (inventory first, checked against the mod's 7 branches), last standing, time up by fighter, the AI's target over 3 rivals, revive / fusion / assists / lone armour off, the survivor poses, result naming the winner; menus: Players vs Players -> Free-for-all (up to 2 pads + CPUs) and COM vs COM -> Free-for-all | headless com FFA traces (who hits whom, victory, time up); window captures; SYNCTEST + the team modes' smoke unchanged | high: the "% 2" assumption is in many places |
+| p123 | Per-player pause / end menus (one per human, in its own view; the winner's end menu) | recordings with 2 pads | medium |
+| later | pads 3 / 4 (PADS_3_4.md), 3 screens, more than 4 fighters, teams of 3 (revive / fusion rules noted in section 0) | -- | the user adds them |
 
-## 6. Questions for the user (6, with my recommendation)
+## 6. Answers (part 118's questions) and the questions left
 
-1. The icon: Dragon Net Battle's (hide TBO now) or the main menu heading's dragon emblem? **Recommendation: Dragon Net
-   Battle's, hiding the vanilla TBO entry now** (the user's earlier decision).
-2. The item's place: right after Duel? **Recommendation: yes.**
-3. Disabled modes: visible in grey (with "Coming later") or not listed? **Recommendation: grey.**
-4. The mod's options from Battle Settings with Triangle (a port screen), or a second page with Right? **Recommendation:
-   Triangle.**
-5. Free-for-all: revive, fusion and the clash assist off (no teammates)? **Recommendation: yes.**
-6. Free-for-all of 4 before or after the 2-side modes ship? **Recommendation: after (p121): the 2-side modes first.**
+Answered by the user: 1 Dragon Net Battle's icon, TBO stays (1.1b); 2 right after Duel; 3 grey + "Coming later";
+4 Square (1.4); 5 FFA without revive / fusion / assist; 6 FFA after the team modes (p122).
+
+Left (with my recommendation):
+1. The shared icon (Tag Team and TBO both with Dragon Net Battle's) or the dragon emblem for Tag Team? **Shared**;
+   decided on p120's capture.
+2. The free-for-all's place: the part 118 design (Players vs Players -> Free-for-all for humans, COM vs COM ->
+   Free-for-all for CPUs) or the mod's path (COM vs COM -> Team = free-for-all with humans)? **The part 118 design**
+   (the names say who plays); the mod's path can be added as a shortcut if wanted.
+3. Time up in free-for-all: the fighter with the most health wins (the mod never adapted it)? **Yes.**
 
 ---
 
