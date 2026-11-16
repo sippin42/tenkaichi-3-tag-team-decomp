@@ -338,6 +338,45 @@ Left (with my recommendation):
 - Next (p121): the fight from this menu: the saved mode fills the match setup at run time, the team select cut to 2 a
   side, Start.
 
+## 7b. Part 120b: the texts in the Menu font
+
+- The user (after p120): the new texts must be the game's menu lettering as the port draws it, the F1 > UI "Menu font"
+  (DejaVu Sans Condensed Bold here); the main-menu item looked lower resolution than its neighbours.
+- What the Menu font is [VERIFICADO port/src/gs/menu_text.c, menu_labels.c]: the port REDRAWS the disc's menu label
+  textures. The catalogue (gamedata/game-text/labels.tsv, made once from the disc) lists every label texture by the
+  FNV-1a hash of its decoded pixels, with each row's place, size and colours; when the renderer decodes a texture
+  whose hash is listed, every row is drawn again by menu_text_row() with the Menu font (sFont) in that row's colours, 4x
+  the disc's pixels. That covers the main menu's items and heading, the duel menu's plates (1P VS COM ...), battle
+  types, Battle Settings rows and values. "Original" keeps the disc's art. The message window's text is the game's
+  text box (its own font path), not a label.
+- What p120 used instead: the item's "Tag Team" was the disc's letters composed into a THIRD label sheet the catalogue
+  does not list, so it was never redrawn (the disc's 512 x 32 pixels: the lower resolution the user saw); the mode
+  rows, options and prompts were the PC screens' TrueType lines (tbo_text.c) in the Battle font (Anton); the title was
+  Ps_Heading (the Menu font in the main menu's heading style: kept, the user is happy with it).
+- p120b:
+  - Item: the third sheet's rows are added to the label list at run time (menu_text.c tt_rows_add): the second sheet's
+    rows of labels.tsv under the copy's hash, made from the disc the same way the catalogue makes the second sheet's
+    (menu_labels.c, MenuLabels_TagTeamSheets). The item goes through exactly the neighbours' path (same function,
+    font, colours, resolution) and follows the Menu font; nothing is written to labels.tsv.
+  - Mode rows, TAG TEAM OPTIONS (labels, values, arrows), the prompts: drawn as the duel menu's own labels
+    (MenuText_LabelRender: menu_text_row with sFont and the place / colours of the battle-type row "Single Battle" of
+    labels.tsv, as it is and while chosen; tbo_text.c kinds 3 / 4; Ps_Label). A grey row is that label at 0.4 of its
+    colour (the game's own dimming of "1P VS 2P" without a second controller). With Menu font "Original" these use the
+    first Menu font of fonts.tsv (the disc has no art for our words); without a catalogue, the kit's lines.
+  - The chosen row's animation (the user): each row is drawn with its clip's matrix across and down APART (p120 drew
+    it uniformly from the down scale; only the longest row, squeezed to its width, looked right): the chosen row
+    squashes down only, as the game's. TAG TEAM OPTIONS' chosen row follows the chosen Battle Settings row's own
+    animation, read from its clip (measured: across 1.000, down 1.00 to 1.25 and back: down only too).
+  - Message window lines: the game's text box again (MsgWin_PortDrawString), as every other line of that window.
+  - The Battle-font line kind of p120 removed (Ps_SetFontKind, kind 3 of menu_text.c / tbo_text.c).
+  - Texts unchanged ("2 Players, one team", "CPU assists clashes", ...); TAG TEAM OPTIONS' heading in the title's
+    heading style.
+- Verified: window captures with DejaVu Sans Condensed Bold and with Fira Sans Condensed Bold (r120b_*.png): the item
+  next to Duel / TBO, the rows next to the plates, the options, all following the font; no text cut (the options at
+  0.72 of the label's capitals, values squeezed to 84 units at most); frame strips of the animation (r120b_anim_row1,
+  _row2, _options: the width stays, the height pulses). SYNCTEST 0 diffs (58 / 59 points compared: the runs were
+  slower on a busy machine; the earlier parts compared 64 / 67).
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
