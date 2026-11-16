@@ -10,9 +10,10 @@
  * "Tag Team" (menu_a.c, right after Duel) opens the duel menu (mode 38, menu_g_c.c) with gPortTtMenu set; this file
  * makes it the Tag Team menu:
  *   - the title: the icon window's words ("Versus Menu") hidden, its emblem kept, "Tag Team" written in their place
- *     (the main menu's heading style, Ps_Heading: the disc's orange titles lack the T, g and m to compose it);
+ *     with the Menu font in the main menu's heading style (Ps_Heading: the renderer's own way of drawing the main
+ *     menu's replaced heading; the disc's orange titles lack the T, g and m to compose it);
  *   - the three branches are the duel menu's own plates (1P VS COM, 1P VS 2P, COM VS COM); their battle-type window
- *     (three rows) lists the branch's Tag Team modes instead, in the Battle font, the ones not available yet grey
+ *     (three rows) lists the branch's Tag Team modes instead, in the Menu font (F1 > UI), the ones not available yet grey
  *     with "Coming later." in the message window;
  *   - Battle Settings is the game's own (one COM level for every CPU); Square there opens TAG TEAM OPTIONS (the mod's
  *     rules, the same settings keys and defaults as before: bt3_settings.txt), Triangle comes back;
@@ -129,7 +130,7 @@ static const char *PortTt_OptValue(s32 i) {
 }
 
 /* ---------------------------------------------------------------------------------------------- drawing */
-/* A line in the Battle font over the duel menu: gold under the cursor, cyan a value, grey not available yet, else
+/* A line in the Menu font (F1 > UI; part 120b, the Battle font before) over the duel menu: gold under the cursor, cyan a value, grey not available yet, else
    the menu's white; `alpha` 0..1 (a window's own fade). */
 static void PortTt_Line(f32 x, f32 y, const char *s, f32 scale, f32 width, s32 style, f32 alpha) {
     s32 a = (s32)(alpha * 128.0f);
@@ -154,6 +155,11 @@ static void PortTt_Line(f32 x, f32 y, const char *s, f32 scale, f32 width, s32 s
         bottom = Ps_Rgba(0x70, 0xE0, 0xFF, a);
         line = Ps_Rgba(0x08, 0x28, 0x50, a);
         break;
+    case 5: /* the message window's white, a dark edge */
+        top = Ps_Rgba(0xFF, 0xFF, 0xFF, a);
+        bottom = Ps_Rgba(0xF0, 0xF0, 0xF8, a);
+        line = Ps_Rgba(0x10, 0x14, 0x28, a);
+        break;
     case 4:
         top = Ps_Rgba(0xB0, 0xB0, 0xBC, a);
         bottom = Ps_Rgba(0x84, 0x84, 0x96, a);
@@ -165,9 +171,44 @@ static void PortTt_Line(f32 x, f32 y, const char *s, f32 scale, f32 width, s32 s
         line = Ps_Rgba(0x40, 0x14, 0x64, a);
         break;
     }
-    Ps_SetFontKind(3);
-    Ps_TextEx(x, y, (char *)s, scale, width, top, bottom, line);
-    Ps_SetFontKind(0);
+    Ps_TextEx(x, y, (char *)s, scale, width, top, bottom, line); /* (the Menu font, F1 > UI: part 120b) */
+}
+
+/* (part 120b) a line as the duel menu's own labels are drawn by the port: the Menu font (F1 > UI), their colours and
+   place (Ps_Label: kind 3 as they are, 4 chosen; gs/menu_text.c), the capitals `k` times theirs, centred on `mid`;
+   grey (style 4) the duel menu's own dimming of a plate that cannot be chosen (its colour times 0.4, as "1P VS 2P"
+   without a second controller). Without the list of labels (no disc catalogue): PortTt_Line. */
+static void PortTt_TextXY(f32 x, f32 mid, const char *s, f32 kx, f32 k, f32 width, s32 style, f32 alpha) {
+    s32 a = (s32)(alpha * 128.0f);
+    s32 kind = style == 1 ? 4 : 3;
+    u32 tint = style == 4 ? 0x333333 : PS_PLAIN;
+
+    if (a <= 0) {
+        return;
+    }
+    if (Ps_LabelXY(x, mid, (char *)s, kx, k, width, kind, tint, a > 0x80 ? 0x80 : a) < 0.0f) {
+        PortTt_Line(x, Ps_TextTop(mid, 0.9f * k), s, 0.9f * k, width, style == 4 ? 4 : style == 1 ? 1 : style == 3 ? 3 : 0, alpha);
+    }
+}
+
+static void PortTt_Text(f32 x, f32 mid, const char *s, f32 k, f32 width, s32 style, f32 alpha) {
+    PortTt_TextXY(x, mid, s, k, k, width, style, alpha);
+}
+
+/* (part 120b) the chosen Battle Settings row's own animation (its lettering's clip matrix: across, down), followed by
+   the chosen row of TAG TEAM OPTIONS over it; 1, 1 at rest */
+static f32 sTtSetScale[2] = {1.0f, 1.0f};
+
+static void PortTt_SetRowOver(void *arg, f32 *prop) {
+    (void)arg;
+    sTtSetScale[0] = prop[12];
+    sTtSetScale[1] = prop[16];
+    if (getenv("BT3_TRACE_TTROWS") != NULL && sTtOpt) {
+        static s32 n;
+        if (n++ < 80) {
+            printf("bt3: ttrows: settings row scale (%d, %d)%c", (int)(prop[12] * 1000.0f), (int)(prop[16] * 1000.0f), 10);
+        }
+    }
 }
 
 /* The rows of the battle-type window: the clip's own lettering is hidden (its texture rectangle one see-through
@@ -186,9 +227,9 @@ static void PortTt_RowOver(void *arg, f32 *prop) {
     f32 alpha = prop[24]; /* (FlashProp.cx.mul[3]) */
     s32 style;
 
-    if (getenv("BT3_TRACE_TTROWS") != NULL && DM != NULL && DM->level == DUEL_LEVEL_TYPE) {
+    if (getenv("BT3_TRACE_TTROWS") != NULL && DM != NULL && DM->level == DUEL_LEVEL_TYPE && lit) {
         static s32 n;
-        if (n++ < 60) {
+        if (n++ < 80) {
             printf("bt3: ttrows: row %d lit %d at (%d, %d) scale (%d, %d) alpha %d box (%d, %d)-(%d, %d)%c", (int)row, (int)lit, (int)prop[14],
                    (int)prop[17], (int)(prop[12] * 100.0f), (int)(prop[16] * 100.0f), (int)(alpha * 100.0f), 0, 0, 0, 0, 10);
         }
@@ -200,8 +241,9 @@ static void PortTt_RowOver(void *arg, f32 *prop) {
     style = !m->on ? 4 : lit ? 1 : 0;
     Ps_PageIdentity();
     Ps_Align(0);
-    PortTt_Line(prop[14] + TT_ROW_DX * prop[12], Ps_TextTop(prop[17] + TT_ROW_MID * prop[16], TT_ROW_SCALE * prop[16]), m->label,
-                TT_ROW_SCALE * prop[16], TT_ROW_WIDTH * prop[12], style, alpha);
+    /* (part 120b, the user: the chosen row squashes down only, as the game animates its clip: across and down apart) */
+    PortTt_TextXY(prop[14] + TT_ROW_DX * prop[12], prop[17] + TT_ROW_MID * prop[16], m->label, prop[12], prop[16], TT_ROW_WIDTH * prop[12],
+                  style, alpha);
     if (PortTt_Trace() && DM->level == DUEL_LEVEL_TYPE && DM->sel[DUEL_LEVEL_TYPE] == row) {
         static s32 said[TT_ROWS];
         if (!said[row]) {
@@ -231,7 +273,8 @@ static void PortTt_TitleOver(void *arg, f32 *prop) {
     }
 }
 
-/* A line of ours in the message window ('|' a new line), in the game's font. */
+/* A line of ours in the message window ('|' a new line), written by the game's text box as its own lines are (and
+   by the port's text of the message window, as theirs: part 120b). */
 static void PortTt_Say(const char *s) {
     static u16 buf[2][160];
     static s32 cur;
@@ -244,7 +287,7 @@ static void PortTt_Say(const char *s) {
         last = s;
         buf[cur][0] = 0xFEFF;
         for (i = 0; s[i] != 0 && n < 158; i++) {
-            buf[cur][n++] = s[i] == '|' ? (u16)'\n' : (u16)(u8)s[i];
+            buf[cur][n++] = s[i] == '|' ? (u16)10 : (u16)(u8)s[i];
         }
         buf[cur][n] = 0;
     }
@@ -341,6 +384,12 @@ void PortTt_DuelBeforeFlash(void) {
         Flash_ClipSetUv(flash, &ref, &uv);
         Flash_ClipSetCallbackC(flash, &ref, PortTt_RowOver, (void *)(u32)(i | 0x10));
     }
+    for (i = 0; i < 6; i++) { /* (the chosen Battle Settings row's animation, for TAG TEAM OPTIONS' chosen row) */
+        Ps_Copy(name, "mc_battle_set_text_1", sizeof(name));
+        name[19] = (char)('1' + i);
+        Flash_FindLabel(flash, name, "mc_battle_set_text_on", &ref);
+        Flash_ClipSetCallbackC(flash, &ref, i == DM->sel[DUEL_LEVEL_SETTING] ? (void *)PortTt_SetRowOver : NULL, NULL);
+    }
 }
 
 /* DuelMenu_Draw, the message window: non-zero when ours was drawn (else the game's MsgWin_Draw runs). */
@@ -377,44 +426,54 @@ static f32 PortTt_Prompt(f32 x, f32 y, s32 kind, const char *word, f32 alpha) {
     f32 size = 21.0f;
     f32 bw = Ps_ButtonW(kind, size);
 
+    f32 w;
+
     Ps_Icon(Ps_ButtonPic(kind), x + bw * 0.5f, y, size, (s32)(alpha * 128.0f));
-    PortTt_Line(x + bw + 5.0f, Ps_TextTop(y, 0.8f), word, 0.8f, 0.0f, 0, alpha);
-    Ps_SetFontKind(3);
-    x += bw + 5.0f + Ps_TextWidth((char *)word, 0.8f) + 16.0f;
-    Ps_SetFontKind(0);
-    return x;
+    w = Ps_Label(x + bw + 5.0f, y, (char *)word, 0.7f, 0.0f, 3, PS_PLAIN, (s32)(alpha * 128.0f));
+    if (w < 0.0f) {
+        PortTt_Line(x + bw + 5.0f, Ps_TextTop(y, 0.8f), word, 0.8f, 0.0f, 0, alpha);
+        w = Ps_TextWidth((char *)word, 0.8f);
+    }
+    return x + bw + 5.0f + w + 16.0f;
 }
+
+static void PortTt_Options(void);
 
 /* DuelMenu_Draw, at its end: the Square prompt of Battle Settings, the options screen. */
 void PortTt_DuelOverlay(void) {
-    s32 i;
-
     if (!gPortTtMenu) {
         return;
     }
     Ps_PageIdentity();
     Ps_Align(0);
+    PortTt_Options();
+}
+
+static void PortTt_Options(void) {
+    s32 i;
+
     if (!sTtOpt) {
         if (DM->level == DUEL_LEVEL_SETTING && DM->reset.state == 0) {
-            PortTt_Prompt(352.0f, 418.0f, 1, "Tag Team options", 1.0f); /* (the message window's lower right) */
+            PortTt_Prompt(318.0f, 418.0f, 1, "Tag Team options", 1.0f); /* (the message window's lower right) */
         }
         return;
     }
     Ps_Rect(0.0f, 0.0f, 512.0f, 448.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50));
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
-    PortTt_Line(90.0f, 54.0f, "TAG TEAM OPTIONS", 1.1f, 0.0f, 1, 1.0f);
+    Ps_Heading(84.0f, Ps_TextTop(68.0f, 1.2f), "Tag Team Options", 1.2f, 300.0f, 0x80); /* (as the title) */
     for (i = 0; i < TT_OPT_COUNT; i++) {
-        f32 y = 92.0f + (f32)i * 28.0f;
+        f32 y = 106.0f + (f32)i * 28.0f;
         s32 dim = (i == TT_OPT_FTIME || i == TT_OPT_FBUFFS) && !sTtOptVal[TT_OPT_FUSION];
         s32 style = i == sTtOptCur ? 1 : dim ? 4 : 0;
 
-        PortTt_Line(i == TT_OPT_FTIME || i == TT_OPT_FBUFFS ? 112.0f : 90.0f, y, kTtOptLabel[i], 0.9f, 230.0f, style, 1.0f);
+        PortTt_TextXY(i == TT_OPT_FTIME || i == TT_OPT_FBUFFS ? 112.0f : 90.0f, y, kTtOptLabel[i],
+                      0.72f * (i == sTtOptCur ? sTtSetScale[0] : 1.0f), 0.72f * (i == sTtOptCur ? sTtSetScale[1] : 1.0f), 200.0f, style, 1.0f);
         if (i < TT_OPT_RESET) {
             Ps_Align(1);
-            PortTt_Line(372.0f, y, PortTt_OptValue(i), 0.9f, 0.0f, dim ? 4 : 3, 1.0f);
+            PortTt_Text(372.0f, y, PortTt_OptValue(i), 0.72f, 84.0f, i == sTtOptCur ? 1 : dim ? 4 : 0, 1.0f);
             if (i == sTtOptCur) {
-                PortTt_Line(318.0f, y, "<", 0.9f, 0.0f, 1, 1.0f);
-                PortTt_Line(426.0f, y, ">", 0.9f, 0.0f, 1, 1.0f);
+                PortTt_Text(318.0f, y, "<", 0.72f, 0.0f, 1, 1.0f);
+                PortTt_Text(426.0f, y, ">", 0.72f, 0.0f, 1, 1.0f);
             }
             Ps_Align(0);
         }

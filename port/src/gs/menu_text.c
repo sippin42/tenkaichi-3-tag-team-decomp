@@ -1035,6 +1035,42 @@ static void menu_text_labels(void) {
     fprintf(stderr, "bt3: menu text: %d labels from %s\n", sCount, sLabelDir);
 }
 
+/* (part 120b) the main menu's "Tag Team" item (src/menu/menu_a.c) is shown from a copy of each plate state's second
+   label sheet with "Tag Team" in its free row: the copy's rows are the second sheet's rows of labels.tsv (the same
+   places and styles: the items 8..10, and the online item's row with "Tag Team" in it) under the copy's hash, so that
+   the Menu font draws it as it draws every other item. With the lock held; once, when both the labels and the sheets'
+   hashes (MenuLabels_TagTeamSheets, made with the item's letters) are there. Nothing is written to labels.tsv. */
+static int sTtRowsAdded;
+
+static void tt_rows_add(void) {
+    uint64_t sheet[2], copy[2], quick[2];
+    int n, k, count, added = 0;
+    if (sTtRowsAdded || !sLabelsLoaded || sCount == 0 || !MenuLabels_TagTeamSheets(sheet, copy, quick)) {
+        return;
+    }
+    sTtRowsAdded = 1;
+    count = sCount;
+    for (k = 0; k < 2; k++) {
+        for (n = 0; n < count && sCount < MENU_TEXT_MAX; n++) {
+            MenuLabel l = sLabels[n];
+            if (l.hash != sheet[k] || l.width != 512 || l.height != 128) {
+                continue;
+            }
+            l.hash = copy[k];
+            l.quick = l.quick != 0 ? quick[k] : 0;
+            if (l.y == 96) { /* (the free row: "Tag Team", in the chosen language when the menus' lines have it) */
+                const char *t = MenuTranslation_Line("Tag Team");
+                snprintf(l.text, sizeof(l.text), "%s", t != NULL ? t : "Tag Team");
+                l.artWidth = 0;
+            }
+            sLabels[sCount++] = l;
+            added++;
+        }
+    }
+    ++sCatalogEpoch; /* (a texture classified before is looked at again) */
+    fprintf(stderr, "bt3: menu text: %d rows of the Tag Team item's label sheets\n", added);
+}
+
 static int label_size(int width, int height) {
     int k;
     if (sSizeCount > 0 && sSizes[0].width == 0) { return 1; }
@@ -1293,6 +1329,10 @@ int Port_MainItemLabelTagTeam(int entry, int lit, int out) {
     if (!Port_MainItemLabel(entry, lit, out)) { /* (waits for the letters as the other item does) */
         return 0;
     }
+    pthread_mutex_lock(&sLock); /* (part 120b) the Menu font draws its sheet as the other items' */
+    menu_text_labels();
+    tt_rows_add();
+    pthread_mutex_unlock(&sLock);
     MenuLabels_TagTeamItem(pics);
     if (lit < 0 || lit > 1 || pics[lit] == NULL) {
         return 0;
@@ -2460,15 +2500,13 @@ int MenuText_MapGlyph(int tbp, int cbp, int width, int height,
    headings and buttons with the Menu font, its talk box with the Dialogue / UI font, and with a setting on
    "Original" with the first font of fonts.tsv for that use (any font of the list if none is for it). Each of the
    two kinds keeps its own copy of its font, opened when first needed and again when the setting changes. */
-/* (part 120: kind 3, the Battle font's lines of the game's Tag Team menu (src/menu/port_ttmenu.c), in slot 2) */
-#define LINE_SLOT(kind) ((kind) == 3 ? 2 : (kind))
-static Face sLineFace[3];
-static int sLineChoice[3];       /* the font in sLineFace (0: none) */
+static Face sLineFace[2];
+static int sLineChoice[2];       /* the font in sLineFace (0: none) */
 static uint32_t sLineGeneration; /* changes when one of the two changes */
 
 static int line_choice(int kind) {
-    int choice = kind == 0 ? sFontChoice : kind == 3 ? sBattleChoice : sSharedChoice, i;
-    int role = kind == 0 ? FONT_MENU : kind == 3 ? FONT_BATTLE : FONT_DIALOGUE;
+    int choice = kind == 0 ? sFontChoice : sSharedChoice, i;
+    int role = kind == 0 ? FONT_MENU : FONT_DIALOGUE;
     menu_text_fonts();
     if (kind == 0 && choice == 0 && sBootAwaitLanguage && sWantedId != 0) choice = font_by_id(sWantedId);
     /* (the PC screens' lines are drawn by stb_truetype: never a bitmap sheet font) */
@@ -2487,14 +2525,14 @@ static Face *line_face(int kind) {
     int tries;
     for (tries = 0; tries < 4; tries++) { /* (a font that cannot be used is taken off the list: the next one) */
         int choice = line_choice(kind);
-        if (choice == sLineChoice[LINE_SLOT(kind)]) { break; }
-        face_close(&sLineFace[LINE_SLOT(kind)]);
-        sLineChoice[LINE_SLOT(kind)] = 0;
+        if (choice == sLineChoice[kind]) { break; }
+        face_close(&sLineFace[kind]);
+        sLineChoice[kind] = 0;
         sLineGeneration++;
         if (choice == 0) { break; }
-        if (font_open(&sLineFace[LINE_SLOT(kind)], choice)) { sLineChoice[LINE_SLOT(kind)] = choice; }
+        if (font_open(&sLineFace[kind], choice)) { sLineChoice[kind] = choice; }
     }
-    return sLineChoice[LINE_SLOT(kind)] != 0 ? &sLineFace[LINE_SLOT(kind)] : NULL;
+    return sLineChoice[kind] != 0 ? &sLineFace[kind] : NULL;
 }
 
 /* The next character of UTF-8 text, 0 at its end; a malformed or control character is a question mark. */
@@ -2583,7 +2621,7 @@ uint32_t MenuText_LineGeneration(void) {
 
 int MenuText_LineMeasure(int kind, const char *text, int cap, int pad, int *w, int *h, int *base) {
     int r;
-    if (kind < 0 || kind > 3 || kind == 2) { return 0; }
+    if (kind < 0 || kind > 1) { return 0; }
     pthread_mutex_lock(&sLock);
     r = line_layout(kind, text, cap, pad, NULL, w, h, base);
     pthread_mutex_unlock(&sLock);
@@ -2592,7 +2630,7 @@ int MenuText_LineMeasure(int kind, const char *text, int cap, int pad, int *w, i
 
 uint8_t *MenuText_LineRender(int kind, const char *text, int cap, int pad, int *w, int *h, int *base) {
     uint8_t *px = NULL;
-    if (kind < 0 || kind > 3 || kind == 2) { return NULL; }
+    if (kind < 0 || kind > 1) { return NULL; }
     pthread_mutex_lock(&sLock);
     if (line_layout(kind, text, cap, pad, &px, w, h, base) == 0) {
         free(px);
@@ -2629,6 +2667,80 @@ static int heading_label(const char *text, MenuLabel *label) {
     label->bevelMilli = 1000; label->bevelLight = 0xA86C5B; label->bevelDark = 0x180603;
     memcpy(label->text, text, length + 1);
     return adv;
+}
+
+/* (part 120b) a line of the game's Tag Team menu (src/menu/port_ttmenu.c) drawn as the duel menu's own replaced labels
+   are: menu_text_row with the Menu font (sFont, F1 > UI; with "Original", where the disc's art stays, the PC screens'
+   copy of the first Menu font of fonts.tsv) and the place and colours of the duel menu's battle-type row ("Single
+   Battle" in labels.tsv: the first as it is, the second while chosen), its row widened to the text. */
+#define LABEL_RES 4
+
+static int label_template(int lit, MenuLabel *out) {
+    int n, seen = 0;
+    menu_text_labels();
+    for (n = 0; n < sCount; n++) {
+        if (sLabels[n].rowHeight == 32 && strcmp(sLabels[n].text, "Single Battle") == 0 && seen++ == lit) {
+            *out = sLabels[n];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static Face *label_face(void) {
+    return sFontChoice != 0 ? &sFont : line_face(0);
+}
+
+static int tt_label(const char *text, int lit, MenuLabel *label) {
+    int adv, w, h, base;
+    size_t length = text != NULL ? strlen(text) : 0;
+    if (length == 0 || length >= sizeof(label->text) || label_face() == NULL || !label_template(lit, label)) { return 0; }
+    adv = line_layout(0, text, label->cap, 0, NULL, &w, &h, &base);
+    if (adv <= 0 || adv > 2000) { return 0; }
+    adv = adv * label->widthMilli / 1000;
+    label->x = 0;
+    label->center = 0;
+    label->artWidth = 0;
+    label->rowWidth = adv + 2 * label->margin + 2 * 4 + 2 + label->cap / 2;
+    memcpy(label->text, text, length + 1);
+    return adv;
+}
+
+int MenuText_LabelCap(int lit) {
+    MenuLabel label;
+    int cap = 0;
+    pthread_mutex_lock(&sLock);
+    if (label_template(lit, &label)) { cap = label.cap; }
+    pthread_mutex_unlock(&sLock);
+    return cap;
+}
+
+int MenuText_LabelMeasure(const char *text, int lit, int *cap, int *w, int *h, int *base, int *pad) {
+    MenuLabel label;
+    int adv;
+    pthread_mutex_lock(&sLock);
+    adv = tt_label(text, lit, &label);
+    pthread_mutex_unlock(&sLock);
+    if (adv <= 0) { return 0; }
+    *cap = label.cap * LABEL_RES;
+    *w = label.rowWidth * LABEL_RES; *h = label.rowHeight * LABEL_RES;
+    *base = label.baseline * LABEL_RES; *pad = label.margin * LABEL_RES;
+    return adv * LABEL_RES;
+}
+
+uint8_t *MenuText_LabelRender(const char *text, int lit, int *w, int *h) {
+    MenuLabel label;
+    Row row;
+    uint8_t *px = NULL;
+    pthread_mutex_lock(&sLock);
+    if (tt_label(text, lit, &label) > 0 && menu_text_row(label_face(), &label, LABEL_RES, &row)) {
+        *w = label.rowWidth * LABEL_RES; *h = label.rowHeight * LABEL_RES;
+        px = malloc((size_t)*w * *h * 4);
+        if (px != NULL) { row_paste(px, *w, 0, 0, *w, *h, &row); }
+        free(row.px);
+    }
+    pthread_mutex_unlock(&sLock);
+    return px;
 }
 
 int MenuText_HeadingMeasure(const char *text, int *cap, int *w, int *h, int *base, int *pad) {

@@ -1871,10 +1871,29 @@ static int ml_cutter_sheets(MlCtx *c, MlBuf screen, int part, int s, int want) {
 }
 
 static unsigned char *sMlTagTeam[2]; /* (part 120) the "Tag Team" item's pictures (MenuLabels_TagTeamItem) */
+static int sMlComposeTt;              /* (made by the game's item thread only, MenuLabels_MainItem) */
+/* (part 120b) the label sheets the game shows the item in (a copy of each state's second sheet whose free row holds
+   "Tag Team", src/menu/menu_a.c): the hash of the second sheet as the catalogue knows it (its fourth row the online
+   item) and of the copy, with the copy's fingerprint; ok when made */
+static uint64_t sMlTtSheet[2], sMlTtCopy[2], sMlTtQuick[2];
+static int sMlTtHashes;
 
 void MenuLabels_TagTeamItem(unsigned char *out[2]) {
     out[0] = sMlTagTeam[0];
     out[1] = sMlTagTeam[1];
+}
+
+int MenuLabels_TagTeamSheets(uint64_t sheet[2], uint64_t copy[2], uint64_t quick[2]) {
+    int k;
+    if (!sMlTtHashes) {
+        return 0;
+    }
+    for (k = 0; k < 2; k++) {
+        sheet[k] = sMlTtSheet[k];
+        copy[k] = sMlTtCopy[k];
+        quick[k] = sMlTtQuick[k];
+    }
+    return 1;
 }
 
 /* The label's two pictures (MenuLabels_MainItem), with sMlCutter held and archives 448 and 449 read into `c`. */
@@ -1908,7 +1927,7 @@ static int ml_item_pics(MlCtx *c, unsigned char *out[2]) {
             out[k] = MenuLabels_NameCompose_(NF_SONG + k, kMlItem, &w, &h);
             ok = out[k] != NULL && w == SHEET_W && h == 32;
         }
-        for (k = 0; k < 2 && ok; k++) { /* (part 120) the main menu's "Tag Team" item, with the same letters */
+        for (k = 0; k < 2 && ok && sMlComposeTt; k++) { /* (part 120) the main menu's "Tag Team" item, the same letters */
             sMlTagTeam[k] = MenuLabels_NameCompose_(NF_SONG + k, "Tag Team", &w, &h);
             if (sMlTagTeam[k] == NULL || w != SHEET_W || h != 32) {
                 free(sMlTagTeam[0]);
@@ -1937,7 +1956,43 @@ int MenuLabels_MainItem(const char *dataDir, unsigned char *out[2]) {
     }
     pthread_mutex_lock(&sMlCutter);
     if (ml_read_one(c, dataDir, ml_file(448), 0) == MENU_LABELS_MADE && ml_read_one(c, dataDir, ml_file(449), 0) == MENU_LABELS_MADE) {
+        sMlComposeTt = 1;
         ok = ml_item_pics(c, out);
+        sMlComposeTt = 0;
+    }
+    if (ok && sMlTagTeam[0] != NULL && sMlTagTeam[1] != NULL) {
+        /* (part 120b) the "Tag Team" sheets' hashes, made as the catalogue makes the second sheet's (ml_strip's
+           texture, the online item written in by ml_item_into), then "Tag Team" written over the same row: the
+           Menu font draws them as it draws the other items (menu_text.c adds their rows) */
+        MlBuf main, d;
+        int k, done = 0;
+        if (ml_screen(c, 449, 2, &main)) {
+            for (k = 0; k < 2; k++) {
+                uint32_t count, i, seen = 0, at = 0;
+                int width;
+                MlTex t;
+                if (!ml_section(c, main, (uint32_t)(5 + k), &d) || !ml_get32(d, 0, &count)) {
+                    break;
+                }
+                for (i = 0; i < count; i++) {
+                    if (ml_entry_width(d, i, &width) && width == SHEET_W && ++seen == 2) {
+                        at = i;
+                        break;
+                    }
+                }
+                if (seen != 2 || ml_texture(c, d, at, &t) <= 0 || !ml_item_into(c, main, 5 + k, &t, out[k])) {
+                    break;
+                }
+                sMlTtSheet[k] = t.hash;
+                if (!ml_item_into(c, main, 5 + k, &t, sMlTagTeam[k])) {
+                    break;
+                }
+                sMlTtCopy[k] = t.hash;
+                sMlTtQuick[k] = MenuLabels_Quick(t.rgba, t.w, t.h);
+                done++;
+            }
+        }
+        sMlTtHashes = done == 2;
     }
     if (!ok) {
         fprintf(stderr, "bt3: main menu: the lettering of the PC's item was not made from the disc (%s)\n",

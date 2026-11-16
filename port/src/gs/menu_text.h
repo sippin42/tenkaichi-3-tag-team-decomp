@@ -77,6 +77,10 @@ uint8_t *MenuText_LineRender(int kind, const char *text, int cap, int pad, int *
    returns the picture, RGBA with the GS's alpha (0x80 opaque), or NULL; free() it. */
 int MenuText_HeadingMeasure(const char *text, int *cap, int *w, int *h, int *base, int *pad);
 uint8_t *MenuText_HeadingRender(const char *text, int *w, int *h);
+/* (part 120b) the Tag Team menu's lines as the duel menu's replaced labels (lit 0 as they are, 1 chosen) */
+int MenuText_LabelCap(int lit);
+int MenuText_LabelMeasure(const char *text, int lit, int *cap, int *w, int *h, int *base, int *pad);
+uint8_t *MenuText_LabelRender(const char *text, int lit, int *w, int *h);
 #ifdef __cplusplus
 }
 #endif

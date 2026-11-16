@@ -355,20 +355,13 @@ void Ps_Align(s32 align) {
     sPsAlign = align;
 }
 
-/* (part 120) the font of the lines of Ps_TextEx and Ps_Text: 0 the Menu font (as ever), 3 the Battle font */
-static s32 sPsKind;
-
-void Ps_SetFontKind(s32 kind) {
-    sPsKind = kind;
-}
-
 
 /* Across, a letter's share of the page: the page is stretched to the picture's width, so with the menu layout
    "Widescreen" in a wider picture the letters are narrowed by as much, and keep their shape (plat_stub.c) */
 extern float Port_MenuTextNarrow(void);
 
 f32 Ps_TextWidth(char *str, f32 scale) {
-    return (f32)PortTbo_TextMeasure(str, sPsKind) / 1000.0f * PS_CELL_UNITS * scale * PS_CAP_OF_CELL * PS_UNIT_X * Port_MenuTextNarrow();
+    return (f32)PortTbo_TextMeasure(str, 0) / 1000.0f * PS_CELL_UNITS * scale * PS_CAP_OF_CELL * PS_UNIT_X * Port_MenuTextNarrow();
 }
 
 /* Where a line of `scale` starts (its y) for its capitals to be centred on `middle`. */
@@ -432,7 +425,7 @@ void Ps_TextExOuterXY(f32 x, f32 y, char *str, f32 scaleX, f32 scaleY, f32 width
     s32 alpha = (s32)((top >> 24) & 0xFF);
     s32 id;
 
-    if (str[0] == 0 || (id = PortTbo_TextId(str, sPsKind)) < 0) {
+    if (str[0] == 0 || (id = PortTbo_TextId(str, 0)) < 0) {
         return;
     }
     w = (f32)PortTbo_TextInfo(id, 0) / 1000.0f * PS_CELL_UNITS * scaleX * PS_CAP_OF_CELL * PS_UNIT_X * Port_MenuTextNarrow();
@@ -511,6 +504,49 @@ void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha) {
     y0 = y + cell * PS_BASE_OF_CELL - (f32)PortTbo_TextInfo(id, 3) * ky;
     Ps_Sprite(id, x0, y0, x0 + (f32)PortTbo_TextInfo(id, 1) * kx, y0 + (f32)PortTbo_TextInfo(id, 2) * ky, 0.0f, 0.0f, 1.0f, 1.0f,
               Ps_Tint(0xFFFFFF), alpha);
+}
+
+/* (part 120b) a line of the game's Tag Team menu drawn as the duel menu's own labels are (the Menu font, their place
+   and colours: kind 3 as they are, 4 chosen; gs/menu_text.c MenuText_LabelRender): its capitals `k` times the
+   label's (the disc's pixels, one unit each on the game's own page), the pen at x (Ps_Align), its capitals' middle at
+   `mid`; squeezed to `width` if wider (0: no limit); tinted (PS_PLAIN as it is). Returns its width, -1 when it cannot
+   be drawn so (no list of labels: the caller writes it otherwise). */
+extern int PortTbo_LabelCap(int kind);
+
+f32 Ps_Label(f32 x, f32 mid, char *str, f32 k, f32 width, s32 kind, u32 tint, s32 alpha) {
+    return Ps_LabelXY(x, mid, str, k, k, width, kind, tint, alpha);
+}
+
+/* The same with its own sizes across (kx) and down (ky): a label drawn with its clip's matrix, whose animations squash
+   it one way only (the duel menu's chosen row). */
+f32 Ps_LabelXY(f32 x, f32 mid, char *str, f32 kx_, f32 ky_, f32 width, s32 kind, u32 tint, s32 alpha) {
+    f32 cap = (f32)PortTbo_LabelCap(kind) * ky_;
+    f32 ky = cap / 1000.0f;
+    f32 kx = (f32)PortTbo_LabelCap(kind) * kx_ / 1000.0f;
+    f32 w;
+    f32 x0;
+    f32 y0;
+    s32 id;
+
+    if (str[0] == 0 || cap <= 0.0f || (id = PortTbo_TextId(str, kind)) < 0) {
+        return -1.0f;
+    }
+    w = (f32)PortTbo_TextInfo(id, 0) * kx;
+    if (width > 0.0f && w > width) {
+        f32 fit = width / w;
+        kx *= fit < 0.6f ? 0.6f : fit;
+        w = (f32)PortTbo_TextInfo(id, 0) * kx;
+    }
+    if (sPsAlign == 1) {
+        x -= w * 0.5f;
+    } else if (sPsAlign == 2) {
+        x -= w;
+    }
+    x0 = x - (f32)PortTbo_TextInfo(id, 4) * kx;
+    y0 = mid + cap * 0.5f - (f32)PortTbo_TextInfo(id, 3) * ky;
+    Ps_Sprite(id, x0, y0, x0 + (f32)PortTbo_TextInfo(id, 1) * kx, y0 + (f32)PortTbo_TextInfo(id, 2) * ky, 0.0f, 0.0f, 1.0f, 1.0f,
+              tint, alpha);
+    return w;
 }
 
 /* ---- the talk box's letters: capitals 11.5 units high, the baseline 18.25 down (about the size of the main

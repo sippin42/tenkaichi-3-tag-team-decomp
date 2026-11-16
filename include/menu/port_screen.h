@@ -54,7 +54,6 @@ void Ps_Panel(s32 id, f32 x0, f32 y0, f32 x1, f32 y1, s32 alpha);
 void Ps_Quad(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y3, u32 c0, u32 c1, u32 c2, u32 c3);
 void Ps_Rect(f32 x0, f32 y0, f32 x1, f32 y1, u32 top, u32 bottom);
 void Ps_Align(s32 align);
-void Ps_SetFontKind(s32 kind); /* (part 120) 0 the Menu font, 3 the Battle font */
 void Ps_PageIdentity(void);    /* (part 120) the page is the game's whole 512 x 448 */
 f32 Ps_TextWidth(char *str, f32 scale);
 f32 Ps_TextTop(f32 middle, f32 scale);
@@ -67,6 +66,8 @@ void Ps_TextExOuter(f32 x, f32 y, char *str, f32 scale, f32 width, u32 top, u32 
 void Ps_TextExOuterXY(f32 x, f32 y, char *str, f32 scaleX, f32 scaleY, f32 width,
                       u32 top, u32 bottom, u32 line, u32 outer, f32 outerWidth);
 void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha);
+f32 Ps_Label(f32 x, f32 mid, char *str, f32 k, f32 width, s32 kind, u32 tint, s32 alpha); /* (part 120b) */
+f32 Ps_LabelXY(f32 x, f32 mid, char *str, f32 kx, f32 ky, f32 width, s32 kind, u32 tint, s32 alpha);
 f32 Ps_MsgWidth(char *str, f32 scale);
 void Ps_Msg(f32 x, f32 y, char *str, f32 scale, s32 alpha);
 s32 Ps_ButtonPic(s32 kind);

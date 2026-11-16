@@ -40,8 +40,8 @@ static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The size the letters are drawn at, by kind (capitals, in pixels: the screens show them smaller, from smaller
    copies), and the outline's thickness: as the letter sheet had it, about a 16th of the capitals. */
-static int line_cap(int kind) { return kind == 0 || kind == 3 ? 80 : 48; }
-static int line_outline(int kind) { return kind == 0 || kind == 3 ? 5 : 3; }
+static int line_cap(int kind) { return kind == 0 ? 80 : 48; }
+static int line_outline(int kind) { return kind == 0 ? 5 : 3; }
 
 static int line_measure(TboLine *l, uint32_t generation) {
     l->generation = generation;
@@ -52,6 +52,11 @@ static int line_measure(TboLine *l, uint32_t generation) {
     if (l->kind == 2) {
         l->outline = 0;
         l->advance = MenuText_HeadingMeasure(l->text, &l->cap, &l->w, &l->h, &l->base, &l->pad);
+        return l->advance > 0;
+    }
+    if (l->kind >= 3) { /* (part 120b) the Tag Team menu's lines, as the duel menu's labels (kind 3, 4 chosen) */
+        l->outline = 0;
+        l->advance = MenuText_LabelMeasure(l->text, l->kind - 3, &l->cap, &l->w, &l->h, &l->base, &l->pad);
         return l->advance > 0;
     }
     l->cap = line_cap(l->kind);
@@ -67,7 +72,7 @@ int PortTbo_TextId(const char *text, int kind) {
     uint64_t now = SDL_GetTicks();
     int i, spare = -1, id = -1;
 
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 3) { /* (3: the Battle font, part 120) */
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 4) { /* (3, 4: the Tag Team menu's labels, part 120b) */
         return -1;
     }
     {   /* a line of the menu in the chosen language (translations/port/<language>.json; as it is without one), here
@@ -105,11 +110,16 @@ int PortTbo_TextId(const char *text, int kind) {
     return id;
 }
 
+/* (part 120b) the capitals' height (the disc's pixels) of the Tag Team menu's labels: kind 3 or 4; 0 without them */
+int PortTbo_LabelCap(int kind) {
+    return kind == 3 || kind == 4 ? MenuText_LabelCap(kind - 3) : 0;
+}
+
 /* How far the pen goes for a line, in thousandths of its capitals' height, without keeping it (for laying out:
    where to break a line). 0 without a font. */
 int PortTbo_TextMeasure(const char *text, int kind) {
     int w, h, base, cap, adv;
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 3 || kind == 2) {
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 1) {
         return 0;
     }
     {
@@ -168,8 +178,8 @@ uint32_t *TboText_Pixels(uint32_t id, uint32_t *version, uint32_t *w, uint32_t *
     if (l.version == 0 || l.advance <= 0) {
         return NULL;
     }
-    if (l.kind == 2) {
-        px = (uint32_t *)(void *)MenuText_HeadingRender(l.text, &lw, &lh);
+    if (l.kind == 2 || l.kind >= 3) {
+        px = (uint32_t *)(void *)(l.kind == 2 ? MenuText_HeadingRender(l.text, &lw, &lh) : MenuText_LabelRender(l.text, l.kind - 3, &lw, &lh));
         if (px != NULL && (lw != l.w || lh != l.h)) {
             free(px);
             px = NULL;
