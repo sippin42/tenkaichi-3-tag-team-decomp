@@ -730,7 +730,7 @@ void BtlBodyHit_Update(void) {
         for (i = 0; i < n; i++) {
             for (j = 0; j < n; j++) {
                 extern int Bt3TagTeam_Absent(int f); /* (match setup: an absent fighter is in no test) */
-                if (i % 2 != j % 2 && !Bt3TagTeam_IsShielded(j, i) && !Bt3TagTeam_IsShielded(i, j) && !Bt3TagTeam_Absent(i) &&
+                if (Bt3TagTeam_Foes(i, j) && !Bt3TagTeam_IsShielded(j, i) && !Bt3TagTeam_IsShielded(i, j) && !Bt3TagTeam_Absent(i) &&
                     !Bt3TagTeam_Absent(j)) {
                     BtlBodyHit_Test(BtlObj_Get(BtlChar_GetObjId(i)), BtlObj_Get(BtlChar_GetObjId(j)));
                 }
@@ -1231,7 +1231,7 @@ void EftDet_FighterPass(void) {
                 s32 first = Bt3TagTeam_GetOpponent(own), f;
                 cand[nc++] = first;
                 for (f = 0; f < BtlChar_GetCount(); f++) {
-                    if (f != first && f % 2 != own % 2 && !Bt3TagTeam_IsOut(f) && !Bt3TagTeam_IsShielded(f, own)) {
+                    if (f != first && Bt3TagTeam_Foes(f, own) && !Bt3TagTeam_IsOut(f) && !Bt3TagTeam_IsShielded(f, own)) {
                         cand[nc++] = f;
                     }
                 }
@@ -1496,7 +1496,7 @@ void EftDet_ClashPass(void) {
                    stood locked in its technique for seconds and its beam never reached its opponent. */
                 if (Bt3TagTeam_Enabled()) {
                     s32 fa = Bt3TagTeam_FighterOfObj(list->rec[i].objId), fb = Bt3TagTeam_FighterOfObj(list->rec[j].objId);
-                    if (fa >= 0 && fb >= 0 && fa % 2 == fb % 2) {
+                    if (fa >= 0 && fb >= 0 && !Bt3TagTeam_Foes(fa, fb)) {
                         continue;
                     }
                 }

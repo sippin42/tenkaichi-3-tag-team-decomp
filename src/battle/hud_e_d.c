@@ -95,6 +95,16 @@ u32 BtlPause_PortMenuWord(s32 pad, s32 repeat) {
         }
         return w;
     }
+    {   /* (part 125) the free-for-all: the winner's own pad only; a COM winner or none: the game's port */
+        extern int Bt3TagTeam_Ffa(void), Bt3TagTeam_FfaWinner(void), Bt3Match_Pad(int f);
+        if (Bt3TagTeam_Ffa()) {
+            s32 wp = Bt3TagTeam_FfaWinner() >= 0 ? Bt3Match_Pad(Bt3TagTeam_FfaWinner()) : -1;
+            if (wp >= 0) {
+                return repeat ? PAD_AT(wp)->gameRepeat : PAD_AT(wp)->gamePressed;
+            }
+            return w;
+        }
+    }
     for (k = 0; k < PORT_PAD_COUNT; k++) { /* (the result menu: the side's team) */
         if (k != pad && BtlPause_PortSideOf(k) == pad) {
             w |= repeat ? PAD_AT(k)->gameRepeat : PAD_AT(k)->gamePressed;

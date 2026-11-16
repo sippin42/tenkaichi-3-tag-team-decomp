@@ -48,6 +48,11 @@ extern void PortTt_TeamOverlay(void);
 #define TS_TT_KEYS 5
 static const char *const kTsTtKey[TS_TT_KEYS] = { "col", "row", "form", "plate", "color" };
 
+/* (part 125) a side's members so far, for the Tag Team menu's rules (port_ttmenu.c PortTt_TeamMax) */
+s32 TeamSel_PortMemberCount(s32 side) {
+    return gTeamSel != NULL && side >= 0 && side < TEAMSEL_SIDES ? gTeamSel->side[side]->memberCount : 0;
+}
+
 static void TeamSel_PortTtKey(char *out, s32 side, s32 j, s32 k) {
     sprintf(out, "tt_ts%d%d_%s", (int)side, (int)j, kTsTtKey[k]);
 }

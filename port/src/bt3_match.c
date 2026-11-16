@@ -249,6 +249,30 @@ void Bt3Match_ClearRuntime(void) {
     }
 }
 
+/* (part 125) The free-for-all: every fighter on its own (bt3_tagteam.c Bt3TagTeam_Foes), last one standing wins. Set by
+   the Tag Team menu's free-for-all rows right after Bt3Match_SetRuntime (cleared with it); BT3_MATCH_FFA=1 (testing) with
+   BT3_MATCH. Fixed for the whole fight. */
+static int sRuntimeFfa;
+
+void Bt3Match_SetRuntimeFfa(int on) {
+    sRuntimeFfa = on != 0;
+    printf("bt3: match: free-for-all %s%c", sRuntimeFfa ? "on" : "off", 10);
+}
+
+int Bt3Match_Ffa(void) {
+    static int env = -1;
+    if (!Bt3Match_Active()) {
+        return 0;
+    }
+    if (sRuntime) {
+        return sRuntimeFfa;
+    }
+    if (env < 0) {
+        env = getenv("BT3_MATCH_FFA") != 0 && atoi(getenv("BT3_MATCH_FFA")) != 0;
+    }
+    return env;
+}
+
 /* The CPU level setting (0..4) of the partners the battle setup adds (BattleSetup_FinishEx): the Battle Settings' with
    the Tag Team menu's fight, else 2 as before. */
 int Bt3Match_CpuSetting(void) {

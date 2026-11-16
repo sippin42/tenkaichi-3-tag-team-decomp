@@ -532,6 +532,10 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
     if (amount > 0) {
         BtlEvent_Raise(chr->side, 0x59);
 #ifdef PORT
+        {   /* (part 125) the free-for-all's PERFECT is the fighter's own: the winner took no damage (bt3_tagteam.c) */
+            extern void Bt3TagTeam_FfaNoteHurt(int f);
+            Bt3TagTeam_FfaNoteHurt(chr->index);
+        }
         {   /* (part 119, BT3_TRACE_PERFECT) event 0x59 is the side's "took damage" mark that decides the PERFECT notice
                (btl_seq.c): the side is the team (chr->side = fighter % 2 for all four fighters), so any health lost by
                any fighter of a team (a teammate, a fused fighter, an assistant, the D5 share) takes the team's

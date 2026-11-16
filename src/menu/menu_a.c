@@ -120,11 +120,12 @@ static s32 PortMainMenu_WriteDiscTt(u8 *tex, s32 row, s32 lit) {
    chosen. English; a translation of the menus' lines (translations/port/<language>.json) may give them in another
    language (Port_TrLine). (part 120d: three lines, each row inside the box's margin; the free-for-all line comes back
    with the free-for-all) */
-#define PORT_TT_SAY 3
+#define PORT_TT_SAY 4
 static const char *const kPortTtSay[PORT_TT_SAY] = {
     "Team up! Up to 2 vs 2, with a friend\nor the computer at your side.",
     "Your teammate can revive you, and the\ntwo of you can fuse into one fighter!",
     "In Battle Settings, press Square\nto choose the Tag Team rules.",
+    "Every fighter for themselves:\na free-for-all of four!", /* (part 125: back with the free-for-all) */
 };
 static s32 sPortTtSayFrames = -1; /* frames "Tag Team" has been chosen, -1: it is not */
 static s32 sPortTtSaid;           /* the window shows a line of ours (the game's text is given back after) */

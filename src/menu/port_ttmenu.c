@@ -44,6 +44,9 @@ extern void Voice_StopWithLip(void);
 #define DM gDuelMenu
 #define TT_BRANCHES 3
 #define TT_ROWS 3
+/* (part 125) the rows each window really has: 1P VS COM none (its plate starts the fight), 1P VS 2P two (the third plate
+   is hidden), COM VS COM three */
+static const s32 kTtRowCount[TT_BRANCHES] = {1, 2, 3};
 
 /* ---------------------------------------------------------------------------------------------- the modes */
 typedef struct TtMode {
@@ -62,20 +65,20 @@ static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
     },
     { /* 1P VS 2P: players against players */
         {"Players vs Players", "Players 1 and 2 lead a team each.|Players 3 and 4 join: START.", 1},
-        {"Free-for-all", "Coming later.|(up to four, each on their own)", 0},
-        {"3 vs 3", "Coming later.|(more than four fighters)", 0},
+        {"Free-for-all", "Every player on their own: 2 to 4,|controllers 1 to 4. Last one standing!", 1},
+        {"", "", 0},
     },
     { /* COM VS COM */
         {"Team", "Two COM teams, up to two fighters a side.", 1},
-        {"Free-for-all", "Coming later.|(up to four COM, each on its own)", 0},
+        {"Free-for-all", "Two to four COM, each on its own.|Last one standing!", 1},
         {"3 vs 3", "Coming later.|(more than four fighters)", 0},
     },
 };
 /* The plates' lines in the message window (the guides' voiced lines are the duel's: not said here). */
 static const char *const kTtPlateSay[TT_BRANCHES] = {
     "You lead your team against the COM.|Friends join your team: START.",
-    "Players 1 and 2 lead a team each.|Players 3 and 4 join: START.",
-    "Watch two COM teams fight.|(up to two fighters a side)",
+    "Teams of players, or a free-for-all|of up to four players.",
+    "Watch the COM fight: in two teams,|or each on its own.",
 };
 
 
@@ -99,12 +102,14 @@ static s32 PortTt_Branch(void) {
 }
 
 /* ---------------------------------------------------------------------------------------------- the options */
-enum { TT_OPT_NEWMECH, TT_OPT_REVIVE, TT_OPT_FUSION, TT_OPT_FTIME, TT_OPT_FBUFFS, TT_OPT_ASSIST, TT_OPT_RESET, TT_OPT_COUNT };
+enum { TT_OPT_NEWMECH, TT_OPT_REVIVE, TT_OPT_FUSION, TT_OPT_FTIME, TT_OPT_FBUFFS, TT_OPT_ASSIST, TT_OPT_LONE, TT_OPT_RESET,
+       TT_OPT_COUNT };
 
-static const char *const kTtOptKey[TT_OPT_RESET] = {"new_mechanics", "revive", "fusion", "fusion_time", "fusion_buffs", "assist_cpu"};
-static const s32 kTtOptDefault[TT_OPT_RESET] = {1, 1, 1, 30, 1, 1};
+static const char *const kTtOptKey[TT_OPT_RESET] = {"new_mechanics", "revive", "fusion", "fusion_time", "fusion_buffs", "assist_cpu",
+                                                    "lone_buffs"};
+static const s32 kTtOptDefault[TT_OPT_RESET] = {1, 1, 1, 30, 1, 1, 1};
 static const char *const kTtOptLabel[TT_OPT_COUNT] = {"New mechanics", "Revive", "Fusion", "Fusion time", "Fusion buffs",
-                                                      "CPU assists clashes", "Restore defaults"};
+                                                      "CPU assists clashes", "1 vs 2 buffs", "Restore defaults"};
 static const char *const kTtOptSay[TT_OPT_COUNT] = {
     "Dodge timing and the other new mechanics|of the Tag Team mod.",
     "Revive a knocked-out teammate|(L2 + Down + Circle).",
@@ -112,6 +117,7 @@ static const char *const kTtOptSay[TT_OPT_COUNT] = {
     "How long a fusion lasts (also the next|fusion of a fight already going).",
     "The fused fighter's stat buffs (also the|next fusion of a fight already going).",
     "A CPU teammate joins your beam struggles.",
+    "The lone fighter of a 1 vs 2 gets armour|and stat buffs.",
     "Every option back to its first value.",
 };
 
@@ -421,6 +427,14 @@ void PortTt_DuelBeforeFlash(void) {
         Flash_ClipSetUv(flash, &ref, &uv);
         Flash_ClipSetCallbackC(flash, &ref, PortTt_RowOver, (void *)(u32)(i | 0x10));
     }
+    for (i = 0; i < TT_ROWS; i++) { /* (part 125) a window's rows past its own (1P VS 2P: the third) are not drawn */
+        Ps_Copy(name, "mc_mode_1", sizeof(name));
+        name[8] = (char)('1' + i);
+        Flash_FindLabel(flash, NULL, name, &ref);
+        if (ref.id >= 0 && i >= kTtRowCount[PortTt_Branch()]) {
+            Flash_ClipSetFlags(flash, &ref, 2, 0);
+        }
+    }
     for (i = 0; i < 6; i++) { /* (the chosen Battle Settings row's animation, for TAG TEAM OPTIONS' chosen row) */
         Ps_Copy(name, "mc_battle_set_text_1", sizeof(name));
         name[19] = (char)('1' + i);
@@ -510,7 +524,7 @@ static void PortTt_Options(void) {
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
     Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), "Tag Team Options", 1.2f, 300.0f, 0x80, 5); /* (as the title) */
     for (i = 0; i < TT_OPT_COUNT; i++) {
-        f32 y = 106.0f + (f32)i * 28.0f;
+        f32 y = 104.0f + (f32)i * 25.0f; /* (part 125: eight rows) */
         s32 dim = (i == TT_OPT_FTIME || i == TT_OPT_FBUFFS) && !sTtOptVal[TT_OPT_FUSION];
         s32 style = i == sTtOptCur ? 1 : dim ? 4 : 0;
 
@@ -529,11 +543,11 @@ static void PortTt_Options(void) {
     {
         f32 x = 90.0f;
         if (sTtOptCur == TT_OPT_RESET) {
-            x = PortTt_Prompt(x, 300.0f, 0, "Restore", 1.0f);
+            x = PortTt_Prompt(x, 304.0f, 0, "Restore", 1.0f);
         } else {
-            x = PortTt_Prompt(x, 300.0f, 3, "Change", 1.0f);
+            x = PortTt_Prompt(x, 304.0f, 3, "Change", 1.0f);
         }
-        PortTt_Prompt(x, 300.0f, 2, "Back", 1.0f);
+        PortTt_Prompt(x, 304.0f, 2, "Back", 1.0f);
     }
 }
 
@@ -642,7 +656,8 @@ s32 PortTt_DuelInput(void) {
         if (pad->gameRepeat & (PADG_UP | PADG_DOWN)) {
             DM->idle = 0;
             TT_GOTO("fl_off_start");
-            DM->sel[DUEL_LEVEL_TYPE] = (DM->sel[DUEL_LEVEL_TYPE] + ((pad->gameRepeat & PADG_UP) ? TT_ROWS - 1 : 1)) % TT_ROWS;
+            DM->sel[DUEL_LEVEL_TYPE] = (DM->sel[DUEL_LEVEL_TYPE] + ((pad->gameRepeat & PADG_UP) ? kTtRowCount[b] - 1 : 1)) %
+                                       kTtRowCount[b]; /* (part 125: the window's own rows) */
             TT_GOTO("fl_on_start");
             Snd_PlaySe(1, 0);
         } else if (pad->gamePressed & PADG_CROSS) {
@@ -706,7 +721,8 @@ s32 PortTt_DuelKeepsCursors(void) {
    human who picks that side. A side ended with one member plays one fighter (its slot 2 / 3 has no fighter). */
 static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][4] = {
     {{0, 9, 9, 9}, {0, 9, 9, 9}, {0, 9, 9, 9}},  /* 1P VS COM: player 1 leads team A, team B the COM (part 124) */
-    {{0, 1, 9, 9}, {0, 1, 9, 9}, {0, 1, 9, 9}},  /* 1P VS 2P: players 1 / 2 lead teams A / B (fixed) */
+    {{0, 1, 9, 9}, {0, 1, 2, 3}, {0, 1, 9, 9}},  /* 1P VS 2P: players 1 / 2 lead teams A / B (fixed); the free-for-all:
+                                                     fighter n on controller n + 1, fixed (part 125) */
     {{9, 9, 9, 9}, {9, 9, 9, 9}, {9, 9, 9, 9}},  /* COM VS COM: Team */
 };
 /* (parts 122 / 124) START to join: the COM slots a player with a controller of their own may take in the team select
@@ -720,6 +736,12 @@ static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][4] = {
 };
 /* Which controllers (pads) may join, a bit each: 1P VS COM players 2..4, Players vs Players 3 / 4 (players 1 / 2 lead). */
 static const unsigned char kTtJoinPads[TT_BRANCHES] = {0x0E, 0x0C, 0x00};
+
+/* (part 125) The free-for-all rows: 1P VS 2P row 1 (players only) and COM VS COM row 1 (COM only). */
+s32 PortTt_TeamActive(void);
+s32 PortTt_TeamFfa(void) {
+    return PortTt_TeamActive() && gPortTtFight % TT_ROWS == 1 && gPortTtFight / TT_ROWS >= 1;
+}
 static s32 sTtJoinSaid;                    /* frames the last "joined" / "left" notice is still shown */
 static s32 sTtJoinSaidSide;
 static char sTtJoinText[40];
@@ -760,17 +782,26 @@ s32 PortTt_TeamActive(void) {
 }
 
 /* The most members a side may choose (the slots shown), and the fewest it may end its team with. */
+s32 PortTt_TeamFfa(void);
 s32 PortTt_TeamMax(s32 side) {
-    (void)side;
-    return PortTt_TeamActive() ? TT_TEAM_MAX : 5;
+    extern s32 TeamSel_PortMemberCount(s32 side);
+    if (!PortTt_TeamActive()) {
+        return 5;
+    }
+    /* (part 125) the players' free-for-all: fighters take controllers 1..n in order (2: 1 + 2, 3: + 3, 4: + 4): team B's
+       second slot (fighter 3, controller 4) only once team A has its second (fighter 2, controller 3) */
+    if (side == 1 && PortTt_TeamFfa() && gPortTtFight / TT_ROWS == 1 && TeamSel_PortMemberCount(0) < 2) {
+        return 1;
+    }
+    return TT_TEAM_MAX;
 }
 
 /* (part 124) the fewest: a fighter for every human of the side (its leader and who joined it), at least 1 */
 s32 PortTt_TeamMin(s32 side) {
     s32 f, n = 0;
 
-    if (!PortTt_TeamActive() || side < 0 || side > 1) {
-        return 1;
+    if (!PortTt_TeamActive() || side < 0 || side > 1 || PortTt_TeamFfa()) {
+        return 1; /* (part 125: a free-for-all has 2..4 fighters: one a side at least, its second slot as wanted) */
     }
     for (f = side; f < 4; f += 2) {
         n += PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3;
@@ -804,6 +835,9 @@ void PortTt_TeamJoinPoll(void) {
     r = gPortTtFight % TT_ROWS;
     if (sTtJoinSaid > 0) {
         sTtJoinSaid--;
+    }
+    if (!(kTtJoinable[b][r][2] | kTtJoinable[b][r][3])) {
+        return; /* (part 125: nothing to join, e.g. the free-for-all: its controllers are fixed) */
     }
     for (k = 1; k < PORT_PAD_COUNT; k++) {
         if (!(PAD_AT(k)->gamePressed & PADG_START) || !(kTtJoinPads[b] & (1 << k))) {
@@ -885,6 +919,12 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
     int ctrl[4], chara[4], costume[4];
     s32 f;
 
+    {   /* (part 125: the slots shown are the fighters: a second member past PortTt_TeamMax is not one) */
+        s32 i;
+        for (i = 0; i < 2; i++) {
+            ((s32 *)count)[i] = count[i] < PortTt_TeamMax(i) ? count[i] : PortTt_TeamMax(i);
+        }
+    }
     for (f = 0; f < 4; f++) {
         ctrl[f] = PortTt_SlotCtrl(f) >= 0 ? PortTt_SlotCtrl(f) : 9;
         chara[f] = f >= 2 && count[f - 2] >= 2 ? chara2[f - 2] : -1;
@@ -901,5 +941,9 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
         }
     }
     Bt3Match_SetRuntime(ctrl, chara, costume, levelSetting);
+    {
+        extern void Bt3Match_SetRuntimeFfa(int on);
+        Bt3Match_SetRuntimeFfa(PortTt_TeamFfa()); /* (part 125) */
+    }
 }
 #endif

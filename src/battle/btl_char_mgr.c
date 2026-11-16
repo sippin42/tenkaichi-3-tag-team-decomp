@@ -1267,7 +1267,8 @@ void BtlChar_RaiseEvents(BtlMgrChr *chr) {
             res->unk24[opp] = chr->unkD44;
         }
 #ifdef PORT
-        if (Bt3TagTeam_Enabled() && Bt3TagTeam_HasPair(chr->side)) {
+        extern int Bt3TagTeam_Ffa(void); /* (part 125: the free-for-all's time up: always its rule) */
+        if (Bt3TagTeam_Enabled() && (Bt3TagTeam_HasPair(chr->side) || Bt3TagTeam_Ffa())) {
             /* (6b: a Tag Team time up is won by the team with more total health, its fighters summed; the console's
                ratio of one fighter's members would be overwritten by the team's other fighter) */
             extern int Bt3TagTeam_TeamHealth(int team);

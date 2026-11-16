@@ -30,6 +30,7 @@ static int sRevive;            /* part 94: the revive option for this fight */
 static int sFusion;            /* part 95: the fusion option for this fight */
 static int sAssistCpu;         /* part 105: a CPU joins its teammate's beam struggle by itself */
 static int sFusionFrames = 900, sFusionBuffs = 1; /* part 108: the fusion's time and buffs for this fight */
+static int sLoneBuffs = 1;      /* part 125: the lone fighter's armour and buffs in a 1 vs 2 (bt3_tagteam.c) */
 
 int Bt3NewMech_FusionOn(void) {
     return sFusion;
@@ -49,6 +50,12 @@ int Bt3NewMech_FusionFrames(void) {
 
 int Bt3NewMech_FusionBuffs(void) {
     return sFusionBuffs;
+}
+
+/* (part 125) the option "1 vs 2 buffs" (setting lone_buffs, default on; BT3_LONE_BUFFS overrides; online on): the lone
+   fighter's comeback armour, rank buffs and their HUD icons. The fusion's own buffs are fusion_buffs, not this. */
+int Bt3NewMech_LoneBuffs(void) {
+    return sLoneBuffs;
 }
 
 void Bt3NewMech_SetHostValue(int value) {
@@ -105,6 +112,16 @@ void Bt3NewMech_BeginFight(void) {
             }
         }
         Bt3NewMech_FusionRefresh(); /* (part 108; part 112: taken again when a fusion is accepted) */
+        {   /* (part 125) the lone fighter's buffs */
+            const char *lenv = getenv("BT3_LONE_BUFFS");
+            if (Port_NetSession() || Port_NetActive()) {
+                sLoneBuffs = 1;
+            } else if (lenv != 0 && lenv[0] != '\0') {
+                sLoneBuffs = atoi(lenv) != 0;
+            } else {
+                sLoneBuffs = Port_Setting("lone_buffs", 1) != 0;
+            }
+        }
         {   /* (part 105) a CPU's own clash assist: its own setting `assist_cpu` (default on; the players' assist itself is
                not an option, ROADMAP); BT3_ASSIST_CPU=0/1 overrides; online off (no CPUs there) */
             const char *aenv = getenv("BT3_ASSIST_CPU");
@@ -114,6 +131,14 @@ void Bt3NewMech_BeginFight(void) {
                 sAssistCpu = atoi(aenv) != 0;
             } else {
                 sAssistCpu = Port_Setting("assist_cpu", 1) != 0;
+            }
+        }
+        {   /* (part 125) the free-for-all has no teams: no revive, fusion or assists (the ISO's patches 209 / 210) */
+            extern int Bt3TagTeam_Ffa(void);
+            if (Bt3TagTeam_Ffa()) {
+                sRevive = 0;
+                sFusion = 0;
+                sAssistCpu = 0;
             }
         }
         if (getenv("BT3_TRACE_REVIVE") != 0) {

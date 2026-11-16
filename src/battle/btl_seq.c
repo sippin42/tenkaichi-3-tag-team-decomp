@@ -1184,6 +1184,12 @@ extern void *BtlChar_Get(s32 i);
 /* The fighter of the team shown FIRST: the leader (team index = fighter index), or its partner when the leader is out. */
 static s32 BtlSeq_PortFirst(BtlSeqTalkCtx *ctx) {
     s32 team = ctx->side[0];
+    {   /* (part 125, the ISO's patch 215) the free-for-all: the winner itself (the one standing, or the most health) */
+        extern int Bt3TagTeam_Ffa(void), Bt3TagTeam_FfaWinner(void);
+        if (Bt3TagTeam_Ffa() && BtlSeq_IsWin() && Bt3TagTeam_FfaWinner() >= 0 && Bt3TagTeam_FfaWinner() % 2 == team) {
+            return Bt3TagTeam_FfaWinner();
+        }
+    }
     if (Bt3TagTeam_Enabled() && BtlSeq_IsWin() && team >= 0 && team < 2 && Bt3TagTeam_HasPair(team) &&
         Bt3TagTeam_IsOut(team) && !Bt3TagTeam_IsOut(team + 2)) {
         return team + 2;
@@ -1193,6 +1199,12 @@ static s32 BtlSeq_PortFirst(BtlSeqTalkCtx *ctx) {
 /* The fighter shown SECOND, -1 for none. */
 static s32 BtlSeq_PortSecond(BtlSeqTalkCtx *ctx) {
     s32 team = ctx->side[0];
+    {
+        extern int Bt3TagTeam_Ffa(void);
+        if (Bt3TagTeam_Ffa()) {
+            return -1; /* (part 125: one winner) */
+        }
+    }
     if (!Bt3TagTeam_Enabled() || team < 0 || team > 1 || !Bt3TagTeam_HasPair(team) || BtlSeq_PortFirst(ctx) != team) {
         return -1;
     }
@@ -1542,6 +1554,15 @@ s32 BtlSeq_CheckBattleEnd(void) {
     }
     if (timeUp) {
         result->reason = BTL_REASON_TIME_UP;
+#ifdef PORT
+        {   /* (part 125) the free-for-all's time up: the fighter with the most health, a tie drawn (no draw) */
+            extern int Bt3TagTeam_Ffa(void);
+            extern void Bt3TagTeam_FfaTimeUp(float *health);
+            if (Bt3TagTeam_Ffa()) {
+                Bt3TagTeam_FfaTimeUp(result->health);
+            }
+        }
+#endif
         BtlSeq_JudgeByHealth(result);
         return 1;
     }
@@ -1722,6 +1743,14 @@ void BtlSeq_SetResultPad(void) {
         if (BattleSide_IsCpu(side) && !BattleSide_IsCpu(side ^ 1)) {
             side ^= 1;
         }
+        {   /* (part 125) the free-for-all: the winner's side's menu (its buttons only: hud_e_d.c); no winner standing or a COM
+               winner: the first port's, as COM VS COM gives it */
+            extern int Bt3TagTeam_Ffa(void), Bt3TagTeam_FfaWinner(void), Bt3Match_Pad(int f);
+            if (Bt3TagTeam_Ffa()) {
+                s32 w = Bt3TagTeam_FfaWinner();
+                side = w >= 0 && Bt3Match_Pad(w) >= 0 ? w % 2 : 0;
+            }
+        }
         BtlPause_SetPad(side);
 #else
         BtlPause_SetPad(BattleResult_GetWinnerSide());
@@ -1818,7 +1847,12 @@ s32 BtlSeqFinish_Enter(BtlSeqWaitCtx *ctx) {
     timer = &ctx->timer;
     Ramp_Start(timer, 3.5f, 0.0f, 1.0f);
     if (BattleResult_IsKo()) {
+#ifdef PORT
+        extern int Bt3TagTeam_Ffa(void), Bt3TagTeam_FfaPerfect(void);
+        if (Bt3TagTeam_Ffa() ? Bt3TagTeam_FfaPerfect() : BattleResult_IsWinnerEvent59Clear()) { /* (part 125: per fighter) */
+#else
         if (BattleResult_IsWinnerEvent59Clear()) {
+#endif
             HudNotice_Show(3);
         } else {
             HudNotice_Show(2);
@@ -1835,6 +1869,11 @@ s32 BtlSeqFinish_Enter(BtlSeqWaitCtx *ctx) {
                        BtlEvent_WasRaised(0, 0x59) ? "yes" : ((Battle_GetEventWork()->set[0].now[1] >> 25) & 1) ? "yes, this frame" : "no",
                        BtlEvent_WasRaised(1, 0x59) ? "yes" : ((Battle_GetEventWork()->set[1].now[1] >> 25) & 1) ? "yes, this frame" : "no",
                        (int)BtlChar_GetFrame(), 10);
+                if (Bt3TagTeam_Ffa()) { /* (part 125: the free-for-all's verdict is the winner's own, not its side's) */
+                    extern int Bt3TagTeam_FfaWinner(void);
+                    printf("bt3: perfect: free-for-all: winner fighter %d: %s%c", Bt3TagTeam_FfaWinner(),
+                           Bt3TagTeam_FfaPerfect() ? "PERFECT (notice 3)" : "no Perfect (notice 2)", 10);
+                }
             }
         }
 #endif

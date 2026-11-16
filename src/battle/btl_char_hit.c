@@ -342,6 +342,7 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
 static s32 sPortNearMask[4];
 static s32 sPortAreaMain[4] = {-1, -1, -1, -1}; /* (this frame's wave hit: the fighter that took its main hit, -1 none) */
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_IsOut(int i), Bt3TagTeam_IsShielded(int who, int by);
+extern int Bt3TagTeam_Foes(int a, int b); /* (part 125) */
 #define BTLHIT_PORT_AREA() (Bt3TagTeam_Enabled() && BtlChar_GetCount() > 2)
 #endif
 
@@ -357,7 +358,7 @@ s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
         return 0;
     }
 #ifdef PORT
-    if (BTLHIT_PORT_AREA() && (a->side % 2 == b->side % 2 || Bt3TagTeam_IsOut(b->side))) {
+    if (BTLHIT_PORT_AREA() && (!Bt3TagTeam_Foes(a->side, b->side) || Bt3TagTeam_IsOut(b->side))) {
         return 0; /* (an ally, or a knocked-out fighter: not reached) */
     }
 #endif
@@ -422,7 +423,7 @@ s32 BtlHit_CheckGrab(HitChr *a, HitChr *b) {
         extern int Bt3TagTeam_IsOut(int fighterIndex);
         if (Bt3TagTeam_Enabled()) {
             s32 tg = Bt3TagTeam_GetOpponent(a->side);
-            if (a->side % 2 == b->side % 2) {
+            if (!Bt3TagTeam_Foes(a->side, b->side)) { /* (part 125: the free-for-all has no allies) */
                 return 0;
             }
             if (b->side != tg && !Bt3TagTeam_IsOut(tg)) {
@@ -1334,7 +1335,7 @@ void BtlHit_TestHit(HitChr *chr) {
             if (getenv("BT3_TEST_WRONGTARGET") != NULL) { /* (testing: the target is the OTHER enemy, as a player who locked on the far one) */
                 s32 o;
                 for (o = 0; o < 4; o++) {
-                    if (o % 2 != chr->side % 2 && o != oppIdx) {
+                    if (Bt3TagTeam_Foes(o, chr->side) && o != oppIdx) {
                         oppIdx = o;
                         break;
                     }
@@ -1343,7 +1344,7 @@ void BtlHit_TestHit(HitChr *chr) {
             for (b = 0; b < 4 && !off; b++) {
                 if (hitMask & (1 << b)) {
                     f = Bt3TagTeam_FighterOfObj(b);
-                    if (f >= 0 && f < 4 && f % 2 != chr->side % 2 && !Bt3TagTeam_IsOut(f)) {
+                    if (f >= 0 && f < 4 && Bt3TagTeam_Foes(f, chr->side) && !Bt3TagTeam_IsOut(f)) {
                         Vec4 d;
                         f32 dist;
                         Vec4_Sub(&d, &BtlChar_GetPos(BtlChar_Get(f))->pos, &BtlChar_GetPos(chr)->pos);

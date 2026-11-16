@@ -24,6 +24,27 @@ int Bt3TagTeam_FighterCount(void) {
     return Bt3TagTeam_Enabled() ? 4 : 2;
 }
 
+/* (part 125) The free-for-all of the Tag Team menu (bt3_match.c Bt3Match_Ffa): no teams. As the ISO mod's G_FFA
+   (patches 194..215): every pair of fighters is hostile (the 7 "same side" tests of hits, effects, clashes, targeting,
+   retargeting and blinding become "a different fighter"), the fight ends when one fighter is left standing (the side
+   of that fighter wins; none standing: the game's own double knock-out), revive / fusion / assists / the lone fighter's
+   buffs are off (patches 209 / 210), and the winner's pose is the survivor's (patch 215). */
+int Bt3TagTeam_Ffa(void) {
+    extern int Bt3Match_Ffa(void);
+    return Bt3TagTeam_Enabled() && Bt3Match_Ffa();
+}
+
+/* 1 when fighters a and b are enemies: of different teams (fighter % 2), or any two different fighters in the
+   free-for-all. Every "same team / other team" test of the port goes through here. */
+static int sFfaHurt[4]; /* (part 125: Bt3TagTeam_FfaNoteHurt, below) */
+
+int Bt3TagTeam_Foes(int a, int b) {
+    if (Bt3TagTeam_Ffa()) {
+        return a != b;
+    }
+    return a % 2 != b % 2;
+}
+
 /* Minimal, pointer-opaque externs into the fighter-core files (src/battle/btl_char_flag_opp.c
  * declares the exact same two this way, for the exact same reason: nobody here needs the real
  * BtlFlagChr layout, just to pass the pointer through and ask it a question). */
@@ -98,7 +119,7 @@ static int sAssistFrame[4], sAssistSlot[4], sAssistEnemy[4] = {-1, -1, -1, -1}, 
 static int sAssistCine[4], sAssistCineHp[4]; /* (part 85: Bt3TagTeam_SetAssistCine below) */
 
 void Bt3TagTeam_StartAssist(int a, int ally, int enemy, int slot) {
-    if (!Bt3TagTeam_Enabled() || a < 0 || a >= 4 || ally < 0 || ally >= 4) {
+    if (!Bt3TagTeam_Enabled() || a < 0 || a >= 4 || ally < 0 || ally >= 4 || Bt3TagTeam_Ffa()) { /* (part 125: no allies) */
         return;
     }
     sAssistOf[a] = ally;
@@ -344,7 +365,7 @@ static int Bt3TagTeam_InOwnSequence(int i) {
 /* Fighters a (attacker) and b (victim) take each other as target and enter a connected sequence (a throw or rush
    super that connects, btl_char_coll_b.c). */
 void Bt3TagTeam_SetPair(int a, int b) {
-    if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || a % 2 == b % 2) {
+    if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || !Bt3TagTeam_Foes(a, b)) {
         return;
     }
     sTarget[a] = b;
@@ -520,7 +541,7 @@ void Bt3TagTeam_UpdateSequences(void) {
             continue;
         }
         o = Bt3TagTeam_GetOpponent(i);
-        if (o >= 0 && o < 4 && o % 2 != i % 2 && sSeqPartner[o] < 0 && !Bt3TagTeam_IsOut(o)) {
+        if (o >= 0 && o < 4 && Bt3TagTeam_Foes(o, i) && sSeqPartner[o] < 0 && !Bt3TagTeam_IsOut(o)) {
             extern char *getenv(const char *name);
             if (getenv("BT3_TRACE_CAM") != 0) { /* (testing) */
                 extern int printf(const char *, ...);
@@ -617,7 +638,7 @@ int Bt3TagTeam_RushAllowed(int i, int kind) {
         return 1;
     }
     t = Bt3TagTeam_GetOpponent(i);
-    if (t < 0 || t >= BtlChar_GetCount() || t % 2 == i % 2 || Bt3TagTeam_IsOut(t)) {
+    if (t < 0 || t >= BtlChar_GetCount() || !Bt3TagTeam_Foes(t, i) || Bt3TagTeam_IsOut(t)) {
         return 1; /* (no living target: the original rule) */
     }
     if (Bt3TagTeam_GetOpponent(t) == i) {
@@ -680,7 +701,7 @@ static void Bt3TagTeam_UpdateTechLock(void) {
 static int sWarHold[4];
 
 void Bt3TagTeam_CounterPair(int def, int atk, int kind) {
-    if (!Bt3TagTeam_Enabled() || def < 0 || atk < 0 || def >= 4 || atk >= 4 || def % 2 == atk % 2 || BtlChar_GetCount() <= 2) {
+    if (!Bt3TagTeam_Enabled() || def < 0 || atk < 0 || def >= 4 || atk >= 4 || !Bt3TagTeam_Foes(def, atk) || BtlChar_GetCount() <= 2) {
         return;
     }
     {   /* BT3_NO_WARFIX=1 (testing): the original behaviour, for comparison */
@@ -774,7 +795,7 @@ static int sClashHold[4];
 static int sVictim[4] = {-1, -1, -1, -1}, sVictimFrame[4]; /* (Bt3TagTeam_SetVictim, below) */
 
 void Bt3TagTeam_SetClash(int a, int b) {
-    if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || a % 2 == b % 2) {
+    if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || !Bt3TagTeam_Foes(a, b)) {
         return;
     }
     sClashWith[a] = b;
@@ -858,6 +879,11 @@ void Bt3TagTeam_ResetTargets(void) {
         }
         sSeqHold[i] = 0;
         sSeqRecent[i] = 0;
+        sFfaHurt[i] = 0; /* (part 125) */
+        if (i == 0) {
+            extern void Bt3TagTeam_FfaResetPick(void);
+            Bt3TagTeam_FfaResetPick();
+        }
         sClashWith[i] = -1;
         sClashHold[i] = 0;
         sVictim[i] = -1;
@@ -909,8 +935,18 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
         return sSeqPartner[fighterIndex];
     }
     if (fighterIndex >= 0 && fighterIndex < 4 && sTarget[fighterIndex] >= 0 && sTarget[fighterIndex] < BtlChar_GetCount() &&
-        sTarget[fighterIndex] % 2 != fighterIndex % 2 && !BtlChar_IsDead(BtlChar_Get(sTarget[fighterIndex]))) {
+        Bt3TagTeam_Foes(sTarget[fighterIndex], fighterIndex) && !BtlChar_IsDead(BtlChar_Get(sTarget[fighterIndex]))) {
         return sTarget[fighterIndex];
+    }
+    if (Bt3TagTeam_Ffa() && fighterIndex >= 0 && fighterIndex < 4) { /* (part 125: the next fighter standing) */
+        int k, n = BtlChar_GetCount() < 4 ? BtlChar_GetCount() : 4;
+        for (k = 1; k < n; k++) {
+            int j = (fighterIndex + k) % n;
+            if (!Bt3TagTeam_Absent(j) && !BtlChar_IsDead(BtlChar_Get(j))) {
+                return j;
+            }
+        }
+        return (fighterIndex + 1) % (n > 1 ? n : 2);
     }
     side = fighterIndex % 2;
     other = 1 - side;
@@ -1167,7 +1203,7 @@ void Bt3TagTeam_CycleTarget(int i) {
     cur = Bt3TagTeam_GetOpponent(i);
     for (k = 1; k < n; k++) {
         int j = (cur + k) % n;
-        if (j % 2 != i % 2 && !BtlChar_IsDead(BtlChar_Get(j))) {
+        if (Bt3TagTeam_Foes(j, i) && !BtlChar_IsDead(BtlChar_Get(j))) {
             sTarget[i] = j;
             return;
         }
@@ -1214,7 +1250,7 @@ int Bt3TagTeam_AiTraceOn(void) {
 }
 
 static int Bt3TagTeam_ValidEnemy(int i, int t) {
-    return t >= 0 && t < 4 && t < BtlChar_GetCount() && t % 2 != i % 2 && !Bt3TagTeam_Absent(t) && !BtlChar_IsDead(BtlChar_Get(t));
+    return t >= 0 && t < 4 && t < BtlChar_GetCount() && Bt3TagTeam_Foes(t, i) && !Bt3TagTeam_Absent(t) && !BtlChar_IsDead(BtlChar_Get(t));
 }
 
 /* Called by btl_ai_mgr.c for each CPU whose AI ran this frame (aiObj: its AI side, the object id its AI uses). */
@@ -1322,7 +1358,7 @@ static void Bt3TagTeam_AiReset(void) {
 void Bt3TagTeam_NoteHit(int atk, int def) {
     extern int BtlChar_GetFrame(void);
     int frame;
-    if (!Bt3TagTeam_Enabled() || atk < 0 || atk >= 4 || def < 0 || def >= 4 || atk % 2 == def % 2) {
+    if (!Bt3TagTeam_Enabled() || atk < 0 || atk >= 4 || def < 0 || def >= 4 || !Bt3TagTeam_Foes(atk, def)) {
         return;
     }
     frame = BtlChar_GetFrame();
@@ -1466,8 +1502,19 @@ int Bt3TagTeam_RosterIndex(int fighterIndex) {
 /* Phase 1, sub-step 6b (victory): a team is out when every fighter of it is (fighter i belongs to team i % 2; a
    fighter 2 / 3 counts only with a real pair). BtlCtrl_IsTeamDead(f) looks at fighter f's own members. */
 extern int BtlCtrl_IsTeamDead(int fighter);
+int Bt3TagTeam_FfaWinner(void);
 int Bt3TagTeam_IsTeamOut(int team) {
     int f;
+    if (Bt3TagTeam_Ffa()) { /* (part 125, the ISO's CAVE_FFA_Gate: out when none stands, or one does and it is not this side's) */
+        int alive = 0, who = -1;
+        for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+            if (!Bt3TagTeam_Absent(f) && !BtlCtrl_IsTeamDead(f)) {
+                alive++;
+                who = f;
+            }
+        }
+        return alive == 0 || (alive == 1 && who % 2 != team);
+    }
     for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
         if (f >= 2 && !Bt3TagTeam_HasPair(team)) {
             break;
@@ -1484,6 +1531,15 @@ int Bt3TagTeam_IsTeamOut(int team) {
 extern int BtlMember_PortTotalHealth(void *chr);
 int Bt3TagTeam_TeamHealth(int team) {
     int f, sum = 0;
+    if (Bt3TagTeam_Ffa()) { /* (part 125: the most health of the side's fighters standing; the time up's own: FfaTimeUp) */
+        int best = 0;
+        for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
+            if (!Bt3TagTeam_Absent(f) && !BtlCtrl_IsTeamDead(f) && BtlMember_PortTotalHealth(BtlChar_Get(f)) > best) {
+                best = BtlMember_PortTotalHealth(BtlChar_Get(f));
+            }
+        }
+        return best;
+    }
     for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
         if (f >= 2 && !Bt3TagTeam_HasPair(team)) {
             break;
@@ -1491,6 +1547,81 @@ int Bt3TagTeam_TeamHealth(int team) {
         sum += BtlMember_PortTotalHealth(BtlChar_Get(f));
     }
     return sum;
+}
+
+/* (part 125) The free-for-all's PERFECT, per fighter (the p119 rule with a team of one): each fighter that lost health in
+   the fight is marked; the K.O. is PERFECT when the winner never was. Game state (cleared at each fight's start). */
+void Bt3TagTeam_FfaNoteHurt(int f) {
+    if (f >= 0 && f < 4) {
+        sFfaHurt[f] = 1;
+    }
+}
+
+int Bt3TagTeam_FfaPerfect(void) {
+    int w = Bt3TagTeam_FfaWinner();
+    return w >= 0 && !sFfaHurt[w];
+}
+
+/* (part 125) The free-for-all's winner: the one fighter standing, else the standing one with the most health, -1 when none
+   stands. The game has no draw for it (the user): a tie of the most health at the time up is drawn among the tied
+   fighters with the game's own random numbers (Rand_Range: deterministic, game state), once, by Bt3TagTeam_FfaTimeUp at
+   the moment the time runs out (btl_seq.c), and kept for the fight (sFfaPick); asked before that, a tie gives the lower
+   fighter number (no random number is drawn during the fight). */
+static int sFfaPick = -1;
+
+void Bt3TagTeam_FfaResetPick(void) {
+    sFfaPick = -1;
+}
+
+static int Bt3TagTeam_FfaTied(int *tied, int *bestHp) {
+    int f, n = 0;
+    *bestHp = -1;
+    for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+        if (!Bt3TagTeam_Absent(f) && !BtlCtrl_IsTeamDead(f)) {
+            int hp = BtlMember_PortTotalHealth(BtlChar_Get(f));
+            if (hp > *bestHp) {
+                *bestHp = hp;
+                n = 0;
+            }
+            if (hp == *bestHp) {
+                tied[n++] = f;
+            }
+        }
+    }
+    return n;
+}
+
+int Bt3TagTeam_FfaWinner(void) {
+    int tied[4], hp, n = Bt3TagTeam_FfaTied(tied, &hp), k;
+    if (n == 0) {
+        return -1;
+    }
+    for (k = 0; k < n; k++) {
+        if (tied[k] == sFfaPick) {
+            return sFfaPick;
+        }
+    }
+    return tied[0];
+}
+
+/* The time is up (btl_seq.c BtlSeq_CheckBattleEnd, before the game judges by the sides' health): the winner is the
+   fighter with the most health (a tie drawn now, once); its side gets its health and the other side none, so the game's
+   own judgement gives that side the win (never its draw). */
+void Bt3TagTeam_FfaTimeUp(float *health) {
+    extern unsigned Rand_Range(unsigned n);
+    extern int printf(const char *, ...);
+    int tied[4], hp, n = Bt3TagTeam_FfaTied(tied, &hp), w;
+    if (n == 0) {
+        return;
+    }
+    if (n > 1) {
+        sFfaPick = tied[Rand_Range((unsigned)n)];
+        printf("bt3: free-for-all: time up, %d fighters tied on %d health: fighter %d drawn as the winner%c", n, hp, sFfaPick, 10);
+    }
+    w = n > 1 ? sFfaPick : tied[0];
+    health[w % 2] = (float)hp;
+    health[(w % 2) ^ 1] = 0.0f;
+    printf("bt3: free-for-all: time up: fighter %d wins with %d health%c", w, hp, 10);
 }
 
 /* Phase 1, sub-step 6b (spectator camera, owner's decision): a fighter knocked out while its team still stands
@@ -1519,7 +1650,8 @@ static int Bt3TagTeam_NextStanding(int self, int from, int step) {
 void Bt3TagTeam_UpdateSpectators(void) {
     int f;
     for (f = 0; f < 4; f++) {
-        if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) || !Bt3TagTeam_IsOut(f)) {
+        if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !(Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Ffa()) ||
+            Bt3TagTeam_Absent(f) || !Bt3TagTeam_IsOut(f)) { /* (part 125: in a free-for-all every knocked-out fighter watches) */
             sSpectate[f] = -1;
             sOutFrames[f] = 0;
             continue;
@@ -1535,8 +1667,8 @@ void Bt3TagTeam_UpdateSpectators(void) {
             continue;
         }
         if (sSpectate[f] < 0 || Bt3TagTeam_IsOut(sSpectate[f])) {
-            int partner = f ^ 2;
-            sSpectate[f] = (sSpectate[f] < 0 && !Bt3TagTeam_IsOut(partner)) ? partner
+            int partner = Bt3TagTeam_Ffa() ? f : f ^ 2; /* (part 125: no partner: the next fighter standing) */
+            sSpectate[f] = (sSpectate[f] < 0 && partner != f && !Bt3TagTeam_IsOut(partner)) ? partner
                          : Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], 1);
         }
         {   /* (playtest 2026-11-09c: a knocked-out CPU's injected input cycled its quadrant's camera all the time. Only a
@@ -1759,8 +1891,12 @@ static int sBuffExtra[4];
 
 /* The lone fighter of a 1 vs 2 now, -1 none. */
 static int Bt3TagTeam_LoneFighter(void) {
+    extern int Bt3NewMech_LoneBuffs(void);
     int alive[2] = {0, 0}, who[2] = {-1, -1}, f, t;
     if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || BtlChar_GetCount() < 4) {
+        return -1;
+    }
+    if (!Bt3NewMech_LoneBuffs() || Bt3TagTeam_Ffa()) { /* (part 125: the option "1 vs 2 buffs"; no teams in a free-for-all) */
         return -1;
     }
     for (f = 0; f < 4; f++) {
