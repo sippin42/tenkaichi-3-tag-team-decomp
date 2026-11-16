@@ -176,7 +176,7 @@ character select is the versus mode's own, not the screen's mode, so it never op
 | | Now | For a mod framework |
 |---|---|---|
 | A new main-menu entry | one, in code | a manifest entry: its text, its place, its icon, what it opens; the label from the disc's letters, a font where letters are missing |
-| More than one new entry | no: one free label row (item 12 would read past sheet 1) | a larger or third label sheet the plates are pointed at: not looked into yet |
+| More than one new entry | yes since part 120 ("Tag Team", item 12) | a third label sheet per plate state: a copy of the second whose free row holds the new label, shown as the clips' texture 2 (src/menu/menu_a.c PortMainMenu_TtSheet) |
 | Its icon | any existing item's | the same, or a new one painted into the icon sheet |
 | Its line in the message window | none yet | `MsgWin_PortDrawString` when the cursor is on it |
 | Entries in other menus | not tried | the same parts (list, label sheet, choice, line) per menu; each menu's list and sheets mapped first |

@@ -289,6 +289,55 @@ Left (with my recommendation):
    (the names say who plays); the mod's path can be added as a shortcut if wanted.
 3. Time up in free-for-all: the fighter with the most health wins (the mod never adapted it)? **Yes.**
 
+## 7. Implemented in part 120 (the user approved the final version)
+
+- Main menu: item "Tag Team" (12) right after Duel, before Tenkaichi Budokai Online; icon Dragon Net Battle's, shared
+  with TBO (the user's choice); its label "Tag Team" in the disc's lettering, composed from the main menu's own labels as
+  TBO's is (menu_labels.c / menu_text.c), written into a THIRD label sheet of each plate state: a copy of the second
+  sheet (its own pixels) whose free row 3 holds "Tag Team"; the plates show it as their texture 2 (the movie draws a
+  texture by entry, tex + n * 0x40, uploaded per quad: FlashDraw_UploadTex). No voiced line (as TBO).
+- Choosing it opens the duel menu (mode 38) with gPortTtMenu set (src/menu/port_ttmenu.c; cleared when the main menu is
+  set up again). Duel from the main menu is the game's own, unchanged (capture: "Versus Menu", Single / Team / DP).
+- Title: the icon window's words ("Versus Menu") hidden, its emblem kept, "Tag Team" written in their place in the main
+  menu's heading style (Ps_Heading, the TrueType heading of the TBO screens). FALLBACK used, not the composer: the disc's
+  orange titles of this screen lack T, g and m, and composing a heading from other archives' titles was not attempted.
+- The three branches are the duel menu's own plates (1P VS COM, 1P VS 2P, COM VS COM; their disc lettering kept). Their
+  battle-type window lists the branch's modes in the Battle font (the clip's own lettering hidden: a one-texel texture
+  rectangle; ours written at the clip's origin from a draw callback; white, gold under the cursor with the clip's own
+  fade, grey when not available):
+    1P VS COM: 1 Player | 2 Players, one team | 3 Players (grey)
+    1P VS 2P: Player + COM a side | 2 Players a side (grey: controllers 3 / 4) | Free-for-all (grey, p122)
+    COM VS COM: Team | 3 vs 3 (grey: more than 4 fighters) | Free-for-all (grey, p122)
+  The message window says what each row is ("up to 2 vs 2", fewer can be picked), "Coming later." with the reason for a
+  grey row (the game's font, MsgWin_PortDrawString); the guides' Single / Team / DP lines are not played there.
+- Choosing an available mode saves it (tt_branch, tt_mode0..2) and the window says "Mode saved. The fight from this
+  menu comes in the next update."; nothing leaves the menu (DECISION, the safest: the game's team select as it is would
+  set up a plain duel team battle, not the mode chosen). A grey row: the error sound. The menu opens on the saved
+  branch and mode. The duel's own cursors (gProgress) are left alone.
+- Battle Settings: the game's own (COM level, etc.). SQUARE there (not while a value is edited; unused by the screen:
+  verified) opens TAG TEAM OPTIONS over it: New mechanics, Revive, Fusion, Fusion time (30 s / 60 s / No limit), Fusion
+  buffs, CPU assists clashes (On / Off), Restore defaults. Left / Right (or Cross) change, Cross on Restore defaults,
+  Triangle back (written to bt3_settings.txt). The same keys and defaults as before (new_mechanics, revive, fusion,
+  fusion_time, fusion_buffs, assist_cpu: 1 1 1 30 1 1); they apply as already defined (the next fight started from the
+  menus; Fusion time / buffs also the next fusion of a fight going on); BT3_* still override. Lines in the Battle font;
+  the prompt "Square: Tag Team options" at the message window's lower right; the window and the buttons are the kit's
+  pictures (tbo/ui, the TBO screens' own, no new art).
+- Font kind 3 (the Battle font) added to the PC screens' TrueType lines (menu_text.c / tbo_text.c, Ps_SetFontKind);
+  Ps_PageIdentity (the kit over a game screen's own 512 x 448).
+- Testing hooks: BT3_TRACE_TTMENU (the ring's items, the modes chosen, the options changed), BT3_TRACE_TTROWS,
+  BT3_TRACE_CLIPS (a movie's clip names), BT3_TT_TITLE_DX / _DY, BT3_PAD_PLAY_MENU=1 (a pad recording starts when the
+  main menu is first up). Launcher match_tests\mode_menu.cmd (the game on the main menu).
+- Verified: a pad recording through every screen, window captures (w120b: main menu with the item, the Tag Team screen,
+  the three branches' windows, a grey row's message, "Mode saved", Battle Settings with the Square prompt, the options
+  with values changed and restored, back to the main menu, Duel unchanged); the settings file afterwards (tt_branch=0,
+  tt_mode0=0, revive=0 after Restore then Revive off, the others the defaults).
+- Deviations from the mock-ups, all kept small: the plates keep the game's own labels (1P VS COM / 1P VS 2P / COM VS
+  COM) instead of "PLAYERS VS COM" etc. (relabelling them needs letters the disc's plates do not have); the title is
+  the TrueType heading fallback (1.2, option 3's idea), not the composer; the options screen is a kit window over
+  Battle Settings (2.4's mock-up), not a page of the movie.
+- Next (p121): the fight from this menu: the saved mode fills the match setup at run time, the team select cut to 2 a
+  side, Start.
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
