@@ -20,6 +20,7 @@ extern void Battle_ClearWork(void);
 extern int BattleReplay_Load(void *buf, int size);
 extern void Demo_SetupBattle(void);
 extern int Bt3Match_Active(void); /* bt3_match.c: BT3_MATCH (testing) */
+extern int Bt3Match_FromEnv(void); /* (part 121b: the run started with BT3_MATCH, not a Tag Team menu fight) */
 
 #define REPLAY_FILE_SIZE 0x1AC00
 #define REPLAY_HEADER 0x38
@@ -124,7 +125,7 @@ int __wrap_Progress_Main(int arg) {
     port_stage_replace_init();
     path = getenv("BT3_REPLAY");
 
-    if (path == NULL && getenv("BT3_DEMO") == NULL && !Bt3Match_Active()) {
+    if (path == NULL && getenv("BT3_DEMO") == NULL && !Bt3Match_FromEnv()) {
         {
             int r;
             /* An online session (gs/net.c) goes straight to the versus mode's character select, with the game's
@@ -223,7 +224,7 @@ int __wrap_Progress_Main(int arg) {
             exit(2);
         }
         printf("bt3: replay %s\n", path);
-    } else if (Bt3Match_Active()) {
+    } else if (Bt3Match_FromEnv()) {
         /* BT3_MATCH (testing, Tag Team PC port): a versus fight of the match setup (port/src/bt3_match.c), straight from
            the start; the game ends when the fight is left (as with BT3_DEMO) */
         extern void Demo_PortSetupMatch(void);

@@ -157,12 +157,24 @@ static void Match_Parse(void) {
     }
 }
 
-/* 1 when the run was started with BT3_MATCH. */
+/* 1 when the run was started with BT3_MATCH, or while a fight of the Tag Team menu is set up (Bt3Match_SetRuntime;
+   Bt3Match_FromEnv tells the two apart). */
 int Bt3Match_Active(void) {
     if (!sParsed) {
         Match_Parse();
     }
     return sOn;
+}
+
+/* (part 121b) 1 when the run was started with BT3_MATCH (the tests' fight straight from the start, the game ending when it
+   is left), not for a fight of the Tag Team menu set up at run time: the menus decide on it each time they are entered
+   (port/src/headless.c). p121 asked Bt3Match_Active there: once a Tag Team menu fight was over, every way back to the
+   menus but "Fight again" was taken for a BT3_MATCH start and set up a battle of characters -1 (the crash after "Return
+   to Character Select", a bad resource relocated in Res_RelocateOffsets). */
+static int sRuntime; /* (a fight of the Tag Team menu: Bt3Match_SetRuntime, below) */
+
+int Bt3Match_FromEnv(void) {
+    return Bt3Match_Active() && !sRuntime;
 }
 
 /* 1 when slot f (0..3) has a fighter. */
@@ -208,7 +220,6 @@ int Bt3Match_NoAi(int f) {
    the Battle Settings' CPU level. Cleared when the menus set up the next screen (the main menu, the duel menu, the team
    select), so a later fight from the game's own menus is the game's. Never with BT3_MATCH (the tests' setup wins) nor
    online. Not game state: it is fixed for the whole fight, as BT3_MATCH's is (set in the menus, before it). */
-static int sRuntime;
 extern void Bt3TagTeam_PortMatchChanged(void); /* bt3_tagteam.c */
 static int sRuntimeLevel = 2;
 
