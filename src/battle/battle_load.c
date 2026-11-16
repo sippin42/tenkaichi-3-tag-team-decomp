@@ -2049,7 +2049,8 @@ void BattleSetup_FinishEx(s32 wide) {
             side = &SETUP()->sides[i];
             if (chara2 >= 0) {
                 extern s32 CpuLevel_FromSetting(u32 setting); /* view_b_c.c */
-                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), 0, CpuLevel_FromSetting(2), 100.0f, NULL);
+                extern int Bt3Match_CpuSetting(void); /* (part 121: the Tag Team menu's fight, the Battle Settings' level) */
+                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, NULL);
                 if (side->memberCount < 2) {
                     side->memberCount = 2;
                 }

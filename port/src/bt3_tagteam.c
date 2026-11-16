@@ -1581,6 +1581,14 @@ int Bt3TagTeam_PortFollowed(void) {
     return sFollow;
 }
 
+/* (part 121) The match setup was set or cleared at run time (the Tag Team menu's fights, bt3_match.c): the views'
+   layout is built again for the next fight, and the spectator starts again on fighter 0. Presentation only. */
+void Bt3TagTeam_PortMatchChanged(void) {
+    sViewLayoutReady = 0;
+    sFollow = -1;
+    sFollowOut = 0;
+}
+
 /* Once a battle frame, before the cameras (Battle_Update): the spectator's choice. */
 void Bt3TagTeam_PortUpdateFollow(void) {
     extern int Pad_IsPressed(int pad, unsigned mask);

@@ -23,6 +23,8 @@
  */
 
 s32 gPortTtMenu; /* set by the main menu's item, cleared when the main menu is set up again */
+s32 gPortTtFight = -1; /* (part 121) the mode chosen (branch * 3 + row) for the team select and the fight, -1 none */
+void PortTt_KeepDuelProg(void);
 
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
@@ -67,9 +69,7 @@ static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
     },
 };
 
-static const char *const kTtSaved = "Mode saved. The fight from this menu|comes in the next update.";
 
-static s32 sTtSaid;      /* frames the "saved" line is still shown */
 static s32 sTtPortLine;  /* the message window shows a line of ours (the game's text is given back after) */
 static s32 sTtTitleHooked; /* the title's callback is on the icon window's clip */
 static s32 sTtFrames;
@@ -302,7 +302,6 @@ void PortTt_DuelInit(void) {
     char name[32];
 
     sTtOpt = 0;
-    sTtSaid = 0;
     sTtOptSaid = 0;
     sTtPortLine = 0;
     if (getenv("BT3_TT_TITLE_DX") != NULL) {
@@ -313,6 +312,10 @@ void PortTt_DuelInit(void) {
     }
     sTtTitleHooked = 0;
     sTtFrames = 0;
+    {
+        extern void Bt3Match_ClearRuntime(void); /* (part 121: no Tag Team menu fight set up past this screen) */
+        Bt3Match_ClearRuntime();
+    }
     if (!gPortTtMenu) {
         return;
     }
@@ -402,10 +405,7 @@ s32 PortTt_DuelMsg(void) {
     if (sTtOpt) {
         say = sTtOptSaid > 0 ? "Restored." : kTtOptSay[sTtOptCur];
     } else if (DM->level == DUEL_LEVEL_TYPE) {
-        say = sTtSaid > 0 ? kTtSaved : kTtModes[PortTt_Branch()][DM->sel[DUEL_LEVEL_TYPE] % TT_ROWS].say;
-    }
-    if (sTtSaid > 0) {
-        sTtSaid--;
+        say = kTtModes[PortTt_Branch()][DM->sel[DUEL_LEVEL_TYPE] % TT_ROWS].say;
     }
     if (sTtOptSaid > 0) {
         sTtOptSaid--;
@@ -580,7 +580,6 @@ s32 PortTt_DuelInput(void) {
             DM->sel[DUEL_LEVEL_TYPE] = r >= 0 && r < TT_ROWS ? r : 0;
             Voice_StopWithLip(); /* (the guides' lines of the battle types are the duel's: ours are in the window) */
             DM->voiceLine = -1;
-            sTtSaid = 0;
             TT_GOTO("fl_on_start");
             Snd_PlaySe(1, 1);
             return 1;
@@ -593,7 +592,6 @@ s32 PortTt_DuelInput(void) {
             TT_GOTO("fl_off_start");
             DM->sel[DUEL_LEVEL_TYPE] = (DM->sel[DUEL_LEVEL_TYPE] + ((pad->gameRepeat & PADG_UP) ? TT_ROWS - 1 : 1)) % TT_ROWS;
             TT_GOTO("fl_on_start");
-            sTtSaid = 0;
             Snd_PlaySe(1, 0);
         } else if (pad->gamePressed & PADG_CROSS) {
             char name[16];
@@ -609,10 +607,17 @@ s32 PortTt_DuelInput(void) {
             name[7] = (char)('0' + b);
             Port_SettingSave(name, r);
             Port_SettingsWrite();
-            sTtSaid = 150;
+            /* (part 121) on to the game's team select (mode 40), as a team battle of the duel: its "players" is the
+               branch (0 pad against CPU, 1 pad against pad, 2 CPU against CPU); the duel's own remembered choice is
+               given back when the main menu is set up again (PortTt_MainMenuInit) */
+            PortTt_KeepDuelProg();
+            gPortTtFight = b * TT_ROWS + r;
+            DUEL_PROG->versus = b;
+            DUEL_PROG->battleType = 1;
+            DM->startState = 3; /* (DuelMenu_UpdateStart: leave now, no guide line) */
             Snd_PlaySe(1, 1);
             if (PortTt_Trace()) {
-                printf("bt3: ttmenu: mode chosen: branch %d row %d (saved)%c", (int)b, (int)r, 10);
+                printf("bt3: ttmenu: mode chosen: branch %d row %d: to the team select%c", (int)b, (int)r, 10);
             }
         } else if (pad->gamePressed & PADG_TRIANGLE) {
             char name[24];
@@ -627,7 +632,6 @@ s32 PortTt_DuelInput(void) {
             DM->talker = 0;
             DM->voiceLine = DM->sel[DUEL_LEVEL_TOP] + 1;
             Voice_PlayWithSubtitle(DM->subtitles, DUEL_VOICE_BASE, DM->voiceLine);
-            sTtSaid = 0;
             Snd_PlaySe(1, 2);
         } else {
             DuelMenu_Idle();
@@ -655,5 +659,103 @@ s32 PortTt_DuelInput(void) {
    menu (the duel keeps its own). */
 s32 PortTt_DuelKeepsCursors(void) {
     return !gPortTtMenu;
+}
+
+/* ---------------------------------------------------------------------------------------------- the fight (part 121) */
+/* Each mode's four slots (fighters 0..3; team A = 0 + 2, team B = 1 + 3): who plays it, a pad NUMBER (0.., controllers
+   3 / 4 later) or 9 the CPU with its AI; and the fewest members each side may end its team with (the most is 2: two
+   slots a side are shown and chosen). In the team select a side is picked by the pad the game's "players" gives it
+   (0: pad 0 picks both, 1: pad 0 side A and pad 1 side B, 2: pad 0 both): the CPU allies / rivals of a side by the
+   human who picks that side. A side ended with one member plays one fighter (its slot 2 / 3 has no fighter). */
+static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][4] = {
+    {{0, 9, 9, 9}, {0, 9, 1, 9}, {0, 9, 9, 9}},  /* 1P VS COM: 1 Player (CPU ally), 2 Players on team A */
+    {{0, 1, 9, 9}, {0, 1, 9, 9}, {0, 1, 9, 9}},  /* 1P VS 2P: Player + COM a side */
+    {{9, 9, 9, 9}, {9, 9, 9, 9}, {9, 9, 9, 9}},  /* COM VS COM: Team */
+};
+static const signed char kTtMin[TT_BRANCHES][TT_ROWS][2] = {
+    {{1, 1}, {2, 1}, {1, 1}},
+    {{1, 1}, {1, 1}, {1, 1}},
+    {{1, 1}, {1, 1}, {1, 1}},
+};
+#define TT_TEAM_MAX 2
+extern void BattleSetup_SetSide(s32 sideNo, s32 control, s32 pad, s32 memberCount, s32 unk1FC, s32 unk200, s32 lead,
+                                void *bits);
+
+static s32 sTtKept;
+static s32 sTtKeptVersus;
+static s32 sTtKeptType;
+
+/* The duel's own remembered choice (its top item and battle type, in gProgress), kept before the Tag Team menu uses the
+   same words for the team select, and given back at the main menu. */
+void PortTt_KeepDuelProg(void) {
+    if (!sTtKept) {
+        sTtKept = 1;
+        sTtKeptVersus = DUEL_PROG->versus;
+        sTtKeptType = DUEL_PROG->battleType;
+    }
+}
+
+/* MainMenu_Init: the Tag Team menu is left: the duel's choice back, no Tag Team fight pending. */
+void PortTt_MainMenuInit(void) {
+    extern void Bt3Match_ClearRuntime(void);
+    if (sTtKept) {
+        sTtKept = 0;
+        DUEL_PROG->versus = sTtKeptVersus;
+        DUEL_PROG->battleType = sTtKeptType;
+    }
+    gPortTtFight = -1;
+    Bt3Match_ClearRuntime();
+}
+
+/* The team select is the Tag Team menu's (a mode was chosen from it). */
+s32 PortTt_TeamActive(void) {
+    return gPortTtMenu && gPortTtFight >= 0 && gPortTtFight < TT_BRANCHES * TT_ROWS;
+}
+
+/* The most members a side may choose (the slots shown), and the fewest it may end its team with. */
+s32 PortTt_TeamMax(s32 side) {
+    (void)side;
+    return PortTt_TeamActive() ? TT_TEAM_MAX : 5;
+}
+
+s32 PortTt_TeamMin(s32 side) {
+    if (!PortTt_TeamActive() || side < 0 || side > 1) {
+        return 1;
+    }
+    return kTtMin[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][side];
+}
+
+/* The pad that plays slot f (-1: the CPU or no fighter), for the team select's own use. */
+s32 PortTt_SlotCtrl(s32 f) {
+    if (!PortTt_TeamActive() || f < 0 || f > 3) {
+        return -1;
+    }
+    return kTtCtrl[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][f];
+}
+
+/* TeamSel_Run, the battle written: each side's leader human (control 0, its pad) or CPU (control 2), split screen (the
+   views by who is human: bt3_tagteam.c), and the match setup's slots for the fight (Bt3Match_SetRuntime): a side of one
+   member has no fighter in its slot 2 / 3. count / chara2 / costume2: the team select's sides (member 1's choice). */
+void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2, s32 levelSetting, s32 *handicap) {
+    extern void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level);
+    int ctrl[4], chara[4], costume[4];
+    s32 f;
+
+    for (f = 0; f < 4; f++) {
+        ctrl[f] = PortTt_SlotCtrl(f) >= 0 ? PortTt_SlotCtrl(f) : 9;
+        chara[f] = f >= 2 && count[f - 2] >= 2 ? chara2[f - 2] : -1;
+        costume[f] = f >= 2 ? costume2[f - 2] : 0;
+        if (f >= 2 && count[f - 2] < 2) {
+            ctrl[f] = -1;
+        }
+    }
+    for (f = 0; f < 2; f++) {
+        if (ctrl[f] != 9) {
+            BattleSetup_SetSide(f, 0, ctrl[f], count[f], 1, 1, 0, NULL);
+        } else {
+            BattleSetup_SetSide(f, 2, f, count[f], handicap[f], 1, 0, NULL);
+        }
+    }
+    Bt3Match_SetRuntime(ctrl, chara, costume, levelSetting);
 }
 #endif

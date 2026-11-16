@@ -370,6 +370,10 @@ void MainMenu_Init(s32 section) {
     PortMainMenu_TtSheet(1, 12);
     gPortTtMenu = 0;
     {
+        extern void PortTt_MainMenuInit(void); /* (part 121: the duel's choice back, no Tag Team fight pending) */
+        PortTt_MainMenuInit();
+    }
+    {
         extern int gPortPadPlayOpen; /* (testing: plat_stub.c, BT3_PAD_PLAY_MENU) */
         gPortPadPlayOpen = 1;
     }

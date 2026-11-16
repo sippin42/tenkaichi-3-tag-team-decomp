@@ -202,6 +202,54 @@ int Bt3Match_NoAi(int f) {
     return Bt3Match_Active() && f >= 0 && f < 4 && sNoAi[f] && Bt3Match_Pad(f) < 0;
 }
 
+/* (part 121) the game's Tag Team menu (src/menu/port_ttmenu.c, menu_e_b.c): the fight it sets up is the match setup's,
+   set at run time once the team select is done: each slot's controller (the pad's NUMBER 0..3, 9 the CPU with its AI,
+   -1 no fighter), the partners' characters (slots 2 / 3: what the team select chose as its sides' second members) and
+   the Battle Settings' CPU level. Cleared when the menus set up the next screen (the main menu, the duel menu, the team
+   select), so a later fight from the game's own menus is the game's. Never with BT3_MATCH (the tests' setup wins) nor
+   online. Not game state: it is fixed for the whole fight, as BT3_MATCH's is (set in the menus, before it). */
+static int sRuntime;
+extern void Bt3TagTeam_PortMatchChanged(void); /* bt3_tagteam.c */
+static int sRuntimeLevel = 2;
+
+void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level) {
+    extern int Port_NetSession(void);
+    int i;
+    if (!sParsed) {
+        Match_Parse();
+    }
+    if ((sOn && !sRuntime) || Port_NetSession()) {
+        return;
+    }
+    for (i = 0; i < 4; i++) {
+        sCtrl[i] = ctrl[i] == 9 ? MATCH_CPU : ctrl[i] < 0 ? MATCH_NONE : ctrl[i];
+        sChara[i] = chara[i];
+        sCostume[i] = costume[i];
+        sNoAi[i] = 0;
+    }
+    sRuntimeLevel = level;
+    sOn = 1;
+    sRuntime = 1;
+    Bt3TagTeam_PortMatchChanged();
+    printf("bt3: match: Tag Team menu: slot 0 %d, slot 1 %d, slot 2 %d (chara %d), slot 3 %d (chara %d), CPU level %d"
+           " (pad number, 9 CPU, -1 none)%c", ctrl[0], ctrl[1], ctrl[2], chara[2], ctrl[3], chara[3], level, 10);
+}
+
+void Bt3Match_ClearRuntime(void) {
+    if (sRuntime) {
+        sRuntime = 0;
+        sOn = 0;
+        sRuntimeLevel = 2;
+        Bt3TagTeam_PortMatchChanged();
+    }
+}
+
+/* The CPU level setting (0..4) of the partners the battle setup adds (BattleSetup_FinishEx): the Battle Settings' with
+   the Tag Team menu's fight, else 2 as before. */
+int Bt3Match_CpuSetting(void) {
+    return sRuntime ? sRuntimeLevel : 2;
+}
+
 int Bt3Match_Chara(int f) {
     return Bt3Match_Active() && f >= 0 && f < 4 ? sChara[f] : -1;
 }
