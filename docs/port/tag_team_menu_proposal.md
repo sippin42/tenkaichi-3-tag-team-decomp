@@ -559,6 +559,43 @@ Left (with my recommendation):
 - NOT tested: freeing a place and re-joining, "Team full", controller 2 pressing START in Players vs Players, real
   controllers.
 
+## 7i. Part 125: free-for-all of 4
+
+- FREE-FOR-ALL OF 4 (part 125), mirroring the ISO mod's G_FFA (patches 194..215, its real final state): every pair of
+  fighters is hostile (the ISO's 7 "same side" branches: melee pairs, a super / blast's extra victims, the beam / effect
+  clash gate, the L3 target cycling of every fighter, the automatic retarget at a knock-out, Solar Flare's blinding;
+  here every port test of "same team / other team" goes through Bt3TagTeam_Foes: two different fighters are foes); the
+  fight ends with ONE fighter standing (the ISO's CAVE_FFA_Gate: a side is out when nobody stands, or one stands and it
+  is not that side's; none standing: the game's own double knock-out); revive, fusion and the lone fighter's armour are
+  off (patches 209 / 210), the CPU / players' clash assists off (no allies); the final scene is the survivor's (patch 215).
+  New mechanics: as the user's TAG TEAM OPTIONS say (dodge timing, vertical moves, ground throws, war counters: they
+  are per fighter, not team rules). Gate: the Tag Team menu's free-for-all rows only (bt3_match.c Bt3Match_Ffa;
+  BT3_MATCH_FFA=1 with BT3_MATCH for tests); tagteam=0 and vanilla Duel unchanged.
+  | Row | Fighters | Controllers | Who picks | Views |
+  |---|---|---|---|---|
+  | 1P VS 2P > Free-for-all (players only) | 2..4, chosen with END on the select: team A's bar = fighters 0 / 2, team B's = 1 / 3; fighters take controllers 1..n in order (team B's second slot only once team A has two) | fixed: fighter n on controller n + 1; no START to join | each player its own slot | one per player: 2 split screen, 3-4 quadrants |
+  | COM VS COM > Free-for-all (COM only) | 2..4 (END with one or two a side) | none (CPUs, the Battle Settings' COM level) | controller 1 picks every slot | the spectator view (R1 / L1 the followed fighter) |
+- Time up: the fighter with the most health wins; a tie is drawn among the tied fighters with the game's own random
+  numbers (Rand_Range, deterministic), once, at the moment the time runs out (btl_seq.c -> Bt3TagTeam_FfaTimeUp): there
+  is no draw. A simultaneous knock-out of the last fighters stays the game's own (rare; not changed).
+- PERFECT: per fighter (the p119 rule with a team of one): the K.O. notice is PERFECT when the winner never lost health
+  (Bt3TagTeam_FfaNoteHurt per hit). The game shows PERFECT only for a K.O. (a time up shows its own "Time up").
+- End menu: the winner's own controller only (fighter n -> controller n + 1), its Yes / No too; the COM free-for-all:
+  controller 1 (as COM VS COM gives it). The menu's title is the winner's side's ("1P PAUSE" for fighters 0 / 2, "2P
+  PAUSE" for 1 / 3: a picture). Pause: per player as part 123.
+- A knocked-out player's view: after 60 frames it follows the next fighter standing (D-pad Left / Right: another one),
+  the port's Tag Team spectator, every knocked-out fighter in a free-for-all; the ISO had no spectator.
+- CPU targets with 3 enemies: the AI's target rules of part 103 (locks, K.O. fallback, HIT_BY, STALE, cooldown) take
+  "every other fighter standing" as enemies (Bt3TagTeam_Foes in ValidEnemy, the next standing fighter as the default
+  opponent, BtlAi_PortOpp through it): checked STALE switches to a fighter of its own old team.
+- Option "1 vs 2 buffs" in TAG TEAM OPTIONS (setting lone_buffs, default on; BT3_LONE_BUFFS overrides; Restore defaults
+  includes it): off = no armour, no rank buffs, no "up" icons for the lone fighter of a 1 vs 2; the fusion's buffs stay
+  fusion_buffs'.
+- 1P VS 2P window: its rows are Players vs Players and Free-for-all only (the third plate is not drawn, the cursor wraps
+  over two). COM VS COM keeps Team / Free-for-all / 3 vs 3 (grey).
+- Main menu: the 4th line back ("Every fighter for themselves: / a free-for-all of four!").
+- SYNCTEST: 0 diffs (p54sync_on: 64 common / 0 diffs; p43sync_off: 78 common / 0 diffs).
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
