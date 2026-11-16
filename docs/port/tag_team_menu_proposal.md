@@ -401,6 +401,54 @@ Left (with my recommendation):
   load: the p120 binary itself, run again now, compares 58 / 59 (it compared 64 / 67 when it was made). p120c with 520 s
   compares 64 (p54sync_on) and 71 (p43sync_off), 0 diffs; with 420 s 57 / 58, 0 diffs.
 
+## 7d. Part 121
+
+- Choosing an available mode in the Tag Team menu (1 Player, 2 Players one team, Player + COM a side, COM VS COM
+  Team) saves it (tt_branch, tt_mode0..2) and goes on to the game's TEAM select (mode 40), the character select of every
+  Tag Team mode; the p120 "Mode saved" line is gone. The duel's own remembered top item / battle type (gProgress 0x620 /
+  0x624, the same words the team select reads as "players" / battle type) are kept aside and given back at the main
+  menu, so the Duel from the main menu is the game's as before. [src/menu/port_ttmenu.c]
+- Who picks (the game's own team-select rules, by its "players" = the branch): 1P VS COM -> controller 1 picks both
+  sides (one after the other, as the game's 1P VS COM team battle); 1P VS 2P (Player + COM a side) -> controller 1 picks
+  the top (blue) side, controller 2 the bottom (red) side, at the same time, each its own CPU ally; COM VS COM ->
+  controller 1 picks both. The owners of the fight's slots are pad NUMBERS in one table (kTtCtrl: per mode, slots 0..3 =
+  pad 0.., 9 CPU): 1 Player {0, 9, 9, 9}, 2 Players one team {0, 9, 1, 9}, Player + COM {0, 1, 9, 9}, COM Team
+  {9, 9, 9, 9}. Pads 3 / 4 are not done (their rows stay grey).
+- The slot bar: each side shows only the slots its fighters use, 2 (slots 3..5 are not drawn: their clips "mc_team_2..4"
+  hidden every frame, TeamSel_Draw) and cannot be reached (Left / Right skip them, TeamSel_Input); after the 2nd
+  fighter the cursor goes to END. END with 1 fighter is allowed (that side plays alone: 2 vs 1, 1 vs 2, 1 vs 1), except
+  team A of "2 Players, one team" which needs its 2 (the game's "not allowed" sound). Blue on top, red at the bottom, the
+  roster strip with "COM" / "2P" as in the game. [src/menu/menu_e_b.c, PORT blocks]
+- The fight: the team select writes the battle (TeamSel_Run): split screen, the Battle Settings' rules (time, announcer,
+  handicaps, ...), each side's leader on its pad or the CPU, members 0 / 1 = the side's two picks; the match setup is
+  filled at run time (Bt3Match_SetRuntime: slot 2 / 3 = the second picks, or none when the side ended with one), so the
+  fight is the Tag Team fight of the match setup: human on pad N, CPU partners with AI, teams 0 + 2 vs 1 + 3, the TAG
+  TEAM OPTIONS rules, and the partners' CPU level = Battle Settings' COM level (BattleSetup_FinishEx; it was always 2).
+  Cleared at the main menu, the duel menu and the team select's start, so a fight from the game's own menus stays the
+  game's. Never with BT3_MATCH or online. The views' layout and the COM VS COM spectator are rebuilt for each fight.
+- Remembered: each side's two picks (grid cursor, form, item plate, colour) in tt_ts<side><member>_col / _row / _form /
+  _plate / _color, written when the team select is left with a fight; read when it opens from the Tag Team menu. The
+  duel's own remembered team is not touched. Stage / music: the game's remembered ones (shared with the duel).
+- Back: Triangle, the game's way: inside the select as the game; Triangle with no fighter chosen on the first side leaves
+  the select -> the Tag Team
+  menu (mode 38 with the Tag Team menu still on).
+- After the fight (the game's post-battle choices, Progress_Main [VERIFICADO by reading src/menu/menu_a_b.c, not run]):
+  Retry -> the same fight again (the match setup stays); Character select -> the team select of the same Tag Team mode
+  (gProgress->mode 40, the mode is kept); the versus menu -> the Tag Team menu; Main menu -> the main menu (everything
+  Tag Team cleared, the duel's choice back).
+- Tests (window-only captures, one game window at a time, pad recordings tt121_*.pad, BT3_PAD_PLAY_MENU=1):
+  1 Player 2 vs 2 (match log "slot 0 0, slot 1 9, slot 2 9 (chara 13), slot 3 9 (chara 29)"); 2 Players one team: END
+  with 1 refused on team A, then 2 vs 1 with controller 2 as slot 2 (split screen of the two humans); Player + COM:
+  1 vs 2, controller 2 picking the red side, 2 human views; COM VS COM Team 1 vs 1 (observer view). Selection captures
+  for 1v1 / 2v1 / 1v2 / 2v2 and one fight frame each in <scratchpad>\p121_caps; tt_ts* keys written (checked in the
+  run's settings copy).
+- Only the user can judge: the feel of the select with 2 slots (END stays at its place at the right of the bar, the
+  gap of the 3 hidden slots left empty), whether "2 Players, one team" should let controller 2 pick its own fighter
+  (today controller 1 picks all, as the game's 1P VS COM), the post-battle paths (read in the code, not run to the end of
+  a fight), real controllers.
+- Launchers: match_tests\mode_menu.cmd (text updated), match_tests\mode_menu_select.cmd (new: how the select works).
+- SYNCTEST (520 s, one at a time): 0 diffs, 64 points compared (p54sync_on) and 88 (p43sync_off).
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
