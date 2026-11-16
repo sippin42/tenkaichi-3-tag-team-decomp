@@ -1283,6 +1283,25 @@ int Port_MainItemLabel(int entry, int lit, int out) {
     return 1;
 }
 
+/* (part 120) the same for the "Tag Team" item (its own label sheet, menu_a.c), made with the same letters. */
+int Port_MainItemLabelTagTeam(int entry, int lit, int out) {
+    const uint8_t *e = (const uint8_t *)Port_Ptr((uint32_t)entry);
+    uint8_t *dst = (uint8_t *)Port_Ptr((uint32_t)out);
+    unsigned char *pics[2];
+    uint32_t clutAt;
+
+    if (!Port_MainItemLabel(entry, lit, out)) { /* (waits for the letters as the other item does) */
+        return 0;
+    }
+    MenuLabels_TagTeamItem(pics);
+    if (lit < 0 || lit > 1 || pics[lit] == NULL) {
+        return 0;
+    }
+    memcpy(&clutAt, e + 0x3C, 4);
+    MenuLabels_ItemPixels(pics[lit], (const uint8_t *)Port_Ptr(clutAt) + 0x60, dst);
+    return 1;
+}
+
 /* The European disc's menu art for the chosen language, if the setup took the European disc's archives
    (gamedata/pzs3eu1): paired with the USA textures in a thread of its own, once. */
 static int sArtBank;
@@ -2441,13 +2460,15 @@ int MenuText_MapGlyph(int tbp, int cbp, int width, int height,
    headings and buttons with the Menu font, its talk box with the Dialogue / UI font, and with a setting on
    "Original" with the first font of fonts.tsv for that use (any font of the list if none is for it). Each of the
    two kinds keeps its own copy of its font, opened when first needed and again when the setting changes. */
-static Face sLineFace[2];
-static int sLineChoice[2];       /* the font in sLineFace (0: none) */
+/* (part 120: kind 3, the Battle font's lines of the game's Tag Team menu (src/menu/port_ttmenu.c), in slot 2) */
+#define LINE_SLOT(kind) ((kind) == 3 ? 2 : (kind))
+static Face sLineFace[3];
+static int sLineChoice[3];       /* the font in sLineFace (0: none) */
 static uint32_t sLineGeneration; /* changes when one of the two changes */
 
 static int line_choice(int kind) {
-    int choice = kind == 0 ? sFontChoice : sSharedChoice, i;
-    int role = kind == 0 ? FONT_MENU : FONT_DIALOGUE;
+    int choice = kind == 0 ? sFontChoice : kind == 3 ? sBattleChoice : sSharedChoice, i;
+    int role = kind == 0 ? FONT_MENU : kind == 3 ? FONT_BATTLE : FONT_DIALOGUE;
     menu_text_fonts();
     if (kind == 0 && choice == 0 && sBootAwaitLanguage && sWantedId != 0) choice = font_by_id(sWantedId);
     /* (the PC screens' lines are drawn by stb_truetype: never a bitmap sheet font) */
@@ -2466,14 +2487,14 @@ static Face *line_face(int kind) {
     int tries;
     for (tries = 0; tries < 4; tries++) { /* (a font that cannot be used is taken off the list: the next one) */
         int choice = line_choice(kind);
-        if (choice == sLineChoice[kind]) { break; }
-        face_close(&sLineFace[kind]);
-        sLineChoice[kind] = 0;
+        if (choice == sLineChoice[LINE_SLOT(kind)]) { break; }
+        face_close(&sLineFace[LINE_SLOT(kind)]);
+        sLineChoice[LINE_SLOT(kind)] = 0;
         sLineGeneration++;
         if (choice == 0) { break; }
-        if (font_open(&sLineFace[kind], choice)) { sLineChoice[kind] = choice; }
+        if (font_open(&sLineFace[LINE_SLOT(kind)], choice)) { sLineChoice[LINE_SLOT(kind)] = choice; }
     }
-    return sLineChoice[kind] != 0 ? &sLineFace[kind] : NULL;
+    return sLineChoice[LINE_SLOT(kind)] != 0 ? &sLineFace[LINE_SLOT(kind)] : NULL;
 }
 
 /* The next character of UTF-8 text, 0 at its end; a malformed or control character is a question mark. */
@@ -2562,7 +2583,7 @@ uint32_t MenuText_LineGeneration(void) {
 
 int MenuText_LineMeasure(int kind, const char *text, int cap, int pad, int *w, int *h, int *base) {
     int r;
-    if (kind < 0 || kind > 1) { return 0; }
+    if (kind < 0 || kind > 3 || kind == 2) { return 0; }
     pthread_mutex_lock(&sLock);
     r = line_layout(kind, text, cap, pad, NULL, w, h, base);
     pthread_mutex_unlock(&sLock);
@@ -2571,7 +2592,7 @@ int MenuText_LineMeasure(int kind, const char *text, int cap, int pad, int *w, i
 
 uint8_t *MenuText_LineRender(int kind, const char *text, int cap, int pad, int *w, int *h, int *base) {
     uint8_t *px = NULL;
-    if (kind < 0 || kind > 1) { return NULL; }
+    if (kind < 0 || kind > 3 || kind == 2) { return NULL; }
     pthread_mutex_lock(&sLock);
     if (line_layout(kind, text, cap, pad, &px, w, h, base) == 0) {
         free(px);

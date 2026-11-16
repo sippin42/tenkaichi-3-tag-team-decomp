@@ -165,6 +165,15 @@ void Ps_PageSet(void) {
     sPsPy = (448.0f - sPsPh) * 0.5f;
 }
 
+/* (part 120) the game's own screen as the page (the Tag Team menu's lines over the duel menu, src/menu/port_ttmenu.c):
+   the game's 512 x 448 as they are, nothing moved */
+void Ps_PageIdentity(void) {
+    sPsPx = 0.0f;
+    sPsPy = 0.0f;
+    sPsPw = 512.0f;
+    sPsPh = 448.0f;
+}
+
 /* A page coming in (Tb_PageIn): what it draws is moved this far right (from the left, as the hub's bars come). */
 static f32 sPsShift;
 
@@ -346,13 +355,20 @@ void Ps_Align(s32 align) {
     sPsAlign = align;
 }
 
+/* (part 120) the font of the lines of Ps_TextEx and Ps_Text: 0 the Menu font (as ever), 3 the Battle font */
+static s32 sPsKind;
+
+void Ps_SetFontKind(s32 kind) {
+    sPsKind = kind;
+}
+
 
 /* Across, a letter's share of the page: the page is stretched to the picture's width, so with the menu layout
    "Widescreen" in a wider picture the letters are narrowed by as much, and keep their shape (plat_stub.c) */
 extern float Port_MenuTextNarrow(void);
 
 f32 Ps_TextWidth(char *str, f32 scale) {
-    return (f32)PortTbo_TextMeasure(str, 0) / 1000.0f * PS_CELL_UNITS * scale * PS_CAP_OF_CELL * PS_UNIT_X * Port_MenuTextNarrow();
+    return (f32)PortTbo_TextMeasure(str, sPsKind) / 1000.0f * PS_CELL_UNITS * scale * PS_CAP_OF_CELL * PS_UNIT_X * Port_MenuTextNarrow();
 }
 
 /* Where a line of `scale` starts (its y) for its capitals to be centred on `middle`. */
@@ -416,7 +432,7 @@ void Ps_TextExOuterXY(f32 x, f32 y, char *str, f32 scaleX, f32 scaleY, f32 width
     s32 alpha = (s32)((top >> 24) & 0xFF);
     s32 id;
 
-    if (str[0] == 0 || (id = PortTbo_TextId(str, 0)) < 0) {
+    if (str[0] == 0 || (id = PortTbo_TextId(str, sPsKind)) < 0) {
         return;
     }
     w = (f32)PortTbo_TextInfo(id, 0) / 1000.0f * PS_CELL_UNITS * scaleX * PS_CAP_OF_CELL * PS_UNIT_X * Port_MenuTextNarrow();

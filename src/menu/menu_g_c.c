@@ -7,6 +7,13 @@ extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus
 extern void Port_MenuFill(int on);
 extern int Port_MenuPart(int part);
 extern void Port_MenuDuelSettings(int on);
+/* (part 120) the Tag Team menu: this screen with gPortTtMenu set (menu/port_ttmenu.c) */
+extern void PortTt_DuelInit(void);
+extern void PortTt_DuelBeforeFlash(void);
+extern s32 PortTt_DuelMsg(void);
+extern void PortTt_DuelOverlay(void);
+extern s32 PortTt_DuelInput(void);
+extern s32 PortTt_DuelKeepsCursors(void);
 #endif
 
 DuelMenu *gDuelMenu = NULL; /* 0x3B38E8 */
@@ -287,6 +294,9 @@ void DuelMenu_Init(s32 section) {
     DM->sel[DUEL_LEVEL_TOP] = DUEL_PROG->versus;
     DM->sel[DUEL_LEVEL_TYPE] = DUEL_PROG->battleType;
     DM->sel[DUEL_LEVEL_DP] = DUEL_PROG->dpLimit;
+#ifdef PORT
+    PortTt_DuelInit();
+#endif
 }
 
 /* Frees the screen. */
@@ -493,6 +503,7 @@ void DuelMenu_Draw(void) {
             settings = 1;
         }
         Port_MenuDuelSettings(settings);
+        PortTt_DuelBeforeFlash();
         prev = Port_MenuPart(settings ? 4 /* PORT_MENU_CENTER_ALL */ : 5 /* PORT_MENU_LEFT_ALL */);
         for (i = 0; i < DUELMENU_FLASH_NUM; i++) {
             Flash_Draw(&DM->flash[i]);
@@ -505,9 +516,14 @@ void DuelMenu_Draw(void) {
     }
 #endif
     IconWin_Draw();
-    MsgWin_Draw(0, 0, DM->voiceLine);
 #ifdef PORT
+    if (!PortTt_DuelMsg()) {
+        MsgWin_Draw(0, 0, DM->voiceLine);
+    }
     Port_MenuPage(0);
+    PortTt_DuelOverlay();
+#else
+    MsgWin_Draw(0, 0, DM->voiceLine);
 #endif
 }
 
@@ -603,6 +619,11 @@ void DuelMenu_Input(s32 *result) {
         DuelMenu_ClipGoto(DUEL_LEVEL_TOP, "fl_on_start");
         DM->flags |= DUELMENU_STARTED;
     }
+#ifdef PORT
+    if (PortTt_DuelInput()) {
+        return;
+    }
+#endif
     switch (DM->level) {
     case DUEL_LEVEL_TOP:
         if (gPad[0].gameRepeat & PADG_UP) {
@@ -1031,9 +1052,14 @@ s32 DuelMenu_Run(s32 section) {
         if (gDuelMenu->flags & DUELMENU_LEAVING) {
             if (--gDuelMenu->timer == -1) {
                 ColorFade_StartOut(0, 0, 0, 0x14);
+#ifdef PORT
+                if (PortTt_DuelKeepsCursors())
+#endif
+                {
                 DUEL_PROG->versus = gDuelMenu->sel[0];
                 DUEL_PROG->battleType = gDuelMenu->sel[1];
                 DUEL_PROG->dpLimit = gDuelMenu->sel[2];
+                }
             }
         } else if (gDuelMenu->startState == 0 && gDuelMenu->reset.state == 0) {
             DuelMenu_Input(&result);

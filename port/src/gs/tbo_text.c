@@ -40,8 +40,8 @@ static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The size the letters are drawn at, by kind (capitals, in pixels: the screens show them smaller, from smaller
    copies), and the outline's thickness: as the letter sheet had it, about a 16th of the capitals. */
-static int line_cap(int kind) { return kind == 0 ? 80 : 48; }
-static int line_outline(int kind) { return kind == 0 ? 5 : 3; }
+static int line_cap(int kind) { return kind == 0 || kind == 3 ? 80 : 48; }
+static int line_outline(int kind) { return kind == 0 || kind == 3 ? 5 : 3; }
 
 static int line_measure(TboLine *l, uint32_t generation) {
     l->generation = generation;
@@ -67,7 +67,7 @@ int PortTbo_TextId(const char *text, int kind) {
     uint64_t now = SDL_GetTicks();
     int i, spare = -1, id = -1;
 
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 2) {
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 3) { /* (3: the Battle font, part 120) */
         return -1;
     }
     {   /* a line of the menu in the chosen language (translations/port/<language>.json; as it is without one), here
@@ -109,7 +109,7 @@ int PortTbo_TextId(const char *text, int kind) {
    where to break a line). 0 without a font. */
 int PortTbo_TextMeasure(const char *text, int kind) {
     int w, h, base, cap, adv;
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 1) {
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 3 || kind == 2) {
         return 0;
     }
     {

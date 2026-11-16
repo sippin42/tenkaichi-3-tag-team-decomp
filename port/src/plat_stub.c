@@ -537,6 +537,10 @@ int scePad2Read(int socket, unsigned char *data) {
     return n;
 }
 
+/* (part 120, testing) BT3_PAD_PLAY_MENU=1: the playback waits (the pads idle, the file not read) until the main menu is
+   first set up (menu_a.c opens it): a recording of menu steps does not depend on how long the start takes. */
+PORT_HOST int gPortPadPlayOpen;
+
 static int pad_read(int socket, unsigned char *data) {
     int i;
 
@@ -548,7 +552,9 @@ static int pad_read(int socket, unsigned char *data) {
             sPadRec = fopen(getenv("BT3_PAD_REC"), "wb");
         }
     }
-    if (sPadPlay != NULL) {
+    if (sPadPlay != NULL && !gPortPadPlayOpen && getenv("BT3_PAD_PLAY_MENU") != NULL) {
+        /* (waiting for the main menu: idle, below) */
+    } else if (sPadPlay != NULL) {
         /* After the recording's end the pads are idle (below), for the rest of the run: the keyboard and the
            controllers are not read. (They used to be, from the end on: two runs of one recording then differed
            by whatever a controller happened to report, which looked like the game not repeating itself.) The

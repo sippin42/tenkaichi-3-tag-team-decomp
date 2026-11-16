@@ -1073,6 +1073,29 @@ static int Port_FeatherQuad(FlashTex *tex, FlashQuad *q) {
 
 /* Draws one quad: nothing when its alpha is 0, flat without a texture, else uploads the texture to block 0x3000
    and draws it normally or through the alpha-plane mask. */
+#ifdef PORT
+/* (part 120, testing: BT3_TRACE_CLIPS) every clip of a movie: its number, name and place */
+void Port_FlashDumpClips(Flash *flash, s32 what) {
+    extern int printf(const char *, ...);
+    FlashClipList *list = flash->clips;
+    FlashClip *clip;
+    u32 i;
+    s32 k;
+
+    if (list == NULL) {
+        return;
+    }
+    clip = list->items;
+    for (i = 0; i < list->count; i++, clip++) { /* (the name a letter at a time: no "%s" with the game's pointers) */
+        printf("bt3: clips: movie %d clip %d ", (int)what, (int)i);
+        for (k = 0; k < 0x40 && clip->name[k] != 0; k++) {
+            printf("%c", clip->name[k]);
+        }
+        printf("%c", 10);
+    }
+}
+#endif
+
 void FlashDraw_Quad(FlashTex *tex, FlashQuad *q) {
     u64 tex0;
     u64 *p;

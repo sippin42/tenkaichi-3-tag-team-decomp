@@ -1,0 +1,600 @@
+#include "common.h"
+#include "menu/menu_g.h"
+#include "sys/pad.h"
+#include "menu/port_screen.h"
+#include "menu/tbo_art.h"
+
+#ifdef PORT
+/*
+ * PC only, part 120: the game's Tag Team menu (TAG_TEAM_MENU_PROPOSAL.md, final version). The main menu's item
+ * "Tag Team" (menu_a.c, right after Duel) opens the duel menu (mode 38, menu_g_c.c) with gPortTtMenu set; this file
+ * makes it the Tag Team menu:
+ *   - the title: the icon window's words ("Versus Menu") hidden, its emblem kept, "Tag Team" written in their place
+ *     (the main menu's heading style, Ps_Heading: the disc's orange titles lack the T, g and m to compose it);
+ *   - the three branches are the duel menu's own plates (1P VS COM, 1P VS 2P, COM VS COM); their battle-type window
+ *     (three rows) lists the branch's Tag Team modes instead, in the Battle font, the ones not available yet grey
+ *     with "Coming later." in the message window;
+ *   - Battle Settings is the game's own (one COM level for every CPU); Square there opens TAG TEAM OPTIONS (the mod's
+ *     rules, the same settings keys and defaults as before: bt3_settings.txt), Triangle comes back;
+ *   - the branch and mode chosen are remembered (tt_branch, tt_mode0..2). Setting the fight up from here and the
+ *     character select are part 121: a mode chosen now is saved and the menu says so.
+ * Nothing here is game state (a menu, before any fight); with gPortTtMenu clear the duel menu is the game's.
+ */
+
+s32 gPortTtMenu; /* set by the main menu's item, cleared when the main menu is set up again */
+
+extern int Port_Setting(const char *name, int def);
+extern void Port_SettingSave(const char *name, int value);
+extern void Port_SettingsWrite(void);
+extern char *getenv(const char *);
+extern int atoi(const char *);
+extern int printf(const char *, ...);
+extern void Flash_ClipSetCallbackC(MFlash *flash, MFlashRef *ref, void *fn, void *arg);
+extern void Port_FlashDumpClips(void *flash, s32 what);
+extern void IconWin_PortHideTitle(void);
+extern MFlash *IconWin_PortFlash(void);
+extern void MsgWin_PortDrawString(u16 *str);
+extern void MsgWin_SetText(void *text);
+extern void Voice_StopWithLip(void);
+
+#define DM gDuelMenu
+#define TT_BRANCHES 3
+#define TT_ROWS 3
+
+/* ---------------------------------------------------------------------------------------------- the modes */
+typedef struct TtMode {
+    const char *label; /* the row */
+    const char *say;   /* the message window's line ('|' a new line) */
+    s32 on;            /* can be chosen in this version */
+} TtMode;
+
+static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
+    { /* 1P VS COM: players against the computer */
+        {"1 Player", "You and up to one COM ally|against up to two COM.", 1},
+        {"2 Players, one team", "Two players on one team (split screen)|against up to two COM.", 1},
+        {"3 Players", "Coming later.|(three screens, more than four fighters)", 0},
+    },
+    { /* 1P VS 2P: players against players */
+        {"Player + COM a side", "One player on each side, each with|a COM ally (up to 2 vs 2).", 1},
+        {"2 Players a side", "Coming later.|(needs controllers 3 and 4)", 0},
+        {"Free-for-all", "Coming later.|(up to four, each on their own)", 0},
+    },
+    { /* COM VS COM */
+        {"Team", "Two COM teams, up to two fighters a side.", 1},
+        {"3 vs 3", "Coming later.|(more than four fighters)", 0},
+        {"Free-for-all", "Coming later.|(up to four COM, each on its own)", 0},
+    },
+};
+
+static const char *const kTtSaved = "Mode saved. The fight from this menu|comes in the next update.";
+
+static s32 sTtSaid;      /* frames the "saved" line is still shown */
+static s32 sTtPortLine;  /* the message window shows a line of ours (the game's text is given back after) */
+static s32 sTtTitleHooked; /* the title's callback is on the icon window's clip */
+static s32 sTtFrames;
+static s32 sTtTrace = -1;
+static f32 sTtTitleDx = 18.0f, sTtTitleDy = 15.0f; /* the title from the words' clip origin (BT3_TT_TITLE_DX / _DY) */
+
+static s32 PortTt_Trace(void) {
+    if (sTtTrace < 0) {
+        sTtTrace = getenv("BT3_TRACE_TTMENU") != NULL;
+    }
+    return sTtTrace;
+}
+
+static s32 PortTt_Branch(void) {
+    s32 b = DM->sel[DUEL_LEVEL_TOP];
+
+    return b >= 0 && b < TT_BRANCHES ? b : 0;
+}
+
+/* ---------------------------------------------------------------------------------------------- the options */
+enum { TT_OPT_NEWMECH, TT_OPT_REVIVE, TT_OPT_FUSION, TT_OPT_FTIME, TT_OPT_FBUFFS, TT_OPT_ASSIST, TT_OPT_RESET, TT_OPT_COUNT };
+
+static const char *const kTtOptKey[TT_OPT_RESET] = {"new_mechanics", "revive", "fusion", "fusion_time", "fusion_buffs", "assist_cpu"};
+static const s32 kTtOptDefault[TT_OPT_RESET] = {1, 1, 1, 30, 1, 1};
+static const char *const kTtOptLabel[TT_OPT_COUNT] = {"New mechanics", "Revive", "Fusion", "Fusion time", "Fusion buffs",
+                                                      "CPU assists clashes", "Restore defaults"};
+static const char *const kTtOptSay[TT_OPT_COUNT] = {
+    "Dodge timing and the other new mechanics|of the Tag Team mod.",
+    "Revive a knocked-out teammate|(L2 + Down + Circle).",
+    "Two teammates can fuse into one fighter.",
+    "How long a fusion lasts (also the next|fusion of a fight already going).",
+    "The fused fighter's stat buffs (also the|next fusion of a fight already going).",
+    "A CPU teammate joins your beam struggles.",
+    "Every option back to its first value.",
+};
+
+static s32 sTtOpt;           /* the options screen is up */
+static s32 sTtOptCur;
+static s32 sTtOptVal[TT_OPT_RESET];
+static s32 sTtOptSaid;       /* frames the "restored" line is shown */
+
+static void PortTt_OptLoad(void) {
+    s32 i;
+
+    for (i = 0; i < TT_OPT_RESET; i++) {
+        sTtOptVal[i] = Port_Setting(kTtOptKey[i], kTtOptDefault[i]);
+    }
+    if (sTtOptVal[TT_OPT_FTIME] != 30 && sTtOptVal[TT_OPT_FTIME] != 60 && sTtOptVal[TT_OPT_FTIME] != 0) {
+        sTtOptVal[TT_OPT_FTIME] = 30;
+    }
+}
+
+static const char *PortTt_OptValue(s32 i) {
+    if (i == TT_OPT_FTIME) {
+        return sTtOptVal[i] == 60 ? "60 s" : sTtOptVal[i] == 0 ? "No limit" : "30 s";
+    }
+    return sTtOptVal[i] ? "On" : "Off";
+}
+
+/* ---------------------------------------------------------------------------------------------- drawing */
+/* A line in the Battle font over the duel menu: gold under the cursor, cyan a value, grey not available yet, else
+   the menu's white; `alpha` 0..1 (a window's own fade). */
+static void PortTt_Line(f32 x, f32 y, const char *s, f32 scale, f32 width, s32 style, f32 alpha) {
+    s32 a = (s32)(alpha * 128.0f);
+    u32 top;
+    u32 bottom;
+    u32 line;
+
+    if (a <= 0) {
+        return;
+    }
+    if (a > 0x80) {
+        a = 0x80;
+    }
+    switch (style) {
+    case 1:
+        top = Ps_Rgba(0xFF, 0xEC, 0xB8, a);
+        bottom = Ps_Rgba(0xFF, 0x94, 0x30, a);
+        line = Ps_Rgba(0x5C, 0x24, 0x08, a);
+        break;
+    case 3:
+        top = Ps_Rgba(0xD0, 0xFC, 0xFF, a);
+        bottom = Ps_Rgba(0x70, 0xE0, 0xFF, a);
+        line = Ps_Rgba(0x08, 0x28, 0x50, a);
+        break;
+    case 4:
+        top = Ps_Rgba(0xB0, 0xB0, 0xBC, a);
+        bottom = Ps_Rgba(0x84, 0x84, 0x96, a);
+        line = Ps_Rgba(0x30, 0x30, 0x44, a);
+        break;
+    default:
+        top = Ps_Rgba(0xFF, 0xFF, 0xFF, a);
+        bottom = Ps_Rgba(0xE4, 0xD8, 0xFF, a);
+        line = Ps_Rgba(0x40, 0x14, 0x64, a);
+        break;
+    }
+    Ps_SetFontKind(3);
+    Ps_TextEx(x, y, (char *)s, scale, width, top, bottom, line);
+    Ps_SetFontKind(0);
+}
+
+/* The rows of the battle-type window: the clip's own lettering is hidden (its texture rectangle one see-through
+   texel) and our row is written where it was: the clip's origin is the top left of its 512 x 32 label row (measured:
+   rows at y 159, 209, 259, x 44 once the window is in), its alpha the clip's (the row's white lettering fades out and
+   its gold one, the other clip, in while it is chosen). */
+#define TT_ROW_DX 12.0f   /* the lettering's start from the clip's origin */
+#define TT_ROW_MID 16.0f  /* its middle, down from it */
+#define TT_ROW_SCALE 1.0f /* capitals about 13.5 units */
+#define TT_ROW_WIDTH 232.0f
+
+static void PortTt_RowOver(void *arg, f32 *prop) {
+    s32 row = (s32)(u32)arg & 0xF;
+    s32 lit = ((s32)(u32)arg & 0x10) != 0; /* (the row's lettering while chosen: the clip that fades in over the other) */
+    const TtMode *m;
+    f32 alpha = prop[24]; /* (FlashProp.cx.mul[3]) */
+    s32 style;
+
+    if (getenv("BT3_TRACE_TTROWS") != NULL && DM != NULL && DM->level == DUEL_LEVEL_TYPE) {
+        static s32 n;
+        if (n++ < 60) {
+            printf("bt3: ttrows: row %d lit %d at (%d, %d) scale (%d, %d) alpha %d box (%d, %d)-(%d, %d)%c", (int)row, (int)lit, (int)prop[14],
+                   (int)prop[17], (int)(prop[12] * 100.0f), (int)(prop[16] * 100.0f), (int)(alpha * 100.0f), 0, 0, 0, 0, 10);
+        }
+    }
+    if (!gPortTtMenu || DM == NULL || row < 0 || row >= TT_ROWS) {
+        return;
+    }
+    m = &kTtModes[PortTt_Branch()][row];
+    style = !m->on ? 4 : lit ? 1 : 0;
+    Ps_PageIdentity();
+    Ps_Align(0);
+    PortTt_Line(prop[14] + TT_ROW_DX * prop[12], Ps_TextTop(prop[17] + TT_ROW_MID * prop[16], TT_ROW_SCALE * prop[16]), m->label,
+                TT_ROW_SCALE * prop[16], TT_ROW_WIDTH * prop[12], style, alpha);
+    if (PortTt_Trace() && DM->level == DUEL_LEVEL_TYPE && DM->sel[DUEL_LEVEL_TYPE] == row) {
+        static s32 said[TT_ROWS];
+        if (!said[row]) {
+            said[row] = 1;
+            printf("bt3: ttmenu: row %d at (%d, %d) alpha %d%c", (int)row, (int)prop[14], (int)prop[17], (int)(alpha * 100.0f), 10);
+        }
+    }
+}
+
+/* The title, where the icon window's words were (its clip's origin; their texture is gone, the emblem stays). */
+static void PortTt_TitleOver(void *arg, f32 *prop) {
+    f32 alpha = prop[24];
+
+    (void)arg;
+    if (!gPortTtMenu || alpha <= 0.0f) {
+        return;
+    }
+    Ps_PageIdentity();
+    Ps_Align(0);
+    Ps_Heading(prop[14] + sTtTitleDx, Ps_TextTop(prop[17] + sTtTitleDy, 1.95f), "Tag Team", 1.95f, 380.0f, (s32)(alpha * 128.0f));
+    if (PortTt_Trace()) {
+        static s32 said;
+        if (!said) {
+            said = 1;
+            printf("bt3: ttmenu: title clip at (%d, %d)%c", (int)prop[14], (int)prop[17], 10);
+        }
+    }
+}
+
+/* A line of ours in the message window ('|' a new line), in the game's font. */
+static void PortTt_Say(const char *s) {
+    static u16 buf[2][160];
+    static s32 cur;
+    static const char *last;
+    s32 n = 1;
+    s32 i;
+
+    if (s != last) { /* (a changed line is another buffer: the screen reader tells lines apart by where they are) */
+        cur = !cur;
+        last = s;
+        buf[cur][0] = 0xFEFF;
+        for (i = 0; s[i] != 0 && n < 158; i++) {
+            buf[cur][n++] = s[i] == '|' ? (u16)'\n' : (u16)(u8)s[i];
+        }
+        buf[cur][n] = 0;
+    }
+    MsgWin_PortDrawString(buf[cur]);
+    sTtPortLine = 1;
+}
+
+/* ---------------------------------------------------------------------------------------------- the duel menu */
+/* DuelMenu_Init: the title, the remembered branch and mode, the callbacks. */
+void PortTt_DuelInit(void) {
+    s32 b;
+    char name[32];
+
+    sTtOpt = 0;
+    sTtSaid = 0;
+    sTtOptSaid = 0;
+    sTtPortLine = 0;
+    if (getenv("BT3_TT_TITLE_DX") != NULL) {
+        sTtTitleDx = (f32)atoi(getenv("BT3_TT_TITLE_DX"));
+    }
+    if (getenv("BT3_TT_TITLE_DY") != NULL) {
+        sTtTitleDy = (f32)atoi(getenv("BT3_TT_TITLE_DY"));
+    }
+    sTtTitleHooked = 0;
+    sTtFrames = 0;
+    if (!gPortTtMenu) {
+        return;
+    }
+    IconWin_PortHideTitle();
+    b = Port_Setting("tt_branch", 0);
+    DM->sel[DUEL_LEVEL_TOP] = b >= 0 && b < TT_BRANCHES ? b : 0;
+    if (DM->sel[DUEL_LEVEL_TOP] == 1 && gPad[1].status == 0xFF) { /* (no second controller: the duel menu's own rule) */
+        DM->sel[DUEL_LEVEL_TOP] = 0;
+    }
+    Ps_Copy(name, "tt_mode0", sizeof(name));
+    name[7] = (char)('0' + DM->sel[DUEL_LEVEL_TOP]);
+    b = Port_Setting(name, 0);
+    DM->sel[DUEL_LEVEL_TYPE] = b >= 0 && b < TT_ROWS ? b : 0;
+    DM->sel[DUEL_LEVEL_DP] = 0;
+}
+
+/* The icon window's clip of its words: its clips have their names once the movie has placed them (not at once). */
+static void PortTt_TitleHook(void) {
+    static const char *const kTitle[] = {"mc_title", "mc_menu_title", "mc_title_text", "mc_icon_title", "mc_title_plate"};
+    MFlash *icon = IconWin_PortFlash();
+    MFlashRef ref;
+    s32 i;
+
+    if (sTtTitleHooked || icon == NULL) {
+        return;
+    }
+    for (i = 0; i < 5; i++) {
+        Flash_FindLabel(icon, NULL, (char *)kTitle[i], &ref);
+        if (ref.id >= 0) {
+            Flash_ClipSetCallbackC(icon, &ref, PortTt_TitleOver, NULL);
+            sTtTitleHooked = 1;
+            if (PortTt_Trace()) {
+                printf("bt3: ttmenu: title on clip %d (name %d of the list)%c", (int)ref.id, (int)i, 10);
+            }
+            return;
+        }
+    }
+}
+
+/* DuelMenu_Draw, before the movie is drawn: the battle-type rows' lettering hidden, the callbacks on (once). */
+void PortTt_DuelBeforeFlash(void) {
+    MFlash *flash = &DM->flash[0];
+    MFlashRef ref;
+    MFlashUv uv;
+    char name[32];
+    s32 i;
+
+    if (++sTtFrames == 60 && getenv("BT3_TRACE_CLIPS") != NULL) { /* (testing: the clips' names, once they have them) */
+        Port_FlashDumpClips(&DM->flash[0], 0);
+        Port_FlashDumpClips(IconWin_PortFlash(), 1);
+    }
+    if (!gPortTtMenu) {
+        return;
+    }
+    PortTt_TitleHook();
+    uv.x0 = 0;
+    uv.y0 = 0;
+    uv.x1 = 1;
+    uv.y1 = 1;
+    uv.unk10 = 0;
+    for (i = 0; i < TT_ROWS; i++) {
+        Ps_Copy(name, "mc_mode_1", sizeof(name));
+        name[8] = (char)('1' + i);
+        /* (every frame: a clip is only found once the movie has placed it) */
+        Flash_FindLabel(flash, name, "mc_mode_text_off", &ref);
+        Flash_ClipSetUv(flash, &ref, &uv);
+        Flash_ClipSetCallbackC(flash, &ref, PortTt_RowOver, (void *)(u32)i);
+        Flash_FindLabel(flash, name, "mc_mode_text_on", &ref);
+        Flash_ClipSetUv(flash, &ref, &uv);
+        Flash_ClipSetCallbackC(flash, &ref, PortTt_RowOver, (void *)(u32)(i | 0x10));
+    }
+}
+
+/* DuelMenu_Draw, the message window: non-zero when ours was drawn (else the game's MsgWin_Draw runs). */
+s32 PortTt_DuelMsg(void) {
+    const char *say = NULL;
+
+    if (!gPortTtMenu) {
+        return 0;
+    }
+    if (sTtOpt) {
+        say = sTtOptSaid > 0 ? "Restored." : kTtOptSay[sTtOptCur];
+    } else if (DM->level == DUEL_LEVEL_TYPE) {
+        say = sTtSaid > 0 ? kTtSaved : kTtModes[PortTt_Branch()][DM->sel[DUEL_LEVEL_TYPE] % TT_ROWS].say;
+    }
+    if (sTtSaid > 0) {
+        sTtSaid--;
+    }
+    if (sTtOptSaid > 0) {
+        sTtOptSaid--;
+    }
+    if (say != NULL) {
+        PortTt_Say(say);
+        return 1;
+    }
+    if (sTtPortLine) { /* (the game's text again for its own lines) */
+        sTtPortLine = 0;
+        MsgWin_SetText(DM->level == DUEL_LEVEL_SETTING || DM->level == DUEL_LEVEL_VALUE ? DM->setText : DM->msgText);
+    }
+    return 0;
+}
+
+/* A button's picture and its word, from the left at x (the kit's pictures of the pad's buttons). */
+static f32 PortTt_Prompt(f32 x, f32 y, s32 kind, const char *word, f32 alpha) {
+    f32 size = 21.0f;
+    f32 bw = Ps_ButtonW(kind, size);
+
+    Ps_Icon(Ps_ButtonPic(kind), x + bw * 0.5f, y, size, (s32)(alpha * 128.0f));
+    PortTt_Line(x + bw + 5.0f, Ps_TextTop(y, 0.8f), word, 0.8f, 0.0f, 0, alpha);
+    Ps_SetFontKind(3);
+    x += bw + 5.0f + Ps_TextWidth((char *)word, 0.8f) + 16.0f;
+    Ps_SetFontKind(0);
+    return x;
+}
+
+/* DuelMenu_Draw, at its end: the Square prompt of Battle Settings, the options screen. */
+void PortTt_DuelOverlay(void) {
+    s32 i;
+
+    if (!gPortTtMenu) {
+        return;
+    }
+    Ps_PageIdentity();
+    Ps_Align(0);
+    if (!sTtOpt) {
+        if (DM->level == DUEL_LEVEL_SETTING && DM->reset.state == 0) {
+            PortTt_Prompt(352.0f, 418.0f, 1, "Tag Team options", 1.0f); /* (the message window's lower right) */
+        }
+        return;
+    }
+    Ps_Rect(0.0f, 0.0f, 512.0f, 448.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50));
+    Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
+    PortTt_Line(90.0f, 54.0f, "TAG TEAM OPTIONS", 1.1f, 0.0f, 1, 1.0f);
+    for (i = 0; i < TT_OPT_COUNT; i++) {
+        f32 y = 92.0f + (f32)i * 28.0f;
+        s32 dim = (i == TT_OPT_FTIME || i == TT_OPT_FBUFFS) && !sTtOptVal[TT_OPT_FUSION];
+        s32 style = i == sTtOptCur ? 1 : dim ? 4 : 0;
+
+        PortTt_Line(i == TT_OPT_FTIME || i == TT_OPT_FBUFFS ? 112.0f : 90.0f, y, kTtOptLabel[i], 0.9f, 230.0f, style, 1.0f);
+        if (i < TT_OPT_RESET) {
+            Ps_Align(1);
+            PortTt_Line(372.0f, y, PortTt_OptValue(i), 0.9f, 0.0f, dim ? 4 : 3, 1.0f);
+            if (i == sTtOptCur) {
+                PortTt_Line(318.0f, y, "<", 0.9f, 0.0f, 1, 1.0f);
+                PortTt_Line(426.0f, y, ">", 0.9f, 0.0f, 1, 1.0f);
+            }
+            Ps_Align(0);
+        }
+    }
+    {
+        f32 x = 90.0f;
+        if (sTtOptCur == TT_OPT_RESET) {
+            x = PortTt_Prompt(x, 300.0f, 0, "Restore", 1.0f);
+        } else {
+            x = PortTt_Prompt(x, 300.0f, 3, "Change", 1.0f);
+        }
+        PortTt_Prompt(x, 300.0f, 2, "Back", 1.0f);
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------- input */
+static void PortTt_OptInput(void) {
+    Pad *pad = &gPad[0];
+    s32 side;
+
+    if (sTtOptSaid > 0 && sTtOptCur != TT_OPT_RESET) {
+        sTtOptSaid = 0;
+    }
+    if (Ps_Move(&sTtOptCur, TT_OPT_COUNT)) {
+        sTtOptSaid = 0;
+        return;
+    }
+    if (pad->gamePressed & PADG_TRIANGLE) {
+        sTtOpt = 0;
+        Port_SettingsWrite();
+        Snd_PlaySe(1, 2);
+        return;
+    }
+    if (sTtOptCur == TT_OPT_RESET) {
+        if (pad->gamePressed & PADG_CROSS) {
+            s32 i;
+            for (i = 0; i < TT_OPT_RESET; i++) {
+                sTtOptVal[i] = kTtOptDefault[i];
+                Port_SettingSave(kTtOptKey[i], sTtOptVal[i]);
+            }
+            Port_SettingsWrite();
+            sTtOptSaid = 90;
+            Snd_PlaySe(1, 1);
+        }
+        return;
+    }
+    side = Ps_Side();
+    if (side == 0 && (pad->gamePressed & PADG_CROSS)) {
+        side = 1;
+    }
+    if (side != 0) {
+        if (sTtOptCur == TT_OPT_FTIME) { /* 30 s, 60 s, no limit */
+            s32 order[3] = {30, 60, 0};
+            s32 k;
+            for (k = 0; k < 3 && order[k] != sTtOptVal[TT_OPT_FTIME]; k++) {
+            }
+            k = (k + (side > 0 ? 1 : 2)) % 3;
+            sTtOptVal[TT_OPT_FTIME] = order[k];
+        } else {
+            sTtOptVal[sTtOptCur] = !sTtOptVal[sTtOptCur];
+        }
+        Port_SettingSave(kTtOptKey[sTtOptCur], sTtOptVal[sTtOptCur]);
+        Snd_PlaySe(1, 0);
+        if (PortTt_Trace()) {
+            printf("bt3: ttmenu: option %d = %d%c", (int)sTtOptCur, (int)sTtOptVal[sTtOptCur], 10);
+        }
+    }
+}
+
+#define TT_GOTO(label) DuelMenu_ClipGoto(DM->level, label)
+extern void DuelMenu_ClipGoto(s32 level, char *label);
+
+/* DuelMenu_Input, first: non-zero when the Tag Team menu took the frame's input. */
+s32 PortTt_DuelInput(void) {
+    Pad *pad = &gPad[0];
+    s32 b;
+    s32 r;
+
+    if (!gPortTtMenu) {
+        return 0;
+    }
+    if (sTtOpt) {
+        PortTt_OptInput();
+        return 1;
+    }
+    switch (DM->level) {
+    case DUEL_LEVEL_TOP:
+        if ((pad->gamePressed & PADG_CROSS) && DM->sel[DUEL_LEVEL_TOP] < TT_BRANCHES) {
+            char name[16];
+
+            DM->idle = 0;
+            if (DM->sel[DUEL_LEVEL_TOP] == 1 && (DM->flags & DUELMENU_NO_PAD2)) {
+                Snd_PlaySe(1, 7);
+                return 1;
+            }
+            TT_GOTO("fl_ok");
+            Ps_Copy(name, "fl_mode_1", sizeof(name));
+            name[8] = (char)('1' + DM->sel[DUEL_LEVEL_TOP]);
+            Flash_GotoLabel(&DM->flash[0], name, 1);
+            DM->level = DUEL_LEVEL_TYPE;
+            Ps_Copy(name, "tt_mode0", sizeof(name));
+            name[7] = (char)('0' + DM->sel[DUEL_LEVEL_TOP]);
+            r = Port_Setting(name, 0);
+            DM->sel[DUEL_LEVEL_TYPE] = r >= 0 && r < TT_ROWS ? r : 0;
+            Voice_StopWithLip(); /* (the guides' lines of the battle types are the duel's: ours are in the window) */
+            DM->voiceLine = -1;
+            sTtSaid = 0;
+            TT_GOTO("fl_on_start");
+            Snd_PlaySe(1, 1);
+            return 1;
+        }
+        return 0;
+    case DUEL_LEVEL_TYPE:
+        b = PortTt_Branch();
+        if (pad->gameRepeat & (PADG_UP | PADG_DOWN)) {
+            DM->idle = 0;
+            TT_GOTO("fl_off_start");
+            DM->sel[DUEL_LEVEL_TYPE] = (DM->sel[DUEL_LEVEL_TYPE] + ((pad->gameRepeat & PADG_UP) ? TT_ROWS - 1 : 1)) % TT_ROWS;
+            TT_GOTO("fl_on_start");
+            sTtSaid = 0;
+            Snd_PlaySe(1, 0);
+        } else if (pad->gamePressed & PADG_CROSS) {
+            char name[16];
+
+            DM->idle = 0;
+            r = DM->sel[DUEL_LEVEL_TYPE];
+            if (!kTtModes[b][r].on) {
+                Snd_PlaySe(1, 7);
+                return 1;
+            }
+            Port_SettingSave("tt_branch", b);
+            Ps_Copy(name, "tt_mode0", sizeof(name));
+            name[7] = (char)('0' + b);
+            Port_SettingSave(name, r);
+            Port_SettingsWrite();
+            sTtSaid = 150;
+            Snd_PlaySe(1, 1);
+            if (PortTt_Trace()) {
+                printf("bt3: ttmenu: mode chosen: branch %d row %d (saved)%c", (int)b, (int)r, 10);
+            }
+        } else if (pad->gamePressed & PADG_TRIANGLE) {
+            char name[24];
+
+            DM->idle = 0;
+            TT_GOTO("fl_off_start");
+            DM->level = DUEL_LEVEL_TOP;
+            TT_GOTO("fl_on_start");
+            Ps_Copy(name, "fl_mode_1_cansel", sizeof(name));
+            name[8] = (char)('1' + DM->sel[DUEL_LEVEL_TOP]);
+            Flash_GotoLabel(&DM->flash[0], name, 1);
+            DM->talker = 0;
+            DM->voiceLine = DM->sel[DUEL_LEVEL_TOP] + 1;
+            Voice_PlayWithSubtitle(DM->subtitles, DUEL_VOICE_BASE, DM->voiceLine);
+            sTtSaid = 0;
+            Snd_PlaySe(1, 2);
+        } else {
+            DuelMenu_Idle();
+        }
+        return 1;
+    case DUEL_LEVEL_SETTING:
+        if ((pad->gamePressed & PADG_SQUARE) && DM->reset.state == 0) {
+            DM->idle = 0;
+            PortTt_OptLoad();
+            sTtOpt = 1;
+            sTtOptCur = 0;
+            sTtOptSaid = 0;
+            Snd_PlaySe(1, 1);
+            if (PortTt_Trace()) {
+                printf("bt3: ttmenu: options opened%c", 10);
+            }
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* DuelMenu_Run: the choice of the duel menu's own cursors is not written to its progress while it is the Tag Team
+   menu (the duel keeps its own). */
+s32 PortTt_DuelKeepsCursors(void) {
+    return !gPortTtMenu;
+}
+#endif

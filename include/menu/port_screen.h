@@ -54,6 +54,8 @@ void Ps_Panel(s32 id, f32 x0, f32 y0, f32 x1, f32 y1, s32 alpha);
 void Ps_Quad(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y3, u32 c0, u32 c1, u32 c2, u32 c3);
 void Ps_Rect(f32 x0, f32 y0, f32 x1, f32 y1, u32 top, u32 bottom);
 void Ps_Align(s32 align);
+void Ps_SetFontKind(s32 kind); /* (part 120) 0 the Menu font, 3 the Battle font */
+void Ps_PageIdentity(void);    /* (part 120) the page is the game's whole 512 x 448 */
 f32 Ps_TextWidth(char *str, f32 scale);
 f32 Ps_TextTop(f32 middle, f32 scale);
 u32 Ps_Tint(u32 c);

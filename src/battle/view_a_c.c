@@ -79,6 +79,16 @@ void IconWin_PortHideWords(void) {
     gIconWin->tex[4] = NULL;
     gIconWin->tex[2] = NULL;
 }
+
+/* (part 120, the Tag Team menu, menu/port_ttmenu.c) the words only ("Versus Menu"); the emblem stays */
+void IconWin_PortHideTitle(void) {
+    gIconWin->tex[4] = NULL;
+}
+
+/* (part 120) the window's movie, for a screen that writes its own title over it */
+Flash *IconWin_PortFlash(void) {
+    return gIconWin != NULL ? &gIconWin->flash : NULL;
+}
 #endif
 
 void IconWin_SetIcon(s32 icon) {

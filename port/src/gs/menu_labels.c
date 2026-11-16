@@ -1870,6 +1870,13 @@ static int ml_cutter_sheets(MlCtx *c, MlBuf screen, int part, int s, int want) {
     return n;
 }
 
+static unsigned char *sMlTagTeam[2]; /* (part 120) the "Tag Team" item's pictures (MenuLabels_TagTeamItem) */
+
+void MenuLabels_TagTeamItem(unsigned char *out[2]) {
+    out[0] = sMlTagTeam[0];
+    out[1] = sMlTagTeam[1];
+}
+
 /* The label's two pictures (MenuLabels_MainItem), with sMlCutter held and archives 448 and 449 read into `c`. */
 static int ml_item_pics(MlCtx *c, unsigned char *out[2]) {
     const char *names[ML_LABELS];
@@ -1900,6 +1907,15 @@ static int ml_item_pics(MlCtx *c, unsigned char *out[2]) {
         for (k = 0, ok = 1; k < 2 && ok; k++) {
             out[k] = MenuLabels_NameCompose_(NF_SONG + k, kMlItem, &w, &h);
             ok = out[k] != NULL && w == SHEET_W && h == 32;
+        }
+        for (k = 0; k < 2 && ok; k++) { /* (part 120) the main menu's "Tag Team" item, with the same letters */
+            sMlTagTeam[k] = MenuLabels_NameCompose_(NF_SONG + k, "Tag Team", &w, &h);
+            if (sMlTagTeam[k] == NULL || w != SHEET_W || h != 32) {
+                free(sMlTagTeam[0]);
+                free(sMlTagTeam[1]);
+                sMlTagTeam[0] = sMlTagTeam[1] = NULL;
+                break;
+            }
         }
     }
     if (!ok) {

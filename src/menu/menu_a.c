@@ -39,7 +39,14 @@ MainMenu *gMainMenu = NULL;
 #include "port_tbo_label.h"
 
 #define MAINMENU_TBO 11
-#define MM_ICON(item) ((item) == MAINMENU_TBO ? 4 : (item)) /* whose icon an item shows */
+/* (part 120) "Tag Team", listed right after Duel: the duel menu as the Tag Team menu (src/menu/port_ttmenu.c). Its
+   icon is Dragon Net Battle's too (shared with Tenkaichi Budokai Online: the user's choice); its label is in a third
+   label sheet of each plate state, a copy of the second whose free row holds "Tag Team" (PortMainMenu_TtSheet). */
+#define MAINMENU_TT 12
+#define MM_ICON(item) ((item) == MAINMENU_TBO || (item) == MAINMENU_TT ? 4 : (item)) /* whose icon an item shows */
+#define MM_LABEL_ROW(item) ((item) == MAINMENU_TT ? 3 : (item) % 8)  /* the label's row of its sheet */
+#define MM_LABEL_TEX(item) ((item) == MAINMENU_TT ? 2 : (item) / 8)  /* and its sheet (the clip's texture) */
+extern s32 gPortTtMenu; /* menu/port_ttmenu.c: the duel menu runs as the Tag Team menu */
 
 /* A label sheet's pixels are stored the way the GS keeps 8-bit textures (in blocks): where pixel (x, y) is. */
 static s32 PortMainMenu_PixelAt(s32 x, s32 y) {
@@ -82,8 +89,68 @@ static s32 PortMainMenu_WriteDisc(u8 *tex, s32 row, s32 lit) {
     return 1;
 }
 #define MAINMENU_VOICED(item) ((item) < MAINMENU_TBO)
+
+/* (part 120) the third label sheet of a plate state (texture slot 8 or 12): the two entries of the sheet and a copy
+   of the second (its own pixels) whose free row 3 holds "Tag Team" in the disc's lettering; the clips show it as
+   their texture 2 (the movie's textures are drawn by entry: tex + n * 0x40, FlashDraw_UploadTex). Without the
+   letters (another edition) the row is left empty. */
+static u8 *sPortTtSheet[2];
+
+static s32 PortMainMenu_WriteDiscTt(u8 *tex, s32 row, s32 lit) {
+    extern s32 Port_MainItemLabelTagTeam(s32 entry, s32 lit, s32 out);
+    static u8 index[512 * 0x20];
+    u8 *px = *(u8 **)(tex + 0x38) + 0x60;
+    s32 x;
+    s32 y;
+
+    if (!Port_MainItemLabelTagTeam((s32)(u32)tex, lit, (s32)(u32)index)) {
+        return 0;
+    }
+    for (y = 0; y < 0x20; y++) {
+        for (x = 0; x < 512; x++) {
+            px[PortMainMenu_PixelAt(x, row * 0x20 + y)] = index[y * 512 + x];
+        }
+    }
+    return 1;
+}
+
+static void PortMainMenu_TtSheet(s32 k, s32 slot) {
+    u8 *base = gMainMenu->tex[slot];
+    u8 *second = base + 0x40;
+    s32 size = *(s32 *)(second + 0x08);
+    u8 *blk;
+    u8 *pix;
+    s32 x;
+    s32 y;
+
+    if (size <= 0) {
+        return;
+    }
+    blk = Heap_Alloc(0x100 + size, 0x80, 0, 2);
+    if (blk == NULL) {
+        return;
+    }
+    memcpy(blk, base, 0x80);           /* entries 0 and 1, as they are */
+    memcpy(blk + 0x80, second, 0x40);  /* entry 2: entry 1's, with pixels of its own */
+    pix = blk + 0x100;
+    memcpy(pix, *(u8 **)(second + 0x38), size);
+    *(u8 **)(blk + 0x80 + 0x38) = pix;
+    if (!PortMainMenu_WriteDiscTt(blk + 0x80, 3, slot == 12)) {
+        u8 *px = pix + 0x60;
+        u8 clear = px[PortMainMenu_PixelAt(0, 3 * 0x20)]; /* (the row's corner: the sheet's see-through colour) */
+        for (y = 0; y < 0x20; y++) {
+            for (x = 0; x < 512; x++) {
+                px[PortMainMenu_PixelAt(x, 3 * 0x20 + y)] = clear;
+            }
+        }
+    }
+    sPortTtSheet[k] = blk;
+    gMainMenu->tex[slot] = blk;
+}
 #else
 #define MM_ICON(item) (item)
+#define MM_LABEL_ROW(item) ((item) % 8)
+#define MM_LABEL_TEX(item) ((item) / 8)
 #define MAINMENU_VOICED(item) 1
 #endif
 
@@ -215,7 +282,7 @@ void MainMenu_Init(s32 section) {
         if (i == 4 && !Port_NetMenuListed()) {
             continue;
         }
-        if (i == MAINMENU_TBO) { /* (listed after Dragon Net Battle, below: not again at the end) */
+        if (i == MAINMENU_TBO || i == MAINMENU_TT) { /* (listed after Dragon Net Battle / Duel, below: not again at the end) */
             continue;
         }
 #else
@@ -228,6 +295,9 @@ void MainMenu_Init(s32 section) {
         }
         gMainMenu->items[gMainMenu->itemCount++] = i;
 #ifdef PORT
+        if (i == 3) { /* (part 120) "Tag Team" right after Duel */
+            gMainMenu->items[gMainMenu->itemCount++] = MAINMENU_TT;
+        }
         if (i == (Port_NetMenuListed() ? 4 : 3)) {
             gMainMenu->items[gMainMenu->itemCount++] = MAINMENU_TBO;
         }
@@ -238,6 +308,24 @@ void MainMenu_Init(s32 section) {
     if (!PortMainMenu_WriteDisc(gMainMenu->tex[8] + 0x40, 3, 0) || !PortMainMenu_WriteDisc(gMainMenu->tex[12] + 0x40, 3, 1)) {
         PortMainMenu_WriteRuns(gMainMenu->tex[8] + 0x40, 3, sPortTboOff, sizeof(sPortTboOff) / sizeof(sPortTboOff[0]));
         PortMainMenu_WriteRuns(gMainMenu->tex[12] + 0x40, 3, sPortTboOn, sizeof(sPortTboOn) / sizeof(sPortTboOn[0]));
+    }
+    PortMainMenu_TtSheet(0, 8); /* (part 120) after the second sheets have the online item's label */
+    PortMainMenu_TtSheet(1, 12);
+    gPortTtMenu = 0;
+    {
+        extern int gPortPadPlayOpen; /* (testing: plat_stub.c, BT3_PAD_PLAY_MENU) */
+        gPortPadPlayOpen = 1;
+    }
+    {
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_TTMENU") != NULL) { /* (testing) the ring, in list order */
+            printf("bt3: ttmenu: main menu items:");
+            for (i = 0; i < gMainMenu->itemCount; i++) {
+                printf(" %d", (int)gMainMenu->items[i]);
+            }
+            printf(" (Tag Team sheets %d %d)%c", sPortTtSheet[0] != NULL, sPortTtSheet[1] != NULL, 10);
+        }
     }
 #endif
     gMainMenu->top = gMainMenu->itemCount - 1;
@@ -264,6 +352,14 @@ void MainMenu_Init(s32 section) {
 void MainMenu_Term(void) {
     s32 i;
 
+#ifdef PORT
+    for (i = 0; i < 2; i++) { /* (part 120) the Tag Team label sheets */
+        if (sPortTtSheet[i] != NULL) {
+            Heap_Free(sPortTtSheet[i]);
+            sPortTtSheet[i] = NULL;
+        }
+    }
+#endif
     MsgWin_Term();
     IconWin_Term();
     for (i = 0; i < MAINMENU_FLASH_NUM; i++) {
@@ -334,15 +430,15 @@ void MainMenu_Draw(void) {
             item = gMainMenu->items[(gMainMenu->top + i) % gMainMenu->itemCount];
             uv.x0 = 0;
             uv.x1 = 0x200;
-            uv.y0 = (item % 8) * 0x20;
+            uv.y0 = MM_LABEL_ROW(item) * 0x20;
             uv.y1 = uv.y0 + 0x20;
             sprintf(name, "mc_menu_plate_%d", i + 1);
             Flash_FindLabel(flash, name, "mc_menu_text_off", &ref);
             Flash_ClipSetUv(flash, &ref, &uv);
-            Flash_ClipSetTex(flash, &ref, item / 8);
+            Flash_ClipSetTex(flash, &ref, MM_LABEL_TEX(item));
             Flash_FindLabel(flash, name, "mc_menu_text_on", &ref);
             Flash_ClipSetUv(flash, &ref, &uv);
-            Flash_ClipSetTex(flash, &ref, item / 8);
+            Flash_ClipSetTex(flash, &ref, MM_LABEL_TEX(item));
             uv.x0 = (MM_ICON(item) % 4) * 0x40;
             uv.y0 = (MM_ICON(item) / 4) * 0x40;
             uv.x1 = uv.x0 + 0x40;
@@ -367,14 +463,14 @@ void MainMenu_Draw(void) {
         item = gMainMenu->items[gMainMenu->extra];
         uv.x1 = 0x200;
         uv.x0 = 0;
-        uv.y0 = (item % 8) * 0x20;
+        uv.y0 = MM_LABEL_ROW(item) * 0x20;
         uv.y1 = uv.y0 + 0x20;
         Flash_FindLabel(flash, "mc_menu_plate_7", "mc_menu_text_off", &ref);
         Flash_ClipSetUv(flash, &ref, &uv);
-        Flash_ClipSetTex(flash, &ref, item / 8);
+        Flash_ClipSetTex(flash, &ref, MM_LABEL_TEX(item));
         Flash_FindLabel(flash, "mc_menu_plate_7", "mc_menu_text_on", &ref);
         Flash_ClipSetUv(flash, &ref, &uv);
-        Flash_ClipSetTex(flash, &ref, item / 8);
+        Flash_ClipSetTex(flash, &ref, MM_LABEL_TEX(item));
         uv.x0 = (MM_ICON(item) % 4) * 0x40;
         uv.y0 = (MM_ICON(item) / 4) * 0x40;
         uv.x1 = uv.x0 + 0x40;
@@ -598,6 +694,11 @@ void MainMenu_Input(s32 *result) {
             gPortScreen = PORT_SCREEN_TBO;
             MAINMENU_COUNT();
             MAINMENU_CHOOSE(MPROG_MODE_PORT_SCREEN);
+            break;
+        case MAINMENU_TT: /* (part 120) "Tag Team": the duel menu as the Tag Team menu (menu/port_ttmenu.c) */
+            gPortTtMenu = 1;
+            MAINMENU_COUNT();
+            MAINMENU_CHOOSE(38);
             break;
 #endif
         }
