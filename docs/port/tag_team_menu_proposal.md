@@ -573,7 +573,7 @@ Left (with my recommendation):
   BT3_MATCH_FFA=1 with BT3_MATCH for tests); tagteam=0 and vanilla Duel unchanged.
   | Row | Fighters | Controllers | Who picks | Views |
   |---|---|---|---|---|
-  | 1P VS 2P > Free-for-all (players only) | 2..4, chosen with END on the select: team A's bar = fighters 0 / 2, team B's = 1 / 3; fighters take controllers 1..n in order (team B's second slot only once team A has two) | fixed: fighter n on controller n + 1; no START to join | each player its own slot | one per player: 2 split screen, 3-4 quadrants |
+  | 1P VS 2P > Free-for-all (players only) | 2..4, chosen with END on the select: team A's bar = fighters 0 / 2, team B's = 1 / 3; fighters take controllers 1..n in order (part 125b: two slots on each bar) | fixed: fighter n on controller n + 1; no START to join | each player its own slot | one per player: 2 split screen, 3-4 quadrants |
   | COM VS COM > Free-for-all (COM only) | 2..4 (END with one or two a side) | none (CPUs, the Battle Settings' COM level) | controller 1 picks every slot | the spectator view (R1 / L1 the followed fighter) |
 - Time up: the fighter with the most health wins; a tie is drawn among the tied fighters with the game's own random
   numbers (Rand_Range, deterministic), once, at the moment the time runs out (btl_seq.c -> Bt3TagTeam_FfaTimeUp): there
