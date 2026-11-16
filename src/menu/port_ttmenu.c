@@ -25,6 +25,7 @@
 s32 gPortTtMenu; /* set by the main menu's item, cleared when the main menu is set up again */
 s32 gPortTtFight = -1; /* (part 121) the mode chosen (branch * 3 + row) for the team select and the fight, -1 none */
 void PortTt_KeepDuelProg(void);
+static s32 sTtJoin[4] = {-1, -1, -1, -1}; /* (part 122) the pad that joined into slot f, -1 none (until another mode is chosen) */
 
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
@@ -53,13 +54,13 @@ typedef struct TtMode {
 
 static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
     { /* 1P VS COM: players against the computer */
-        {"1 Player", "You and up to one COM ally|against up to two COM.", 1},
+        {"1 Player", "You and up to one COM ally against|up to two COM. A friend: START to join.", 1},
         {"2 Players, one team", "Two players on one team (split screen)|against up to two COM.", 1},
         {"3 Players", "Coming later.|(three screens, more than four fighters)", 0},
     },
     { /* 1P VS 2P: players against players */
-        {"Player + COM a side", "One player on each side, each with|a COM ally (up to 2 vs 2).", 1},
-        {"2 Players a side", "Coming later.|(needs controllers 3 and 4)", 0},
+        {"Player + COM a side", "One player on each side, each with|a COM ally. More: START to join.", 1},
+        {"2 Players a side", "Two players on each side (four|controllers, split in four).", 1},
         {"Free-for-all", "Coming later.|(up to four, each on their own)", 0},
     },
     { /* COM VS COM */
@@ -439,6 +440,12 @@ static f32 PortTt_Prompt(f32 x, f32 y, s32 kind, const char *word, f32 alpha) {
 
 static void PortTt_Options(void);
 
+/* The renderer's frame counter (gs: gGsFrame), for the breathing of the join prompt (drawing only). */
+static u32 gGsFramePort(void) {
+    extern unsigned gGsFrame;
+    return gGsFrame;
+}
+
 /* DuelMenu_Draw, at its end: the Square prompt of Battle Settings, the options screen. */
 void PortTt_DuelOverlay(void) {
     if (!gPortTtMenu) {
@@ -611,6 +618,9 @@ s32 PortTt_DuelInput(void) {
                branch (0 pad against CPU, 1 pad against pad, 2 CPU against CPU); the duel's own remembered choice is
                given back when the main menu is set up again (PortTt_MainMenuInit) */
             PortTt_KeepDuelProg();
+            if (gPortTtFight != b * TT_ROWS + r) { /* (part 122: a new mode: nobody has joined it) */
+                sTtJoin[0] = sTtJoin[1] = sTtJoin[2] = sTtJoin[3] = -1;
+            }
             gPortTtFight = b * TT_ROWS + r;
             DUEL_PROG->versus = b;
             DUEL_PROG->battleType = 1;
@@ -669,14 +679,25 @@ s32 PortTt_DuelKeepsCursors(void) {
    human who picks that side. A side ended with one member plays one fighter (its slot 2 / 3 has no fighter). */
 static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][4] = {
     {{0, 9, 9, 9}, {0, 9, 1, 9}, {0, 9, 9, 9}},  /* 1P VS COM: 1 Player (CPU ally), 2 Players on team A */
-    {{0, 1, 9, 9}, {0, 1, 9, 9}, {0, 1, 9, 9}},  /* 1P VS 2P: Player + COM a side */
+    {{0, 1, 9, 9}, {0, 1, 2, 3}, {0, 1, 9, 9}},  /* 1P VS 2P: Player + COM a side, 2 Players a side (part 122) */
     {{9, 9, 9, 9}, {9, 9, 9, 9}, {9, 9, 9, 9}},  /* COM VS COM: Team */
 };
 static const signed char kTtMin[TT_BRANCHES][TT_ROWS][2] = {
     {{1, 1}, {2, 1}, {1, 1}},
-    {{1, 1}, {1, 1}, {1, 1}},
+    {{1, 1}, {2, 2}, {1, 1}},
     {{1, 1}, {1, 1}, {1, 1}},
 };
+/* (part 122) START to join: the COM slots a player with a controller of their own may take in the team select (the
+   CPU partner becomes that player's): 1 Player -> its ally (as "2 Players, one team"), Player + COM a side -> either
+   ally (up to "2 Players a side"). The rows with all their human slots filled have none. */
+static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][4] = {
+    {{0, 0, 1, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+    {{0, 0, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+    {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+};
+static s32 sTtJoinSaid;                    /* frames the last "joined" / "left" notice is still shown */
+static s32 sTtJoinSaidSide;
+static char sTtJoinText[40];
 #define TT_TEAM_MAX 2
 extern void BattleSetup_SetSide(s32 sideNo, s32 control, s32 pad, s32 memberCount, s32 unk1FC, s32 unk200, s32 lead,
                                 void *bits);
@@ -704,6 +725,7 @@ void PortTt_MainMenuInit(void) {
         DUEL_PROG->battleType = sTtKeptType;
     }
     gPortTtFight = -1;
+    sTtJoin[0] = sTtJoin[1] = sTtJoin[2] = sTtJoin[3] = -1;
     Bt3Match_ClearRuntime();
 }
 
@@ -725,12 +747,98 @@ s32 PortTt_TeamMin(s32 side) {
     return kTtMin[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][side];
 }
 
-/* The pad that plays slot f (-1: the CPU or no fighter), for the team select's own use. */
+/* The pad that plays slot f (0..3; 9 the CPU), for the team select's own use (-1 outside it): the mode's, or the player
+   who joined it (part 122). */
 s32 PortTt_SlotCtrl(s32 f) {
+    s32 c;
+
     if (!PortTt_TeamActive() || f < 0 || f > 3) {
         return -1;
     }
-    return kTtCtrl[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][f];
+    c = kTtCtrl[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][f];
+    return c == 9 && sTtJoin[f] >= 0 ? sTtJoin[f] : c;
+}
+
+/* (part 122) START to join, once a frame of the team select (TeamSel_Input; not while the stage is chosen): START on a
+   controller (pads 1..3: players 2..4) that plays no slot of the mode takes the first free COM slot it may take (its
+   fighter is then picked by that player); START again from a player who joined gives the slot back to the COM. A
+   notice in the game's letters says it (PortTt_TeamOverlay). */
+void PortTt_TeamJoinPoll(void) {
+    s32 k, f, mine, b, r;
+
+    if (!PortTt_TeamActive()) {
+        return;
+    }
+    b = gPortTtFight / TT_ROWS;
+    r = gPortTtFight % TT_ROWS;
+    if (sTtJoinSaid > 0) {
+        sTtJoinSaid--;
+    }
+    for (k = 1; k < PORT_PAD_COUNT; k++) {
+        if (!(PAD_AT(k)->gamePressed & PADG_START)) {
+            continue;
+        }
+        mine = -1;
+        for (f = 0; f < 4; f++) {
+            if (PortTt_SlotCtrl(f) == k) {
+                mine = f;
+            }
+        }
+        if (mine >= 0 && sTtJoin[mine] == k) { /* (it had joined: it leaves) */
+            sTtJoin[mine] = -1;
+            Ps_Copy(sTtJoinText, "Player 0 left", sizeof(sTtJoinText));
+            sTtJoinText[7] = (char)('1' + k);
+            sTtJoinSaidSide = mine & 1;
+            sTtJoinSaid = 150;
+            Snd_PlaySe(1, 2);
+            printf("bt3: ttmenu: player %d left slot %d (back to the COM)%c", (int)k + 1, (int)mine, 10);
+        } else if (mine < 0) {
+            for (f = 0; f < 4 && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0); f++) {
+            }
+            if (f < 4) {
+                sTtJoin[f] = k;
+                Ps_Copy(sTtJoinText, "Player 0 joined!", sizeof(sTtJoinText));
+                sTtJoinText[7] = (char)('1' + k);
+                sTtJoinSaidSide = f & 1;
+                sTtJoinSaid = 150;
+                Snd_PlaySe(1, 1);
+                printf("bt3: ttmenu: player %d (controller %d) joined slot %d (team %c)%c", (int)k + 1, (int)k + 1, (int)f,
+                       (f & 1) ? 'B' : 'A', 10);
+            }
+        }
+    }
+}
+
+/* (part 122) TeamSel_Draw, over the screen: on each side with a COM slot free to join, "START  Press to join" (the
+   button's picture and the game's menu letters, as the duel menu's prompts), and the last joined / left notice in its
+   place for 2.5 s. Each side's in its own half above the name plates (the slot bars are not covered). */
+void PortTt_TeamOverlay(void) {
+    extern f32 sinf(f32 x);
+    s32 b, r, f, side;
+
+    if (!PortTt_TeamActive()) {
+        return;
+    }
+    b = gPortTtFight / TT_ROWS;
+    r = gPortTtFight % TT_ROWS;
+    Ps_PageIdentity();
+    Ps_Align(0);
+    for (side = 0; side < 2; side++) {
+        f32 x = side == 0 ? 22.0f : 278.0f;
+        s32 free = 0;
+
+        for (f = side; f < 4; f += 2) {
+            free |= kTtJoinable[b][r][f] && sTtJoin[f] < 0;
+        }
+        if (sTtJoinSaid > 0 && sTtJoinSaidSide == side) {
+            f32 a = sTtJoinSaid > 20 ? 1.0f : (f32)sTtJoinSaid / 20.0f;
+            PortTt_Text(x, 268.0f, sTtJoinText, 0.78f, 0.0f, 1, a);
+        } else if (free) {
+            /* (the prompt breathes as the revive prompt does: slowly, never out) */
+            f32 a = 0.75f + 0.25f * sinf((f32)gGsFramePort() * 0.08f);
+            PortTt_Prompt(x, 268.0f, 7, "Press to join", a);
+        }
+    }
 }
 
 /* TeamSel_Run, the battle written: each side's leader human (control 0, its pad) or CPU (control 2), split screen (the

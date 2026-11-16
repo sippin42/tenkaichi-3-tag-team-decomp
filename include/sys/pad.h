@@ -4,6 +4,13 @@
 #include "types.h"
 
 #define PAD_COUNT 2 /* controller ports 0 and 1, slot 0 (no multitap) */
+#ifdef PORT
+/* (part 122) PC build: players 3 and 4 have controllers too. The game's own loops over PAD_COUNT keep meaning "the two
+   ports" (its menus, the replay, the vs screens); the port reads all four (Pad_Update) and the Tag Team fights give
+   fighters 2 / 3 pads 2 / 3. gPad stays the game's two (its place in the game's memory is fixed): pads 2 / 3 are
+   gPortPadExtra (src/sys/pad.c, the game's state too), reached through Pad_Ptr. */
+#define PORT_PAD_COUNT 4
+#endif
 
 /* Pad.held / pressed / repeat bits.
    Bits 0..15 are the controller's two digital button bytes, inverted so that 1 = down.
@@ -129,6 +136,12 @@ typedef struct Pad {
 } __attribute__((aligned(16))) Pad; /* 0x1C0; the 16-byte alignment is needed for matching code */
 
 extern Pad gPad[PAD_COUNT];
+#ifdef PORT
+Pad *Pad_Ptr(s32 pad); /* pads 0..3 (0 / 1 the game's gPad) */
+#define PAD_AT(n) (Pad_Ptr(n))
+#else
+#define PAD_AT(n) (&gPad[n])
+#endif
 
 void Pad_Init(void);
 void Pad_Stub0(void);

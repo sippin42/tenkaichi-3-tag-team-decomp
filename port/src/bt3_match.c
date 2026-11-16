@@ -7,8 +7,8 @@
  *   BT3_MATCH_STAGE, BT3_MATCH_TIME, BT3_MATCH_CPU      stage id, time limit (game's rule value), CPU level 0..4
  *
  * With BT3_MATCH set the game starts straight in a versus fight set up from it (port/src/headless.c, like BT3_DEMO) and
- * Tag Team is on for it whatever the settings say. Only two controllers exist today: a slot on controller 3 / 4 is played
- * by the CPU (said once on stderr). Slots 0 / 1 (the team leaders) always have a fighter: "none" there becomes a CPU.
+ * Tag Team is on for it whatever the settings say. Controllers 3 / 4 are players 3 / 4's (part 122: the game's pads 2 / 3,
+ * F1 > Controls). Slots 0 / 1 (the team leaders) always have a fighter: "none" there becomes a CPU.
  * A slot 2 / 3 with "none" has no fighter: its side plays one fighter (2 vs 1 / 1 vs 2); the fighter record of that slot
  * stays inert (Bt3TagTeam_Absent, bt3_tagteam.c) and has no view on screen.
  * The setup is fixed for the run (it is read once and never changes): the same on every machine that reads the same
@@ -30,7 +30,7 @@ static const MatchPreset kPresets[] = {
     {"2v1", {0, 1, MATCH_CPU, MATCH_NONE}},          /* actors 0 + 2 vs 1 */
     {"1v2", {0, 1, MATCH_NONE, MATCH_CPU}},          /* actor 0 vs 1 + 3 */
     {"2v2", {0, 1, MATCH_CPU, MATCH_CPU}},           /* one human per side, each with a CPU partner */
-    {"2v2_4h", {0, 1, 2, 3}},                        /* two humans per side (controllers 3 / 4 play as CPU today) */
+    {"2v2_4h", {0, 1, 2, 3}},                        /* two humans per side (controllers 1..4) */
     {"team", {0, MATCH_CPU, 1, MATCH_CPU}},          /* two humans in team A against two CPU */
     {"1h", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU}},    /* one human + CPU partner against two CPU */
     {"com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},  /* COM vs COM, 2 vs 2 */
@@ -149,12 +149,6 @@ static void Match_Parse(void) {
            sCtrl[1] == MATCH_CPU ? "cpu" : sCtrl[1] == MATCH_NONE ? "none" : sCtrl[1] == 0 ? "p1" : sCtrl[1] == 1 ? "p2" : sCtrl[1] == 2 ? "p3" : "p4", sChara[1],
            sCtrl[2] == MATCH_CPU ? "cpu" : sCtrl[2] == MATCH_NONE ? "none" : sCtrl[2] == 0 ? "p1" : sCtrl[2] == 1 ? "p2" : sCtrl[2] == 2 ? "p3" : "p4", sChara[2],
            sCtrl[3] == MATCH_CPU ? "cpu" : sCtrl[3] == MATCH_NONE ? "none" : sCtrl[3] == 0 ? "p1" : sCtrl[3] == 1 ? "p2" : sCtrl[3] == 2 ? "p3" : "p4", sChara[3], 10);
-    for (i = 0; i < 4; i++) {
-        if (sCtrl[i] == 2 || sCtrl[i] == 3) {
-            printf("bt3: match: slot %d asks for controller %d: only controllers 1 and 2 are read today, the CPU plays it%c", i,
-                   sCtrl[i] + 1, 10);
-        }
-    }
 }
 
 /* 1 when the run was started with BT3_MATCH, or while a fight of the Tag Team menu is set up (Bt3Match_SetRuntime;
@@ -182,12 +176,12 @@ int Bt3Match_Present(int f) {
     return Bt3Match_Active() && f >= 0 && f < 4 && sCtrl[f] != MATCH_NONE;
 }
 
-/* The game's pad (0 / 1) a slot's human plays on, -1 for a CPU (controllers 3 / 4 included) or no fighter. */
+/* The game's pad (0..3: part 122 reads controllers 3 / 4 too) a slot's human plays on, -1 for a CPU or no fighter. */
 int Bt3Match_Pad(int f) {
     if (!Bt3Match_Active() || f < 0 || f >= 4) {
         return -1;
     }
-    return sCtrl[f] == 0 || sCtrl[f] == 1 ? sCtrl[f] : -1;
+    return sCtrl[f] >= 0 && sCtrl[f] <= 3 ? sCtrl[f] : -1;
 }
 
 /* 1 when slot f asks for a human (controllers 1..4, even 3 / 4 that the CPU plays today): such a slot has a view on

@@ -54,11 +54,16 @@ static const struct { const char *name, *label; unsigned bit; int key; int pad; 
     {"rs_left", "Right stick left", 0, 0, -1}, {"rs_right", "Right stick right", 0, 0, -1},
 };
 
-static int sKeys[2][PORT_ACTIONS], sPadBtn[2][PORT_PAD_BUTTONS], sPadSlot[2];
+/* (part 122) four players: the keyboard is players 1 and 2's only (players 3 / 4: controllers only, the user's
+   decision, PADS_3_4.md); each player's controller (padslot_p1..p4: the connected controllers in SDL's order, players
+   3 / 4 the third and fourth by default), its buttons, deadzones and vibration as players 1 / 2 have them. */
+#define PLAYERS 4
+#define KEY_PLAYERS 2
+static int sKeys[PLAYERS][PORT_ACTIONS], sPadBtn[PLAYERS][PORT_PAD_BUTTONS], sPadSlot[PLAYERS];
 /* Per player: the deadzone of the left and of the right stick (-1 = the game's own, as the pad's bytes always were
    passed; 0..PORT_DEADZONE_MAX = a round one of that many percent, stick_bytes below), and vibration (on, strength
    in percent). */
-static int sDeadzone[2][2], sVib[2][2];
+static int sDeadzone[PLAYERS][2], sVib[PLAYERS][2];
 /* What opens and closes the settings window: a key (F1) and a controller button (none), both of the settings
    window's list; and START + SELECT of any controller together, always. */
 static int sOverlayKey = SDL_SCANCODE_F1, sOverlayPad = -1;
@@ -91,11 +96,13 @@ static int range(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; 
 static void load(void) {
     char name[32];
     int p, a;
-    for (p = 0; p < 2; p++) {
+    for (p = 0; p < PLAYERS; p++) {
         defaults(p);
         for (a = 0; a < PORT_ACTIONS; a++) {
             snprintf(name, sizeof(name), "key_p%d_%s", p + 1, kActions[a].name);
-            sKeys[p][a] = Port_Setting(name, sKeys[p][a]);
+            if (p < KEY_PLAYERS) {
+                sKeys[p][a] = Port_Setting(name, sKeys[p][a]);
+            }
             if (a < PORT_PAD_BUTTONS) {
                 snprintf(name, sizeof(name), "pad_p%d_%s", p + 1, kActions[a].name);
                 sPadBtn[p][a] = Port_Setting(name, sPadBtn[p][a]);
@@ -357,10 +364,12 @@ void PortInput_ResetDefaults(int player) { pthread_once(&sLoadOnce, load); defau
 void PortInput_Save(void) {
     char name[32];
     int p, a;
-    for (p = 0; p < 2; p++) {
+    for (p = 0; p < PLAYERS; p++) {
         for (a = 0; a < PORT_ACTIONS; a++) {
             snprintf(name, sizeof(name), "key_p%d_%s", p + 1, kActions[a].name);
-            Port_SettingSave(name, sKeys[p][a]);
+            if (p < KEY_PLAYERS) {
+                Port_SettingSave(name, sKeys[p][a]);
+            }
             if (a < PORT_PAD_BUTTONS) {
                 snprintf(name, sizeof(name), "pad_p%d_%s", p + 1, kActions[a].name);
                 Port_SettingSave(name, sPadBtn[p][a]);
@@ -440,11 +449,158 @@ static void test_pad(void) {
     }
 }
 
+/* (part 122, testing) BT3_VPADS=<n> (1..4): n controllers made by SDL itself ("Test controller 1".."n", in that order
+   the first n of the list: players 1..n by default), the real ones left out. BT3_VPAD="frame:pad:button,..." presses
+   a button of test controller pad (1..n) for 4 frames from that frame (the game's frames: player 1's pad reads; buttons: cross
+   circle square triangle start select up down left right l1 r1); BT3_VPAD_HOLD="frame:pad:button:frames,..." the same
+   held that many frames; BT3_VPAD_UNPLUG="frame:pad,..." pulls test controller pad out then (hot-unplug). Every
+   press is printed ("vpad: ..."). The rest of the program does not know them from real ones. */
+#define VPADS_MAX 4
+static SDL_Joystick *sVpad[VPADS_MAX];
+static SDL_JoystickID sVpadId[VPADS_MAX];
+static int sVpadCount;
+
+static void vpads_attach(void) {
+    const char *n = getenv("BT3_VPADS");
+    int i;
+
+    for (i = 0; n != NULL && i < atoi(n) && i < VPADS_MAX; i++) {
+        SDL_VirtualJoystickDesc desc;
+        char name[32];
+        snprintf(name, sizeof(name), "Test controller %d", i + 1);
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = SDL_strdup(name);
+        sVpadId[i] = SDL_AttachVirtualJoystick(&desc);
+        sVpad[i] = sVpadId[i] != 0 ? SDL_OpenJoystick(sVpadId[i]) : NULL;
+        if (sVpad[i] == NULL) {
+            fprintf(stderr, "bt3: no test controller %d: %s\n", i + 1, SDL_GetError());
+            break;
+        }
+        sVpadCount = i + 1;
+    }
+    if (sVpadCount > 0) {
+        fprintf(stderr, "vpad: %d test controllers attached\n", sVpadCount);
+    }
+}
+
+static int vpad_button(const char *s) {
+    static const struct { const char *name; int b; } k[] = {
+        {"cross", SDL_GAMEPAD_BUTTON_SOUTH}, {"circle", SDL_GAMEPAD_BUTTON_EAST}, {"square", SDL_GAMEPAD_BUTTON_WEST},
+        {"triangle", SDL_GAMEPAD_BUTTON_NORTH}, {"start", SDL_GAMEPAD_BUTTON_START}, {"select", SDL_GAMEPAD_BUTTON_BACK},
+        {"up", SDL_GAMEPAD_BUTTON_DPAD_UP}, {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT},
+        {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT}, {"l1", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"r1", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+    };
+    size_t i;
+    for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        if (strcmp(s, k[i].name) == 0) {
+            return k[i].b;
+        }
+    }
+    return -1;
+}
+
+/* Once a frame (player 1's read): the test controllers' scripted buttons and unplugging. */
+static void vpad_script(void) {
+    static struct { unsigned frame, len; int pad, button; } ev[512];
+    static int count = -1, down[VPADS_MAX][SDL_GAMEPAD_BUTTON_COUNT];
+    static unsigned reads;
+    int i, b, now[VPADS_MAX][SDL_GAMEPAD_BUTTON_COUNT];
+    const char *u;
+
+    if (sVpadCount == 0) {
+        return;
+    }
+    if (count < 0) {
+        int pass;
+        count = 0;
+        for (pass = 0; pass < 2; pass++) {
+            const char *p = pass == 0 ? getenv("BT3_VPAD") : getenv("BT3_VPAD_HOLD"); /* (getenv caches per place: gs_internal.h) */
+            while (p != NULL && *p != 0 && count < 512) { /* frame:pad:button[:frames] (no scanf scansets: msvcrt) */
+                char name[16];
+                unsigned frame, len = 4;
+                int pad, k = 0;
+                const char *e = p;
+                for (frame = 0; *e >= '0' && *e <= '9'; e++) {
+                    frame = frame * 10 + (unsigned)(*e - '0');
+                }
+                if (*e != ':') {
+                    break;
+                }
+                for (pad = 0, e++; *e >= '0' && *e <= '9'; e++) {
+                    pad = pad * 10 + (*e - '0');
+                }
+                if (*e != ':') {
+                    break;
+                }
+                for (p = e + 1; *p != 0 && *p != ':' && *p != ',' && k < 15; p++) {
+                    name[k++] = *p;
+                }
+                name[k] = 0;
+                if (pass == 1 && *p == ':') {
+                    for (len = 0, p++; *p >= '0' && *p <= '9'; p++) {
+                        len = len * 10 + (unsigned)(*p - '0');
+                    }
+                }
+                if (pad >= 1 && pad <= VPADS_MAX && vpad_button(name) >= 0) {
+                    ev[count].frame = frame;
+                    ev[count].len = len;
+                    ev[count].pad = pad - 1;
+                    ev[count++].button = vpad_button(name);
+                }
+                while (*p != 0 && *p != ',') {
+                    p++;
+                }
+                if (*p == ',') { p++; }
+            }
+        }
+        fprintf(stderr, "vpad: %d scripted presses\n", count);
+    }
+    reads++; /* (the frame: player 1's pad reads, one a game frame) */
+    memset(now, 0, sizeof(now));
+    for (i = 0; i < count; i++) {
+        if (reads >= ev[i].frame && reads < ev[i].frame + ev[i].len) {
+            now[ev[i].pad][ev[i].button] = 1;
+        }
+    }
+    for (i = 0; i < sVpadCount; i++) {
+        for (b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+            if (sVpad[i] != NULL && now[i][b] != down[i][b]) {
+                SDL_SetJoystickVirtualButton(sVpad[i], b, now[i][b] != 0);
+                if (now[i][b]) {
+                    fprintf(stderr, "vpad: frame %u, test controller %d presses button %d\n", reads, i + 1, b);
+                }
+                down[i][b] = now[i][b];
+            }
+        }
+    }
+    for (u = getenv("BT3_VPAD_UNPLUG"); u != NULL && *u != 0;) {
+        unsigned frame;
+        int pad, used = 0;
+        if (sscanf(u, "%u:%d%n", &frame, &pad, &used) != 2) {
+            break;
+        }
+        if (frame == reads && pad >= 1 && pad <= sVpadCount && sVpad[pad - 1] != NULL) {
+            SDL_CloseJoystick(sVpad[pad - 1]);
+            sVpad[pad - 1] = NULL;
+            SDL_DetachVirtualJoystick(sVpadId[pad - 1]);
+            fprintf(stderr, "vpad: frame %u, test controller %d unplugged\n", reads, pad);
+        }
+        u += used;
+        if (*u == ',') { u++; }
+    }
+    SDL_UpdateJoysticks();
+}
+
 /* The connected controllers, in SDL's order (the order the settings window lists them in), kept open. */
 #define MAX_PADS 8
 static struct { SDL_JoystickID id; SDL_Gamepad *pad; } sOpen[MAX_PADS];
 static SDL_JoystickID sIds[MAX_PADS];
 static int sIdCount, sInit;
+static SDL_JoystickID sSticky[PLAYERS];                 /* (part 122) the controller each player holds: pad_of */
+static int sStickySlot[PLAYERS] = {-2, -2, -2, -2};    /* ... got for this F1 choice (another choice: again from the list) */
 
 static void pads_refresh(void) {
     static unsigned calls;
@@ -452,19 +608,45 @@ static void pads_refresh(void) {
     int n = 0, i, k;
 
     if (!sInit) {
+        if (getenv("BT3_VPADS") != NULL) { /* (testing: the test controllers are read in a window nobody has focused) */
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        }
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);
         sInit = 1;
         test_pad();
+        vpads_attach();
     } else if (calls++ % 120 != 0) { /* look for plugged and unplugged controllers about once a second */
         return;
     }
     ids = SDL_GetGamepads(&n);
-    sIdCount = 0;
-    for (i = 0; ids != NULL && i < n && sIdCount < MAX_PADS; i++) {
-        if (sTestPad != NULL && !SDL_IsJoystickVirtual(ids[i])) {
-            continue; /* (a test is never felt on a real controller) */
+    {   /* (part 122) the list as SDL orders it, said on stderr when it changes: which controller is which player */
+        static SDL_JoystickID said[MAX_PADS];
+        static int saidCount = -1;
+        int changed = 0;
+        sIdCount = 0;
+        for (i = 0; ids != NULL && i < n && sIdCount < MAX_PADS; i++) {
+            if ((sTestPad != NULL || sVpadCount > 0) && !SDL_IsJoystickVirtual(ids[i])) {
+                continue; /* (a test is never felt on a real controller) */
+            }
+            changed |= sIdCount >= saidCount || said[sIdCount] != ids[i];
+            said[sIdCount] = ids[i];
+            sIds[sIdCount++] = ids[i];
         }
-        sIds[sIdCount++] = ids[i];
+        if (changed || sIdCount != saidCount) {
+            int p;
+            saidCount = sIdCount;
+            fprintf(stderr, "bt3: controllers: %d connected\n", sIdCount);
+            for (i = 0; i < sIdCount; i++) {
+                const char *nm = SDL_GetGamepadNameForID(sIds[i]);
+                fprintf(stderr, "bt3:   controller %d: %s ->", i + 1, nm != NULL ? nm : "?");
+                for (p = 0; p < PLAYERS; p++) { /* (the controller a player holds, else its place in the list: pad_of) */
+                    if (sStickySlot[p] == sPadSlot[p] && sSticky[p] != 0 ? sSticky[p] == sIds[i] : sPadSlot[p] == i) {
+                        fprintf(stderr, " player %d", p + 1);
+                    }
+                }
+                fprintf(stderr, "\n");
+            }
+        }
     }
     SDL_free(ids);
     for (k = 0; k < MAX_PADS; k++) { /* close the ones that are gone */
@@ -492,13 +674,57 @@ static void pads_refresh(void) {
     }
 }
 
+/* (part 122) A player keeps the controller it got (by SDL's id of it, not its place in the list): pulling one controller
+   out no longer moves the controllers after it to other players (four players: controller 3 out, player 3 had got
+   controller 4). The player whose controller is gone has none until one comes that no other player has (a controller
+   plugged in again: a new id, it goes to that player). Choosing a controller in F1 starts again from the list's place. */
+static int id_connected(SDL_JoystickID id) {
+    int i;
+    for (i = 0; i < sIdCount; i++) {
+        if (sIds[i] == id) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int id_held_by_other(SDL_JoystickID id, int player) {
+    int p;
+    for (p = 0; p < PLAYERS; p++) {
+        if (p != player && sStickySlot[p] == sPadSlot[p] && sSticky[p] == id && id_connected(id)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static SDL_Gamepad *pad_of(int player) {
-    int slot = sPadSlot[player], k;
-    if (slot < 0 || slot >= sIdCount) {
+    int slot = sPadSlot[player], k, i;
+    SDL_JoystickID id = 0;
+
+    if (slot < 0) {
         return NULL;
     }
+    if (sStickySlot[player] == slot && sSticky[player] != 0) {
+        if (id_connected(sSticky[player])) {
+            id = sSticky[player];
+        } else { /* (its controller is gone: the first one no other player has, or none) */
+            for (i = 0; i < sIdCount && id == 0; i++) {
+                if (!id_held_by_other(sIds[i], player)) {
+                    id = sIds[i];
+                }
+            }
+        }
+    } else if (slot < sIdCount) {
+        id = sIds[slot];
+    }
+    if (id == 0) {
+        return NULL;
+    }
+    sSticky[player] = id;
+    sStickySlot[player] = slot;
     for (k = 0; k < MAX_PADS; k++) {
-        if (sOpen[k].pad != NULL && sOpen[k].id == sIds[slot]) {
+        if (sOpen[k].pad != NULL && sOpen[k].id == id) {
             return sOpen[k].pad;
         }
     }
@@ -604,7 +830,7 @@ static void clash_square(int socket, unsigned *btn, unsigned char *lx, unsigned 
     extern void *BtlChar_FindByObjId(int objId); /* the game: the fighter of a side, NULL outside a fight */
     extern int BtlAct_GetCurrent(void *chr);     /* its action */
     extern int Port_NetActive(void), Port_NetMe(void);
-    static int dir[2], was[2], credit[2]; /* (credit: quarters of a point owed beyond the press's own) */
+    static int dir[PLAYERS], was[PLAYERS], credit[PLAYERS]; /* (credit: quarters of a point owed beyond the press's own) */
     int side = Port_NetActive() ? Port_NetMe() : socket, in = 0, down = (*btn & B_SQUARE) != 0, extra = 0;
     void *chr;
 
@@ -818,7 +1044,7 @@ static struct {
     Uint64 cost; /* the controller's longest call, ns (0: never slow) */
     int stalls;  /* its calls of RUMBLE_OFF_NS or more */
     int off;     /* the controller held the game up: nothing more is sent to it */
-} sRumble[2];
+} sRumble[PLAYERS];
 
 static void rumble_send(int player, SDL_Gamepad *g, Uint16 low, Uint16 high, int why) {
     Uint64 now = SDL_GetTicks(), gap, took;
@@ -903,7 +1129,7 @@ void Port_PadVibrate(int socket, int small, int large) {
     int player = socket, why = 0;
     unsigned low, high;
 
-    if (!sInit || gPortResim || socket < 0 || socket > 1) {
+    if (!sInit || gPortResim || socket < 0 || socket >= PLAYERS) {
         return;
     }
     if (Port_NetActive()) {
@@ -985,7 +1211,7 @@ static bool SDLCALL press_watch(void *unused, SDL_Event *ev) {
     return true;
 }
 static void press_age(int socket, unsigned btn) {
-    static unsigned prev[2];
+    static unsigned prev[PLAYERS];
     static int on = -1;
     if (on < 0) {
         on = getenv("BT3_LAG_LOG") != NULL;
@@ -1013,7 +1239,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     SDL_Gamepad *g;
     int a;
 
-    if (!GsGpu_Enabled() || socket < 0 || socket > 1) {
+    if (!GsGpu_Enabled() || socket < 0 || socket >= PLAYERS) {
         return 0;
     }
     pthread_once(&sLoadOnce, load);
@@ -1062,7 +1288,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     }
     /* the settings window takes the keyboard while it is open, and the online chat while a line is typed (the
        controller still plays then) */
-    if (!gPortOverlayOpen && !gPortChatTyping && !sKeySwallow) {
+    if (!gPortOverlayOpen && !gPortChatTyping && !sKeySwallow && socket < KEY_PLAYERS) { /* (players 3 / 4: no keys) */
         const bool *ks = SDL_GetKeyboardState(NULL);
         const int *k = sKeys[socket];
         for (a = 0; a < PORT_PAD_BUTTONS; a++) {
@@ -1083,6 +1309,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     }
     if (socket == 0) {
         btn |= script_buttons();
+        vpad_script();
     }
     if (socket == 0 && getenv("BT3_STICK_TEST") != NULL) { /* the numbers, once: what was read, what was passed, what the game has */
         static const char *const dirs[5] = {"-", "up", "down", "left", "right"};

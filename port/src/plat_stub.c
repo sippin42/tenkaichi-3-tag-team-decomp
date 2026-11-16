@@ -494,8 +494,12 @@ int scePad2GetButtonProfile(int socket, unsigned char *profile) {
 extern int Port_PadRead(int socket, unsigned char *data);
 
 /* Recording and playing back a whole session's controller input:
-       BT3_PAD_REC=<file>    every pad read of this run is appended to the file (18 bytes per read, both ports)
+       BT3_PAD_REC=<file>    every pad read of this run is appended to the file (18 bytes per read, all four ports)
        BT3_PAD_PLAY=<file>   the reads are answered from the file instead; after its end the pads are idle
+   (part 122) File format: version 2 starts with a 16-byte header, "BT3PAD2" and a 0, then the number of ports
+   recorded per frame (little-endian 32 bits: 4) and 4 zero bytes; then per frame one 18-byte read of each recorded
+   port in order. A file without the header is version 1: two ports per frame (every recording before part 122, and
+   the tests' hand-made pads): it plays as before, ports 2 / 3 (players 3 / 4) idle.
    The game reads the pads a fixed number of times per vertical blank and everything else is deterministic, so a
    recording made from the title screen replays the same menus and the same fight, with or without a window
    (given the same save folder to start from). For reproducing what a player saw. */
@@ -505,8 +509,12 @@ PORT_HOST static int sPadFilesTried = 0;
 /* Where the playback of a pad recording stands, and going back there (the state save / restore test re-runs
    frames: they have to get the same input again). */
 long Port_PadPlayPos(void) { return sPadPlay != NULL ? ftell(sPadPlay) : -1; }
+/* The ports a pad recording being played has per frame (2 for a version-1 file), and where its frames start. */
+PORT_HOST static int sPadPlayPorts = 2;
+PORT_HOST static long sPadPlayStart = 0;
+#define PAD_REC_PORTS 4
 /* (a position of -1 was taken before the file was open: its start) */
-void Port_PadPlaySeek(long pos) { if (sPadPlay != NULL) { fseek(sPadPlay, pos >= 0 ? pos : 0, SEEK_SET); } }
+void Port_PadPlaySeek(long pos) { if (sPadPlay != NULL) { fseek(sPadPlay, pos >= 0 ? pos : sPadPlayStart, SEEK_SET); } }
 
 /* The pads as the game last read them (for BT3_PAD_TABLE, below). */
 static unsigned char sPadLast[2][18] = {{0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80}, {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80}};
@@ -525,7 +533,11 @@ int scePad2Read(int socket, unsigned char *data) {
         }
         Port_LagMark('R');
     }
-    if (Port_NetActive()) {
+    if (Port_NetActive() && socket >= 2) { /* (part 122: online carries two pads; players 3 / 4 are idle there) */
+        static const unsigned char idle[18] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
+        memcpy(data, idle, 18);
+        n = 18;
+    } else if (Port_NetActive()) {
         Port_NetInput(socket, data); /* both pads come from the exchange with the other player */
         n = 18;
     } else {
@@ -548,11 +560,32 @@ static int pad_read(int socket, unsigned char *data) {
         sPadFilesTried = 1;
         if (getenv("BT3_PAD_PLAY") != NULL) {
             sPadPlay = fopen(getenv("BT3_PAD_PLAY"), "rb");
+            if (sPadPlay != NULL) { /* (part 122) version 2: its header says the ports per frame; version 1: two */
+                unsigned char hdr[16];
+                if (fread(hdr, 1, 16, sPadPlay) == 16 && memcmp(hdr, "BT3PAD2", 8) == 0) {
+                    int ports = hdr[8] | hdr[9] << 8 | hdr[10] << 16 | hdr[11] << 24;
+                    sPadPlayPorts = ports >= 1 && ports <= PAD_REC_PORTS ? ports : 2;
+                    sPadPlayStart = 16;
+                } else {
+                    sPadPlayPorts = 2;
+                    sPadPlayStart = 0;
+                }
+                fseek(sPadPlay, sPadPlayStart, SEEK_SET);
+                fprintf(stderr, "bt3: pad recording %s: version %d, %d controller port%s per frame\n", getenv("BT3_PAD_PLAY"),
+                        sPadPlayStart != 0 ? 2 : 1, sPadPlayPorts, sPadPlayPorts == 1 ? "" : "s");
+            }
         } else if (getenv("BT3_PAD_REC") != NULL) {
             sPadRec = fopen(getenv("BT3_PAD_REC"), "wb");
+            if (sPadRec != NULL) { /* (part 122) the version-2 header: four ports per frame */
+                unsigned char hdr[16] = {'B', 'T', '3', 'P', 'A', 'D', '2', 0, PAD_REC_PORTS, 0, 0, 0, 0, 0, 0, 0};
+                fwrite(hdr, 1, 16, sPadRec);
+                fflush(sPadRec);
+            }
         }
     }
-    if (sPadPlay != NULL && !gPortPadPlayOpen && getenv("BT3_PAD_PLAY_MENU") != NULL) {
+    if (sPadPlay != NULL && socket >= sPadPlayPorts) {
+        /* (a port the recording does not have: idle, the file not read) */
+    } else if (sPadPlay != NULL && !gPortPadPlayOpen && getenv("BT3_PAD_PLAY_MENU") != NULL) {
         /* (waiting for the main menu: idle, below) */
     } else if (sPadPlay != NULL) {
         /* After the recording's end the pads are idle (below), for the rest of the run: the keyboard and the
@@ -569,7 +602,7 @@ static int pad_read(int socket, unsigned char *data) {
             fprintf(stderr, "bt3: the recorded input has ended\n");
         }
     } else if (Port_PadRead(socket, data)) {
-        if (sPadRec != NULL) {
+        if (sPadRec != NULL && socket < PAD_REC_PORTS) {
             fwrite(data, 1, 18, sPadRec);
             fflush(sPadRec);
         }
@@ -578,7 +611,7 @@ static int pad_read(int socket, unsigned char *data) {
     data[0] = 0xFF; data[1] = 0xFF;
     for (i = 2; i < 6; i++) { data[i] = 0x80; }
     for (i = 6; i < 18; i++) { data[i] = 0; }
-    if (sPadRec != NULL) {
+    if (sPadRec != NULL && socket < PAD_REC_PORTS) {
         fwrite(data, 1, 18, sPadRec);
         fflush(sPadRec);
     }

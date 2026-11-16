@@ -176,6 +176,10 @@ s32 PauseMenu_SkillListFunc(BtlMenuEvent *ev) {
     if (ev->menu->state == BTL_MENU_STATE_ACTIVE) {
         BtlMenuList *list = &work->list[work->pad];
         u32 pad = gPad[work->pad].gameRepeat;
+#ifdef PORT
+        extern u32 BtlPause_PortMenuRepeat(s32 pad);
+        pad |= BtlPause_PortMenuRepeat(work->pad); /* (part 122: player 3 / 4's buttons too) */
+#endif
         s32 last = list->pages - 1;
         s32 page = list->page;
         s32 move;

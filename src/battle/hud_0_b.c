@@ -732,6 +732,12 @@ s32 BtlMenu_Update(s32 which, BtlMenu *parent, BtlMenu *menu, s32 pad) {
         goto end;
     }
     press = gPad[pad].gamePressed;
+#ifdef PORT
+    {   /* (part 122) player 3 / 4 who opened the pause drives its side's menu too (hud_e_d.c) */
+        extern u32 BtlPause_PortMenuPressed(s32 pad);
+        press |= BtlPause_PortMenuPressed(pad);
+    }
+#endif
     if (BtlMenu_IsSkillList(menu)) {
         gBtlMenu->skillList = 1;
     }

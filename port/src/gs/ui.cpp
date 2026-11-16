@@ -2201,15 +2201,20 @@ static void sticks_panel(int player) {
 }
 
 static void controls_tab(void) {
-    static int player;
+    static int player = getenv("BT3_UI_PLAYER") != NULL ? (atoi(getenv("BT3_UI_PLAYER")) - 1) & 3 : 0; // (testing: open on player n)
     char label[96];
     int count = 0;
 
-    ImGui::RadioButton("Player 1", &player, 0);
-    UiA11y_Radio(player == 0);
-    ImGui::SameLine();
-    ImGui::RadioButton("Player 2", &player, 1);
-    UiA11y_Radio(player == 1);
+    // (part 122) players 3 and 4: controllers only (the keyboard is players 1 and 2's)
+    for (int pl = 0; pl < 4; pl++) {
+        char name[16];
+        snprintf(name, sizeof(name), "Player %d", pl + 1);
+        if (pl > 0) {
+            ImGui::SameLine();
+        }
+        ImGui::RadioButton(name, &player, pl);
+        UiA11y_Radio(player == pl);
+    }
     int *slot = PortInput_PadSlot(player), *keys = PortInput_Keys(player), *pads = PortInput_PadButtons(player);
     SDL_JoystickID *ids = SDL_GetGamepads(&count);
     if (*slot < 0) {
@@ -2249,14 +2254,15 @@ static void controls_tab(void) {
         static const char *const kWho[4] = {"Fighter 1 (player 1)", "Fighter 2 (player 2)", "Fighter 3 (player 1's partner)",
                                             "Fighter 4 (player 2's partner)"};
         static const char *const kKey[4] = {"test_pad_actor0", "test_pad_actor1", "test_pad_actor2", "test_pad_actor3"};
-        static const char *const kPad[4] = {"As the game sets it", "Controller 1", "Controller 2", "CPU"};
-        static const int kVal[4] = {-1, 0, 1, 9};
+        // (part 122: players 3 / 4's controllers too)
+        static const char *const kPad[6] = {"As the game sets it", "Controller 1", "Controller 2", "Controller 3", "Controller 4", "CPU"};
+        static const int kVal[6] = {-1, 0, 1, 2, 3, 9};
         for (int f = 0; f < 4; f++) {
             int v = Port_Setting(kKey[f], -1);
-            int cur = v == 0 ? 1 : v == 1 ? 2 : v == 9 ? 3 : 0;
+            int cur = v >= 0 && v <= 3 ? v + 1 : v == 9 ? 5 : 0;
             ImGui::SetNextItemWidth(U(220.0f));
             if (ImGui::BeginCombo(kWho[f], kPad[cur])) {
-                for (int k = 0; k < 4; k++) {
+                for (int k = 0; k < 6; k++) {
                     if (ImGui::Selectable(kPad[k], cur == k)) {
                         Port_SettingSave(kKey[f], kVal[k]);
                         Port_SettingsWrite();
@@ -2321,9 +2327,14 @@ static void controls_tab(void) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(PortInput_ActionLabel(a));
             ImGui::TableNextColumn();
-            snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : keys[a] > 0 ? SDL_GetScancodeName((SDL_Scancode)keys[a]) : "-", a);
-            if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
-                capture(1, player, a);
+            if (player >= 2) { // (part 122: players 3 / 4 play with a controller only)
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled(a == 0 ? "controller only" : "-");
+            } else {
+                snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : keys[a] > 0 ? SDL_GetScancodeName((SDL_Scancode)keys[a]) : "-", a);
+                if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
+                    capture(1, player, a);
+                }
             }
             ImGui::TableNextColumn();
             if (a < PORT_PAD_BUTTONS) {

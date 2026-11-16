@@ -393,7 +393,7 @@ void BtlChar_Reset(BtlMgrChr *chr) {
                 tp = Bt3Match_Pad(chr->index) >= 0 ? Bt3Match_Pad(chr->index) : 9;
             }
         }
-        if (tp == 0 || tp == 1) {
+        if (tp >= 0 && tp <= 3) { /* (part 122: controllers 3 / 4 too) */
             chr->injectOn = 0;
             chr->pad = tp;
         } else if (tp == 9) {

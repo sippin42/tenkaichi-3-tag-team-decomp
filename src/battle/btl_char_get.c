@@ -221,7 +221,7 @@ Vec4 *BtlChar_GetPos(BtlCharGetChr *chr) {
 
 /* The fighter's controller. */
 Pad *BtlChar_GetPad(BtlCharGetChr *chr) {
-    return &gPad[chr->pad];
+    return PAD_AT(chr->pad); /* (part 122: pads 2 / 3 on the PC build) */
 }
 
 /* 1 while the fighter's freeze counter is running. */

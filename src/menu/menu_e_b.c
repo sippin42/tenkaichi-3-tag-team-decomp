@@ -42,6 +42,9 @@ extern void Bt3Match_ClearRuntime(void);
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
 extern void Port_SettingsWrite(void);
+extern s32 PortTt_SlotCtrl(s32 f);
+extern void PortTt_TeamJoinPoll(void);
+extern void PortTt_TeamOverlay(void);
 #define TS_TT_KEYS 5
 static const char *const kTsTtKey[TS_TT_KEYS] = { "col", "row", "form", "plate", "color" };
 
@@ -1444,6 +1447,9 @@ void TeamSel_Draw(void) {
         Flash_Draw(&gTeamSel->flash[i]);
     }
     Port_MenuMovie(0);
+    if (!(gTeamSel->flags & TEAMSEL_STAGE)) {
+        PortTt_TeamOverlay(); /* (part 122: "Press START to join", "Player 3 joined!") */
+    }
 #else
     for (i = 0; i < TEAMSEL_FLASH_NUM; i++) {
         Flash_Draw(&gTeamSel->flash[i]);
@@ -1522,6 +1528,37 @@ void TeamSel_Update(void) {
 }
 
 /* The side pad i is choosing for, that side's work, and the member under its cursor. */
+#ifdef PORT
+/* (part 122) Whose buttons drive a side in the Tag Team menu's team select: the side's pad as in the game, except for its
+   second slot when a player of its own plays it (the mode's, or one who joined with START): that player picks it
+   (grid, form, plates), and on the slot bar with the cursor on that slot both that player and the side's own pad
+   answer. Out of the Tag Team menu: the game's pad, always. */
+static Pad sPortTsMix;
+
+static Pad *TeamSel_PortPad(s32 i) {
+    s32 s = i + gTeamSel->base;
+    s32 k;
+
+    if (!PortTt_TeamActive() || s < 0 || s > 1 || gTeamSel->side[s]->cur != 1) {
+        return &gPad[i];
+    }
+    k = PortTt_SlotCtrl(s + 2);
+    if (k < 0 || k >= PORT_PAD_COUNT || k == i) {
+        return &gPad[i];
+    }
+    if (gTeamSel->side[s]->state != TEAMSEL_ST_TEAM) {
+        return PAD_AT(k);
+    }
+    sPortTsMix = gPad[i];
+    sPortTsMix.gameHeld |= PAD_AT(k)->gameHeld;
+    sPortTsMix.gamePressed |= PAD_AT(k)->gamePressed;
+    sPortTsMix.gameRepeat |= PAD_AT(k)->gameRepeat;
+    return &sPortTsMix;
+}
+#define TS_PAD(i) (*TeamSel_PortPad(i))
+#else
+#define TS_PAD(i) gPad[i]
+#endif
 #define CUR_N (i + gTeamSel->base)
 #define CUR_SIDE (gTeamSel->side[i + gTeamSel->base])
 #define CUR_MEMBER (gTeamSel->side[i + gTeamSel->base]->member[gTeamSel->side[i + gTeamSel->base]->cur])
@@ -1567,6 +1604,11 @@ f32 TeamSel_Input(s32 *result) {
         }
         gTeamSel->flags |= TEAMSEL_STARTED;
     }
+#ifdef PORT
+    if (!(gTeamSel->flags & TEAMSEL_STAGE)) {
+        PortTt_TeamJoinPoll(); /* (part 122: START to join) */
+    }
+#endif
 
     if (gTeamSel->flags & TEAMSEL_STAGE) {
         switch (gTeamSel->stage->state) {
@@ -1712,21 +1754,21 @@ f32 TeamSel_Input(s32 *result) {
             }
             switch (CUR_SIDE->state) {
             case TEAMSEL_ST_GRID:
-                if (gPad[i].gameRepeat & 1) {
+                if (TS_PAD(i).gameRepeat & 1) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_off_start");
                     ChrGrid_MoveLeft(gTeamSel->cells[CUR_N], &CUR_MEMBER.col, CUR_MEMBER.row);
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_on_start");
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.col];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 0);
-                } else if (gPad[i].gameRepeat & 2) {
+                } else if (TS_PAD(i).gameRepeat & 2) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_off_start");
                     ChrGrid_MoveRight(gTeamSel->cells[CUR_N], &CUR_MEMBER.col, CUR_MEMBER.row);
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CHIP, "fl_on_start");
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.col];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 0);
-                } else if (gPad[i].gameRepeat & 8) {
+                } else if (TS_PAD(i).gameRepeat & 8) {
                     if (gTeamSel->rows[CUR_N] < 2) {
                         continue;
                     }
@@ -1739,7 +1781,7 @@ f32 TeamSel_Input(s32 *result) {
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.col];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 2);
-                } else if (gPad[i].gameRepeat & 4) {
+                } else if (TS_PAD(i).gameRepeat & 4) {
                     if (gTeamSel->rows[CUR_N] < 2) {
                         continue;
                     }
@@ -1752,7 +1794,7 @@ f32 TeamSel_Input(s32 *result) {
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.col];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 1);
-                } else if (gPad[i].gamePressed & 0x200) {
+                } else if (TS_PAD(i).gamePressed & 0x200) {
                     if (CUR_CELL.id == TS_RANDOM) {
                         /* random: straight to the plates; the character is drawn when the costume is confirmed */
                         Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_custom_in", 1);
@@ -1818,7 +1860,7 @@ f32 TeamSel_Input(s32 *result) {
                     } else {
                         Snd_PlaySe(1, 7);
                     }
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     CUR_SIDE->mask = 0;
                     if (CUR_SIDE->memberCount != 0) {
                         /* back to the member list; the member is as it was */
@@ -1856,21 +1898,21 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_FORM:
-                if (gPad[i].gameRepeat & 1) {
+                if (TS_PAD(i).gameRepeat & 1) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_off_start");
                     ChrGrid_PrevForm(CUR_SIDE->chip[0], &CUR_MEMBER.form);
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_on_start");
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.form];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 0);
-                } else if (gPad[i].gameRepeat & 2) {
+                } else if (TS_PAD(i).gameRepeat & 2) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_off_start");
                     ChrGrid_NextForm(CUR_SIDE->chip[0], &CUR_MEMBER.form);
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_on_start");
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.form];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 0);
-                } else if (gPad[i].gamePressed & 0x200) {
+                } else if (TS_PAD(i).gamePressed & 0x200) {
                     if (!TeamSel_FitsDp(CUR_N, CUR_SIDE->chara)) {
                         Snd_PlaySe(1, 7);
                     } else if (!TeamSel_IsCharaFree(CUR_N, CUR_SIDE->chara)) {
@@ -1894,7 +1936,7 @@ f32 TeamSel_Input(s32 *result) {
                         CUR_SIDE->state = TEAMSEL_ST_PLATE;
                         Snd_PlaySe(1, 1);
                     }
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     CUR_SIDE->flags ^= TEAMSEL_SIDE_FORM;
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_form", 1);
                     CUR_SIDE->mask = 1;
@@ -1918,7 +1960,7 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_PLATE:
-                if (gPad[i].gameRepeat & 8) {
+                if (TS_PAD(i).gameRepeat & 8) {
                     if (gTeamSel->plateCount[CUR_N] < 2) {
                         continue;
                     }
@@ -1929,7 +1971,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
                     Snd_PlaySe(1, 0);
-                } else if (gPad[i].gameRepeat & 4) {
+                } else if (TS_PAD(i).gameRepeat & 4) {
                     if (gTeamSel->plateCount[CUR_N] < 2) {
                         continue;
                     }
@@ -1940,7 +1982,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
                     Snd_PlaySe(1, 0);
-                } else if (gPad[i].gamePressed & ((CUR_N == 0) ? 2 : 1)) {
+                } else if (TS_PAD(i).gamePressed & ((CUR_N == 0) ? 2 : 1)) {
                     /* towards the middle of the screen: look at the item set of the plate */
                     if (CUR_MEMBER.plate <= 0) {
                         continue;
@@ -1957,13 +1999,13 @@ f32 TeamSel_Input(s32 *result) {
                         CUR_SIDE->flags |= TEAMSEL_SIDE_PANEL;
                         CUR_SIDE->state = TEAMSEL_ST_PANEL;
                     }
-                } else if (gPad[i].gamePressed & 0x200) {
+                } else if (TS_PAD(i).gamePressed & 0x200) {
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_color_in", 1);
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_ok");
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_on_start");
                     CUR_SIDE->state = TEAMSEL_ST_COLOR;
                     Snd_PlaySe(1, 1);
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_custom_cansel", 1);
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_off_start");
                     if (CUR_SIDE->flags & TEAMSEL_SIDE_FORM) {
@@ -1995,7 +2037,7 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_PANEL_HELP:
-                if (gPad[i].gamePressed & 0x600) {
+                if (TS_PAD(i).gamePressed & 0x600) {
                     ItemHelp_Close();
                     CUR_SIDE->state = TEAMSEL_ST_PANEL;
                     Snd_PlaySe(1, 2);
@@ -2003,7 +2045,7 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_COLOR:
-                if (gPad[i].gameRepeat & 1) {
+                if (TS_PAD(i).gameRepeat & 1) {
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_off_start");
                     CUR_MEMBER.color--;
                     if (CUR_MEMBER.color < 0) {
@@ -2011,7 +2053,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_on_start");
                     Snd_PlaySe(1, 0);
-                } else if (gPad[i].gameRepeat & 2) {
+                } else if (TS_PAD(i).gameRepeat & 2) {
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_off_start");
                     CUR_MEMBER.color++;
                     if (!(CUR_MEMBER.color < gTeamSel->colorCount[CUR_N])) {
@@ -2019,7 +2061,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_on_start");
                     Snd_PlaySe(1, 0);
-                } else if (gPad[i].gamePressed & 0x200) {
+                } else if (TS_PAD(i).gamePressed & 0x200) {
                     /* the member is complete: fix the character and its item set */
                     CUR_SIDE->mask = 0;
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_color_ok", 1);
@@ -2100,7 +2142,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     CUR_SIDE->state = TEAMSEL_ST_TEAM;
                     Snd_PlaySe(1, 1);
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_color_cansel", 1);
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_COLOR_PLATE, "fl_off_start");
                     TeamSel_ClipGoto(CUR_N + 5, CUR_N, TEAMSEL_CLIP_CUSTOM_PLATE, "fl_on_start");
@@ -2110,7 +2152,7 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_TEAM:
-                if (gPad[i].gameRepeat & 1) {
+                if (TS_PAD(i).gameRepeat & 1) {
                     TeamSel_ClipGoto(CUR_N + 1, CUR_N, TEAMSEL_CLIP_TEAM, "fl_off_start");
                     CUR_SIDE->cur--;
                     if (CUR_SIDE->cur < 0) {
@@ -2131,7 +2173,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(1, 0);
-                } else if (gPad[i].gameRepeat & 2) {
+                } else if (TS_PAD(i).gameRepeat & 2) {
                     TeamSel_ClipGoto(CUR_N + 1, CUR_N, TEAMSEL_CLIP_TEAM, "fl_off_start");
                     CUR_SIDE->cur++;
                     if (CUR_SIDE->cur > TS_CUR_MENU) {
@@ -2152,7 +2194,7 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(1, 0);
-                } else if (gPad[i].gamePressed & 0x200) {
+                } else if (TS_PAD(i).gamePressed & 0x200) {
                     if (CUR_SIDE->cur != TS_CUR_MENU) {
                         /* choose (or change) the member under the cursor */
                         TeamSel_SumCost(CUR_N, 1);
@@ -2185,7 +2227,7 @@ f32 TeamSel_Input(s32 *result) {
                     } else {
                         Snd_PlaySe(1, 7);
                     }
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     /* remove a member */
                     if (CUR_SIDE->memberCount == 1) {
                         Flash_GotoLabel(&gTeamSel->flash[CUR_N + 1], "fl_out", 1);
@@ -2218,21 +2260,21 @@ f32 TeamSel_Input(s32 *result) {
                 break;
 
             case TEAMSEL_ST_CUSTOM:
-                if (gPad[i].gameRepeat & 1) {
+                if (TS_PAD(i).gameRepeat & 1) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
                     ChrGrid_MoveLeft(gTeamSel->custom[CUR_N], &CUR_MEMBER.customCol, CUR_MEMBER.customRow);
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_on_start");
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.customCol];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 0);
-                } else if (gPad[i].gameRepeat & 2) {
+                } else if (TS_PAD(i).gameRepeat & 2) {
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
                     ChrGrid_MoveRight(gTeamSel->custom[CUR_N], &CUR_MEMBER.customCol, CUR_MEMBER.customRow);
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_on_start");
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.customCol];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 0);
-                } else if (gPad[i].gameRepeat & 8) {
+                } else if (TS_PAD(i).gameRepeat & 8) {
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_reel_down", 1);
                     CUR_SIDE->mask = 1;
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
@@ -2242,7 +2284,7 @@ f32 TeamSel_Input(s32 *result) {
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.customCol];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 2);
-                } else if (gPad[i].gameRepeat & 4) {
+                } else if (TS_PAD(i).gameRepeat & 4) {
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_reel_up", 1);
                     CUR_SIDE->mask = 1;
                     TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_CUSTOM_CHIP, "fl_off_start");
@@ -2252,7 +2294,7 @@ f32 TeamSel_Input(s32 *result) {
                     CUR_SIDE->chara = CUR_SIDE->chip[0][CUR_MEMBER.customCol];
                     TeamSel_RequestFace(CUR_N);
                     Snd_PlaySe(2, 1);
-                } else if (gPad[i].gamePressed & 0x200) {
+                } else if (TS_PAD(i).gamePressed & 0x200) {
                     if (!TeamSel_FitsDp(CUR_N, CUR_SIDE->chara)) {
                         Snd_PlaySe(1, 7);
                     } else if (CUR_CUSTOM_CELL.formCount != 0) {
@@ -2283,7 +2325,7 @@ f32 TeamSel_Input(s32 *result) {
                     } else {
                         Snd_PlaySe(1, 7);
                     }
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     CUR_SIDE->flags ^= TEAMSEL_SIDE_CUSTOM;
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 3], "fl_form", 1);
                     CUR_SIDE->mask = 1;
@@ -2309,7 +2351,7 @@ f32 TeamSel_Input(s32 *result) {
                     gTeamSel->flags |= TEAMSEL_STAGE;
                     gTeamSel->faceMask = 1;
                     gTeamSel->stage->state = TEAMSEL_STAGE_GRID;
-                } else if (gPad[i].gamePressed & 0x400) {
+                } else if (TS_PAD(i).gamePressed & 0x400) {
                     /* two pads: reopen this side's team while the other is still choosing */
                     Flash_GotoLabel(&gTeamSel->flash[CUR_N + 1], "fl_fast_in", 1);
                     TeamSel_ClipGoto(CUR_N + 1, CUR_N, TEAMSEL_CLIP_TEAM, "fl_on_start");
