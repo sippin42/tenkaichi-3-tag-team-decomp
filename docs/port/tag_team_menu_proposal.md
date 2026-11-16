@@ -530,6 +530,35 @@ Left (with my recommendation):
   is printed every time players 3 / 4 (or a player off its side's port) pause.
 - SYNCTEST: 0 diffs, 64 points compared (p54sync_on) and 78 (p43sync_off), 520 s each, one at a time.
 
+## 7h. Part 124: fixed leaders + START to join
+
+- The Tag Team modes around FIXED leaders and START to join (the user's decision; src/menu/port_ttmenu.c only):
+  | Plate | Window | Team A (leader) | Team B (leader) | Who can join (START) | Filled by the COM |
+  |---|---|---|---|---|---|
+  | 1P VS COM | none: straight to the character select | player 1 (controller 1) | COM | controllers 2, 3, 4 -> team A's partner (one place: max 2 a side) | team B, and team A's partner while nobody joined |
+  | 1P VS 2P > Players vs Players | rows: Players vs Players, Free-for-all (grey, p125), 3 vs 3 (grey) | player 1 | player 2 | controllers 3 / 4: the first -> team A's partner, the second -> team B's; a freed place goes to the next joiner, A first | the partners nobody took |
+  | COM VS COM > Team | rows: Team, Free-for-all (grey, p125), 3 vs 3 (grey) | COM | COM | nobody | everything |
+  Players 1 / 2 of Players vs Players are fixed: they cannot join or leave. START again (before the fight) gives a joined
+  place back to the COM. A side cannot END with fewer fighters than its humans (the game's "not allowed" sound). START
+  from a controller that may join when every place it could take is taken: "Team full" / "Teams full" (the notices'
+  look). Leaders pick their side's COM slots as before; a joined player picks its own slot.
+- Removed: the rows 1 Player, 2 Players one team, 3 Players (1P VS COM has no window now), Player + COM a side and 2
+  Players a side (now just Players vs Players). Remembered rows (tt_mode0..2) that are gone or grey fall back to the
+  first row (old settings files keep working); the tt_ts* picks are kept.
+- The message window: each plate has its own line (the guides' voiced line is not said in the Tag Team menu: it would
+  not match): 1P VS COM "You lead your team against the COM. Friends join your team: START.", 1P VS 2P "Players 1 and 2
+  lead a team each. Players 3 and 4 join: START.", COM VS COM "Watch two COM teams fight. (up to two fighters a side)";
+  the rows: the same for Players vs Players, the old lines for Team and the grey rows.
+- A 3rd row stays in the 1P VS 2P window (3 vs 3, grey) because the game's window has three row plates: an empty plate
+  would look broken. (The user's later idea of 3 humans vs 3 COM fits there.)
+- Tested (light, as asked): one short run per branch with recorded virtual pads: 1P VS COM (player 2 joined team A,
+  fight, K.O., end menu Return to Character Select -> the team select, no crash); Players vs Players (players 3 / 4
+  joined A / B, fight with slots {0, 1, 2, 3}); COM VS COM Team (a controller's START ignored, fight). Builds 103 stubs,
+  smoke passed. SYNCTEST skipped: only the Tag Team menu's PORT code changed (port_ttmenu.c, menu-side only: nothing the
+  battle simulation, tagteam=0 or the vanilla Duel runs).
+- NOT tested: freeing a place and re-joining, "Team full", controller 2 pressing START in Players vs Players, real
+  controllers.
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
