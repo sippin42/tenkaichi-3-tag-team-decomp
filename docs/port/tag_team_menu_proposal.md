@@ -504,6 +504,32 @@ Left (with my recommendation):
   is not seen), hot-plug during a fight with real devices, two identical controllers keeping their order across restarts
   (SDL lists them by connection), rumble on 3 / 4.
 
+## 7g. Part 123: per-player pause, team-wide result menu
+
+- The pause / result menus of a Tag Team fight (src/battle/hud_e_d.c, hud_0.c, hud_0_b.c; nothing changes without the
+  match setup: vanilla Duel and tagteam=0 are the game's).
+- Pause, PER PLAYER: START of any human opens it (players 3 / 4 and a player on a side that is not its own port, e.g.
+  player 2 on team A of "2 Players, one team"). Only the player who opened it drives it (before: that side's port drove
+  it too). "View Skill List" shows THAT player's fighter's list (the fighter its pad plays in the match setup, its real
+  object: hud_0.c PauseMenu_PortSkillObj with BtlPause_PortMenuOwner); checked: player 3 on Krillin saw Krillin's
+  (Afterimage Strike, Expanding Energy Wave, Destructo Disc), player 1 on Goku saw Goku's.
+- Result menu, PER TEAM: the game gives it to a side (the winner's; the human side when the winner is a CPU: part
+  "BtlSeq_SetResultPad"; a draw: the game's own choice of side); every human of that side's TEAM drives it: the side's
+  port and the pads of its fighters. Rule when two of them press: their buttons are joined (OR) in one word, so either
+  can move or confirm; two presses in one frame count as one; the game's own menu engine (one word a frame) does the
+  rest. The Yes / No questions (Return to Character Select ...) are the same engine: the same team. Checked: winners
+  0 + 2, player 3 (pad 3) moved to Return to Character Select, confirmed, Yes; winners 1 + 3, player 4 did the same.
+- The orange title "1P PAUSE" / "2P PAUSE": a PICTURE, not letters. It is the item text of the menus' first row
+  (BtlMenuItem.text per controller port, value -1 / -2 = sheet row 0 / 1, data at 0x2C5190 for the pause menu and
+  0x2C52B8 for the result menu: both use the same two rows), drawn by BtlMenu_DrawPart from sheet entry 0 of the battle
+  menus' sprite sheet (common file, 256 x 32 rows); the menus' data use rows 0..3 only (two more titles of other
+  menus); no menu has a 3P / 4P row and nothing on the disc draws one. So 3P / 4P cannot be made with the game's own
+  look: implemented the fallback the user asked for: the title is the pausing player's fighter's SIDE's: fighters 0 / 2
+  (team A) "1P PAUSE", fighters 1 / 3 (team B) "2P PAUSE"; the result menu shows the side it was given to.
+- Testing: BT3_TRACE_PAUSE=1 prints who opened the pause and whose skill list is shown; "bt3: pause: START of player N"
+  is printed every time players 3 / 4 (or a player off its side's port) pause.
+- SYNCTEST: 0 diffs, 64 points compared (p54sync_on) and 78 (p43sync_off), 520 s each, one at a time.
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
