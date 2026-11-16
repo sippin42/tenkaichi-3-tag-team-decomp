@@ -52,22 +52,30 @@ typedef struct TtMode {
     s32 on;            /* can be chosen in this version */
 } TtMode;
 
+/* (part 124, the user's decision: fixed leaders + START to join) 1P VS COM has no window (its plate goes straight to
+   the character select); 1P VS 2P is Players vs Players; the free-for-all (part 125) and 3 vs 3 stay grey. */
 static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
-    { /* 1P VS COM: players against the computer */
-        {"1 Player", "You and up to one COM ally against|up to two COM. A friend: START to join.", 1},
-        {"2 Players, one team", "Two players on one team (split screen)|against up to two COM.", 1},
-        {"3 Players", "Coming later.|(three screens, more than four fighters)", 0},
+    { /* 1P VS COM: no window (one mode: players against the COM) */
+        {"Players vs COM", "You lead your team against the COM.|Friends join your team: START.", 1},
+        {"", "", 0},
+        {"", "", 0},
     },
     { /* 1P VS 2P: players against players */
-        {"Player + COM a side", "One player on each side, each with|a COM ally. More: START to join.", 1},
-        {"2 Players a side", "Two players on each side (four|controllers, split in four).", 1},
+        {"Players vs Players", "Players 1 and 2 lead a team each.|Players 3 and 4 join: START.", 1},
         {"Free-for-all", "Coming later.|(up to four, each on their own)", 0},
+        {"3 vs 3", "Coming later.|(more than four fighters)", 0},
     },
     { /* COM VS COM */
         {"Team", "Two COM teams, up to two fighters a side.", 1},
-        {"3 vs 3", "Coming later.|(more than four fighters)", 0},
         {"Free-for-all", "Coming later.|(up to four COM, each on its own)", 0},
+        {"3 vs 3", "Coming later.|(more than four fighters)", 0},
     },
+};
+/* The plates' lines in the message window (the guides' voiced lines are the duel's: not said here). */
+static const char *const kTtPlateSay[TT_BRANCHES] = {
+    "You lead your team against the COM.|Friends join your team: START.",
+    "Players 1 and 2 lead a team each.|Players 3 and 4 join: START.",
+    "Watch two COM teams fight.|(up to two fighters a side)",
 };
 
 
@@ -297,6 +305,31 @@ static void PortTt_Say(const char *s) {
 }
 
 /* ---------------------------------------------------------------------------------------------- the duel menu */
+/* A mode chosen (branch b, row r): saved (tt_branch, tt_mode<b>), and on to the game's team select (mode 40), as a team
+   battle of the duel: its "players" is the branch (0 pad against CPU, 1 pad against pad, 2 CPU against CPU); the duel's
+   own remembered choice is given back when the main menu is set up again (PortTt_MainMenuInit). (part 121; part 124:
+   from the top level too, 1P VS COM having no window) */
+static void PortTt_StartFight(s32 b, s32 r) {
+    char name[16];
+
+    Port_SettingSave("tt_branch", b);
+    Ps_Copy(name, "tt_mode0", sizeof(name));
+    name[7] = (char)('0' + b);
+    Port_SettingSave(name, r);
+    Port_SettingsWrite();
+    PortTt_KeepDuelProg();
+    if (gPortTtFight != b * TT_ROWS + r) { /* (part 122: a new mode: nobody has joined it) */
+        sTtJoin[0] = sTtJoin[1] = sTtJoin[2] = sTtJoin[3] = -1;
+    }
+    gPortTtFight = b * TT_ROWS + r;
+    DUEL_PROG->versus = b;
+    DUEL_PROG->battleType = 1;
+    DM->startState = 3; /* (DuelMenu_UpdateStart: leave now, no guide line) */
+    Snd_PlaySe(1, 1);
+    if (PortTt_Trace()) {
+        printf("bt3: ttmenu: mode chosen: branch %d row %d: to the team select%c", (int)b, (int)r, 10);
+    }
+}
 /* DuelMenu_Init: the title, the remembered branch and mode, the callbacks. */
 void PortTt_DuelInit(void) {
     s32 b;
@@ -328,8 +361,8 @@ void PortTt_DuelInit(void) {
     }
     Ps_Copy(name, "tt_mode0", sizeof(name));
     name[7] = (char)('0' + DM->sel[DUEL_LEVEL_TOP]);
-    b = Port_Setting(name, 0);
-    DM->sel[DUEL_LEVEL_TYPE] = b >= 0 && b < TT_ROWS ? b : 0;
+    b = Port_Setting(name, 0); /* (rows taken away in part 124 come back as the first row) */
+    DM->sel[DUEL_LEVEL_TYPE] = b >= 0 && b < TT_ROWS && kTtModes[DM->sel[DUEL_LEVEL_TOP]][b].on ? b : 0;
     DM->sel[DUEL_LEVEL_DP] = 0;
 }
 
@@ -407,6 +440,14 @@ s32 PortTt_DuelMsg(void) {
         say = sTtOptSaid > 0 ? "Restored." : kTtOptSay[sTtOptCur];
     } else if (DM->level == DUEL_LEVEL_TYPE) {
         say = kTtModes[PortTt_Branch()][DM->sel[DUEL_LEVEL_TYPE] % TT_ROWS].say;
+    } else if (DM->level == DUEL_LEVEL_TOP && DM->sel[DUEL_LEVEL_TOP] < TT_BRANCHES) {
+        static s32 last = -1;
+        if (last != DM->sel[DUEL_LEVEL_TOP]) { /* (part 124: our line, not the guide's voiced one) */
+            last = DM->sel[DUEL_LEVEL_TOP];
+            Voice_StopWithLip();
+            DM->voiceLine = -1;
+        }
+        say = kTtPlateSay[DM->sel[DUEL_LEVEL_TOP]];
     }
     if (sTtOptSaid > 0) {
         sTtOptSaid--;
@@ -576,6 +617,10 @@ s32 PortTt_DuelInput(void) {
                 Snd_PlaySe(1, 7);
                 return 1;
             }
+            if (DM->sel[DUEL_LEVEL_TOP] == 0) { /* (part 124) 1P VS COM: one mode, no window */
+                PortTt_StartFight(0, 0);
+                return 1;
+            }
             TT_GOTO("fl_ok");
             Ps_Copy(name, "fl_mode_1", sizeof(name));
             name[8] = (char)('1' + DM->sel[DUEL_LEVEL_TOP]);
@@ -584,7 +629,7 @@ s32 PortTt_DuelInput(void) {
             Ps_Copy(name, "tt_mode0", sizeof(name));
             name[7] = (char)('0' + DM->sel[DUEL_LEVEL_TOP]);
             r = Port_Setting(name, 0);
-            DM->sel[DUEL_LEVEL_TYPE] = r >= 0 && r < TT_ROWS ? r : 0;
+            DM->sel[DUEL_LEVEL_TYPE] = r >= 0 && r < TT_ROWS && kTtModes[DM->sel[DUEL_LEVEL_TOP]][r].on ? r : 0;
             Voice_StopWithLip(); /* (the guides' lines of the battle types are the duel's: ours are in the window) */
             DM->voiceLine = -1;
             TT_GOTO("fl_on_start");
@@ -609,26 +654,8 @@ s32 PortTt_DuelInput(void) {
                 Snd_PlaySe(1, 7);
                 return 1;
             }
-            Port_SettingSave("tt_branch", b);
-            Ps_Copy(name, "tt_mode0", sizeof(name));
-            name[7] = (char)('0' + b);
-            Port_SettingSave(name, r);
-            Port_SettingsWrite();
-            /* (part 121) on to the game's team select (mode 40), as a team battle of the duel: its "players" is the
-               branch (0 pad against CPU, 1 pad against pad, 2 CPU against CPU); the duel's own remembered choice is
-               given back when the main menu is set up again (PortTt_MainMenuInit) */
-            PortTt_KeepDuelProg();
-            if (gPortTtFight != b * TT_ROWS + r) { /* (part 122: a new mode: nobody has joined it) */
-                sTtJoin[0] = sTtJoin[1] = sTtJoin[2] = sTtJoin[3] = -1;
-            }
-            gPortTtFight = b * TT_ROWS + r;
-            DUEL_PROG->versus = b;
-            DUEL_PROG->battleType = 1;
-            DM->startState = 3; /* (DuelMenu_UpdateStart: leave now, no guide line) */
-            Snd_PlaySe(1, 1);
-            if (PortTt_Trace()) {
-                printf("bt3: ttmenu: mode chosen: branch %d row %d: to the team select%c", (int)b, (int)r, 10);
-            }
+            (void)name;
+            PortTt_StartFight(b, r);
         } else if (pad->gamePressed & PADG_TRIANGLE) {
             char name[24];
 
@@ -678,23 +705,21 @@ s32 PortTt_DuelKeepsCursors(void) {
    (0: pad 0 picks both, 1: pad 0 side A and pad 1 side B, 2: pad 0 both): the CPU allies / rivals of a side by the
    human who picks that side. A side ended with one member plays one fighter (its slot 2 / 3 has no fighter). */
 static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][4] = {
-    {{0, 9, 9, 9}, {0, 9, 1, 9}, {0, 9, 9, 9}},  /* 1P VS COM: 1 Player (CPU ally), 2 Players on team A */
-    {{0, 1, 9, 9}, {0, 1, 2, 3}, {0, 1, 9, 9}},  /* 1P VS 2P: Player + COM a side, 2 Players a side (part 122) */
+    {{0, 9, 9, 9}, {0, 9, 9, 9}, {0, 9, 9, 9}},  /* 1P VS COM: player 1 leads team A, team B the COM (part 124) */
+    {{0, 1, 9, 9}, {0, 1, 9, 9}, {0, 1, 9, 9}},  /* 1P VS 2P: players 1 / 2 lead teams A / B (fixed) */
     {{9, 9, 9, 9}, {9, 9, 9, 9}, {9, 9, 9, 9}},  /* COM VS COM: Team */
 };
-static const signed char kTtMin[TT_BRANCHES][TT_ROWS][2] = {
-    {{1, 1}, {2, 1}, {1, 1}},
-    {{1, 1}, {2, 2}, {1, 1}},
-    {{1, 1}, {1, 1}, {1, 1}},
-};
-/* (part 122) START to join: the COM slots a player with a controller of their own may take in the team select (the
-   CPU partner becomes that player's): 1 Player -> its ally (as "2 Players, one team"), Player + COM a side -> either
-   ally (up to "2 Players a side"). The rows with all their human slots filled have none. */
+/* (parts 122 / 124) START to join: the COM slots a player with a controller of their own may take in the team select
+   (the CPU partner becomes that player's): 1P VS COM -> player 1's partner (players 2..4 may join); Players vs Players
+   -> team A's partner, then team B's (players 3 / 4: players 1 / 2 are the fixed leaders); a freed place goes to the
+   next one who joins, A first. COM VS COM: none. */
 static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][4] = {
-    {{0, 0, 1, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
-    {{0, 0, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+    {{0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 1, 0}},  /* 1P VS COM: player 1's partner */
+    {{0, 0, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}},  /* Players vs Players: team A's partner, then team B's */
     {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
 };
+/* Which controllers (pads) may join, a bit each: 1P VS COM players 2..4, Players vs Players 3 / 4 (players 1 / 2 lead). */
+static const unsigned char kTtJoinPads[TT_BRANCHES] = {0x0E, 0x0C, 0x00};
 static s32 sTtJoinSaid;                    /* frames the last "joined" / "left" notice is still shown */
 static s32 sTtJoinSaidSide;
 static char sTtJoinText[40];
@@ -740,11 +765,17 @@ s32 PortTt_TeamMax(s32 side) {
     return PortTt_TeamActive() ? TT_TEAM_MAX : 5;
 }
 
+/* (part 124) the fewest: a fighter for every human of the side (its leader and who joined it), at least 1 */
 s32 PortTt_TeamMin(s32 side) {
+    s32 f, n = 0;
+
     if (!PortTt_TeamActive() || side < 0 || side > 1) {
         return 1;
     }
-    return kTtMin[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][side];
+    for (f = side; f < 4; f += 2) {
+        n += PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3;
+    }
+    return n > 1 ? n : 1;
 }
 
 /* The pad that plays slot f (0..3; 9 the CPU), for the team select's own use (-1 outside it): the mode's, or the player
@@ -775,8 +806,8 @@ void PortTt_TeamJoinPoll(void) {
         sTtJoinSaid--;
     }
     for (k = 1; k < PORT_PAD_COUNT; k++) {
-        if (!(PAD_AT(k)->gamePressed & PADG_START)) {
-            continue;
+        if (!(PAD_AT(k)->gamePressed & PADG_START) || !(kTtJoinPads[b] & (1 << k))) {
+            continue; /* (part 124: the leaders 1 / 2 of Players vs Players are fixed) */
         }
         mine = -1;
         for (f = 0; f < 4; f++) {
@@ -795,7 +826,12 @@ void PortTt_TeamJoinPoll(void) {
         } else if (mine < 0) {
             for (f = 0; f < 4 && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0); f++) {
             }
-            if (f < 4) {
+            if (f == 4) { /* (part 124) every place it could take is taken */
+                Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
+                sTtJoinSaidSide = b == 0 ? 0 : 1;
+                sTtJoinSaid = 90;
+                Snd_PlaySe(1, 7);
+            } else {
                 sTtJoin[f] = k;
                 Ps_Copy(sTtJoinText, "Player 0 joined!", sizeof(sTtJoinText));
                 sTtJoinText[7] = (char)('1' + k);
