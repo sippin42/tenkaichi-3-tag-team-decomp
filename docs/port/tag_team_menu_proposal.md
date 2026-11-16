@@ -377,6 +377,30 @@ Left (with my recommendation):
   _row2, _options: the width stays, the height pulses). SYNCTEST 0 diffs (58 / 59 points compared: the runs were
   slower on a busy machine; the earlier parts compared 64 / 67).
 
+## 7c. Part 120c
+
+- Main menu's message window with "Tag Team" chosen [VERIFICADO src/menu/menu_a.c]: the other items' lines are the
+  four guides' VOICED lines (voiceLine = item * 4 + guide + 0x10: the subtitle of the line, from the screen's text file,
+  section 28, drawn by MsgWin_Draw; a guide is picked at random when one line ends). "Tag Team" has no voice, so its four
+  lines are written by the same text box (MsgWin_PortDrawString: the same window, letters and port text path as the
+  neighbours'), one after the other every 4 s while it is chosen, from the first; no random pick (no Rand call: the
+  menus' random numbers are left as they were), no voice and no guide's mouth moving. The lines (English):
+    "Team up! Up to 2 vs 2, with a friend / or the computer at your side."
+    "Your teammate can revive you, and the two / of you can fuse into one fighter!"
+    "In Battle Settings, press Square / to choose the Tag Team rules."
+    "Every fighter for themselves: a free-for-all / of four is coming soon!"
+  Languages: the port ships only English for its own lines (port/translations/port/en.json; no other language's file
+  exists in the repository); the lines go through Port_TrLine, so a translations/port/<language>.json that has them
+  gives them in that language, English otherwise.
+- Menu font "Original" (F1 > UI): the Tag Team menu's lines (mode rows, TAG TEAM OPTIONS, prompts) and its headings (the
+  title, "Tag Team Options") are DejaVu Sans Condensed Bold (fonts.tsv: dejavu/DejaVuSansCondensed-Bold.ttf, Menu use,
+  shipped in fonts/), not the list's first Menu font (Fira); any other Menu font: that one, as before. The main-menu
+  item keeps its disc letters with "Original" (as TBO). The log says "Tag Team menu: Menu font on "Original": its lines
+  in DejaVu Sans Condensed Bold". (menu_text.c label_face, MenuText_TtHeading*; tbo_text.c kind 5; Ps_HeadingKind.)
+- SYNCTEST: 0 diffs; the counts of points compared depend on how far a run gets in its 420 s, i.e. on the machine's
+  load: the p120 binary itself, run again now, compares 58 / 59 (it compared 64 / 67 when it was made). p120c with 520 s
+  compares 64 (p54sync_on) and 71 (p43sync_off), 0 diffs; with 420 s 57 / 58, 0 diffs.
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
