@@ -1823,6 +1823,21 @@ s32 BtlSeqFinish_Enter(BtlSeqWaitCtx *ctx) {
         } else {
             HudNotice_Show(2);
         }
+#ifdef PORT
+        {   /* (part 119, BT3_TRACE_PERFECT) the K.O. notice: 3 = PERFECT (no fighter of the winning team lost health in
+               the whole fight: its event 0x59 never raised, btl_char_member.c), 2 = the plain K.O. */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            if (getenv("BT3_TRACE_PERFECT") != NULL) {
+                printf("bt3: perfect: K.O., winner team %d: %s (team 0 took damage: %s, team 1: %s), fight frame %d%c",
+                       (int)BattleResult_GetWinnerSide(), BattleResult_IsWinnerEvent59Clear() ? "PERFECT (notice 3)" : "no Perfect (notice 2)",
+                       BtlEvent_WasRaised(0, 0x59) ? "yes" : ((Battle_GetEventWork()->set[0].now[1] >> 25) & 1) ? "yes, this frame" : "no",
+                       BtlEvent_WasRaised(1, 0x59) ? "yes" : ((Battle_GetEventWork()->set[1].now[1] >> 25) & 1) ? "yes, this frame" : "no",
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
     } else if (BattleResult_IsTimeUp()) {
         HudNotice_Show(5);
     } else if (BattleResult_IsReasonBit2()) {

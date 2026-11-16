@@ -813,6 +813,19 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f] && getenv("BT3_TEST_KILL_AFTER_FORM") == NULL) {
                 BtlMember_Damage(chr, 1000000, 0);
             }
+            {   /* (part 119) BT3_TEST_HIT<f>=<fight frame>[,<frame2>] (testing, the PERFECT rule): that fighter loses
+                   BT3_TEST_HIT_AMOUNT health (default 1, exact: no defense, scaling or rounding; any state) then */
+                extern char *strchr(const char *s, int c);
+                char nt[16] = "BT3_TEST_HIT0";
+                const char *v;
+                nt[12] = (char)('0' + f);
+                v = getenv(nt);
+                if (v != NULL && (BtlChar_GetFrame() == atoi(v) ||
+                                  (strchr(v, ',') != NULL && BtlChar_GetFrame() == atoi(strchr(v, ',') + 1)))) {
+                    BtlMember_Damage(chr, getenv("BT3_TEST_HIT_AMOUNT") != NULL ? atoi(getenv("BT3_TEST_HIT_AMOUNT")) : 1,
+                                     0x1C3);
+                }
+            }
             {   /* (part 94) BT3_TEST_DOWN<f>=<fight frame> (testing): that fighter is knocked out then AND falls (a knock-out
                    reaction: its body lies on the floor, action 0xD8); BT3_TEST_DISINT<f>=<fight frame>: knocked out and
                    disintegrated (action 0xEB, the hidden body of a technique's knock-out); BT3_TEST_BLAST<f>=<points> with

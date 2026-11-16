@@ -1321,6 +1321,18 @@ s32 BattleResult_IsReasonBit5or6(void) {
 
 /* Event 0x59 is clear in the winning side's event set. */
 s32 BattleResult_IsWinnerEvent59Clear(void) {
+#ifdef PORT
+    {   /* (part 119, the PERFECT rule of Tag Team: no fighter of the winning team lost health in the whole fight) the K.O.
+           is seen in the frame of the last blow, before BtlEvent_Update moves that frame's events into `held`: damage the
+           winning team took in that same frame (a teammate or an assistant hit while the last rival falls) is only in
+           `now`. Tag Team counts it too; Tag Team off keeps the original test. */
+        extern int Bt3TagTeam_Enabled(void);
+        s32 w = BattleResult_GetWinnerSide();
+        if (Bt3TagTeam_Enabled() && w >= 0 && w < 2 && ((Battle_GetEventWork()->set[w].now[0x59 / 64] >> (0x59 % 64)) & 1)) {
+            return 0;
+        }
+    }
+#endif
     return BtlEvent_WasRaised(BattleResult_GetWinnerSide(), 0x59) == 0;
 }
 

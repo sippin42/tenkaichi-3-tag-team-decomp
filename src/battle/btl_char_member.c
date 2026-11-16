@@ -531,6 +531,25 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
     }
     if (amount > 0) {
         BtlEvent_Raise(chr->side, 0x59);
+#ifdef PORT
+        {   /* (part 119, BT3_TRACE_PERFECT) event 0x59 is the side's "took damage" mark that decides the PERFECT notice
+               (btl_seq.c): the side is the team (chr->side = fighter % 2 for all four fighters), so any health lost by
+               any fighter of a team (a teammate, a fused fighter, an assistant, the D5 share) takes the team's
+               Perfect away; this function is the only one that takes health in a fight. */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            static s32 on = -1;
+            if (on < 0) {
+                on = getenv("BT3_TRACE_PERFECT") != NULL;
+            }
+            if (on) {
+                printf("bt3: perfect: fighter %d (team %d) lost %d health (%d -> %d): team %d can no longer win a PERFECT, fight frame %d%c",
+                       (int)chr->index, (int)chr->side, (int)(before - g->health), (int)before, (int)g->health,
+                       (int)chr->side, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
     }
     if (g->health == 0) {
         g->ki = 0;
