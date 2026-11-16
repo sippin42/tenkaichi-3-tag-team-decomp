@@ -3210,7 +3210,7 @@ static bool frame_build(void) {
                 float wsize = (y1 - y0) * 0.035f;
                 wsize = wsize < 11.0f ? 11.0f : wsize;
                 const char *word = "REVIVE";
-                int wa = (int)(255.0f * Hud_PortReviveBreath()); // (the same breathing as the HUD's icons)
+                int wa = 255; // (part 116, the user: the word stays fixed -- no fade; part 114 made it follow the icons' breathing)
                 ImVec2 wex = bf->CalcTextSizeA(wsize, FLT_MAX, 0.0f, word);
                 float wx = x0 + (x1 - x0) * (262.0f / 512.0f);
                 float wy = y0 + (y1 - y0) * (418.0f / 448.0f) - wex.y * 0.5f;
@@ -3218,7 +3218,7 @@ static bool frame_build(void) {
                 for (int ox = -1; ox <= 1; ox++) {
                     for (int oy = -1; oy <= 1; oy++) {
                         if (ox != 0 || oy != 0) {
-                            dl->AddText(bf, wsize, ImVec2(wx + (float)ox * o, wy + (float)oy * o), IM_COL32(0, 0, 0, wa * wa * 235 / (255 * 255)), word); // (the outline fades faster: no dark box when faint)
+                            dl->AddText(bf, wsize, ImVec2(wx + (float)ox * o, wy + (float)oy * o), IM_COL32(0, 0, 0, 235), word);
                         }
                     }
                 }
