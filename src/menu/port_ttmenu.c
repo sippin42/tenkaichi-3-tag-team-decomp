@@ -263,7 +263,7 @@ static void PortTt_TitleOver(void *arg, f32 *prop) {
     }
     Ps_PageIdentity();
     Ps_Align(0);
-    Ps_Heading(prop[14] + sTtTitleDx, Ps_TextTop(prop[17] + sTtTitleDy, 1.95f), "Tag Team", 1.95f, 380.0f, (s32)(alpha * 128.0f));
+    Ps_HeadingKind(prop[14] + sTtTitleDx, Ps_TextTop(prop[17] + sTtTitleDy, 1.95f), "Tag Team", 1.95f, 380.0f, (s32)(alpha * 128.0f), 5);
     if (PortTt_Trace()) {
         static s32 said;
         if (!said) {
@@ -460,7 +460,7 @@ static void PortTt_Options(void) {
     }
     Ps_Rect(0.0f, 0.0f, 512.0f, 448.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50));
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
-    Ps_Heading(84.0f, Ps_TextTop(68.0f, 1.2f), "Tag Team Options", 1.2f, 300.0f, 0x80); /* (as the title) */
+    Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), "Tag Team Options", 1.2f, 300.0f, 0x80, 5); /* (as the title) */
     for (i = 0; i < TT_OPT_COUNT; i++) {
         f32 y = 106.0f + (f32)i * 28.0f;
         s32 dim = (i == TT_OPT_FTIME || i == TT_OPT_FBUFFS) && !sTtOptVal[TT_OPT_FUSION];

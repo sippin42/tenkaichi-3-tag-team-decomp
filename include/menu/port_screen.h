@@ -66,6 +66,7 @@ void Ps_TextExOuter(f32 x, f32 y, char *str, f32 scale, f32 width, u32 top, u32 
 void Ps_TextExOuterXY(f32 x, f32 y, char *str, f32 scaleX, f32 scaleY, f32 width,
                       u32 top, u32 bottom, u32 line, u32 outer, f32 outerWidth);
 void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha);
+void Ps_HeadingKind(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha, s32 kind); /* (part 120c) */
 f32 Ps_Label(f32 x, f32 mid, char *str, f32 k, f32 width, s32 kind, u32 tint, s32 alpha); /* (part 120b) */
 f32 Ps_LabelXY(f32 x, f32 mid, char *str, f32 kx, f32 ky, f32 width, s32 kind, u32 tint, s32 alpha);
 f32 Ps_MsgWidth(char *str, f32 scale);

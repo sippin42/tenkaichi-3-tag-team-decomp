@@ -2559,9 +2559,11 @@ static unsigned line_next(const unsigned char **text) {
    returns how far the pen goes, in pixels (0: no font, or nothing to write). A character the font does not have is
    a question mark. */
 #define LINE_CHARS 160
+static Face *sLayoutFace; /* (part 120c) the face line_layout measures with for one call (NULL: the kind's) */
+
 static int line_layout(int kind, const char *text, int cap, int pad, uint8_t **out, int *w, int *h, int *base) {
     const unsigned char *p = (const unsigned char *)text;
-    Face *f = line_face(kind);
+    Face *f = sLayoutFace != NULL ? sLayoutFace : line_face(kind);
     int glyphs[LINE_CHARS], count = 0, i, ascent, descent, gap, adv, lsb, prev = 0, width, height, top;
     float scale, x = 0.0f, pen[LINE_CHARS];
     unsigned c;
@@ -2653,7 +2655,7 @@ static int heading_label(const char *text, MenuLabel *label) {
     int adv, w, h, base;
     size_t length = text != NULL ? strlen(text) : 0;
     if (length == 0 || length >= sizeof(label->text)) { return 0; }
-    adv = line_layout(0, text, HEADING_CAP, 0, NULL, &w, &h, &base);
+    adv = line_layout(0, text, HEADING_CAP, 0, NULL, &w, &h, &base); /* (sLayoutFace: the Tag Team heading's, below) */
     if (adv <= 0 || adv > 1000) { return 0; }
     memset(label, 0, sizeof(*label));
     label->rowWidth = adv + 2 * HEADING_MARGIN + 2 * 4 + 2; /* (4: menu_text_row's own room inside the margins) */
@@ -2687,15 +2689,43 @@ static int label_template(int lit, MenuLabel *out) {
     return 0;
 }
 
+/* (part 120c, the user) with the Menu font on "Original" the Tag Team menu's lines are DejaVu Sans Condensed Bold (its
+   file in fonts.tsv), not the list's first Menu font; any other Menu font: that one (sFont, the labels' own) */
+#define TT_ORIGINAL_FONT "dejavu/DejaVuSansCondensed-Bold.ttf"
+static Face sTtFace;
+static int sTtChoice;
+
 static Face *label_face(void) {
-    return sFontChoice != 0 ? &sFont : line_face(0);
+    int i;
+    if (sFontChoice != 0) { return &sFont; }
+    menu_text_fonts();
+    for (i = 0; i < sFontCount && strcmp(sFonts[i].file, TT_ORIGINAL_FONT) != 0; i++) {
+    }
+    if (i < sFontCount && sTtChoice != i + 1) {
+        face_close(&sTtFace);
+        sTtChoice = 0;
+        if (font_open(&sTtFace, i + 1)) {
+            sTtChoice = i + 1;
+            fprintf(stderr, "bt3: Tag Team menu: Menu font on \"Original\": its lines in %s\n", sFonts[i].name);
+        }
+    }
+    return sTtChoice != 0 ? &sTtFace : line_face(0);
+}
+
+/* The face the Tag Team menu's lines are measured with: label_face's, but stb_truetype's (a bitmap sheet Menu font is
+   measured with the PC screens' copy of a TrueType one; the row is wide enough). */
+static Face *label_measure_face(void) {
+    Face *f = label_face();
+    return f != NULL && f->sheet == NULL ? f : line_face(0);
 }
 
 static int tt_label(const char *text, int lit, MenuLabel *label) {
     int adv, w, h, base;
     size_t length = text != NULL ? strlen(text) : 0;
     if (length == 0 || length >= sizeof(label->text) || label_face() == NULL || !label_template(lit, label)) { return 0; }
+    sLayoutFace = label_measure_face();
     adv = line_layout(0, text, label->cap, 0, NULL, &w, &h, &base);
+    sLayoutFace = NULL;
     if (adv <= 0 || adv > 2000) { return 0; }
     adv = adv * label->widthMilli / 1000;
     label->x = 0;
@@ -2754,6 +2784,46 @@ int MenuText_HeadingMeasure(const char *text, int *cap, int *w, int *h, int *bas
     *w = label.rowWidth * HEADING_RES; *h = HEADING_HEIGHT * HEADING_RES;
     *base = HEADING_BASE * HEADING_RES; *pad = HEADING_MARGIN * HEADING_RES;
     return adv * HEADING_RES;
+}
+
+/* (part 120c) the Tag Team menu's headings: as the online screens' (the main menu's heading style), with the Tag Team
+   menu's face (label_face: the Menu font, DejaVu Sans Condensed Bold with "Original") */
+int MenuText_TtHeadingMeasure(const char *text, int *cap, int *w, int *h, int *base, int *pad) {
+    MenuLabel label;
+    int adv = 0;
+    pthread_mutex_lock(&sLock);
+    if (label_face() != NULL) {
+        sLayoutFace = label_measure_face();
+        adv = heading_label(text, &label);
+        sLayoutFace = NULL;
+    }
+    pthread_mutex_unlock(&sLock);
+    if (adv <= 0) { return 0; }
+    *cap = HEADING_CAP * HEADING_RES;
+    *w = label.rowWidth * HEADING_RES; *h = HEADING_HEIGHT * HEADING_RES;
+    *base = HEADING_BASE * HEADING_RES; *pad = HEADING_MARGIN * HEADING_RES;
+    return adv * HEADING_RES;
+}
+
+uint8_t *MenuText_TtHeadingRender(const char *text, int *w, int *h) {
+    MenuLabel label;
+    Row row;
+    uint8_t *px = NULL;
+    Face *f;
+    int adv;
+    pthread_mutex_lock(&sLock);
+    f = label_face();
+    sLayoutFace = label_measure_face();
+    adv = f != NULL ? heading_label(text, &label) : 0;
+    sLayoutFace = NULL;
+    if (adv > 0 && menu_text_row(f, &label, HEADING_RES, &row)) {
+        *w = label.rowWidth * HEADING_RES; *h = HEADING_HEIGHT * HEADING_RES;
+        px = malloc((size_t)*w * *h * 4);
+        if (px != NULL) { row_paste(px, *w, 0, 0, *w, *h, &row); }
+        free(row.px);
+    }
+    pthread_mutex_unlock(&sLock);
+    return px;
 }
 
 uint8_t *MenuText_HeadingRender(const char *text, int *w, int *h) {

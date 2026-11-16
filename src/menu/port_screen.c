@@ -473,6 +473,11 @@ void Ps_TextEx(f32 x, f32 y, char *str, f32 scale, f32 width, u32 top, u32 botto
 /* A heading in the main menu's heading style (gold to red, a brown bevelled outline, a light rim: one picture in
    its own colours), its capitals as Ps_TextEx's of that scale; squeezed to `width` if it is wider (0: no limit). */
 void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha) {
+    Ps_HeadingKind(x, y, str, scale, width, alpha, 2);
+}
+
+/* (part 120c) the same of a kind: 2 the PC screens' headings, 5 the Tag Team menu's (its face) */
+void Ps_HeadingKind(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha, s32 kind) {
     f32 cell = PS_CELL_UNITS * scale;
     f32 cap = cell * PS_CAP_OF_CELL;
     f32 ky = cap / 1000.0f;
@@ -483,7 +488,7 @@ void Ps_Heading(f32 x, f32 y, char *str, f32 scale, f32 width, s32 alpha) {
     f32 y0;
     s32 id;
 
-    if (str[0] == 0 || (id = PortTbo_TextId(str, 2)) < 0) {
+    if (str[0] == 0 || (id = PortTbo_TextId(str, kind)) < 0) {
         return;
     }
     w = (f32)PortTbo_TextInfo(id, 0) / 1000.0f * cap * PS_UNIT_X * Port_MenuTextNarrow();

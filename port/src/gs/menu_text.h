@@ -81,6 +81,9 @@ uint8_t *MenuText_HeadingRender(const char *text, int *w, int *h);
 int MenuText_LabelCap(int lit);
 int MenuText_LabelMeasure(const char *text, int lit, int *cap, int *w, int *h, int *base, int *pad);
 uint8_t *MenuText_LabelRender(const char *text, int lit, int *w, int *h);
+/* (part 120c) the Tag Team menu's headings, with its face (the Menu font; DejaVu Sans Condensed Bold with "Original") */
+int MenuText_TtHeadingMeasure(const char *text, int *cap, int *w, int *h, int *base, int *pad);
+uint8_t *MenuText_TtHeadingRender(const char *text, int *w, int *h);
 #ifdef __cplusplus
 }
 #endif

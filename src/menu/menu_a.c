@@ -114,6 +114,62 @@ static s32 PortMainMenu_WriteDiscTt(u8 *tex, s32 row, s32 lit) {
     return 1;
 }
 
+/* (part 120c) the message window's lines for "Tag Team": the other items' four are the guides' voiced lines (their
+   subtitles, the game's text file: MsgWin_Draw of voiceLine); this item has no voice, so its four lines are written by
+   the same text box (MsgWin_PortDrawString: the same window and letters), one after the other every 4 s while it is
+   chosen. English; a translation of the menus' lines (translations/port/<language>.json) may give them in another
+   language (Port_TrLine). */
+static const char *const kPortTtSay[4] = {
+    "Team up! Up to 2 vs 2, with a friend\nor the computer at your side.",
+    "Your teammate can revive you, and the two\nof you can fuse into one fighter!",
+    "In Battle Settings, press Square\nto choose the Tag Team rules.",
+    "Every fighter for themselves: a free-for-all\nof four is coming soon!",
+};
+static s32 sPortTtSayFrames = -1; /* frames "Tag Team" has been chosen, -1: it is not */
+static s32 sPortTtSaid;           /* the window shows a line of ours (the game's text is given back after) */
+
+/* Draws the message window; non-zero when it was ours. */
+static s32 PortMainMenu_TtSay(void) {
+    extern void MsgWin_PortDrawString(u16 *str);
+    extern void MsgWin_SetText(void *text);
+    extern int Port_TrLine(const char *original, char *out, int size);
+    static u16 buf[4][160];
+    static s32 made;
+    s32 k;
+    s32 i;
+    s32 n;
+
+    if (MAINMENU_CUR(gMainMenu) != MAINMENU_TT || !(gMainMenu->flags & MAINMENU_GREETED)) {
+        sPortTtSayFrames = -1;
+        if (sPortTtSaid) {
+            sPortTtSaid = 0;
+            MsgWin_SetText(gMainMenu->msgText);
+        }
+        return 0;
+    }
+    if (!made) { /* (once: each line its own buffer, the screen reader tells lines apart by where they are) */
+        made = 1;
+        for (k = 0; k < 4; k++) {
+            char tr[320];
+            const char *s = Port_TrLine(kPortTtSay[k], tr, sizeof(tr)) ? tr : kPortTtSay[k];
+            buf[k][0] = 0xFEFF;
+            for (i = 0, n = 1; s[i] != 0 && n < 158; i++) {
+                u32 c = (u8)s[i];
+                if (c >= 0xC0 && c < 0xE0 && s[i + 1] != 0) { /* (a translation's accents: UTF-8 to the box's 16 bits) */
+                    c = ((c & 0x1F) << 6) | ((u8)s[i + 1] & 0x3F);
+                    i++;
+                }
+                buf[k][n++] = (u16)c;
+            }
+            buf[k][n] = 0;
+        }
+    }
+    sPortTtSayFrames++;
+    MsgWin_PortDrawString(buf[(sPortTtSayFrames / 240) % 4]);
+    sPortTtSaid = 1;
+    return 1;
+}
+
 static void PortMainMenu_TtSheet(s32 k, s32 slot) {
     u8 *base = gMainMenu->tex[slot];
     u8 *second = base + 0x40;
@@ -525,9 +581,13 @@ void MainMenu_Draw(void) {
         Flash_Draw(&gMainMenu->flash[i]);
     }
     IconWin_Draw();
-    MsgWin_Draw(0, 0, gMainMenu->voiceLine);
 #ifdef PORT
+    if (!PortMainMenu_TtSay()) { /* (part 120c) "Tag Team"'s lines */
+        MsgWin_Draw(0, 0, gMainMenu->voiceLine);
+    }
     Port_MenuPage(0);
+#else
+    MsgWin_Draw(0, 0, gMainMenu->voiceLine);
 #endif
 }
 

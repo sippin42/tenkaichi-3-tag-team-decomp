@@ -54,6 +54,11 @@ static int line_measure(TboLine *l, uint32_t generation) {
         l->advance = MenuText_HeadingMeasure(l->text, &l->cap, &l->w, &l->h, &l->base, &l->pad);
         return l->advance > 0;
     }
+    if (l->kind == 5) { /* (part 120c) the Tag Team menu's headings */
+        l->outline = 0;
+        l->advance = MenuText_TtHeadingMeasure(l->text, &l->cap, &l->w, &l->h, &l->base, &l->pad);
+        return l->advance > 0;
+    }
     if (l->kind >= 3) { /* (part 120b) the Tag Team menu's lines, as the duel menu's labels (kind 3, 4 chosen) */
         l->outline = 0;
         l->advance = MenuText_LabelMeasure(l->text, l->kind - 3, &l->cap, &l->w, &l->h, &l->base, &l->pad);
@@ -72,7 +77,7 @@ int PortTbo_TextId(const char *text, int kind) {
     uint64_t now = SDL_GetTicks();
     int i, spare = -1, id = -1;
 
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 4) { /* (3, 4: the Tag Team menu's labels, part 120b) */
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 5) { /* (3, 4: the Tag Team menu's labels, part 120b; 5 its headings, 120c) */
         return -1;
     }
     {   /* a line of the menu in the chosen language (translations/port/<language>.json; as it is without one), here
@@ -179,7 +184,8 @@ uint32_t *TboText_Pixels(uint32_t id, uint32_t *version, uint32_t *w, uint32_t *
         return NULL;
     }
     if (l.kind == 2 || l.kind >= 3) {
-        px = (uint32_t *)(void *)(l.kind == 2 ? MenuText_HeadingRender(l.text, &lw, &lh) : MenuText_LabelRender(l.text, l.kind - 3, &lw, &lh));
+        px = (uint32_t *)(void *)(l.kind == 2 ? MenuText_HeadingRender(l.text, &lw, &lh) :
+                                  l.kind == 5 ? MenuText_TtHeadingRender(l.text, &lw, &lh) : MenuText_LabelRender(l.text, l.kind - 3, &lw, &lh));
         if (px != NULL && (lw != l.w || lh != l.h)) {
             free(px);
             px = NULL;
