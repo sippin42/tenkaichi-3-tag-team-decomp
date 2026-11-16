@@ -449,6 +449,61 @@ Left (with my recommendation):
 - Launchers: match_tests\mode_menu.cmd (text updated), match_tests\mode_menu_select.cmd (new: how the select works).
 - SYNCTEST (520 s, one at a time): 0 diffs, 64 points compared (p54sync_on) and 88 (p43sync_off).
 
+## 7f. Part 122: pads 3 / 4, START to join
+
+- Pads 3 / 4 (players 3 / 4): CONTROLLERS ONLY (the keyboard stays players 1 / 2).
+  - Game side [src/sys/pad.c, game_pad.c, include/sys/pad.h]: gPad stays the game's 2 (its place in the game's memory is
+    fixed); pads 2 / 3 are gPortPadExtra, reached with Pad_Ptr / PAD_AT; Pad_Init opens 4 sockets, Pad_Update reads 4,
+    Pad_SetRepeat sets 4. The game's own loops over PAD_COUNT (its menus, the replay, the vs screens) keep meaning the
+    two ports. BtlChar_GetPad -> PAD_AT(chr->pad) (fighters on pads 2 / 3); BtlChar_Reset accepts test_pad_actor /
+    match pads 0..3.
+  - Port input [port/src/gs/gs_input.c]: 4 players: padslot_p1..p4 (players 3 / 4 default to the 3rd / 4th controller in
+    SDL's order: backward compatible, no key changed), pad_p3_* / pad_p4_* bindings, deadzone_p3/p4_*, vibration_p3/p4
+    (rumble works for 3 / 4 the same way); keyboard keys only for players 1 / 2 (key_p3/p4_* never read or written).
+    stderr lists the controllers when the list changes ("bt3: controllers: N connected" / "controller k: name -> player
+    n"). Hot-unplug: the list is refreshed about once a second; each player KEEPS the controller it got (by SDL's id,
+    not its place in the list): pulling out controller 3 leaves player 3 without input (idle) and player 4 still on
+    controller 4 (before, the controllers after it moved up one place); a controller plugged in again goes to the player
+    who has none. Choosing a controller in F1 starts again from the list. Nothing crashes (tested with a virtual
+    controller pulled out mid-fight).
+  - F1 > Controls [port/src/gs/ui.cpp]: Player 1 / 2 / 3 / 4 (same widgets: controller choice, sticks / triggers /
+    vibration, bindings); for players 3 / 4 the keyboard column says "controller only". The Tag Team test controllers
+    list has Controller 3 / 4.
+  - Match setup [port/src/bt3_match.c]: Bt3Match_Pad returns 0..3 (p3 / p4 slots are humans now; BT3_MATCH=2v2_4h plays
+    with 4 controllers).
+  - Tag Team menu [src/menu/port_ttmenu.c]: 1P VS 2P > "2 Players a side" enabled ({0, 1, 2, 3}: players 1 / 3 team A,
+    2 / 4 team B, 4 views; each side needs its 2 fighters). "3 Players" stays grey (3 humans on one team = more than 2 a
+    side, i.e. more than 4 fighters / 3 screens, as the proposal says); the free-for-all rows stay grey (p123).
+  - START to join [menu_e_b.c, port_ttmenu.c]: on the Tag Team menu's team select, START on a controller (players 2..4)
+    that plays no slot takes the first free COM partner slot the mode allows (1 Player: its ally; Player + COM a side:
+    either ally); "START  Press to join" (the START button picture + the game's menu letters, breathing like the revive
+    prompt) shows on each side with a free slot, "Player N joined!" / "Player N left" replaces it for 2.5 s; START again
+    (before the fight) gives the slot back to the COM. The player who owns a side's second slot picks it (grid, form,
+    plates); on the slot bar with the cursor on that slot both that player and the side's own pad answer; END stays the
+    side's own pad's. Modes with all their human slots filled show no prompt.
+  - Pause [hud_e_d.c, hud_0_b.c, hud_0.c]: players 3 / 4 may pause a Tag Team fight (stops it for everyone); the menu is
+    the game's own of that player's SIDE (per-player pause / end menus: p124) and that player's buttons drive it too.
+    The end-of-fight menu: as the game does (pads 1 / 2).
+  - Recording [port/src/plat_stub.c]: BT3_PAD_REC writes version 2: a 16-byte header "BT3PAD2\0" + ports per frame (4)
+    + 4 zero bytes, then 4 reads of 18 bytes a frame. BT3_PAD_PLAY reads both: a file without the header (every older
+    recording, the tests' pads) is version 1, 2 ports a frame, players 3 / 4 idle. Online packets unchanged (pads 2 / 3
+    idle online; phase E).
+  - Testing switches: BT3_VPADS=<n> (n virtual SDL controllers, the real ones left out), BT3_VPAD="frame:pad:button,...",
+    BT3_VPAD_HOLD="frame:pad:button:frames,...", BT3_VPAD_UNPLUG="frame:pad" (frames = game frames), BT3_UI_PLAYER=<n>
+    (F1 > Controls opens on player n).
+- Verified (compact): (a) 4 virtual controllers, BT3_MATCH=2v2_4h: each fighter's input word follows its own controller
+  (BT3_TRACE_INPUT); (b) START to join: player 3 joined "1 Player" (log "player 3 (controller 3) joined slot 2", match
+  log slot 2 = pad 2), picked its fighter, its fighter took its Square in the fight; captures of the prompt and the notice;
+  (c) F1 > Controls with Player 3 / 4; (d) a virtual controller pulled out mid-fight: no crash, the list printed again,
+  player 3 idle and player 4 still on its own controller; (d2) player 3 paused a 4-human fight with START ("bt3: pause:
+  START of player 3 (pad 2): it plays a fighter: the pause opens"), moved the game's pause menu with its d-pad and
+  closed it with Cross on Continue Battle;
+  (e) old 2-port recordings replay (SYNCTEST's duel_2p_clean.pad, the user's p121 recording) and a version-2 recording
+  replays the same inputs. SYNCTEST: 0 diffs, 64 points compared (p54sync_on) and 83 (p43sync_off), 520 s each, one at a time.
+- Only real hardware shows: the controller order the OS / Steam Input gives, XInput's 4-controller limit (a 5th XInput pad
+  is not seen), hot-plug during a fight with real devices, two identical controllers keeping their order across restarts
+  (SDL lists them by connection), rumble on 3 / 4.
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
