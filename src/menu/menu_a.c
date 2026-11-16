@@ -118,12 +118,13 @@ static s32 PortMainMenu_WriteDiscTt(u8 *tex, s32 row, s32 lit) {
    subtitles, the game's text file: MsgWin_Draw of voiceLine); this item has no voice, so its four lines are written by
    the same text box (MsgWin_PortDrawString: the same window and letters), one after the other every 4 s while it is
    chosen. English; a translation of the menus' lines (translations/port/<language>.json) may give them in another
-   language (Port_TrLine). */
-static const char *const kPortTtSay[4] = {
+   language (Port_TrLine). (part 120d: three lines, each row inside the box's margin; the free-for-all line comes back
+   with the free-for-all) */
+#define PORT_TT_SAY 3
+static const char *const kPortTtSay[PORT_TT_SAY] = {
     "Team up! Up to 2 vs 2, with a friend\nor the computer at your side.",
-    "Your teammate can revive you, and the two\nof you can fuse into one fighter!",
+    "Your teammate can revive you, and the\ntwo of you can fuse into one fighter!",
     "In Battle Settings, press Square\nto choose the Tag Team rules.",
-    "Every fighter for themselves: a free-for-all\nof four is coming soon!",
 };
 static s32 sPortTtSayFrames = -1; /* frames "Tag Team" has been chosen, -1: it is not */
 static s32 sPortTtSaid;           /* the window shows a line of ours (the game's text is given back after) */
@@ -133,7 +134,7 @@ static s32 PortMainMenu_TtSay(void) {
     extern void MsgWin_PortDrawString(u16 *str);
     extern void MsgWin_SetText(void *text);
     extern int Port_TrLine(const char *original, char *out, int size);
-    static u16 buf[4][160];
+    static u16 buf[PORT_TT_SAY][160];
     static s32 made;
     s32 k;
     s32 i;
@@ -149,7 +150,7 @@ static s32 PortMainMenu_TtSay(void) {
     }
     if (!made) { /* (once: each line its own buffer, the screen reader tells lines apart by where they are) */
         made = 1;
-        for (k = 0; k < 4; k++) {
+        for (k = 0; k < PORT_TT_SAY; k++) {
             char tr[320];
             const char *s = Port_TrLine(kPortTtSay[k], tr, sizeof(tr)) ? tr : kPortTtSay[k];
             buf[k][0] = 0xFEFF;
@@ -165,7 +166,7 @@ static s32 PortMainMenu_TtSay(void) {
         }
     }
     sPortTtSayFrames++;
-    MsgWin_PortDrawString(buf[(sPortTtSayFrames / 240) % 4]);
+    MsgWin_PortDrawString(buf[(sPortTtSayFrames / 240) % PORT_TT_SAY]);
     sPortTtSaid = 1;
     return 1;
 }
