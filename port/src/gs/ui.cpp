@@ -2037,40 +2037,9 @@ static void tech_tab(void) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("From the community's \"BT3 PS2 Port Gameplay Source\" v0.3.1 (Z Counter 2 v0.9.0, Bombardment v2.2).");
     ImGui::PopStyleColor();
-    if (Port_Setting("tagteam", 0) != 0) {
-        ImGui::Spacing();
-        ImGui::SeparatorText("Tag Team rules");
-        // (part 108, MENU_RECON.md section 6 "stopgap": the rules a later in-game Tag Team menu will hold -- New mechanics,
-        // Revive, Fusion with its Time / Buffs (the user's "Battle settings -> Fusion"), the CPU's clash assist. Saved in
-        // the settings; taken when the next fight starts; never online, where the host's rules apply.)
-        struct Toggle { const char *label, *key; int def; };
-        static const Toggle kToggles[] = {{"New mechanics", "new_mechanics", 1}, {"Revive", "revive", 1}, {"Fusion", "fusion", 1},
-                                          {"Fusion buffs", "fusion_buffs", 1}, {"CPU assists clashes", "assist_cpu", 1}};
-        for (const Toggle &t : kToggles) {
-            bool on = Port_Setting(t.key, t.def) != 0;
-            if (ImGui::Checkbox(t.label, &on)) {
-                Port_SettingSave(t.key, on ? 1 : 0);
-                Port_SettingsWrite();
-            }
-        }
-        static const char *const kTime[3] = {"30 s", "60 s", "No limit"};
-        static const int kSecs[3] = {30, 60, 0};
-        int secs = Port_Setting("fusion_time", 30), cur = secs == 60 ? 1 : secs == 0 ? 2 : 0;
-        ImGui::SetNextItemWidth(U(160.0f));
-        if (ImGui::BeginCombo("Fusion time", kTime[cur])) {
-            for (int k = 0; k < 3; k++) {
-                if (ImGui::Selectable(kTime[k], cur == k)) {
-                    Port_SettingSave("fusion_time", kSecs[k]);
-                    Port_SettingsWrite();
-                }
-            }
-            ImGui::EndCombo();
-        }
-        // (part 112: say exactly when a change counts)
-        ImGui::TextDisabled("Fusion time and Fusion buffs: from the next fusion, even in the fight in progress.");
-        ImGui::TextDisabled("The others: from the next battle started from the menus (\"Fight again\" keeps the rules).");
-        ImGui::TextDisabled("Not used online.");
-    }
+    // (part 115, the user: the Tag Team rules -- New mechanics, Revive, Fusion, Fusion buffs, Fusion time, CPU assists
+    // clashes -- are not F1 settings: they go to the game's own Tag Team menu (LOCAL_MENU_PROPOSAL.md). The part 108 / 112
+    // section that was here is removed; the settings keys and their BT3_* overrides still work, bt3_newmech.c.)
 }
 
 static void cheats_tab(void) {
