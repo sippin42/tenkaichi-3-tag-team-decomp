@@ -306,6 +306,16 @@ void FontTag_Handle(u64 **pkt, FontCmd *cmd, FontCmd *saved, s32 *x, s32 *y, u16
     }
 }
 
+#ifdef PORT
+/* (part 114) a factor on the icons' size for one print (the revive prompt, hud_a.c): 1 everywhere else */
+f32 gFontIconPortScale = 1.0f;
+#define FONT_ICON_PORT_SCALE(sc) ((sc) * gFontIconPortScale)
+#define FONT_ICON_PORT_DY(dy) ((s32)((f32)(dy) * gFontIconPortScale))
+#else
+#define FONT_ICON_PORT_SCALE(sc) (sc)
+#define FONT_ICON_PORT_DY(dy) (dy)
+#endif
+
 /* "<PAD=names>": draws the named icons side by side, each on its own animation. */
 void FontTag_Pad(FontTagDef *def, u64 **pkt, FontCmd *cmd, FontCmd *saved, s32 *x, s32 *y, u16 **str,
                  s32 vramBase, s32 draw) {
@@ -348,9 +358,9 @@ void FontTag_Pad(FontTagDef *def, u64 **pkt, FontCmd *cmd, FontCmd *saved, s32 *
                 break;
             }
             if (draw) {
-                FontIcon_PutSprite(pkt, cmd, icon, frame, *x, *y + dy, entry->scale, cmd->color2, vramBase);
+                FontIcon_PutSprite(pkt, cmd, icon, frame, *x, *y + FONT_ICON_PORT_DY(dy), FONT_ICON_PORT_SCALE(entry->scale), cmd->color2, vramBase);
             }
-            *x += (s32)((f32)icon->advance * entry->scale) + cmd->spacingX;
+            *x += (s32)((f32)icon->advance * FONT_ICON_PORT_SCALE(entry->scale)) + cmd->spacingX;
         } else {
             break;
         }
@@ -410,9 +420,9 @@ void FontTag_PadSequence(FontTagDef *def, u64 **pkt, FontCmd *cmd, FontCmd *save
                 break;
             }
             if (draw) {
-                FontIcon_PutSprite(pkt, cmd, icon, frame, *x, *y + dy, entry->scale, cmd->color2, vramBase);
+                FontIcon_PutSprite(pkt, cmd, icon, frame, *x, *y + FONT_ICON_PORT_DY(dy), FONT_ICON_PORT_SCALE(entry->scale), cmd->color2, vramBase);
             }
-            *x += (s32)((f32)icon->advance * entry->scale) + cmd->spacingX;
+            *x += (s32)((f32)icon->advance * FONT_ICON_PORT_SCALE(entry->scale)) + cmd->spacingX;
         } else {
             break;
         }

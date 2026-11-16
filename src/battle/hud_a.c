@@ -955,6 +955,88 @@ static void Hud_PortQuadEnd(void) {
     Vu0Cur_LoadIdentity();
 }
 
+/* (part 114, the user: the revive prompt with the game's own controller icons, small, at the bottom centre of the view)
+   L2 + Down + Circle drawn with the game's font and its icon tags (the skill list's own button pictures, as the fusion
+   prompt's command row, part 96), ending just left of the view's centre; the word "REVIVE" is the overlay's, in the
+   Battle font, just right of it (gs/ui.cpp). Drawn in the quadrant HUD pass only: never while one view fills the
+   screen (a cinematic, a dance, a transformation), as the HUD itself. BT3_TRACE_REVIVE prints the icons found once. */
+/* (part 114, the user: the notice "breathes": its opacity goes smoothly from invisible to visible and back, a 1.75 s
+   cycle (52 fight frames), a smoothed triangle wave. Presentation only (it reads the frame count, writes nothing); the
+   overlay's word uses the same (gs/ui.cpp, through Hud_PortReviveBreath). */
+static f32 sPortBreathDrawn; /* (the value the last drawn prompt used: the overlay's word follows it, not its own clock) */
+float Hud_PortReviveBreath(void) {
+    return sPortBreathDrawn;
+}
+static f32 Hud_PortBreathNow(void) {
+    extern s32 BtlChar_GetFrame(void);
+    f32 t = (f32)(BtlChar_GetFrame() % 52) / 52.0f;
+    f32 tri = t < 0.5f ? 2.0f * t : 2.0f - 2.0f * t;
+    return tri * tri * (3.0f - 2.0f * tri);
+}
+
+static void Hud_PortRevivePrompt(s32 q) {
+    extern const char *Bt3TagTeam_RevivePromptView(int v, int *warn);
+    extern s32 FontIcon_PortIndex(const u16 *name);
+    extern s32 Font_GetCmdCount(void);
+    extern void Font_Flush(s32 first);
+    extern void Font_PushStyle(void);
+    extern void Font_PopStyle(void);
+    extern void Font_SetFlags(s32 flags);
+    extern void Font_SetScale(f32 scale);
+    extern void Font_SetAlign(s32 align);
+    extern void Font_SetColorRGBA(s32 r, s32 g, s32 b, s32 a);
+    extern void Font_SetShadowMode(s32 mode);
+    extern void Font_SetShadowColorRGBA(s32 r, s32 g, s32 b, s32 a);
+    extern void Font_PrintAt(s32 x, s32 y, u16 *str);
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    /* "<PAD=L2><PAD=+><PAD=down><PAD=+><PAD=circle>": the skill list's tag names (fullwidth letters, the arrow, the
+       white circle) */
+    static u16 sStr[] = {'<', 'P', 'A', 'D', '=', 0xFF2C, 0xFF12, '>', '<', 'P', 'A', 'D', '=', 0xFF0B, '>',
+                         '<', 'P', 'A', 'D', '=', 0x2193, '>', '<', 'P', 'A', 'D', '=', 0xFF0B, '>',
+                         '<', 'P', 'A', 'D', '=', 0x25CB, '>', 0};
+    static s32 said;
+    int warn = 0;
+    const char *t = Bt3TagTeam_RevivePromptView(q, &warn);
+    s32 font, x, y;
+    if (t == NULL || warn || t[0] != 'L' || t[1] != '2') { /* (the revive prompt only: "L2 + DOWN + CIRCLE  REVIVE") */
+        return;
+    }
+    if (!said && getenv("BT3_TRACE_REVIVE") != NULL) {
+        static const u16 kL2[3] = {0xFF2C, 0xFF12, 0}, kPlus[2] = {0xFF0B, 0}, kDown[2] = {0x2193, 0}, kCircle[2] = {0x25CB, 0};
+        said = 1;
+        printf("bt3: revive: prompt icons L2 %d, + %d, down %d, circle %d (-1: not found)%c", (int)FontIcon_PortIndex(kL2),
+               (int)FontIcon_PortIndex(kPlus), (int)FontIcon_PortIndex(kDown), (int)FontIcon_PortIndex(kCircle), 10);
+    }
+    /* (the frame's 512 x 448, moved and scaled into the quadrant as the other parts: the bottom centre, a small margin) */
+    /* (measured on a capture: at scale 0.5 the five icons are about 90 units of the 512 wide frame; the font measures
+       the tags as text, so the row is placed from its left end, not right-aligned) */
+    /* (measured on captures in 4 quadrants and in one view: the row lands 99 x the view's scale frame units right of the
+       x given, and is 83 x the scale wide: so it ends 8 units (x the scale) left of the view's centre) */
+    x = (s32)(gPortHudQuadOx + gPortHudQuadS * (256.0f - 8.0f - 83.0f - 99.0f));
+    y = (s32)(gPortHudQuadOy + gPortHudQuadS * 404.0f);
+    sPortBreathDrawn = Hud_PortBreathNow();
+    font = Font_GetCmdCount();
+    Font_PushStyle();
+    Font_SetFlags(1);
+    Font_SetScale(0.2f * gPortHudQuadS); /* (part 114, the user: much smaller: a discreet notice) */
+    Font_SetAlign(0);
+    Font_SetColorRGBA(0x80, 0x80, 0x80, (s32)(128.0f * Hud_PortReviveBreath()));
+    {   /* (the icons are drawn with the second colour) */
+        extern void Font_SetColor2RGBA(s32 r, s32 g, s32 b, s32 a);
+        Font_SetColor2RGBA(0x80, 0x80, 0x80, (s32)(128.0f * Hud_PortReviveBreath()));
+    }
+    Font_SetShadowMode(0);
+    Font_PrintAt(x, y, sStr);
+    Font_PopStyle();
+    {   /* (the icons at 45 % of their size: a discreet notice, about 13 % of the view's width) */
+        extern f32 gFontIconPortScale;
+        gFontIconPortScale = 0.9f * gPortHudQuadS;
+        Font_Flush(font);
+        gFontIconPortScale = 1.0f;
+    }
+}
+
 /* The parts of Hud_Draw's ordinary path, each quadrant getting the whole HUD. A part's tree is shared by the two
    sides, so each side is updated once a frame, as ever (its animations, and the combo digits' rand() calls, run at
    the game's pace), and then drawn in the four quadrants before the other side is selected. The notice part
@@ -1046,6 +1128,14 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
         }
         if (gHud->flags & HUD_SHOW_COMBO) {
             HudCombo_DrawText();
+        }
+    }
+    if (gHud->flags & HUD_SHOW_GAUGES) { /* (part 114) */
+        for (q = q0; q < q1; q++) {
+            sPortHudLow = 1;
+            Hud_PortQuadBegin(q);
+            Hud_PortRevivePrompt(sPortHudPlace >= 0 ? sPortHudPlace : q);
+            sPortHudLow = 0;
         }
     }
     Hud_PortQuadEnd();

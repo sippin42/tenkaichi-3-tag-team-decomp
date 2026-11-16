@@ -113,7 +113,7 @@ extern "C" volatile int gPortSpecMenuAsk;
 volatile int gPortSpecMenuAsk;
 extern "C" void Port_UiNotice(const char *text);
 extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist prompt)
-extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); // (part 94: the ally revive's prompt / refusal)
+extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); extern "C" int BtlScene_IsSingleView(void), Port_BattleQuadrants(void); extern "C" float Hud_PortReviveBreath(void); // (part 114) // (part 94: the ally revive's prompt / refusal)
 extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's countdown)
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 extern "C" int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1); // (part 99: full screen follows)
@@ -3210,6 +3210,19 @@ static bool frame_build(void) {
             int warn = 0;
             // (part 94: the ally revive's prompt, or why a press was refused, the same box; red for a refusal)
             const char *revive = Bt3TagTeam_RevivePromptView(v, &warn);
+            bool reviveWord = false;
+            if (revive != NULL && (strncmp(revive, "REVIVE", 6) == 0 || strncmp(revive, "L2 +", 4) == 0)) {
+                // (part 114, the user: the revive's prompt and refusals never while one view fills the screen of a
+                // split fight -- a cinematic, the fusion's dance, a transformation --, only over the ordinary quadrants)
+                if (Port_BattleQuadrants() && BtlScene_IsSingleView()) {
+                    revive = NULL;
+                } else if (revive[0] == 'L') {
+                    // (part 114: the prompt's buttons are the game's own icons, drawn by the HUD at the bottom centre
+                    // (hud_a.c Hud_PortRevivePrompt, ending just left of the centre); here only the word, just right
+                    // of it, in the Battle font)
+                    reviveWord = true;
+                }
+            }
             if (!Bt3TagTeam_AssistPromptView(v) && revive == NULL) {
                 continue;
             }
@@ -3223,6 +3236,26 @@ static bool frame_build(void) {
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             ImFont *font = ImGui::GetFont();
             const char *text = revive != NULL ? revive : "L3 + R3  ASSIST";
+            if (reviveWord) { // (part 114: "REVIVE" right of the HUD's icons: the same baseline, a small margin)
+                ImFont *bf = sFontBattle != NULL ? sFontBattle : font;
+                float wsize = (y1 - y0) * 0.035f;
+                wsize = wsize < 11.0f ? 11.0f : wsize;
+                const char *word = "REVIVE";
+                int wa = (int)(255.0f * Hud_PortReviveBreath()); // (the same breathing as the HUD's icons)
+                ImVec2 wex = bf->CalcTextSizeA(wsize, FLT_MAX, 0.0f, word);
+                float wx = x0 + (x1 - x0) * (262.0f / 512.0f);
+                float wy = y0 + (y1 - y0) * (418.0f / 448.0f) - wex.y * 0.5f;
+                float o = wsize * 0.06f < 1.0f ? 1.0f : wsize * 0.06f;
+                for (int ox = -1; ox <= 1; ox++) {
+                    for (int oy = -1; oy <= 1; oy++) {
+                        if (ox != 0 || oy != 0) {
+                            dl->AddText(bf, wsize, ImVec2(wx + (float)ox * o, wy + (float)oy * o), IM_COL32(0, 0, 0, wa * wa * 235 / (255 * 255)), word); // (the outline fades faster: no dark box when faint)
+                        }
+                    }
+                }
+                dl->AddText(bf, wsize, ImVec2(wx, wy), IM_COL32(255, 236, 120, wa), word);
+                continue;
+            }
             if (revive != NULL && (warn || strncmp(revive, "FUSION: WAITING", 15) == 0)) {
                 // (part 99, user: the requester's "waiting for your partner" and the refusal notices (fusion / revive)
                 // look like the fusion's countdown: the Battle font (F1 > UI, Anton), its outline style, small, at the
