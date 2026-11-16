@@ -731,12 +731,14 @@ s32 BtlMenu_Update(s32 which, BtlMenu *parent, BtlMenu *menu, s32 pad) {
     if (menu->items[menu->cursor].active && menu->items[menu->cursor].func != NULL) {
         goto end;
     }
-    press = gPad[pad].gamePressed;
 #ifdef PORT
-    {   /* (part 122) player 3 / 4 who opened the pause drives its side's menu too (hud_e_d.c) */
-        extern u32 BtlPause_PortMenuPressed(s32 pad);
-        press |= BtlPause_PortMenuPressed(pad);
+    {   /* (parts 122 / 123) a Tag Team fight: the pause menu by the player who opened it, the result menu by the side's
+           team (hud_e_d.c); the game's own word otherwise */
+        extern u32 BtlPause_PortMenuWord(s32 pad, s32 repeat);
+        press = BtlPause_PortMenuWord(pad, 0);
     }
+#else
+    press = gPad[pad].gamePressed;
 #endif
     if (BtlMenu_IsSkillList(menu)) {
         gBtlMenu->skillList = 1;

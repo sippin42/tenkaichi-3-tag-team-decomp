@@ -175,10 +175,11 @@ s32 PauseMenu_SkillListFunc(BtlMenuEvent *ev) {
 
     if (ev->menu->state == BTL_MENU_STATE_ACTIVE) {
         BtlMenuList *list = &work->list[work->pad];
-        u32 pad = gPad[work->pad].gameRepeat;
 #ifdef PORT
-        extern u32 BtlPause_PortMenuRepeat(s32 pad);
-        pad |= BtlPause_PortMenuRepeat(work->pad); /* (part 122: player 3 / 4's buttons too) */
+        extern u32 BtlPause_PortMenuWord(s32 pad, s32 repeat);
+        u32 pad = BtlPause_PortMenuWord(work->pad, 1); /* (parts 122 / 123: hud_e_d.c) */
+#else
+        u32 pad = gPad[work->pad].gameRepeat;
 #endif
         s32 last = list->pages - 1;
         s32 page = list->page;
@@ -388,10 +389,11 @@ static s32 PauseMenu_PortSkillObj(s32 pad) {
     extern char *getenv(const char *);
     extern int printf(const char *, ...);
     static s32 said = -1;
-    s32 f, obj = BattleSide_GetObjId(pad), who = -1;
+    extern s32 BtlPause_PortMenuOwner(s32 pad);
+    s32 f, obj = BattleSide_GetObjId(pad), who = -1, owner = BtlPause_PortMenuOwner(pad);
     if (Bt3TagTeam_Enabled() && Bt3Match_Active()) {
-        for (f = 0; f < 4 && f < BtlChar_GetCount(); f++) {
-            if (Bt3Match_Pad(f) == pad && !Bt3TagTeam_Absent(f)) {
+        for (f = 0; f < 4 && f < BtlChar_GetCount(); f++) { /* (part 123: the pad of the player who opened the pause) */
+            if (Bt3Match_Pad(f) == owner && !Bt3TagTeam_Absent(f)) {
                 who = f;
                 obj = Bt3TagTeam_GetRealObjId(f);
                 break;
@@ -400,8 +402,10 @@ static s32 PauseMenu_PortSkillObj(s32 pad) {
     }
     if (getenv("BT3_TRACE_PAUSE") != NULL && said != pad * 16 + who + 1) {
         said = pad * 16 + who + 1;
-        printf("bt3: pause: pad %d shows the skill list of fighter %d (object %d; the side's object %d)%c", (int)pad, (int)who,
-               (int)obj, (int)BattleSide_GetObjId(pad), 10);
+        printf("bt3: pause: pad %d (menu of port %d) shows the skill list of fighter %d (object %d, chara %d, list %p; the side's "
+               "object %d, chara %d, list %p)%c", (int)owner, (int)pad, (int)who, (int)obj, ((s32 *)BtlObj_Get(obj))[3],
+               (void *)BtlObj_Get(obj)->skillText, (int)BattleSide_GetObjId(pad), ((s32 *)BtlObj_Get(BattleSide_GetObjId(pad)))[3],
+               (void *)BtlObj_Get(BattleSide_GetObjId(pad))->skillText, 10);
     }
     return obj;
 }

@@ -23,14 +23,23 @@ BtlPause *BtlPause_GetWork(void) {
 }
 
 #ifdef PORT
-/* (part 122) Players 3 / 4 (the game's pads 2 / 3, a Tag Team fight's humans: the match setup) may pause the fight too
-   (local, it stops for everyone). The pause menu itself is the game's, one per side (per-player menus: part 124): it
-   opens as the menu of the side of that player's fighter (`work->pad` = that side's port), and that player's buttons
-   drive it besides that port's own (BtlPause_PortMenuPressed / Repeat, read by the menu engine). sPortPauseBy: the
-   pad 2 / 3 that opened it, -1 otherwise. Game state like the rest of the pause work. */
+/* (parts 122 / 123) The pause and result menus of a Tag Team fight (the match setup, bt3_match.c; nothing changes
+   without one). The menus are the game's own, one per side: `work->pad` is a side's port (0 / 1), which chooses the
+   menu's title row ("1P PAUSE" / "2P PAUSE": rows 0 / 1 of the battle menus' sprite sheet, a picture: the disc has no
+   3P / 4P row) and its texts.
+   - Pause (part 123: per player): START of any human opens it; the menu is that player's fighter's SIDE's (its title:
+     team A's fighters 0 / 2 "1P PAUSE", team B's 1 / 3 "2P PAUSE"), it is driven by that player's buttons ONLY, and its
+     skill list is that player's fighter's (hud_0.c PauseMenu_PortSkillObj). sPortPauseBy: the pad that opened it when
+     that pad is not its side's own port (players 3 / 4, or player 2 on team A), -1 otherwise (the game's own case).
+   - Result menu (part 123: per team): the game gives it to a side (the winner's; btl_seq.c BtlSeq_SetResultPad: the
+     human side when the winner is a CPU); every human of that side's team drives it, the side's port and the pads of
+     its fighters: their buttons are joined (whoever presses first moves it; two presses in one frame count as one,
+     the game's own menu reads one word). Its Yes / No questions are the same menu engine: the same team.
+   Game state like the rest of the pause work. */
 static s32 sPortPauseBy = -1;
+extern s32 gPauseMenuWhich; /* hud_0.c: 0 the pause menu, 1 the result menu */
 
-/* The side whose menu player `pad` (2 / 3) gets: its fighter's, -1 when that pad plays no fighter. */
+/* The side of the fighter pad `pad` plays (its slot in the match setup), -1 when it plays none. */
 static s32 BtlPause_PortSideOf(s32 pad) {
     extern int Bt3Match_Active(void), Bt3Match_Pad(int f);
     s32 f;
@@ -46,36 +55,52 @@ static s32 BtlPause_PortSideOf(s32 pad) {
     return -1;
 }
 
-/* START of players 3 / 4: the pad that pressed it, or -1. */
+/* START of a human that is not its side's own port (players 3 / 4, player 2 on team A): that pad, or -1 (then the
+   game's own check: pads 0 / 1 on their own sides). */
 static s32 BtlPause_PortStart(void) {
     s32 i;
 
-    for (i = PAD_COUNT; i < PORT_PAD_COUNT; i++) {
-        if (PAD_AT(i)->gamePressed & BTL_PAUSE_START) {
+    for (i = 0; i < PORT_PAD_COUNT; i++) {
+        if ((PAD_AT(i)->gamePressed & BTL_PAUSE_START) && BtlPause_PortSideOf(i) >= 0 && BtlPause_PortSideOf(i) != i) {
             extern int printf(const char *, ...);
-            printf("bt3: pause: START of player %d (pad %d): %s%c", (int)i + 1, (int)i,
-                   BtlPause_PortSideOf(i) >= 0 ? "it plays a fighter: the pause opens" : "it plays no fighter: ignored", 10);
-            if (BtlPause_PortSideOf(i) >= 0) {
-                return i;
-            }
+            printf("bt3: pause: START of player %d (pad %d): the menu of its side %d (\"%dP PAUSE\"), its buttons only%c", (int)i + 1,
+                   (int)i, (int)BtlPause_PortSideOf(i), (int)BtlPause_PortSideOf(i) + 1, 10);
+            return i;
         }
     }
     return -1;
 }
 
-/* The pause menu's button words of port `pad`, with those of player 3 / 4 when that player opened it. */
-u32 BtlPause_PortMenuPressed(s32 pad) {
-    if (sPortPauseBy >= PAD_COUNT && pad == BtlPause_PortSideOf(sPortPauseBy)) {
-        return PAD_AT(sPortPauseBy)->gamePressed;
-    }
-    return 0;
+/* The pad whose fighter's skill list the pause menu of port `pad` shows: the player who opened it. */
+s32 BtlPause_PortMenuOwner(s32 pad) {
+    return gPauseMenuWhich == 0 && sPortPauseBy >= 0 ? sPortPauseBy : pad;
 }
 
-u32 BtlPause_PortMenuRepeat(s32 pad) {
-    if (sPortPauseBy >= PAD_COUNT && pad == BtlPause_PortSideOf(sPortPauseBy)) {
-        return PAD_AT(sPortPauseBy)->gameRepeat;
+/* The button word (pressed, or repeat with `repeat`) the menu of port `pad` reads (hud_0_b.c, hud_0.c). */
+u32 BtlPause_PortMenuWord(s32 pad, s32 repeat) {
+    extern int Bt3Match_Active(void);
+    u32 w;
+    s32 k;
+
+    if (pad < 0 || pad >= PAD_COUNT) {
+        return 0;
     }
-    return 0;
+    w = repeat ? gPad[pad].gameRepeat : gPad[pad].gamePressed;
+    if (!Bt3Match_Active()) {
+        return w;
+    }
+    if (gPauseMenuWhich == 0) {
+        if (sPortPauseBy >= 0) { /* (the player who opened it, only) */
+            w = repeat ? PAD_AT(sPortPauseBy)->gameRepeat : PAD_AT(sPortPauseBy)->gamePressed;
+        }
+        return w;
+    }
+    for (k = 0; k < PORT_PAD_COUNT; k++) { /* (the result menu: the side's team) */
+        if (k != pad && BtlPause_PortSideOf(k) == pad) {
+            w |= repeat ? PAD_AT(k)->gameRepeat : PAD_AT(k)->gamePressed;
+        }
+    }
+    return w;
 }
 #endif
 
@@ -107,6 +132,13 @@ s32 BtlPause_CheckOpen(void) {
     s32 port;
     s32 i;
 
+#ifdef PORT
+    if ((i = BtlPause_PortStart()) >= 0) { /* (parts 122 / 123: a human not on its side's own port: its side's menu) */
+        work->pad = BtlPause_PortSideOf(i);
+        sPortPauseBy = i;
+        return 1;
+    }
+#endif
     for (i = 0; i < work->padCount; i++) {
         if (gPad[i].gamePressed & BTL_PAUSE_START) {
             work->pad = i;
@@ -116,13 +148,6 @@ s32 BtlPause_CheckOpen(void) {
             return 1;
         }
     }
-#ifdef PORT
-    if ((i = BtlPause_PortStart()) >= 0) { /* (part 122: player 3 / 4: its side's menu, its buttons) */
-        work->pad = BtlPause_PortSideOf(i);
-        sPortPauseBy = i;
-        return 1;
-    }
-#endif
     if (Battle_GetMode() != 7) {
 #ifdef PORT
         /* (online nothing stops the fight, btl_seq.c: a pad pulled out does not either) */
