@@ -93,6 +93,12 @@ void EftHit_Init(void) {
     gEftHitList = BtlPool_Alloc(BtlPool_GetCurrent(), sizeof(EftHitList));
     memset(gEftHitList, 0, sizeof(EftHitList));
     EftHitArena_Init();
+#ifdef PORT
+    {
+        extern void EftHit_PortClearDeflectors(void);
+        EftHit_PortClearDeflectors(); /* (part 131) */
+    }
+#endif
 }
 
 /* Frees the shape arena and the record list. */
@@ -123,6 +129,62 @@ void EftHit_PortSetVictim(s32 idx, s32 objId) {
     if (idx >= 0 && idx < EFT_HIT_MAX) {
         sPortHitVictim[idx] = objId;
     }
+}
+#endif
+
+#ifdef PORT
+/* (part 131, the free-for-all) The object that knocked a blast away or sent it back (eft_det_a.c, BtlColl_TryDeflect /
+   TryReflect), per task, until the blast turns (eft_r.c EftKiBlast_Turn / EftKiObj_Turn read it once). The console takes
+   the owner's object ^ 1 as that fighter (the 1 vs 1's opponent): in a free-for-all a blast of fighter 0 knocked away by
+   fighter 2 got owner 1 (0 ^ 1) and fighter 1's direction; with its new owner 1, fighter 2 was an enemy again, still in
+   its deflect, and turned it back to owner 0 next frame, and so on: the blast stood still. Game state. */
+static void *sPortDeflTask[8];
+static s32 sPortDeflObj[8];
+void EftHit_PortClearDeflectors(void) {
+    s32 k;
+    for (k = 0; k < 8; k++) {
+        sPortDeflTask[k] = NULL;
+        sPortDeflObj[k] = -1;
+    }
+}
+void EftHit_PortSetDeflector(s32 idx, s32 objId) {
+    s32 k, freeK = -1;
+    void *task;
+    if (idx < 0 || idx >= gEftHitList->count || (task = gEftHitList->rec[idx].task) == NULL) {
+        return;
+    }
+    for (k = 0; k < 8; k++) {
+        if (sPortDeflTask[k] == task || (sPortDeflTask[k] == NULL && freeK < 0)) {
+            freeK = k;
+            if (sPortDeflTask[k] == task) {
+                break;
+            }
+        }
+    }
+    if (freeK >= 0) {
+        sPortDeflTask[freeK] = task;
+        sPortDeflObj[freeK] = objId;
+    }
+}
+/* The deflector recorded for task (and forgets it), else `dflt` (the console's owner ^ 1). Only in a free-for-all: the
+   teams' fights keep the console's choice, unchanged. */
+s32 EftHit_PortTakeDeflector(void *task, s32 dflt) {
+    extern int Bt3TagTeam_Ffa(void);
+    extern char *getenv(const char *);
+    static s32 off = -1;
+    s32 k, who = dflt;
+    if (off < 0) {
+        off = getenv("BT3_NO_DEFLFIX") != NULL; /* (testing: the console's choice, for comparison) */
+    }
+    for (k = 0; k < 8; k++) {
+        if (sPortDeflTask[k] == task && task != NULL) {
+            if (Bt3TagTeam_Ffa() && !off) {
+                who = sPortDeflObj[k];
+            }
+            sPortDeflTask[k] = NULL;
+        }
+    }
+    return who;
 }
 #endif
 

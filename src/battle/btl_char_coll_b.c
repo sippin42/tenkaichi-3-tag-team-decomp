@@ -1345,6 +1345,20 @@ s32 BtlColl_TryReflect(s32 objId, BtlCollHit *hit) {
     if (BtlKiBlast_GetFlagsOfHit(hit) & 2) {
         return 0;
     }
+#ifdef PORT
+    {   /* BT3_TEST_REFLECT=<fighter> (testing, part 131): that fighter sends back every ki blast that reaches it, as the
+           timed Circle does (no flag, pose or facing needed) */
+        extern char *getenv(const char *);
+        extern int atoi(const char *s);
+        static s32 who = -2;
+        if (who == -2) {
+            who = getenv("BT3_TEST_REFLECT") != NULL ? atoi(getenv("BT3_TEST_REFLECT")) : -1;
+        }
+        if (who >= 0 && *(s32 *)((u8 *)chr + 8) == who) {
+            goto port_reflect;
+        }
+    }
+#endif
     if (!BtlChar_TestFlag(chr, 0x52)) {
         return 0;
     }
@@ -1354,6 +1368,9 @@ s32 BtlColl_TryReflect(s32 objId, BtlCollHit *hit) {
     if (BtlColl_IsFacing(chr, BtlColl_GetHitDir(chr, hit, NULL))) {
         return 0;
     }
+#ifdef PORT
+port_reflect:
+#endif
     switch (BtlKiBlast_GetTypeOfHit(hit)) {
     case 2 ... 3:
         BtlCharSnd_PlayCommon(chr, BtlChar_FrameMod(2) ? 0xC : 0xD);

@@ -1234,6 +1234,19 @@ void EftKiBlast_AddHitRecord(EftRTask *task) {
     EftHit_Add(rec);
 }
 
+#ifdef PORT
+/* (part 131, BT3_TRACE_DEFLECT) a blast turned: its owner before, the object that turned it, the kind */
+static void EftR_PortTraceTurn(s32 owner, s32 by, s32 deflect) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    if (getenv("BT3_TRACE_DEFLECT") != NULL) {
+        printf("bt3: deflect: blast of object %d %s by object %d (the console's choice %d): new owner %d, fight frame %d%c",
+               (int)owner, deflect ? "knocked away" : "sent back", (int)by, (int)(owner ^ 1), (int)by, (int)BtlChar_GetFrame(), 10);
+    }
+}
+#endif
+
 /* The fighter the blast reached knocked it away (task flag 0x40) or sent it back (0x80): the blast gets a new
    direction from that fighter (BtlCharApi_GetDeflectDir: two draws of the fighter generator) and that fighter
    becomes its owner. Deflected: homing off, and no later deflection or reflection is taken. Reflected: the
@@ -1244,6 +1257,22 @@ void EftKiBlast_Turn(EftRTask *task, EftKiBlast *w) {
     s32 life;
 
     Vec3_Lerp(&w->pose.pos, &task->pos, &w->pose.prev, 0.7f);
+#ifdef PORT
+    if (task->hit & (EFT_R_HIT_DEFLECT | EFT_R_HIT_REFLECT)) {
+        /* (part 131) the fighter that really turned it (a free-for-all: any other fighter; the console's owner ^ 1 else) */
+        extern s32 EftHit_PortTakeDeflector(void *task, s32 dflt);
+        s32 by = EftHit_PortTakeDeflector(task, w->arg.objId ^ 1);
+        EftR_PortTraceTurn(w->arg.objId, by, task->hit & EFT_R_HIT_DEFLECT);
+        BtlCharApi_GetDeflectDir((s16)by, &dir);
+        Vec4_Copy(&w->pose.dir, &dir);
+        w->arg.objId = by;
+        if (task->hit & EFT_R_HIT_DEFLECT) {
+            w->flags = (w->flags & ~EFT_KIBLAST_HOMING) | EFT_KIBLAST_DEFLECTED;
+        } else {
+            w->life = w->arg.life;
+        }
+    }
+#else
     if (task->hit & EFT_R_HIT_DEFLECT) {
         BtlCharApi_GetDeflectDir((s16)(w->arg.objId ^ 1), &dir);
         Vec4_Copy(&w->pose.dir, &dir);
@@ -1255,6 +1284,7 @@ void EftKiBlast_Turn(EftRTask *task, EftKiBlast *w) {
         w->arg.objId ^= 1;
         w->life = w->arg.life;
     }
+#endif
 }
 
 /* Steps the emitters of the set and spawns their particles at the blast; reset: the flags of an emitter restart. */
@@ -2136,6 +2166,21 @@ void EftKiObj_Turn(EftRTask *task, EftKiObj *w) {
     EftRVec dir;
 
     Vec3_Lerp(&w->b.pose.pos, &task->pos, &w->b.pose.prev, 0.7f);
+#ifdef PORT
+    if (task->hit & (EFT_R_HIT_DEFLECT | EFT_R_HIT_REFLECT)) {
+        extern s32 EftHit_PortTakeDeflector(void *task, s32 dflt);
+        s32 by = EftHit_PortTakeDeflector(task, w->b.arg.objId ^ 1); /* (part 131, as EftKiBlast_Turn) */
+        EftR_PortTraceTurn(w->b.arg.objId, by, task->hit & EFT_R_HIT_DEFLECT);
+        BtlCharApi_GetDeflectDir((s16)by, &dir);
+        Vec4_Copy(&w->b.pose.dir, &dir);
+        w->b.arg.objId = by;
+        if (task->hit & EFT_R_HIT_DEFLECT) {
+            w->b.flags |= EFT_KIBOMB_DEFLECTED;
+        } else {
+            w->b.life = w->b.arg.life;
+        }
+    }
+#else
     if (task->hit & EFT_R_HIT_DEFLECT) {
         BtlCharApi_GetDeflectDir((s16)(w->b.arg.objId ^ 1), &dir);
         Vec4_Copy(&w->b.pose.dir, &dir);
@@ -2147,6 +2192,7 @@ void EftKiObj_Turn(EftRTask *task, EftKiObj *w) {
         w->b.arg.objId ^= 1;
         w->b.life = w->b.arg.life;
     }
+#endif
 }
 
 /* Places the object at its node and throws it along the argument's direction (no jitter); spin rate from libc

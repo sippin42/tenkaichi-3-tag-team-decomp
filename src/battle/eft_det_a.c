@@ -1329,8 +1329,20 @@ void EftDet_FighterPass(void) {
                     }
                     if (BtlColl_TryDeflect(target, rec)) {
                         EftHit_SetTaskFlag(i, 0x40, rec->shape.contact);
+#ifdef PORT
+                        {   /* (part 131: who knocked it away, for the turn: eft_a.c) */
+                            extern void EftHit_PortSetDeflector(s32 idx, s32 objId);
+                            EftHit_PortSetDeflector(i, target);
+                        }
+#endif
                     } else if (BtlColl_TryReflect(target, rec)) {
                         EftHit_SetTaskFlag(i, 0x80, rec->shape.contact);
+#ifdef PORT
+                        {
+                            extern void EftHit_PortSetDeflector(s32 idx, s32 objId);
+                            EftHit_PortSetDeflector(i, target);
+                        }
+#endif
                     } else if (BtlColl_TryAbsorb(target, rec)) {
                         EftHit_SetTaskFlag(i, 0x20, rec->shape.contact);
                     } else if (EftHit_IsMultiHit(rec)) {
