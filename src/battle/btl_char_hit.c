@@ -1,4 +1,5 @@
 #include "common.h"
+#include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 #include "battle/btl_char_hit.h"
 #ifdef PORT
 #include "bt3_zcounter2.h"
@@ -339,8 +340,8 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
    flag 0x4A, the full ki charge; 0x4B, the escape / counter wave) reaches every ENEMY within its range, whoever is
    targeted, and never an ally. The original tested only the opponent and, through "contact" (0x65), hit the target.
    sPortNearMask[a]: bit b = enemy fighter b was within a's wave range this frame (game state). */
-static s32 sPortNearMask[4];
-static s32 sPortAreaMain[4] = {-1, -1, -1, -1}; /* (this frame's wave hit: the fighter that took its main hit, -1 none) */
+static s32 sPortNearMask[TT_FIGHTER_MAX];
+static s32 sPortAreaMain[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}; /* (this frame's wave hit: the fighter that took its main hit, -1 none) */
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_IsOut(int i), Bt3TagTeam_IsShielded(int who, int by);
 extern int Bt3TagTeam_Foes(int a, int b); /* (part 125) */
 #define BTLHIT_PORT_AREA() (Bt3TagTeam_Enabled() && BtlChar_GetCount() > 2)
@@ -1344,7 +1345,7 @@ void BtlHit_TestHit(HitChr *chr) {
             for (b = 0; b < 4 && !off; b++) {
                 if (hitMask & (1 << b)) {
                     f = Bt3TagTeam_FighterOfObj(b);
-                    if (f >= 0 && f < 4 && Bt3TagTeam_Foes(f, chr->side) && !Bt3TagTeam_IsOut(f)) {
+                    if (f >= 0 && f < TT_FIGHTER_MAX && Bt3TagTeam_Foes(f, chr->side) && !Bt3TagTeam_IsOut(f)) {
                         Vec4 d;
                         f32 dist;
                         Vec4_Sub(&d, &BtlChar_GetPos(BtlChar_Get(f))->pos, &BtlChar_GetPos(chr)->pos);
@@ -1475,7 +1476,7 @@ static void BtlHit_PortApplyArea(HitChr *atk) {
     s32 keep = atk->status.target;
     s32 k, full;
 
-    if (!BTLHIT_PORT_AREA() || me < 0 || me >= 4 || sPortAreaMain[me] < 0) {
+    if (!BTLHIT_PORT_AREA() || me < 0 || me >= TT_FIGHTER_MAX || sPortAreaMain[me] < 0) {
         return;
     }
     for (k = 0; k < 4 && k < BtlChar_GetCount(); k++) {

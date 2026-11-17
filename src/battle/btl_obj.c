@@ -576,6 +576,21 @@ u8 *BtlObj_GetCharaWork(u32 id) {
     if (id < (Bt3TagTeam_Enabled() ? PORT_TAGTEAM_CHARA_MAX : 3)) {
         return tbl->charaWork[id];
     }
+    {   /* (part 127, SIX_ACTORS_RECON.md A1 row 6) fighters 4 / 5 of a 3 vs 3: their rows in the port's memory (a side-car), so
+           the heap block and its layout stay as they are for every other fight. Only while the fight really has more
+           fighters than the table's rows (never yet: Bt3TagTeam_FighterCount is 4), and only for ids of real fighters --
+           the bound is the fight's fighter count, not the constant (the recycled-partner trap above). */
+        extern s32 BtlChar_GetCount(void);
+        extern unsigned Port_GameBigAlloc(int size);
+        static u8 *sPortCharaWorkExtra[TT_FIGHTER_MAX - PORT_TAGTEAM_CHARA_MAX];
+        if (Bt3TagTeam_Enabled() && id >= PORT_TAGTEAM_CHARA_MAX && id < TT_FIGHTER_MAX && (s32)id < BtlChar_GetCount()) {
+            u32 row = id - PORT_TAGTEAM_CHARA_MAX;
+            if (sPortCharaWorkExtra[row] == NULL) {
+                sPortCharaWorkExtra[row] = (u8 *)Port_GameBigAlloc((int)sizeof(tbl->charaWork[0]));
+            }
+            return sPortCharaWorkExtra[row];
+        }
+    }
 #else
     if (id < 3) {
         return tbl->charaWork[id];

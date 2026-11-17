@@ -36,7 +36,7 @@ int Bt3TagTeam_Ffa(void) {
 
 /* 1 when fighters a and b are enemies: of different teams (fighter % 2), or any two different fighters in the
    free-for-all. Every "same team / other team" test of the port goes through here. */
-static int sFfaHurt[4]; /* (part 125: Bt3TagTeam_FfaNoteHurt, below) */
+static int sFfaHurt[TT_FIGHTER_MAX]; /* (part 125: Bt3TagTeam_FfaNoteHurt, below) */
 
 int Bt3TagTeam_Foes(int a, int b) {
     if (Bt3TagTeam_Ffa()) {
@@ -73,21 +73,21 @@ int Bt3TagTeam_HasTeammate(int f) {
 
 /* Phase 1, sub-step 6b: a target the player chose (L3, src/battle/btl_input.c), -1 none. Part of the game's state
    (port/tools/make_state.py PORT_STATE: saved and rewound with it). */
-static int sTarget[4] = {-1, -1, -1, -1};
+static int sTarget[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
 
 /* Phase 1, sub-step 6b: a connected sequence (a rush super or a throw that connected): the two fighters' partner in it,
    -1 none, and frames it lasts at least. While a fighter is in a sequence (or in a technique of its own: from the
    moment a power is triggered) its target cannot be changed, and while two fighters are in a connected sequence nobody
    else can hit them. Part of the game's state (PORT_STATE). */
-static int sSeqPartner[4] = {-1, -1, -1, -1};
-static int sSeqHold[4];
+static int sSeqPartner[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
+static int sSeqHold[TT_FIGHTER_MAX];
 /* Frames since fighter i's last connected sequence ended, counted down from 120 (playtest 2026-11-09b A: a thrown
    fighter's camera runs one more cut after the throw, e.g. on landing, which took the full screen). Game state. */
-static int sSeqRecent[4];
+static int sSeqRecent[TT_FIGHTER_MAX];
 /* (part 79, P1 of the clash assist, CLASH_AND_FUSION_RECON.md A.3) Who fighter i assists in a connected sequence (a
    clash of its teammate), -1 none: a sequence may have more than its two fighters. Nobody assists yet (always -1 until
    the assist itself, P2): every consumer of the member set below behaves exactly as with the pair. Game state. */
-static int sAssistOf[4] = {-1, -1, -1, -1};
+static int sAssistOf[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
 
 int Bt3TagTeam_Enabled(void);
 
@@ -95,12 +95,12 @@ int Bt3TagTeam_Enabled(void);
    of them), 0 when it is in none. */
 int Bt3TagTeam_SeqMask(int i) {
     int root, p, m, j;
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return 0;
     }
     root = sAssistOf[i] >= 0 && sAssistOf[i] < 4 ? sAssistOf[i] : i;
     p = sSeqPartner[root];
-    if (p < 0 || p >= 4) {
+    if (p < 0 || p >= TT_FIGHTER_MAX) {
         return 0;
     }
     m = (1 << root) | (1 << p);
@@ -115,7 +115,7 @@ int Bt3TagTeam_SeqMask(int i) {
 /* (part 79, P1) 1 when fighter b is another member of fighter a's connected sequence (with the pair alone: b is a's
    partner). */
 int Bt3TagTeam_InSeqWith(int a, int b) {
-    if (b < 0 || b >= 4 || a == b) {
+    if (b < 0 || b >= TT_FIGHTER_MAX || a == b) {
         return 0;
     }
     return (Bt3TagTeam_SeqMask(a) >> b) & 1;
@@ -123,7 +123,7 @@ int Bt3TagTeam_InSeqWith(int a, int b) {
 
 /* (part 79, P1) Fighter i's assist, -1 none. */
 int Bt3TagTeam_AssistOf(int i) {
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return -1;
     }
     return sAssistOf[i];
@@ -133,11 +133,11 @@ int Bt3TagTeam_AssistOf(int i) {
    assistant's action btl_char_action.c BtlAct_PortAssist) Per fighter: frames since it joined (0 = the vanish starts),
    the technique slot of the beam power whose firing pose it holds, the enemy it faces, and whether its assist action
    is still to be let go (set while assisting, cleared once it is back to the neutral action). Game state. */
-static int sAssistFrame[4], sAssistSlot[4], sAssistEnemy[4] = {-1, -1, -1, -1}, sAssistLive[4];
-static int sAssistCine[4], sAssistCineHp[4]; /* (part 85: Bt3TagTeam_SetAssistCine below) */
+static int sAssistFrame[TT_FIGHTER_MAX], sAssistSlot[TT_FIGHTER_MAX], sAssistEnemy[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sAssistLive[TT_FIGHTER_MAX];
+static int sAssistCine[TT_FIGHTER_MAX], sAssistCineHp[TT_FIGHTER_MAX]; /* (part 85: Bt3TagTeam_SetAssistCine below) */
 
 void Bt3TagTeam_StartAssist(int a, int ally, int enemy, int slot) {
-    if (!Bt3TagTeam_Enabled() || a < 0 || a >= 4 || ally < 0 || ally >= 4 || Bt3TagTeam_Ffa()) { /* (part 125: no allies) */
+    if (!Bt3TagTeam_Enabled() || a < 0 || a >= TT_FIGHTER_MAX || ally < 0 || ally >= TT_FIGHTER_MAX || Bt3TagTeam_Ffa()) { /* (part 125: no allies) */
         return;
     }
     sAssistOf[a] = ally;
@@ -145,14 +145,14 @@ void Bt3TagTeam_StartAssist(int a, int ally, int enemy, int slot) {
     sAssistSlot[a] = slot;
     sAssistEnemy[a] = enemy;
     sAssistLive[a] = 1;
-    if (enemy >= 0 && enemy < 4) {
+    if (enemy >= 0 && enemy < TT_FIGHTER_MAX) {
         sTarget[a] = enemy; /* (it faces the ally's clash enemy; its target is locked meanwhile: SeqMask) */
     }
 }
 
 void Bt3TagTeam_EndAssist(int a) {
     extern void EftDet_PortAssistCleanup(int f);
-    if (a >= 0 && a < 4) {
+    if (a >= 0 && a < TT_FIGHTER_MAX) {
         EftDet_PortAssistCleanup(a); /* (part 87: its beam and effects go, whatever ended it) */
         sAssistOf[a] = -1;
         sAssistCine[a] = 0;
@@ -160,27 +160,27 @@ void Bt3TagTeam_EndAssist(int a) {
 }
 
 int Bt3TagTeam_AssistFrame(int a) {
-    return a >= 0 && a < 4 ? sAssistFrame[a] : 0;
+    return a >= 0 && a < TT_FIGHTER_MAX ? sAssistFrame[a] : 0;
 }
 
 void Bt3TagTeam_AssistTick(int a) {
-    if (a >= 0 && a < 4) {
+    if (a >= 0 && a < TT_FIGHTER_MAX) {
         sAssistFrame[a]++;
     }
 }
 
 int Bt3TagTeam_AssistSlot(int a) {
-    return a >= 0 && a < 4 ? sAssistSlot[a] : 2;
+    return a >= 0 && a < TT_FIGHTER_MAX ? sAssistSlot[a] : 2;
 }
 
 int Bt3TagTeam_AssistEnemy(int a) {
-    return a >= 0 && a < 4 ? sAssistEnemy[a] : -1;
+    return a >= 0 && a < TT_FIGHTER_MAX ? sAssistEnemy[a] : -1;
 }
 
 /* 1 once per assist that is over (sAssistOf cleared by its end or by the sequence's): the assistant goes back to the
    neutral action. */
 int Bt3TagTeam_AssistTakeOver(int a) {
-    if (a < 0 || a >= 4 || !sAssistLive[a] || sAssistOf[a] >= 0) {
+    if (a < 0 || a >= TT_FIGHTER_MAX || !sAssistLive[a] || sAssistOf[a] >= 0) {
         return 0;
     }
     sAssistLive[a] = 0;
@@ -195,7 +195,7 @@ int Bt3TagTeam_AssistTakeOver(int a) {
    hit-stop run would stop everyone as a pre-cinematic). */
 void Bt3TagTeam_FinishAssist(int a) {
     extern void EftDet_PortAssistCleanup(int f);
-    if (a >= 0 && a < 4) {
+    if (a >= 0 && a < TT_FIGHTER_MAX) {
         EftDet_PortAssistCleanup(a); /* (part 87: its beam and effects go at once) */
         sAssistLive[a] = 0;
         sAssistCine[a] = 0; /* (part 85) */
@@ -208,23 +208,23 @@ void Bt3TagTeam_FinishAssist(int a) {
    the cinematic (still a member of the pair's sequence, its assist over), until the cinematic ends and it takes the
    loser's damage and the loss. 0 none. With the loser's health at the resolution. Game state. */
 void Bt3TagTeam_SetAssistCine(int a, int role, int hp) {
-    if (a >= 0 && a < 4) {
+    if (a >= 0 && a < TT_FIGHTER_MAX) {
         sAssistCine[a] = role;
         sAssistCineHp[a] = hp;
     }
 }
 
 int Bt3TagTeam_AssistCine(int a) {
-    return a >= 0 && a < 4 && sAssistOf[a] >= 0 ? sAssistCine[a] : 0; /* (part 87: 2 = a second victim) */
+    return a >= 0 && a < TT_FIGHTER_MAX && sAssistOf[a] >= 0 ? sAssistCine[a] : 0; /* (part 87: 2 = a second victim) */
 }
 
 int Bt3TagTeam_AssistCineHp(int a) {
-    return a >= 0 && a < 4 ? sAssistCineHp[a] : 0;
+    return a >= 0 && a < TT_FIGHTER_MAX ? sAssistCineHp[a] : 0;
 }
 
 /* (part 81) 1 while fighter a's assist action runs (joined, struggle not resolved yet). */
 int Bt3TagTeam_AssistActive(int a) {
-    return a >= 0 && a < 4 && sAssistOf[a] >= 0 && sAssistLive[a];
+    return a >= 0 && a < TT_FIGHTER_MAX && sAssistOf[a] >= 0 && sAssistLive[a];
 }
 
 /* (part 81) 1 while an assistant of fighter a or b still plays its own part of the clash's end (its loss action
@@ -245,10 +245,10 @@ static int Bt3TagTeam_AssistBusy(int a, int b) {
 /* (part 83, the assist prompt, decision D1) 1 for a fighter that may join its teammate's beam struggle with L3+R3 right
    now (btl_char_flag_clash.c BtlClash_PortUpdateAssist, every frame); the port's overlay (gs/ui.cpp) writes
    "L3 + R3  ASSIST" in its quadrant when it is a human. Written by the game every frame from the game state. */
-static int sAssistPrompt[4];
+static int sAssistPrompt[TT_FIGHTER_MAX];
 
 void Bt3TagTeam_SetAssistPrompt(int f, int on) {
-    if (f >= 0 && f < 4) {
+    if (f >= 0 && f < TT_FIGHTER_MAX) {
         sAssistPrompt[f] = on;
     }
 }
@@ -262,7 +262,7 @@ int Bt3TagTeam_AssistPromptView(int v) {
         return 0;
     }
     f = Bt3TagTeam_ViewFighterOwn(v);
-    if (f < 0 || f >= 4 || !sAssistPrompt[f]) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || !sAssistPrompt[f]) {
         return 0;
     }
     return Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2;
@@ -280,7 +280,7 @@ const char *Bt3TagTeam_RevivePromptView(int v, int *warn) {
         return 0;
     }
     f = Bt3TagTeam_ViewFighterOwn(v);
-    if (f != v || f < 0 || f >= 4 || !(Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2)) {
+    if (f != v || f < 0 || f >= TT_FIGHTER_MAX || !(Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2)) {
         return 0; /* (a knocked-out player watching its teammate does not get the teammate's prompt) */
     }
     return BtlRevive_PortText(f, warn);
@@ -319,7 +319,7 @@ int BtlAi_PortOpp(int objId) {
         return objId ^ 1;
     }
     f = Bt3TagTeam_FighterOfObj(objId);
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return objId ^ 1;
     }
     return Bt3TagTeam_GetRealObjId(Bt3TagTeam_GetOpponent(f));
@@ -333,7 +333,7 @@ int BtlAi_PortOppIdx(int objId) {
         return objId ^ 1;
     }
     f = Bt3TagTeam_FighterOfObj(BtlAi_PortOpp(objId));
-    return f >= 0 && f < 4 ? f : objId ^ 1;
+    return f >= 0 && f < TT_FIGHTER_MAX ? f : objId ^ 1;
 }
 
 
@@ -537,7 +537,7 @@ void Bt3TagTeam_UpdateSequences(void) {
         int act = BtlAct_GetCurrent(BtlChar_Get(i)), p = sSeqPartner[i];
         if (act >= 0xEC && act <= 0xF8 && (p >= 0 || sSeqRecent[i] > 0)) {
             Bt3TagTeam_DropAssists(i, p); /* (part 79) */
-            if (p >= 0 && p < 4) {
+            if (p >= 0 && p < TT_FIGHTER_MAX) {
                 sSeqPartner[p] = -1;
                 sSeqHold[p] = 0;
                 sSeqRecent[p] = 0;
@@ -559,7 +559,7 @@ void Bt3TagTeam_UpdateSequences(void) {
             continue;
         }
         o = Bt3TagTeam_GetOpponent(i);
-        if (o >= 0 && o < 4 && Bt3TagTeam_Foes(o, i) && sSeqPartner[o] < 0 && !Bt3TagTeam_IsOut(o)) {
+        if (o >= 0 && o < TT_FIGHTER_MAX && Bt3TagTeam_Foes(o, i) && sSeqPartner[o] < 0 && !Bt3TagTeam_IsOut(o)) {
             extern char *getenv(const char *name);
             if (getenv("BT3_TRACE_CAM") != 0) { /* (testing) */
                 extern int printf(const char *, ...);
@@ -636,7 +636,7 @@ void Bt3TagTeam_UpdateSequences(void) {
       rest was already covered by Bt3TagTeam_InOwnSequence (technique actions 0x105..0x132: the pre-cinematic pose,
       the travel, the sequence, the finish; the rush sequence; the cinematic's camera).
    Game state (PORT_STATE): sTechLock[i] = frames since the launch, 0 none. */
-static int sTechLock[4];
+static int sTechLock[TT_FIGHTER_MAX];
 
 static int Bt3TagTeam_TraceRush(void) {
     extern char *getenv(const char *name);
@@ -652,7 +652,7 @@ int Bt3TagTeam_RushAllowed(int i, int kind) {
     if (kind != 4 && kind != 5 && kind != 6 && kind != 10) {
         return 1;
     }
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4 || BtlChar_GetCount() <= 2) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX || BtlChar_GetCount() <= 2) {
         return 1;
     }
     t = Bt3TagTeam_GetOpponent(i);
@@ -682,7 +682,7 @@ int Bt3TagTeam_RushAllowed(int i, int kind) {
 
 /* A technique's input was accepted (btl_act_j.c BtlAct_CheckTechniqueInput): its fighter's target is locked from now. */
 void Bt3TagTeam_TechniqueLaunched(int i) {
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return;
     }
     sTechLock[i] = 1;
@@ -716,7 +716,7 @@ static void Bt3TagTeam_UpdateTechLock(void) {
    Then, during the vanish war, neither fighter's target can change (L3 refused): sWarHold[i] > 0 while i is in one of the
    war's actions (counter 0x39, vanishing steps 0x20..0x23, the approaches / warps 0x2B..0x32, the evasion attacks
    0x89..0x8C, the broken blow 0xCA) and for 1 s after. Game state. */
-static int sWarHold[4];
+static int sWarHold[TT_FIGHTER_MAX];
 
 void Bt3TagTeam_CounterPair(int def, int atk, int kind) {
     if (!Bt3TagTeam_Enabled() || def < 0 || atk < 0 || def >= 4 || atk >= 4 || !Bt3TagTeam_Foes(def, atk) || BtlChar_GetCount() <= 2) {
@@ -756,7 +756,7 @@ static int Bt3TagTeam_InWarAction(int i) {
    "full 1 drawn 2 prio 2" at each 0x2D). Its cuts stay in its own view, as a connected sequence's (btl_cam.c
    BtlCam_GetPriorityView). Reading only. */
 int Bt3TagTeam_WarCamera(int i) {
-    return Bt3TagTeam_Enabled() && i >= 0 && i < 4 && i < BtlChar_GetCount() && Bt3TagTeam_InWarAction(i);
+    return Bt3TagTeam_Enabled() && i >= 0 && i < TT_FIGHTER_MAX && i < BtlChar_GetCount() && Bt3TagTeam_InWarAction(i);
 }
 
 static void Bt3TagTeam_UpdateWarHold(void) {
@@ -808,7 +808,7 @@ static void Bt3TagTeam_UpdateWarHold(void) {
 
 /* Fighter i's partner in a connected sequence, -1 none. */
 int Bt3TagTeam_SeqPartner(int i) {
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return -1;
     }
     return sSeqPartner[i];
@@ -817,9 +817,9 @@ int Bt3TagTeam_SeqPartner(int i) {
 /* Playtest 2026-11-09c: who each fighter is clashing with (a beam struggle or a clash of blows), -1 none, and frames
    the entry is kept while the fighter is not (yet) in a clash action. The clash code paired its two slots by target
    ((0, 0's target), (2, 2's target)): a clash between 0 and 3 while 0 targeted 1 never formed its pair. Game state. */
-static int sClashWith[4] = {-1, -1, -1, -1};
-static int sClashHold[4];
-static int sVictim[4] = {-1, -1, -1, -1}, sVictimFrame[4]; /* (Bt3TagTeam_SetVictim, below) */
+static int sClashWith[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
+static int sClashHold[TT_FIGHTER_MAX];
+static int sVictim[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sVictimFrame[TT_FIGHTER_MAX]; /* (Bt3TagTeam_SetVictim, below) */
 
 void Bt3TagTeam_SetClash(int a, int b) {
     if (!Bt3TagTeam_Enabled() || a < 0 || b < 0 || a >= 4 || b >= 4 || !Bt3TagTeam_Foes(a, b)) {
@@ -831,7 +831,7 @@ void Bt3TagTeam_SetClash(int a, int b) {
 }
 
 int Bt3TagTeam_GetClash(int i) {
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return -1;
     }
     return sClashWith[i];
@@ -839,7 +839,7 @@ int Bt3TagTeam_GetClash(int i) {
 
 /* Once a frame (BtlClash_Update): an entry ends 30 frames after its fighter was last in a clash action. */
 void Bt3TagTeam_UpdateClash(int i, int inClash) {
-    if (i < 0 || i >= 4) {
+    if (i < 0 || i >= TT_FIGHTER_MAX) {
         return;
     }
     if (inClash) {
@@ -852,7 +852,7 @@ void Bt3TagTeam_UpdateClash(int i, int inClash) {
 /* 1 while fighter i's camera belongs to a connected sequence: in one, or out of one for less than 4 s (its cuts stay
    in its own quadrant: btl_cam.c, BtlCam_GetPriorityView). */
 int Bt3TagTeam_SeqCamera(int i) {
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return 0;
     }
     if (Bt3TagTeam_SeqMask(i) != 0) { /* (part 79: or assisting one) */
@@ -877,7 +877,7 @@ int Bt3TagTeam_SeqCamera(int i) {
 
 /* 1 when fighter `who` may not be hit by fighter `by`: it is in a connected sequence with someone else. */
 int Bt3TagTeam_IsShielded(int who, int by) {
-    if (!Bt3TagTeam_Enabled() || who < 0 || who >= 4) {
+    if (!Bt3TagTeam_Enabled() || who < 0 || who >= TT_FIGHTER_MAX) {
         return 0;
     }
     /* (part 79, P1: by any member of its sequence -- the pair's other fighter or an assistant -- it may still be hit) */
@@ -958,14 +958,14 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
     }
     /* (playtest 2026-11-09f #4: in a connected sequence its partner stays its opponent even when knocked out by it, so
        an ultimate rush that knocks its victim out plays to its end on that victim, as the original's final blow) */
-    if (fighterIndex >= 0 && fighterIndex < 4 && sSeqPartner[fighterIndex] >= 0 && sSeqPartner[fighterIndex] < BtlChar_GetCount()) {
+    if (fighterIndex >= 0 && fighterIndex < TT_FIGHTER_MAX && sSeqPartner[fighterIndex] >= 0 && sSeqPartner[fighterIndex] < BtlChar_GetCount()) {
         return sSeqPartner[fighterIndex];
     }
-    if (fighterIndex >= 0 && fighterIndex < 4 && sTarget[fighterIndex] >= 0 && sTarget[fighterIndex] < BtlChar_GetCount() &&
+    if (fighterIndex >= 0 && fighterIndex < TT_FIGHTER_MAX && sTarget[fighterIndex] >= 0 && sTarget[fighterIndex] < BtlChar_GetCount() &&
         Bt3TagTeam_Foes(sTarget[fighterIndex], fighterIndex) && !BtlChar_IsDead(BtlChar_Get(sTarget[fighterIndex]))) {
         return sTarget[fighterIndex];
     }
-    if (Bt3TagTeam_Ffa() && fighterIndex >= 0 && fighterIndex < 4) { /* (part 125: the next fighter standing) */
+    if (Bt3TagTeam_Ffa() && fighterIndex >= 0 && fighterIndex < TT_FIGHTER_MAX) { /* (part 125: the next fighter standing) */
         int k, n = BtlChar_GetCount() < 4 ? BtlChar_GetCount() : 4;
         for (k = 1; k < n; k++) {
             int j = (fighterIndex + k) % n;
@@ -1197,7 +1197,7 @@ void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
    is a quadrant. */
 int Bt3TagTeam_ObjInQuadrant(int objId) {
     int f = Bt3TagTeam_FighterOfObj(objId), v;
-    if (f >= 0 && f < 4 && Bt3TagTeam_ViewShown(f)) {
+    if (f >= 0 && f < TT_FIGHTER_MAX && Bt3TagTeam_ViewShown(f)) {
         return Bt3TagTeam_ViewLayout(f) >= TT_LAYOUT_QUAD0;
     }
     for (v = 0; v < 4; v++) {
@@ -1212,7 +1212,7 @@ int Bt3TagTeam_ObjInQuadrant(int objId) {
    when there is no other living enemy. */
 void Bt3TagTeam_CycleTarget(int i) {
     int cur, k, n;
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX) {
         return;
     }
     if (Bt3TagTeam_SeqMask(i) != 0 || Bt3TagTeam_InOwnSequence(i) || sTechLock[i] > 0 || sWarHold[i] > 0) {
@@ -1245,9 +1245,9 @@ void Bt3TagTeam_CycleTarget(int i) {
    connected sequence; ASSIST; WAR: a counter war; BACK: the one it had before came back; OTHER). Its counters are this
    file's statics (game state, like everything here; they only move with the trace on). */
 static int sAiTrOn = -1, sAiTrFight = -1;
-static int sAiTrCur[4] = {-1, -1, -1, -1}, sAiTrPrev[4] = {-1, -1, -1, -1}, sAiTrSince[4], sAiTrChanges[4], sAiTrOsc[4],
-           sAiTrInvalid[4], sAiTrFrames[4];
-static int sAiReason[4]; /* (part 103) this frame's reason of the AI's own choice, 0 none */
+static int sAiTrCur[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sAiTrPrev[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sAiTrSince[TT_FIGHTER_MAX], sAiTrChanges[TT_FIGHTER_MAX], sAiTrOsc[TT_FIGHTER_MAX],
+           sAiTrInvalid[TT_FIGHTER_MAX], sAiTrFrames[TT_FIGHTER_MAX];
+static int sAiReason[TT_FIGHTER_MAX]; /* (part 103) this frame's reason of the AI's own choice, 0 none */
 #define AIR_NONE 0
 #define AIR_DEAD 1
 #define AIR_HIT_BY 2
@@ -1277,7 +1277,7 @@ int Bt3TagTeam_AiTraceOn(void) {
 }
 
 static int Bt3TagTeam_ValidEnemy(int i, int t) {
-    return t >= 0 && t < 4 && t < BtlChar_GetCount() && Bt3TagTeam_Foes(t, i) && !Bt3TagTeam_Absent(t) && !BtlChar_IsDead(BtlChar_Get(t));
+    return t >= 0 && t < TT_FIGHTER_MAX && t < BtlChar_GetCount() && Bt3TagTeam_Foes(t, i) && !Bt3TagTeam_Absent(t) && !BtlChar_IsDead(BtlChar_Get(t));
 }
 
 /* Called by btl_ai_mgr.c for each CPU whose AI ran this frame (aiObj: its AI side, the object id its AI uses). */
@@ -1285,7 +1285,7 @@ void Bt3TagTeam_AiTargetObserve(int i, int aiObj) {
     extern int printf(const char *, ...);
     extern int BtlChar_GetFrame(void);
     int frame, t, k;
-    if (!Bt3TagTeam_Enabled() || !Bt3TagTeam_AiTraceOn() || i < 0 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || !Bt3TagTeam_AiTraceOn() || i < 0 || i >= TT_FIGHTER_MAX) {
         return;
     }
     frame = BtlChar_GetFrame();
@@ -1365,10 +1365,10 @@ void Bt3TagTeam_AiTargetObserve(int i, int aiObj) {
 #define BT3_AITGT_STALE 180    /* 6 s */
 #define BT3_AITGT_COOLDOWN 180 /* 6 s */
 #define BT3_AITGT_COMBO 30     /* 1 s after a hit it lands */
-static int sAiHitBy[4] = {-1, -1, -1, -1}; /* the enemy whose hit fighter i took last, -1 none (taken by its pass) */
-static int sAiContact[4];                  /* fight frame of the last hit between fighter i and the target it follows */
-static int sAiSwitched[4];                 /* fight frame of its last change by HIT_BY / STALE */
-static int sAiDealt[4];                    /* fight frame of the last hit it landed */
+static int sAiHitBy[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}; /* the enemy whose hit fighter i took last, -1 none (taken by its pass) */
+static int sAiContact[TT_FIGHTER_MAX];                  /* fight frame of the last hit between fighter i and the target it follows */
+static int sAiSwitched[TT_FIGHTER_MAX];                 /* fight frame of its last change by HIT_BY / STALE */
+static int sAiDealt[TT_FIGHTER_MAX];                    /* fight frame of the last hit it landed */
 
 static void Bt3TagTeam_AiReset(void) {
     int i;
@@ -1385,7 +1385,7 @@ static void Bt3TagTeam_AiReset(void) {
 void Bt3TagTeam_NoteHit(int atk, int def) {
     extern int BtlChar_GetFrame(void);
     int frame;
-    if (!Bt3TagTeam_Enabled() || atk < 0 || atk >= 4 || def < 0 || def >= 4 || !Bt3TagTeam_Foes(atk, def)) {
+    if (!Bt3TagTeam_Enabled() || atk < 0 || atk >= TT_FIGHTER_MAX || def < 0 || def >= TT_FIGHTER_MAX || !Bt3TagTeam_Foes(atk, def)) {
         return;
     }
     frame = BtlChar_GetFrame();
@@ -1460,7 +1460,7 @@ void Bt3TagTeam_AiRetarget(int i) {
     extern int BtlChar_GetFrame(void);
     extern int printf(const char *, ...);
     int frame, cur, hit, n, k, j, why = AIR_NONE, to = -1;
-    if (!Bt3TagTeam_Enabled() || i < 0 || i >= 4 || BtlChar_GetCount() <= 2 || BtlChar_IsDead(BtlChar_Get(i))) {
+    if (!Bt3TagTeam_Enabled() || i < 0 || i >= TT_FIGHTER_MAX || BtlChar_GetCount() <= 2 || BtlChar_IsDead(BtlChar_Get(i))) {
         return;
     }
     frame = BtlChar_GetFrame();
@@ -1534,7 +1534,7 @@ int Bt3TagTeam_IsTeamOut(int team) {
     int f;
     if (Bt3TagTeam_Ffa()) { /* (part 125, the ISO's CAVE_FFA_Gate: out when none stands, or one does and it is not this side's) */
         int alive = 0, who = -1;
-        for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+        for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) {
             if (!Bt3TagTeam_Absent(f) && !BtlCtrl_IsTeamDead(f)) {
                 alive++;
                 who = f;
@@ -1542,7 +1542,7 @@ int Bt3TagTeam_IsTeamOut(int team) {
         }
         return alive == 0 || (alive == 1 && who % 2 != team);
     }
-    for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
+    for (f = team; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f += 2) {
         if (f >= 2 && !Bt3TagTeam_HasPair(team)) {
             break;
         }
@@ -1560,14 +1560,14 @@ int Bt3TagTeam_TeamHealth(int team) {
     int f, sum = 0;
     if (Bt3TagTeam_Ffa()) { /* (part 125: the most health of the side's fighters standing; the time up's own: FfaTimeUp) */
         int best = 0;
-        for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
+        for (f = team; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f += 2) {
             if (!Bt3TagTeam_Absent(f) && !BtlCtrl_IsTeamDead(f) && BtlMember_PortTotalHealth(BtlChar_Get(f)) > best) {
                 best = BtlMember_PortTotalHealth(BtlChar_Get(f));
             }
         }
         return best;
     }
-    for (f = team; f < BtlChar_GetCount() && f < 4; f += 2) {
+    for (f = team; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f += 2) {
         if (f >= 2 && !Bt3TagTeam_HasPair(team)) {
             break;
         }
@@ -1579,7 +1579,7 @@ int Bt3TagTeam_TeamHealth(int team) {
 /* (part 125) The free-for-all's PERFECT, per fighter (the p119 rule with a team of one): each fighter that lost health in
    the fight is marked; the K.O. is PERFECT when the winner never was. Game state (cleared at each fight's start). */
 void Bt3TagTeam_FfaNoteHurt(int f) {
-    if (f >= 0 && f < 4) {
+    if (f >= 0 && f < TT_FIGHTER_MAX) {
         sFfaHurt[f] = 1;
     }
 }
@@ -1603,7 +1603,7 @@ void Bt3TagTeam_FfaResetPick(void) {
 static int Bt3TagTeam_FfaTied(int *tied, int *bestHp) {
     int f, n = 0;
     *bestHp = -1;
-    for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+    for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) {
         if (!Bt3TagTeam_Absent(f) && !BtlCtrl_IsTeamDead(f)) {
             int hp = BtlMember_PortTotalHealth(BtlChar_Get(f));
             if (hp > *bestHp) {
@@ -1658,7 +1658,7 @@ void Bt3TagTeam_FfaTimeUp(float *health) {
    on its controller cycle through the fighters standing, in fighter order (the others only: never itself; a
    watched fighter knocked out passes to the next standing one). Simulation state (this file's statics are in the
    saved state, port/tools/make_state.py): the same on both machines online and after a rollback. */
-static int sSpectate[4] = {-1, -1, -1, -1}, sOutFrames[4];
+static int sSpectate[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sOutFrames[TT_FIGHTER_MAX];
 extern int BtlInput_IsPressed(void *chr, unsigned mask);
 #define SPEC_LEFT 0x40  /* BTLB_LEFT: d-pad or stick */
 #define SPEC_RIGHT 0x80 /* BTLB_RIGHT */
@@ -1881,7 +1881,7 @@ void Bt3TagTeam_DemoCamGuard(void) {
    that the game places "on the opponent" goes on the fighter actually reached for 1 s, not on i's target. */
 void Bt3TagTeam_SetVictim(int i, int victim) {
     extern int BtlChar_GetFrame(void);
-    if (i >= 0 && i < 4 && victim >= 0 && victim < 4) {
+    if (i >= 0 && i < TT_FIGHTER_MAX && victim >= 0 && victim < TT_FIGHTER_MAX) {
         sVictim[i] = victim;
         sVictimFrame[i] = BtlChar_GetFrame();
     }
@@ -1891,7 +1891,7 @@ void Bt3TagTeam_SetVictim(int i, int victim) {
 int Bt3TagTeam_VictimObjOf(int objId) {
     extern int BtlChar_GetFrame(void), BtlCharApi_GetOpponentObjId(int objId);
     int i = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(objId) : -1;
-    if (i >= 0 && i < 4 && sVictim[i] >= 0 && BtlChar_GetFrame() - sVictimFrame[i] >= 0 &&
+    if (i >= 0 && i < TT_FIGHTER_MAX && sVictim[i] >= 0 && BtlChar_GetFrame() - sVictimFrame[i] >= 0 &&
         BtlChar_GetFrame() - sVictimFrame[i] <= 60 && !BtlChar_IsDead(BtlChar_Get(sVictim[i]))) {
         return Bt3TagTeam_GetRealObjId(sVictim[i]);
     }
@@ -1914,7 +1914,7 @@ int Bt3TagTeam_VictimObjOf(int objId) {
      icon (the game has none, not even for Broly).
    Game state (PORT_STATE): sBuffExtra (a second source for later mechanics, e.g. a fusion, 0 today); the 1 vs 2 part is
    derived from the fight's state on every query, as the ISO's CAVE_LoneEval. */
-static int sBuffExtra[4];
+static int sBuffExtra[TT_FIGHTER_MAX];
 
 /* The lone fighter of a 1 vs 2 now, -1 none. */
 static int Bt3TagTeam_LoneFighter(void) {
@@ -1951,7 +1951,7 @@ static int Bt3TagTeam_LoneFighter(void) {
 
 /* 1 while fighter f has the lone fighter's armour and buffs (or another source gives them). */
 int Bt3TagTeam_Buffed(int f) {
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
     return sBuffExtra[f] > 0 || Bt3TagTeam_LoneFighter() == f;
@@ -1971,7 +1971,7 @@ int Bt3TagTeam_BuffRank(int f, int kind) {
 
 /* (part 95) the second source of the armour and buffs: the fused fighter. */
 void Bt3TagTeam_SetBuffExtra(int f, int v) {
-    if (f >= 0 && f < 4) {
+    if (f >= 0 && f < TT_FIGHTER_MAX) {
         sBuffExtra[f] = v;
     }
 }

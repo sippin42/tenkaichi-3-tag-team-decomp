@@ -804,12 +804,12 @@ void EftDet_PrepareAll(void) {
  * of the assist, the assist itself is the mash. When the assist is over its shot is removed. Per fighter: its shot is
  * pinned (game state).
  */
-static s32 sPortAssistBeam[4];
+static s32 sPortAssistBeam[TT_FIGHTER_MAX];
 
 /* 1 when object objId's technique shot is an assist beam (no hit, no clash). */
 s32 EftDet_PortAssistBeamOf(s32 objId) {
     s32 f = Bt3TagTeam_FighterOfObj(objId);
-    return Bt3TagTeam_Enabled() && f >= 0 && f < 4 && sPortAssistBeam[f];
+    return Bt3TagTeam_Enabled() && f >= 0 && f < TT_FIGHTER_MAX && sPortAssistBeam[f];
 }
 
 /* 1 while object objId is a clash assistant firing its beam (beside its teammate): its technique effect lives as
@@ -817,7 +817,7 @@ s32 EftDet_PortAssistBeamOf(s32 objId) {
 s32 EftDet_PortAssistFiring(s32 objId) {
     extern int Bt3TagTeam_AssistActive(int a), Bt3TagTeam_AssistFrame(int a);
     s32 f = Bt3TagTeam_FighterOfObj(objId);
-    return Bt3TagTeam_Enabled() && f >= 0 && f < 4 && Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8;
+    return Bt3TagTeam_Enabled() && f >= 0 && f < TT_FIGHTER_MAX && Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8;
 }
 
 /*
@@ -830,8 +830,8 @@ s32 EftDet_PortAssistFiring(s32 objId) {
  * of that assistant is removed at once (owner tag BtlTask_PortOwnerTag: before it joined, an assistant has none; its
  * loss effects come after). Per fighter: it has assisted since its last clean-up (game state).
  */
-static s32 sPortAssistDirty[4];
-static s32 sPortAssistCheckAt[4] = {-1, -1, -1, -1}; /* (testing: when to check, BT3_TRACE_ASSIST) */
+static s32 sPortAssistDirty[TT_FIGHTER_MAX];
+static s32 sPortAssistCheckAt[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}; /* (testing: when to check, BT3_TRACE_ASSIST) */
 
 static s32 EftDet_PortKillOwner(BtlTaskList *list, u32 tag) {
     BtlTask *task;
@@ -869,7 +869,7 @@ void EftDet_PortAssistCleanup(int f) {
     extern char *getenv(const char *);
     extern int printf(const char *, ...);
     s32 n;
-    if (f < 0 || f >= 4 || !sPortAssistDirty[f]) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || !sPortAssistDirty[f]) {
         return;
     }
     sPortAssistDirty[f] = 0;
@@ -899,7 +899,7 @@ static void EftDet_PortAssistBeams(void) {
     for (i = 0; i < list->count; i++) {
         EftDetRec *rec = &list->rec[i];
         f = Bt3TagTeam_FighterOfObj(rec->objId);
-        if (f < 0 || f >= 4 || rec->src == NULL || rec->task == NULL) {
+        if (f < 0 || f >= TT_FIGHTER_MAX || rec->src == NULL || rec->task == NULL) {
             continue;
         }
         if (Bt3TagTeam_AssistActive(f) && Bt3TagTeam_AssistFrame(f) > 8) {

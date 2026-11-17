@@ -1,4 +1,5 @@
 #include "common.h"
+#include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 #include "battle/btl_char_action.h"
 
 /*
@@ -804,7 +805,7 @@ void BtlAct_CheckForced(BtlActChr *chr) {
         extern s32 BtlChar_GetFrame(void);
         static s32 killAt[4] = {-2, -2, -2, -2};
         s32 f = *(s32 *)((u8 *)chr + 8);
-        if (f >= 0 && f < 4) {
+        if (f >= 0 && f < TT_FIGHTER_MAX) {
             if (killAt[f] == -2) {
                 char name[16] = "BT3_TEST_KILL0";
                 name[13] = (char)('0' + f);
@@ -1438,10 +1439,10 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
 extern void BtlAnim_Request(BtlActChr *chr, s32 motion, f32 blend);
 /* (part 89) Per fighter: an action to switch to on its next dispatch, after its current action's own decisions (which
    would overwrite a plain request: the part 84 lesson), -1 none. Game state. */
-static s32 sPortForce[4] = {-1, -1, -1, -1};
+static s32 sPortForce[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
 static void BtlRevive_Reset(void); /* (part 94, below) */
 static void BtlFuse_Reset(void);   /* (part 95, below) */
-static s32 sPortCpuMashStep[4]; /* (part 113) a CPU assistant's mash sequence step (as the AI's seq->step) */
+static s32 sPortCpuMashStep[TT_FIGHTER_MAX]; /* (part 113) a CPU assistant's mash sequence step (as the AI's seq->step) */
 void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
     extern void BtlAct_PortSecondVictimReset(void);
     s32 f;
@@ -1454,7 +1455,7 @@ void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
     BtlAct_PortSecondVictimReset();
 }
 void BtlAct_PortForce(s32 f, s32 action) {
-    if (f >= 0 && f < 4) {
+    if (f >= 0 && f < TT_FIGHTER_MAX) {
         sPortForce[f] = action;
     }
 }
@@ -1575,7 +1576,7 @@ void BtlAct_PortSpotCheck(BtlActChr *chr, s32 f, const char *what, Vec4 *p) {
 }
 
 /* Per fighter: the side its assist / second-victim spot uses (+1 / -1, BtlAct_PortSafeSpot). Game state. */
-static s32 sPortSpotSide[4] = {1, 1, 1, 1};
+static s32 sPortSpotSide[TT_FIGHTER_MAX] = {1, 1, 1, 1, 1, 1};
 
 /*
  * Part 87 (the user's design): the LOSING side's assistant in a connection cinematic is a second victim. From the
@@ -1620,7 +1621,7 @@ static void BtlAct_PortCineVictim(BtlActChr *chr, s32 f, s32 victim) {
         BtlAct_PortSecondVictimSwap(chr, victim);
     }
     BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(victim), &vp);
-    BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(caster >= 0 && caster < 4 ? caster : victim), &cp);
+    BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(caster >= 0 && caster < TT_FIGHTER_MAX ? caster : victim), &cp);
     d.x = cp.x - vp.x;
     d.z = cp.z - vp.z;
     len = sqrtf(d.x * d.x + d.z * d.z);
@@ -1683,7 +1684,7 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         return 0;
     }
     f = *(s32 *)((u8 *)chr + 8);
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
     if (Bt3TagTeam_AssistTakeOver(f)) { /* (the assist ended before its struggle was resolved: back to neutral) */
@@ -1693,7 +1694,7 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         return 0;
     }
     ally = Bt3TagTeam_AssistOf(f);
-    if (ally >= 0 && ally < 4 && Bt3TagTeam_AssistCine(f) == 2) { /* (part 87: the second victim of a connection cinematic) */
+    if (ally >= 0 && ally < TT_FIGHTER_MAX && Bt3TagTeam_AssistCine(f) == 2) { /* (part 87: the second victim of a connection cinematic) */
         BtlAct_PortCineVictim(chr, f, ally);
         return 1;
     }
@@ -1789,7 +1790,7 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
             extern int Bt3Match_NoAi(int f);
             extern s32 BtlAi_PortClashRate(s32 f, s32 ahead);
             extern s32 Bt3TagTeam_AssistEnemy(s32 a);
-            if (BtlCharApi_IsInputInjected(chr->objId) && !Bt3Match_NoAi(f) && f >= 0 && f < 4) {
+            if (BtlCharApi_IsInputInjected(chr->objId) && !Bt3Match_NoAi(f) && f >= 0 && f < TT_FIGHTER_MAX) {
                 s32 enemy = Bt3TagTeam_AssistEnemy(f), ally = Bt3TagTeam_AssistOf(f);
                 extern s32 BtlCharApi_GetClashCountA(s32 objId);
                 extern u32 Rand_Range(u32 n);
@@ -1889,14 +1890,14 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
 #include "bt3_newmech.h"
 s32 BtlFuse_PortMerged(s32 f);                          /* (part 95, below) */
 static const char *BtlFuse_Text(s32 f, s32 *warn);      /* (part 95, below) */
-static s32 sRevTarget[4] = {-1, -1, -1, -1}; /* the teammate fighter f is reviving, -1 none */
-static s32 sRevFrame[4];                     /* frames since its revive started */
-static s32 sRevStamp[4] = {-1, -1, -1, -1};  /* the fight frame its revive was decided (the taunt must start that frame) */
-static s32 sRevCpuRun[4], sRevCpuLast[4] = {-1, -1, -1, -1};
-static s32 sRevMsg[4], sRevMsgUntil[4];      /* a refused press: the reason, shown until that fight frame */
-static s32 sRevMsgLeft[4];                   /* (the overlay's copy: frames it is still shown, counted by the fighter) */
-static s32 sRevPrompt[4];                    /* 1 while fighter f (a player) can revive now (the HUD prompt) */
-static s32 sRevStartX[4], sRevStartZ[4];     /* where it vanished (the side it reappears on) */
+static s32 sRevTarget[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}; /* the teammate fighter f is reviving, -1 none */
+static s32 sRevFrame[TT_FIGHTER_MAX];                     /* frames since its revive started */
+static s32 sRevStamp[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};  /* the fight frame its revive was decided (the taunt must start that frame) */
+static s32 sRevCpuRun[TT_FIGHTER_MAX], sRevCpuLast[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
+static s32 sRevMsg[TT_FIGHTER_MAX], sRevMsgUntil[TT_FIGHTER_MAX];      /* a refused press: the reason, shown until that fight frame */
+static s32 sRevMsgLeft[TT_FIGHTER_MAX];                   /* (the overlay's copy: frames it is still shown, counted by the fighter) */
+static s32 sRevPrompt[TT_FIGHTER_MAX];                    /* 1 while fighter f (a player) can revive now (the HUD prompt) */
+static s32 sRevStartX[TT_FIGHTER_MAX], sRevStartZ[TT_FIGHTER_MAX];     /* where it vanished (the side it reappears on) */
 #define BTL_REV_OK 1
 #define BTL_REV_POINTS 2
 #define BTL_REV_GONE 3
@@ -1937,7 +1938,7 @@ static s32 BtlRevive_Check(s32 f, s32 *target) {
     s32 t, k;
 
     *target = -1;
-    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_ReviveOn() || f < 0 || f >= 4) {
+    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_ReviveOn() || f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
     t = f ^ 2;
@@ -1979,7 +1980,7 @@ s32 BtlRevive_PortTry(BtlActChr *chr) {
     extern int printf(const char *, ...);
     s32 f = BtlRevive_Me(chr), t, why, now = BtlChar_GetFrame(), free;
 
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
     why = BtlRevive_Check(f, &t);
@@ -2056,8 +2057,8 @@ static s32 BtlRevive_Enter(BtlActChr *chr) {
     s32 f = BtlRevive_Me(chr), t, now = BtlChar_GetFrame();
     Vec4 at;
 
-    if (f < 0 || f >= 4 || sRevStamp[f] != now) {
-        if (f >= 0 && f < 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || sRevStamp[f] != now) {
+        if (f >= 0 && f < TT_FIGHTER_MAX) {
             sRevStamp[f] = -1;
         }
         return 0;
@@ -2093,7 +2094,7 @@ static void BtlRevive_Leave(BtlActChr *chr, s32 next) {
     extern s32 BtlChar_GetFrame(void);
     extern int printf(const char *, ...);
     s32 f = BtlRevive_Me(chr);
-    if (f < 0 || f >= 4 || sRevTarget[f] < 0) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || sRevTarget[f] < 0) {
         return;
     }
     if (BtlRevive_Trace()) {
@@ -2258,7 +2259,7 @@ static void BtlRevive_Run(BtlActChr *chr) {
 static void BtlRevive_Frame(BtlActChr *chr) {
     extern s32 BtlCharApi_IsInputInjected(s32 objId);
     s32 f = BtlRevive_Me(chr), t;
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return;
     }
     sRevPrompt[f] = sRevTarget[f] < 0 && BtlChar_TestFlag(chr, 3) && !BtlCharApi_IsInputInjected(chr->objId) &&
@@ -2283,7 +2284,7 @@ static void BtlRevive_Frame(BtlActChr *chr) {
 /* (the overlay, gs/ui.cpp through bt3_tagteam.c) the text to show in fighter f's quadrant, NULL none; *warn 1 for a refusal. */
 const char *BtlRevive_PortText(s32 f, s32 *warn) {
     *warn = 0;
-    if (f < 0 || f >= 4) { /* (only this file's statics: the overlay asks at any time, in a fight or not) */
+    if (f < 0 || f >= TT_FIGHTER_MAX) { /* (only this file's statics: the overlay asks at any time, in a fight or not) */
         return NULL;
     }
     {   /* (part 95) the fusion's texts first */
@@ -2313,7 +2314,7 @@ const char *BtlRevive_PortText(s32 f, s32 *warn) {
 
 /* 1 while fighter f revives its teammate (other code: a reviver is busy). */
 s32 BtlRevive_PortActive(s32 f) {
-    return f >= 0 && f < 4 && sRevTarget[f] >= 0;
+    return f >= 0 && f < TT_FIGHTER_MAX && sRevTarget[f] >= 0;
 }
 
 static void BtlRevive_Reset(void) {
@@ -2363,17 +2364,17 @@ static void BtlRevive_Reset(void) {
 #define BTL_FUSE_CHANGING 2
 #define BTL_FUSE_FUSED 3
 #define BTL_FUSE_UNCHANGING 4
-static s32 sFuseState[4], sFusePartner[4] = {-1, -1, -1, -1}, sFuseLeft[4], sFuseSeen[4], sFuseRow[4], sFuseAction[4];
+static s32 sFuseState[TT_FIGHTER_MAX], sFusePartner[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sFuseLeft[TT_FIGHTER_MAX], sFuseSeen[TT_FIGHTER_MAX], sFuseRow[TT_FIGHTER_MAX], sFuseAction[TT_FIGHTER_MAX];
 static s32 sFuseUsed[2], sFuseMerged[4], sFuseDebuff[4], sFuseInitMax[4], sFuseChara[4] = {-1, -1, -1, -1};
-static s32 sFuseSum[4];         /* the fused fighter's summed health maximum (kept through its transformations) */
-static s32 sFuseOrig[4][3];     /* the initiator's character, costume, variant before (to change back) */
-static s32 sFuseSwapped[4];     /* defusion: the model is back (the flash released) */
-static s32 sFuseAccepted[4];    /* frames the partner's command row plays the game's "accepted" animation */
-static s32 sFuseMsg[4], sFuseMsgLeft[4];
+static s32 sFuseSum[TT_FIGHTER_MAX];         /* the fused fighter's summed health maximum (kept through its transformations) */
+static s32 sFuseOrig[TT_FIGHTER_MAX][3];     /* the initiator's character, costume, variant before (to change back) */
+static s32 sFuseSwapped[TT_FIGHTER_MAX];     /* defusion: the model is back (the flash released) */
+static s32 sFuseAccepted[TT_FIGHTER_MAX];    /* frames the partner's command row plays the game's "accepted" animation */
+static s32 sFuseMsg[TT_FIGHTER_MAX], sFuseMsgLeft[TT_FIGHTER_MAX];
 /* (part 104, the user: at the defusion each fighter is back as it was when the fusion was accepted) the photo taken at
    BtlFuse_Start, per fighter (the initiator and its teammate): health, its maximum, ki, blast stock, and the row's blast
    cost the initiator's action pays (0 for the teammate); sFuseSnapOn[f] 1 while it holds a photo. */
-static s32 sFuseSnap[4][5], sFuseSnapOn[4];
+static s32 sFuseSnap[TT_FIGHTER_MAX][5], sFuseSnapOn[TT_FIGHTER_MAX];
 #define BTL_FUSE_MSG_USED 1
 #define BTL_FUSE_MSG_PARTNER 2
 #define BTL_FUSE_MSG_BUSY 3
@@ -2390,17 +2391,17 @@ static s32 BtlFuse_Trace(void) {
 }
 
 s32 BtlFuse_PortMerged(s32 f) {
-    return f >= 0 && f < 4 && sFuseMerged[f];
+    return f >= 0 && f < TT_FIGHTER_MAX && sFuseMerged[f];
 }
 /* (btl_char_mgr.c BtlChar_OnModelLoaded) 1 while fighter f's fusion action runs: no reserve-member merge */
 s32 BtlFuse_PortChanging(s32 f) {
-    return f >= 0 && f < 4 && sFuseState[f] == BTL_FUSE_CHANGING;
+    return f >= 0 && f < TT_FIGHTER_MAX && sFuseState[f] == BTL_FUSE_CHANGING;
 }
 /* (part 103, bt3_tagteam.c: a CPU does not change its target meanwhile) 1 while fighter f's team fusion is asked, danced or
    undone (f or its teammate in ASKING / CHANGING / UNCHANGING). */
 s32 BtlFuse_PortBusy(s32 f) {
     s32 n, k;
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
     for (n = 0; n < 2; n++) {
@@ -2418,7 +2419,7 @@ int BtlFuse_PortRank(int f, int kind) {
     static const int kFused[5] = {BT3_FUSION_RANK_MELEE, BT3_FUSION_RANK_DEFENCE, BT3_FUSION_RANK_SPEED, BT3_FUSION_RANK_BEAM,
                                   BT3_FUSION_RANK_KI};
     static const int kDebuff[5] = {BT3_FUSION_DEBUFF_MELEE, BT3_FUSION_DEBUFF_DEFENCE, 0, BT3_FUSION_DEBUFF_BEAM, 0};
-    if (f < 0 || f >= 4 || kind < 0 || kind > 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || kind < 0 || kind > 4) {
         return 0;
     }
     if (sFuseState[f] == BTL_FUSE_FUSED) {
@@ -2435,15 +2436,15 @@ s32 BtlFuse_PortTimer(s32 f) {
     if (Bt3NewMech_FusionFrames() == 0) {
         return -1; /* (part 108: no limit, no countdown) */
     }
-    return f >= 0 && f < 4 && sFuseState[f] == BTL_FUSE_FUSED ? sFuseLeft[f] : -1;
+    return f >= 0 && f < TT_FIGHTER_MAX && sFuseState[f] == BTL_FUSE_FUSED ? sFuseLeft[f] : -1;
 }
 
 /* (hud_a.c, the partner's quadrant) the row a teammate asks fighter f to answer (0 Left, 1 Up, 2 Right), -1 none;
    *accepted: 1 for the frames the game's "accepted" animation plays. */
 s32 BtlFuse_PortPrompt(s32 f, s32 *accepted) {
     s32 k;
-    *accepted = f >= 0 && f < 4 && sFuseAccepted[f] > 0;
-    for (k = 0; k < 4 && f >= 0 && f < 4; k++) {
+    *accepted = f >= 0 && f < TT_FIGHTER_MAX && sFuseAccepted[f] > 0;
+    for (k = 0; k < 4 && f >= 0 && f < TT_FIGHTER_MAX; k++) {
         if (sFuseState[k] == BTL_FUSE_ASKING && sFusePartner[k] == f) {
             return sFuseRow[k];
         }
@@ -2452,7 +2453,7 @@ s32 BtlFuse_PortPrompt(s32 f, s32 *accepted) {
 }
 
 static void BtlFuse_Say(s32 f, s32 msg) {
-    if (f >= 0 && f < 4) {
+    if (f >= 0 && f < TT_FIGHTER_MAX) {
         sFuseMsg[f] = msg;
         sFuseMsgLeft[f] = BT3_REVIVE_MSG_FRAMES;
     }
@@ -2480,7 +2481,7 @@ static s32 BtlFuse_PairFuses(s32 f) {
     extern void BtlAct_PortFormNow(void *chr, s32 *out);
     extern s32 BtlAct_PortPairFuses(void *chr, s32 partnerChara);
     s32 t = f ^ 2, pf[3];
-    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= 4 || t >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) ||
+    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || t >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) ||
         Bt3TagTeam_Absent(t)) {
         return 0;
     }
@@ -2563,7 +2564,7 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
     extern s32 BtlChar_GetFrame(void);
     extern int printf(const char *, ...);
     s32 f = BtlRevive_Me(chr), t, why, cpu, row;
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
     t = f ^ 2;
@@ -2775,7 +2776,7 @@ static void BtlFuse_Frame(BtlActChr *chr) {
     extern int printf(const char *, ...);
     s32 f = BtlRevive_Me(chr), t, g[6], now[3];
 
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return;
     }
     if (sFuseInitMax[f] == 0) { /* (the fight's initial health: its first frame) */
@@ -3008,7 +3009,7 @@ void BtlAct_Update(BtlActChr *chr) {
 #ifdef PORT
     {   /* (part 89) an action forced by the port (BtlAct_PortForce), after the action's own decisions */
         s32 f = *(s32 *)((u8 *)chr + 8);
-        if (f >= 0 && f < 4 && sPortForce[f] >= 0) {
+        if (f >= 0 && f < TT_FIGHTER_MAX && sPortForce[f] >= 0) {
             act->request = sPortForce[f];
             sPortForce[f] = -1;
         }
@@ -3059,7 +3060,7 @@ void BtlAct_Update(BtlActChr *chr) {
             extern void BtlClash_PortCineVictimLeft(s32 m);
             s32 me = *(s32 *)((u8 *)chr + 8), a2;
             BtlClash_PortCineVictimLeft(me); /* (part 93: D5 on the cinematic's damage, before a second victim copies it) */
-            for (a2 = 0; a2 < 4 && me >= 0 && me < 4; a2++) {
+            for (a2 = 0; a2 < 4 && me >= 0 && me < TT_FIGHTER_MAX; a2++) {
                 if (Bt3TagTeam_AssistCine(a2) == 2 && Bt3TagTeam_AssistOf(a2) == me) {
                     BtlClash_PortSecondVictimEnd(a2, me);
                     if (a2 < me) {

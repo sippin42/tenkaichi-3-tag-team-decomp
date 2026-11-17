@@ -372,7 +372,7 @@ u32 BtlInput_BuildCommands(BtlInputChr *chr, u32 held, u32 prev) {
 #ifdef PORT
 #include "bt3_tagteam.h"
 #include <stdlib.h>
-static s32 sPortL3Held[4], sPortL3Spoiled[4]; /* (target cycling: L3 held / R3 seen during the hold) */
+static s32 sPortL3Held[TT_FIGHTER_MAX], sPortL3Spoiled[TT_FIGHTER_MAX]; /* (target cycling: L3 held / R3 seen during the hold) */
 #endif
 
 #ifdef PORT

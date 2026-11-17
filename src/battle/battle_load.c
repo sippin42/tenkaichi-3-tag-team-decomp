@@ -63,16 +63,16 @@ static s32 sPortForm2Changed[2];
    fighter (side 0..3) has loaded now, -1 unknown: set by every load job and by the second change lane's swap. On "fight
    again" a fighter whose loaded variant is not its starting one is reloaded too, whatever else says its form did not
    change. Game state. */
-static s32 sPortLoadedVar[4] = {-1, -1, -1, -1};
+static s32 sPortLoadedVar[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
 static s32 sPortLane2Var = -1;
-static s32 sPortWrongModel[4]; /* (part 91: BtlLoad_Reload) */
+static s32 sPortWrongModel[TT_FIGHTER_MAX]; /* (part 91: BtlLoad_Reload) */
 s32 BtlLoad_PortLoadedVariant(s32 side) {
-    return side >= 0 && side < 4 ? sPortLoadedVar[side] : -1;
+    return side >= 0 && side < TT_FIGHTER_MAX ? sPortLoadedVar[side] : -1;
 }
 /* (part 91, testing) The model file id fighter `side`'s model slot holds now (its costume variant: +4 when torn). */
 s32 BtlLoad_PortModelFile(s32 side) {
     extern s32 BtlRes_PortModelId(s32 number);
-    return side >= 0 && side < 4 ? BtlRes_PortModelId(BTLLOAD_SLOT(side)) : -1;
+    return side >= 0 && side < TT_FIGHTER_MAX ? BtlRes_PortModelId(BTLLOAD_SLOT(side)) : -1;
 }
 #else
 #define BTLLOAD_SLOT(f) BattleSide_GetModelSlot(f)
@@ -945,7 +945,7 @@ static void BtlLoad_PortStepLane2(void) {
         BtlObj_Rebind(BTLLOAD_OBJ(side), BTLLOAD_SLOT(side));
         BtlChars_OnModelLoaded(side);
         sPortLane2Swapped = 1;
-        if (side >= 0 && side < 4) {
+        if (side >= 0 && side < TT_FIGHTER_MAX) {
             sPortLoadedVar[side] = sPortLane2Var; /* (part 90) */
         }
         if (getenv("BT3_TRACE_SEQ") != NULL || getenv("BT3_TRACE_ASSIST") != NULL) {

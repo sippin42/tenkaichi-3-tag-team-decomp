@@ -994,7 +994,7 @@ static s32 BtlClash_PortTestAssist(s32 t) {
    reset per fight (BtlClash_PortAssistReset). BT3_TRACE_ASSIST prints each decision. */
 #define BTL_ASSIST_CPU_DELAY 15     /* 0.5 s */
 #define BTL_ASSIST_CPU_COOLDOWN 300 /* 10 s */
-static s32 sCpuAssistFrom[4], sCpuAssistSeen[4] = {-10, -10, -10, -10}, sCpuAssistLast[4] = {-100000, -100000, -100000, -100000};
+static s32 sCpuAssistFrom[TT_FIGHTER_MAX], sCpuAssistSeen[TT_FIGHTER_MAX] = {-10, -10, -10, -10, -10, -10}, sCpuAssistLast[TT_FIGHTER_MAX] = {-100000, -100000, -100000, -100000, -100000, -100000};
 static s32 BtlClash_PortAssistTrace(void);
 static s32 BtlClash_PortCpuAssist(s32 t, s32 f, s32 enemy) {
     extern s32 BtlCharApi_IsInputInjected(s32 objId);
@@ -1059,7 +1059,7 @@ static s32 BtlClash_PortAssistCount(s32 lo, s32 hi) {
    (bt3_tagteam.c Bt3TagTeam_FinishAssist / AssistBusy): stopped with the pair, in the torn-clothes stop of the pair
    (BtlChange_PortPairMask), shielded. */
 /* (part 84, testing) Fight frame a losing assistant was given its loss, -1 none: BT3_TRACE_ASSIST checks it reaches 0x104. */
-static s32 sPortLossAt[4] = {-1, -1, -1, -1};
+static s32 sPortLossAt[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
 static void BtlClash_PortAssistLoss(s32 a, s32 damage, s32 flags);
 
 static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags) {
@@ -1113,7 +1113,7 @@ static void BtlClash_PortAssistLoss(s32 a, s32 damage, s32 flags) {
        BtlAct_CheckForced AFTER the action's own decisions.) */
     BtlChar_SetHeldFlag(chr, 0xAB);
     BtlAct_Request(chr, 0x104);
-    if (a >= 0 && a < 4) {
+    if (a >= 0 && a < TT_FIGHTER_MAX) {
         sPortLossAt[a] = BtlChar_GetFrame();
     }
 }
@@ -1162,7 +1162,7 @@ static void BtlClash_PortCineAssists(s32 won, s32 lost) {
    victim the cinematic's knockdown 0xD5. Called from the victim's dispatch the frame it leaves (btl_char_action.c),
    or from BtlClash_PortUpdateAssist as a fallback. */
 /* (per second victim: its victim reached its part of the cinematic; game state) */
-static s32 sPortCineSeen[4];
+static s32 sPortCineSeen[TT_FIGHTER_MAX];
 
 /* (part 93, the user's decision 1) Decision D5 -- every assistant of the clash, either side, adds +50 % -- applied to a
    connection cinematic's damage too, as the normal resolution applies it to the struggle's damage (BtlClash_UpdateA
@@ -1170,13 +1170,13 @@ static s32 sPortCineSeen[4];
    (btl_char_action.c, the victim's dispatch) the damage it took in it is known: the victim then takes that x n / 2 more
    (n assistants), exactly, and a second victim takes the whole (cinematic + D5), as the losing assistant of a normal
    clash takes the whole amount. Per victim: the assistants counted at the resolution (0 none) and its health then. */
-static s32 sPortCineN[4], sPortCineHp0[4];
+static s32 sPortCineN[TT_FIGHTER_MAX], sPortCineHp0[TT_FIGHTER_MAX];
 
 void BtlClash_PortCineArm(s32 lost, s32 n) {
     extern s32 BtlCharApi_GetHp(s32 objId);
     extern int printf(const char *, ...);
     extern s32 BtlChar_GetFrame(void);
-    if (lost < 0 || lost >= 4) {
+    if (lost < 0 || lost >= TT_FIGHTER_MAX) {
         return;
     }
     sPortCineN[lost] = n;
@@ -1192,7 +1192,7 @@ void BtlClash_PortCineVictimLeft(s32 m) {
     extern int printf(const char *, ...);
     extern s32 BtlChar_GetFrame(void);
     s32 took, extra, hp;
-    if (m < 0 || m >= 4 || sPortCineN[m] <= 0) {
+    if (m < 0 || m >= TT_FIGHTER_MAX || sPortCineN[m] <= 0) {
         return;
     }
     hp = BtlCharApi_GetHp(BtlChar_Get(m)->objId);
@@ -1231,7 +1231,7 @@ void BtlClash_PortSecondVictimEnd(s32 a, s32 m) {
     extern void BtlAct_PortSecondVictimClear(s32 f);
     s32 w = Bt3TagTeam_SeqPartner(m), va = BtlAct_GetCurrent(BtlChar_Get(m)), took, k;
     static const s32 kCopy[] = {0x1D, 0x1E, 0x33, 0x35};
-    if (a < 0 || a >= 4 || Bt3TagTeam_AssistCine(a) != 2) {
+    if (a < 0 || a >= TT_FIGHTER_MAX || Bt3TagTeam_AssistCine(a) != 2) {
         return;
     }
     sPortCineSeen[a] = 0;

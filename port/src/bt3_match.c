@@ -1,3 +1,4 @@
+#include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 /* Tag Team PC port: the match setup for testing (tagteam_pc_port/MATCH_SETUP_MODES.md). One structure, 4 slots (one per
  * actor / fighter 0..3; team = slot % 2: slots 0 and 2 are team A, 1 and 3 team B), each with its controller (human on
  * controller 1..4, CPU, or none) and its character. Taken from the environment once, when first asked:
@@ -39,14 +40,14 @@ static const MatchPreset kPresets[] = {
 };
 
 /* default characters per slot: Goku (Early), the attract demo's sixth pairing's rival, Krillin, Freeza (1st form) */
-static const int kDefaultChara[4] = {0, 0x1E, 25, 91};
+static const int kDefaultChara[TT_FIGHTER_MAX] = {0, 0x1E, 25, 91, 0, 0}; /* (part 127: slots 4 / 5 unused yet) */
 
 static int sParsed;
 static int sOn;
-static int sCtrl[4];    /* as asked: 0..3, MATCH_CPU, MATCH_NONE */
-static int sChara[4];
-static int sCostume[4];
-static int sNoAi[4];    /* (testing: BT3_MATCH_AI=0 or BT3_SLOTn=...:noai: a CPU slot that gets no input at all) */
+static int sCtrl[TT_FIGHTER_MAX];    /* as asked: 0..3, MATCH_CPU, MATCH_NONE */
+static int sChara[TT_FIGHTER_MAX];
+static int sCostume[TT_FIGHTER_MAX];
+static int sNoAi[TT_FIGHTER_MAX];    /* (testing: BT3_MATCH_AI=0 or BT3_SLOTn=...:noai: a CPU slot that gets no input at all) */
 extern char *strstr(const char *s, const char *sub);
 
 static int Match_Eq(const char *a, const char *b) {
@@ -173,12 +174,12 @@ int Bt3Match_FromEnv(void) {
 
 /* 1 when slot f (0..3) has a fighter. */
 int Bt3Match_Present(int f) {
-    return Bt3Match_Active() && f >= 0 && f < 4 && sCtrl[f] != MATCH_NONE;
+    return Bt3Match_Active() && f >= 0 && f < TT_FIGHTER_MAX && sCtrl[f] != MATCH_NONE;
 }
 
 /* The game's pad (0..3: part 122 reads controllers 3 / 4 too) a slot's human plays on, -1 for a CPU or no fighter. */
 int Bt3Match_Pad(int f) {
-    if (!Bt3Match_Active() || f < 0 || f >= 4) {
+    if (!Bt3Match_Active() || f < 0 || f >= TT_FIGHTER_MAX) {
         return -1;
     }
     return sCtrl[f] >= 0 && sCtrl[f] <= 3 ? sCtrl[f] : -1;
@@ -187,7 +188,7 @@ int Bt3Match_Pad(int f) {
 /* 1 when slot f asks for a human (controllers 1..4, even 3 / 4 that the CPU plays today): such a slot has a view on
    screen (bt3_tagteam.c Bt3TagTeam_BuildLayout). */
 int Bt3Match_IsHuman(int f) {
-    return Bt3Match_Active() && f >= 0 && f < 4 && sCtrl[f] >= 0 && sCtrl[f] <= 3;
+    return Bt3Match_Active() && f >= 0 && f < TT_FIGHTER_MAX && sCtrl[f] >= 0 && sCtrl[f] <= 3;
 }
 
 /* 1 when slot f is a CPU that must get no input (testing, BT3_MATCH_AI=0 / ":noai"): it stands still, alive, can be hit
@@ -201,11 +202,11 @@ int Bt3Match_NoAi(int f) {
             at = getenv("BT3_TEST_AI_AT") != NULL ? atoi(getenv("BT3_TEST_AI_AT")) : -1;
             who = getenv("BT3_TEST_AI_WHO") != NULL ? atoi(getenv("BT3_TEST_AI_WHO")) : 0;
         }
-        if (at >= 0 && f >= 0 && f < 4 && ((who >> f) & 1) && BtlChar_GetFrame() >= at) {
+        if (at >= 0 && f >= 0 && f < TT_FIGHTER_MAX && ((who >> f) & 1) && BtlChar_GetFrame() >= at) {
             return 0;
         }
     }
-    return Bt3Match_Active() && f >= 0 && f < 4 && sNoAi[f] && Bt3Match_Pad(f) < 0;
+    return Bt3Match_Active() && f >= 0 && f < TT_FIGHTER_MAX && sNoAi[f] && Bt3Match_Pad(f) < 0;
 }
 
 /* (part 121) the game's Tag Team menu (src/menu/port_ttmenu.c, menu_e_b.c): the fight it sets up is the match setup's,
@@ -280,9 +281,9 @@ int Bt3Match_CpuSetting(void) {
 }
 
 int Bt3Match_Chara(int f) {
-    return Bt3Match_Active() && f >= 0 && f < 4 ? sChara[f] : -1;
+    return Bt3Match_Active() && f >= 0 && f < TT_FIGHTER_MAX ? sChara[f] : -1;
 }
 
 int Bt3Match_Costume(int f) {
-    return Bt3Match_Active() && f >= 0 && f < 4 && sCostume[f] > 0 ? sCostume[f] : 0;
+    return Bt3Match_Active() && f >= 0 && f < TT_FIGHTER_MAX && sCostume[f] > 0 ? sCostume[f] : 0;
 }

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 #ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): who owns a character-change request. The queue (btl_char_ctl_b.c) was
    keyed by the team (offset 0, 0 / 1), which with Tag Team pairs is shared by two fighters; it is keyed by the
@@ -3090,7 +3091,7 @@ void BtlAct_ClashStruggleHandler(ActGChr *chr, s32 phase) {
    call as the victim's (btl_char_ctl_b.c BtlChange_RequestChara: the second change lane, part 83) and swapped in the
    frame the victim's is; at the end it takes the victim's next action, not 0x104 (btl_char_flag_clash.c).) Per fighter:
    0 none, 1 asked for, 2 swapped (game state). */
-static s32 sPortTear[4];
+static s32 sPortTear[TT_FIGHTER_MAX];
 void BtlAct_PortSecondVictimReset(void) { /* (part 90: a new fight) */
     s32 f;
     for (f = 0; f < 4; f++) {
@@ -3103,7 +3104,7 @@ void BtlAct_PortSecondVictimTear(ActGChr *chr) {
     extern char *getenv(const char *);
     extern s32 BtlChar_GetFrame(void);
     s32 f = BTLCHG_WHO(chr);
-    if (f < 0 || f >= 4 || sPortTear[f] != 0) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || sPortTear[f] != 0) {
         return;
     }
     if (BtlMember_GetActiveGauge(chr)->variant != 0) {
@@ -3127,7 +3128,7 @@ void BtlAct_PortSecondVictimSwap(ActGChr *chr, s32 victim) {
     extern s32 BtlChar_GetFrame(void);
     extern s32 BtlChange_PortRingSwapped(s32 player);
     s32 f = BTLCHG_WHO(chr);
-    if (f < 0 || f >= 4) {
+    if (f < 0 || f >= TT_FIGHTER_MAX) {
         return;
     }
     if (sPortTear[f] == 1 && BtlChange_IsLoadedFor(f) && BtlChange_PortRingSwapped(victim)) {
@@ -3147,7 +3148,7 @@ void BtlAct_PortSecondVictimSwap(ActGChr *chr, s32 victim) {
 
 /* (part 89) A second victim's role is over (its loss applied, or the sequence ended): no swap left pending. */
 void BtlAct_PortSecondVictimClear(s32 f) {
-    if (f >= 0 && f < 4) {
+    if (f >= 0 && f < TT_FIGHTER_MAX) {
         if (sPortTear[f] != 0) {
             BtlChange_SetDone(f);
         }

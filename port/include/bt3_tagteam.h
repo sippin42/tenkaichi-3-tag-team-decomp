@@ -41,6 +41,10 @@ int Bt3TagTeam_FighterCount(void);
  * tie-break yet either -- same-slot preference is a simpler, deterministic stand-in. */
 int Bt3TagTeam_GetOpponent(int fighterIndex);
 int Bt3TagTeam_Foes(int a, int b); /* (part 125: enemies; any two fighters in the free-for-all) */
+/* (part 127, SIX_ACTORS_RECON.md A1) the most fighters the port's per-fighter state is sized for: 6 (3 vs 3 later).
+   The fight itself still has 4 (Bt3TagTeam_FighterCount); fighters 4 / 5 never exist yet, so with 2 or 4 fighters
+   nothing changes. Views stay 4 (a view is not a fighter). */
+#define TT_FIGHTER_MAX 6
 int Bt3TagTeam_Ffa(void);
 int Bt3TagTeam_HasTeammate(int f); /* (part 126: the partner mini HUD) */
 void Bt3TagTeam_CycleTarget(int fighterIndex); /* the player's L3: next living enemy (6b) */
