@@ -102,14 +102,15 @@ static s32 PortTt_Branch(void) {
 }
 
 /* ---------------------------------------------------------------------------------------------- the options */
-enum { TT_OPT_NEWMECH, TT_OPT_REVIVE, TT_OPT_FUSION, TT_OPT_FTIME, TT_OPT_FBUFFS, TT_OPT_ASSIST, TT_OPT_LONE, TT_OPT_RESET,
-       TT_OPT_COUNT };
+enum { TT_OPT_NEWMECH, TT_OPT_REVIVE, TT_OPT_FUSION, TT_OPT_FTIME, TT_OPT_FBUFFS, TT_OPT_ASSIST, TT_OPT_LONE, TT_OPT_PHUD,
+       TT_OPT_RESET, TT_OPT_COUNT };
 
 static const char *const kTtOptKey[TT_OPT_RESET] = {"new_mechanics", "revive", "fusion", "fusion_time", "fusion_buffs", "assist_cpu",
-                                                    "lone_buffs"};
-static const s32 kTtOptDefault[TT_OPT_RESET] = {1, 1, 1, 30, 1, 1, 1};
+                                                    "lone_buffs", "partner_hud"};
+static const s32 kTtOptDefault[TT_OPT_RESET] = {1, 1, 1, 30, 1, 1, 1, 1};
 static const char *const kTtOptLabel[TT_OPT_COUNT] = {"New mechanics", "Revive", "Fusion", "Fusion time", "Fusion buffs",
-                                                      "CPU assists clashes", "1 vs 2 buffs", "Restore defaults"};
+                                                      "CPU assists clashes", "1 vs 2 buffs", "Partner mini HUD",
+                                                      "Restore defaults"};
 static const char *const kTtOptSay[TT_OPT_COUNT] = {
     "Dodge timing and the other new mechanics|of the Tag Team mod.",
     "Revive a knocked-out teammate|(L2 + Down + Circle).",
@@ -118,6 +119,7 @@ static const char *const kTtOptSay[TT_OPT_COUNT] = {
     "The fused fighter's stat buffs (also the|next fusion of a fight already going).",
     "A CPU teammate joins your beam struggles.",
     "The lone fighter of a 1 vs 2 gets armour|and stat buffs.",
+    "Your teammate's small panel when your|view fills the screen (SELECT: hide / show).",
     "Every option back to its first value.",
 };
 
@@ -524,18 +526,18 @@ static void PortTt_Options(void) {
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
     Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), "Tag Team Options", 1.2f, 300.0f, 0x80, 5); /* (as the title) */
     for (i = 0; i < TT_OPT_COUNT; i++) {
-        f32 y = 104.0f + (f32)i * 25.0f; /* (part 125: eight rows) */
+        f32 y = 100.0f + (f32)i * 21.0f; /* (part 126: ten rows) */
         s32 dim = (i == TT_OPT_FTIME || i == TT_OPT_FBUFFS) && !sTtOptVal[TT_OPT_FUSION];
         s32 style = i == sTtOptCur ? 1 : dim ? 4 : 0;
 
         PortTt_TextXY(i == TT_OPT_FTIME || i == TT_OPT_FBUFFS ? 112.0f : 90.0f, y, kTtOptLabel[i],
-                      0.72f * (i == sTtOptCur ? sTtSetScale[0] : 1.0f), 0.72f * (i == sTtOptCur ? sTtSetScale[1] : 1.0f), 200.0f, style, 1.0f);
+                      0.66f * (i == sTtOptCur ? sTtSetScale[0] : 1.0f), 0.66f * (i == sTtOptCur ? sTtSetScale[1] : 1.0f), 200.0f, style, 1.0f);
         if (i < TT_OPT_RESET) {
             Ps_Align(1);
-            PortTt_Text(372.0f, y, PortTt_OptValue(i), 0.72f, 84.0f, i == sTtOptCur ? 1 : dim ? 4 : 0, 1.0f);
+            PortTt_Text(372.0f, y, PortTt_OptValue(i), 0.66f, 84.0f, i == sTtOptCur ? 1 : dim ? 4 : 0, 1.0f);
             if (i == sTtOptCur) {
-                PortTt_Text(318.0f, y, "<", 0.72f, 0.0f, 1, 1.0f);
-                PortTt_Text(426.0f, y, ">", 0.72f, 0.0f, 1, 1.0f);
+                PortTt_Text(318.0f, y, "<", 0.66f, 0.0f, 1, 1.0f);
+                PortTt_Text(426.0f, y, ">", 0.66f, 0.0f, 1, 1.0f);
             }
             Ps_Align(0);
         }
@@ -543,11 +545,11 @@ static void PortTt_Options(void) {
     {
         f32 x = 90.0f;
         if (sTtOptCur == TT_OPT_RESET) {
-            x = PortTt_Prompt(x, 304.0f, 0, "Restore", 1.0f);
+            x = PortTt_Prompt(x, 310.0f, 0, "Restore", 1.0f);
         } else {
-            x = PortTt_Prompt(x, 304.0f, 3, "Change", 1.0f);
+            x = PortTt_Prompt(x, 310.0f, 3, "Change", 1.0f);
         }
-        PortTt_Prompt(x, 304.0f, 2, "Back", 1.0f);
+        PortTt_Prompt(x, 310.0f, 2, "Back", 1.0f);
     }
 }
 

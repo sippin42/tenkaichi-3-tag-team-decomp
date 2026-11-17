@@ -395,6 +395,15 @@ void HudGfx_SetEnv(void) {
     Dma_AddData(pkt, sizeof(pkt));
 }
 
+#ifdef PORT
+/* (part 126) the partner mini HUD's opacity (hud_a.c): every HUD sprite's alpha times this / 128 while it is drawn;
+   128 (as always, outside it) leaves the sprites' bytes as they were. Drawing only. */
+s32 gPortHudAlpha = 128;
+#define HUDC_SPR_A(spr) (gPortHudAlpha >= 128 ? (u64)(spr)->a : (u64)(((u32)(spr)->a * (u32)gPortHudAlpha) >> 7))
+#else
+#define HUDC_SPR_A(spr) ((u64)(spr)->a)
+#endif
+
 /* Draws a sprite as a four-vertex triangle strip under the current VU0 matrix. A textured sprite uploads its
    texture (HudRes_UploadTex with tbp / cbp) and sets TEX0 of both GS contexts; `ctx2` draws through context 2. */
 void HudSprite_DrawAt(HudCSprite *spr, HudCRes *res, u8 ctx2, s32 tbp, s32 cbp) {
@@ -461,14 +470,14 @@ void HudSprite_DrawAt(HudCSprite *spr, HudCRes *res, u8 ctx2, s32 tbp, s32 cbp) 
         s32 block = t->imageBlock + tbp;
         u64 clut = (u64)(pal->clutBlock + cbp) << 37;
 
-        p[0] = (u64)spr->r | ((u64)spr->g << 8) | ((u64)spr->b << 16) | ((u64)spr->a << 24);
+        p[0] = (u64)spr->r | ((u64)spr->g << 8) | ((u64)spr->b << 16) | (HUDC_SPR_A(spr) << 24);
         p[1] = t->tex0 | clut | block | ((u64)0x8000 << 19);
         p += 2;
         p[0] = t->tex0 | clut | block | ((u64)0x8000 << 19);
         p[1] = ((u64)ctx << 9) | 0x154; /* triangle strip, textured, alpha blended, UV coordinates */
         p += 2;
     } else {
-        p[0] = (u64)spr->r | ((u64)spr->g << 8) | ((u64)spr->b << 16) | ((u64)spr->a << 24);
+        p[0] = (u64)spr->r | ((u64)spr->g << 8) | ((u64)spr->b << 16) | (HUDC_SPR_A(spr) << 24);
         p[1] = ((u64)ctx << 9) | 0x44;
         p += 2;
     }

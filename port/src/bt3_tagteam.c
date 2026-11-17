@@ -53,6 +53,24 @@ extern BtlFlagChr *BtlChar_Get(int i);
 extern int BtlChar_GetCount(void);
 extern int BtlChar_IsDead(BtlFlagChr *chr);
 
+/* (part 126) 1 when fighter f has a teammate in the fight: a Tag Team team fight (not the free-for-all), another fighter
+   of its team (fighter % 2) present. The partner mini HUD's rule, and its button's: for such a fighter SELECT is the
+   mini HUD's (src/battle/btl_input.c BtlInput_BuildRecord leaves it out of the fighter's buttons, so the camera's
+   distance preset does not step; hud_a.c reads the press). The match setup is fixed for a fight: the same answer on every
+   copy of a match and in every rewound frame. Written for any count of fighters a team (3 vs 3 later). */
+int Bt3TagTeam_HasTeammate(int f) {
+    int g;
+    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_Ffa() || f < 0 || f >= BtlChar_GetCount()) {
+        return 0;
+    }
+    for (g = f % 2; g < BtlChar_GetCount(); g += 2) {
+        if (g != f && !Bt3TagTeam_Absent(g)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Phase 1, sub-step 6b: a target the player chose (L3, src/battle/btl_input.c), -1 none. Part of the game's state
    (port/tools/make_state.py PORT_STATE: saved and rewound with it). */
 static int sTarget[4] = {-1, -1, -1, -1};

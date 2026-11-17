@@ -42,6 +42,7 @@ int Bt3TagTeam_FighterCount(void);
 int Bt3TagTeam_GetOpponent(int fighterIndex);
 int Bt3TagTeam_Foes(int a, int b); /* (part 125: enemies; any two fighters in the free-for-all) */
 int Bt3TagTeam_Ffa(void);
+int Bt3TagTeam_HasTeammate(int f); /* (part 126: the partner mini HUD) */
 void Bt3TagTeam_CycleTarget(int fighterIndex); /* the player's L3: next living enemy (6b) */
 void Bt3TagTeam_ResetTargets(void);
 void Bt3TagTeam_SetPair(int a, int b);          /* a and b take each other as target, connected sequence (6b) */

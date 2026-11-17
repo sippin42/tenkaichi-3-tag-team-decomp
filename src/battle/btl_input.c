@@ -564,6 +564,12 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                    with it. */
                 s32 f = *(s32 *)((u8 *)chr + 8) & 3; /* (the fighter's own index, +8) */
                 u32 held = raw->rawHeld;
+                if (Bt3TagTeam_HasTeammate(f)) {
+                    /* (part 126) SELECT is the partner mini HUD's (hud_a.c, shows / hides it) for a fighter with a teammate:
+                       not the fighter's, so the camera's distance preset (btl_char_cam_modes.c ChrCam_UpdateInput) does
+                       not step with it. From the match setup only (fixed for the fight): every copy of a match the same. */
+                    buttons &= ~BTLB_SELECT;
+                }
                 {   /* BT3_TEST_L3=<n> (testing, headless): L3 held for 2 frames every n frames of the fight */
                     extern s32 BtlChar_GetFrame(void);
                     static s32 every = -1;
@@ -758,9 +764,36 @@ s32 BtlInput_PortNewlyHeld(BtlInputChr *chr) {
             return 0;
         }
         now = BtlInput_RemapButtons(BtlChar_GetPad(chr)->held, raw->mask);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_HasTeammate(*(s32 *)((u8 *)chr + 8) & 3)) {
+            now &= ~BTLB_SELECT; /* (part 126: not the fighter's, as BtlInput_BuildRecord) */
+        }
     }
     now |= BtlInput_PortTestBtn(chr);
     return (now & ~chr->input.rec.buttons) != 0;
+}
+
+/* (part 126, hud_a.c: the partner mini HUD's button) 1 when SELECT went down this frame on the pad of a player's fighter
+   that has a teammate (Bt3TagTeam_HasTeammate; online only this player's own pad: each player shows / hides it for
+   themselves). Reads the pads only. */
+s32 BtlInput_PortPhudSelect(void) {
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_GetCount(void);
+    extern int Port_NetActive(void), Port_NetMe(void);
+    s32 f;
+
+    for (f = 0; f < BtlChar_GetCount() && f < PORT_PAD_COUNT; f++) {
+        BtlInputChr *c = (BtlInputChr *)BtlChar_Get(f);
+        if (c == NULL || c->injectOn || !Bt3TagTeam_HasTeammate(f) || c->pad < 0 || c->pad >= PORT_PAD_COUNT) {
+            continue;
+        }
+        if (Port_NetActive() && c->pad != Port_NetMe()) {
+            continue;
+        }
+        if (PAD_AT(c->pad)->pressed & PAD_SELECT) {
+            return 1;
+        }
+    }
+    return 0;
 }
 #endif
 void BtlInput_Sample(BtlInputChr *chr) {

@@ -343,6 +343,10 @@ void Hud_ShowPrompt(s32 on) {
     gHud->showPrompt = on;
 }
 
+#ifdef PORT
+static void Hud_PortPhudInit(void); /* (part 126: the partner mini HUD, below) */
+#endif
+
 /* Battle start: allocates the manager, relocates the five sprite sheets of the common HUD file and builds the
    seven parts. */
 void Hud_Init(void) {
@@ -368,6 +372,9 @@ void Hud_Init(void) {
     HudCombo_Init(&gHud->combo, gHud->res[2]);
     HudPrompt_Init(&gHud->prompt, gHud->res[3]);
     HudCaption_Init(&gHud->caption, gHud->res[4]);
+#ifdef PORT
+    Hud_PortPhudInit(); /* (part 126, below) */
+#endif
 }
 
 #ifdef PORT
@@ -1141,6 +1148,175 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
     Hud_PortQuadEnd();
 }
 
+/* (part 126, MINI_HUD_PROPOSAL.md, the user's design B) THE PARTNER MINI HUD. With one view filling the screen the HUD
+   shows the view's fighter (left) and its target (right): the teammate is not seen. Its own panel -- bank b's left side,
+   the game's gauge part of fighter b, face, health, ki, blast stock and stat icons, kept up to date every frame whether
+   drawn or not (Hud_PortTickRest) -- is drawn a second time, small, under the player's own panel: the game's look, the
+   same pictures, nothing of the game's state written (the panel's state is the bank's own, updated as ever; this only
+   draws it once more). One panel per teammate, stacked (3 vs 3 later: two), each of a fighter of the view's team present
+   in the fight. Shown only:
+     - for a single view (one view filling the screen: Bt3TagTeam_ViewIsFull), not in split screen / quadrants (the
+       teammate has its own view there);
+     - in a team fight with a teammate (not 1 vs 1, not the free-for-all, not the lone fighter of a 1 vs 2);
+     - with the HUD's gauges shown, never while one view takes the screen for a cinematic, a dance or a transformation
+       (Hud_PortQuadOn: the HUD's own rule), nor under the pause menu.
+   A knocked-out teammate: its panel (health 0) with "K.O." beside it. A teammate merged into a fusion: no panel.
+   Settings (TAG TEAM OPTIONS "Partner mini HUD" = partner_hud 1 / 0; the look, plat settings file / environment):
+   partner_hud_scale (percent of the HUD's size, 45; BT3_PHUD_SCALE), partner_hud_x / partner_hud_y (where its top left
+   is, in the 512 x 448 frame's units: 0 / 62; BT3_PHUD_X / BT3_PHUD_Y), partner_hud_alpha (percent, 100;
+   BT3_PHUD_ALPHA). SELECT shows / hides it during the fight (BtlInput_PortPhudSelect: a player's own pad), kept for the
+   rest of the fight; the next fight starts again from the setting. Presentation only. BT3_TRACE_PHUD: what it shows. */
+static s32 sPortPhudOn = 1;        /* shown (the setting, then SELECT) */
+static s32 sPortPhudFrame = -1;    /* the last fight frame whose SELECT was looked at (rewound frames are not again) */
+static s32 sPortPhudOwner = -1;    /* the fighter whose teammates are shown this frame, -1 none */
+static s32 sPortPhudScale = 45, sPortPhudX = 0, sPortPhudY = 62, sPortPhudAlpha = 100, sPortPhudTrace;
+static s32 sPortPhudSaid = -2;     /* (BT3_TRACE_PHUD: the last owner said) */
+
+static s32 Hud_PortPhudNum(const char *key, const char *env, s32 def, s32 lo, s32 hi) {
+    extern int Port_Setting(const char *name, int def);
+    extern char *getenv(const char *);
+    extern int atoi(const char *);
+    s32 v = getenv(env) != NULL ? atoi(getenv(env)) : Port_Setting(key, def);
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* Hud_Init: a new fight starts from the settings. */
+static void Hud_PortPhudInit(void) {
+    extern char *getenv(const char *);
+    sPortPhudOn = Hud_PortPhudNum("partner_hud", "BT3_PARTNER_HUD", 1, 0, 1);
+    sPortPhudScale = Hud_PortPhudNum("partner_hud_scale", "BT3_PHUD_SCALE", 45, 20, 100);
+    sPortPhudX = Hud_PortPhudNum("partner_hud_x", "BT3_PHUD_X", 0, -256, 512);
+    sPortPhudY = Hud_PortPhudNum("partner_hud_y", "BT3_PHUD_Y", 62, -224, 448);
+    sPortPhudAlpha = Hud_PortPhudNum("partner_hud_alpha", "BT3_PHUD_ALPHA", 100, 10, 100);
+    sPortPhudTrace = getenv("BT3_TRACE_PHUD") != NULL;
+    sPortPhudFrame = -1;
+    sPortPhudOwner = -1;
+    sPortPhudSaid = -2;
+}
+
+/* Once a drawn frame (Hud_Draw): SELECT, then whose teammates the single view shows (-1: no mini HUD now). */
+static s32 Hud_PortPhudOwner(void) {
+    extern int Bt3TagTeam_PortFollowed(void);
+    extern int Bt3TagTeam_HasTeammate(int f);
+    extern s32 BtlInput_PortPhudSelect(void);
+    extern s32 BtlChar_GetFrame(void);
+    extern int printf(const char *, ...);
+    s32 v, full = -1, frame = BtlChar_GetFrame();
+
+    if (!Hud_PortBankOn()) {
+        return -1;
+    }
+    if (frame > sPortPhudFrame) { /* (each fight frame once: a frame run again after a rewind does not toggle again) */
+        sPortPhudFrame = frame;
+        if (BtlInput_PortPhudSelect()) {
+            sPortPhudOn = !sPortPhudOn;
+            if (sPortPhudTrace) {
+                printf("bt3: partner hud: SELECT: %s, fight frame %d%c", sPortPhudOn ? "shown" : "hidden", (int)frame, 10);
+            }
+        }
+    }
+    if (!sPortPhudOn || Battle_GetMode() == 7 || BtlGame_IsReplay() || !Hud_PortQuadOn() || !(gHud->flags & HUD_SHOW_GAUGES) ||
+        (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU))) {
+        return -1;
+    }
+    for (v = 0; v < HUD_PORT_BANKS; v++) {
+        if (Bt3TagTeam_ViewShown(v)) {
+            if (!Bt3TagTeam_ViewIsFull(v) || full >= 0) {
+                return -1; /* (split screen: every view is a part of the screen) */
+            }
+            full = v;
+        }
+    }
+    if (full < 0) {
+        return -1;
+    }
+    v = Bt3TagTeam_PortFollowed();
+    v = v >= 0 && v < HUD_PORT_BANKS && full == 0 ? v : full; /* (the COM spectator: the followed fighter's, as its HUD) */
+    return Bt3TagTeam_HasTeammate(v) ? v : -1;
+}
+
+/* Bank b's place in the stack of the owner's teammates (0 first), -1 when it is not shown. */
+static s32 Hud_PortPhudSlot(s32 b) {
+    extern int Bt3TagTeam_Absent(int f);
+    extern s32 BtlFuse_PortMerged(s32 f);
+    s32 o = sPortPhudOwner, g, k = 0;
+
+    if (o < 0 || b == o || (b & 1) != (o & 1) || Bt3TagTeam_Absent(b) || BtlFuse_PortMerged(b) || BtlFuse_PortMerged(o)) {
+        return -1;
+    }
+    for (g = o & 1; g < b; g += 2) {
+        if (g != o && !Bt3TagTeam_Absent(g) && !BtlFuse_PortMerged(g)) {
+            k++;
+        }
+    }
+    return k;
+}
+
+/* Draws bank b's own panel (its gauge part, side 0: in place, just updated) small, at its place in the stack. */
+static void Hud_PortPhudDraw(s32 b) {
+    extern s32 gPortHudAlpha;
+    extern int printf(const char *, ...);
+    HudMtx m;
+    s32 k = Hud_PortPhudSlot(b);
+    f32 s = (f32)sPortPhudScale / 100.0f;
+
+    if (k < 0) {
+        return;
+    }
+    if (sPortPhudTrace && sPortPhudSaid != sPortPhudOwner * 16 + b) {
+        sPortPhudSaid = sPortPhudOwner * 16 + b;
+        printf("bt3: partner hud: view of fighter %d shows teammate %d (panel %d), scale %d%%, at %d %d, opacity %d%%%c",
+               (int)sPortPhudOwner, (int)b, (int)k, (int)sPortPhudScale, (int)sPortPhudX, (int)sPortPhudY, (int)sPortPhudAlpha, 10);
+    }
+    sPortHudDrawBank = b; /* (the parts' values read while drawing: fighter b's, Hud_PortSideFighter) */
+    Hud_ClearTexMarks(); /* (fighter b's face goes to the GS again: Hud_PortDrawQuads) */
+    gPortHudQuadS = s;
+    gPortHudQuadOx = (f32)sPortPhudX;
+    gPortHudQuadOy = (f32)sPortPhudY + (f32)k * 92.0f * s; /* (a panel's height, 92 frame units at full size) */
+    gPortHudQuadPass = 1;
+    Mtx_StoreIdentity(m);
+    m[0][0] = s;
+    m[1][1] = s;
+    m[3][0] = gPortHudQuadOx;
+    m[3][1] = gPortHudQuadOy;
+    Vu0Cur_ResetStack();
+    Vu0Cur_LoadMtx(m);
+    Hud_PortMarker2D(PORT_2D_LEFT);
+    gPortHudAlpha = sPortPhudAlpha * 128 / 100;
+    HudGfx_ClearAlpha();
+    HudNode_Draw(gHud->gauge, 0);
+    gPortHudAlpha = 128;
+    {   /* knocked out: "K.O." beside the panel, the game's font (red, a shadow) */
+        extern s32 BtlCtrl_IsTeamDead(s32 player);
+        extern s32 Font_GetCmdCount(void);
+        extern void Font_Flush(s32 first);
+        extern void Font_PushStyle(void);
+        extern void Font_PopStyle(void);
+        extern void Font_SetFlags(s32 flags);
+        extern void Font_SetScale(f32 scale);
+        extern void Font_SetAlign(s32 align);
+        extern void Font_SetColorRGBA(s32 r, s32 g, s32 b, s32 a);
+        extern void Font_SetShadowMode(s32 mode);
+        extern void Font_PrintAt(s32 x, s32 y, u16 *str);
+        static u16 sKo[] = {'K', '.', 'O', '.', 0};
+        if (BtlCtrl_IsTeamDead(b)) {
+            s32 font = Font_GetCmdCount();
+            Font_PushStyle();
+            Font_SetFlags(1);
+            Font_SetScale(1.5f * s);
+            Font_SetAlign(0);
+            Font_SetColorRGBA(0x80, 0x10, 0x10, sPortPhudAlpha * 128 / 100);
+            Font_SetShadowMode(0);
+            Font_PrintAt((s32)(gPortHudQuadOx + s * 196.0f), (s32)(gPortHudQuadOy + s * 14.0f), sKo);
+            Font_PopStyle();
+            Font_Flush(font);
+        }
+    }
+    Hud_PortQuadEnd();
+    sPortHudDrawBank = 0;
+    Hud_ClearTexMarks();
+}
+
 /* (playtest 2026-11-11, part 67 C: a bank whose HUD was not drawn for a while -- a hidden CPU's, or every bank but the
    full-screen one during a cinematic -- had its gauges' animation stopped while their health went on changing: when it
    was shown again, the life bar played the red damage trail for all of it at once. Every bank's gauges now run every
@@ -1160,6 +1336,9 @@ static void Hud_PortTickRest(void) {
             extern void HudCombo_PortTickText(s32 side);
             HudGauge_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->gauge);
+            if (s == 0) {
+                Hud_PortPhudDraw(b); /* (part 126: a teammate's own panel, small, in a single view; else nothing) */
+            }
             HudCombo_PortTickText(s); /* (part 73: its technique names run out too, hud_c_b.c) */
             if (Battle_GetMode() != 1) { /* (part 74: the team panel too: no catch-up when the spectator shows it) */
                 HudTeam_SelectSide(Hud_PortFighterDataSide(s));
@@ -1463,7 +1642,9 @@ void Hud_Draw(void) {
 #endif
     }
 #ifdef PORT
+    sPortPhudOwner = Hud_PortPhudOwner(); /* (part 126: the partner mini HUD, drawn by Hud_PortTickRest) */
     Hud_PortTickRest();
+    sPortPhudOwner = -1;
     {
         extern void PortTbo_SparSign(void); /* menu/port_tbo.c: Train While Waiting's sign over its sparring fight */
 
