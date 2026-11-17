@@ -412,10 +412,18 @@ extern void *HudPrompt_PortWork(u32 *size);
 extern void *HudTeam_PortWork(u32 *size);
 /* (One bank per quadrant: bank q is quadrant q's, the live blocks are bank 0's. Its own team's side shows the
    quadrant's fighter, the other side the fighter it has targeted: Bt3TagTeam_GetOpponent, so the panel follows L3.) */
-#define HUD_PORT_BANKS 4
+/* (part 133, the 3 vs 3 watched: banks 4 / 5 are fighters 4 / 5's panels -- they have no view, so they are drawn only
+   when the COM spectator follows them (or their pre-cinematic takes the screen); fed and ticked every frame like the
+   others. Only a fight of more than 4 fighters has them: Hud_PortBankCount() is 4 in every other fight, as before.) */
+#define HUD_PORT_BANK_MAX 6
+#define HUD_PORT_BANKS (Hud_PortBankCount())
+static s32 Hud_PortBankCount(void) {
+    extern int Bt3TagTeam_RealFighterCount(void); /* (fixed for the run; safe before / after the fighters exist) */
+    return Bt3TagTeam_RealFighterCount() > 4 ? HUD_PORT_BANK_MAX : 4;
+}
 extern int Bt3TagTeam_GetOpponent(int fighterIndex);
-static u8 *sPortHudB[HUD_PORT_BANKS][4];
-static s8 sPortHudSideFighter[HUD_PORT_BANKS][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; /* who each side shows */
+static u8 *sPortHudB[HUD_PORT_BANK_MAX][4];
+static s8 sPortHudSideFighter[HUD_PORT_BANK_MAX][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}; /* who each side shows */
 static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fighter and target are its sides) */
 /* (playtest 2026-11-09i #3, the owner's rule: in every quadrant the quadrant's own fighter on the LEFT panel (side 0)
    and its target on the right (side 1); the right-hand quadrants had their own fighter on the right, by team) */
@@ -485,11 +493,11 @@ static void Hud_PortBankSwap(s32 bank) {
 static void Hud_PortBankFree(void) {
     s32 b, k;
 
-    for (b = 0; b < HUD_PORT_BANKS; b++) {
+    for (b = 0; b < HUD_PORT_BANK_MAX; b++) {
         sPortHudSideFighter[b][0] = sPortHudSideFighter[b][1] = -1;
     }
 
-    for (b = 0; b < HUD_PORT_BANKS; b++) {
+    for (b = 0; b < HUD_PORT_BANK_MAX; b++) {
         for (k = 0; k < 4; k++) {
             if (sPortHudB[b][k] != NULL) {
                 Heap_Free(sPortHudB[b][k]);
@@ -1116,7 +1124,7 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
     }
     /* the texts (prompt names, technique names) of both sides, in each quadrant */
     for (q = q0; q < q1; q++) {
-        if (Bt3TagTeam_ViewIsHalf(q)) { /* (a half: the prompts' names low, the combo's text high) */
+        if (Bt3TagTeam_ViewIsHalf(sPortHudPlace >= 0 ? sPortHudPlace : q)) { /* (a half: the prompts' names low, the combo's text high; part 133: the place drawn in -- bank 4 / 5 has no view) */
             if (gHud->flags & HUD_SHOW_PROMPT) {
                 sPortHudLow = 1;
                 Hud_PortQuadBegin(q);
@@ -1223,7 +1231,7 @@ static s32 Hud_PortPhudOwner(void) {
         (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU))) {
         return -1;
     }
-    for (v = 0; v < HUD_PORT_BANKS; v++) {
+    for (v = 0; v < 4; v++) { /* (the views: 4) */
         if (Bt3TagTeam_ViewShown(v)) {
             if (!Bt3TagTeam_ViewIsFull(v) || full >= 0) {
                 return -1; /* (split screen: every view is a part of the screen) */
@@ -1355,7 +1363,7 @@ static void Hud_PortDrawQuads(void) {
     }
     if (Hud_PortBankOn()) {
         s32 b;
-        for (b = 1; b < HUD_PORT_BANKS; b++) {
+        for (b = 1; b < 4; b++) { /* (the views: 4; banks 4 / 5 have none) */
         if (!Bt3TagTeam_ViewShown(b)) { /* (match setup: an absent fighter has no view, so no HUD) */
             continue;
         }
@@ -1548,7 +1556,11 @@ void Hud_Draw(void) {
         s32 fullBank = 0;
         if (Hud_PortBankOn() && Battle_IsSplitScreen() && BtlScene_IsSingleView()) {
             extern s32 BtlCam_GetPriorityView(void);
+            extern s32 BtlCam_PortCamOther(void);
             s32 v = BtlCam_GetPriorityView();
+            if (v == 0 && BtlCam_PortCamOther() > 0) { /* (part 133: view 0 shows fighter 4 / 5's pre-cinematic: its bank) */
+                v = BtlCam_PortCamOther();
+            }
             if (v > 0 && v < HUD_PORT_BANKS) {
                 fullBank = v;
                 Hud_PortBankSwap(fullBank);

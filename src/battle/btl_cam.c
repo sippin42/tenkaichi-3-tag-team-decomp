@@ -614,10 +614,48 @@ static s32 BtlCam_PortOwnPrecine(s32 v) {
            Bt3TagTeam_ViewFighter(v) != v && !Bt3TagTeam_Absent(v) && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(v)) &&
            !Bt3TagTeam_SeqCamera(v) && !Bt3TagTeam_WarCamera(v) && !BtlChange_PortWaitsBehind(v);
 }
+/* (part 133, the 3 vs 3 watched) fighters 4 / 5 have no view: nobody computed their camera unless the COM spectator followed
+   them, so their pre-cinematic froze the fight seen from outside (the p128 case again). The spectator's view 0 takes the
+   camera of such a fighter -- the first one in fighter order that the freeze lets move -- while its own fighter 0 is in
+   none, and competes for the full screen with it. -1: none (always in a fight of 4 or fewer fighters). Drawing only. */
+static s32 sPortCamOther = -1;
+s32 BtlCam_PortCamOther(void) {
+    return sPortCamOther;
+}
+static s32 BtlCam_PortFindOther(void) {
+    extern int Bt3TagTeam_PortFollowed(void), Bt3TagTeam_Absent(int f), Bt3TagTeam_SeqCamera(int i), Bt3TagTeam_WarCamera(int i);
+    extern s32 BtlChar_GetCount(void);
+    extern s32 BtlChange_PortWaitsBehind(s32 who);
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_IsFrozen(void *chr);
+    s32 g, first = -1;
+    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || Bt3TagTeam_PortFollowed() < 0 || BtlChar_GetCount() <= 4) {
+        return -1;
+    }
+    for (g = 4; g < BtlChar_GetCount() && g < 6; g++) {
+        if (!Bt3TagTeam_Absent(g) && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(g)) && !Bt3TagTeam_SeqCamera(g) &&
+            !Bt3TagTeam_WarCamera(g) && !BtlChange_PortWaitsBehind(g)) {
+            if (!BtlChar_IsFrozen(BtlChar_Get(g))) {
+                return g;
+            }
+            if (first < 0) {
+                first = g;
+            }
+        }
+    }
+    return first;
+}
 /* The fighter whose camera view v shows for the full-screen choice: its own during such a pre-cinematic, else its view's. */
 static s32 BtlCam_PortCamFighter(s32 v) {
     extern int Bt3TagTeam_ViewFighter(int view);
+    if (v == 0 && sPortCamOther >= 0) {
+        return sPortCamOther;
+    }
     return (sPortCamOwn >> v) & 1 ? v : Bt3TagTeam_ViewFighter(v);
+}
+/* 1 when view v competes for the full screen as the camera of a fighter of its own (not a lent view's other fighter). */
+static s32 BtlCam_PortCamOwnView(s32 v) {
+    return BtlCam_PortCamFighter(v) == v || (v == 0 && sPortCamOther >= 0);
 }
 #endif
 void BtlCam_UpdateView(s32 side) {
@@ -644,7 +682,7 @@ void BtlCam_UpdateView(s32 side) {
             p = Bt3TagTeam_AssistOf(f); /* (an assistant: the fighter it assists) */
             /* (part 80, the supervisor's rule: an assistant's view shows another ASSISTANT's cut first -- the leading
                side's assistant's close-up of the struggle -- then the fighters' of the clash) */
-            for (g = 0; g < 4 && !BtlCharApi_HasCamPriority(objId); g++) {
+            for (g = 0; g < 6 && !BtlCharApi_HasCamPriority(objId); g++) { /* (part 133: mask bits 4 / 5 in a 3 vs 3) */
                 if (g != f && ((mask >> g) & 1) && Bt3TagTeam_AssistOf(g) >= 0 &&
                     BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(g))) {
                     p = g;
@@ -653,7 +691,7 @@ void BtlCam_UpdateView(s32 side) {
             }
         }
         if (p >= 0 && !BtlCharApi_HasCamPriority(objId) && !BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(p))) {
-            for (g = 0; g < 4; g++) {
+            for (g = 0; g < 6; g++) {
                 if (g != f && g != p && ((mask >> g) & 1) && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(g))) {
                     p = g;
                     break;
@@ -669,6 +707,12 @@ void BtlCam_UpdateView(s32 side) {
         if (BtlCam_PortOwnPrecine(side)) {
             sPortCamOwn |= 1 << side;
             objId = Bt3TagTeam_GetRealObjId(side);
+        }
+    }
+    if (side == 0) { /* (part 133: fighter 4 / 5's pre-cinematic on the spectator's view 0, above) */
+        sPortCamOther = (sPortCamOwn & 1) ? -1 : BtlCam_PortFindOther();
+        if (sPortCamOther >= 0) {
+            objId = Bt3TagTeam_GetRealObjId(sPortCamOther);
         }
     }
 #else
@@ -848,7 +892,7 @@ s32 BtlCam_GetPriorityView(void) {
         /* (playtest 2026-11-09c: a knocked-out fighter's view shows another fighter's camera, with that camera's
            priority: a pre-cinematic of the watched fighter then had two views with priority, a tie, and the full
            screen went to the default view 0 instead of the cinematic. A spectating view never competes.) */
-        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && BtlCam_PortCamFighter(i) != i) {
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && !BtlCam_PortCamOwnView(i)) { /* (part 133: or fighter 4 / 5's pre-cinematic) */
             pri = 0;
         }
         /* (match setup: an absent fighter's view shares its leader's camera, priority included; it never competes. A
@@ -886,7 +930,7 @@ s32 BtlCam_GetPriorityView(void) {
             s32 v;
             for (v = 0; v < viewCount; v++) {
                 s32 f = BtlCam_PortCamFighter(v);
-                if (gBtlCam->views[v].priority == bestPri && f == v && !BtlChar_IsFrozen(BtlChar_Get(f)) &&
+                if (gBtlCam->views[v].priority == bestPri && BtlCam_PortCamOwnView(v) && !BtlChar_IsFrozen(BtlChar_Get(f)) &&
                     !Bt3TagTeam_SeqCamera(f)) {
                     return v;
                 }
@@ -1046,8 +1090,9 @@ s32 BtlCam_UpdateOverride(void) {
                 extern int Bt3TagTeam_ViewFighter(int view);
                 void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
                 s32 f, a = -1, v;
+                extern s32 BtlChar_GetCount(void);
 
-                for (f = 0; f < 4 && owner != NULL; f++) {
+                for (f = 0; f < BtlChar_GetCount() && f < 6 && owner != NULL; f++) { /* (part 133: fighters 4 / 5's sequences too) */
                     if (BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner && Bt3TagTeam_SeqPartner(f) >= 0) {
                         a = f;
                         break;
@@ -1093,8 +1138,9 @@ s32 BtlCam_UpdateOverride(void) {
             extern int Bt3TagTeam_ViewFighter(int view);
             void *owner = gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr;
             s32 f, a = -1, v;
+            extern s32 BtlChar_GetCount(void);
 
-            for (f = 0; f < 4 && owner != NULL; f++) {
+            for (f = 0; f < BtlChar_GetCount() && f < 6 && owner != NULL; f++) { /* (part 133: fighters 4 / 5's sequences too) */
                 if (BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner && Bt3TagTeam_SeqPartner(f) >= 0) {
                     a = f;
                     break;

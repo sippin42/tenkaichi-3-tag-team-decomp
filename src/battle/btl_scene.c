@@ -444,7 +444,7 @@ s32 BtlScene_IsCharInView(s32 objId) {
                     extern int Bt3TagTeam_AssistActive(int a), Bt3TagTeam_AssistOf(int a);
                     extern s32 BtlCharApi_IsInClashA(s32 objId);
                     s32 fo = Bt3TagTeam_FighterOfObj(objId), fv = Bt3TagTeam_ViewFighter(v);
-                    if (!r && fo >= 0 && fo < 4 && fv >= 0 && fv < 4 && fv != fo && Bt3TagTeam_InSeqWith(fv, fo) &&
+                    if (!r && fo >= 0 && fo < 6 && fv >= 0 && fv < 6 && fv != fo && Bt3TagTeam_InSeqWith(fv, fo) && /* (part 133: 4 / 5 too) */
                         (BtlCharApi_IsInClashA(objId) || Bt3TagTeam_AssistActive(fo))) {
                         r = 1;
                     }

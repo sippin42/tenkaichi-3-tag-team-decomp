@@ -925,8 +925,23 @@ extern void *BtlChar_Get(s32 i);
 static s32 BtlSeq_PortIntroMore(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
 }
+/* (part 133, the 3 vs 3; user decision 9: every fighter's entrance, skippable) fighters 4 and 5 follow 2 and 3 (steps 15..19)
+   in a fight of more than 4 fighters; otherwise step 13 ends the entrances as before. */
+static s32 BtlSeq_PortIntroSix(void) {
+    extern s32 BtlChar_GetCount(void);
+    return BtlSeq_PortIntroMore() && BtlChar_GetCount() > 4;
+}
+static void BtlSeq_PortTraceScene(const char *what, s32 f) { /* (BT3_TRACE_SEQ, testing, part 133) */
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    if (getenv("BT3_TRACE_SEQ") != NULL) {
+        printf("bt3: scene: %s of fighter %d at fight frame %d%c", what, (int)f, (int)BtlChar_GetFrame(), 10);
+    }
+}
 static void BtlSeq_PortIntroStart(BtlSeqTalkCtx *ctx, s32 f) {
     BtlSeqObj *o = (BtlSeqObj *)BtlObj_Get(Bt3TagTeam_GetRealObjId(f));
+    BtlSeq_PortTraceScene("entrance", f);
     BtlCtrl_StartEntrance(f);
     Ramp_Start(&ctx->timer, 10.0f, 0.0f, 1.0f);
     DemoCam_PlayObjAnim(Bt3TagTeam_GetRealObjId(f), 0);
@@ -949,11 +964,27 @@ s32 BtlSeqIntroTalk_PreUpdate(BtlSeqTalkCtx *ctx) {
         break;
     case 12:
         if (Bt3TagTeam_Absent(3)) { /* (2 vs 1: no fighter 3) */
-            ctx->step = 14;
+            ctx->step = BtlSeq_PortIntroSix() ? 15 : 14;
             break;
         }
         BtlSeq_PortIntroStart(ctx, 3);
         ctx->step = 13;
+        break;
+    case 15: /* (part 133) */
+        if (Bt3TagTeam_Absent(4)) {
+            ctx->step = 17;
+            break;
+        }
+        BtlSeq_PortIntroStart(ctx, 4);
+        ctx->step = 16;
+        break;
+    case 17:
+        if (Bt3TagTeam_Absent(5)) {
+            ctx->step = 19;
+            break;
+        }
+        BtlSeq_PortIntroStart(ctx, 5);
+        ctx->step = 18;
         break;
 #endif
     case 0:
@@ -1016,6 +1047,8 @@ s32 BtlSeqIntroTalk_Update(BtlSeqTalkCtx *ctx) {
 #ifdef PORT
     case 10:
     case 12:
+    case 15:
+    case 17:
         break; /* (PreUpdate starts the scene) */
     case 11:
     case 13:
@@ -1023,11 +1056,22 @@ s32 BtlSeqIntroTalk_Update(BtlSeqTalkCtx *ctx) {
             if (Voice_IsStopped(ctx->step == 11 ? 2 : 3) || Ramp_Step(&ctx->timer)) {
                 ScrXfade_RequestCapture();
                 ScrXfade_Start(1, 1.0f);
-                ctx->step = ctx->step == 11 ? 12 : 14;
+                ctx->step = ctx->step == 11 ? 12 : BtlSeq_PortIntroSix() ? 15 : 14; /* (part 133: then 4 / 5) */
+            }
+        }
+        break;
+    case 16: /* (part 133: fighters 4 / 5's entrances) */
+    case 18:
+        if (BtlCtrl_IsPoseReached(ctx->step == 16 ? 4 : 5)) {
+            if (Voice_IsStopped(ctx->step == 16 ? 4 : 5) || Ramp_Step(&ctx->timer)) {
+                ScrXfade_RequestCapture();
+                ScrXfade_Start(1, 1.0f);
+                ctx->step = ctx->step == 16 ? 17 : 19;
             }
         }
         break;
     case 14:
+    case 19:
         return 2;
 #endif
     case 99:
@@ -1065,6 +1109,10 @@ s32 BtlSeqIntroTalk_Exit(BtlSeqTalkCtx *ctx) {
         if (BtlSeq_PortIntroMore()) {
             BtlCtrl_EndEntrance(2);
             BtlCtrl_EndEntrance(3);
+        }
+        if (BtlSeq_PortIntroSix()) { /* (part 133) */
+            BtlCtrl_EndEntrance(4);
+            BtlCtrl_EndEntrance(5);
         }
 #endif
     }
@@ -1181,7 +1229,31 @@ s32 BtlSeqWinTalk_Enter(BtlSeqTalkCtx *ctx) {
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3TagTeam_IsOut(int i), Bt3TagTeam_GetRealObjId(int f);
 extern void BtlChar_PortWinShow(void *chr), BtlChar_PortWinClear(void);
 extern void *BtlChar_Get(s32 i);
-/* The fighter of the team shown FIRST: the leader (team index = fighter index), or its partner when the leader is out. */
+/* (part 133, the 3 vs 3) The team's fighters that appear, in fighter order (the leader, member 1, member 2): a win shows
+   those still standing, a defeat all of them. n-th of them (0 first), -1 for none. With 4 fighters this is exactly the
+   part-53 rule: the leader (or its partner when the leader is out), then the partner when both apply. */
+static s32 BtlSeq_PortNth(BtlSeqTalkCtx *ctx, s32 n) {
+    extern s32 BtlChar_GetCount(void);
+    extern int Bt3TagTeam_Absent(int f);
+    s32 team = ctx->side[0], f, k = 0;
+    if (!Bt3TagTeam_Enabled() || team < 0 || team > 1 || !Bt3TagTeam_HasPair(team)) {
+        return n == 0 ? team : -1;
+    }
+    for (f = team; f < 6 && (f < 4 || f < BtlChar_GetCount()); f += 2) {
+        if (f >= 4 && Bt3TagTeam_Absent(f)) {
+            continue;
+        }
+        if (BtlSeq_IsWin() && Bt3TagTeam_IsOut(f)) {
+            continue;
+        }
+        if (k++ == n) {
+            return f;
+        }
+    }
+    return n == 0 ? team : -1;
+}
+/* The fighter of the team shown FIRST: the leader (team index = fighter index), or the first teammate standing when the
+   leader is out. */
 static s32 BtlSeq_PortFirst(BtlSeqTalkCtx *ctx) {
     s32 team = ctx->side[0];
     {   /* (part 125, the ISO's patch 215) the free-for-all: the winner itself (the one standing, or the most health) */
@@ -1190,28 +1262,20 @@ static s32 BtlSeq_PortFirst(BtlSeqTalkCtx *ctx) {
             return Bt3TagTeam_FfaWinner();
         }
     }
-    if (Bt3TagTeam_Enabled() && BtlSeq_IsWin() && team >= 0 && team < 2 && Bt3TagTeam_HasPair(team) &&
-        Bt3TagTeam_IsOut(team) && !Bt3TagTeam_IsOut(team + 2)) {
-        return team + 2;
-    }
-    return team;
+    return BtlSeq_PortNth(ctx, 0);
 }
-/* The fighter shown SECOND, -1 for none. */
-static s32 BtlSeq_PortSecond(BtlSeqTalkCtx *ctx) {
-    s32 team = ctx->side[0];
+/* The fighter shown SECOND (part 133: and THIRD, n = 2), -1 for none. */
+static s32 BtlSeq_PortSecondN(BtlSeqTalkCtx *ctx, s32 n) {
     {
         extern int Bt3TagTeam_Ffa(void);
         if (Bt3TagTeam_Ffa()) {
             return -1; /* (part 125: one winner) */
         }
     }
-    if (!Bt3TagTeam_Enabled() || team < 0 || team > 1 || !Bt3TagTeam_HasPair(team) || BtlSeq_PortFirst(ctx) != team) {
-        return -1;
-    }
-    if (BtlSeq_IsWin() && Bt3TagTeam_IsOut(team + 2)) {
-        return -1;
-    }
-    return team + 2;
+    return BtlSeq_PortNth(ctx, n);
+}
+static s32 BtlSeq_PortSecond(BtlSeqTalkCtx *ctx) {
+    return BtlSeq_PortSecondN(ctx, 1);
 }
 static s32 BtlSeq_PortObjOf(s32 f) {
     return Bt3TagTeam_GetRealObjId(f);
@@ -1222,6 +1286,7 @@ static void BtlSeq_PortStartScene(BtlSeqTalkCtx *ctx, s32 f) {
     if (f != ctx->side[0]) {
         chara = ((BtlSeqObj *)BtlObj_Get(BtlSeq_PortObjOf(f)))->chara;
     }
+    BtlSeq_PortTraceScene(BtlSeq_IsWin() ? "win scene" : "defeat scene", f);
     if (Bt3TagTeam_Enabled()) {
         BtlChar_PortWinShow(BtlChar_Get(f));
     }
@@ -1277,6 +1342,14 @@ s32 BtlSeqWinTalk_PreUpdate(BtlSeqTalkCtx *ctx) {
     case 22:
         Ramp_Start(&ctx->timer, 1.5f, 0.0f, 1.0f);
         ctx->step = 23;
+        break;
+    case 30: /* (part 133, the 3 vs 3: the third fighter's own scene) */
+        BtlSeq_PortStartScene(ctx, BtlSeq_PortSecondN(ctx, 2));
+        ctx->step = 31;
+        break;
+    case 32:
+        Ramp_Start(&ctx->timer, 1.5f, 0.0f, 1.0f);
+        ctx->step = 33;
         break;
 #endif
     }
@@ -1334,6 +1407,25 @@ s32 BtlSeqWinTalk_Update(BtlSeqTalkCtx *ctx) {
         }
         break;
     case 24:
+        if (BtlSeq_PortSecondN(ctx, 2) >= 0) {
+            ctx->step = 30; /* (part 133: the third fighter's scene, then the end) */
+            break;
+        }
+        return 6;
+    case 31: {
+        s32 f3 = BtlSeq_PortSecondN(ctx, 2);
+        if (f3 < 0 || (BtlCtrl_IsPoseReached(f3) && (Voice_IsStopped(f3) || Ramp_Step(&ctx->timer)))) {
+            ctx->step = 32;
+        }
+        break;
+    }
+    case 32:
+    case 33:
+        if (Ramp_Step(&ctx->timer)) {
+            ctx->step = 34;
+        }
+        break;
+    case 34:
         return 6;
 #endif
     case 99:

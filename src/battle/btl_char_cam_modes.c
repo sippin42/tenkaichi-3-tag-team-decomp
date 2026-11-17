@@ -588,7 +588,7 @@ void ChrCam_UpdateDemo(ChrCamChr *chr) {
     {
         extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_GetRealObjId(int f);
         s32 f = *(s32 *)((u8 *)chr + 8);
-        if (Bt3TagTeam_Enabled() && f >= 2 && f < 4) {
+        if (Bt3TagTeam_Enabled() && f >= 2 && f < 6) { /* (part 133: fighters 4 / 5 of a 3 vs 3 too) */
             camObj = Bt3TagTeam_GetRealObjId(f);
         }
     }

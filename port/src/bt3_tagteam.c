@@ -1747,10 +1747,17 @@ extern int BtlInput_IsPressed(void *chr, unsigned mask);
 #define SPEC_LEFT 0x40  /* BTLB_LEFT: d-pad or stick */
 #define SPEC_RIGHT 0x80 /* BTLB_RIGHT */
 
+/* (part 133, A3) the fighters a spectator's cycle goes through: 4, or all of them in a 3 vs 3 (6). Never below 4, so every
+   fight of 4 or fewer fighters cycles exactly as before. */
+static int Bt3TagTeam_CycleCount(void) {
+    int n = BtlChar_GetCount();
+    return n > 4 && n <= TT_FIGHTER_MAX ? n : 4;
+}
+
 static int Bt3TagTeam_NextStanding(int self, int from, int step) {
-    int k, f;
-    for (k = 1; k <= 4; k++) {
-        f = ((from + step * k) % 4 + 4) % 4;
+    int k, f, n = Bt3TagTeam_CycleCount();
+    for (k = 1; k <= n; k++) {
+        f = ((from + step * k) % n + n) % n;
         if (f != self && f < BtlChar_GetCount() && !Bt3TagTeam_IsOut(f)) {
             return f;
         }
@@ -1801,7 +1808,8 @@ void Bt3TagTeam_UpdateSpectators(void) {
 /* Part 73, the COM-vs-COM spectator (playtest 2026-11-12): in a match setup without any human fighter (`com`, any all-CPU
    setup) the one full-screen view (view 0) follows the fighter the person picks with controller 1: R1 / D-pad right the
    next fighter, L1 / D-pad left the previous one (knocked-out fighters skipped; a followed fighter knocked out passes to
-   the next standing one after 1 s). Nothing of the fight reads it: it only chooses the camera, the effects shown "in its
+   the next standing one after 1 s; part 133: the cycle goes through all six fighters of a 3 vs 3, fighters 4 / 5 have
+   no view of their own, so view 0 shows their camera and bank 4 / 5 of the HUD, hud_a.c). Nothing of the fight reads it: it only chooses the camera, the effects shown "in its
    fighter's view" and the full-screen arbitration of view 0, all drawing; it is not part of the game's state and differs
    freely between machines (a match setup is never online). BT3_TEST_FOLLOW_EVERY=<n> (testing): "next" every n fight
    frames, without a controller. sFollow -1: no spectator. */
@@ -1871,9 +1879,9 @@ void Bt3TagTeam_PortUpdateFollow(void) {
         sFollowOut = 0;
     }
     if (step != 0) {
-        int k, n = sFollow;
-        for (k = 1; k <= 4; k++) {
-            int c = ((sFollow + step * k) % 4 + 4) % 4;
+        int k, n = sFollow, m = Bt3TagTeam_CycleCount(); /* (part 133: all six fighters in a 3 vs 3) */
+        for (k = 1; k <= m; k++) {
+            int c = ((sFollow + step * k) % m + m) % m;
             if (!Bt3TagTeam_IsOut(c) && !Bt3TagTeam_Absent(c)) {
                 n = c;
                 break;
