@@ -270,7 +270,7 @@ void BtlChar_BindObject(BtlMgrChr *chr) {
        index >= 2 (only reachable with Tag Team on) is the side's 2nd simultaneous fighter, whose object
        was created separately in Battle_Load (battle_work.c) into Bt3TagTeam's own slot-2 storage. */
     if (Bt3TagTeam_Enabled() && chr->index >= 2) {
-        chr->objId = Bt3TagTeam_GetSlot2ObjId(chr->side);
+        chr->objId = Bt3TagTeam_GetSlot2ObjId(chr->index); /* (part 130: per fighter, 2..5) */
     } else {
         chr->objId = BattleSide_GetObjId(chr->side);
     }
@@ -377,7 +377,7 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     if (Bt3TagTeam_RosterIndex(chr->index) != 0) {
         chr->injectOn = 1;
     }
-    if (Bt3TagTeam_Enabled() && chr->index >= 0 && chr->index < 4 && !Port_NetActive() && !Port_NetSession()) {
+    if (Bt3TagTeam_Enabled() && chr->index >= 0 && chr->index < TT_FIGHTER_MAX && !Port_NetActive() && !Port_NetSession()) { /* (part 130: 4 / 5) */
         /* Test controllers (F1 > Controls, playtest 2026-11-09f #0, a TESTING tool): test_pad_actor0..3 = 0 or 1 makes
            that fighter a human on controller 1 / 2 (the game's pads 0 / 1: two fighters on one controller obey it at
            once), 9 a CPU; -1 (the default) as the game set it (fighters 0 / 1 from the menus, 2 / 3 CPU). Read when
@@ -791,7 +791,7 @@ void BtlChars_UpdateFreeze(void) {
                 chr = BtlChar_Get(i);
                 chr->freezeNext = i == pre ? 0 : 1;
                 chr->freezeDelay = 0;
-                if (i != pre && i < 4) {
+                if (i != pre && i < TT_FIGHTER_MAX) { /* (part 130: 4 / 5 too) */
                     preFrozen |= 1 << i;
                 }
             }
@@ -807,7 +807,7 @@ void BtlChars_UpdateFreeze(void) {
                    second loser stayed stopped until the first one's loss was over and the two losses ran one after the
                    other. A member of m's sequence that is itself in 0x104 at the same level is not stopped: both run
                    together.) */
-                if (i != m && i < 4 && Bt3TagTeam_InSeqWith(m, i) && BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max &&
+                if (i != m && i < TT_FIGHTER_MAX && Bt3TagTeam_InSeqWith(m, i) && BtlChars_GetHitStopLevel(BtlChar_Get(i)) == max &&
                     BtlAct_GetCurrent(BtlChar_Get(i)) == 0x104 && BtlAct_GetCurrent(BtlChar_Get(m)) == 0x104) {
                     chr = BtlChar_Get(i);
                     chr->freezeNext = 0;
@@ -827,7 +827,7 @@ void BtlChars_UpdateFreeze(void) {
                 chr->freezeDelay = 0;
                 /* (part 68: its voice is not paused with the stopped fighters either, Adx_PortFreezeAudio below: the
                    partner's line of a final scene (Krillin's defeat line) started and was paused at once, unheard) */
-                if (i < 4) {
+                if (i < TT_FIGHTER_MAX) {
                     preFrozen &= ~(1 << i);
                 }
             }
@@ -839,7 +839,7 @@ void BtlChars_UpdateFreeze(void) {
         extern s32 BtlChar_GetFrame(void);
         if (max >= 2 && Bt3TagTeam_Enabled() && getenv("BT3_TRACE_SEQ") != NULL) {
             s32 mask = 0;
-            for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+            for (i = 0; i < BtlChar_GetCount() && i < TT_FIGHTER_MAX; i++) { /* (part 130: 6 in a 3 vs 3) */
                 if (BtlChar_Get(i)->freezeNext != 0 || BtlChar_Get(i)->freeze > 0) {
                     mask |= 1 << i;
                 }
@@ -852,7 +852,7 @@ void BtlChars_UpdateFreeze(void) {
                 extern int BtlObj_PortAnimId(int id), BtlObj_PortAnimFrameMilli(int id);
                 s32 k;
                 printf(" demo %d t %d |", (int)DemoCam_IsActive(), (int)(DemoCam_GetTime() * 1000.0f));
-                for (k = 0; k < BtlChar_GetCount() && k < 4; k++) {
+                for (k = 0; k < BtlChar_GetCount() && k < TT_FIGHTER_MAX; k++) {
                     s32 o = Bt3TagTeam_GetRealObjId(k);
                     printf(" %d:%x/%d", (int)k, (unsigned)BtlObj_PortAnimId(o), (int)BtlObj_PortAnimFrameMilli(o));
                 }
@@ -898,7 +898,7 @@ static s32 BtlChars_PortOutsideThrow(s32 i, s32 found) {
     s32 p;
     BtlMgrObj *o;
 
-    if (!Bt3TagTeam_Enabled() || found < 0 || found >= 4 || i >= 4) {
+    if (!Bt3TagTeam_Enabled() || found < 0 || found >= TT_FIGHTER_MAX || i >= TT_FIGHTER_MAX) { /* (part 130) */
         return 0;
     }
     p = Bt3TagTeam_SeqPartner(found);
@@ -1762,6 +1762,12 @@ void BtlChar_ResetAll(void) {
        1's clash state) actually gets cleared on a reset too, instead of keeping stale garbage
        across battle restarts. */
     memset(gBtlChars->unk40, 0, sizeof(gBtlChars->unk40));
+#ifdef PORT
+    {   /* (part 130) the third clash slot of a 3 vs 3, beside the roster (btl_char_flag_clash.c) */
+        extern void BtlClash_PortReset3(void);
+        BtlClash_PortReset3();
+    }
+#endif
     gBtlChars->unk130 = 0;
     memset(gBtlChars->chars, 0, BtlChar_GetCount() * 0x1600);
 #ifdef PORT
@@ -1926,36 +1932,51 @@ void BtlChars_UpdateMain(void) {
     if (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) {
         return;
     }
+#ifdef PORT
+    /* (part 130, BT3_HEAP_CHECK: the game heap walked after each phase, to name the one that damages it) */
+#define MGR_HCHECK(s) do { extern void Port_HeapCheck(const char *where); Port_HeapCheck(s); } while (0)
+#else
+#define MGR_HCHECK(s)
+#endif
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateMotion(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateMotion");
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateStage6(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateStage6");
     BtlChars_UpdateHold();
     BtlChars_Snapshot(1);
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateStage7(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateStage7");
     BtlChars_Snapshot(2);
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateStage8(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateStage8");
     BtlChars_Snapshot(3);
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateStage9(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateStage9");
     BtlChars_Snapshot(4);
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateCamera(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateCamera");
     BtlReplay_UpdateViewer();
     BtlFx_UpdateRoster();
+    MGR_HCHECK("BtlFx_UpdateRoster");
     BtlMembers_UpdateQueuedDamage();
     BtlChars_UpdateCollision();
+    MGR_HCHECK("UpdateCollision");
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_UpdateStage10(BtlChar_Get(i));
     }
+    MGR_HCHECK("UpdateStage10");
     BtlClash_Update();
 }
 

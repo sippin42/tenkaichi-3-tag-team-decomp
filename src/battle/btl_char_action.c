@@ -803,7 +803,7 @@ void BtlAct_CheckForced(BtlActChr *chr) {
            (the end of a Tag Team fight: a team is out when all its fighters are) */
         extern s32 BtlMember_Damage(void *chr, s32 damage, s32 flags);
         extern s32 BtlChar_GetFrame(void);
-        static s32 killAt[4] = {-2, -2, -2, -2};
+        static s32 killAt[TT_FIGHTER_MAX] = {-2, -2, -2, -2, -2, -2}; /* (part 130: BT3_TEST_KILL4 / 5) */
         s32 f = *(s32 *)((u8 *)chr + 8);
         if (f >= 0 && f < TT_FIGHTER_MAX) {
             if (killAt[f] == -2) {
@@ -1448,7 +1448,7 @@ void BtlAct_PortAssistReset(void) { /* (part 90: a new fight) */
     s32 f;
     BtlRevive_Reset();
     BtlFuse_Reset();
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130) */
         sPortCpuMashStep[f] = 0; /* (part 113) */
         sPortForce[f] = -1;
     }
@@ -1956,7 +1956,7 @@ static s32 BtlRevive_Check(s32 f, s32 *target) {
     if (body->act.current != 0xD8 || body->act.request != -1) {
         return BTL_REV_FALLING;
     }
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < TT_FIGHTER_MAX; k++) { /* (part 130) */
         if (k != f && sRevTarget[k] == t) {
             return BTL_REV_BUSY;
         }
@@ -2319,7 +2319,7 @@ s32 BtlRevive_PortActive(s32 f) {
 
 static void BtlRevive_Reset(void) {
     s32 f;
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130: 4 / 5 too) */
         sRevTarget[f] = -1;
         sRevFrame[f] = 0;
         sRevStamp[f] = -1;
@@ -2365,7 +2365,7 @@ static void BtlRevive_Reset(void) {
 #define BTL_FUSE_FUSED 3
 #define BTL_FUSE_UNCHANGING 4
 static s32 sFuseState[TT_FIGHTER_MAX], sFusePartner[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}, sFuseLeft[TT_FIGHTER_MAX], sFuseSeen[TT_FIGHTER_MAX], sFuseRow[TT_FIGHTER_MAX], sFuseAction[TT_FIGHTER_MAX];
-static s32 sFuseUsed[2], sFuseMerged[4], sFuseDebuff[4], sFuseInitMax[4], sFuseChara[4] = {-1, -1, -1, -1};
+static s32 sFuseUsed[2], sFuseMerged[TT_FIGHTER_MAX], sFuseDebuff[TT_FIGHTER_MAX], sFuseInitMax[TT_FIGHTER_MAX], sFuseChara[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1}; /* (part 130: 6) */
 static s32 sFuseSum[TT_FIGHTER_MAX];         /* the fused fighter's summed health maximum (kept through its transformations) */
 static s32 sFuseOrig[TT_FIGHTER_MAX][3];     /* the initiator's character, costume, variant before (to change back) */
 static s32 sFuseSwapped[TT_FIGHTER_MAX];     /* defusion: the model is back (the flash released) */
@@ -2406,6 +2406,9 @@ s32 BtlFuse_PortBusy(s32 f) {
     }
     for (n = 0; n < 2; n++) {
         k = n == 0 ? f : (f ^ 2);
+        if (k >= TT_FIGHTER_MAX) { /* (part 130: fighter 4 / 5's `teammate` f ^ 2 is 6 / 7: none) */
+            continue;
+        }
         if (sFuseState[k] == BTL_FUSE_ASKING || sFuseState[k] == BTL_FUSE_CHANGING || sFuseState[k] == BTL_FUSE_UNCHANGING) {
             return 1;
         }
@@ -2604,7 +2607,7 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
        the team's fusion is over.) */
     if (sFuseState[f] != BTL_FUSE_NONE || (t < 4 && sFuseState[t] != BTL_FUSE_NONE)) {
         if (!cpu && dir >= 0 && BtlFuse_Trace()) {
-            static s32 lastIgnored[4] = {-100, -100, -100, -100};
+            static s32 lastIgnored[TT_FIGHTER_MAX] = {-100, -100, -100, -100, -100, -100};
             if (BtlChar_GetFrame() - lastIgnored[f] > 1) {
                 printf("bt3: fusion: fighter %d's R3 + direction IGNORED: its team's fusion is in progress (state %d / %d), no notice, fight frame %d%c",
                        (int)f, (int)sFuseState[f], (int)(t < 4 ? sFuseState[t] : -1), (int)BtlChar_GetFrame(), 10);
@@ -2970,7 +2973,7 @@ static const char *BtlFuse_Text(s32 f, s32 *warn) {
 
 static void BtlFuse_Reset(void) {
     s32 f;
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130: every fighter's entry, 4 / 5 too) */
         sFuseState[f] = BTL_FUSE_NONE;
         sFusePartner[f] = -1;
         sFuseLeft[f] = sFuseSeen[f] = sFuseMerged[f] = sFuseDebuff[f] = sFuseInitMax[f] = 0;
@@ -2983,7 +2986,7 @@ static void BtlFuse_Reset(void) {
     sFuseUsed[0] = sFuseUsed[1] = 0;
     {
         extern void Bt3TagTeam_SetBuffExtra(int f, int v);
-        for (f = 0; f < 4; f++) {
+        for (f = 0; f < TT_FIGHTER_MAX; f++) {
             Bt3TagTeam_SetBuffExtra(f, 0);
         }
     }

@@ -81,10 +81,12 @@ typedef struct Voice {
 
 /* Beside the sound chip's memory: room for the clip banks this copy plays in the place of the game's (voice_own_bank). */
 #define OWN_SLOT 0x100000 /* a megabyte each; the largest voice bank file of the disc has 591,104 bytes */
-#define SPU_TOTAL (SPU_SIZE + 8 * OWN_SLOT)
+/* (part 130, the 3 vs 3) 10 banks: 0x100 / 0x200 are fighters 4 / 5's own (src/sys/snd.h SND_BANK_COUNT) */
+#define SE_BANKS 10
+#define SPU_TOTAL (SPU_SIZE + SE_BANKS * OWN_SLOT)
 static uint8_t sSpu[SPU_TOTAL];
-static uint8_t *sOwnTables[8]; /* the two tables of such a bank (one allocation) */
-static Bank sBanks[8];
+static uint8_t *sOwnTables[SE_BANKS]; /* the two tables of such a bank (one allocation) */
+static Bank sBanks[SE_BANKS];
 static Voice sVoices[VOICES];
 static SDL_AudioStream *sStream;
 static int sMono, sTried;
@@ -257,7 +259,7 @@ static int stream_ready(void) {
 static int slot_of(int mask) {
     int i;
 
-    for (i = 0; i < 8; i++) {
+    for (i = 0; i < SE_BANKS; i++) {
         if (mask & (1 << i)) {
             return i;
         }
@@ -633,7 +635,7 @@ int sceSifCallRpc(void *client, int fno, int mode, void *send, int sendSize, voi
         break;
     }
     case 0x4: /* FREE_BANK */
-        for (i = 0; i < 8; i++) {
+        for (i = 0; i < SE_BANKS; i++) {
             if (w[0] & (1 << i)) {
                 sBanks[i].set = 0;
             }
@@ -644,12 +646,12 @@ int sceSifCallRpc(void *client, int fno, int mode, void *send, int sendSize, voi
         break;
     case 0x5: sMono = w[0] != 0; break;
     case 0x6: /* SET_PAUSE: mask, on */
-        for (i = 0; i < 8; i++) {
+        for (i = 0; i < SE_BANKS; i++) {
             if (w[0] & (1 << i)) { sBanks[i].paused = w[1] != 0; }
         }
         break;
     case 0x7: /* SET_VOLUME: mask, 0..0x7F */
-        for (i = 0; i < 8; i++) {
+        for (i = 0; i < SE_BANKS; i++) {
             if (w[0] & (1 << i)) { sBanks[i].volume = (float)w[1] / 127.0f; }
         }
         break;
@@ -659,10 +661,11 @@ int sceSifCallRpc(void *client, int fno, int mode, void *send, int sendSize, voi
         uint32_t count = le32(q);
         for (i = 0; ready && i < (int)count && i < 32; i++) {
             const uint8_t *c = q + 4 + i * 12;
+            int bank = c[4] == 0x03 ? 0x100 : c[4] == 0x05 ? 0x200 : c[4]; /* (part 130: snd.h SND_PORT_BANK_BYTE) */
             if (c[0] == 0) {
-                play(c[4], c[5], c[6], c[7], (int32_t)le32(c + 8), (int)le16(c + 2));
+                play(bank, c[5], c[6], c[7], (int32_t)le32(c + 8), (int)le16(c + 2));
             } else if (c[0] == 1) {
-                stop(c[4], c[5], -1);
+                stop(bank, c[5], -1);
             } else if (c[0] == 2) {
                 stop(0, -1, (int)le16(c + 2));
             }

@@ -146,12 +146,17 @@ void File_InitAdx(void) {
     {   /* Tag Team (owner's decision R5): voice players of their own for fighters 2 / 3 (src/sys/adx.c,
            gPortAdxVoice23), made like the game's voice players; their work areas outside the game heap, so the heap
            is the game's own with Tag Team off or on. */
-        extern AdxPlayer gPortAdxVoice23[2];
+        extern AdxPlayer gPortAdxVoice23[4];
+        extern int Bt3TagTeam_RealFighterCount(void);
         extern int Bt3TagTeam_Enabled(void);
         extern unsigned Port_GameBigAlloc(int size);
         AdxPlayer *src = &gAdxPlayerTbl[4]; /* (ADX_CH_VOICE0) */
         if (Bt3TagTeam_Enabled()) {
-            for (i = 0; i < 2; i++) {
+            for (i = 0; i < 4; i++) { /* (part 130: players 2 / 3 = fighters 4 / 5, only for a 3 vs 3 of the match setup) */
+                if (i >= 2 && Bt3TagTeam_RealFighterCount() <= 4) {
+                    gPortAdxVoice23[i].adxt = NULL;
+                    continue;
+                }
                 player = &gPortAdxVoice23[i];
                 player->label = src->label;
                 player->workSize = src->workSize;
@@ -167,6 +172,9 @@ void File_InitAdx(void) {
             }
             if (gPortAdxVoice23[0].adxt == NULL || gPortAdxVoice23[1].adxt == NULL) {
                 gPortAdxVoice23[0].adxt = gPortAdxVoice23[1].adxt = NULL; /* (both or neither) */
+            }
+            if (gPortAdxVoice23[2].adxt == NULL || gPortAdxVoice23[3].adxt == NULL) {
+                gPortAdxVoice23[2].adxt = gPortAdxVoice23[3].adxt = NULL; /* (part 130: the same for 4 / 5) */
             }
         }
     }
@@ -300,6 +308,17 @@ void *File_LoadSyncEx(s32 id, char *name, void *buf, s32 unused) {
         } else {
             adxf = ADXF_Open(name, NULL);
         }
+#ifdef PORT
+        if (adxf == NULL) { /* (part 130: say which file and who asked, once) */
+            extern int printf(const char *, ...);
+            static s32 said;
+            if (!said) {
+                said = 1;
+                printf("bt3: File load: file id %d (0x%X) does not exist; asked from %p%c", (int)id, (unsigned)id,
+                       __builtin_return_address(0), 10);
+            }
+        }
+#endif
     } while (adxf == NULL);
 
     sectors = ADXF_GetFsizeSct(adxf);
@@ -360,6 +379,17 @@ void *File_Request(s32 id, void *buf) {
 
     do {
         adxf = File_OpenById(id);
+#ifdef PORT
+        if (adxf == NULL) { /* (part 130: a file that does not exist spins here forever: say which and who asked, once) */
+            extern int printf(const char *, ...);
+            static s32 said;
+            if (!said) {
+                said = 1;
+                printf("bt3: File_Request: file id %d (0x%X) does not exist; asked from %p%c", (int)id, (unsigned)id,
+                       __builtin_return_address(0), 10);
+            }
+        }
+#endif
     } while (adxf == NULL);
 
     sectors = ADXF_GetFsizeSct(adxf);
@@ -407,6 +437,16 @@ s32 File_UpdateRequests(void) {
         if (queue->adxf != NULL) {
             queue->state = FILE_QUEUE_READ;
         }
+#ifdef PORT
+        else { /* (part 130: a queued file that does not exist stays queued forever: say which, once) */
+            extern int printf(const char *, ...);
+            static s32 said;
+            if (!said) {
+                said = 1;
+                printf("bt3: File queue: file id %d (0x%X) does not exist%c", (int)req->id, (unsigned)req->id, 10);
+            }
+        }
+#endif
         break;
     case FILE_QUEUE_READ:
         if (ADXF_ReadNw(queue->adxf, req->sectors, req->buf) == req->sectors) {
@@ -471,6 +511,18 @@ ADXF File_OpenById(s32 id) {
 
 /* Starts streaming file `id` on an ADXT player, with the same id translation as File_OpenById. */
 void File_StartAdxById(ADXT_HN adxt, s32 id) {
+#ifdef PORT
+    {   /* (part 130, BT3_TRACE_SIX) a stream asked by an id past the disc's last file: who asked */
+        extern int Bt3TagTeam_TraceSix(void);
+        extern int printf(const char *, ...);
+        static s32 said;
+        if (id >= FILE_PT2_FIRST_ID + 65201 && said < 5 && Bt3TagTeam_TraceSix()) {
+            said++;
+            printf("bt3: six: stream id %d (0x%X) past the last file, asked from %p / %p%c", (int)id, (unsigned)id,
+                   __builtin_return_address(0), __builtin_return_address(1), 10);
+        }
+    }
+#endif
     ADXT_StartAfs(adxt, id <= 0 ? 0 : id < FILE_PT2_FIRST_ID ? 1 : 2,
                   id <= 0 ? id : id < FILE_PT2_FIRST_ID ? id - FILE_PT1_FIRST_ID : id - FILE_PT2_FIRST_ID);
 }

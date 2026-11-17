@@ -772,6 +772,8 @@ s32 BtlScriptCmd_BeginScene(u32 phase, void *taskWork) {
 #ifdef PORT
             BtlScene_Reset(BTL_SCENE_RESET_CHAR2); /* (Tag Team: fighters 2 / 3's own tags; nothing tagged so otherwise) */
             BtlScene_Reset(BTL_SCENE_RESET_CHAR3);
+            BtlScene_Reset(BTL_SCENE_RESET_CHAR4); /* (part 130: the 3 vs 3's fighters 4 / 5) */
+            BtlScene_Reset(BTL_SCENE_RESET_CHAR5);
 #endif
             BtlStage_GetStartPlace(0, &pos0, &rot0, 0);
             BtlStage_GetStartPlace(1, &pos1, &rot1, 0);

@@ -182,7 +182,7 @@ typedef struct BtlAiData {
  * the larger size (Bt3TagTeam_Enabled() off or on), so nothing here depends on a flag at compile
  * time; only how many of the 4 work[] slots get touched is runtime-gated. The extra 2 slots cost
  * about 2.5 KB, heap-allocated once per battle -- not worth a conditional struct layout. */
-#define PORT_TAGTEAM_AI_MAX 4
+#define PORT_TAGTEAM_AI_MAX 6 /* (part 130: 6 for the 3 vs 3, fighters 4 / 5; the block grows by 2 slots for every fight) */
 typedef struct BtlAi {
     /* 0x000 */ BtlAiData *data;    /* (m) */
     /* 0x004 */ f32 dist;           /* (m) between fighters 0 and 1's centres, refreshed every frame.

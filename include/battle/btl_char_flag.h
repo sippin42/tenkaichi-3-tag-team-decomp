@@ -167,6 +167,28 @@ typedef struct BtlFlagChr {
  * (this header's own comment above says so already) and must grow its matching placeholder bytes
  * by the same amount -- see its own note next to unk40. */
 #define PORT_TAGTEAM_CLASH_MAX 2
+/* (part 130, the 3 vs 3) A third clash slot (pair anchored on fighter 4). Growing the arrays above would move everything
+ * after them in gBtlChars, which at least five other headers view at fixed offsets (btl_capi_b.h, btl_char_ctl.h,
+ * btl_char_cam.h, btl_replay.h, btl_capi_a.h; a first try that grew them broke the change queue: a garbage model id).
+ * So slot 2 lives beside the roster, in this side-car (game state, btl_char_flag_clash.c, cleared with the roster), and
+ * every access to a slot goes through these: slots 0 / 1 are the roster's as before. */
+#define PORT_TAGTEAM_CLASH_SLOTS 3
+typedef struct BtlPortClash3 {
+    s32 clashState;
+    BtlClashA clashA;
+    BtlClashB clashB;
+    BtlClashC clashC;
+} BtlPortClash3;
+extern BtlPortClash3 gPortClash3;
+s32 *BtlClash_PortState(s32 slot);  /* (btl_char_flag_clash.c; functions, not ?: of pointers: the 32-bit pointer
+                                      pipeline refuses a conditional between the roster's and a global's) */
+BtlClashA *BtlClash_PortA(s32 slot);
+BtlClashB *BtlClash_PortB(s32 slot);
+BtlClashC *BtlClash_PortC(s32 slot);
+#define BTL_CLASH_STATE(r, s) (*BtlClash_PortState(s))
+#define BTL_CLASH_A(r, s) BtlClash_PortA(s)
+#define BTL_CLASH_B(r, s) BtlClash_PortB(s)
+#define BTL_CLASH_C(r, s) BtlClash_PortC(s)
 
 /* Fighter roster (gBtlChars, 0x280 bytes in vanilla; larger with Tag Team's extra clash slots). */
 typedef struct BtlFlagRoster {

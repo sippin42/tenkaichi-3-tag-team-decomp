@@ -1506,7 +1506,17 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
        own clash belongs to: slot 0 covers fighters 0/1's pair, slot 1 covers 2/3's -- matching
        ClashPair's own slot-to-pair assignment there. With Tag Team off chr->side is always 0 or 1,
        always slot 0, byte-identical to vanilla's single clashC. */
+#ifdef PORT
+    /* (part 130, the 3 vs 3) fighters 4 / 5: the slot of their own pair (slot 2 lives beside the roster, btl_char_flag.h);
+       fighters 0..3 as before */
+    extern void *BtlClash_PortClashC(s32 slot);
+    extern s32 BtlClash_PortSlotOfFighter(s32 f);
+    BtlActEClashC *c = chr->side < 4 ? &gBtlChars->clashC[chr->side < 2 ? 0 : 1]
+                                     : (BtlActEClashC *)BtlClash_PortClashC(BtlClash_PortSlotOfFighter(chr->side) >= 0
+                                                                                ? BtlClash_PortSlotOfFighter(chr->side) : 2);
+#else
     BtlActEClashC *c = &gBtlChars->clashC[chr->side < 2 ? 0 : 1];
+#endif
     s32 *counter = &chr->work[2];
     s32 wait;
     f32 duration;

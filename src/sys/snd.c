@@ -173,7 +173,11 @@ s32 Snd_QueuePlay(s32 mask, u32 id, u32 volume, u32 pan, s32 pitch, s32 loop) {
     }
     cmd = &gSndRpc->queue.cmd[gSndRpc->queue.count];
     cmd->loop = loop;
+#ifdef PORT
+    cmd->bank = SND_PORT_BANK_BYTE(mask); /* (part 130: banks 0x100 / 0x200 in one byte) */
+#else
     cmd->bank = mask;
+#endif
     cmd->id = id;
     cmd->volume = volume;
     cmd->pan = pan;
@@ -193,7 +197,11 @@ void Snd_QueueStopId(s32 mask, u32 id) {
         if (id < 0x100) {
             cmd = &gSndRpc->queue.cmd[gSndRpc->queue.count];
             cmd->type = SND_CMD_STOP_ID;
+#ifdef PORT
+            cmd->bank = SND_PORT_BANK_BYTE(mask);
+#else
             cmd->bank = mask;
+#endif
             cmd->id = id;
             gSndRpc->queue.count++;
         }
@@ -317,7 +325,11 @@ s32 Snd_BankIndex(u32 mask) {
 
 /* Volume sent to the driver: request * bank level / 128 * SE option / 9, clamped to 0..0x7F. */
 s32 Snd_ScaleVolume(s32 bank, s32 volume) {
+#ifdef PORT
+    volume *= gSndBankVolume[bank < 8 ? bank : 6]; /* (part 130: banks 8 / 9, fighters 4 / 5's, at fighter 2's level; the table has 8) */
+#else
     volume *= gSndBankVolume[bank];
+#endif
     volume *= gSaveData->seVolume;
     volume /= 0x480;
     if (volume > 0x7F) {
@@ -373,6 +385,8 @@ void Snd_SetupBank(SndBank *bank, u32 mask, SndBankFile *file, s32 alloc) {
 #ifdef PORT
             case 0x40: /* (Tag Team fighters 2 / 3: battle_load.c) */
             case 0x80:
+            case 0x100: /* (part 130: the 3 vs 3's fighters 4 / 5) */
+            case 0x200:
 #endif
                 size = 0x8F000;
                 break;
@@ -543,6 +557,8 @@ void Snd_ReloadBank(u32 mask, SndBankFile *file, s32 sync) {
 #ifdef PORT
         case 0x40:
         case 0x80:
+        case 0x100: /* (part 130: fighters 4 / 5) */
+        case 0x200:
 #endif
             fixed = 1;
             break;

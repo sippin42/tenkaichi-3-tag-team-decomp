@@ -137,8 +137,13 @@ void BtlScene_Init(s32 layerMask) {
     {
         /* Phase 1 sub-step 6b (PHASE1_PLAN.md): each Tag Team pair adds a real fighter object (ids 2, 3), and the
            per-character tables the effect managers size from this count need an entry for it. 2 with Tag Team off. */
-        extern int Bt3TagTeam_HasPair(int side);
-        BtlScene_SetCharCount(2 + (Bt3TagTeam_HasPair(0) != 0) + (Bt3TagTeam_HasPair(1) != 0));
+        /* (part 130) every fighter 2..5 with an object of its own (members 1 / 2: ids 2..5 in order) */
+        extern int Bt3TagTeam_HasMember(int f), Bt3TagTeam_RealFighterCount(void);
+        s32 f, n = 2;
+        for (f = 2; f < Bt3TagTeam_RealFighterCount() && f < 6; f++) {
+            n += Bt3TagTeam_HasMember(f) != 0;
+        }
+        BtlScene_SetCharCount(n);
     }
 #endif
     if (Battle_IsSplitScreen()) {
@@ -234,6 +239,12 @@ void BtlScene_Reset(s32 mode) {
         break;
     case 6:
         BtlTaskList_Reset(gBtlScene->root, 0x2000000); /* BTL_TASK_TAG_PORT_F3 */
+        break;
+    case 7: /* (part 130: the 3 vs 3's fighters 4 / 5) */
+        BtlTaskList_Reset(gBtlScene->root, 0x4000000); /* BTL_TASK_TAG_PORT_F4 */
+        break;
+    case 8:
+        BtlTaskList_Reset(gBtlScene->root, 0x8000000); /* BTL_TASK_TAG_PORT_F5 */
         break;
 #endif
     }
@@ -353,8 +364,9 @@ s32 BtlScene_IsAnyCharStopped(void) {
 #ifdef PORT
     if (Bt3TagTeam_Enabled()) {
         /* (6b: a rush sequence that connected stops only its own two fighters: Bt3TagTeam_SeqPartner) */
+        extern s32 BtlChar_GetCount(void);
         s32 i;
-        for (i = 0; i < Bt3TagTeam_FighterCount(); i++) {
+        for (i = 0; i < BtlChar_GetCount() && i < 6; i++) { /* (part 130: a 3 vs 3's 4 / 5 too) */
             if (BtlCharApi_IsInRushSequence(Bt3TagTeam_GetRealObjId(i)) && Bt3TagTeam_SeqPartner(i) < 0) {
                 result = 1;
             }
@@ -1093,5 +1105,14 @@ s32 BtlScene_PortIsPaused(void) {
 /* 1 while a stage job runs (a stage change: the destroyed stage's transition; the fighters wait for it). */
 s32 BtlScene_PortIsLoading(void) {
     return (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) != 0;
+}
+#endif
+
+#ifdef PORT
+/* (part 130) The BtlScene_Reset mode of fighter f's own effects (eft_h.c, eft_q.c, eft_r.c): 2 / 3 for fighters 0 / 1 (the
+   console's), 5 / 6 for 2 / 3, 7 / 8 for a 3 vs 3's 4 / 5. Anything else: 3, the console's "any other object". */
+s32 BtlScene_PortCharResetMode(s32 f) {
+    static const s32 kMode[6] = {2, 3, 5, 6, 7, 8};
+    return f >= 0 && f < 6 ? kMode[f] : 3;
 }
 #endif

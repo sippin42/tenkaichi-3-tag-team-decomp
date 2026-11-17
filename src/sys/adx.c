@@ -27,11 +27,12 @@ extern AdxSaveView *gSaveData;
    (gAdxPlayerTbl is the game's data table, 6 entries; these two live here). Created by File_InitAdx only with Tag Team
    on (their work areas outside the game heap); adxt NULL otherwise, and their voices then go to their team's player
    as before (ADX_VOICE_CH). Their gain is the voice players' (0x46). */
-AdxPlayer gPortAdxVoice23[2];
+/* (part 130, the 3 vs 3) four of them: channels 6..9 for fighters 2..5; 8 / 9 made only for a 3 vs 3 (file.c). */
+AdxPlayer gPortAdxVoice23[4];
 #define ADX_P(ch) (*((ch) >= ADX_PLAYER_COUNT ? &gPortAdxVoice23[(ch) - ADX_PLAYER_COUNT] : &gAdxPlayerTbl[ch]))
-#define ADX_GAIN(ch) gAdxChannelGainTbl[(ch) >= ADX_PLAYER_COUNT ? (ch) - 2 : (ch)]
+#define ADX_GAIN(ch) gAdxChannelGainTbl[(ch) >= ADX_PLAYER_COUNT ? ADX_CH_VOICE0 + ((ch) & 1) : (ch)] /* (6 / 8 -> 4, 7 / 9 -> 5) */
 static s32 ADX_VOICE_CH(s32 voice) {
-    if (voice >= 2 && (voice > 3 || gPortAdxVoice23[voice - 2].adxt == NULL)) {
+    if (voice >= 2 && (voice > 5 || gPortAdxVoice23[voice - 2].adxt == NULL)) {
         voice &= 1;
     }
     return voice + ADX_CH_VOICE0;
@@ -114,7 +115,7 @@ void Adx_StopAll(void) {
         Adx_Stop(i);
     }
 #ifdef PORT
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < 4; i++) { /* (part 130: 4 / 5's too) */
         if (gPortAdxVoice23[i].adxt != NULL) {
             ADXT_Stop(gPortAdxVoice23[i].adxt);
         }
@@ -146,6 +147,10 @@ void Adx_PauseSeVoice(void) {
         ADXT_Pause(gPortAdxVoice23[0].adxt, 1);
         ADXT_Pause(gPortAdxVoice23[1].adxt, 1);
     }
+    if (gPortAdxVoice23[2].adxt != NULL) { /* (part 130) */
+        ADXT_Pause(gPortAdxVoice23[2].adxt, 1);
+        ADXT_Pause(gPortAdxVoice23[3].adxt, 1);
+    }
 #endif
 }
 
@@ -159,6 +164,10 @@ void Adx_ResumeSeVoice(void) {
     if (gPortAdxVoice23[0].adxt != NULL) {
         ADXT_Pause(gPortAdxVoice23[0].adxt, 0);
         ADXT_Pause(gPortAdxVoice23[1].adxt, 0);
+    }
+    if (gPortAdxVoice23[2].adxt != NULL) { /* (part 130) */
+        ADXT_Pause(gPortAdxVoice23[2].adxt, 0);
+        ADXT_Pause(gPortAdxVoice23[3].adxt, 0);
     }
 #endif
 }
@@ -196,6 +205,8 @@ void Adx_Play(s32 ch, s32 id, s32 vol, s32 pan) {
 #ifdef PORT
     case ADX_PLAYER_COUNT:     /* (fighter 2's player: its team's script reservations) */
     case ADX_PLAYER_COUNT + 1: /* (fighter 3's) */
+    case ADX_PLAYER_COUNT + 2: /* (part 130: fighter 4's) */
+    case ADX_PLAYER_COUNT + 3: /* (fighter 5's) */
         if (BtlScript_IsSlotBusy(ch & 1, 0) || BtlScript_IsSlotBusy(ch & 1, 1)) {
             return;
         }
@@ -207,12 +218,12 @@ void Adx_Play(s32 ch, s32 id, s32 vol, s32 pan) {
         extern char *getenv(const char *);
         extern int printf(const char *, ...);
         if (ch >= ADX_CH_VOICE0 && getenv("BT3_SND_VERBOSE") != NULL) {
-            s32 k, st[4];
-            for (k = 0; k < 4; k++) { /* (the four voice players' state as this one starts: 3 = playing) */
+            s32 k, st[6];
+            for (k = 0; k < 6; k++) { /* (the six voice players' state as this one starts: 3 = playing; part 130: 6) */
                 st[k] = (k < 2 || gPortAdxVoice23[k - 2].adxt != NULL) ? (s32)ADXT_GetStat(ADX_P(ADX_CH_VOICE0 + k).adxt) : -1;
             }
-            printf("bt3: adx: voice channel %d file %#x (voice players now %d %d %d %d)%c", (int)ch, (unsigned)id,
-                   (int)st[0], (int)st[1], (int)st[2], (int)st[3], 10);
+            printf("bt3: adx: voice channel %d file %#x (voice players now %d %d %d %d %d %d)%c", (int)ch, (unsigned)id,
+                   (int)st[0], (int)st[1], (int)st[2], (int)st[3], (int)st[4], (int)st[5], 10);
         }
     }
 #endif
@@ -494,16 +505,16 @@ extern int printf(const char *, ...);
 void Adx_PortFreezeAudio(s32 frozen, s32 fighters) {
     static s32 sBanks; /* banks this paused */
     static s32 sVoices; /* voice channels this paused (bit = channel) */
-    s32 users[8] = {0, 0, 0, 0, 0, 0, 0, 0};   /* per voice channel: fighters using it */
-    s32 bankUsers[8] = {0, 0, 0, 0, 0, 0, 0, 0}; /* per bank bit 0x10..0x80 (index 4..7) */
+    s32 users[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};   /* per voice channel: fighters using it (part 130: 10) */
+    s32 bankUsers[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; /* per bank bit 0x10..0x200 (index 4..9) */
     s32 voices = 0, banks = 0, f, c;
 
-    for (f = 0; f < fighters && f < 4; f++) {
-        s32 bank = f == 2 && Snd_IsBankLoaded(0x40) ? 6 : f == 3 && Snd_IsBankLoaded(0x80) ? 7 : 4 + (f & 1);
+    for (f = 0; f < fighters && f < 6; f++) { /* (part 130: fighters 4 / 5, banks 0x100 / 0x200 = 8 / 9) */
+        s32 bank = f >= 2 && Snd_IsBankLoaded(0x40u << (f - 2)) ? 6 + (f - 2) : 4 + (f & 1);
         users[ADX_VOICE_CH(f)] |= 1 << f;
         bankUsers[bank] |= 1 << f;
     }
-    for (c = 0; c < 8; c++) {
+    for (c = 0; c < 10; c++) {
         if (users[c] != 0 && (users[c] & frozen) == users[c]) {
             voices |= 1 << c;
         }
@@ -511,7 +522,7 @@ void Adx_PortFreezeAudio(s32 frozen, s32 fighters) {
             banks |= 1 << c;
         }
     }
-    for (c = ADX_CH_VOICE0; c < 8; c++) {
+    for (c = ADX_CH_VOICE0; c < 10; c++) {
         if (((voices | sVoices) >> c) & 1) {
             if ((c < ADX_PLAYER_COUNT || gPortAdxVoice23[c - ADX_PLAYER_COUNT].adxt != NULL) && ADX_P(c).adxt != NULL) {
                 ADXT_Pause(ADX_P(c).adxt, (voices >> c) & 1);

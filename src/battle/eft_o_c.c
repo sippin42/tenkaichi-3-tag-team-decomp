@@ -122,8 +122,8 @@ extern void *gEftBodyFxClass[6];
 #ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): the task of fighter objects 2 / 3 (Tag Team pairs), kept here instead of
    growing EftBodyFxMgr.task[2], so the manager is the original one with Tag Team off. Cleared with the manager. */
-static EftOTask *sPortBodyFxTT[2];
-#define EFT_BODYFX_TASK(objId) (*((objId) >= 2 ? &sPortBodyFxTT[(objId) - 2] : &gEftBodyFx->task[objId]))
+static EftOTask *sPortBodyFxTT[10]; /* (part 130: every object id 2..11; the 3 vs 3's fighters 4 / 5 are objects 4 / 5) */
+#define EFT_BODYFX_TASK(objId) (*((objId) >= 2 && (objId) < 12 ? &sPortBodyFxTT[(objId) - 2] : &gEftBodyFx->task[objId]))
 #else
 #define EFT_BODYFX_TASK(objId) (gEftBodyFx->task[objId])
 #endif
@@ -255,8 +255,7 @@ void EftBodyFxMgr_Init(EftOTask *task) {
     gEftBodyFx = BtlPool_Alloc(BtlPool_GetCurrent(), sizeof(EftBodyFxMgr));
     memset(gEftBodyFx, 0, sizeof(EftBodyFxMgr));
 #ifdef PORT
-    sPortBodyFxTT[0] = NULL;
-    sPortBodyFxTT[1] = NULL;
+    memset(sPortBodyFxTT, 0, sizeof(sPortBodyFxTT)); /* (part 130: all of them) */
 #endif
     gEftBodyFxList = BtlTask_CreateChildList(task, 3, sizeof(EftBodyFx));
     id[0] = 0x23F;

@@ -1811,9 +1811,12 @@ void EftShot_SetCharPool(s32 chr) {
     s32 pool;
 
 #ifdef PORT
-    if (chr >= 2) { /* (6b: characters 2 / 3 have pools of their own, btl_pool.c) */
-        BtlPool_SetCurrent(9 + (chr - 2));
-        return;
+    if (chr >= 2) { /* (6b: characters 2 / 3 have pools of their own, btl_pool.c; part 130: 4 / 5 too, BtlPool_PortCharSlot) */
+        extern s32 BtlPool_PortCharSlot(s32 chr, s32 effects);
+        if (BtlPool_PortCharSlot(chr, 0) >= 0) {
+            BtlPool_SetCurrent(BtlPool_PortCharSlot(chr, 0));
+            return;
+        }
     }
 #endif
     if (chr == 0) {
@@ -1830,8 +1833,11 @@ void EftShot_ResetCharPool(s32 chr) {
 
 #ifdef PORT
     if (chr >= 2) {
-        BtlPool_Reset(9 + (chr - 2));
-        return;
+        extern s32 BtlPool_PortCharSlot(s32 chr, s32 effects);
+        if (BtlPool_PortCharSlot(chr, 0) >= 0) {
+            BtlPool_Reset(BtlPool_PortCharSlot(chr, 0));
+            return;
+        }
     }
 #endif
     if (chr == 0) {

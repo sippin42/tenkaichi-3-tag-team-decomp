@@ -1008,8 +1008,8 @@ void EftGndDust_SpawnDebris(Vec4 *pos, f32 scale, f32 unused, f32 bright) {
 #ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): the slide / dash dust of fighter objects 2 / 3 (Tag Team pairs), kept here
    instead of growing EftGndDustWork's slide[2] / dash[2], so the work is the original one with Tag Team off. */
-static struct { EftZTask *slide[2], *dash[2]; } sPortGndDustTT;
-#define EFT_GNDDUST(field, objId) (*((objId) >= 2 ? &sPortGndDustTT.field[(objId) - 2] : &gEftGndDust->field[objId]))
+static struct { EftZTask *slide[10], *dash[10]; } sPortGndDustTT; /* (part 130: every object id 2..11) */
+#define EFT_GNDDUST(field, objId) (*((objId) >= 2 && (objId) < 12 ? &sPortGndDustTT.field[(objId) - 2] : &gEftGndDust->field[objId]))
 #else
 #define EFT_GNDDUST(field, objId) (gEftGndDust->field[objId])
 #endif

@@ -118,9 +118,9 @@ s32 Battle_Load(void) {
        no separate model was requested -- share the side's own object instead of calling BtlObj_CreateChara
        again, same as Phase 0's spike (PHASE0_MEASUREMENTS.md step 5) and at no extra memory cost. */
     if (Bt3TagTeam_Enabled()) {
-        for (ttSide = 0; ttSide < 2; ttSide++) {
-            ttSlot = Bt3TagTeam_GetSlot2ModelSlot(ttSide);
-            Bt3TagTeam_SetSlot2ObjId(ttSide, ttSlot >= 0 ? BtlObj_CreateChara(ttSlot) : BattleSide_GetObjId(ttSide));
+        for (ttSide = 2; ttSide < TT_FIGHTER_MAX; ttSide++) { /* (part 130: ttSide = the FIGHTER 2..5, in order: ids 2..5) */
+            ttSlot = ttSide < Bt3TagTeam_RealFighterCount() ? Bt3TagTeam_GetSlot2ModelSlot(ttSide) : -1;
+            Bt3TagTeam_SetSlot2ObjId(ttSide, ttSlot >= 0 ? BtlObj_CreateChara(ttSlot) : BattleSide_GetObjId(ttSide & 1));
         }
     }
 #endif

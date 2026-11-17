@@ -217,11 +217,14 @@ s32 EftStruggle_IsActive(void) {
    and EftDet_ClashPass started a struggle only when none existed: a second pair's beams never became a struggle (no
    heads held at the struggle point: they flew on and ran out). Each struggle task is kept here with its own two
    powers; its point follows its own clash slot's bias (BtlClash_PortBiasOf). */
-static EftRTask *sPortStruggleTask[2];
-static f32 sPortStrugglePow[2][2];
+static EftRTask *sPortStruggleTask[3]; /* (part 130: a third for the 3 vs 3's third clash slot) */
+static f32 sPortStrugglePow[3][2];
+/* (part 130) the struggles a fight can hold at once: 2 with Tag Team, 3 in a 3 vs 3, 1 without */
+extern int Bt3TagTeam_RealFighterCount(void);
+#define EFT_STRUGGLE_PORT_MAX (!Bt3TagTeam_Enabled() ? 1 : Bt3TagTeam_RealFighterCount() > 4 ? 3 : 2)
 static s32 EftStruggle_PortSlotOf(EftRTask *task) {
     s32 k;
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < 3; k++) {
         if (sPortStruggleTask[k] == task) {
             return k;
         }
@@ -234,7 +237,7 @@ s32 EftStruggle_PortIsActiveFor(s32 objA, s32 objB) {
     if (!Bt3TagTeam_Enabled()) {
         return EftStruggle_IsActive();
     }
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < 3; k++) {
         EftRTask *task = sPortStruggleTask[k];
         if (task != NULL && !EFT_TASK_IS_DEAD(task)) {
             EftStruggle *w = task->work;
@@ -244,13 +247,19 @@ s32 EftStruggle_PortIsActiveFor(s32 objA, s32 objB) {
             }
         }
     }
-    return sPortStruggleTask[0] != NULL && sPortStruggleTask[1] != NULL; /* (both places taken) */
+    {   /* (both places taken; part 130: all of a 3 vs 3's three) */
+        s32 n = 0;
+        for (k = 0; k < 3; k++) {
+            n += sPortStruggleTask[k] != NULL;
+        }
+        return n >= EFT_STRUGGLE_PORT_MAX;
+    }
 }
 /* (part 83, the clash assist's visible beam) The meeting point of the running struggle object objId is in, and the beam
    start of that object's side; 0 when it is in none. */
 s32 EftStruggle_PortPointOf(s32 objId, EftRVec *point) {
     s32 k;
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < 3; k++) {
         EftRTask *task = sPortStruggleTask[k];
         if (task != NULL && !EFT_TASK_IS_DEAD(task)) {
             EftStruggle *w = task->work;
@@ -324,7 +333,10 @@ void EftStruggle_End(s32 winner) {
                 }
                 f = Bt3TagTeam_FighterOfObj(sPortStruggleObj[k]);
                 EftTechEvt_RequestExpire(sPortStruggleObj[k]);
-                BtlScene_Reset(f == 0 ? 2 : f == 1 ? 3 : f == 2 ? 5 : 6);
+                {   /* (part 130: 4 / 5 too) */
+                    extern s32 BtlScene_PortCharResetMode(s32 f);
+                    BtlScene_Reset(BtlScene_PortCharResetMode(f));
+                }
             }
             sPortStruggleObj[0] = sPortStruggleObj[1] = -1;
             return;
@@ -512,8 +524,8 @@ void EftStruggleMgr_Init(EftRTask *task) {
     gEftStruggle->side[1].power = 1.0f;
     gEftStruggle->side[1].objId = 1;
 #ifdef PORT
-    gEftStruggle->list = BtlTask_CreateChildList(task, Bt3TagTeam_Enabled() ? 2 : 1, sizeof(EftStruggle));
-    sPortStruggleTask[0] = sPortStruggleTask[1] = NULL;
+    gEftStruggle->list = BtlTask_CreateChildList(task, EFT_STRUGGLE_PORT_MAX, sizeof(EftStruggle)); /* (part 130: 3 in a 3 vs 3) */
+    sPortStruggleTask[0] = sPortStruggleTask[1] = sPortStruggleTask[2] = NULL;
 #else
     gEftStruggle->list = BtlTask_CreateChildList(task, 1, sizeof(EftStruggle));
 #endif
@@ -583,7 +595,7 @@ void EftStruggle_Init(EftRTask *task, EftStruggleArg *arg) {
     one = 1.0f;
 #ifdef PORT
     if (Bt3TagTeam_Enabled()) {
-        s32 k = sPortStruggleTask[0] == NULL ? 0 : sPortStruggleTask[1] == NULL ? 1 : -1;
+        s32 k = sPortStruggleTask[0] == NULL ? 0 : sPortStruggleTask[1] == NULL ? 1 : (sPortStruggleTask[2] == NULL && EFT_STRUGGLE_PORT_MAX > 2) ? 2 : -1;
         if (k >= 0) {
             sPortStruggleTask[k] = task;
             sPortStrugglePow[k][0] = r0->src->def->power;

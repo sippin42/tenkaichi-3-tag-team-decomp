@@ -663,8 +663,17 @@ void EftDelaySe_Reset(EftAaTask *task) {
 #ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): Tag Team's real 2nd fighters are objects 2 / 3. Their slots are kept here
    rather than by growing EftCharSlots, so the table the game allocates is the original one with Tag Team off. */
-static EftCharSlots sPortCharSlotTT; /* [objId - 2] */
-#define EFT_CHAR_SLOT(field, objId) ((objId) >= 2 ? &sPortCharSlotTT.field[(objId) - 2] : &gEftCharSlot->field[objId])
+/* (part 130) one entry for every object id 2..11 (BTL_OBJ_MAX 12): the 3 vs 3's fighters 4 / 5 are objects 4 / 5; with two
+   entries their slots ran into the next field. */
+typedef struct EftPortCharSlots {
+    EftCharSlot kind0[10];
+    EftCharSlot kind1[10];
+    EftCharSlot kind2[10];
+    EftCharSlot kind3[10];
+    EftCharSlot absorb[10];
+} EftPortCharSlots;
+static EftPortCharSlots sPortCharSlotTT; /* [objId - 2] */
+#define EFT_CHAR_SLOT(field, objId) ((objId) >= 2 && (objId) < 12 ? &sPortCharSlotTT.field[(objId) - 2] : &gEftCharSlot->field[objId])
 #else
 #define EFT_CHAR_SLOT(field, objId) (&gEftCharSlot->field[objId])
 #endif

@@ -107,13 +107,16 @@ extern void *D_002C3B38[];
 #ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): the held-disc lists of fighter objects 2 / 3 (Tag Team pairs), kept here
    instead of growing the manager's head[2] / tail[2], so the manager is the original one with Tag Team off. */
-static EftDiscNode *sPortDiscHeadTT[2], *sPortDiscTailTT[2];
-#define EFT_DISC_HEAD(m, objId) (*((objId) >= 2 ? &sPortDiscHeadTT[(objId) - 2] : &(m)->head[objId]))
-#define EFT_DISC_TAIL(m, objId) (*((objId) >= 2 ? &sPortDiscTailTT[(objId) - 2] : &(m)->tail[objId]))
+static EftDiscNode *sPortDiscHeadTT[10], *sPortDiscTailTT[10]; /* (part 130: every object id 2..11) */
+#define EFT_DISC_HEAD(m, objId) (*((objId) >= 2 && (objId) < 12 ? &sPortDiscHeadTT[(objId) - 2] : &(m)->head[objId]))
+#define EFT_DISC_TAIL(m, objId) (*((objId) >= 2 && (objId) < 12 ? &sPortDiscTailTT[(objId) - 2] : &(m)->tail[objId]))
 /* EftDiscMgr_Init (eft_o_c.c): a new manager starts with them empty */
 void EftDiscMgr_PortResetTT(void) {
-    sPortDiscHeadTT[0] = sPortDiscHeadTT[1] = NULL;
-    sPortDiscTailTT[0] = sPortDiscTailTT[1] = NULL;
+    s32 k;
+    for (k = 0; k < 10; k++) { /* (part 130) */
+        sPortDiscHeadTT[k] = NULL;
+        sPortDiscTailTT[k] = NULL;
+    }
 }
 #else
 #define EFT_DISC_HEAD(m, objId) ((m)->head[objId])

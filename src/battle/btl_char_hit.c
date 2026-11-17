@@ -382,7 +382,7 @@ s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
     if (Vec3_Length(&d) < range) {
         BtlChar_SetFlag(a, 0x65);
 #ifdef PORT
-        if (BTLHIT_PORT_AREA() && a->side >= 0 && a->side < 4 && b->side >= 0 && b->side < 4) {
+        if (BTLHIT_PORT_AREA() && a->side >= 0 && a->side < TT_FIGHTER_MAX && b->side >= 0 && b->side < TT_FIGHTER_MAX) { /* (part 130) */
             sPortNearMask[a->side] |= 1 << b->side;
             return 0; /* (0x4B is cleared once every enemy was tested, BtlHit_CheckProximityAll) */
         }
@@ -1272,7 +1272,7 @@ void BtlHit_CheckProximityAll(void) {
     }
 #ifdef PORT
     if (BTLHIT_PORT_AREA()) {
-        for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+        for (i = 0; i < BtlChar_GetCount() && i < TT_FIGHTER_MAX; i++) {
             HitChr *a = BtlChar_Get(i);
             if (sPortNearMask[i] != 0 && BtlChar_TestFlag(a, 0x4B)) {
                 BtlChar_ClearFlag(a, 0x4B); /* (the escape wave fires once, on all it reached) */
@@ -1308,10 +1308,10 @@ void BtlHit_TestHit(HitChr *chr) {
         HitChr *opp;
 #ifdef PORT
         s32 areaOther = 0; /* (the victim of a proximity wave is not the target: it is reached all round) */
-        if (BTLHIT_PORT_AREA() && !(obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < 4 &&
+        if (BTLHIT_PORT_AREA() && !(obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < TT_FIGHTER_MAX &&
             sPortNearMask[chr->side] != 0 && !(sPortNearMask[chr->side] & (1 << oppIdx))) {
             s32 k;
-            for (k = 0; k < 4; k++) {
+            for (k = 0; k < TT_FIGHTER_MAX; k++) {
                 if (sPortNearMask[chr->side] & (1 << k)) {
                     oppIdx = k; /* (the target is not in range: the first enemy that is) */
                     areaOther = 1;
@@ -1321,7 +1321,7 @@ void BtlHit_TestHit(HitChr *chr) {
         }
 #endif
 #ifdef PORT
-        if (Bt3TagTeam_Enabled() && (obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < 4) {
+        if (Bt3TagTeam_Enabled() && (obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < TT_FIGHTER_MAX) {
             /* Part 52 (owner's bug: fighter 0 targeting 1 hit fighter 3 standing in front of it, and the blow went to 1):
                the strike volumes' contact (BtlBodyHit_Update, hit-flag bits 0x18.. = the defender's object) says whom the
                blow really touched; the target is used only when it is one of them. Else the nearest enemy touched (alive).
@@ -1342,7 +1342,11 @@ void BtlHit_TestHit(HitChr *chr) {
                     }
                 }
             }
-            for (b = 0; b < 4 && !off; b++) {
+            if (BtlChar_GetCount() > 4) { /* (part 130: objects 4 / 5 do not fit the word's 4 bits: the exact objects, eft_det_a.c) */
+                extern s32 BtlBodyHit_PortTouched(s32 objId);
+                hitMask = BtlBodyHit_PortTouched(chr->objId);
+            }
+            for (b = 0; b < (BtlChar_GetCount() > 4 ? 12 : 4) && !off; b++) {
                 if (hitMask & (1 << b)) {
                     f = Bt3TagTeam_FighterOfObj(b);
                     if (f >= 0 && f < TT_FIGHTER_MAX && Bt3TagTeam_Foes(f, chr->side) && !Bt3TagTeam_IsOut(f)) {
@@ -1393,7 +1397,7 @@ void BtlHit_TestHit(HitChr *chr) {
 #endif
         if (ok) {
 #ifdef PORT
-            if (BTLHIT_PORT_AREA() && !(obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < 4 &&
+            if (BTLHIT_PORT_AREA() && !(obj->work->unk18020 & 0xF000000) && chr->side >= 0 && chr->side < TT_FIGHTER_MAX &&
                 (sPortNearMask[chr->side] & ~(1 << oppIdx)) != 0) {
                 sPortAreaMain[chr->side] = oppIdx; /* (BtlHit_PortApplyArea: the others in range) */
             }
@@ -1479,7 +1483,7 @@ static void BtlHit_PortApplyArea(HitChr *atk) {
     if (!BTLHIT_PORT_AREA() || me < 0 || me >= TT_FIGHTER_MAX || sPortAreaMain[me] < 0) {
         return;
     }
-    for (k = 0; k < 4 && k < BtlChar_GetCount(); k++) {
+    for (k = 0; k < TT_FIGHTER_MAX && k < BtlChar_GetCount(); k++) { /* (part 130) */
         HitChr *def;
         if (k == sPortAreaMain[me] || !(sPortNearMask[me] & (1 << k)) || Bt3TagTeam_IsOut(k) ||
             Bt3TagTeam_IsShielded(k, me)) {

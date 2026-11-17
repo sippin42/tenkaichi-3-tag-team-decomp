@@ -470,7 +470,10 @@ void EftShot_DestroyChar(s32 chr) {
         /* (6b: fighters 2 / 3 reset only their own effects; with 3 for any non-zero fighter, fighter 3's
            transformation reset fighter 1's and 2's too, and a disc of fighter 2's (Krillin) whose texture was queued
            that frame was freed before the upload: the crash in EftVram_Upload) */
-        BtlScene_Reset(chr == 0 ? 2 : chr == 1 ? 3 : chr == 2 ? 5 : 6);
+        {   /* (part 130: 4 / 5 too, BtlScene_PortCharResetMode) */
+            extern s32 BtlScene_PortCharResetMode(s32 f);
+            BtlScene_Reset(BtlScene_PortCharResetMode(chr));
+        }
 #else
         BtlScene_Reset(chr == 0 ? 2 : 3);
 #endif

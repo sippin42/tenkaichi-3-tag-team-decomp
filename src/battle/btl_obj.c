@@ -580,10 +580,12 @@ u8 *BtlObj_GetCharaWork(u32 id) {
            the heap block and its layout stay as they are for every other fight. Only while the fight really has more
            fighters than the table's rows (never yet: Bt3TagTeam_FighterCount is 4), and only for ids of real fighters --
            the bound is the fight's fighter count, not the constant (the recycled-partner trap above). */
-        extern s32 BtlChar_GetCount(void);
+        /* (part 130) the bound is the fight's real count (Bt3TagTeam_RealFighterCount): the objects are created in Battle_Load,
+           before the fighters are allocated (BtlChar_GetCount would read a freed / missing roster there) */
+        extern int Bt3TagTeam_RealFighterCount(void);
         extern unsigned Port_GameBigAlloc(int size);
         static u8 *sPortCharaWorkExtra[TT_FIGHTER_MAX - PORT_TAGTEAM_CHARA_MAX];
-        if (Bt3TagTeam_Enabled() && id >= PORT_TAGTEAM_CHARA_MAX && id < TT_FIGHTER_MAX && (s32)id < BtlChar_GetCount()) {
+        if (Bt3TagTeam_Enabled() && id >= PORT_TAGTEAM_CHARA_MAX && id < TT_FIGHTER_MAX && (s32)id < Bt3TagTeam_RealFighterCount()) {
             u32 row = id - PORT_TAGTEAM_CHARA_MAX;
             if (sPortCharaWorkExtra[row] == NULL) {
                 sPortCharaWorkExtra[row] = (u8 *)Port_GameBigAlloc((int)sizeof(tbl->charaWork[0]));
@@ -1304,6 +1306,20 @@ void BtlRes_SwapFile(BtlResFile *a, BtlResFile *b) {
 
 /* Sets which file a record holds: an id, none (negative), or unchanged (BTL_RES_ID_KEEP). */
 void BtlRes_SetFileId(BtlResFile *file, s32 id) {
+#ifdef PORT
+    {   /* (part 130) a file id the disc does not have: File_GetSize would wait for it forever (the game hung). Say who asked
+           and keep no file. */
+        extern long Port_GameFileSize(int id);
+        extern int printf(const char *, ...);
+        if (id >= 0 && id != BTL_RES_ID_KEEP && Port_GameFileSize(id) < 0) {
+            printf("bt3: res: file id %d does not exist (asked from %p / %p): no file%c", (int)id, __builtin_return_address(0),
+                   __builtin_return_address(1), 10);
+            file->size = 0;
+            file->id = -1;
+            return;
+        }
+    }
+#endif
     if (id >= 0) {
         file->id = id;
         file->size = File_GetSize(id);

@@ -3094,7 +3094,7 @@ void BtlAct_ClashStruggleHandler(ActGChr *chr, s32 phase) {
 static s32 sPortTear[TT_FIGHTER_MAX];
 void BtlAct_PortSecondVictimReset(void) { /* (part 90: a new fight) */
     s32 f;
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130) */
         sPortTear[f] = 0;
     }
 }

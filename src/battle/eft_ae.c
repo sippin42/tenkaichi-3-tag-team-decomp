@@ -1243,7 +1243,8 @@ void BtlTaskList_Reset(BtlTaskList *list, s32 mask) {
                 task->cls->reset(task);
             }
 #ifdef PORT
-        } else if ((mask == BTL_TASK_TAG_PORT_F2 || mask == BTL_TASK_TAG_PORT_F3) && (task->tag & mask)) {
+        } else if ((mask == BTL_TASK_TAG_PORT_F2 || mask == BTL_TASK_TAG_PORT_F3 || mask == BTL_TASK_TAG_PORT_F4 ||
+                    mask == BTL_TASK_TAG_PORT_F5) && (task->tag & mask)) { /* (part 130: 4 / 5) */
             if (task->cls->reset != NULL) { /* (Tag Team fighters 2 / 3, BtlTask_PortOwnerTag) */
                 task->cls->reset(task);
             }
@@ -1558,6 +1559,12 @@ s32 BtlTask_PortOwnerTag(s32 id, s32 isFighterIndex) {
         }
         if (f == 3) {
             return BTL_TASK_TAG_PORT_F3;
+        }
+        if (f == 4) { /* (part 130: the 3 vs 3) */
+            return BTL_TASK_TAG_PORT_F4;
+        }
+        if (f == 5) {
+            return BTL_TASK_TAG_PORT_F5;
         }
     }
     return id == 0 ? 0x800 : 0x1000;

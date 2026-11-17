@@ -831,9 +831,12 @@ void EftChar_Update(EftQTask *task) {
 /* Makes the character's pool (7 for character 0, 8 for the others) the current one. */
 void EftChar_SetPool(s32 chr) {
 #ifdef PORT
-    if (chr >= 2) { /* (6b: characters 2 / 3 have pools of their own, btl_pool.c) */
-        BtlPool_SetCurrent(11 + (chr - 2));
-        return;
+    if (chr >= 2) { /* (6b: characters 2 / 3 have pools of their own, btl_pool.c; part 130: 4 / 5 too, BtlPool_PortCharSlot) */
+        extern s32 BtlPool_PortCharSlot(s32 chr, s32 effects);
+        if (BtlPool_PortCharSlot(chr, 1) >= 0) {
+            BtlPool_SetCurrent(BtlPool_PortCharSlot(chr, 1));
+            return;
+        }
     }
 #endif
     BtlPool_SetCurrent(chr == 0 ? 7 : 8);
@@ -843,8 +846,11 @@ void EftChar_SetPool(s32 chr) {
 void EftChar_ResetPool(s32 chr) {
 #ifdef PORT
     if (chr >= 2) {
-        BtlPool_Reset(11 + (chr - 2));
-        return;
+        extern s32 BtlPool_PortCharSlot(s32 chr, s32 effects);
+        if (BtlPool_PortCharSlot(chr, 1) >= 0) {
+            BtlPool_Reset(BtlPool_PortCharSlot(chr, 1));
+            return;
+        }
     }
 #endif
     BtlPool_Reset(chr == 0 ? 7 : 8);
@@ -879,7 +885,10 @@ void EftChar_Kill(s32 chr) {
 
     if (c->task != NULL) {
 #ifdef PORT
-        BtlScene_Reset(chr == 0 ? 2 : chr == 1 ? 3 : chr == 2 ? 5 : 6); /* (6b: fighters 2 / 3's own tags) */
+        {   /* (6b: fighters 2 / 3's own tags; part 130: 4 / 5 too) */
+            extern s32 BtlScene_PortCharResetMode(s32 f);
+            BtlScene_Reset(BtlScene_PortCharResetMode(chr));
+        }
 #else
         BtlScene_Reset(chr == 0 ? 2 : 3);
 #endif

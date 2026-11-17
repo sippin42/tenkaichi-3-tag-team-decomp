@@ -39,6 +39,8 @@ typedef struct BtlTaskCls {
 #ifdef PORT
 #define BTL_TASK_TAG_PORT_F2 0x1000000 /* Tag Team: belongs to fighter 2 (BtlTask_PortOwnerTag) */
 #define BTL_TASK_TAG_PORT_F3 0x2000000 /* Tag Team: belongs to fighter 3 */
+#define BTL_TASK_TAG_PORT_F4 0x4000000 /* (part 130) Tag Team 3 vs 3: belongs to fighter 4 */
+#define BTL_TASK_TAG_PORT_F5 0x8000000 /* (part 130) fighter 5 */
 #endif
 
 /* The first byte of a task. The original reads it as bit fields of a byte (lbu / andi / andi 0xFF); a view

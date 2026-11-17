@@ -188,10 +188,10 @@ extern int Bt3TagTeam_Enabled(void);
    least 60 (room for two giants of a team). Fighters 0 / 1 and Tag Team off: unchanged. */
 static s32 BtlChar_PortSpread(BtlCtlChr *chr, Vec4 *pos, Vec4 *rot) {
     s32 f = *(s32 *)((u8 *)chr + 8);
-    if (Bt3TagTeam_Enabled() && f >= 2 && f < 4) {
-        BtlCtlChr *lead = BtlChar_Get(f - 2);
+    if (Bt3TagTeam_Enabled() && f >= 2 && f < 6) { /* (part 130: a 3 vs 3's third fighter 4 / 5 on the leader's OTHER side) */
+        BtlCtlChr *lead = BtlChar_Get(f & 1);
         f32 gap = (BtlCharApi_GetRadius(chr->objId) + (lead != NULL ? BtlCharApi_GetRadius(lead->objId) : 0.0f)) * 2.4f;
-        f32 sign = f == 2 ? 1.0f : -1.0f;
+        f32 sign = (f == 2 || f == 5) ? 1.0f : -1.0f;
         if (gap < 60.0f) {
             gap = 60.0f;
         }

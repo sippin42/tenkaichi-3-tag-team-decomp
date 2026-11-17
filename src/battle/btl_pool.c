@@ -26,18 +26,57 @@ extern s32 BtlScene_GetCharCount(void);
 /* (Twice was not enough: four fighters' supers ran arena 8 past its end, 214464 bytes of 204800, and the ki blast
    task lists after it were corrupted: the owner's crash after a rush super on fighter 3. Four times, from the port's
    memory; BtlPool_Alloc says so if an arena still runs out.) */
-#define BTL_POOL_SCALE (BtlScene_GetCharCount() > 2 ? 4 : 1)
+#define BTL_POOL_SCALE (BtlScene_GetCharCount() > 4 ? 6 : BtlScene_GetCharCount() > 2 ? 4 : 1) /* (part 130: x6 for 6 characters) */
 #define BTL_POOL_SZ(n) ((n) * BTL_POOL_SCALE)
 /* Phase 1, sub-step 6b: side-car arenas 9..12 for characters 2 / 3 (BTL_POOL_PORT_*): the effect layers gave character 0
    a pool of its own and every other character one shared pool (shots 4 / 5, character effects 7 / 8), so with four
    characters 1..3 shared one: it overflowed, and a character's reset (a transformation) emptied the others' effect
    memory. These slots live outside the vanilla BtlPool block (its layout is unchanged), in the port's memory (part
    of the game's state). */
+/* (part 130, the 3 vs 3) slots 13..16 for characters 4 / 5: shots 13 / 14, effects 15 / 16 (eft_g.c / eft_q.c BtlPool_PortCharSlot);
+   allocated only when the scene has more than 4 characters, so a 2 vs 2's memory is as before. */
 #define BTL_POOL_PORT_FIRST 9
-#define BTL_POOL_PORT_COUNT 4
+#define BTL_POOL_PORT_COUNT 8
+#define BTL_POOL_PORT_USED (BtlScene_GetCharCount() > 4 ? 8 : 4)
 static BtlPoolSlot sPortSlots[BTL_POOL_PORT_COUNT];
 static u8 *sPortSlotMem;
-#define PORT_SLOT(slot) ((slot) >= BTL_POOL_PORT_FIRST && (slot) < BTL_POOL_PORT_FIRST + BTL_POOL_PORT_COUNT)
+static s32 sPortSlotUsed; /* (part 130: how many of them this battle carved) */
+#define PORT_SLOT(slot) ((slot) >= BTL_POOL_PORT_FIRST && (slot) < BTL_POOL_PORT_FIRST + sPortSlotUsed)
+
+/* (part 130) The side-car slot of character chr (2..5): its shots' (effects 0) or its character effects' (effects 1).
+   Characters 2 / 3 keep 9 / 10 and 11 / 12; 4 / 5 get 13 / 14 and 15 / 16 (the old formula 9 + (chr - 2) would have run
+   into 2 / 3's effect slots). -1 for a character with no side-car slot (logged under BT3_TRACE_SIX). */
+s32 BtlPool_PortCharSlot(s32 chr, s32 effects) {
+    s32 slot;
+    if (chr < 2 || chr >= 6) {
+        extern int Bt3TagTeam_TraceSix(void);
+        extern int printf(const char *, ...);
+        if (Bt3TagTeam_TraceSix()) {
+            printf("bt3: six: pool: character %d has no side-car slot (refused)%c", (int)chr, 10);
+        }
+        return -1;
+    }
+    slot = chr < 4 ? (effects ? 11 : 9) + (chr - 2) : (effects ? 15 : 13) + (chr - 4);
+    if (!PORT_SLOT(slot)) {
+        extern int Bt3TagTeam_TraceSix(void);
+        extern int printf(const char *, ...);
+        if (Bt3TagTeam_TraceSix()) {
+            printf("bt3: six: pool: slot %d of character %d not carved this battle (%d side-car slots)%c", (int)slot, (int)chr,
+                   (int)sPortSlotUsed, 10);
+        }
+        return -1;
+    }
+    {   /* (BT3_TRACE_SIX: each character's side-car slot, the first time it is used) */
+        extern int Bt3TagTeam_TraceSix(void);
+        extern int printf(const char *, ...);
+        static u32 said;
+        if (!(said & (1u << slot)) && Bt3TagTeam_TraceSix()) {
+            said |= 1u << slot;
+            printf("bt3: six: pool: character %d's %s use side-car slot %d%c", (int)chr, effects ? "effects" : "shots", (int)slot, 10);
+        }
+    }
+    return slot;
+}
 #else
 #define BTL_POOL_SZ(n) (n)
 #endif
@@ -71,9 +110,10 @@ void BtlPool_Init(s32 arg) {
     if (BTL_POOL_SCALE > 1) {
         extern unsigned Port_GameBigAlloc(int size);
         s32 one = BtlPool_AlignUp32(BTL_POOL_SZ(0x19000)), k; /* (as large as the slots they stand for: 4 / 5, 7 / 8) */
-        sPortSlotMem = (u8 *)Port_GameBigAlloc(one * BTL_POOL_PORT_COUNT);
-        memset(sPortSlotMem, 0, one * BTL_POOL_PORT_COUNT);
-        for (k = 0; k < BTL_POOL_PORT_COUNT; k++) {
+        sPortSlotUsed = BTL_POOL_PORT_USED;
+        sPortSlotMem = (u8 *)Port_GameBigAlloc(one * sPortSlotUsed);
+        memset(sPortSlotMem, 0, one * sPortSlotUsed);
+        for (k = 0; k < sPortSlotUsed; k++) {
             BtlPool_InitSlot(&sPortSlots[k], one, sPortSlotMem + one * k);
             sPortSlots[k].used = 0;
         }
@@ -88,6 +128,7 @@ void BtlPool_Term(void) {
         Heap_Free(sPortSlotMem);
         sPortSlotMem = NULL;
     }
+    sPortSlotUsed = 0;
 #endif
     if (ARENA_MEM != NULL) {
         Heap_Free(ARENA_MEM);

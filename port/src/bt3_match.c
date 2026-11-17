@@ -151,6 +151,15 @@ static void Match_Parse(void) {
             sCtrl[i] = MATCH_CPU;
         }
     }
+    for (i = 2; i < 4; i++) { /* (part 130: a side's members are filled in order: slot 4 / 5 needs slot 2 / 3) */
+        if (sCtrl[i] == MATCH_NONE && sCtrl[i + 2] != MATCH_NONE) {
+            printf("bt3: match: slot %d has a fighter, so slot %d cannot be empty: CPU%c", i + 2, i, 10);
+            sCtrl[i] = MATCH_CPU;
+            if (sChara[i] < 0) {
+                sChara[i] = kDefaultChara[i];
+            }
+        }
+    }
     printf("bt3: match: %s: slot 0 %s %d, slot 1 %s %d, slot 2 %s %d, slot 3 %s %d%c", m,
            sCtrl[0] == MATCH_CPU ? "cpu" : sCtrl[0] == MATCH_NONE ? "none" : sCtrl[0] == 0 ? "p1" : sCtrl[0] == 1 ? "p2" : sCtrl[0] == 2 ? "p3" : "p4", sChara[0],
            sCtrl[1] == MATCH_CPU ? "cpu" : sCtrl[1] == MATCH_NONE ? "none" : sCtrl[1] == 0 ? "p1" : sCtrl[1] == 1 ? "p2" : sCtrl[1] == 2 ? "p3" : "p4", sChara[1],
@@ -164,8 +173,8 @@ static void Match_Parse(void) {
 }
 
 /* (part 129, SIX_ACTORS_RECON.md A2) the fighters a match setup asks for: 6 when slot 4 or 5 has a fighter (a 3 vs 3),
-   else 4. Not yet the fight's: Bt3TagTeam_FighterCount (the 4-fighter mode switch) and the allocation stay 4 until the
-   3 vs 3 engine pieces are in (A2, later steps). */
+   else 4. (part 130) The fight's allocation through Bt3TagTeam_RealFighterCount; Bt3TagTeam_FighterCount (the 4-fighter
+   mode switch of the views) stays 4. */
 int Bt3Match_FighterCount(void);
 
 /* 1 when the run was started with BT3_MATCH, or while a fight of the Tag Team menu is set up (Bt3Match_SetRuntime;

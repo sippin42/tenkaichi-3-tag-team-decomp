@@ -684,6 +684,20 @@ s32 BtlBodyHit_TestVolumes(EftDetObjWork *work, EftDetPart **body) {
     return 0;
 }
 
+#ifdef PORT
+/* (part 130) the objects each object's strikes touched this frame, one bit per object id 0..11 (BtlBodyHit_Update clears it
+   once a frame; game state). btl_char_hit.c reads it in a fight of more than 4 fighters. */
+static s32 sPortTouched[12];
+static void BtlBodyHit_PortNote(s32 atk, s32 def) {
+    if (atk >= 0 && atk < 12 && def >= 0 && def < 12) {
+        sPortTouched[atk] |= 1 << def;
+    }
+}
+s32 BtlBodyHit_PortTouched(s32 objId) {
+    return objId >= 0 && objId < 12 ? sPortTouched[objId] : 0;
+}
+#endif
+
 /* Tests the strike volumes of `atk` against the body of `def` and records the contact in both objects. */
 s32 BtlBodyHit_Test(EftDetObj *atk, EftDetObj *def) {
     EftDetObjWork *work;
@@ -711,8 +725,19 @@ s32 BtlBodyHit_Test(EftDetObj *atk, EftDetObj *def) {
     if (!BtlBodyHit_TestVolumes(work, body)) {
         return 0;
     }
+#ifdef PORT
+    /* (part 130, the 3 vs 3) The word has 4 bits per direction (objects 0..3): objects 4 / 5 (fighters 4 / 5) would set bits
+       28 / 29 (the other direction's) and shift by 32 / 33 (undefined). The exact objects go to BtlBodyHit_PortTouched (12
+       bits); the word gets a contact bit in the 4 (the same bit as before for objects 0..3). */
+    BtlBodyHit_PortNote(atk->id, def->id);
+    work->hitFlags |= 1 << ((def->id & 3) + 0x18);
+    if (atk->id >= 0 && atk->id < 4) {
+        defWork->hitFlags |= 1 << (atk->id + 0x1C);
+    }
+#else
     work->hitFlags |= 1 << (def->id + 0x18);
     defWork->hitFlags |= 1 << (atk->id + 0x1C);
+#endif
     return 1;
 }
 
@@ -721,6 +746,7 @@ void BtlBodyHit_Update(void) {
     EftDetObj *a;
 
 #ifdef PORT
+    memset(sPortTouched, 0, sizeof(sPortTouched)); /* (part 130: this frame's contacts) */
     if (Bt3TagTeam_Enabled()) {
         /* Phase 1, sub-step 6b: every fighter against every fighter of the other team, by their own objects. The
            vanilla pair first and in its order, then the others in fighter order (a fixed order: the same on every
@@ -855,7 +881,7 @@ static s32 EftDet_PortKillOwner(BtlTaskList *list, u32 tag) {
 
 void EftDet_PortAssistReset(void) { /* (part 90: a new fight) */
     s32 f;
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130) */
         sPortAssistBeam[f] = 0;
         sPortAssistDirty[f] = 0;
         sPortAssistCheckAt[f] = -1;

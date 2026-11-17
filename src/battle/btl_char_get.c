@@ -166,6 +166,17 @@ s32 BtlChar_GetCount(void) {
 
 /* Fighter i. */
 BtlCharGetChr *BtlChar_Get(s32 i) {
+#ifdef PORT
+    {   /* (part 130, BT3_TRACE_SIX) a fighter index past the roster (the 3 vs 3's guard): logged, the first 20 */
+        extern int Bt3TagTeam_TraceSix(void);
+        extern int printf(const char *, ...);
+        static s32 said;
+        if ((i < 0 || i >= gBtlChars->count) && said < 20 && Bt3TagTeam_TraceSix()) {
+            said++;
+            printf("bt3: six: BtlChar_Get(%d) past the roster of %d%c", (int)i, (int)gBtlChars->count, 10);
+        }
+    }
+#endif
     return &gBtlChars->chars[i];
 }
 

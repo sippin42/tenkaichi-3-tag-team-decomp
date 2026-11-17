@@ -41,9 +41,9 @@ int Bt3TagTeam_FighterCount(void);
  * tie-break yet either -- same-slot preference is a simpler, deterministic stand-in. */
 int Bt3TagTeam_GetOpponent(int fighterIndex);
 int Bt3TagTeam_Foes(int a, int b); /* (part 125: enemies; any two fighters in the free-for-all) */
-/* (part 127, SIX_ACTORS_RECON.md A1) the most fighters the port's per-fighter state is sized for: 6 (3 vs 3 later).
-   The fight itself still has 4 (Bt3TagTeam_FighterCount); fighters 4 / 5 never exist yet, so with 2 or 4 fighters
-   nothing changes. Views stay 4 (a view is not a fighter). */
+/* (part 127, SIX_ACTORS_RECON.md A1) the most fighters the port's per-fighter state is sized for: 6 (the 3 vs 3).
+   (part 130, A2) A 3 vs 3 of the match setup really has 6 (Bt3TagTeam_RealFighterCount); every other fight 2 or 4.
+   Bt3TagTeam_FighterCount stays 4 (the 4-fighter mode of the views). Views stay 4 (a view is not a fighter). */
 #define TT_FIGHTER_MAX 6
 int Bt3TagTeam_Ffa(void);
 int Bt3TagTeam_HasTeammate(int f); /* (part 126: the partner mini HUD) */
@@ -78,10 +78,10 @@ int Bt3TagTeam_IsOut(int fighterIndex);  /* fighter is out of the fight (6b) */
  * fighter's values per side -- that struct is cleared, filled and copied whole elsewhere at its exact
  * vanilla size, so this is kept as separate storage here rather than growing it (see PHASE1_PLAN.md).
  * side is 0 or 1. Meaningless (and left at 0) with Tag Team off. */
-int Bt3TagTeam_GetSlot2ModelSlot(int side);
-void Bt3TagTeam_SetSlot2ModelSlot(int side, int slot);
-int Bt3TagTeam_GetSlot2ObjId(int side);
-void Bt3TagTeam_SetSlot2ObjId(int side, int objId);
+int Bt3TagTeam_GetSlot2ModelSlot(int f);          /* (part 130: f = fighter 2..5) */
+void Bt3TagTeam_SetSlot2ModelSlot(int f, int slot);
+int Bt3TagTeam_GetSlot2ObjId(int f);
+void Bt3TagTeam_SetSlot2ObjId(int f, int objId);
 
 /* Phase 1, sub-step 4 cont'd: the AI subsystem (btl_ai_cond.c's AiThink_ResetSide, found live -- real
  * crash, not hypothetical) calls BtlObj_Get(fighterIndex) directly, assuming a fighter's object id
@@ -108,6 +108,16 @@ int Bt3TagTeam_Char2(int side);
 int Bt3TagTeam_Costume2(int side);
 int Bt3TagTeam_HasPair(int side);
 int Bt3TagTeam_RosterIndex(int fighterIndex);
+/* (part 130, SIX_ACTORS_RECON.md A2: the 3 vs 3) Bt3TagTeam_RealFighterCount: the fighters the fight really allocates
+ * (6 in a 3 vs 3 of the match setup, else Bt3TagTeam_FighterCount; FighterCount stays the "4-fighter mode" switch).
+ * Char3 / Costume3: a side's member 2 (fighter side + 4). HasMember(f): fighter f plays a roster member of its own
+ * (member f / 2; for 2 / 3 = HasPair). RosterIndex is f / 2 for such a fighter. The slot-2 storage
+ * (Get/SetSlot2ModelSlot / ObjId) takes a FIGHTER 2..5 since part 130 (was a side). */
+int Bt3TagTeam_RealFighterCount(void);
+int Bt3TagTeam_Char3(int side);
+int Bt3TagTeam_Costume3(int side);
+int Bt3TagTeam_HasMember(int f);
+int Bt3TagTeam_TraceSix(void);
 
 /* Match setup (BT3_MATCH, port/src/bt3_match.c, tagteam_pc_port/MATCH_SETUP_MODES.md): fighter f (2 / 3) has no slot
  * in this fight (2 vs 1, 1 vs 2): its record is inert. 0 in every fight without the match setup. */

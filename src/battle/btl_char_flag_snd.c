@@ -20,15 +20,15 @@
  */
 #define SND_OWNER(chr) (Bt3TagTeam_Enabled() ? (chr)->side : (chr)->player)
 #define SND_PORT_REQ 12
-static BtlFlagSoundSet sPortSets[2], sPortLoops[2];
+static BtlFlagSoundSet sPortSets[TT_FIGHTER_MAX - 2], sPortLoops[TT_FIGHTER_MAX - 2]; /* [fighter - 2] (part 130: 4 / 5 too) */
 static BtlFlagSndReq sPortReq[SND_PORT_REQ];
 static s32 sPortReqCount;
 /* The request kind of the fighter's own sounds: its team's bank (kind 2 / 3), or for fighters 2 / 3 with a bank of their
    own (battle_load.c) that bank (kind 8 / 9: 0x40 / 0x80). Before, Krillin as fighter 2 charged ki with Goku's sounds. */
 extern s32 Snd_IsBankLoaded(u32 mask);
 static s32 BtlCharSnd_PortOwnKind(BtlFlagChr *chr) {
-    if (Bt3TagTeam_Enabled() && chr->side >= 2 && Bt3TagTeam_HasPair(chr->side & 1) &&
-        Snd_IsBankLoaded(chr->side == 2 ? 0x40 : 0x80)) {
+    if (Bt3TagTeam_Enabled() && chr->side >= 2 && chr->side < TT_FIGHTER_MAX && Bt3TagTeam_HasMember(chr->side) &&
+        Snd_IsBankLoaded(0x40u << (chr->side - 2))) { /* (part 130: fighters 4 / 5: kinds 10 / 11, banks 0x100 / 0x200) */
         return 8 + (chr->side - 2);
     }
     return chr->player + 2;
@@ -76,7 +76,7 @@ extern BtlFlagRoster *gBtlChars;
 /* Sample bank of request kinds 0..3; none for the rest. Defined here: this object's first rodata. */
 #ifdef PORT
 /* (kinds 8 / 9: Tag Team fighters 2 / 3's own banks 0x40 / 0x80, BTLSND_OWN_KIND) */
-const s32 gBtlSndBankMask[10] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1, 0x40, 0x80 };
+const s32 gBtlSndBankMask[12] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1, 0x40, 0x80, 0x100, 0x200 }; /* (part 130: 10 / 11) */
 #else
 const s32 gBtlSndBankMask[8] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1 };
 #endif
@@ -84,8 +84,8 @@ const s32 gBtlSndBankMask[8] = { 4, 8, 0x10, 0x20, -1, -1, -1, -1 };
 /* The fighter's set of one-shot sound slots. */
 BtlFlagSoundSet *BtlCharSnd_GetSet(BtlFlagChr *chr) {
 #ifdef PORT
-    if (gBtlChars != NULL && Bt3TagTeam_Enabled() && chr->side >= 2) {
-        return &sPortSets[chr->side & 1];
+    if (gBtlChars != NULL && Bt3TagTeam_Enabled() && chr->side >= 2 && chr->side < TT_FIGHTER_MAX) {
+        return &sPortSets[chr->side - 2]; /* (part 130: its own set, 4 / 5 too) */
     }
 #endif
     if (gBtlChars != NULL) {
@@ -97,8 +97,8 @@ BtlFlagSoundSet *BtlCharSnd_GetSet(BtlFlagChr *chr) {
 /* The fighter's set of looping sound slots. */
 BtlFlagSoundSet *BtlCharSnd_GetLoopSet(BtlFlagChr *chr) {
 #ifdef PORT
-    if (gBtlChars != NULL && Bt3TagTeam_Enabled() && chr->side >= 2) {
-        return &sPortLoops[chr->side & 1];
+    if (gBtlChars != NULL && Bt3TagTeam_Enabled() && chr->side >= 2 && chr->side < TT_FIGHTER_MAX) {
+        return &sPortLoops[chr->side - 2];
     }
 #endif
     if (gBtlChars != NULL) {

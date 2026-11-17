@@ -785,6 +785,16 @@ void ObjShadow_BeginFlat(ObjMdlObj *obj) {
     }
 }
 
+#ifdef PORT
+/* (part 130, the 3 vs 3) The pool has the console's five shadows (2 fighters + extra objects; 4 fighters + a summon fit):
+   six fighters left the sixth without one (NULL: the crash in ObjShadow_Update). Three more for a fight of more than 4
+   fighters only, put BEHIND the five (used once those are taken), their blocks in the port's memory: every other fight
+   is unchanged. */
+#define OBJ_SHADOW_PORT_EXTRA 3
+static ObjShadow sPortShadowExtra[OBJ_SHADOW_PORT_EXTRA];
+static s32 sPortShadowExtraN;
+#endif
+
 /* Clears the shadow pool and gives each of its five shadows a work block and two packet buffers. */
 void ObjShadow_InitPool(void) {
     ObjShadowPool *pool = BtlObjPool3_Get();
@@ -805,6 +815,28 @@ void ObjShadow_InitPool(void) {
         memset(work->pkt[1], 0, size);
         SList_PushFront(&pool->free, &pool->nodes[i].link);
     }
+#ifdef PORT
+    {
+        extern int Bt3TagTeam_RealFighterCount(void);
+        extern unsigned Port_GameBigAlloc(int size);
+        sPortShadowExtraN = 0;
+        for (i = 0; i < OBJ_SHADOW_PORT_EXTRA && Bt3TagTeam_RealFighterCount() > 4; i++) {
+            ObjShadowWork *work = (ObjShadowWork *)Port_GameBigAlloc(sizeof(ObjShadowWork));
+            if (work == NULL) {
+                break;
+            }
+            memset(&sPortShadowExtra[i], 0, sizeof(ObjShadow));
+            memset(work, 0, sizeof(ObjShadowWork));
+            work->pkt[0] = (u32 *)Port_GameBigAlloc(size);
+            work->pkt[1] = (u32 *)Port_GameBigAlloc(size);
+            memset(work->pkt[0], 0, size);
+            memset(work->pkt[1], 0, size);
+            sPortShadowExtra[i].work = work;
+            SList_PushBack(&pool->free, &sPortShadowExtra[i].link);
+            sPortShadowExtraN++;
+        }
+    }
+#endif
 }
 
 /* Frees the buffers of the shadow pool. */
@@ -819,4 +851,13 @@ void ObjShadow_TermPool(void) {
         Heap_Free(work->pkt[1]);
         Heap_Free(pool->nodes[i].work);
     }
+#ifdef PORT
+    for (i = 0; i < sPortShadowExtraN; i++) { /* (part 130: the 3 vs 3's extra shadows; Heap_Free knows the port's blocks) */
+        Heap_Free(sPortShadowExtra[i].work->pkt[0]);
+        Heap_Free(sPortShadowExtra[i].work->pkt[1]);
+        Heap_Free(sPortShadowExtra[i].work);
+        sPortShadowExtra[i].work = NULL;
+    }
+    sPortShadowExtraN = 0;
+#endif
 }

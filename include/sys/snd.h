@@ -10,7 +10,14 @@
 
 #define SND_RPC_ID 0x2000004 /* sceSifBindRpc server id of SOUNDS.IRX */
 
+#ifdef PORT
+/* (part 130, the 3 vs 3) 10: banks 0x100 / 0x200 are fighters 4 / 5's own (battle_load.c). A command of the driver's queue
+   names its bank in one byte: 0x100 / 0x200 travel as SND_PORT_BANK_BYTE (two-bit codes no single bank has). */
+#define SND_BANK_COUNT 10
+#define SND_PORT_BANK_BYTE(mask) ((mask) == 0x100 ? 0x03 : (mask) == 0x200 ? 0x05 : (mask))
+#else
 #define SND_BANK_COUNT 8  /* a bank is named by a one-bit mask (1 << slot); slot = Snd_BankIndex(mask) */
+#endif
 #define SND_QUEUE_MAX 32  /* queued voice commands per frame */
 #define SND_VAG_MAX 0x80  /* samples per bank the loop-flag scratch buffer has room for */
 
@@ -152,7 +159,7 @@ extern SndRpc *gSndRpc;
 extern SndMgr *gSndMgr;
 extern SndRpcBuf gSndRpcBuf;
 extern u16 gSndSerial;
-extern s32 gSndBankVolume[SND_BANK_COUNT];
+extern s32 gSndBankVolume[8]; /* (part 130: the game's table has 8 entries whatever SND_BANK_COUNT is) */
 
 s32 Snd_RpcCall(s32 cmd, void *data, s32 size);
 s32 Snd_RpcIsBusy(void);

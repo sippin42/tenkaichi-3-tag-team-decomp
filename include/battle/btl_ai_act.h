@@ -143,7 +143,7 @@ typedef struct AiActData {
  * through this struct, not BtlAi's) had no way to reach slots 2/3 at all despite the underlying
  * block already being big enough. Grown the same way, same constant, for the same reason: nothing
  * here reads frame/flags/padA58 by a hardcoded raw offset (verified by grep), so the shift is safe. */
-#define PORT_TAGTEAM_AI_MAX 4
+#define PORT_TAGTEAM_AI_MAX 6 /* (part 130: the 3 vs 3; must equal btl_ai.h's) */
 typedef struct AiActMgr {
     /* 0x000 */ AiActData *data;      /* (m) */
     /* 0x004 */ f32 dist;             /* (m) distance between the fighters */

@@ -38,7 +38,7 @@
    never called for slot != 0, and slot 0 always resolves to (0, 1). */
 static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
     extern int Bt3TagTeam_GetClash(int i);
-    s32 a = (slot == 0) ? 0 : 2;
+    s32 a = slot * 2; /* (part 130: slot 2 anchored on fighter 4) */
     s32 b = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetOpponent(a) : 1;
     /* (playtest 2026-11-09c: the fighter it is actually clashing with, when it is in a clash: a beam struggle or a clash
        of blows with an enemy that is not its target, e.g. 0 against 3 while 0 targets 1) */
@@ -50,10 +50,62 @@ static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
     *hi = a < b ? b : a;
 }
 
+/* (part 130) the third clash slot of a 3 vs 3 (btl_char_flag.h BtlPortClash3); cleared with the roster (BtlChar_ResetAll). */
+BtlPortClash3 gPortClash3;
+void BtlClash_PortReset3(void) {
+    extern void *memset(void *dst, s32 c, u32 n);
+    memset(&gPortClash3, 0, sizeof(gPortClash3));
+}
+/* (part 130) a clash slot's blocks, wherever they live (slot 2: the side-car) */
+s32 *BtlClash_PortState(s32 slot) {
+    extern BtlFlagRoster *gBtlChars;
+    if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX) {
+        return &gBtlChars->clashState[slot];
+    }
+    return &gPortClash3.clashState;
+}
+BtlClashA *BtlClash_PortA(s32 slot) {
+    extern BtlFlagRoster *gBtlChars;
+    if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX) {
+        return &gBtlChars->clashA[slot];
+    }
+    return &gPortClash3.clashA;
+}
+BtlClashB *BtlClash_PortB(s32 slot) {
+    extern BtlFlagRoster *gBtlChars;
+    if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX) {
+        return &gBtlChars->clashB[slot];
+    }
+    return &gPortClash3.clashB;
+}
+BtlClashC *BtlClash_PortC(s32 slot) {
+    extern BtlFlagRoster *gBtlChars;
+    if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX) {
+        return &gBtlChars->clashC[slot];
+    }
+    return &gPortClash3.clashC;
+}
+/* (part 130) clash slot `slot`'s clash C block (btl_act_e.c) */
+void *BtlClash_PortClashC(s32 slot) {
+    return BtlClash_PortC(slot);
+}
+
 /* How many of the up to PORT_TAGTEAM_CLASH_MAX slots are real candidate pairs this frame: 1
    without Tag Team (vanilla: always slot 0, pair (0,1)), 2 with it. */
 static s32 ClashSlotCount(void) {
-    return Bt3TagTeam_Enabled() ? PORT_TAGTEAM_CLASH_MAX : 1;
+    return Bt3TagTeam_Enabled() ? (BtlChar_GetCount() > 4 ? 3 : 2) : 1; /* (part 130: 3 only when fighter 4 exists) */
+}
+
+/* (part 130) the clash slot whose pair holds fighter f (ClashPair), -1 none */
+s32 BtlClash_PortSlotOfFighter(s32 f) {
+    s32 slot, lo, hi;
+    for (slot = 0; slot < ClashSlotCount(); slot++) {
+        ClashPair(slot, &lo, &hi);
+        if (f == lo || f == hi) {
+            return slot;
+        }
+    }
+    return -1;
 }
 #else
 static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
@@ -323,7 +375,7 @@ f32 BtlClash_PortBiasOf(s32 objId) {
             /* (part 79, P0: the slot's bias is lo's point of view -- lead > 0 = lo winning. The struggle puts its team-0
                fighter in rec[0] and reads the bias for it, so when that fighter is the pair's hi (pair 1-2: lo = 1 is
                team 1) the sign is flipped. Pairs 0-x and 2-3 have lo = team 0: unchanged.) */
-            return f == lo || BtlClash_PortOldFix() ? gBtlChars->clashA[slot].bias : -gBtlChars->clashA[slot].bias;
+            return f == lo || BtlClash_PortOldFix() ? BTL_CLASH_A(gBtlChars, slot)->bias : -BTL_CLASH_A(gBtlChars, slot)->bias; /* (part 130: slot 2 too) */
         }
     }
     return gBtlChars->clashA[0].bias;
@@ -345,7 +397,7 @@ void BtlClash_PortSecondVictimEnd(s32 a, s32 m);
    (an assistant's view prefers another assistant's cut, else the pair's): btl_cam.c BtlCam_UpdateView, the same
    view selection for every cut. Presentation only (camera cuts). */
 /* (part 82) Per clash slot: the struggle's roar was started a second time (an assisted struggle, below). Game state. */
-static s32 sPortRoarAgain[PORT_TAGTEAM_CLASH_MAX];
+static s32 sPortRoarAgain[PORT_TAGTEAM_CLASH_SLOTS]; /* (part 130: 3) */
 
 static void BtlClash_PortRoleCut(s32 x, s32 isLo, s32 type) {
     s32 a;
@@ -381,7 +433,7 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
     BtlFlagChr *chr0 = BtlChar_Get(lo);
     BtlFlagChr *chr1 = BtlChar_Get(hi);
     s32 count0 = chr0->clashCountA;
-    BtlClashA *c = &roster->clashA[slot];
+    BtlClashA *c = BTL_CLASH_A(roster, slot); /* (part 130: slot 2 is the side-car) */
     s32 count1 = chr1->clashCountA;
 
     switch (state) {
@@ -391,7 +443,7 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
         state++;
         BtlCharSnd_PlayStream(chr0, 0x8D30);
 #ifdef PORT
-        if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX) {
+        if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_SLOTS) {
             sPortRoarAgain[slot] = 0;
         }
 #endif
@@ -430,7 +482,7 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
            frames) ends within it, the assisted one (212 + ...) does not. As the ISO's patch 177: when an assisted
            struggle passes the frame where an unassisted one would have ended (105), the roar is started once more (the
            same channel: it replaces the copy that is ending), so from there it sounds as a console struggle does.) */
-        if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_MAX && !sPortRoarAgain[slot] && c->timer >= 0x69 &&
+        if (slot >= 0 && slot < PORT_TAGTEAM_CLASH_SLOTS && !sPortRoarAgain[slot] && c->timer >= 0x69 &&
             BtlClash_PortAssistCount(lo, hi) > 0) {
             extern char *getenv(const char *);
             extern int printf(const char *, ...);
@@ -608,7 +660,7 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
 
 /* Clash B, one frame. Returns the next state (0 when it is over). lo/hi: see BtlClash_UpdateA. */
 s32 BtlClash_UpdateB(s32 state, s32 lo, s32 hi, s32 slot) {
-    BtlClashB *c = &gBtlChars->clashB[slot];
+    BtlClashB *c = BTL_CLASH_B(gBtlChars, slot);
     BtlFlagChr *chr0 = BtlChar_Get(lo);
     BtlFlagChr *chr1 = BtlChar_Get(hi);
 
@@ -670,7 +722,7 @@ s32 BtlClash_UpdateB(s32 state, s32 lo, s32 hi, s32 slot) {
 /* Clash C, one frame: every exchange moves the pair to a random point of a random stage path.
    lo/hi: see BtlClash_UpdateA. */
 s32 BtlClash_UpdateC(s32 state, s32 lo, s32 hi, s32 slot) {
-    BtlClashC *c = &gBtlChars->clashC[slot];
+    BtlClashC *c = BTL_CLASH_C(gBtlChars, slot);
     BtlFlagChr *chr0 = BtlChar_Get(lo);
     BtlFlagChr *chr1 = BtlChar_Get(hi);
     BtlClashPath *path;
@@ -770,7 +822,7 @@ s32 BtlClash_UpdateC(s32 state, s32 lo, s32 hi, s32 slot) {
 /* Runs one slot's clash sequence for one frame: starts one when its pair both enter a clash
    action, then steps it. */
 static void BtlClash_UpdateSlot(s32 slot) {
-    s32 *state = &gBtlChars->clashState[slot];
+    s32 *state = &BTL_CLASH_STATE(gBtlChars, slot);
     s32 lo, hi;
 
     ClashPair(slot, &lo, &hi);
@@ -925,7 +977,7 @@ static s32 BtlClash_PortInBeamStruggle(BtlFlagChr *chr) {
 static s32 BtlClash_PortStruggleOf(s32 f, s32 *enemy) {
     s32 slot, lo, hi;
     for (slot = 0; slot < ClashSlotCount(); slot++) {
-        s32 st = gBtlChars->clashState[slot];
+        s32 st = BTL_CLASH_STATE(gBtlChars, slot);
         ClashPair(slot, &lo, &hi);
         if (st >= 1 && st <= 5 && (f == lo || f == hi) && BtlClash_PortInBeamStruggle(BtlChar_Get(lo)) &&
             BtlClash_PortInBeamStruggle(BtlChar_Get(hi))) {
@@ -1213,7 +1265,7 @@ static s32 sPortLowDone; /* (testing, BT3_TEST_LOWHP) */
 void BtlClash_PortAssistReset(void) { /* (part 90: a new fight) */
     s32 f;
     sPortLowDone = 0;
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130) */
         sCpuAssistFrom[f] = 0; /* (part 105) */
         sCpuAssistSeen[f] = -10;
         sCpuAssistLast[f] = -100000;
@@ -1268,8 +1320,8 @@ void BtlClash_PortSecondVictimEnd(s32 a, s32 m) {
 static void BtlClash_PortUpdateAssist(void) {
     extern s32 BtlChar_GetFrame(void);
     extern int printf(const char *, ...);
-    static const char *sLastRefusal[4];
-    static s32 sPromptWas[4], sPromptOn; /* (testing: the prompt trace) */
+    static const char *sLastRefusal[TT_FIGHTER_MAX];
+    static s32 sPromptWas[TT_FIGHTER_MAX], sPromptOn; /* (testing: the prompt trace) */
     s32 a, f, enemy;
 
     if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || BtlChar_GetCount() < 4) {
@@ -1348,7 +1400,7 @@ static void BtlClash_PortUpdateAssist(void) {
     for (f = 0; f < 4; f++) {
         s32 t = f ^ 2, slot = BtlClash_PortStruggleOf(f, &enemy);
         const char *why;
-        if (slot < 0 || gBtlChars->clashState[slot] > 4) {
+        if (slot < 0 || BTL_CLASH_STATE(gBtlChars, slot) > 4) {
             sLastRefusal[t] = NULL;
             continue;
         }
@@ -1377,7 +1429,7 @@ static void BtlClash_PortUpdateAssist(void) {
             BtlAct_Request(chr, 0xB);
             if (BtlClash_PortAssistTrace()) {
                 printf("bt3: assist: fighter %d joins %d against %d (clash %d, state %d), beam slot %d (type %d), fight frame %d%c",
-                       (int)t, (int)f, (int)enemy, (int)slot, (int)gBtlChars->clashState[slot], (int)beam,
+                       (int)t, (int)f, (int)enemy, (int)slot, (int)BTL_CLASH_STATE(gBtlChars, slot), (int)beam,
                        (int)BtlSuper_GetType(chr, beam), (int)BtlChar_GetFrame(), 10);
             }
         }
@@ -1389,15 +1441,15 @@ static void BtlClash_PortUpdateAssist(void) {
         s32 slot, lo, hi;
         for (slot = 0; slot < ClashSlotCount(); slot++) {
             ClashPair(slot, &lo, &hi);
-            if (gBtlChars->clashState[slot] >= 1 && gBtlChars->clashState[slot] <= 5) {
+            if (BTL_CLASH_STATE(gBtlChars, slot) >= 1 && BTL_CLASH_STATE(gBtlChars, slot) <= 5) {
                 printf("bt3: assist: clash %d: technique slot %d type %d / slot %d type %d, beam struggle %d %d%c", (int)slot,
                        (int)BtlAct_GetCurrentClass(BtlChar_Get(lo)), (int)BtlSuper_GetType(BtlChar_Get(lo), BtlAct_GetCurrentClass(BtlChar_Get(lo))),
                        (int)BtlAct_GetCurrentClass(BtlChar_Get(hi)), (int)BtlSuper_GetType(BtlChar_Get(hi), BtlAct_GetCurrentClass(BtlChar_Get(hi))),
                        (int)BtlClash_PortInBeamStruggle(BtlChar_Get(lo)), (int)BtlClash_PortInBeamStruggle(BtlChar_Get(hi)), 10);
                 printf("bt3: assist: clash %d state %d: score %d (fighter %d%s) vs %d (fighter %d%s), lead %d, fight frame %d%c",
-                       (int)slot, (int)gBtlChars->clashState[slot], (int)BtlChar_Get(lo)->clashCountA, (int)lo,
+                       (int)slot, (int)BTL_CLASH_STATE(gBtlChars, slot), (int)BtlChar_Get(lo)->clashCountA, (int)lo,
                        Bt3TagTeam_AssistOf(lo ^ 2) == lo ? ", assisted" : "", (int)BtlChar_Get(hi)->clashCountA, (int)hi,
-                       Bt3TagTeam_AssistOf(hi ^ 2) == hi ? ", assisted" : "", (int)gBtlChars->clashA[slot].lead,
+                       Bt3TagTeam_AssistOf(hi ^ 2) == hi ? ", assisted" : "", (int)BTL_CLASH_A(gBtlChars, slot)->lead,
                        (int)BtlChar_GetFrame(), 10);
             }
         }
@@ -1449,7 +1501,7 @@ void BtlClash_Update(void) {
             in = 0;
             for (slot = 0; slot < ClashSlotCount(); slot++) {
                 ClashPair(slot, &lo, &hi);
-                if (gBtlChars->clashState[slot] != 0 && (f == lo || f == hi)) {
+                if (BTL_CLASH_STATE(gBtlChars, slot) != 0 && (f == lo || f == hi)) {
                     in = 1;
                 }
             }

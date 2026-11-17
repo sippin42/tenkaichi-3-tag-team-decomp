@@ -763,6 +763,20 @@ void BtlFx_UpdateScreenFilter(FxChr *chr) {
     a = chr->filter * 8.0f;
     b = chr->filter * 32.0f;
     c = chr->filter * 128.0f;
+#ifdef PORT
+    if (chr->side < 0 || chr->side >= 4) {
+        /* (part 130, the 3 vs 3) the blur is per VIEW (stg_c.c, 4 of them, view v = fighter v): fighters 4 / 5 have none; their
+           index wrote past the 4-view block into the next heap block (the heap broke: Heap_SearchFromHead looped). */
+        extern int Bt3TagTeam_TraceSix(void);
+        extern int printf(const char *, ...);
+        static s32 said;
+        if (!said && Bt3TagTeam_TraceSix()) {
+            said = 1;
+            printf("bt3: six: screen filter of fighter %d skipped (no view of its own)%c", (int)chr->side, 10);
+        }
+        return;
+    }
+#endif
     StgBlur_SetPasses(chr->side, 3);
     StgBlur_SetColor3Rgba(chr->side, 0x80, 0x80, 0x80, 0x40);
     StgBlur_SetColor0Rgba(chr->side, 0x80, 0x80, 0x80, a);

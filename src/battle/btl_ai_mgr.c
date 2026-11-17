@@ -109,6 +109,10 @@ extern void BtlAiSense_Update(BtlAiWork *s);
 
 extern BtlAi *gBtlAi;
 
+/* (part 130) The AI work slots a fight uses: its real fighter count (6 in a 3 vs 3), never more than the block has. */
+extern int Bt3TagTeam_RealFighterCount(void);
+#define BTLAI_PORT_COUNT (Bt3TagTeam_RealFighterCount() < PORT_TAGTEAM_AI_MAX ? Bt3TagTeam_RealFighterCount() : PORT_TAGTEAM_AI_MAX)
+
 /* Frees what the block owns, rebinds the shared AI data and resets both sides from their fighters. */
 void BtlAiMgr_Reset(void) {
     BtlAiWork *s;
@@ -120,7 +124,7 @@ void BtlAiMgr_Reset(void) {
             gBtlAi->data = NULL;
         }
     }
-    for (s = gBtlAi->work; s != &gBtlAi->work[Bt3TagTeam_FighterCount()]; s++) {
+    for (s = gBtlAi->work; s != &gBtlAi->work[BTLAI_PORT_COUNT]; s++) {
         if (s->flags & 1) {
             if (s->param != NULL) {
                 Heap_Free(s->param);
@@ -129,7 +133,7 @@ void BtlAiMgr_Reset(void) {
         }
     }
     AiThink_BindData(0);
-    for (i = 0; i < Bt3TagTeam_FighterCount(); i++) {
+    for (i = 0; i < BTLAI_PORT_COUNT; i++) {
         AiThink_ResetSide(i, 0);
     }
 }
@@ -157,7 +161,7 @@ void BtlAiMgr_Term(void) {
             gBtlAi->data = NULL;
         }
     }
-    for (s = gBtlAi->work; s != &gBtlAi->work[Bt3TagTeam_FighterCount()]; s++) {
+    for (s = gBtlAi->work; s != &gBtlAi->work[BTLAI_PORT_COUNT]; s++) {
         if (s->flags & 1) {
             if (s->param != NULL) {
                 Heap_Free(s->param);
@@ -314,7 +318,7 @@ void BtlAiMgr_Update(void) {
         Bt3TagTeam_PinTargets();
     }
 #endif
-    for (i = 0; i < BtlChar_GetCount() && i < Bt3TagTeam_FighterCount(); i++) {
+    for (i = 0; i < BtlChar_GetCount() && i < BTLAI_PORT_COUNT; i++) {
         BtlAiWork *s = &gBtlAi->work[i];
 
         /* Phase 1 sub-step 4 (PHASE1_PLAN.md): BtlCharApi_IsInputInjected takes a real object id

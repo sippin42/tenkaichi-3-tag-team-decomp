@@ -155,11 +155,26 @@ s32 Battle_Init(void) {
     StgFx_Init();
     StgModel_InitStage();
 #ifdef PORT
-    extern int Bt3TagTeam_FighterCount(void); /* bt3_tagteam.c: Phase 1 sub-step 2 */
-    BtlChar_AllocAll(Bt3TagTeam_FighterCount());
+    extern int Bt3TagTeam_RealFighterCount(void); /* bt3_tagteam.c: Phase 1 sub-step 2; (part 130) 6 in a 3 vs 3 */
+    {   /* (part 130, BT3_HEAP_CHECK: the game heap walked after each step of the battle's creation) */
+        extern void Port_HeapCheck(const char *where);
+        Port_HeapCheck("Battle_Load / StgFx_Init / StgModel_InitStage");
+        BtlChar_AllocAll(Bt3TagTeam_RealFighterCount());
+        Port_HeapCheck("BtlChar_AllocAll");
+        BtlAiMgr_Init();
+        Port_HeapCheck("BtlAiMgr_Init");
+        BtlCam_Init();
+        StgNav_Init();
+        BtlGame_Init();
+        Ot_Init();
+        Port_HeapCheck("BtlCam / StgNav / BtlGame / Ot init");
+        BtlScene_Init(0);
+        Port_HeapCheck("BtlScene_Init");
+        Battle_Restart();
+        Port_HeapCheck("Battle_Restart");
+    }
 #else
     BtlChar_AllocAll(2);
-#endif
     BtlAiMgr_Init();
     BtlCam_Init();
     StgNav_Init();
@@ -167,6 +182,7 @@ s32 Battle_Init(void) {
     Ot_Init();
     BtlScene_Init(0);
     Battle_Restart();
+#endif
     return 0;
 }
 
@@ -192,7 +208,8 @@ s32 Battle_Term(void) {
 
 #ifdef PORT
 extern void Port_ObjCheck(const char *where); /* btl_obj.c: BT3_OBJ_CHECK (testing) */
-#define OBJ_CHECK(s) Port_ObjCheck(s)
+extern void Port_HeapCheck(const char *where); /* heap.c: BT3_HEAP_CHECK (testing; part 130: also at these points) */
+#define OBJ_CHECK(s) (Port_ObjCheck(s), Port_HeapCheck(s))
 #else
 #define OBJ_CHECK(s)
 #endif

@@ -1495,11 +1495,12 @@ extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_IsTeamOut(int team);
 /* Part 54 (owner, World Tournament stage): the ring-out flag (fighter flag 7) counts for ANY fighter of the team: a team loses
    when one of its fighters leaves the ring (as the original's one fighter), not only fighters 0 / 1. */
 static s32 BtlSeq_PortFlag7(s32 team) {
+    extern s32 BtlChar_GetCount(void);
     s32 i;
     if (!Bt3TagTeam_Enabled()) {
         return BtlCtrl_TestFlag7(team);
     }
-    for (i = team; i < 4 && i < Bt3TagTeam_FighterCount(); i += 2) {
+    for (i = team; i < 6 && i < BtlChar_GetCount(); i += 2) { /* (part 130: a 3 vs 3's third fighter too) */
         if (BtlCtrl_TestFlag7(i)) {
             return 1;
         }

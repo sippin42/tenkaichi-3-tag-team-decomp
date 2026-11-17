@@ -75,6 +75,10 @@
 #ifdef PORT
 #define BTL_SCENE_RESET_CHAR2 5 /* Tag Team: BtlTaskList_Reset(root, BTL_TASK_TAG_PORT_F2) */
 #define BTL_SCENE_RESET_CHAR3 6 /* Tag Team: BtlTaskList_Reset(root, BTL_TASK_TAG_PORT_F3) */
+#define BTL_SCENE_RESET_CHAR4 7 /* (part 130) the 3 vs 3: BTL_TASK_TAG_PORT_F4 */
+#define BTL_SCENE_RESET_CHAR5 8 /* (part 130) BTL_TASK_TAG_PORT_F5 */
+/* (part 130) the BtlScene_Reset mode of fighter f's own effects: 2, 3, 5, 6, 7, 8 for fighters 0..5 (3 outside) */
+s32 BtlScene_PortCharResetMode(s32 f);
 #endif
 
 /* BtlScene.flags */

@@ -37,28 +37,28 @@ extern s32 BtlRes_CommitReloadBig(void);
    is keyed by the fighter, btl_act_f.c / btl_act_h_b.c BTLCHG_WHO), what was the side before. A fighter 2 / 3
    without a real pair still shares its side's object: its change is its side's, as before 6b. */
 static s32 BtlLoad_Who(s32 f) {
-    return (Bt3TagTeam_Enabled() && f >= 2 && !Bt3TagTeam_HasPair(f & 1)) ? (f & 1) : f;
+    return (Bt3TagTeam_Enabled() && f >= 2 && !Bt3TagTeam_HasMember(f)) ? (f & 1) : f; /* (part 130: 4 / 5 too) */
 }
 /* the team of a job's fighter (BattleSide, file ids with the side in them) */
 static s32 BtlLoad_Team(s32 f) {
     return Bt3TagTeam_Enabled() ? (f & 1) : f;
 }
 static s32 BtlLoad_ModelSlotOf(s32 f) {
-    return f >= 2 ? Bt3TagTeam_GetSlot2ModelSlot(f & 1) : BattleSide_GetModelSlot(f);
+    return f >= 2 ? Bt3TagTeam_GetSlot2ModelSlot(f) : BattleSide_GetModelSlot(f); /* (part 130: per fighter) */
 }
 static s32 BtlLoad_ObjIdOf(s32 f) {
-    return f >= 2 ? Bt3TagTeam_GetSlot2ObjId(f & 1) : BattleSide_GetObjId(f);
+    return f >= 2 ? Bt3TagTeam_GetSlot2ObjId(f) : BattleSide_GetObjId(f);
 }
 #define BTLLOAD_SLOT(f) BtlLoad_ModelSlotOf(f)
 #define BTLLOAD_OBJ(f) BtlLoad_ObjIdOf(f)
 #define BTLLOAD_TEAM(f) BtlLoad_Team(f)
 #define BTLLOAD_WHO(f) BtlLoad_Who(f)
-#define BTLLOAD_FIGHTERS Bt3TagTeam_FighterCount()
+#define BTLLOAD_FIGHTERS Bt3TagTeam_RealFighterCount() /* (part 130: 6 in a 3 vs 3) */
 /* (the sound bank of Tag Team fighter 2 / 3: 0x40 / 0x80, BtlLoad_StepInitial) */
-#define BTLLOAD_SND2_MASK(f) ((f) == 2 ? 0x40 : 0x80)
+#define BTLLOAD_SND2_MASK(f) (0x40u << ((f) - 2)) /* (part 130: fighters 4 / 5 = 0x100 / 0x200) */
 /* Tag Team fighter 2 / 3 changed form (character / costume change) since the battle was loaded: BtlLoad_Reload puts
    its starting form back on "fight again" (game state: saved and rewound with the rest of this file's variables). */
-static s32 sPortForm2Changed[2];
+static s32 sPortForm2Changed[TT_FIGHTER_MAX - 2]; /* [fighter - 2] (part 130: 4 / 5 too) */
 /* (part 90, user's playtest: a fighter's torn clothes stayed after "fight again") The costume variant of the model each
    fighter (side 0..3) has loaded now, -1 unknown: set by every load job and by the second change lane's swap. On "fight
    again" a fighter whose loaded variant is not its starting one is reloaded too, whatever else says its form did not
@@ -563,7 +563,7 @@ s32 BtlLoad_StepChara(BtlJob *job) {
         }
         BtlObj_Rebind(BTLLOAD_OBJ(job->side), BTLLOAD_SLOT(job->side));
 #ifdef PORT
-        if (job->side >= 0 && job->side < 4) {
+        if (job->side >= 0 && job->side < TT_FIGHTER_MAX) {
             sPortLoadedVar[job->side] = job->variant; /* (part 90) */
         }
 #endif
@@ -606,7 +606,7 @@ s32 BtlLoad_StepChara(BtlJob *job) {
 /* Phase 1, sub-step 6b: the sample banks of Tag Team fighters 2 / 3 with a real pair (their character's sound file,
    as the sides' 0x10 / 0x20): masks 0x40 / 0x80. Their own sounds (aura, ki charge, techniques) come from it
    (btl_char_flag_snd.c BtlCharSnd_PlayOwn). */
-static void *sPortSndChara2[2];
+static void *sPortSndChara2[TT_FIGHTER_MAX - 2]; /* [fighter - 2] (part 130: 4 / 5 too) */
 extern s32 Snd_IsBankLoaded(u32 mask);
 #endif
 
@@ -629,10 +629,11 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         res->sndChara[0] = File_Request3(BattleSide_GetStartChara(0) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
         res->sndChara[1] = File_Request3(BattleSide_GetStartChara(1) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
 #ifdef PORT
-        for (side = 0; side < 2; side++) {
+        for (side = 0; side < TT_FIGHTER_MAX - 2; side++) { /* ([fighter - 2]; part 130: members 2 of a 3 vs 3 too) */
+            s32 f = side + 2, ch = f < 4 ? Bt3TagTeam_Char2(f & 1) : Bt3TagTeam_Char3(f & 1);
             sPortSndChara2[side] = NULL;
-            if (Bt3TagTeam_HasPair(side) && Bt3TagTeam_Char2(side) >= 0) {
-                sPortSndChara2[side] = File_Request3(Bt3TagTeam_Char2(side) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
+            if (f < BTLLOAD_FIGHTERS && Bt3TagTeam_HasMember(f) && ch >= 0) {
+                sPortSndChara2[side] = File_Request3(ch + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
             }
         }
 #endif
@@ -650,7 +651,7 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         Snd_LoadBank(0x10, res->sndChara[0], 0);
         Snd_LoadBank(0x20, res->sndChara[1], 0);
 #ifdef PORT
-        for (side = 0; side < 2; side++) {
+        for (side = 0; side < TT_FIGHTER_MAX - 2; side++) {
             if (sPortSndChara2[side] != NULL) {
                 Snd_LoadBank(BTLLOAD_SND2_MASK(side + 2), sPortSndChara2[side], 0);
             }
@@ -671,7 +672,7 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         Heap_Free(res->sndChara[1]);
         res->sndChara[1] = NULL;
 #ifdef PORT
-        for (side = 0; side < 2; side++) {
+        for (side = 0; side < TT_FIGHTER_MAX - 2; side++) {
             if (sPortSndChara2[side] != NULL) {
                 Heap_Free(sPortSndChara2[side]);
                 sPortSndChara2[side] = NULL;
@@ -707,13 +708,18 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
               for when a real distinct 2nd character needs its own model: not wired up here, since nothing
               can pick one yet. Flagging for whoever builds the 2-character lobby.) */
         if (Bt3TagTeam_Enabled()) {
-            for (side = 0; side < 2; side++) {
-                if (BattleSide_GetMemberCount(side) > 1) {
-                    ttChara = BattleSide_GetMemberChara(side, 1);
-                    ttCostume = BattleSide_GetMemberCostume(side, 1);
-                    ttVariant = BattleSide_GetMemberVariant(side, 1);
+            for (side = 2; side < TT_FIGHTER_MAX; side++) { /* (part 130: side is the FIGHTER 2..5, member side / 2 of team side & 1) */
+                if (side < BTLLOAD_FIGHTERS && Bt3TagTeam_HasMember(side)) {
+                    ttChara = BattleSide_GetMemberChara(side & 1, side / 2);
+                    ttCostume = BattleSide_GetMemberCostume(side & 1, side / 2);
+                    ttVariant = BattleSide_GetMemberVariant(side & 1, side / 2);
                     ttModel = (ttVariant != 0) ? (ttChara * 10 + ttCostume + 0x594) : (ttChara * 10 + ttCostume + 0x590);
                     Bt3TagTeam_SetSlot2ModelSlot(side, BtlRes_RequestBig(ttModel, ttChara * 10 + 0x598, ttChara * 10 + 0x599));
+                    if (Bt3TagTeam_TraceSix() || side >= 4) {
+                        extern int printf(const char *, ...);
+                        printf("bt3: load: fighter %d = member %d of team %d, character %d costume %d: model slot %d%c", (int)side,
+                               (int)(side / 2), (int)(side & 1), (int)ttChara, (int)ttCostume, (int)Bt3TagTeam_GetSlot2ModelSlot(side), 10);
+                    }
                 } else {
                     Bt3TagTeam_SetSlot2ModelSlot(side, -1);
                 }
@@ -1056,17 +1062,17 @@ void BtlLoad_Reload(void) {
         extern int printf(const char *, ...);
         extern char *getenv(const char *);
         s32 f2, want, have;
-        for (f2 = 0; f2 < 4; f2++) {
+        for (f2 = 0; f2 < BTLLOAD_FIGHTERS && f2 < TT_FIGHTER_MAX; f2++) { /* (part 130: 4 / 5 too) */
             sPortWrongModel[f2] = 0;
-            if (f2 >= 2 && !Bt3TagTeam_HasPair(f2 & 1)) {
+            if (f2 >= 2 && !Bt3TagTeam_HasMember(f2)) {
                 continue;
             }
             if (f2 < 2) {
                 want = BattleSide_GetStartChara(f2) * 10 + BattleSide_GetStartCostume(f2) +
                        (BattleSide_GetStartVariant(f2) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
             } else {
-                want = BattleSide_GetMemberChara(f2 & 1, 1) * 10 + BattleSide_GetMemberCostume(f2 & 1, 1) +
-                       (BattleSide_GetMemberVariant(f2 & 1, 1) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
+                want = BattleSide_GetMemberChara(f2 & 1, f2 / 2) * 10 + BattleSide_GetMemberCostume(f2 & 1, f2 / 2) +
+                       (BattleSide_GetMemberVariant(f2 & 1, f2 / 2) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
             }
             have = BtlLoad_PortModelFile(f2);
             sPortWrongModel[f2] = have >= 0 && have != want;
@@ -1115,14 +1121,14 @@ void BtlLoad_Reload(void) {
     /* Tag Team (playtest 2026-11-09): a fighter 2 / 3 that changed form (transformation, costume) came back changed
        on "fight again": the loop above only knew the sides' first fighters. Its starting form is its roster member 1
        (the one it was loaded with, BtlLoad_StepInitial); the same reload, through its own model slot and bank. */
-    for (side = 2; side < BTLLOAD_FIGHTERS; side++) {
+    for (side = 2; side < BTLLOAD_FIGHTERS && side < TT_FIGHTER_MAX; side++) { /* (part 130: member side / 2: 4 / 5 too) */
         if ((sPortForm2Changed[side - 2] || sPortWrongModel[side] /* (part 91) */ ||
-             (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetMemberVariant(side & 1, 1))) && /* (part 90) */
-            Bt3TagTeam_HasPair(side & 1)) {
+             (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetMemberVariant(side & 1, side / 2))) && /* (part 90) */
+            Bt3TagTeam_HasMember(side)) {
             sPortForm2Changed[side - 2] = 0;
-            chara = BattleSide_GetMemberChara(side & 1, 1);
-            costume = BattleSide_GetMemberCostume(side & 1, 1);
-            variant = BattleSide_GetMemberVariant(side & 1, 1);
+            chara = BattleSide_GetMemberChara(side & 1, side / 2);
+            costume = BattleSide_GetMemberCostume(side & 1, side / 2);
+            variant = BattleSide_GetMemberVariant(side & 1, side / 2);
             job = BtlJob_Alloc();
             memset(job, 0, sizeof(BtlJob));
             job->step = BtlLoad_StepChara;
@@ -1158,7 +1164,7 @@ void BtlLoad_PushInitialJob(void) {
 
     BtlJob_InitPool();
 #ifdef PORT
-    sPortForm2Changed[0] = sPortForm2Changed[1] = 0; /* (a new battle: loaded in its starting forms) */
+    memset(sPortForm2Changed, 0, sizeof(sPortForm2Changed)); /* (a new battle: loaded in its starting forms; part 130: 2..5) */
 #endif
     job = BtlJob_Alloc();
     memset(job, 0, sizeof(BtlJob));
@@ -1211,6 +1217,8 @@ void BtlLoad_FreeAll(void) {
 #ifdef PORT
     Snd_UnloadBank(0x40); /* (Tag Team fighters 2 / 3; nothing happens for a bank not loaded) */
     Snd_UnloadBank(0x80);
+    Snd_UnloadBank(0x100); /* (part 130: fighters 4 / 5 of a 3 vs 3) */
+    Snd_UnloadBank(0x200);
 #endif
 }
 
@@ -2055,8 +2063,21 @@ void BattleSetup_FinishEx(s32 wide) {
                     side->memberCount = 2;
                 }
             }
-            if (side->memberCount > 2) {
-                side->memberCount = 2;
+            {   /* (part 130, SIX_ACTORS_RECON.md A2) a 3 vs 3 of the match setup: member 2 from slot side + 4, cap 3 */
+                extern int Bt3TagTeam_RealFighterCount(void);
+                s32 cap = Bt3TagTeam_RealFighterCount() > 4 ? 3 : 2;
+                s32 chara3 = cap > 2 ? Bt3TagTeam_Char3(i) : -1;
+                if (chara3 >= 0 && side->memberCount >= 2) {
+                    extern s32 CpuLevel_FromSetting(u32 setting);
+                    extern int Bt3Match_CpuSetting(void);
+                    BattleSetup_SetMember(i, 2, chara3, Bt3TagTeam_Costume3(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, NULL);
+                    if (side->memberCount < 3) {
+                        side->memberCount = 3;
+                    }
+                }
+                if (side->memberCount > cap) {
+                    side->memberCount = cap;
+                }
             }
         }
     }

@@ -3078,7 +3078,7 @@ typedef struct {
 } A11yAdxPlayer;
 LAYOUT_ASSERT(sizeof(A11yAdxPlayer) == 0x14, "AdxPlayer");
 extern A11yAdxPlayer gAdxPlayerTbl[6];
-extern A11yAdxPlayer gPortAdxVoice23[2];
+extern A11yAdxPlayer gPortAdxVoice23[4]; /* (part 130: 4) */
 #define ADX_CH_VOICE0 4
 #define ADX_CH_VOICE1 5
 
