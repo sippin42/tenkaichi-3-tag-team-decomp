@@ -166,10 +166,11 @@ void EftHit_PortSetDeflector(s32 idx, s32 objId) {
         sPortDeflObj[freeK] = objId;
     }
 }
-/* The deflector recorded for task (and forgets it), else `dflt` (the console's owner ^ 1). Only in a free-for-all: the
-   teams' fights keep the console's choice, unchanged. */
+/* The deflector recorded for task (and forgets it), else `dflt` (the console's owner ^ 1). Any Tag Team fight (part 132:
+   the teams' cross pairs 0-3 / 2-1 had the same wrong owner); Tag Team off: the console's choice (the 1 vs 1 deflector IS
+   owner ^ 1, the same value). */
 s32 EftHit_PortTakeDeflector(void *task, s32 dflt) {
-    extern int Bt3TagTeam_Ffa(void);
+    extern int Bt3TagTeam_Enabled(void);
     extern char *getenv(const char *);
     static s32 off = -1;
     s32 k, who = dflt;
@@ -178,7 +179,7 @@ s32 EftHit_PortTakeDeflector(void *task, s32 dflt) {
     }
     for (k = 0; k < 8; k++) {
         if (sPortDeflTask[k] == task && task != NULL) {
-            if (Bt3TagTeam_Ffa() && !off) {
+            if (Bt3TagTeam_Enabled() && !off) { /* (part 132: team fights too: cross pairs 0-3 / 2-1, a 3 vs 3's pairs) */
                 who = sPortDeflObj[k];
             }
             sPortDeflTask[k] = NULL;
