@@ -89,6 +89,10 @@ static void Match_Parse(void) {
         return;
     }
     sOn = 1;
+    for (i = 4; i < TT_FIGHTER_MAX; i++) { /* (part 128: slots 4 / 5 have no fighter until a 3 vs 3 setup gives them one) */
+        sCtrl[i] = MATCH_NONE;
+        sChara[i] = -1;
+    }
     for (i = 0; i < 4; i++) {
         sCtrl[i] = kPresets[0].ctrl[i];
         sChara[i] = kDefaultChara[i];
@@ -226,6 +230,10 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
     }
     if ((sOn && !sRuntime) || Port_NetSession()) {
         return;
+    }
+    for (i = 4; i < TT_FIGHTER_MAX; i++) { /* (part 128: slots 4 / 5: no fighter) */
+        sCtrl[i] = MATCH_NONE;
+        sChara[i] = -1;
     }
     for (i = 0; i < 4; i++) {
         sCtrl[i] = ctrl[i] == 9 ? MATCH_CPU : ctrl[i] < 0 ? MATCH_NONE : ctrl[i];
