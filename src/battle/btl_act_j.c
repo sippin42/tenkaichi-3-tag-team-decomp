@@ -449,6 +449,20 @@ s32 BtlAct_PortPairFuses(BtlActJChr *chr, s32 partnerChara) {
     }
     return 0;
 }
+/* (part 134) 1 when fusion row `index` exists and lists partnerChara among its partners (cost and refusals aside): which
+   teammate a row is for, with two teammates. */
+s32 BtlAct_PortRowHasPartner(BtlActJChr *chr, s32 index, s32 partnerChara) {
+    s32 n;
+    if (index < 0 || index > 2 || BtlParam_GetUnkB4(chr, index) == 0xFF) {
+        return 0;
+    }
+    for (n = 0; n < 4; n++) {
+        if (BtlParam_GetUnkBA(chr, index, n) == partnerChara) {
+            return 1;
+        }
+    }
+    return 0;
+}
 /* (part 96) the row's blast cost (trace) */
 s32 BtlAct_PortFusionCost(BtlActJChr *chr, s32 index) {
     return BtlParam_GetCostAE(chr, index);

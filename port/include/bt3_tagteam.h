@@ -47,6 +47,8 @@ int Bt3TagTeam_Foes(int a, int b); /* (part 125: enemies; any two fighters in th
 #define TT_FIGHTER_MAX 6
 int Bt3TagTeam_Ffa(void);
 int Bt3TagTeam_HasTeammate(int f); /* (part 126: the partner mini HUD) */
+int Bt3TagTeam_Teammates(int f, int *out); /* (part 134: f's present teammates in fighter order; returns the count) */
+int Bt3TagTeam_IsTeammate(int a, int b);   /* (part 134) */
 void Bt3TagTeam_CycleTarget(int fighterIndex); /* the player's L3: next living enemy (6b) */
 void Bt3TagTeam_ResetTargets(void);
 void Bt3TagTeam_SetPair(int a, int b);          /* a and b take each other as target, connected sequence (6b) */

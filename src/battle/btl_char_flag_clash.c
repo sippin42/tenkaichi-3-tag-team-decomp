@@ -405,7 +405,7 @@ static void BtlClash_PortRoleCut(s32 x, s32 isLo, s32 type) {
     if (!Bt3TagTeam_Enabled()) {
         return;
     }
-    for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
+    for (a = 0; a < TT_FIGHTER_MAX && a < BtlChar_GetCount(); a++) {
         if (Bt3TagTeam_AssistActive(a) && Bt3TagTeam_AssistOf(a) == x && Bt3TagTeam_AssistFrame(a) > 8) {
             BtlClash_SetOrbitCut(a, isLo, type);
         }
@@ -1093,7 +1093,7 @@ static s32 BtlClash_PortAssistCount(s32 lo, s32 hi) {
     if (!Bt3TagTeam_Enabled()) {
         return 0;
     }
-    for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
+    for (j = 0; j < TT_FIGHTER_MAX && j < BtlChar_GetCount(); j++) {
         if (Bt3TagTeam_AssistActive(j) && (Bt3TagTeam_AssistOf(j) == lo || Bt3TagTeam_AssistOf(j) == hi)) {
             n++;
         }
@@ -1121,7 +1121,7 @@ static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags
     if (!Bt3TagTeam_Enabled()) {
         return;
     }
-    for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
+    for (a = 0; a < TT_FIGHTER_MAX && a < BtlChar_GetCount(); a++) {
         s32 m = Bt3TagTeam_AssistOf(a);
         BtlFlagChr *chr = BtlChar_Get(a);
         if (!Bt3TagTeam_AssistActive(a) || (m != won && m != lost)) {
@@ -1188,7 +1188,7 @@ static void BtlClash_PortCineAssists(s32 won, s32 lost) {
     if (!Bt3TagTeam_Enabled()) {
         return;
     }
-    for (a = 0; a < 4 && a < BtlChar_GetCount(); a++) {
+    for (a = 0; a < TT_FIGHTER_MAX && a < BtlChar_GetCount(); a++) {
         s32 m = Bt3TagTeam_AssistOf(a);
         if (!Bt3TagTeam_AssistActive(a) || (m != won && m != lost)) {
             continue;
@@ -1335,7 +1335,7 @@ static void BtlClash_PortUpdateAssist(void) {
         if (BtlChar_GetFrame() >= 10 && getenv("BT3_TEST_LOWHP") != NULL && !sPortLowDone) {
             sPortLowDone = 1;
             s32 mask = atoi(getenv("BT3_TEST_LOWHP")), to = getenv("BT3_TEST_LOWHP_TO") != NULL ? atoi(getenv("BT3_TEST_LOWHP_TO")) : 1500;
-            for (a = 0; a < 4; a++) {
+            for (a = 0; a < TT_FIGHTER_MAX && a < BtlChar_GetCount(); a++) { /* (part 134: 6) */
                 if ((mask >> a) & 1) {
                     extern void BtlMember_PortSetHealth(void *chr, s32 health);
                     extern int printf(const char *, ...);
@@ -1346,7 +1346,7 @@ static void BtlClash_PortUpdateAssist(void) {
             }
         }
     }
-    for (a = 0; a < 4; a++) {
+    for (a = 0; a < TT_FIGHTER_MAX && a < BtlChar_GetCount(); a++) { /* (part 134: 6) */
         s32 m = Bt3TagTeam_AssistOf(a);
         if (m >= 0 && Bt3TagTeam_AssistCine(a) == 2) { /* (part 87: a second victim, until the cinematic is over) */
             s32 va = BtlAct_GetCurrent(BtlChar_Get(m));
@@ -1376,7 +1376,7 @@ static void BtlClash_PortUpdateAssist(void) {
             BtlAct_Request(BtlChar_Get(a), 0xB);
         }
     }
-    for (a = 0; a < 4; a++) { /* (part 84, testing: did the losing assistant reach its loss action?) */
+    for (a = 0; a < TT_FIGHTER_MAX && a < BtlChar_GetCount(); a++) { /* (part 84, testing: did the losing assistant reach its loss action?) */
         if (sPortLossAt[a] >= 0) {
             if (BtlAct_GetCurrent(BtlChar_Get(a)) == 0x104) {
                 if (BtlClash_PortAssistTrace()) {
@@ -1393,13 +1393,18 @@ static void BtlClash_PortUpdateAssist(void) {
             }
         }
     }
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f++) { /* (part 134: 6) */
         Bt3TagTeam_SetAssistPrompt(f, 0); /* (part 83: set again below while eligible) */
     }
     sPromptOn = 0;
-    for (f = 0; f < 4; f++) {
-        s32 t = f ^ 2, slot = BtlClash_PortStruggleOf(f, &enemy);
+    for (f = 0; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f++) {
+        /* (part 134, 3v3 B1: every teammate of a struggling fighter may join, in fighter order; with 2 a side the one
+           teammate f ^ 2, as before) */
+        extern int Bt3TagTeam_Teammates(int f, int *out);
+        s32 mates[TT_FIGHTER_MAX], nm = Bt3TagTeam_Teammates(f, mates), k, t, slot = BtlClash_PortStruggleOf(f, &enemy);
+        for (k = 0; k < nm; k++) {
         const char *why;
+        t = mates[k];
         if (slot < 0 || BTL_CLASH_STATE(gBtlChars, slot) > 4) {
             sLastRefusal[t] = NULL;
             continue;
@@ -1433,8 +1438,9 @@ static void BtlClash_PortUpdateAssist(void) {
                        (int)BtlSuper_GetType(chr, beam), (int)BtlChar_GetFrame(), 10);
             }
         }
+        } /* (part 134: the teammates' loop) */
     }
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_FIGHTER_MAX; f++) {
         sPromptWas[f] = (sPromptOn >> f) & 1;
     }
     if (BtlClash_PortAssistTrace() && BtlChar_GetFrame() % 15 == 0) {
@@ -1448,8 +1454,8 @@ static void BtlClash_PortUpdateAssist(void) {
                        (int)BtlClash_PortInBeamStruggle(BtlChar_Get(lo)), (int)BtlClash_PortInBeamStruggle(BtlChar_Get(hi)), 10);
                 printf("bt3: assist: clash %d state %d: score %d (fighter %d%s) vs %d (fighter %d%s), lead %d, fight frame %d%c",
                        (int)slot, (int)BTL_CLASH_STATE(gBtlChars, slot), (int)BtlChar_Get(lo)->clashCountA, (int)lo,
-                       Bt3TagTeam_AssistOf(lo ^ 2) == lo ? ", assisted" : "", (int)BtlChar_Get(hi)->clashCountA, (int)hi,
-                       Bt3TagTeam_AssistOf(hi ^ 2) == hi ? ", assisted" : "", (int)BTL_CLASH_A(gBtlChars, slot)->lead,
+                       BtlClash_PortAssistCount(lo, lo) > 0 ? ", assisted" : "", (int)BtlChar_Get(hi)->clashCountA, (int)hi,
+                       BtlClash_PortAssistCount(hi, hi) > 0 ? ", assisted" : "", (int)BTL_CLASH_A(gBtlChars, slot)->lead,
                        (int)BtlChar_GetFrame(), 10);
             }
         }
@@ -1495,7 +1501,7 @@ void BtlClash_Update(void) {
            the way the idle slot lets its own pair out (case 0 above), so nobody stays in a clash animation alone. */
         s32 f, lo, hi, in;
         extern void Bt3TagTeam_UpdateClash(int i, int inClash);
-        for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+        for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) {
             s32 act = BtlAct_GetCurrent(BtlChar_Get(f));
             Bt3TagTeam_UpdateClash(f, (act >= 0xFA && act <= 0xFC) || BtlCharApi_IsInClashA(BtlChar_Get(f)->objId));
             in = 0;
@@ -1527,7 +1533,7 @@ void BtlClash_Update(void) {
             extern void exit(int);
             extern s32 BtlChar_GetFrame(void);
             if (BtlChar_GetFrame() == 1 && getenv("BT3_TEST_BEAMSCAN") != NULL) {
-                for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
+                for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) {
                     BtlFlagChr *c = BtlChar_Get(f);
                     printf("bt3: beamscan: fighter %d types %d %d %d beam slot %d%c", (int)f, (int)BtlSuper_GetType(c, 2),
                            (int)BtlSuper_GetType(c, 3), (int)BtlSuper_GetType(c, 4), (int)BtlClash_PortBeamSlot(c), 10);

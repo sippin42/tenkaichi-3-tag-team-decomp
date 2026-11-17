@@ -94,6 +94,37 @@ int Bt3TagTeam_HasTeammate(int f) {
     return 0;
 }
 
+/* (part 134, 3v3 B1, SIX_ACTORS_RECON row 4) The teammates of fighter f: the other fighters of its team (fighter % 2)
+   present in the fight (not an absent match slot), in fighter order, into out[] (room for TT_FIGHTER_MAX - 1); returns
+   how many. With 2 a side this is exactly the old "teammate = f ^ 2" (when present); with 3 a side fighter 0's are 2
+   and 4, fighter 1's 3 and 5, fighter 4's 0 and 2. Team-based also in the free-for-all (whose revive / fusion / assist are
+   switched off by their options, bt3_newmech.c): the callers keep their own rules. Knocked-out teammates included (the
+   caller filters). The match setup is fixed for a fight: the same on every copy and in every rewound frame. */
+int Bt3TagTeam_Teammates(int f, int *out) {
+    int g, n = 0;
+    if (!Bt3TagTeam_Enabled() || f < 0 || f >= BtlChar_GetCount() || f >= TT_FIGHTER_MAX) {
+        return 0;
+    }
+    for (g = f % 2; g < BtlChar_GetCount() && g < TT_FIGHTER_MAX; g += 2) {
+        if (g != f && !Bt3TagTeam_Absent(g)) {
+            out[n++] = g;
+        }
+    }
+    return n;
+}
+
+/* (part 134) 1 when fighters a and b are teammates (different fighters of the same team, both present). */
+int Bt3TagTeam_IsTeammate(int a, int b) {
+    int t[TT_FIGHTER_MAX], n, k;
+    n = Bt3TagTeam_Teammates(a, t);
+    for (k = 0; k < n; k++) {
+        if (t[k] == b) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Phase 1, sub-step 6b: a target the player chose (L3, src/battle/btl_input.c), -1 none. Part of the game's state
    (port/tools/make_state.py PORT_STATE: saved and rewound with it). */
 static int sTarget[TT_FIGHTER_MAX] = {-1, -1, -1, -1, -1, -1};
@@ -945,7 +976,7 @@ void Bt3TagTeam_ResetTargets(void) {
         extern char *getenv(const char *name);
         extern long strtol(const char *s, char **end, int base);
         const char *p = getenv("BT3_TEST_TARGETS");
-        for (i = 0; p != 0 && i < 4; i++) {
+        for (i = 0; p != 0 && i < TT_FIGHTER_MAX; i++) { /* (part 134: up to 6 entries) */
             char *end;
             sTarget[i] = (int)strtol(p, &end, 10);
             if (end == p) {
@@ -1785,7 +1816,15 @@ void Bt3TagTeam_UpdateSpectators(void) {
             continue;
         }
         if (sSpectate[f] < 0 || Bt3TagTeam_IsOut(sSpectate[f])) {
-            int partner = Bt3TagTeam_Ffa() ? f : (f ^ 2) < BtlChar_GetCount() ? f ^ 2 : f - 2; /* (part 125: no partner: the next fighter standing; part 130: 4 / 5 watch 2 / 3) */
+            /* (part 125: no partner in the free-for-all: the next fighter standing; part 134: the first teammate standing, in
+               fighter order -- with 2 a side the old f ^ 2) */
+            int partner = f, mates[TT_FIGHTER_MAX], nm = Bt3TagTeam_Ffa() ? 0 : Bt3TagTeam_Teammates(f, mates), k;
+            for (k = 0; k < nm; k++) {
+                if (!Bt3TagTeam_IsOut(mates[k])) {
+                    partner = mates[k];
+                    break;
+                }
+            }
             sSpectate[f] = (sSpectate[f] < 0 && partner != f && !Bt3TagTeam_IsOut(partner)) ? partner
                          : Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], 1);
         }
@@ -1820,7 +1859,7 @@ static int Bt3TagTeam_SpectatorMatch(void) {
     if (!Bt3Match_Active() || !Bt3TagTeam_Enabled() || BtlChar_GetCount() < 4) {
         return 0;
     }
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) { /* (part 134: every fighter) */
         if (!Bt3TagTeam_Absent(f) && Bt3Match_IsHuman(f)) {
             return 0;
         }
@@ -2032,8 +2071,13 @@ static int Bt3TagTeam_LoneFighter(void) {
             /* (part 112, the user: "the buff icons always show with the fusion") a fused fighter is alone only because its
                teammate is absorbed: with the fusion's buffs off it gets no lone fighter's armour and ranks (and no icons) */
             extern int BtlFuse_PortMerged(int f), Bt3NewMech_FusionBuffs(void);
-            if (who[t] >= 0 && BtlFuse_PortMerged(who[t] ^ 2) && !Bt3NewMech_FusionBuffs()) {
-                return -1;
+            if (who[t] >= 0 && !Bt3NewMech_FusionBuffs()) { /* (part 134: any teammate merged; with 2 a side who ^ 2) */
+                int mates[TT_FIGHTER_MAX], nm = Bt3TagTeam_Teammates(who[t], mates), k;
+                for (k = 0; k < nm; k++) {
+                    if (BtlFuse_PortMerged(mates[k])) {
+                        return -1;
+                    }
+                }
             }
             return who[t];
         }

@@ -1927,6 +1927,18 @@ static void BtlRevive_Gauges(s32 f, char *out) {
             (int)(g[2] / 20000), (int)(g[2] % 20000 / 2000), (int)g[4], (int)g[5], (int)(g[4] / 100000), (int)(g[4] % 100000 / 10000));
 }
 
+/* (part 134) Which of the teammates mates[0..n) a revive is for: a knocked-out one not merged in a fusion, the first in
+   fighter order; -1 none. */
+static s32 BtlRevive_PickBody(const s32 *mates, s32 n) {
+    s32 k;
+    for (k = 0; k < n; k++) {
+        if (BtlChar_IsDead(BtlChar_Get(mates[k])) && !BtlFuse_PortMerged(mates[k])) {
+            return mates[k];
+        }
+    }
+    return -1;
+}
+
 /* Whether fighter f's teammate is a revive matter: 0 not at all (skill 1 as always); else BTL_REV_OK or the reason it is
    refused. *target: the teammate. */
 static s32 BtlRevive_Check(s32 f, s32 *target) {
@@ -1934,21 +1946,25 @@ static s32 BtlRevive_Check(s32 f, s32 *target) {
     extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_GetClash(int i), Bt3NewMech_ReviveOn(void);
     extern s32 BtlChar_GetCount(void);
     extern s32 BtlMember_HasBlast(void *chr, s32 amount);
+    extern int Bt3TagTeam_Teammates(int f, int *out);
     BtlActChr *body;
-    s32 t, k;
+    s32 t, k, mates[TT_FIGHTER_MAX], nm;
 
     *target = -1;
     if (!Bt3TagTeam_Enabled() || !Bt3NewMech_ReviveOn() || f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
-    t = f ^ 2;
-    if (t >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Absent(t) || Bt3TagTeam_Absent(f)) {
+    if (!Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Absent(f) || BtlChar_IsDead(BtlChar_Get(f))) {
+        return 0;
+    }
+    /* (part 134, 3v3 B1) the teammate to revive: one knocked out (not merged in a fusion: part 95), chosen by
+       BtlRevive_PickBody among f's teammates (with 2 a side the only one, f ^ 2) */
+    nm = Bt3TagTeam_Teammates(f, mates);
+    t = BtlRevive_PickBody(mates, nm);
+    if (t < 0) {
         return 0;
     }
     body = BtlChar_Get(t);
-    if (!BtlChar_IsDead(body) || BtlChar_IsDead(BtlChar_Get(f)) || BtlFuse_PortMerged(t)) {
-        return 0; /* (part 95: a teammate merged in a fusion is not knocked out) */
-    }
     *target = t;
     if (body->act.current == 0xEB || BtlChar_TestFlag(body, 0xB)) {
         return BTL_REV_GONE;
@@ -2400,15 +2416,14 @@ s32 BtlFuse_PortChanging(s32 f) {
 /* (part 103, bt3_tagteam.c: a CPU does not change its target meanwhile) 1 while fighter f's team fusion is asked, danced or
    undone (f or its teammate in ASKING / CHANGING / UNCHANGING). */
 s32 BtlFuse_PortBusy(s32 f) {
-    s32 n, k;
+    extern int Bt3TagTeam_Teammates(int f, int *out);
+    s32 n, k, mates[TT_FIGHTER_MAX], nm;
     if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
-    for (n = 0; n < 2; n++) {
-        k = n == 0 ? f : (f ^ 2);
-        if (k >= TT_FIGHTER_MAX) { /* (part 130: fighter 4 / 5's `teammate` f ^ 2 is 6 / 7: none) */
-            continue;
-        }
+    nm = Bt3TagTeam_Teammates(f, mates); /* (part 134: f and every teammate; with 2 a side f and f ^ 2) */
+    for (n = 0; n <= nm; n++) {
+        k = n == 0 ? f : mates[n - 1];
         if (sFuseState[k] == BTL_FUSE_ASKING || sFuseState[k] == BTL_FUSE_CHANGING || sFuseState[k] == BTL_FUSE_UNCHANGING) {
             return 1;
         }
@@ -2447,7 +2462,7 @@ s32 BtlFuse_PortTimer(s32 f) {
 s32 BtlFuse_PortPrompt(s32 f, s32 *accepted) {
     s32 k;
     *accepted = f >= 0 && f < TT_FIGHTER_MAX && sFuseAccepted[f] > 0;
-    for (k = 0; k < 4 && f >= 0 && f < TT_FIGHTER_MAX; k++) {
+    for (k = 0; k < TT_FIGHTER_MAX && f >= 0 && f < TT_FIGHTER_MAX; k++) { /* (part 134: 6) */
         if (sFuseState[k] == BTL_FUSE_ASKING && sFusePartner[k] == f) {
             return sFuseRow[k];
         }
@@ -2477,34 +2492,73 @@ static s32 BtlFuse_Unfit(s32 f) {
     return 0;
 }
 
-/* 1 when fighter f and its teammate are a pair the game fuses (any row of f's table) and Tag Team / the option allow it. */
-static s32 BtlFuse_PairFuses(s32 f) {
-    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3TagTeam_Absent(int f), Bt3NewMech_FusionOn(void);
-    extern s32 BtlChar_GetCount(void);
+/* (part 134, 3v3 B1) The teammate fighter f would fuse with: row 0..2 -> the first teammate (fighter order) whose current
+   character is one of that row's partners; row -1 -> the first teammate the game fuses f with on any row; -1 none (Tag
+   Team / the option off, no such teammate). With 2 a side: f ^ 2 when the pair fuses, as before. */
+static s32 BtlFuse_Mate(s32 f, s32 row) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3NewMech_FusionOn(void);
+    extern int Bt3TagTeam_Teammates(int f, int *out);
     extern void BtlAct_PortFormNow(void *chr, s32 *out);
     extern s32 BtlAct_PortPairFuses(void *chr, s32 partnerChara);
-    s32 t = f ^ 2, pf[3];
-    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || t >= BtlChar_GetCount() || !Bt3TagTeam_HasPair(f % 2) ||
-        Bt3TagTeam_Absent(t)) {
-        return 0;
+    extern s32 BtlAct_PortRowHasPartner(void *chr, s32 index, s32 partnerChara);
+    s32 mates[TT_FIGHTER_MAX], nm, k, pf[3];
+    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || !Bt3TagTeam_HasPair(f % 2)) {
+        return -1;
     }
-    BtlAct_PortFormNow(BtlChar_Get(t), pf);
-    return BtlAct_PortPairFuses(BtlChar_Get(f), pf[0]);
+    nm = Bt3TagTeam_Teammates(f, mates);
+    for (k = 0; k < nm; k++) {
+        BtlAct_PortFormNow(BtlChar_Get(mates[k]), pf);
+        if (row < 0 ? BtlAct_PortPairFuses(BtlChar_Get(f), pf[0]) : BtlAct_PortRowHasPartner(BtlChar_Get(f), row, pf[0])) {
+            return mates[k];
+        }
+    }
+    return -1;
+}
+
+/* 1 when fighter f and a teammate are a pair the game fuses (any row of f's table) and Tag Team / the option allow it. */
+static s32 BtlFuse_PairFuses(s32 f) {
+    return BtlFuse_Mate(f, -1) >= 0;
+}
+
+/* (part 134) the teammate of f asking f for a fusion now, -1 none; and whether any teammate's fusion is in progress. */
+static s32 BtlFuse_AskerOf(s32 f) {
+    extern int Bt3TagTeam_Teammates(int f, int *out);
+    s32 mates[TT_FIGHTER_MAX], nm = Bt3TagTeam_Teammates(f, mates), k;
+    for (k = 0; k < nm; k++) {
+        if (sFuseState[mates[k]] == BTL_FUSE_ASKING && sFusePartner[mates[k]] == f) {
+            return mates[k];
+        }
+    }
+    return -1;
+}
+static s32 BtlFuse_MateBusy(s32 f) {
+    extern int Bt3TagTeam_Teammates(int f, int *out);
+    s32 mates[TT_FIGHTER_MAX], nm = Bt3TagTeam_Teammates(f, mates), k;
+    for (k = 0; k < nm; k++) {
+        if (sFuseState[mates[k]] != BTL_FUSE_NONE) {
+            return mates[k] + 1;
+        }
+    }
+    return 0;
 }
 
 /* Fighter f may ask its teammate for row `row` now: 0 yes, else the reason (BTL_FUSE_MSG_*); -1 not a fusion matter
-   (a pair the game does not fuse, the teammate asking already, itself out). */
-static s32 BtlFuse_CanAsk(s32 f, s32 row) {
+   (a pair the game does not fuse, the teammate asking already, itself out). *mate: the teammate asked (part 134). */
+static s32 BtlFuse_CanAsk(s32 f, s32 row, s32 *mate) {
     extern void BtlAct_PortFormNow(void *chr, s32 *out);
     extern s32 BtlAct_PortFusionRow(void *chr, s32 index, s32 partnerChara, s32 needBlast);
-    s32 t = f ^ 2, why, pf[3];
-    if (!BtlFuse_PairFuses(f)) {
+    s32 t = BtlFuse_Mate(f, row), why, pf[3];
+    if (t < 0) {
+        t = BtlFuse_Mate(f, -1); /* (no teammate for this row: the pair's own refusal below, as before) */
+    }
+    *mate = t;
+    if (t < 0) {
         return -1;
     }
-    if (sFuseState[t] == BTL_FUSE_ASKING) {
+    if (BtlFuse_AskerOf(f) >= 0) {
         return -1; /* (its teammate asked first: this input answers it, BtlFuse_PortInput) */
     }
-    if (sFuseUsed[f % 2] || sFuseState[f] != BTL_FUSE_NONE || sFuseState[t] != BTL_FUSE_NONE) {
+    if (sFuseUsed[f % 2] || sFuseState[f] != BTL_FUSE_NONE || BtlFuse_MateBusy(f)) {
         return BTL_FUSE_MSG_USED;
     }
     why = BtlFuse_Unfit(f);
@@ -2535,7 +2589,7 @@ static s32 BtlFuse_CpuWants(s32 f) {
     extern int Bt3TagTeam_TeamHealth(int team);
     extern char *getenv(const char *);
     extern int atoi(const char *s);
-    s32 a[6], b[6], row, want;
+    s32 a[6], b[6], row, want, mate, low;
     if (!BtlFuse_PairFuses(f)) {
         return -1;
     }
@@ -2544,13 +2598,21 @@ static s32 BtlFuse_CpuWants(s32 f) {
     } else if (Bt3Match_NoAi(f)) { /* (part 100: a CPU with its AI off decides nothing by itself) */
         want = 0;
     } else {
+        /* (part 134: its own health or any fusing teammate's under half; with 2 a side f ^ 2's, as before) */
+        extern int Bt3TagTeam_Teammates(int f, int *out);
+        s32 mates[TT_FIGHTER_MAX], nm = Bt3TagTeam_Teammates(f, mates), k;
         BtlMember_PortGauges(BtlChar_Get(f), a);
-        BtlMember_PortGauges(BtlChar_Get(f ^ 2), b);
-        want = BtlChar_GetFrame() >= 600 && (a[0] * 2 < a[1] || b[0] * 2 < b[1]) &&
-               Bt3TagTeam_TeamHealth(f % 2) < Bt3TagTeam_TeamHealth((f % 2) ^ 1);
+        low = a[0] * 2 < a[1];
+        for (k = 0; k < nm; k++) {
+            BtlMember_PortGauges(BtlChar_Get(mates[k]), b);
+            if (b[0] * 2 < b[1]) {
+                low = 1;
+            }
+        }
+        want = BtlChar_GetFrame() >= 600 && low && Bt3TagTeam_TeamHealth(f % 2) < Bt3TagTeam_TeamHealth((f % 2) ^ 1);
     }
     for (row = 0; want && row < 3; row++) {
-        if (BtlFuse_CanAsk(f, row) == 0) {
+        if (BtlFuse_CanAsk(f, row, &mate) == 0) {
             return row;
         }
     }
@@ -2570,9 +2632,9 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
     if (f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
-    t = f ^ 2;
+    t = BtlFuse_AskerOf(f); /* (part 134: the teammate asking f; with 2 a side f ^ 2) */
     cpu = BtlCharApi_IsInputInjected(chr->objId);
-    if (t < 4 && sFuseState[t] == BTL_FUSE_ASKING && sFusePartner[t] == f) { /* (its teammate asks: the answer) */
+    if (t >= 0) { /* (its teammate asks: the answer) */
         s32 wait = BT3_FUSION_CPU_ACCEPT;
         {   /* BT3_TEST_FUSE_CPU_ACCEPT=<frames> (TESTING ONLY): a CPU teammate answers after that many frames, its AI on or
                off. (part 100) Without it, a CPU with its AI off (":noai") never accepts by itself. */
@@ -2605,12 +2667,13 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
        when the request was accepted, over the dance. A fusion of its team in progress -- asked, changing, fused,
        defusing, for either fighter -- takes every fusion input silently; "already used" is only for a new request after
        the team's fusion is over.) */
-    if (sFuseState[f] != BTL_FUSE_NONE || (t < 4 && sFuseState[t] != BTL_FUSE_NONE)) {
+    t = BtlFuse_MateBusy(f) - 1; /* (part 134: a teammate whose fusion is in progress, -1 none) */
+    if (sFuseState[f] != BTL_FUSE_NONE || t >= 0) {
         if (!cpu && dir >= 0 && BtlFuse_Trace()) {
             static s32 lastIgnored[TT_FIGHTER_MAX] = {-100, -100, -100, -100, -100, -100};
             if (BtlChar_GetFrame() - lastIgnored[f] > 1) {
                 printf("bt3: fusion: fighter %d's R3 + direction IGNORED: its team's fusion is in progress (state %d / %d), no notice, fight frame %d%c",
-                       (int)f, (int)sFuseState[f], (int)(t < 4 ? sFuseState[t] : -1), (int)BtlChar_GetFrame(), 10);
+                       (int)f, (int)sFuseState[f], (int)(t >= 0 ? sFuseState[t] : 0), (int)BtlChar_GetFrame(), 10);
             }
             lastIgnored[f] = BtlChar_GetFrame();
         }
@@ -2620,7 +2683,7 @@ s32 BtlFuse_PortInput(BtlActChr *chr, s32 dir) {
     if (row < 0) {
         return 0;
     }
-    why = BtlFuse_CanAsk(f, row);
+    why = BtlFuse_CanAsk(f, row, &t); /* (part 134: t = the teammate asked) */
     if (why < 0) {
         if (!cpu && BtlFuse_Trace()) {
             printf("bt3: fusion: fighter %d's R3 + direction ignored: not a pair the game fuses (or not a fusion matter now), fight frame %d%c",
