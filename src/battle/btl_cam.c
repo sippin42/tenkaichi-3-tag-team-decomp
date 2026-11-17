@@ -807,6 +807,15 @@ s32 BtlCam_GetPriorityView(void) {
             Bt3TagTeam_SeqCamera(Bt3TagTeam_ViewFighter(i))) {
             pri = 0;
         }
+        /* (part 126c: the counter Z / vanish war's cut -- one frame of priority at its vanishing attack -- stays in its
+           fighter's own view too; in a single view it flashed the extras' war over the player's screen) */
+        {
+            extern int Bt3TagTeam_WarCamera(int i);
+            if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() &&
+                Bt3TagTeam_WarCamera(Bt3TagTeam_ViewFighter(i))) {
+                pri = 0;
+            }
+        }
         /* (playtest 2026-11-09c: a knocked-out fighter's view shows another fighter's camera, with that camera's
            priority: a pre-cinematic of the watched fighter then had two views with priority, a tie, and the full
            screen went to the default view 0 instead of the cinematic. A spectating view never competes.) */

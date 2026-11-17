@@ -750,6 +750,15 @@ static int Bt3TagTeam_InWarAction(int i) {
     return (a >= 0x20 && a <= 0x23) || (a >= 0x2B && a <= 0x32) || a == 0x39 || (a >= 0x89 && a <= 0x8C) || a == 0xCA;
 }
 
+/* (part 126c, the user: a one-frame flash in a single view) 1 while fighter i is in an action of the counter Z / vanish war
+   (Bt3TagTeam_InWarAction). The war's vanishing attack (0x2D) raises its fighter's camera priority for one frame: in a
+   single view (1h) the whole screen showed that fighter's camera -- the two extras' war -- for that frame (BT3_TRACE_V0:
+   "full 1 drawn 2 prio 2" at each 0x2D). Its cuts stay in its own view, as a connected sequence's (btl_cam.c
+   BtlCam_GetPriorityView). Reading only. */
+int Bt3TagTeam_WarCamera(int i) {
+    return Bt3TagTeam_Enabled() && i >= 0 && i < 4 && i < BtlChar_GetCount() && Bt3TagTeam_InWarAction(i);
+}
+
 static void Bt3TagTeam_UpdateWarHold(void) {
     int i;
     if (Bt3TagTeam_TraceRush()) { /* (testing: a fighter in a war action, its opponent and its distance to each enemy) */
