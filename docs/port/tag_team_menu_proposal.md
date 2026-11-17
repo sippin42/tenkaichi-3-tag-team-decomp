@@ -596,6 +596,10 @@ Left (with my recommendation):
 - Main menu: the 4th line back ("Every fighter for themselves: / a free-for-all of four!").
 - SYNCTEST: 0 diffs (p54sync_on: 64 common / 0 diffs; p43sync_off: 78 common / 0 diffs).
 
+## 7j. Part 126: TAG TEAM OPTIONS > Partner mini HUD
+
+- New row "Partner mini HUD" On / Off (setting partner_hud, default On, in Restore defaults): the teammate's small panel in a single view; SELECT shows / hides it during the fight. Ten rows now (21 units apart, the Menu font at 0.66; prompts at y 310). Details: MINI_HUD_PROPOSAL.md section 6.
+
 ---
 
 ## Appendix: part 117's proposal (DISCARDED by the user, kept for reference)
