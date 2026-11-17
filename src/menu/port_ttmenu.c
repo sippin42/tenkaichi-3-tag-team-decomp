@@ -119,7 +119,7 @@ static const char *const kTtOptSay[TT_OPT_COUNT] = {
     "The fused fighter's stat buffs (also the|next fusion of a fight already going).",
     "A CPU teammate joins your beam struggles.",
     "The lone fighter of a 1 vs 2 gets armour|and stat buffs.",
-    "Your teammate's small panel when your|view fills the screen (SELECT: hide / show).",
+    "Your teammate's small panel when your|view fills the screen (L1 + Up: hide / show).",
     "Every option back to its first value.",
 };
 

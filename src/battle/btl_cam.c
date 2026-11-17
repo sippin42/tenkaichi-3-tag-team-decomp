@@ -1088,6 +1088,29 @@ s32 BtlCam_UpdateOverride(void) {
         ret = 1;
     }
 #ifdef PORT
+    {   /* BT3_TRACE_V0 (testing, part 126b): one line when view 0's eye jumps more than 300 units in a frame, or when the
+           view drawn full screen is not view 0: what a single-view player sees changing. Reading only. */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 on = -1;
+        static f32 lx, ly, lz;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_V0") != NULL;
+        }
+        if (on && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+            View *v0 = &gBtlCam->views[0].view;
+            f32 dx = v0->pos.x - lx, dy = v0->pos.y - ly, dz = v0->pos.z - lz;
+            if (dx * dx + dy * dy + dz * dz > 300.0f * 300.0f || (ret && BtlCam_PortCurView() != 0)) {
+                printf("bt3: v0: fight frame %d eye %.0f %.0f %.0f (moved %.0f) full %d drawn %d demo %d prio %d%c", (int)BtlChar_GetFrame(),
+                       v0->pos.x, v0->pos.y, v0->pos.z, __builtin_sqrtf(dx * dx + dy * dy + dz * dz), (int)ret,
+                       (int)BtlCam_PortCurView(), (int)DemoCam_IsActive(), (int)portPrio, 10);
+            }
+            lx = v0->pos.x;
+            ly = v0->pos.y;
+            lz = v0->pos.z;
+        }
+    }
     if (ret && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen()) {
         extern char *getenv(const char *);
         extern int printf(const char *, ...);

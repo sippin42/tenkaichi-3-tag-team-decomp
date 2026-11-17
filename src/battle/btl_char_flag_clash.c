@@ -1417,16 +1417,18 @@ void BtlClash_Update(void) {
         extern s32 atoi(const char *);
         extern s32 BtlChar_GetFrame(void);
         extern void Bt3TagTeam_SetClash(int a, int b);
-        static s32 ta = -2, tb, te;
+        static s32 ta = -2, tb, te, tf;
         if (ta == -2) {
             ta = getenv("BT3_TEST_CLASH") != NULL ? atoi(getenv("BT3_TEST_CLASH")) : -1;
             tb = getenv("BT3_TEST_CLASH_B") != NULL ? atoi(getenv("BT3_TEST_CLASH_B")) : -1;
             te = getenv("BT3_TEST_CLASH_EVERY") != NULL ? atoi(getenv("BT3_TEST_CLASH_EVERY")) : 0;
+            /* (part 126b) BT3_TEST_CLASH_C=1: the vanishing exchange instead (clash C, flag 0x62: actions 0xFB / 0xFC) */
+            tf = getenv("BT3_TEST_CLASH_C") != NULL ? 0x62 : 0x61;
         }
         if (ta >= 0 && tb >= 0 && te > 0 && BtlChar_GetFrame() % te == te - 1 && ta < BtlChar_GetCount() && tb < BtlChar_GetCount()) {
             Bt3TagTeam_SetClash(ta, tb);
-            BtlChar_SetFlag(BtlChar_Get(ta), 0x61);
-            BtlChar_SetFlag(BtlChar_Get(tb), 0x61);
+            BtlChar_SetFlag(BtlChar_Get(ta), tf);
+            BtlChar_SetFlag(BtlChar_Get(tb), tf);
         }
     }
 #endif

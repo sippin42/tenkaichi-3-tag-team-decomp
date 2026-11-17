@@ -1160,16 +1160,17 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
      - in a team fight with a teammate (not 1 vs 1, not the free-for-all, not the lone fighter of a 1 vs 2);
      - with the HUD's gauges shown, never while one view takes the screen for a cinematic, a dance or a transformation
        (Hud_PortQuadOn: the HUD's own rule), nor under the pause menu.
-   A knocked-out teammate: its panel (health 0) with "K.O." beside it. A teammate merged into a fusion: no panel.
+   A knocked-out teammate: its panel as the game draws it (health 0, its knocked-out look); no text of any kind on the
+   mini HUD (part 126b, the user). A teammate merged into a fusion: no panel.
    Settings (TAG TEAM OPTIONS "Partner mini HUD" = partner_hud 1 / 0; the look, plat settings file / environment):
    partner_hud_scale (percent of the HUD's size, 45; BT3_PHUD_SCALE), partner_hud_x / partner_hud_y (where its top left
-   is, in the 512 x 448 frame's units: 0 / 62; BT3_PHUD_X / BT3_PHUD_Y), partner_hud_alpha (percent, 100;
-   BT3_PHUD_ALPHA). SELECT shows / hides it during the fight (BtlInput_PortPhudSelect: a player's own pad), kept for the
-   rest of the fight; the next fight starts again from the setting. Presentation only. BT3_TRACE_PHUD: what it shows. */
-static s32 sPortPhudOn = 1;        /* shown (the setting, then SELECT) */
-static s32 sPortPhudFrame = -1;    /* the last fight frame whose SELECT was looked at (rewound frames are not again) */
+   is, in the 512 x 448 frame's units: 0 / 70 (part 126b: a gap under the player's panel); BT3_PHUD_X / BT3_PHUD_Y), partner_hud_alpha (percent, 100;
+   BT3_PHUD_ALPHA). L1 + Up shows / hides it during the fight (part 126b, the user's choice; BtlInput_PortPhudCombo: a
+   player's own pad; part 126's SELECT is the camera's again), kept for the rest of the fight; the next fight starts again from the setting. Presentation only. BT3_TRACE_PHUD: what it shows. */
+static s32 sPortPhudOn = 1;        /* shown (the setting, then L1 + Up) */
+static s32 sPortPhudFrame = -1;    /* the last picture whose L1 + Up was looked at (gGsFrame) */
 static s32 sPortPhudOwner = -1;    /* the fighter whose teammates are shown this frame, -1 none */
-static s32 sPortPhudScale = 45, sPortPhudX = 0, sPortPhudY = 62, sPortPhudAlpha = 100, sPortPhudTrace;
+static s32 sPortPhudScale = 45, sPortPhudX = 0, sPortPhudY = 70, sPortPhudAlpha = 100, sPortPhudTrace;
 static s32 sPortPhudSaid = -2;     /* (BT3_TRACE_PHUD: the last owner said) */
 
 static s32 Hud_PortPhudNum(const char *key, const char *env, s32 def, s32 lo, s32 hi) {
@@ -1186,7 +1187,7 @@ static void Hud_PortPhudInit(void) {
     sPortPhudOn = Hud_PortPhudNum("partner_hud", "BT3_PARTNER_HUD", 1, 0, 1);
     sPortPhudScale = Hud_PortPhudNum("partner_hud_scale", "BT3_PHUD_SCALE", 45, 20, 100);
     sPortPhudX = Hud_PortPhudNum("partner_hud_x", "BT3_PHUD_X", 0, -256, 512);
-    sPortPhudY = Hud_PortPhudNum("partner_hud_y", "BT3_PHUD_Y", 62, -224, 448);
+    sPortPhudY = Hud_PortPhudNum("partner_hud_y", "BT3_PHUD_Y", 70, -224, 448);
     sPortPhudAlpha = Hud_PortPhudNum("partner_hud_alpha", "BT3_PHUD_ALPHA", 100, 10, 100);
     sPortPhudTrace = getenv("BT3_TRACE_PHUD") != NULL;
     sPortPhudFrame = -1;
@@ -1194,24 +1195,27 @@ static void Hud_PortPhudInit(void) {
     sPortPhudSaid = -2;
 }
 
-/* Once a drawn frame (Hud_Draw): SELECT, then whose teammates the single view shows (-1: no mini HUD now). */
+/* Once a drawn frame (Hud_Draw): L1 + Up, then whose teammates the single view shows (-1: no mini HUD now). */
 static s32 Hud_PortPhudOwner(void) {
     extern int Bt3TagTeam_PortFollowed(void);
     extern int Bt3TagTeam_HasTeammate(int f);
-    extern s32 BtlInput_PortPhudSelect(void);
+    extern s32 BtlInput_PortPhudCombo(void);
     extern s32 BtlChar_GetFrame(void);
     extern int printf(const char *, ...);
+    extern unsigned gGsFrame;
     s32 v, full = -1, frame = BtlChar_GetFrame();
 
     if (!Hud_PortBankOn()) {
         return -1;
     }
-    if (frame > sPortPhudFrame) { /* (each fight frame once: a frame run again after a rewind does not toggle again) */
-        sPortPhudFrame = frame;
-        if (BtlInput_PortPhudSelect()) {
+    if ((s32)gGsFrame != sPortPhudFrame) { /* (once a picture shown: the pictures' count is never rewound, so a frame run
+                                             again after a rewind does not toggle again; it goes on under the fight's
+                                             freezes too, where the fight frame stands still and a press was missed) */
+        sPortPhudFrame = (s32)gGsFrame;
+        if (BtlInput_PortPhudCombo()) {
             sPortPhudOn = !sPortPhudOn;
             if (sPortPhudTrace) {
-                printf("bt3: partner hud: SELECT: %s, fight frame %d%c", sPortPhudOn ? "shown" : "hidden", (int)frame, 10);
+                printf("bt3: partner hud: L1 + Up: %s, fight frame %d%c", sPortPhudOn ? "shown" : "hidden", (int)frame, 10);
             }
         }
     }
@@ -1286,32 +1290,6 @@ static void Hud_PortPhudDraw(s32 b) {
     HudGfx_ClearAlpha();
     HudNode_Draw(gHud->gauge, 0);
     gPortHudAlpha = 128;
-    {   /* knocked out: "K.O." beside the panel, the game's font (red, a shadow) */
-        extern s32 BtlCtrl_IsTeamDead(s32 player);
-        extern s32 Font_GetCmdCount(void);
-        extern void Font_Flush(s32 first);
-        extern void Font_PushStyle(void);
-        extern void Font_PopStyle(void);
-        extern void Font_SetFlags(s32 flags);
-        extern void Font_SetScale(f32 scale);
-        extern void Font_SetAlign(s32 align);
-        extern void Font_SetColorRGBA(s32 r, s32 g, s32 b, s32 a);
-        extern void Font_SetShadowMode(s32 mode);
-        extern void Font_PrintAt(s32 x, s32 y, u16 *str);
-        static u16 sKo[] = {'K', '.', 'O', '.', 0};
-        if (BtlCtrl_IsTeamDead(b)) {
-            s32 font = Font_GetCmdCount();
-            Font_PushStyle();
-            Font_SetFlags(1);
-            Font_SetScale(1.5f * s);
-            Font_SetAlign(0);
-            Font_SetColorRGBA(0x80, 0x10, 0x10, sPortPhudAlpha * 128 / 100);
-            Font_SetShadowMode(0);
-            Font_PrintAt((s32)(gPortHudQuadOx + s * 196.0f), (s32)(gPortHudQuadOy + s * 14.0f), sKo);
-            Font_PopStyle();
-            Font_Flush(font);
-        }
-    }
     Hud_PortQuadEnd();
     sPortHudDrawBank = 0;
     Hud_ClearTexMarks();
