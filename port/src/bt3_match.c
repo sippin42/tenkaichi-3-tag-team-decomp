@@ -24,23 +24,25 @@ extern int printf(const char *fmt, ...);
 
 typedef struct {
     const char *name;
-    signed char ctrl[4]; /* 0..3 = controller 1..4, MATCH_CPU, MATCH_NONE */
+    signed char ctrl[TT_FIGHTER_MAX]; /* 0..3 = controller 1..4, MATCH_CPU, MATCH_NONE (part 129: slots 4 / 5 = the 3 vs 3) */
 } MatchPreset;
 
 static const MatchPreset kPresets[] = {
-    {"2v1", {0, 1, MATCH_CPU, MATCH_NONE}},          /* actors 0 + 2 vs 1 */
-    {"1v2", {0, 1, MATCH_NONE, MATCH_CPU}},          /* actor 0 vs 1 + 3 */
-    {"2v2", {0, 1, MATCH_CPU, MATCH_CPU}},           /* one human per side, each with a CPU partner */
-    {"2v2_4h", {0, 1, 2, 3}},                        /* two humans per side (controllers 1..4) */
-    {"team", {0, MATCH_CPU, 1, MATCH_CPU}},          /* two humans in team A against two CPU */
-    {"1h", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU}},    /* one human + CPU partner against two CPU */
-    {"com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},  /* COM vs COM, 2 vs 2 */
-    {"2v1_com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_NONE}},
-    {"1v2_com", {MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_CPU}},
+    {"2v1", {0, 1, MATCH_CPU, MATCH_NONE, MATCH_NONE, MATCH_NONE}},          /* actors 0 + 2 vs 1 */
+    {"1v2", {0, 1, MATCH_NONE, MATCH_CPU, MATCH_NONE, MATCH_NONE}},          /* actor 0 vs 1 + 3 */
+    {"2v2", {0, 1, MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_NONE}},           /* one human per side, each with a CPU partner */
+    {"2v2_4h", {0, 1, 2, 3, MATCH_NONE, MATCH_NONE}},                        /* two humans per side (controllers 1..4) */
+    {"team", {0, MATCH_CPU, 1, MATCH_CPU, MATCH_NONE, MATCH_NONE}},          /* two humans in team A against two CPU */
+    {"1h", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_NONE}},    /* one human + CPU partner against two CPU */
+    {"com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_NONE}},  /* COM vs COM, 2 vs 2 */
+    {"2v1_com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_NONE, MATCH_NONE}},
+    {"1v2_com", {MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_CPU, MATCH_NONE, MATCH_NONE}},
+    /* (part 129, SIX_ACTORS_RECON.md A2) COM vs COM, 3 vs 3: fighters 0 / 2 / 4 against 1 / 3 / 5 */
+    {"3v3_com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},
 };
 
 /* default characters per slot: Goku (Early), the attract demo's sixth pairing's rival, Krillin, Freeza (1st form) */
-static const int kDefaultChara[TT_FIGHTER_MAX] = {0, 0x1E, 25, 91, 0, 0}; /* (part 127: slots 4 / 5 unused yet) */
+static const int kDefaultChara[TT_FIGHTER_MAX] = {0, 0x1E, 25, 91, 0x1E, 25}; /* (part 129: slots 4 / 5 of a 3 vs 3) */
 
 static int sParsed;
 static int sOn;
@@ -93,14 +95,14 @@ static void Match_Parse(void) {
         sCtrl[i] = MATCH_NONE;
         sChara[i] = -1;
     }
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
         sCtrl[i] = kPresets[0].ctrl[i];
         sChara[i] = kDefaultChara[i];
         sCostume[i] = 0;
     }
     for (k = 0; k < (int)(sizeof(kPresets) / sizeof(kPresets[0])); k++) {
         if (Match_Eq(m, kPresets[k].name)) {
-            for (i = 0; i < 4; i++) {
+            for (i = 0; i < TT_FIGHTER_MAX; i++) {
                 sCtrl[i] = kPresets[k].ctrl[i];
             }
             break;
@@ -109,7 +111,7 @@ static void Match_Parse(void) {
     if (k == (int)(sizeof(kPresets) / sizeof(kPresets[0])) && !Match_Eq(m, "custom")) {
         printf("bt3: match: unknown preset \"%s\": 2v1 (see MATCH_SETUP_MODES.md)%c", m, 10);
     }
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < TT_FIGHTER_MAX; i++) { /* (part 129: BT3_SLOT4 / BT3_SLOT5 too) */
         char key[10] = "BT3_SLOT0";
         const char *s, *e;
         int c;
@@ -139,7 +141,7 @@ static void Match_Parse(void) {
         }
     }
     if (getenv("BT3_MATCH_AI") != 0 && strtol(getenv("BT3_MATCH_AI"), 0, 0) == 0) { /* (every CPU slot without input) */
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < TT_FIGHTER_MAX; i++) {
             sNoAi[i] = 1;
         }
     }
@@ -154,7 +156,17 @@ static void Match_Parse(void) {
            sCtrl[1] == MATCH_CPU ? "cpu" : sCtrl[1] == MATCH_NONE ? "none" : sCtrl[1] == 0 ? "p1" : sCtrl[1] == 1 ? "p2" : sCtrl[1] == 2 ? "p3" : "p4", sChara[1],
            sCtrl[2] == MATCH_CPU ? "cpu" : sCtrl[2] == MATCH_NONE ? "none" : sCtrl[2] == 0 ? "p1" : sCtrl[2] == 1 ? "p2" : sCtrl[2] == 2 ? "p3" : "p4", sChara[2],
            sCtrl[3] == MATCH_CPU ? "cpu" : sCtrl[3] == MATCH_NONE ? "none" : sCtrl[3] == 0 ? "p1" : sCtrl[3] == 1 ? "p2" : sCtrl[3] == 2 ? "p3" : "p4", sChara[3], 10);
+    if (sCtrl[4] != MATCH_NONE || sCtrl[5] != MATCH_NONE) { /* (part 129) */
+        printf("bt3: match: slot 4 %s %d, slot 5 %s %d (3 vs 3)%c",
+               sCtrl[4] == MATCH_CPU ? "cpu" : sCtrl[4] == MATCH_NONE ? "none" : "player", sChara[4],
+               sCtrl[5] == MATCH_CPU ? "cpu" : sCtrl[5] == MATCH_NONE ? "none" : "player", sChara[5], 10);
+    }
 }
+
+/* (part 129, SIX_ACTORS_RECON.md A2) the fighters a match setup asks for: 6 when slot 4 or 5 has a fighter (a 3 vs 3),
+   else 4. Not yet the fight's: Bt3TagTeam_FighterCount (the 4-fighter mode switch) and the allocation stay 4 until the
+   3 vs 3 engine pieces are in (A2, later steps). */
+int Bt3Match_FighterCount(void);
 
 /* 1 when the run was started with BT3_MATCH, or while a fight of the Tag Team menu is set up (Bt3Match_SetRuntime;
    Bt3Match_FromEnv tells the two apart). */
@@ -294,4 +306,8 @@ int Bt3Match_Chara(int f) {
 
 int Bt3Match_Costume(int f) {
     return Bt3Match_Active() && f >= 0 && f < TT_FIGHTER_MAX && sCostume[f] > 0 ? sCostume[f] : 0;
+}
+
+int Bt3Match_FighterCount(void) {
+    return Bt3Match_Present(4) || Bt3Match_Present(5) ? 6 : 4;
 }
