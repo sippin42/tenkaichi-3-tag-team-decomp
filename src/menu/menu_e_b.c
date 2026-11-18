@@ -31,7 +31,7 @@ extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus
 extern void Port_MenuMovie(int index);
 extern void Port_MenuFill(int on);
 /* (part 121) The Tag Team menu's fights (src/menu/port_ttmenu.c) choose their fighters here: each side shows and fills
-   only the slots its fighters use (PortTt_TeamMax, 2 at most), may end its team with PortTt_TeamMin members (2v1, 1v2,
+   only the slots its fighters use (PortTt_TeamMax, 2; 3 in "3 vs 3", part 139), may end its team with PortTt_TeamMin members (2v1, 1v2,
    1v1: the game's END with one member), and its choices are kept in the settings (tt_ts<side><member>_*), not in the
    duel's remembered team. Out of it (the duel's own team battle) the max is 5 and the min 1: the game's. */
 extern s32 PortTt_TeamActive(void);
@@ -45,6 +45,8 @@ extern void Port_SettingsWrite(void);
 extern s32 PortTt_SlotCtrl(s32 f);
 extern void PortTt_TeamJoinPoll(void);
 extern void PortTt_TeamOverlay(void);
+extern char *getenv(const char *); /* (part 139: BT3_TRACE_TTMENU's select lines) */
+extern int printf(const char *, ...);
 #define TS_TT_KEYS 5
 static const char *const kTsTtKey[TS_TT_KEYS] = { "col", "row", "form", "plate", "color" };
 
@@ -1544,10 +1546,10 @@ static Pad *TeamSel_PortPad(s32 i) {
     s32 s = i + gTeamSel->base;
     s32 k;
 
-    if (!PortTt_TeamActive() || s < 0 || s > 1 || gTeamSel->side[s]->cur != 1) {
+    if (!PortTt_TeamActive() || s < 0 || s > 1 || gTeamSel->side[s]->cur < 1 || gTeamSel->side[s]->cur > 2) {
         return &gPad[i];
     }
-    k = PortTt_SlotCtrl(s + 2);
+    k = PortTt_SlotCtrl(s + 2 * gTeamSel->side[s]->cur); /* (part 139: member 2 = slot s + 4, the COM until E1) */
     if (k < 0 || k >= PORT_PAD_COUNT || k == i) {
         return &gPad[i];
     }
@@ -2135,6 +2137,12 @@ f32 TeamSel_Input(s32 *result) {
                     }
                     TeamSel_SetTeamTex(CUR_N);
                     TeamSel_ClipGoto(CUR_N + 1, CUR_N, TEAMSEL_CLIP_TEAM, "fl_on_start");
+#ifdef PORT
+                    if (PortTt_TeamActive() && getenv("BT3_TRACE_TTMENU") != NULL) { /* (part 139, testing) */
+                        printf("bt3: ttmenu: select: side %d has %d members (last chara %d), cursor %d%c", (int)CUR_N,
+                               (int)CUR_SIDE->memberCount, (int)CUR_SIDE->member[CUR_SIDE->memberCount - 1].chara, (int)CUR_SIDE->cur, 10);
+                    }
+#endif
                     if (CUR_SIDE->cur == TS_CUR_MENU) {
                         CUR_SIDE->chara = CUR_SIDE->member[0].chara;
                         TeamSel_RequestFace(CUR_N);
@@ -2219,6 +2227,11 @@ f32 TeamSel_Input(s32 *result) {
                     } else if (CUR_SIDE->memberCount != 0) {
 #endif
                         /* the team is complete */
+#ifdef PORT
+                        if (PortTt_TeamActive() && getenv("BT3_TRACE_TTMENU") != NULL) { /* (part 139, testing) */
+                            printf("bt3: ttmenu: select: side %d complete with %d members%c", (int)CUR_N, (int)CUR_SIDE->memberCount, 10);
+                        }
+#endif
                         Flash_GotoLabel(&gTeamSel->flash[CUR_N + 1], "fl_out", 1);
                         TeamSel_ClipGoto(CUR_N + 1, CUR_N, TEAMSEL_CLIP_TEAM, "fl_ok");
                         CUR_SIDE->state = TEAMSEL_ST_DONE;
@@ -2490,12 +2503,17 @@ s32 TeamSel_Run(s32 section) {
         if (PortTt_TeamActive()) {
             /* (part 121) the Tag Team menu's fight: split screen (the views by who is human, bt3_tagteam.c), each
                side's leader on its pad or the CPU, its partner (member 1) the match setup's slot 2 / 3 */
-            s32 count[2], chara2[2], costume2[2];
+            /* (part 139) members 1 / 2 = fighters 2..5 (index f - 2; fighter f = side f % 2, member f / 2); count up to
+               the side's slots (PortTt_TeamMax: 3 in "3 vs 3") */
+            s32 count[2], chara2[4], costume2[4];
 
             for (i = 0; i < TEAMSEL_SIDES; i++) {
-                count[i] = gTeamSel->side[i]->memberCount < 2 ? gTeamSel->side[i]->memberCount : 2;
-                chara2[i] = count[i] >= 2 ? gTeamSel->side[i]->member[1].chara : -1;
-                costume2[i] = count[i] >= 2 ? gTeamSel->side[i]->member[1].color : 0;
+                count[i] = gTeamSel->side[i]->memberCount < PortTt_TeamMax(i) ? gTeamSel->side[i]->memberCount : PortTt_TeamMax(i);
+            }
+            for (i = 0; i < 4; i++) {
+                s32 s = i & 1, m = 1 + i / 2;
+                chara2[i] = count[s] > m ? gTeamSel->side[s]->member[m].chara : -1;
+                costume2[i] = count[s] > m ? gTeamSel->side[s]->member[m].color : 0;
             }
             BattleSetup_SetRule(1, 0, bgm, timeLimit, gSaveData->rule[2], gTeamSel->stage->stage,
                                 gSaveData->rule[5] ^ 1);

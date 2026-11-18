@@ -25,7 +25,14 @@
 s32 gPortTtMenu; /* set by the main menu's item, cleared when the main menu is set up again */
 s32 gPortTtFight = -1; /* (part 121) the mode chosen (branch * 3 + row) for the team select and the fight, -1 none */
 void PortTt_KeepDuelProg(void);
-static s32 sTtJoin[4] = {-1, -1, -1, -1}; /* (part 122) the pad that joined into slot f, -1 none (until another mode is chosen) */
+#define TT_SLOTS 6 /* (part 139) the match setup's slots: fighters 0..5 (a 3 vs 3: members 2 = fighters 4 / 5) */
+static s32 sTtJoin[TT_SLOTS] = {-1, -1, -1, -1, -1, -1}; /* (part 122) the pad that joined into slot f, -1 none (until another mode is chosen) */
+static void PortTt_JoinClear(void) {
+    s32 f;
+    for (f = 0; f < TT_SLOTS; f++) {
+        sTtJoin[f] = -1;
+    }
+}
 
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
@@ -56,7 +63,7 @@ typedef struct TtMode {
 } TtMode;
 
 /* (part 124, the user's decision: fixed leaders + START to join) 1P VS COM has no window (its plate goes straight to
-   the character select); 1P VS 2P is Players vs Players; the free-for-all (part 125) and 3 vs 3 stay grey. */
+   the character select); 1P VS 2P is Players vs Players; the free-for-all (part 125); COM VS COM 3 vs 3 (part 139). */
 static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
     { /* 1P VS COM: no window (one mode: players against the COM) */
         {"Players vs COM", "You lead your team against the COM.|Friends join your team: START.", 1},
@@ -71,7 +78,7 @@ static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
     { /* COM VS COM */
         {"Team", "Two COM teams, up to two fighters a side.", 1},
         {"Free-for-all", "Two to four COM, each on its own.|Last one standing!", 1},
-        {"3 vs 3", "Coming later.|(more than four fighters)", 0},
+        {"3 vs 3", "Two COM teams of three fighters.|Controller 1 picks all six.", 1}, /* (part 139) */
     },
 };
 /* The plates' lines in the message window (the guides' voiced lines are the duel's: not said here). */
@@ -327,7 +334,7 @@ static void PortTt_StartFight(s32 b, s32 r) {
     Port_SettingsWrite();
     PortTt_KeepDuelProg();
     if (gPortTtFight != b * TT_ROWS + r) { /* (part 122: a new mode: nobody has joined it) */
-        sTtJoin[0] = sTtJoin[1] = sTtJoin[2] = sTtJoin[3] = -1;
+        PortTt_JoinClear();
     }
     gPortTtFight = b * TT_ROWS + r;
     DUEL_PROG->versus = b;
@@ -721,20 +728,31 @@ s32 PortTt_DuelKeepsCursors(void) {
    slots a side are shown and chosen). In the team select a side is picked by the pad the game's "players" gives it
    (0: pad 0 picks both, 1: pad 0 side A and pad 1 side B, 2: pad 0 both): the CPU allies / rivals of a side by the
    human who picks that side. A side ended with one member plays one fighter (its slot 2 / 3 has no fighter). */
-static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][4] = {
-    {{0, 9, 9, 9}, {0, 9, 9, 9}, {0, 9, 9, 9}},  /* 1P VS COM: player 1 leads team A, team B the COM (part 124) */
-    {{0, 1, 9, 9}, {0, 1, 2, 3}, {0, 1, 9, 9}},  /* 1P VS 2P: players 1 / 2 lead teams A / B (fixed); the free-for-all:
-                                                     fighter n on controller n + 1, fixed (part 125) */
-    {{9, 9, 9, 9}, {9, 9, 9, 9}, {9, 9, 9, 9}},  /* COM VS COM: Team */
+/* (part 139) six slots: fighters 4 / 5 (members 2 of teams A / B) only exist in a mode of 3 a side (kTtTeamMax), and
+   are always the COM (a human there needs parts D1 / E1: SIX_ACTORS_RECON.md). */
+static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][TT_SLOTS] = {
+    {{0, 9, 9, 9, 9, 9}, {0, 9, 9, 9, 9, 9}, {0, 9, 9, 9, 9, 9}},  /* 1P VS COM: player 1 leads team A, team B the COM (part 124) */
+    {{0, 1, 9, 9, 9, 9}, {0, 1, 2, 3, 9, 9}, {0, 1, 9, 9, 9, 9}},  /* 1P VS 2P: players 1 / 2 lead teams A / B (fixed); the
+                                                                       free-for-all: fighter n on controller n + 1, fixed (part 125) */
+    {{9, 9, 9, 9, 9, 9}, {9, 9, 9, 9, 9, 9}, {9, 9, 9, 9, 9, 9}},  /* COM VS COM: Team, free-for-all, 3 vs 3 */
 };
+/* (part 139) the slots a side shows and may fill (its fighters): 2, or 3 in COM VS COM's "3 vs 3". 1P VS COM stays at
+   2 until part D1 (one human with two CPU allies against three CPU: the view / prompts / mini HUD of fighter 0's side
+   for three); BT3_TT_1PCOM_MAX=3 (testing only) lets its select show 3 a side. */
+static const signed char kTtTeamMax[TT_BRANCHES][TT_ROWS] = {
+    {2, 2, 2},
+    {2, 2, 2},
+    {2, 2, 3},
+};
+#define TT_IS_3V3_ROW(b, r) ((b) == 2 && (r) == 2) /* COM VS COM "3 vs 3": each side ends with its three */
 /* (parts 122 / 124) START to join: the COM slots a player with a controller of their own may take in the team select
    (the CPU partner becomes that player's): 1P VS COM -> player 1's partner (players 2..4 may join); Players vs Players
    -> team A's partner, then team B's (players 3 / 4: players 1 / 2 are the fixed leaders); a freed place goes to the
    next one who joins, A first. COM VS COM: none. */
-static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][4] = {
-    {{0, 0, 1, 0}, {0, 0, 1, 0}, {0, 0, 1, 0}},  /* 1P VS COM: player 1's partner */
-    {{0, 0, 1, 1}, {0, 0, 0, 0}, {0, 0, 0, 0}},  /* Players vs Players: team A's partner, then team B's */
-    {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][TT_SLOTS] = {
+    {{0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}},  /* 1P VS COM: player 1's partner (member 2 never: E1) */
+    {{0, 0, 1, 1, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},  /* Players vs Players: team A's partner, then team B's */
+    {{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},
 };
 /* Which controllers (pads) may join, a bit each: 1P VS COM players 2..4, Players vs Players 3 / 4 (players 1 / 2 lead). */
 static const unsigned char kTtJoinPads[TT_BRANCHES] = {0x0E, 0x0C, 0x00};
@@ -747,7 +765,6 @@ s32 PortTt_TeamFfa(void) {
 static s32 sTtJoinSaid;                    /* frames the last "joined" / "left" notice is still shown */
 static s32 sTtJoinSaidSide;
 static char sTtJoinText[40];
-#define TT_TEAM_MAX 2
 extern void BattleSetup_SetSide(s32 sideNo, s32 control, s32 pad, s32 memberCount, s32 unk1FC, s32 unk200, s32 lead,
                                 void *bits);
 
@@ -774,7 +791,7 @@ void PortTt_MainMenuInit(void) {
         DUEL_PROG->battleType = sTtKeptType;
     }
     gPortTtFight = -1;
-    sTtJoin[0] = sTtJoin[1] = sTtJoin[2] = sTtJoin[3] = -1;
+    PortTt_JoinClear();
     Bt3Match_ClearRuntime();
 }
 
@@ -792,8 +809,18 @@ s32 PortTt_TeamMax(s32 side) {
     }
     /* (part 125b) the free-for-all too: two slots a bar (top: fighters 0 / 2 = controllers 1 / 3, bottom: fighters 1 / 3
        = controllers 2 / 4), each player its own; 2..4 fighters. (Part 125 capped the bottom bar at one while the top had
-       fewer than two: the select hides the slots past this once, when it opens, so the bottom's second never showed.) */
-    return TT_TEAM_MAX;
+       fewer than two: the select hides the slots past this once, when it opens, so the bottom's second never showed.)
+       (part 139) COM VS COM "3 vs 3": three a bar (fighters 0 / 2 / 4 top, 1 / 3 / 5 bottom). */
+    if (gPortTtFight / TT_ROWS == 0) {
+        static s32 env = -1;
+        if (env < 0) {
+            env = getenv("BT3_TT_1PCOM_MAX") != NULL && atoi(getenv("BT3_TT_1PCOM_MAX")) == 3 ? 3 : 0;
+        }
+        if (env == 3) {
+            return 3;
+        }
+    }
+    return kTtTeamMax[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS];
 }
 
 /* (part 124) the fewest: a fighter for every human of the side (its leader and who joined it), at least 1 */
@@ -803,18 +830,21 @@ s32 PortTt_TeamMin(s32 side) {
     if (!PortTt_TeamActive() || side < 0 || side > 1 || PortTt_TeamFfa()) {
         return 1; /* (part 125: a free-for-all has 2..4 fighters: one a side at least, its second slot as wanted) */
     }
-    for (f = side; f < 4; f += 2) {
+    if (TT_IS_3V3_ROW(gPortTtFight / TT_ROWS, gPortTtFight % TT_ROWS)) {
+        return 3; /* (part 139) "3 vs 3": END once the side has its three (two a side is the Team row) */
+    }
+    for (f = side; f < TT_SLOTS; f += 2) {
         n += PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3;
     }
     return n > 1 ? n : 1;
 }
 
-/* The pad that plays slot f (0..3; 9 the CPU), for the team select's own use (-1 outside it): the mode's, or the player
-   who joined it (part 122). */
+/* The pad that plays slot f (0..5, part 139; 9 the CPU), for the team select's own use (-1 outside it): the mode's, or
+   the player who joined it (part 122). */
 s32 PortTt_SlotCtrl(s32 f) {
     s32 c;
 
-    if (!PortTt_TeamActive() || f < 0 || f > 3) {
+    if (!PortTt_TeamActive() || f < 0 || f >= TT_SLOTS) {
         return -1;
     }
     c = kTtCtrl[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS][f];
@@ -844,7 +874,7 @@ void PortTt_TeamJoinPoll(void) {
             continue; /* (part 124: the leaders 1 / 2 of Players vs Players are fixed) */
         }
         mine = -1;
-        for (f = 0; f < 4; f++) {
+        for (f = 0; f < TT_SLOTS; f++) {
             if (PortTt_SlotCtrl(f) == k) {
                 mine = f;
             }
@@ -858,9 +888,9 @@ void PortTt_TeamJoinPoll(void) {
             Snd_PlaySe(1, 2);
             printf("bt3: ttmenu: player %d left slot %d (back to the COM)%c", (int)k + 1, (int)mine, 10);
         } else if (mine < 0) {
-            for (f = 0; f < 4 && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0); f++) {
+            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0); f++) {
             }
-            if (f == 4) { /* (part 124) every place it could take is taken */
+            if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (part 139: members 2 never, until E1) */
                 Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
                 sTtJoinSaidSide = b == 0 ? 0 : 1;
                 sTtJoinSaid = 90;
@@ -897,7 +927,7 @@ void PortTt_TeamOverlay(void) {
         f32 x = side == 0 ? 22.0f : 278.0f;
         s32 free = 0;
 
-        for (f = side; f < 4; f += 2) {
+        for (f = side; f < TT_SLOTS; f += 2) {
             free |= kTtJoinable[b][r][f] && sTtJoin[f] < 0;
         }
         if (sTtJoinSaid > 0 && sTtJoinSaidSide == side) {
@@ -913,24 +943,29 @@ void PortTt_TeamOverlay(void) {
 
 /* TeamSel_Run, the battle written: each side's leader human (control 0, its pad) or CPU (control 2), split screen (the
    views by who is human: bt3_tagteam.c), and the match setup's slots for the fight (Bt3Match_SetRuntime): a side of one
-   member has no fighter in its slot 2 / 3. count / chara2 / costume2: the team select's sides (member 1's choice). */
+   member has no fighter in its slot 2 / 3. count: the team select's sides' members; chara2 / costume2: the choices of
+   fighters 2..5 (index f - 2: fighter f = side f % 2, member f / 2; part 139: members 2 = fighters 4 / 5). */
 void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2, s32 levelSetting, s32 *handicap) {
     extern void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level);
-    int ctrl[4], chara[4], costume[4];
+    int ctrl[TT_SLOTS], chara[TT_SLOTS], costume[TT_SLOTS];
     s32 f;
 
-    {   /* (part 125: the slots shown are the fighters: a second member past PortTt_TeamMax is not one) */
+    {   /* (part 125: the slots shown are the fighters: a member past PortTt_TeamMax is not one) */
         s32 i;
         for (i = 0; i < 2; i++) {
             ((s32 *)count)[i] = count[i] < PortTt_TeamMax(i) ? count[i] : PortTt_TeamMax(i);
         }
     }
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < TT_SLOTS; f++) {
+        s32 member = f / 2;
         ctrl[f] = PortTt_SlotCtrl(f) >= 0 ? PortTt_SlotCtrl(f) : 9;
-        chara[f] = f >= 2 && count[f - 2] >= 2 ? chara2[f - 2] : -1;
+        chara[f] = f >= 2 && count[f & 1] > member ? chara2[f - 2] : -1;
         costume[f] = f >= 2 ? costume2[f - 2] : 0;
-        if (f >= 2 && count[f - 2] < 2) {
+        if (f >= 2 && count[f & 1] <= member) {
             ctrl[f] = -1;
+        }
+        if (f >= 4 && ctrl[f] != -1) {
+            ctrl[f] = 9; /* (part 139: members 2 are the COM until E1) */
         }
     }
     for (f = 0; f < 2; f++) {

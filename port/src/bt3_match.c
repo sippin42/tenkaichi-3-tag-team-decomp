@@ -252,15 +252,25 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
     if ((sOn && !sRuntime) || Port_NetSession()) {
         return;
     }
-    for (i = 4; i < TT_FIGHTER_MAX; i++) { /* (part 128: slots 4 / 5: no fighter) */
-        sCtrl[i] = MATCH_NONE;
-        sChara[i] = -1;
-    }
-    for (i = 0; i < 4; i++) {
+    /* (part 139) six slots (ctrl / chara / costume of fighters 0..5; the 3 vs 3's members 2 = slots 4 / 5). Slots 4 / 5
+       are the COM whatever is asked (a human there needs parts D1 / E1), and a slot 4 / 5 with a fighter makes slot
+       2 / 3 have one (a side's members are filled in order), as BT3_SLOT4 / 5 do (Match_Parse). */
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
         sCtrl[i] = ctrl[i] == 9 ? MATCH_CPU : ctrl[i] < 0 ? MATCH_NONE : ctrl[i];
         sChara[i] = chara[i];
         sCostume[i] = costume[i];
         sNoAi[i] = 0;
+        if (i >= 4 && sCtrl[i] != MATCH_NONE) {
+            sCtrl[i] = MATCH_CPU;
+        }
+    }
+    for (i = 2; i < 4; i++) {
+        if (sCtrl[i] == MATCH_NONE && sCtrl[i + 2] != MATCH_NONE) {
+            sCtrl[i] = MATCH_CPU;
+            if (sChara[i] < 0) {
+                sChara[i] = kDefaultChara[i];
+            }
+        }
     }
     sRuntimeLevel = level;
     sOn = 1;
@@ -268,6 +278,10 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
     Bt3TagTeam_PortMatchChanged();
     printf("bt3: match: Tag Team menu: slot 0 %d, slot 1 %d, slot 2 %d (chara %d), slot 3 %d (chara %d), CPU level %d"
            " (pad number, 9 CPU, -1 none)%c", ctrl[0], ctrl[1], ctrl[2], chara[2], ctrl[3], chara[3], level, 10);
+    if (sCtrl[4] != MATCH_NONE || sCtrl[5] != MATCH_NONE) {
+        printf("bt3: match: Tag Team menu: slot 4 %d (chara %d), slot 5 %d (chara %d) (3 vs 3)%c", sCtrl[4] == MATCH_CPU ? 9 : -1,
+               sChara[4], sCtrl[5] == MATCH_CPU ? 9 : -1, sChara[5], 10);
+    }
 }
 
 void Bt3Match_ClearRuntime(void) {
