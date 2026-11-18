@@ -71,7 +71,7 @@ static const TtMode kTtModes[TT_BRANCHES][TT_ROWS] = {
         {"", "", 0},
     },
     { /* 1P VS 2P: players against players */
-        {"Players vs Players", "Players 1 and 2 lead a team each.|Players 3 and 4 join: START.", 1},
+        {"Players vs Players", "Players 1 and 2 lead teams of up to 3.|Players 3 and 4 join: START.", 1}, /* (part 145) */
         {"Free-for-all", "Every player on their own: 2 to 4,|controllers 1 to 4. Last one standing!", 1},
         {"", "", 0},
     },
@@ -740,9 +740,13 @@ static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][TT_SLOTS] = {
    COM: 3 a side -- player 1 with up to two allies (a friend who joined takes the first, START; the second is always the
    COM until E1) against one to three COM, END to stop a side early as before. BT3_TT_1PCOM_MAX=2 (testing only) gives
    it back its 2 a side of parts 124..139. */
+/* (part 145, E1) Players vs Players: 3 a side too -- leaders players 1 / 2 (fighters 0 / 1), players 3 / 4 join as
+   members 1 (fighters 2 / 3: A first, then B), members 2 (fighters 4 / 5) are always the COM: humans need a view and the
+   views are fighters 0..3 (team = fighter % 2), so at most two humans a team, four in all. BT3_TT_PVP_MAX=2 (testing
+   only) gives it back its 2 a side of parts 124..144. The free-for-all row keeps 2 a bar (fighter n = controller n + 1). */
 static const signed char kTtTeamMax[TT_BRANCHES][TT_ROWS] = {
     {3, 3, 3},
-    {2, 2, 2},
+    {3, 2, 2},
     {2, 2, 3},
 };
 #define TT_IS_3V3_ROW(b, r) ((b) == 2 && (r) == 2) /* COM VS COM "3 vs 3": each side ends with its three */
@@ -751,7 +755,7 @@ static const signed char kTtTeamMax[TT_BRANCHES][TT_ROWS] = {
    -> team A's partner, then team B's (players 3 / 4: players 1 / 2 are the fixed leaders); a freed place goes to the
    next one who joins, A first. COM VS COM: none. */
 static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][TT_SLOTS] = {
-    {{0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}},  /* 1P VS COM: player 1's partner (member 2 never: E1) */
+    {{0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}},  /* 1P VS COM: player 1's partner (member 2 never: no view, part 145) */
     {{0, 0, 1, 1, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},  /* Players vs Players: team A's partner, then team B's */
     {{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},
 };
@@ -818,6 +822,15 @@ s32 PortTt_TeamMax(s32 side) {
             env = getenv("BT3_TT_1PCOM_MAX") != NULL && atoi(getenv("BT3_TT_1PCOM_MAX")) == 2 ? 2 : 0;
         }
         if (env == 2) {
+            return 2;
+        }
+    }
+    if (gPortTtFight == TT_ROWS) { /* (part 145) Players vs Players */
+        static s32 envp = -1;
+        if (envp < 0) {
+            envp = getenv("BT3_TT_PVP_MAX") != NULL && atoi(getenv("BT3_TT_PVP_MAX")) == 2 ? 2 : 0;
+        }
+        if (envp == 2) {
             return 2;
         }
     }
@@ -891,7 +904,7 @@ void PortTt_TeamJoinPoll(void) {
         } else if (mine < 0) {
             for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0); f++) {
             }
-            if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (part 139: members 2 never, until E1) */
+            if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (members 2 never: no view, part 145) */
                 Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
                 sTtJoinSaidSide = b == 0 ? 0 : 1;
                 sTtJoinSaid = 90;
@@ -966,7 +979,7 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
             ctrl[f] = -1;
         }
         if (f >= 4 && ctrl[f] != -1) {
-            ctrl[f] = 9; /* (part 139: members 2 are the COM until E1) */
+            ctrl[f] = 9; /* (part 139: members 2 are the COM; part 145: always, they have no view) */
         }
     }
     for (f = 0; f < 2; f++) {
