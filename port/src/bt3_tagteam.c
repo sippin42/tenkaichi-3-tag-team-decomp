@@ -939,10 +939,12 @@ int Bt3TagTeam_IsShielded(int who, int by) {
 }
 
 static void Bt3TagTeam_AiReset(void); /* (part 103, below) */
+static void Bt3TagTeam_DeathReset(void); /* (part 135, below) */
 void Bt3TagTeam_ResetTargets(void) {
     extern void BtlChar_PortWinClear(void);
     int i;
     Bt3TagTeam_AiReset();
+    Bt3TagTeam_DeathReset();
     BtlChar_PortWinClear(); /* (the final scenes' shown fighter, btl_seq.c) */
     for (i = 0; i < TT_FIGHTER_MAX; i++) { /* (part 130: 4 / 5 too) */
         sTarget[i] = -1;
@@ -1796,8 +1798,64 @@ static int Bt3TagTeam_NextStanding(int self, int from, int step) {
     return -1;
 }
 
+/* (part 135, 3v3 B2, user decision 2: a revive is for the teammate who died FIRST; random -- the game's Rand_Range -- when
+   two died in the same frame) The order of the knock-outs: sDeathKey[f] > 0 while fighter f is knocked out (a smaller
+   key died earlier), 0 standing. Kept once a fight frame here (sim state, this file's statics are saved / rewound),
+   cleared per fight (Bt3TagTeam_ResetTargets). The random draw is made only in a fight of more than 4 fighters (two
+   teammates of one team knocked out in the same frame, the only case with a choice), so every 2 vs 2 draws nothing. */
+static int sDeathKey[TT_FIGHTER_MAX], sDeathNext;
+
+static void Bt3TagTeam_DeathReset(void) {
+    int f;
+    for (f = 0; f < TT_FIGHTER_MAX; f++) {
+        sDeathKey[f] = 0;
+    }
+    sDeathNext = 0;
+}
+
+int Bt3TagTeam_DeathKey(int f) {
+    return f >= 0 && f < TT_FIGHTER_MAX ? sDeathKey[f] : 0;
+}
+
+static void Bt3TagTeam_UpdateDeaths(void) {
+    extern unsigned Rand_Range(unsigned n);
+    extern char *getenv(const char *name);
+    extern int printf(const char *, ...);
+    extern int BtlChar_GetFrame(void);
+    int f, team, k, fresh[TT_FIGHTER_MAX], n;
+    if (!Bt3TagTeam_Enabled()) {
+        return;
+    }
+    for (f = 0; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f++) {
+        if (sDeathKey[f] > 0 && !Bt3TagTeam_IsOut(f)) {
+            sDeathKey[f] = 0; /* (up again: revived, or "fight again") */
+        }
+    }
+    for (team = 0; team < 2; team++) {
+        n = 0;
+        for (f = team; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f += 2) {
+            if (sDeathKey[f] == 0 && !Bt3TagTeam_Absent(f) && Bt3TagTeam_IsOut(f)) {
+                fresh[n++] = f;
+            }
+        }
+        if (n >= 2 && BtlChar_GetCount() > 4) { /* (a tie: a random order, the game's generator) */
+            int first = (int)Rand_Range((unsigned)n), t = fresh[0];
+            fresh[0] = fresh[first];
+            fresh[first] = t;
+            if (getenv("BT3_TRACE_REVIVE") != 0) {
+                printf("bt3: revive: fighters of team %d knocked out in the same frame: fighter %d drawn first, fight frame %d%c", team,
+                       fresh[0], BtlChar_GetFrame(), 10);
+            }
+        }
+        for (k = 0; k < n; k++) {
+            sDeathKey[fresh[k]] = ++sDeathNext;
+        }
+    }
+}
+
 void Bt3TagTeam_UpdateSpectators(void) {
     int f;
+    Bt3TagTeam_UpdateDeaths(); /* (part 135) */
     for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130) */
         if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !(Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Ffa()) ||
             Bt3TagTeam_Absent(f) || !Bt3TagTeam_IsOut(f)) { /* (part 125: in a free-for-all every knocked-out fighter watches) */

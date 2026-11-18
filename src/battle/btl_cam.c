@@ -988,7 +988,7 @@ s32 BtlCam_PortViewShowsDemo(s32 v) {
    cinematic of pair a / b: its quadrant shows the cinematic as the victim's does. */
 static s32 BtlCam_PortSecondVictim(s32 w, s32 a, s32 b) {
     extern int Bt3TagTeam_AssistCine(int f), Bt3TagTeam_AssistOf(int f);
-    return w >= 0 && w < 4 && Bt3TagTeam_AssistCine(w) == 2 && (Bt3TagTeam_AssistOf(w) == a || Bt3TagTeam_AssistOf(w) == b);
+    return w >= 0 && w < 6 && Bt3TagTeam_AssistCine(w) == 2 && (Bt3TagTeam_AssistOf(w) == a || Bt3TagTeam_AssistOf(w) == b); /* (part 135: 4 / 5 too) */
 }
 #define BTLCAM_QUAD_SCREEN_DIST 433.0f
 static void BtlCam_PortDemoFov(View *view, s32 v, s32 on) {

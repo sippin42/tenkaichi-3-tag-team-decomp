@@ -1637,6 +1637,17 @@ static void BtlAct_PortCineVictim(BtlActChr *chr, s32 f, s32 victim) {
        the other side) */
     /* (part 90: a safe spot -- the other side when this one is outside the stage or has no floor; never below the
        floor) */
+    {   /* (part 135, 3v3 B2: two losing assistants of one victim) the second one stands on the other side of the victim; with
+           one (every 2 vs 2) nothing changes */
+        extern int Bt3TagTeam_AssistOf(int a), Bt3TagTeam_AssistCine(int f);
+        s32 g;
+        for (g = 0; g < f; g++) {
+            if (Bt3TagTeam_AssistCine(g) == 2 && Bt3TagTeam_AssistOf(g) == victim) {
+                sPortSpotSide[f] = -sPortSpotSide[g];
+                break;
+            }
+        }
+    }
     BtlAct_PortSafeSpot(chr, &vp, -d.z, d.x, right, d.x, d.z, back, vp.y - up, &sPortSpotSide[f], &p);
     BtlChar_PortWarp(chr, &p);
     if (Bt3TagTeam_AssistFrame(f) % 30 == 0) {
@@ -1747,6 +1758,19 @@ static s32 BtlAct_PortAssist(BtlActChr *chr) {
         /* (beside the teammate: 70 units to its side, 15 behind it, at its height; part 90: the other side when this one
            is outside the stage or has no floor, never below the floor) */
         sPortSpotSide[f] = 1;
+        {   /* (part 135, 3v3 B2, user decision 1: every teammate may assist) a second assistant of the same fighter takes the
+               side the first one did not; with one assistant (every 2 vs 2) side +1 as before */
+            extern int Bt3TagTeam_AssistFrame(int a), Bt3TagTeam_AssistOf(int a);
+            extern s32 BtlChar_GetCount(void);
+            s32 g;
+            for (g = 0; g < TT_FIGHTER_MAX && g < BtlChar_GetCount(); g++) {
+                if (g != f && Bt3TagTeam_AssistOf(g) == ally &&
+                    (Bt3TagTeam_AssistFrame(g) > 8 || (g < f && Bt3TagTeam_AssistFrame(g) >= 8))) { /* (placed before, or earlier this frame) */
+                    sPortSpotSide[f] = -sPortSpotSide[g];
+                    break;
+                }
+            }
+        }
         BtlAct_PortSafeSpot(chr, &a, d.z, -d.x, 70.0f, d.x, d.z, 15.0f, a.y, &sPortSpotSide[f], &p);
         BtlChar_PortWarp(chr, &p);
         BtlAct_PortSpotCheck(chr, f, sPortSpotHow == 0 ? "reappears (its side)" : sPortSpotHow == 1 ? "reappears (the OTHER side)" : "reappears (neither side fits: pulled inside)", &p);
@@ -1927,16 +1951,22 @@ static void BtlRevive_Gauges(s32 f, char *out) {
             (int)(g[2] / 20000), (int)(g[2] % 20000 / 2000), (int)g[4], (int)g[5], (int)(g[4] / 100000), (int)(g[4] % 100000 / 10000));
 }
 
-/* (part 134) Which of the teammates mates[0..n) a revive is for: a knocked-out one not merged in a fusion, the first in
-   fighter order; -1 none. */
+/* (part 134) Which of the teammates mates[0..n) a revive is for: a knocked-out one not merged in a fusion; part 135 (user
+   decision 2) the one knocked out FIRST (bt3_tagteam.c Bt3TagTeam_DeathKey: the order of the knock-outs, a random draw
+   for two in the same frame), else the first in fighter order; -1 none. With 2 a side: the only teammate, as before. */
 static s32 BtlRevive_PickBody(const s32 *mates, s32 n) {
-    s32 k;
+    extern int Bt3TagTeam_DeathKey(int f);
+    s32 k, best = -1, bestKey = 0, key;
     for (k = 0; k < n; k++) {
         if (BtlChar_IsDead(BtlChar_Get(mates[k])) && !BtlFuse_PortMerged(mates[k])) {
-            return mates[k];
+            key = Bt3TagTeam_DeathKey(mates[k]);
+            if (best < 0 || (key > 0 && (bestKey == 0 || key < bestKey))) {
+                best = mates[k];
+                bestKey = key;
+            }
         }
     }
-    return -1;
+    return best;
 }
 
 /* Whether fighter f's teammate is a revive matter: 0 not at all (skill 1 as always); else BTL_REV_OK or the reason it is
@@ -2505,6 +2535,16 @@ static s32 BtlFuse_Mate(s32 f, s32 row) {
     if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || !Bt3TagTeam_HasPair(f % 2)) {
         return -1;
     }
+    {   /* (part 135, SAFETY, open: MORE_ACTORS_PLAYBOOK 5.8) in a fight of more than 4 fighters a fusion and its defusion
+           crash later in an effect start (EftRushShot_Init -> EftObj_SetVisible, a bad pointer; found with Goten 44 + Kid
+           Trunks 46 + Goku 0 in a 3 vs 3; the same fight without fusion runs to its end). Until that is fixed there is
+           no fusion in a 3 vs 3 (no command, no prompt, no CPU request). BT3_TEST_FUSION_3V3=1 (testing): allowed. */
+        extern s32 BtlChar_GetCount(void);
+        extern char *getenv(const char *);
+        if (BtlChar_GetCount() > 4 && getenv("BT3_TEST_FUSION_3V3") == NULL) {
+            return -1;
+        }
+    }
     nm = Bt3TagTeam_Teammates(f, mates);
     for (k = 0; k < nm; k++) {
         BtlAct_PortFormNow(BtlChar_Get(mates[k]), pf);
@@ -2612,8 +2652,14 @@ static s32 BtlFuse_CpuWants(s32 f) {
         want = BtlChar_GetFrame() >= 600 && low && Bt3TagTeam_TeamHealth(f % 2) < Bt3TagTeam_TeamHealth((f % 2) ^ 1);
     }
     for (row = 0; want && row < 3; row++) {
-        if (BtlFuse_CanAsk(f, row, &mate) == 0) {
+        s32 why = BtlFuse_CanAsk(f, row, &mate);
+        if (why == 0) {
             return row;
+        }
+        if (getenv("BT3_TEST_FUSE_CPU") != NULL && BtlFuse_Trace() && BtlChar_GetFrame() % 120 == 0) { /* (testing, part 135) */
+            extern int printf(const char *, ...);
+            printf("bt3: fusion: TEST CPU fighter %d row %d refused (%d), teammate %d, unfit %d / %d, fight frame %d%c", (int)f, (int)row,
+                   (int)why, (int)mate, (int)BtlFuse_Unfit(f), mate >= 0 ? (int)BtlFuse_Unfit(mate) : -1, (int)BtlChar_GetFrame(), 10);
         }
     }
     return -1;
@@ -2844,6 +2890,28 @@ static void BtlFuse_Frame(BtlActChr *chr) {
 
     if (f < 0 || f >= TT_FIGHTER_MAX) {
         return;
+    }
+    {   /* BT3_DUMP_FUSION=1 (testing, part 135): at fight frame 2, each fighter's fusion table (its current character's rows:
+           result character, sequence, cost, partner characters), for the 3 vs 3 check "can two teammates both be a row's
+           partner". Reading only. */
+        extern char *getenv(const char *);
+        extern s32 BtlParam_GetUnkB4(void *chr, s32 n), BtlParam_GetUnkB1(void *chr, s32 n), BtlParam_GetUnkBA(void *chr, s32 n, s32 m);
+        extern s32 BtlParam_GetCostAE(void *chr, s32 n);
+        s32 r, m;
+        if (BtlChar_GetFrame() == 2 && getenv("BT3_DUMP_FUSION") != NULL) {
+            BtlAct_PortFormNow(chr, now);
+            for (r = 0; r < 3; r++) {
+                if (BtlParam_GetUnkB4(chr, r) != 0xFF) {
+                    printf("bt3: fusiondump: character %d row %d -> %d seq %d cost %d partners", (int)now[0], (int)r,
+                           (int)BtlParam_GetUnkB4(chr, r), (int)BtlParam_GetUnkB1(chr, r), (int)(BtlParam_GetCostAE(chr, r) / 100000));
+                    for (m = 0; m < 4; m++) {
+                        printf(" %d", (int)BtlParam_GetUnkBA(chr, r, m));
+                    }
+                    printf("%c", 10);
+                }
+            }
+            printf("bt3: fusiondump: character %d done%c", (int)now[0], 10);
+        }
     }
     if (sFuseInitMax[f] == 0) { /* (the fight's initial health: its first frame) */
         BtlMember_PortGauges(chr, g);

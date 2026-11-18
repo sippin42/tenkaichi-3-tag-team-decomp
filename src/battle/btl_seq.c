@@ -1657,6 +1657,17 @@ s32 BtlSeq_CheckBattleEnd(void) {
         }
 #endif
         BtlSeq_JudgeByHealth(result);
+#ifdef PORT
+        {   /* (part 135, BT3_TRACE_SEQ, testing) the time up's judgement: each team's total health, the winner */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_TeamHealth(int team);
+            if (getenv("BT3_TRACE_SEQ") != NULL && Bt3TagTeam_Enabled()) {
+                printf("bt3: time up: team health %d / %d, result winner %d%c", Bt3TagTeam_TeamHealth(0), Bt3TagTeam_TeamHealth(1),
+                       (int)result->winner, 10);
+            }
+        }
+#endif
         return 1;
     }
     if (BTLSEQ_FLAG7(0) && BTLSEQ_FLAG7(1)) {
