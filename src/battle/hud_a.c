@@ -1180,6 +1180,9 @@ static s32 sPortPhudFrame = -1;    /* the last picture whose L1 + Up was looked 
 static s32 sPortPhudOwner = -1;    /* the fighter whose teammates are shown this frame, -1 none */
 static s32 sPortPhudScale = 45, sPortPhudX = 0, sPortPhudY = 70, sPortPhudAlpha = 100, sPortPhudTrace;
 static s32 sPortPhudSaid = -2;     /* (BT3_TRACE_PHUD: the last owner said) */
+static s32 sPortPhudSaidTo[6];     /* (part 143, BT3_TRACE_PHUD: the teammates said per owner, bits) */
+static s32 sPortPhudSplit;         /* (part 143) sPortPhudOwner is a mask of split-screen views, not a fighter */
+static s32 sPortPhudSplitOff = -1; /* (part 143, BT3_PHUD_SPLIT=0: no mini HUD in split screen, the old rule) */
 
 static s32 Hud_PortPhudNum(const char *key, const char *env, s32 def, s32 lo, s32 hi) {
     extern int Port_Setting(const char *name, int def);
@@ -1201,6 +1204,13 @@ static void Hud_PortPhudInit(void) {
     sPortPhudFrame = -1;
     sPortPhudOwner = -1;
     sPortPhudSaid = -2;
+    {
+        s32 i;
+        for (i = 0; i < 6; i++) {
+            sPortPhudSaidTo[i] = 0;
+        }
+    }
+    sPortPhudSplit = 0;
 }
 
 /* Once a drawn frame (Hud_Draw): L1 + Up, then whose teammates the single view shows (-1: no mini HUD now). */
@@ -1213,6 +1223,7 @@ static s32 Hud_PortPhudOwner(void) {
     extern unsigned gGsFrame;
     s32 v, full = -1, frame = BtlChar_GetFrame();
 
+    sPortPhudSplit = 0;
     if (!Hud_PortBankOn()) {
         return -1;
     }
@@ -1234,10 +1245,32 @@ static s32 Hud_PortPhudOwner(void) {
     for (v = 0; v < 4; v++) { /* (the views: 4) */
         if (Bt3TagTeam_ViewShown(v)) {
             if (!Bt3TagTeam_ViewIsFull(v) || full >= 0) {
-                return -1; /* (split screen: every view is a part of the screen) */
+                full = -2; /* (split screen: every view is a part of the screen) */
+                break;
             }
             full = v;
         }
+    }
+    if (full == -2) {
+        /* (part 143, the user: split screen with a team of 2 humans + 1 CPU) each shown view (a human's) owns a mini
+           HUD of its CPU teammates: the teammates without a view of their own (Hud_PortPhudSlot); a human teammate is
+           in its own view, never in a mini panel. The owners are kept as a mask of views (= their fighters, 0..3),
+           sPortPhudSplit = 1. BT3_PHUD_SPLIT=0 (testing): the old rule, no mini HUD in split screen. */
+        s32 mask = 0;
+        if (sPortPhudSplitOff < 0) {
+            extern char *getenv(const char *);
+            sPortPhudSplitOff = getenv("BT3_PHUD_SPLIT") != NULL && getenv("BT3_PHUD_SPLIT")[0] == '0';
+        }
+        if (sPortPhudSplitOff) {
+            return -1;
+        }
+        for (v = 0; v < 4; v++) {
+            if (Bt3TagTeam_ViewShown(v) && v < HUD_PORT_BANKS && Bt3TagTeam_HasTeammate(v)) {
+                mask |= 1 << v;
+            }
+        }
+        sPortPhudSplit = mask != 0;
+        return mask != 0 ? mask : -1;
     }
     if (full < 0) {
         return -1;
@@ -1247,33 +1280,65 @@ static s32 Hud_PortPhudOwner(void) {
     return Bt3TagTeam_HasTeammate(v) ? v : -1;
 }
 
-/* Bank b's place in the stack of the owner's teammates (0 first), -1 when it is not shown. */
-static s32 Hud_PortPhudSlot(s32 b) {
+/* Bank b's place in the stack of owner o's teammates (0 first), -1 when it is not shown. In split screen (part 143) only
+   the teammates without a view of their own are stacked (a view shown = a human's, with its own HUD). */
+static s32 Hud_PortPhudSlotOf(s32 o, s32 b) {
     extern int Bt3TagTeam_Absent(int f);
     extern s32 BtlFuse_PortMerged(s32 f);
-    s32 o = sPortPhudOwner, g, k = 0;
+    s32 g, k = 0;
 
-    if (o < 0 || b == o || (b & 1) != (o & 1) || Bt3TagTeam_Absent(b) || BtlFuse_PortMerged(b) || BtlFuse_PortMerged(o)) {
+    if (o < 0 || b == o || (b & 1) != (o & 1) || Bt3TagTeam_Absent(b) || BtlFuse_PortMerged(b) || BtlFuse_PortMerged(o) ||
+        (sPortPhudSplit && b < 4 && Bt3TagTeam_ViewShown(b))) {
         return -1;
     }
     for (g = o & 1; g < b; g += 2) {
-        if (g != o && !Bt3TagTeam_Absent(g) && !BtlFuse_PortMerged(g)) {
+        if (g != o && !Bt3TagTeam_Absent(g) && !BtlFuse_PortMerged(g) && !(sPortPhudSplit && g < 4 && Bt3TagTeam_ViewShown(g))) {
             k++;
         }
     }
     return k;
 }
 
-/* Draws bank b's own panel (its gauge part, side 0: in place, just updated) small, at its place in the stack. */
+static void Hud_PortPhudDrawFor(s32 b, s32 o, s32 view);
+
+/* Draws bank b's own panel (its gauge part, side 0: in place, just updated) small, at its place in the stack: in the single
+   view, or (part 143, split screen) in the view of every owner whose CPU teammate b is. */
 static void Hud_PortPhudDraw(s32 b) {
+    s32 v;
+
+    if (sPortPhudOwner < 0) {
+        return;
+    }
+    if (!sPortPhudSplit) {
+        Hud_PortPhudDrawFor(b, sPortPhudOwner, -1);
+        return;
+    }
+    for (v = 0; v < 4; v++) {
+        if (sPortPhudOwner & (1 << v)) {
+            Hud_PortPhudDrawFor(b, v, v);
+        }
+    }
+}
+
+/* Owner o's mini panel of bank b; view >= 0: placed in that view's part of the screen (its quadrant HUD's place and size,
+   Hud_PortQuadBegin), -1: the single view (the whole frame). */
+static void Hud_PortPhudDrawFor(s32 b, s32 o, s32 view) {
     extern s32 gPortHudAlpha;
     extern int printf(const char *, ...);
     HudMtx m;
-    s32 k = Hud_PortPhudSlot(b);
+    s32 k = Hud_PortPhudSlotOf(o, b);
+    s32 sPortPhudOwner = o; /* (the traces below say this owner) */
     f32 s = (f32)sPortPhudScale / 100.0f;
+    f32 vs = 1.0f, vx = 0.0f, vy = 0.0f;
 
     if (k < 0) {
         return;
+    }
+    if (view >= 0) { /* (the view's HUD: HUD_QUAD_SCALE about its quadrant / the upper quarter of its half) */
+        s32 low = Bt3TagTeam_ViewIsHalf(view) ? 0 : (view & 2) != 0;
+        vs = HUD_QUAD_SCALE;
+        vx = (Bt3TagTeam_ViewCol(view) == 1 ? 384.0f : 128.0f) - 256.0f * vs;
+        vy = (low ? 336.0f : 112.0f) - 224.0f * vs;
     }
     if (sPortPhudTrace) { /* (part 136) the max-power aura drawn on this mini panel, on each change */
         extern s32 HudGauge_PortAura(s32 side);
@@ -1288,16 +1353,18 @@ static void Hud_PortPhudDraw(s32 b) {
         }
         lastAura[b] = au;
     }
-    if (sPortPhudTrace && sPortPhudSaid != sPortPhudOwner * 16 + b) {
-        sPortPhudSaid = sPortPhudOwner * 16 + b;
-        printf("bt3: partner hud: view of fighter %d shows teammate %d (panel %d), scale %d%%, at %d %d, opacity %d%%%c",
-               (int)sPortPhudOwner, (int)b, (int)k, (int)sPortPhudScale, (int)sPortPhudX, (int)sPortPhudY, (int)sPortPhudAlpha, 10);
+    if (sPortPhudTrace && o < 6 && (sPortPhudSaidTo[o] >> b & 1) == 0) { /* (part 143: once per owner / teammate pair) */
+        sPortPhudSaidTo[o] |= 1 << b;
+        printf("bt3: partner hud: view of fighter %d shows teammate %d (panel %d), scale %d%%, at %d %d, opacity %d%%%s%c",
+               (int)sPortPhudOwner, (int)b, (int)k, (int)sPortPhudScale, (int)sPortPhudX, (int)sPortPhudY, (int)sPortPhudAlpha,
+               view >= 0 ? (Bt3TagTeam_ViewIsHalf(view) ? ", split screen (half)" : ", split screen (quadrant)") : "", 10);
     }
     sPortHudDrawBank = b; /* (the parts' values read while drawing: fighter b's, Hud_PortSideFighter) */
     Hud_ClearTexMarks(); /* (fighter b's face goes to the GS again: Hud_PortDrawQuads) */
+    s *= vs;
     gPortHudQuadS = s;
-    gPortHudQuadOx = (f32)sPortPhudX;
-    gPortHudQuadOy = (f32)sPortPhudY + (f32)k * 92.0f * s; /* (a panel's height, 92 frame units at full size) */
+    gPortHudQuadOx = vx + (f32)sPortPhudX * vs;
+    gPortHudQuadOy = vy + (f32)sPortPhudY * vs + (f32)k * 92.0f * s; /* (a panel's height, 92 frame units at full size) */
     gPortHudQuadPass = 1;
     Mtx_StoreIdentity(m);
     m[0][0] = s;
@@ -1662,6 +1729,7 @@ void Hud_Draw(void) {
     sPortPhudOwner = Hud_PortPhudOwner(); /* (part 126: the partner mini HUD, drawn by Hud_PortTickRest) */
     Hud_PortTickRest();
     sPortPhudOwner = -1;
+    sPortPhudSplit = 0;
     {
         extern void PortTbo_SparSign(void); /* menu/port_tbo.c: Train While Waiting's sign over its sparring fight */
 
