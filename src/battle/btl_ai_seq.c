@@ -54,6 +54,79 @@ typedef struct BtlAiSeqData {
 extern BtlAiPickFunc gBtlAiPickFuncs[16];
 extern BtlAiStepFunc gBtlAiStepFuncs[24];
 
+#ifdef PORT
+/* (part 142) The AI's waits (an action's timeout, step handlers 3 and 9) stand still while "any fighter" has flag 0x128
+   (set for the length of a grab / throw, a rush / ultimate's connected sequence, a clash...): written for the console's
+   two fighters, where any fighter in such a sequence is this CPU or its opponent, i.e. the CPU is in it too. With Tag
+   Team a CPU outside another pair's connection cinematic (which stops only that pair, AGENT_INSTRUCTIONS §4) kept its
+   countdown stopped for the whole cinematic: it stood idle, reacting to nothing, while a human could fight on. Now, in a
+   Tag Team fight of more than 2 fighters, only a flag 0x128 of this CPU itself or of a fighter of its own connected
+   sequence (Bt3TagTeam_SeqMask: pair + assistants) holds it; a CPU stopped itself (a pre-cinematic's freeze / hit-stop,
+   BtlChar_IsFrozen) keeps the old test, so whatever stops everyone holds everyone as before. The new hold is never wider
+   than the old one: it only lets an unstopped CPU outside the cinematic count on.
+   Without Tag Team, or with 2 fighters: the original test. BT3_NO_AICINEFIX=1 (testing) = the old test. */
+static s32 BtlAi_PortCineHoldNew(BtlAiWork *ai, s32 f) {
+    extern s32 BtlCharApi_AnyHasFlag128(void);
+    extern int Bt3TagTeam_SeqMask(int i);
+    extern s32 BtlChar_GetCount(void);
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_TestFlag(void *chr, s32 bit);
+    extern s32 BtlChar_IsFrozen(void *chr);
+    s32 mask, j;
+
+    if (f < 0) {
+        return BtlCharApi_AnyHasFlag128();
+    }
+    if (BtlChar_TestFlag(BtlChar_Get(f), 0x128)) {
+        return 1;
+    }
+    if (BtlChar_IsFrozen(BtlChar_Get(f))) {
+        return BtlCharApi_AnyHasFlag128(); /* (stopped with the others: as before) */
+    }
+    mask = Bt3TagTeam_SeqMask(f);
+    for (j = 0; j < BtlChar_GetCount() && j < 6; j++) {
+        if (j != f && ((mask >> j) & 1) && BtlChar_TestFlag(BtlChar_Get(j), 0x128)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static s32 BtlAi_PortCineHold(BtlAiWork *ai, s32 caller) {
+    extern s32 BtlCharApi_AnyHasFlag128(void);
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterOfObj(int objId);
+    extern s32 BtlChar_GetCount(void);
+    extern s32 BtlChar_GetFrame(void);
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    static s32 off = -1, tr = -1;
+    s32 f, old, nw;
+
+    if (off < 0) {
+        off = getenv("BT3_NO_AICINEFIX") != NULL;
+        tr = getenv("BT3_TRACE_AICINE") != NULL;
+    }
+    old = BtlCharApi_AnyHasFlag128();
+    if (!old || !Bt3TagTeam_Enabled() || BtlChar_GetCount() <= 2) {
+        return old;
+    }
+    f = Bt3TagTeam_FighterOfObj(ai->objId);
+    if (f < 0) {
+        return old;
+    }
+    nw = BtlAi_PortCineHoldNew(ai, f);
+    if (tr && !nw) { /* (BT3_TRACE_AICINE: a wait the old test stopped and the new one lets run; caller 1 = the action's
+                        timeout, 3 / 9 = step handlers 3 (Countdown) / 9 (GuardCountdown)) */
+        printf("bt3: aicine: %s frame %d fighter %d wait %d%c", off ? "held (old rule)" : "freed", (int)BtlChar_GetFrame(),
+               (int)f, (int)caller, 10);
+    }
+    return off ? old : nw;
+}
+#define BTLAI_CINE_HOLD(ai, caller) BtlAi_PortCineHold(ai, caller)
+#else
+#define BTLAI_CINE_HOLD(ai, caller) BtlCharApi_AnyHasFlag128()
+#endif
+
 extern void BtlAiPad_Set(BtlAiWork *ai, s32 hold, s32 press, s32 once, s16 special, f32 x, f32 y);
 extern s32 BtlAiSense_IsBehindOpponent(BtlAiWork *ai);
 extern s32 AiThink_RollActRate(BtlAiWork *ai, s32 cond);
@@ -348,7 +421,7 @@ void BtlAiSeq_PhaseRun(BtlAiWork *ai) {
         return;
     }
     if (timeout > 0 && !(seq->flags & BTLAI_SEQ_TOOK_EFFECT)) {
-        if (BtlCharApi_AnyHasFlag128() == 0) {
+        if (BTLAI_CINE_HOLD(ai, 1) == 0) { /* (part 142) */
             seq->waitTimer++;
         }
         if (timeout * 30 < seq->waitTimer) {
@@ -947,7 +1020,7 @@ s32 BtlAiStep_UntilBlocked(BtlAiWork *ai) {
 s32 BtlAiStep_Countdown(BtlAiWork *ai) {
     BtlAiSeqA *seq = SEQA(ai);
 
-    if (BtlCharApi_AnyHasFlag128() != 0) {
+    if (BTLAI_CINE_HOLD(ai, 3) != 0) { /* (part 142) */
         return 0;
     }
     seq->timer--;
@@ -1088,7 +1161,7 @@ s32 BtlAiStep_GuardCountdown(BtlAiWork *ai) {
     if (attacking != 0) {
         seq->timer = 30;
     }
-    if (BtlCharApi_AnyHasFlag128() != 0) {
+    if (BTLAI_CINE_HOLD(ai, 9) != 0) { /* (part 142) */
         return 0;
     }
     seq->timer--;

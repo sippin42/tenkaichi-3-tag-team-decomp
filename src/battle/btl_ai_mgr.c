@@ -434,6 +434,35 @@ void BtlAiMgr_Update(void) {
                     }
                 }
             }
+            {   /* BT3_TRACE_AICINE=<n> (testing, part 142): every n AI frames (0 = 10) while any fighter has flag 0x128 (a
+                   grab, a connected rush / ultimate, a clash...), each CPU's AI output and its fighter's action / position,
+                   with its own flag 0x128, hit-stop / pre-cinematic stop and connected-sequence mask. Reads the state only. */
+                extern int atoi(const char *s);
+                static s32 every = -2;
+                if (every == -2) {
+                    every = getenv("BT3_TRACE_AICINE") != NULL ? atoi(getenv("BT3_TRACE_AICINE")) : -1;
+                    if (every == 0) {
+                        every = 10;
+                    }
+                }
+                if (every > 0 && gBtlAi->frame % every == 0) {
+                    extern s32 BtlCharApi_AnyHasFlag128(void);
+                    extern s32 BtlChar_TestFlag(void *chr, s32 bit);
+                    extern s32 BtlChar_IsFrozen(void *chr);
+                    extern s32 BtlAct_GetCurrent(void *chr);
+                    extern int Bt3TagTeam_SeqMask(int i);
+                    if (BtlCharApi_AnyHasFlag128()) {
+                        BtlAiVec p;
+                        void *c = (void *)BtlChar_Get(i);
+                        BtlCharApi_GetPos(s->objId, &p);
+                        printf("bt3: aicine: frame %d fighter %d cpu %d flag128 %d frozen %d seq 0x%x action 0x%X buttons 0x%x stick %d %d pos %d %d %d%c",
+                               (int)BtlChar_GetFrame(), (int)i, (int)BtlCharApi_IsInputInjected(s->objId),
+                               (int)BtlChar_TestFlag(c, 0x128), (int)BtlChar_IsFrozen(c), (unsigned)Bt3TagTeam_SeqMask(i),
+                               (unsigned)BtlAct_GetCurrent(c), (unsigned)s->out.buttons, (int)(s->out.stickX * 100),
+                               (int)(s->out.stickY * 100), (int)p.x, (int)p.y, (int)p.z, 10);
+                    }
+                }
+            }
             if (on && gBtlAi->frame % 60 == 0) {
                 printf("bt3: ai: frame %d fighter %d obj %d injected %d param %d buttons 0x%x stick %d %d opp %d | level %d type %d depth %d phase %d step %d timer %d flags 0x%x ruleSet %d cooldown %d dist %d sight %d%c",
                        (int)BtlChar_GetFrame(), (int)i, (int)s->objId, (int)BtlCharApi_IsInputInjected(s->objId),
