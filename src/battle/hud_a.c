@@ -1275,6 +1275,19 @@ static void Hud_PortPhudDraw(s32 b) {
     if (k < 0) {
         return;
     }
+    if (sPortPhudTrace) { /* (part 136) the max-power aura drawn on this mini panel, on each change */
+        extern s32 HudGauge_PortAura(s32 side);
+        extern int BtlSide_IsPoweredUp(int side);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 lastAura[HUD_PORT_BANK_MAX] = {-1, -1, -1, -1, -1, -1};
+        s32 au = HudGauge_PortAura(0);
+        if ((au > 0) != (lastAura[b] > 0) && b < HUD_PORT_BANK_MAX) {
+            printf("bt3: partner hud: mini panel of fighter %d: max-power aura %d (fighter %d at max power: %d; owner %d at max power: %d), fight frame %d%c",
+                   (int)b, (int)au, (int)b, BtlSide_IsPoweredUp(b), (int)sPortPhudOwner, BtlSide_IsPoweredUp(sPortPhudOwner),
+                   (int)BtlChar_GetFrame(), 10);
+        }
+        lastAura[b] = au;
+    }
     if (sPortPhudTrace && sPortPhudSaid != sPortPhudOwner * 16 + b) {
         sPortPhudSaid = sPortPhudOwner * 16 + b;
         printf("bt3: partner hud: view of fighter %d shows teammate %d (panel %d), scale %d%%, at %d %d, opacity %d%%%c",
@@ -1307,6 +1320,7 @@ static void Hud_PortPhudDraw(s32 b) {
    full-screen one during a cinematic -- had its gauges' animation stopped while their health went on changing: when it
    was shown again, the life bar played the red damage trail for all of it at once. Every bank's gauges now run every
    frame, drawn or not. sPortHudTicked: banks whose gauges this frame's drawing already updated.) */
+static s32 sPortNoPhudFix = -1; /* (part 136, BT3_NO_PHUDFIX) */
 static void Hud_PortTickRest(void) {
     s32 b, s;
 
@@ -1320,10 +1334,22 @@ static void Hud_PortTickRest(void) {
         Hud_PortBankSwap(b);
         for (s = 0; s < 2; s++) {
             extern void HudCombo_PortTickText(s32 side);
+            /* (part 136, playtest: the partner mini HUD showed the max-power aura of fighter 0 on teammates that were not at
+               max power) the parts read a side's fighter while they update (the powered-up aura, the low-health blink, the
+               blast stock's maximum, the technique names: Hud_PortSideFighter), by sPortHudDrawBank: this bank's, not bank
+               0's (it was left at 0 here, so every bank ticked here took fighter 0's / 1's values) */
+            {   /* BT3_NO_PHUDFIX=1 (testing): the old behaviour, to compare */
+                extern char *getenv(const char *);
+                if (sPortNoPhudFix < 0) {
+                    sPortNoPhudFix = getenv("BT3_NO_PHUDFIX") != NULL;
+                }
+                sPortHudDrawBank = sPortNoPhudFix ? 0 : b;
+            }
             HudGauge_SelectSide(Hud_PortFighterDataSide(s));
             HudNode_Update(gHud->gauge);
             if (s == 0) {
                 Hud_PortPhudDraw(b); /* (part 126: a teammate's own panel, small, in a single view; else nothing) */
+                sPortHudDrawBank = sPortNoPhudFix ? 0 : b; /* (Hud_PortPhudDraw leaves it at 0) */
             }
             HudCombo_PortTickText(s); /* (part 73: its technique names run out too, hud_c_b.c) */
             if (Battle_GetMode() != 1) { /* (part 74: the team panel too: no catch-up when the spectator shows it) */
@@ -1331,6 +1357,7 @@ static void Hud_PortTickRest(void) {
                 HudNode_Update(gHud->team);
             }
         }
+        sPortHudDrawBank = 0;
         Hud_PortBankSwap(b);
     }
 }

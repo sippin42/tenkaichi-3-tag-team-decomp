@@ -2193,4 +2193,15 @@ void Bt3TagTeam_TraceBuff(void) {
         printf("bt3: buff: fight frame %d: lone fighter of a 1 vs 2 now %d (armour + ranks; -1 none)%c", BtlChar_GetFrame(), lone, 10);
         last = lone;
     }
+    if (BtlChar_GetFrame() % 150 == 0) { /* (part 136) every 5 s: each fighter's buff source and the game's stat modifiers behind its HUD icons */
+        extern int BtlStat_GetMod(void *chr, int stat), BtlFuse_PortRank(int f, int kind);
+        int f;
+        for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) {
+            void *c = BtlChar_Get(f);
+            printf("bt3: buff: frame %d fighter %d out %d buffed %d extra %d fusion ranks %d %d %d %d, game mods %d %d %d %d%c", BtlChar_GetFrame(), f,
+                   Bt3TagTeam_IsOut(f), Bt3TagTeam_Buffed(f), sBuffExtra[f], BtlFuse_PortRank(f, 0), BtlFuse_PortRank(f, 1),
+                   BtlFuse_PortRank(f, 2), BtlFuse_PortRank(f, 3), BtlStat_GetMod(c, 0), BtlStat_GetMod(c, 1), BtlStat_GetMod(c, 2),
+                   BtlStat_GetMod(c, 3), 10);
+        }
+    }
 }

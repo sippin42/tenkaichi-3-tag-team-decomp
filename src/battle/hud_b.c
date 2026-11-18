@@ -1096,6 +1096,12 @@ void HudGauge_SetKi(s32 side, s32 ki) {
     gHudGauge->ki[side] = ki;
 }
 
+#ifdef PORT
+/* (part 136, testing: BT3_TRACE_PHUD) the powered-up aura's opacity of a side of the parts' state in place (0..0x80) */
+s32 HudGauge_PortAura(s32 side) {
+    return gHudGauge != NULL && side >= 0 && side < 2 ? gHudGauge->auraAlpha[side] : -1;
+}
+#endif
 void HudGauge_SetMaxPower(s32 side, s32 value) {
     gHudGauge->maxPower[side] = value;
 }

@@ -811,8 +811,16 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                 name[13] = (char)('0' + f);
                 killAt[f] = getenv(name) != NULL ? atoi(getenv(name)) : -1;
             }
-            if (killAt[f] >= 0 && BtlChar_GetFrame() == killAt[f] && getenv("BT3_TEST_KILL_AFTER_FORM") == NULL) {
+            /* (part 136: at the first update ON OR AFTER that frame, once: a fighter whose action update skipped the exact
+               frame -- stopped by another fighter's pre-cinematic, frequent in a window -- was never knocked out, and the
+               launcher's "2 vs 3" stayed a 3 vs 3) */
+            static s32 killDone[TT_FIGHTER_MAX];
+            if (killAt[f] >= 0 && BtlChar_GetFrame() < killAt[f]) {
+                killDone[f] = 0; /* (a new fight: armed again) */
+            }
+            if (killAt[f] >= 0 && !killDone[f] && BtlChar_GetFrame() >= killAt[f] && getenv("BT3_TEST_KILL_AFTER_FORM") == NULL) {
                 BtlMember_Damage(chr, 1000000, 0);
+                killDone[f] = 1;
             }
             {   /* (part 119) BT3_TEST_HIT<f>=<fight frame>[,<frame2>] (testing, the PERFECT rule): that fighter loses
                    BT3_TEST_HIT_AMOUNT health (default 1, exact: no defense, scaling or rounding; any state) then */
