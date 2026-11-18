@@ -2543,17 +2543,9 @@ static s32 BtlFuse_Mate(s32 f, s32 row) {
     if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || !Bt3TagTeam_HasPair(f % 2)) {
         return -1;
     }
-    {   /* (part 135, SAFETY, open: MORE_ACTORS_PLAYBOOK 5.8) in a fight of more than 4 fighters a fusion and its defusion
-           crash later in an effect start (EftRushShot_Init -> EftObj_SetVisible, a bad pointer; found with Goten 44 + Kid
-           Trunks 46 + Goku 0 in a 3 vs 3; the same fight without fusion runs to its end). Until that is fixed there is
-           no fusion in a 3 vs 3 (no command, no prompt, no CPU request). BT3_TEST_FUSION_3V3=1 (testing): allowed. */
-        extern s32 BtlChar_GetCount(void);
-        extern char *getenv(const char *);
-        if (BtlChar_GetCount() > 4 && getenv("BT3_TEST_FUSION_3V3") == NULL) {
-            return -1;
-        }
-    }
-    nm = Bt3TagTeam_Teammates(f, mates);
+    /* (part 137) the part-135 switch-off of fusion in a 3 vs 3 is gone: the crash after a 3 vs 3 fusion was the object
+       table (12) filled by six fighters plus a 7-model rush technique, not the fusion (btl_obj.c BtlObj_PortInitExtra). */
+    nm =Bt3TagTeam_Teammates(f, mates);
     for (k = 0; k < nm; k++) {
         BtlAct_PortFormNow(BtlChar_Get(mates[k]), pf);
         if (row < 0 ? BtlAct_PortPairFuses(BtlChar_Get(f), pf[0]) : BtlAct_PortRowHasPartner(BtlChar_Get(f), row, pf[0])) {
@@ -3202,7 +3194,8 @@ void BtlAct_Update(BtlActChr *chr) {
             extern void BtlClash_PortCineVictimLeft(s32 m);
             s32 me = *(s32 *)((u8 *)chr + 8), a2;
             BtlClash_PortCineVictimLeft(me); /* (part 93: D5 on the cinematic's damage, before a second victim copies it) */
-            for (a2 = 0; a2 < 4 && me >= 0 && me < TT_FIGHTER_MAX; a2++) {
+            extern s32 BtlChar_GetCount(void);
+            for (a2 = 0; a2 < BtlChar_GetCount() && a2 < TT_FIGHTER_MAX && me >= 0 && me < TT_FIGHTER_MAX; a2++) { /* (part 137: fighters 4 / 5 too) */
                 if (Bt3TagTeam_AssistCine(a2) == 2 && Bt3TagTeam_AssistOf(a2) == me) {
                     BtlClash_PortSecondVictimEnd(a2, me);
                     if (a2 < me) {

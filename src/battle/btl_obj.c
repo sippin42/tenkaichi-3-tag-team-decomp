@@ -114,6 +114,43 @@ extern BtlObjDrawList *BtlObjVis_GetListExt(s32 view) __asm__("BtlObjVis_GetList
    which is what ee-gcc does when it merges adjacent bitfield tests. */
 #define FLAG_BITS(p) ((BtlObjFlagBits *)&(p)->flags)
 
+#ifdef PORT
+/* (part 137, MORE_ACTORS_PLAYBOOK 5.8) The console's 12 objects were sized for 2 fighters: 10 left for summons, the
+   partner object of a fusion and effect models. With six fighters only 6 are left, fewer than ONE rush technique's
+   swarm (EftRushShot_CreateModels: 7 models, e.g. Freezer's final form): the 13th EftObj_Create got -1 and
+   EftObj_SetVisible(-1) wrote through gBtlObjTbl[-1] (the crash seen after a 3 vs 3 fusion, which only shifted the
+   fight's timeline). In a fight of more than 4 fighters, EFFECT model objects (type 1: pure visuals, they own nothing
+   indexed by object id) take one of BTL_OBJ_PORT_EXTRA more objects, ids 12.., kept here (game globals, in the rollback
+   state like the rest of the game's variables), before the console's ones; every other type still takes the console's
+   12 (fighters, partner / summoned objects: per-object tables of 12 index them). A fight of 4 or fewer fighters never
+   uses them (identical). */
+static BtlObjNode sPortObjExtra[BTL_OBJ_PORT_EXTRA];
+static List sPortObjExtraFree;
+static BtlObj *sPortObjTblExtra[BTL_OBJ_PORT_EXTRA];
+static s32 sPortObjExtraOn;
+static BtlObjDrawList sPortDrawLists[BTL_OBJ_VIEW_MAX]; /* the views' draw lists, room for every object (12 + extra) */
+
+static void BtlObj_PortInitExtra(void) {
+    extern int Bt3TagTeam_RealFighterCount(void);
+    s32 i;
+    memset(sPortObjExtra, 0, sizeof(sPortObjExtra));
+    memset(sPortObjTblExtra, 0, sizeof(sPortObjTblExtra));
+    List_Init(&sPortObjExtraFree);
+    sPortObjExtraOn = Bt3TagTeam_Enabled() && Bt3TagTeam_RealFighterCount() > 4;
+    if (sPortObjExtraOn) {
+        for (i = 0; i < BTL_OBJ_PORT_EXTRA; i++) {
+            sPortObjExtra[i].id = BTL_OBJ_MAX + i;
+            List_PushBack(&sPortObjExtraFree, &sPortObjExtra[i].link);
+        }
+    }
+}
+
+/* 1 when the node is one of the port's extra objects. */
+static s32 BtlObj_PortIsExtra(BtlObjNode *node) {
+    return (u32)node >= (u32)&sPortObjExtra[0] && (u32)node < (u32)&sPortObjExtra[BTL_OBJ_PORT_EXTRA];
+}
+#endif
+
 /* Empty; called by BtlObj_Init. */
 void BtlObj_InitNop(void) {
 }
@@ -146,7 +183,8 @@ void Port_ObjCheck(const char *where) {
     hi = (u32)&tbl->objs[BTL_OBJ_MAX] + sizeof(List) * 2;
     for (i = 0; i < BTL_OBJ_MAX; i++) {
         u32 n = (u32)tbl->objs[i].link.next, p = (u32)tbl->objs[i].link.prev;
-        if ((n != 0 && (n < lo || n >= hi)) || (p != 0 && (p < lo || p >= hi))) {
+        if ((n != 0 && (n < lo || n >= hi) && !BtlObj_PortIsExtra((BtlObjNode *)n)) ||
+            (p != 0 && (p < lo || p >= hi) && !BtlObj_PortIsExtra((BtlObjNode *)p))) { /* (part 137: or an extra object) */
             u32 *w = (u32 *)((u8 *)&tbl->objs[i] - 64);
             said = 1;
             printf("bt3: objects: node %d damaged after %s: prev %08X next %08X; the 64 bytes before:", (int)i, where, p, n);
@@ -166,7 +204,7 @@ void Port_ObjCheck(const char *where) {
             BtlObjNode *node;
             s32 steps = 0;
             for (node = (BtlObjNode *)tbl->usedObjs.head; node != NULL && steps < 20; node = (BtlObjNode *)node->link.next, steps++) {
-                if ((u32)node < lo || (u32)node >= (u32)&tbl->objs[BTL_OBJ_MAX]) {
+                if (!BtlObj_PortIsExtra(node) && ((u32)node < lo || (u32)node >= (u32)&tbl->objs[BTL_OBJ_MAX])) {
                     break;
                 }
                 if (node->id == id) {
@@ -188,7 +226,9 @@ void Port_ObjCheck(const char *where) {
     for (i = 0; i < 2; i++) { /* (the two list heads after the table: free and used) */
         List *l = i == 0 ? &tbl->freeObjs : &tbl->usedObjs;
         u32 h = (u32)l->head, tl = (u32)l->tail;
-        if ((h != 0 && (h < lo || h >= hi)) || (tl != 0 && (tl < lo || tl >= hi)) || l->count < 0 || l->count > BTL_OBJ_MAX) {
+        if ((h != 0 && (h < lo || h >= hi) && !BtlObj_PortIsExtra((BtlObjNode *)h)) ||
+            (tl != 0 && (tl < lo || tl >= hi) && !BtlObj_PortIsExtra((BtlObjNode *)tl)) || l->count < 0 ||
+            l->count > BTL_OBJ_MAX + BTL_OBJ_PORT_EXTRA) { /* (part 137: or an extra object) */
             u32 *w = (u32 *)((u8 *)l - 64);
             said = 1;
             printf("bt3: objects: %s list damaged after %s: head %08X tail %08X count %d; the 64 bytes before:",
@@ -208,6 +248,9 @@ void BtlObj_RebuildTable(void) {
 
     if (gBtlObjWork != NULL) {
         memset(gBtlObjTbl, 0, sizeof(gBtlObjTbl));
+#ifdef PORT
+        memset(sPortObjTblExtra, 0, sizeof(sPortObjTblExtra));
+#endif
         for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
              node = (BtlObjNode *)List_GetNext(&node->link)) {
 #ifdef PORT
@@ -219,7 +262,7 @@ void BtlObj_RebuildTable(void) {
                 if (on < 0) {
                     on = getenv("BT3_OBJ_CHECK") != NULL;
                 }
-                if (on &&
+                if (on && !BtlObj_PortIsExtra(node) &&
                     ((u32)node < (u32)&tbl->objs[0] || (u32)node >= (u32)&tbl->objs[BTL_OBJ_MAX] || node->id < 0 ||
                      node->id >= BTL_OBJ_MAX)) {
                     s32 k;
@@ -232,6 +275,10 @@ void BtlObj_RebuildTable(void) {
                     printf(" used %08X..%08X n %d%c", (u32)tbl->usedObjs.head, (u32)tbl->usedObjs.tail, (int)tbl->usedObjs.count, 10);
                     break;
                 }
+            }
+            if (node->id >= BTL_OBJ_MAX) { /* (part 137) an extra effect object */
+                sPortObjTblExtra[node->id - BTL_OBJ_MAX] = &node->obj;
+                continue;
             }
 #endif
             gBtlObjTbl[node->id] = &node->obj;
@@ -247,6 +294,9 @@ BtlObjVis *BtlObjVis_Get(void) {
 /* Zeroes the visibility block. */
 void BtlObjVis_Clear(void) {
     memset(BtlObjVis_Get(), 0, sizeof(BtlObjVis));
+#ifdef PORT
+    memset(sPortDrawLists, 0, sizeof(sPortDrawLists));
+#endif
 }
 
 /* Claims one bit of the allocation mask; returns 0 if it was already taken. */
@@ -292,7 +342,11 @@ s32 BtlObjVis_TestFlags(u32 mask) {
 
 /* Returns the draw list of a view. */
 BtlObjDrawList *BtlObjVis_GetList(s32 view) {
+#ifdef PORT
+    return &sPortDrawLists[view]; /* (part 137) room for the extra effect objects */
+#else
     return &gBtlObjWork->vis.lists[view];
+#endif
 }
 
 /* Returns the View a draw list was built for. */
@@ -506,6 +560,9 @@ void BtlObj_InitTable(void) {
         List_PushBack(&tbl->freeObjs, &node->link);
         node++;
     }
+#ifdef PORT
+    BtlObj_PortInitExtra();
+#endif
 }
 
 /* Returns the float at table + 0x44FC4. */
@@ -545,6 +602,12 @@ s32 BtlObj_FreeId(s32 id) {
     for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
          node = (BtlObjNode *)List_GetNext(&node->link)) {
         if (node->id == id) {
+#ifdef PORT
+            if (BtlObj_PortIsExtra(node)) { /* (part 137) back to the extra objects' own free list */
+                List_PushBack(&sPortObjExtraFree, List_Remove(&tbl->usedObjs, &node->link));
+                return 1;
+            }
+#endif
             List_PushBack(&tbl->freeObjs, List_Remove(&tbl->usedObjs, &node->link));
             return 1;
         }
@@ -554,6 +617,11 @@ s32 BtlObj_FreeId(s32 id) {
 
 /* Returns the object with this id, NULL if the id is free. */
 BtlObj *BtlObj_Get(s32 id) {
+#ifdef PORT
+    if ((u32)id >= BTL_OBJ_MAX) { /* (part 137) an extra effect object; NULL for -1 (a full table), not the word before the table */
+        return (u32)id < BTL_OBJ_MAX + BTL_OBJ_PORT_EXTRA ? sPortObjTblExtra[id - BTL_OBJ_MAX] : NULL;
+    }
+#endif
     return gBtlObjTbl[id];
 }
 
@@ -613,10 +681,44 @@ void BtlObj_Setup(BtlObj *obj, s32 type, BtlResSlot *res, s32 id, s32 active) {
 
 /* Creates an object from a loaded model; returns its id or -1 when the table is full. */
 s32 BtlObj_Create(s32 type, BtlResSlot *res, s32 active) {
-    s32 id = BtlObj_AllocId();
+#ifdef PORT
+    s32 id = -1;
     BtlObj *obj;
 
+    if (type == 1 && sPortObjExtraOn) { /* (part 137) an effect model object: one of the extra ids first */
+        BtlObjNode *x = (BtlObjNode *)List_PopFront(&sPortObjExtraFree);
+        if (x != NULL) {
+            List_PushBack(&BtlObj_GetTable()->usedObjs, &x->link);
+            BtlObj_RebuildTable();
+            id = x->id;
+        }
+    }
     if (id < 0) {
+        id = BtlObj_AllocId();
+    }
+#else
+    s32 id = BtlObj_AllocId();
+    BtlObj *obj;
+#endif
+
+    if (id < 0) {
+#ifdef PORT
+        {   /* BT3_TRACE_OBJ=1 (part 137, testing): a full object table is reported with the objects in use (id, type, character) */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            static s32 sDiag;
+            if (getenv("BT3_TRACE_OBJ") != NULL && sDiag < 20) {
+                BtlObjNode *n;
+                sDiag++;
+                printf("bt3: obj: table full (type %d):", (int)type);
+                for (n = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); n != NULL; n = (BtlObjNode *)List_GetNext(&n->link)) {
+                    BtlObj *o = BtlObj_Get(n->id);
+                    printf(" %d[t%d c%d]", (int)n->id, o ? (int)o->type : -1, o ? (int)o->chara : -1);
+                }
+                printf("\n");
+            }
+        }
+#endif
         return -1;
     }
     obj = BtlObj_Get(id);

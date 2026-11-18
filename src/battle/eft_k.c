@@ -2285,6 +2285,18 @@ void EftRushShot_Init(EftTask *task, EftTechArg *arg) {
     }
     if (mgr->sub[0] != NULL) {
         w->subCount = 7;
+#ifdef PORT
+        {   /* BT3_TRACE_OBJ=1 (part 137, testing): a rush shot's 7 models, the objects and model parts in use when it starts */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlObj_GetCount(void);
+            extern s32 BtlObjPoolE0_GetFreeCount(void);
+            if (getenv("BT3_TRACE_OBJ") != NULL) {
+                printf("bt3: obj: rush shot of object %d (technique 0x%X) makes 7 models, objects in use %d, free parts %d\n",
+                       (int)arg->objId, (int)def->id, (int)BtlObj_GetCount(), (int)BtlObjPoolE0_GetFreeCount());
+            }
+        }
+#endif
         EftRushShot_CreateModels(task);
     }
     if (arg->slot >= 2) {

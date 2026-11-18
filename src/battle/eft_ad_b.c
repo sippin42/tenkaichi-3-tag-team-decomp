@@ -779,11 +779,21 @@ void EftObj_UpdateMtx(s32 id) {
 
 /* Starts one of the model's animations. */
 void EftObj_PlayAnim(s32 id, s32 anim, s32 mode) {
+#ifdef PORT
+    if (BtlObj_Get(id) == NULL) { /* (part 137) no object (a full table) */
+        return;
+    }
+#endif
     BtlObjAnim_PlayModel(BtlObj_Get(id), anim, mode);
 }
 
 /* Whether an animation is playing. */
 s32 EftObj_IsAnimPlaying(s32 id) {
+#ifdef PORT
+    if (BtlObj_Get(id) == NULL) { /* (part 137) no object (a full table): no animation */
+        return 0;
+    }
+#endif
     return BtlObjAnim_GetMode(BtlObj_Get(id)) != 0;
 }
 
@@ -794,6 +804,11 @@ void EftObj_SetRot(s32 id, Vec4 *rot) {
 
 /* Poses the object: sets its world matrix. */
 void EftObj_SetMtx(s32 id, Mtx44 *m) {
+#ifdef PORT
+    if (BtlObj_Get(id) == NULL) { /* (part 137) no object (a full table) */
+        return;
+    }
+#endif
     BtlObjXf_SetMtx(BtlObj_Get(id), m);
 }
 
@@ -801,6 +816,11 @@ void EftObj_SetMtx(s32 id, Mtx44 *m) {
 void EftObj_SetVisible(s32 id, s32 on) {
     EftAdObj *obj = BtlObj_Get(id);
 
+#ifdef PORT
+    if (obj == NULL) { /* (part 137) no object (EftObj_Create found the table full: -1): nothing to show */
+        return;
+    }
+#endif
     if (on) {
         obj->flags |= 2;
     } else {

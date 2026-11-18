@@ -48,6 +48,10 @@
 
 #define BTL_OBJ_MAX 12
 #ifdef PORT
+/* (part 137) extra EFFECT model objects (ids 12..) in a fight of more than 4 fighters: btl_obj.c BtlObj_PortInitExtra */
+#define BTL_OBJ_PORT_EXTRA 8
+#endif
+#ifdef PORT
 /* Phase 1 sub-step 4 (PHASE1_PLAN.md, bt3_tagteam.c): max simultaneous fighter objects with their own
    charaWork row. Must be >= Bt3TagTeam_FighterCount()'s max (4, the 2v2 target) or BtlObj_Create silently
    hands a 3rd/4th fighter obj->charaWork = NULL and the AI/animation code that writes through it corrupts
@@ -330,10 +334,23 @@ typedef struct BtlObjLight {
 } BtlObjLight; /* size 0x40 */
 
 /* Draw list of one view: pointers in draw order. */
+#ifdef PORT
+/* (part 137) the console's layout, kept in the work block (no longer used: the lists are btl_obj.c sPortDrawLists) */
+typedef struct BtlObjDrawList12 {
+    /* 0x00 */ BtlObj *objs[BTL_OBJ_MAX];
+    /* 0x30 */ s32 count;
+} BtlObjDrawList12; /* size 0x34 */
+/* room for the port's extra effect objects of a fight of more than 4 fighters (btl_obj.c) */
+typedef struct BtlObjDrawList {
+    BtlObj *objs[BTL_OBJ_MAX + BTL_OBJ_PORT_EXTRA];
+    s32 count;
+} BtlObjDrawList;
+#else
 typedef struct BtlObjDrawList {
     /* 0x00 */ BtlObj *objs[BTL_OBJ_MAX];
     /* 0x30 */ s32 count;
 } BtlObjDrawList; /* size 0x34 */
+#endif
 
 /* Per-view visibility results. */
 typedef struct BtlObjVis {
@@ -342,7 +359,11 @@ typedef struct BtlObjVis {
                                   0x113610, i.e. by the model bind / clear code */
     /* 0x08 */ s32 viewCount;  /* 1, or 2 in split screen */
     /* 0x0C */ void *views[BTL_OBJ_VIEW_MAX]; /* the View (gBtlCamView) each list was built for */
+#ifdef PORT
+    /* 0x14 */ BtlObjDrawList12 lists[BTL_OBJ_VIEW_MAX];
+#else
     /* 0x14 */ BtlObjDrawList lists[BTL_OBJ_VIEW_MAX];
+#endif
 } BtlObjVis; /* size 0x7C */
 
 /* The whole work block. */
