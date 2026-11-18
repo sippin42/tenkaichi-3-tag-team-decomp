@@ -84,6 +84,12 @@ static int Match_ParseCtrl(const char *p, const char **end) {
     return -2;
 }
 
+/* (part 145, E1) 1 when slot i (4 / 5) may be a human: slot 4 (team A's third) while slot 3 is not a human -- it then owns
+   view 3 (bt3_tagteam.c, the view owner table). Slot 5: never (no view to own). */
+static int Match_SlotMayBeHuman(int i) {
+    return i == 4 && !(sCtrl[3] >= 0 && sCtrl[3] <= 3);
+}
+
 static void Match_Parse(void) {
     const char *m = getenv("BT3_MATCH");
     int i, k;
@@ -154,7 +160,9 @@ static void Match_Parse(void) {
         }
     }
     for (i = 4; i < TT_FIGHTER_MAX; i++) { /* (part 140: a human needs a view; fighters 4 / 5 have none until E1) */
-        if (sCtrl[i] >= 0 && sCtrl[i] <= 3) {
+        /* (part 145, E1: a human in slot 4 -- team A's third -- owns view 3 while fighter 3 is not a human: the view owner
+           table, bt3_tagteam.c; slot 5, and slot 4 beside a human fighter 3, stay the CPU) */
+        if (sCtrl[i] >= 0 && sCtrl[i] <= 3 && !Match_SlotMayBeHuman(i)) {
             printf("bt3: match: slot %d cannot be a player yet (no view for fighters 4 / 5): CPU%c", i, 10);
             sCtrl[i] = MATCH_CPU;
         }
@@ -268,7 +276,9 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
         sChara[i] = chara[i];
         sCostume[i] = costume[i];
         sNoAi[i] = 0;
-        if (i >= 4 && sCtrl[i] != MATCH_NONE) {
+    }
+    for (i = 4; i < TT_FIGHTER_MAX; i++) { /* (part 145: slot 4's human kept when it may own a view; else the COM) */
+        if (sCtrl[i] != MATCH_NONE && !(sCtrl[i] >= 0 && sCtrl[i] <= 3 && Match_SlotMayBeHuman(i))) {
             sCtrl[i] = MATCH_CPU;
         }
     }
@@ -287,7 +297,8 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
     printf("bt3: match: Tag Team menu: slot 0 %d, slot 1 %d, slot 2 %d (chara %d), slot 3 %d (chara %d), CPU level %d"
            " (pad number, 9 CPU, -1 none)%c", ctrl[0], ctrl[1], ctrl[2], chara[2], ctrl[3], chara[3], level, 10);
     if (sCtrl[4] != MATCH_NONE || sCtrl[5] != MATCH_NONE) {
-        printf("bt3: match: Tag Team menu: slot 4 %d (chara %d), slot 5 %d (chara %d) (3 vs 3)%c", sCtrl[4] == MATCH_CPU ? 9 : -1,
+        printf("bt3: match: Tag Team menu: slot 4 %d (chara %d), slot 5 %d (chara %d) (3 vs 3)%c",
+               sCtrl[4] == MATCH_CPU ? 9 : sCtrl[4] >= 0 ? sCtrl[4] : -1, /* (part 145: a human's pad) */
                sChara[4], sCtrl[5] == MATCH_CPU ? 9 : -1, sChara[5], 10);
     }
 }

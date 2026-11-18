@@ -392,7 +392,7 @@ static s32 PauseMenu_PortSkillObj(s32 pad) {
     extern s32 BtlPause_PortMenuOwner(s32 pad);
     s32 f, obj = BattleSide_GetObjId(pad), who = -1, owner = BtlPause_PortMenuOwner(pad);
     if (Bt3TagTeam_Enabled() && Bt3Match_Active()) {
-        for (f = 0; f < 4 && f < BtlChar_GetCount(); f++) { /* (part 123: the pad of the player who opened the pause) */
+        for (f = 0; f < 6 && f < BtlChar_GetCount(); f++) { /* (part 145: 4 too) */ /* (part 123: the pad of the player who opened the pause) */
             if (Bt3Match_Pad(f) == owner && !Bt3TagTeam_Absent(f)) {
                 who = f;
                 obj = Bt3TagTeam_GetRealObjId(f);

@@ -764,6 +764,26 @@ void BtlFx_UpdateScreenFilter(FxChr *chr) {
     b = chr->filter * 32.0f;
     c = chr->filter * 128.0f;
 #ifdef PORT
+    {   /* (part 145) the blur is per VIEW: the view the fighter owns (the view owner table, bt3_tagteam.c: fighter 4 owns
+           view 3, fighters 3 / 5 none when a human plays fighter 4); without the table view = fighter for 0..3 (the
+           call below), and the skip of 4 / 5 as before */
+        extern int Bt3TagTeam_ViewRemap(void), Bt3TagTeam_FighterView(int f);
+        if (Bt3TagTeam_ViewRemap()) {
+            s32 v = Bt3TagTeam_FighterView(chr->side);
+            if (v < 0) {
+                return;
+            }
+            StgBlur_SetPasses(v, 3);
+            StgBlur_SetColor3Rgba(v, 0x80, 0x80, 0x80, 0x40);
+            StgBlur_SetColor0Rgba(v, 0x80, 0x80, 0x80, a);
+            StgBlur_SetColor1Rgba(v, 0x80, 0x80, 0x80, b);
+            StgBlur_SetColor2Rgba(v, 0x80, 0x80, 0x80, c);
+            if (BtlChar_TestFxBit(chr, 9)) {
+                StgBlur_SetCenter(v, &BtlChar_GetPos(chr)->unk80, 0);
+            }
+            return;
+        }
+    }
     if (chr->side < 0 || chr->side >= 4) {
         /* (part 130, the 3 vs 3) the blur is per VIEW (stg_c.c, 4 of them, view v = fighter v): fighters 4 / 5 have none; their
            index wrote past the 4-view block into the next heap block (the heap broke: Heap_SearchFromHead looped). */

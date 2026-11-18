@@ -430,9 +430,9 @@ static s32 sPortHudBank; /* the bank in place (Hud_PreUpdate: its quadrant's fig
 static s32 Hud_PortBankFighter(s32 bank, s32 side) {
     /* (part 73: the game's own view fighter, not the COM spectator's choice: each bank stays its fighter's panel; part 74
        shows the followed fighter's bank instead) */
-    extern int Bt3TagTeam_ViewFighterOwn(int view);
-    if (side != 0 && Bt3TagTeam_ViewFighterOwn(bank) != bank) {
-        return Bt3TagTeam_ViewFighterOwn(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
+    extern int Bt3TagTeam_FighterWatches(int f); /* (part 145: by fighter -- bank b is fighter b's, whatever view shows it) */
+    if (side != 0 && Bt3TagTeam_FighterWatches(bank) != bank) {
+        return Bt3TagTeam_FighterWatches(bank); /* (a knocked-out fighter: its other panel shows the fighter it watches) */
     }
     return side == 0 ? bank : Bt3TagTeam_GetOpponent(bank);
 }
@@ -1089,7 +1089,9 @@ static void Hud_PortDrawQuadsBank(s32 q0) {
         }
     }
     if (gHud->flags & HUD_SHOW_TIMER) {
-        if (q0 == 0 || sPortHudPlace >= 0) { /* (part 74: the spectator draws one bank, maybe not bank 0) */
+        if (q0 == 0 || sPortHudPlace == 0) { /* (part 74: the spectator draws one bank, maybe not bank 0, in view 0's
+                                                place; part 145: an owner table's bank in view 1 / 3's place is not the
+                                                first drawn -- bank 0 updated it this frame) */
             HudNode_Update(gHud->timer); /* (once a frame: its state is not banked) */
         }
         for (q = q0; q < q1; q++) {
@@ -1217,6 +1219,14 @@ static void Hud_PortPhudInit(void) {
     sPortPhudSplit = 0;
 }
 
+/* (part 145) the view owner table (bt3_tagteam.c): view v's owner fighter, the view fighter f owns (-1 none). 1 when
+   fighter f has a view of its own on the screen (b < 4 && shown, without the owner table). */
+extern int Bt3TagTeam_ViewOwner(int v), Bt3TagTeam_FighterView(int f);
+static s32 Hud_PortHasOwnView(s32 f) {
+    s32 v = Bt3TagTeam_FighterView(f);
+    return v >= 0 && Bt3TagTeam_ViewShown(v);
+}
+
 /* Once a drawn frame (Hud_Draw): L1 + Up, then whose teammates the single view shows (-1: no mini HUD now). */
 static s32 Hud_PortPhudOwner(void) {
     extern int Bt3TagTeam_PortFollowed(void);
@@ -1242,13 +1252,14 @@ static s32 Hud_PortPhudOwner(void) {
                (sPortPhudOnView); the single view keeps the one switch sPortPhudOn */
             s32 f, global = 0;
             for (f = 0; f < 4; f++) {
+                s32 fv = Bt3TagTeam_FighterView(f); /* (part 145: the view fighter f owns; f without the owner table) */
                 if (!(hit & (1 << f))) {
                     continue;
                 }
-                if (Bt3TagTeam_ViewShown(f) && !Bt3TagTeam_ViewIsFull(f)) {
-                    sPortPhudOnView[f] = !sPortPhudOnView[f];
+                if (fv >= 0 && Bt3TagTeam_ViewShown(fv) && !Bt3TagTeam_ViewIsFull(fv)) {
+                    sPortPhudOnView[fv] = !sPortPhudOnView[fv];
                     if (sPortPhudTrace) {
-                        printf("bt3: partner hud: L1 + Up: view %d %s, fight frame %d%c", (int)f, sPortPhudOnView[f] ? "shown" : "hidden",
+                        printf("bt3: partner hud: L1 + Up: view %d %s, fight frame %d%c", (int)fv, sPortPhudOnView[fv] ? "shown" : "hidden",
                                (int)frame, 10);
                     }
                 } else {
@@ -1290,7 +1301,7 @@ static s32 Hud_PortPhudOwner(void) {
             return -1;
         }
         for (v = 0; v < 4; v++) {
-            if (Bt3TagTeam_ViewShown(v) && v < HUD_PORT_BANKS && sPortPhudOnView[v] && Bt3TagTeam_HasTeammate(v)) {
+            if (Bt3TagTeam_ViewShown(v) && v < HUD_PORT_BANKS && sPortPhudOnView[v] && Bt3TagTeam_HasTeammate(Bt3TagTeam_ViewOwner(v)) /* (part 145: its owner) */) {
                 mask |= 1 << v;
             }
         }
@@ -1313,11 +1324,11 @@ static s32 Hud_PortPhudSlotOf(s32 o, s32 b) {
     s32 g, k = 0;
 
     if (o < 0 || b == o || (b & 1) != (o & 1) || Bt3TagTeam_Absent(b) || BtlFuse_PortMerged(b) || BtlFuse_PortMerged(o) ||
-        (sPortPhudSplit && b < 4 && Bt3TagTeam_ViewShown(b))) {
+        (sPortPhudSplit && Hud_PortHasOwnView(b))) {
         return -1;
     }
     for (g = o & 1; g < b; g += 2) {
-        if (g != o && !Bt3TagTeam_Absent(g) && !BtlFuse_PortMerged(g) && !(sPortPhudSplit && g < 4 && Bt3TagTeam_ViewShown(g))) {
+        if (g != o && !Bt3TagTeam_Absent(g) && !BtlFuse_PortMerged(g) && !(sPortPhudSplit && Hud_PortHasOwnView(g))) {
             k++;
         }
     }
@@ -1340,7 +1351,7 @@ static void Hud_PortPhudDraw(s32 b) {
     }
     for (v = 0; v < 4; v++) {
         if (sPortPhudOwner & (1 << v)) {
-            Hud_PortPhudDrawFor(b, v, v);
+            Hud_PortPhudDrawFor(b, Bt3TagTeam_ViewOwner(v), v); /* (part 145: the owner fighter of view v) */
         }
     }
 }
@@ -1481,9 +1492,16 @@ static void Hud_PortDrawQuads(void) {
         Hud_PortDrawQuadsBank(0);
     }
     if (Hud_PortBankOn()) {
-        s32 b;
-        for (b = 1; b < 4; b++) { /* (the views: 4; banks 4 / 5 have none) */
-        if (!Bt3TagTeam_ViewShown(b)) { /* (match setup: an absent fighter has no view, so no HUD) */
+        s32 b, v;
+        extern int Bt3TagTeam_ViewOwner(int v);
+        for (v = 1; v < 4; v++) { /* (the views: 4; banks 4 / 5 have none, unless the view owner table gives one) */
+        if (!Bt3TagTeam_ViewShown(v)) { /* (match setup: an absent fighter has no view, so no HUD) */
+            continue;
+        }
+        /* (part 145: the bank of the view's OWNER fighter, drawn in the view's place -- the view owner table, bt3_tagteam.c;
+           b = v without it) */
+        b = Bt3TagTeam_ViewOwner(v);
+        if (b < 1 || b >= HUD_PORT_BANKS) {
             continue;
         }
         Hud_PortBankSwap(b);
@@ -1493,7 +1511,9 @@ static void Hud_PortDrawQuads(void) {
            the bottom gauges were drawn through overwritten palettes (black bars, garbled icons). Everything is
            sent again for this pass. */
         Hud_ClearTexMarks();
+        sPortHudPlace = b != v ? v : -1;
         Hud_PortDrawQuadsBank(b);
+        sPortHudPlace = -1;
         Hud_PortBankSwap(b);
         }
         sPortHudDrawBank = 0;
@@ -1676,9 +1696,12 @@ void Hud_Draw(void) {
         if (Hud_PortBankOn() && Battle_IsSplitScreen() && BtlScene_IsSingleView()) {
             extern s32 BtlCam_GetPriorityView(void);
             extern s32 BtlCam_PortCamOther(void);
+            extern int Bt3TagTeam_ViewOwner(int v);
             s32 v = BtlCam_GetPriorityView();
             if (v == 0 && BtlCam_PortCamOther() > 0) { /* (part 133: view 0 shows fighter 4 / 5's pre-cinematic: its bank) */
                 v = BtlCam_PortCamOther();
+            } else if (v > 0 && v < 4) {
+                v = Bt3TagTeam_ViewOwner(v); /* (part 145: the view's owner fighter's bank; v without the owner table) */
             }
             if (v > 0 && v < HUD_PORT_BANKS) {
                 fullBank = v;

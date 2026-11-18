@@ -751,7 +751,7 @@ static const signed char kTtTeamMax[TT_BRANCHES][TT_ROWS] = {
    -> team A's partner, then team B's (players 3 / 4: players 1 / 2 are the fixed leaders); a freed place goes to the
    next one who joins, A first. COM VS COM: none. */
 static const signed char kTtJoinable[TT_BRANCHES][TT_ROWS][TT_SLOTS] = {
-    {{0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 0, 0}},  /* 1P VS COM: player 1's partner (member 2 never: E1) */
+    {{0, 0, 1, 0, 1, 0}, {0, 0, 1, 0, 1, 0}, {0, 0, 1, 0, 1, 0}},  /* 1P VS COM: player 1's partners (part 145, E1: member 2 too, its own view) */
     {{0, 0, 1, 1, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},  /* Players vs Players: team A's partner, then team B's */
     {{0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}},
 };
@@ -835,7 +835,7 @@ s32 PortTt_TeamMin(s32 side) {
         return 3; /* (part 139) "3 vs 3": END once the side has its three (two a side is the Team row) */
     }
     for (f = side; f < TT_SLOTS; f += 2) {
-        n += PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3;
+        if (PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3) { n = f / 2 + 1; } /* (part 145: up to its last human member: a human member 2 needs three fighters) */
     }
     return n > 1 ? n : 1;
 }
@@ -889,13 +889,14 @@ void PortTt_TeamJoinPoll(void) {
             Snd_PlaySe(1, 2);
             printf("bt3: ttmenu: player %d left slot %d (back to the COM)%c", (int)k + 1, (int)mine, 10);
         } else if (mine < 0) {
-            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0); f++) {
+            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0 && f / 2 < PortTt_TeamMax(f & 1)); f++) { /* (part 145: a slot the side shows) */
             }
             if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (part 139: members 2 never, until E1) */
                 Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
                 sTtJoinSaidSide = b == 0 ? 0 : 1;
                 sTtJoinSaid = 90;
                 Snd_PlaySe(1, 7);
+                printf("bt3: ttmenu: player %d (controller %d): %s%c", (int)k + 1, (int)k + 1, sTtJoinText, 10); /* (part 145) */
             } else {
                 sTtJoin[f] = k;
                 Ps_Copy(sTtJoinText, "Player 0 joined!", sizeof(sTtJoinText));
@@ -965,7 +966,7 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
         if (f >= 2 && count[f & 1] <= member) {
             ctrl[f] = -1;
         }
-        if (f >= 4 && ctrl[f] != -1) {
+        if (f >= 4 && ctrl[f] != -1 && !(f == 4 && sTtJoin[f] >= 0)) { /* (part 145: a player who joined as member 2 of team A keeps it: its own view) */
             ctrl[f] = 9; /* (part 139: members 2 are the COM until E1) */
         }
     }

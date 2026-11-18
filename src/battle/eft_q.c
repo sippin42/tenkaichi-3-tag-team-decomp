@@ -1310,12 +1310,15 @@ void EftFlash_Draw(EftQTask *task) {
         extern int Port_BattleQuadrants(void), Bt3TagTeam_ViewFighter(int view), Bt3TagTeam_FighterOfObj(int objId);
         extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_GetClash(int i); /* (part 79: the sequence's members) */
         extern s32 BtlScene_IsSingleView(void);
+        extern int Bt3TagTeam_ViewRemap(void);
+        /* (part 145: with the view owner table fighter 4 owns a view: its flashes and its sequences count too) */
+#define EFTQ_PORT_NF (Bt3TagTeam_ViewRemap() ? 6 : 4)
         if (Port_BattleQuadrants() && !BtlScene_IsSingleView() && gEftFlash != NULL) {
             s32 who = 0, o, v, f;
             for (o = 0; o < 4; o++) {
                 if (gEftFlash->flags & (2 << o)) {
                     f = Bt3TagTeam_FighterOfObj(o);
-                    if (f >= 0 && f < 4) {
+                    if (f >= 0 && f < EFTQ_PORT_NF) {
                         who |= 1 << f;
                         who |= Bt3TagTeam_SeqMask(f);
                         if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
@@ -1334,7 +1337,7 @@ void EftFlash_Draw(EftQTask *task) {
                 if (who == 0 && owner >= 0) {
                     extern int Bt3TagTeam_GetOpponent(int fighterIndex);
                     f = Bt3TagTeam_FighterOfObj(owner);
-                    if (f >= 0 && f < 4) {
+                    if (f >= 0 && f < EFTQ_PORT_NF) {
                         who |= 1 << f;
                         if (Bt3TagTeam_GetOpponent(f) >= 0) { who |= 1 << Bt3TagTeam_GetOpponent(f); }
                         if (Bt3TagTeam_GetClash(f) >= 0) { who |= 1 << Bt3TagTeam_GetClash(f); }
@@ -1344,7 +1347,7 @@ void EftFlash_Draw(EftQTask *task) {
             }
             if (who == 0) { /* (playtest 2026-11-09h #3: a technique's own flash, the end of an ultimate's cinematic: the
                                quadrants of the fighters in a connected sequence; with none, the whole screen as before) */
-                for (f = 0; f < 4; f++) {
+                for (f = 0; f < EFTQ_PORT_NF; f++) {
                     if (Bt3TagTeam_SeqMask(f) != 0) {
                         who |= 1 << f;
                     }
@@ -1355,7 +1358,7 @@ void EftFlash_Draw(EftQTask *task) {
                     extern int Bt3TagTeam_ViewShown(int v);
                     extern void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
                     f = Bt3TagTeam_ViewFighter(v);
-                    if (f >= 0 && f < 4 && (who & (1 << f)) && Bt3TagTeam_ViewShown(v)) {
+                    if (f >= 0 && f < EFTQ_PORT_NF && (who & (1 << f)) && Bt3TagTeam_ViewShown(v)) {
                         int x0, y0, x1, y1; /* (the view's rectangle: a quadrant, or the half of a side of one) */
                         Bt3TagTeam_ViewRectGs(v, &x0, &y0, &x1, &y1);
                         EftFlash_DrawRect(&col, x0, y0, x1, y1);

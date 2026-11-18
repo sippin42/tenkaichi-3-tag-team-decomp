@@ -334,7 +334,13 @@ const char *Bt3TagTeam_RevivePromptView(int v, int *warn) {
         return 0;
     }
     f = Bt3TagTeam_ViewFighterOwn(v);
-    if (f != v || f < 0 || f >= TT_FIGHTER_MAX || !(Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2)) {
+    {
+        extern int Bt3TagTeam_ViewOwner(int v);
+        if (f != Bt3TagTeam_ViewOwner(v)) { /* (part 145: the view's owner; v without the owner table) */
+            return 0;
+        }
+    }
+    if (f < 0 || f >= TT_FIGHTER_MAX || !(Bt3Match_Active() ? Bt3Match_Pad(f) >= 0 : f < 2)) {
         return 0; /* (a knocked-out player watching its teammate does not get the teammate's prompt) */
     }
     return BtlRevive_PortText(f, warn);
@@ -1183,21 +1189,51 @@ extern int Bt3Match_IsHuman(int f); /* bt3_match.c */
 static signed char sViewLayout[4];
 static int sViewLayoutReady;
 
-static void Bt3TagTeam_BuildLayout(void) {
-    int shown[4], f, n = 0, a = -1, b = -1, humans[2] = {0, 0}, all = 1;
+/* (part 145, E1: 1P VS COM with three HUMANS on team A, the user's request) THE VIEW OWNER TABLE. The game has 4 views
+   and until now view v always showed fighter v (team = fighter % 2): team A's third member, fighter 4, had none, so it
+   could not be a human. With a human in match slot 4 (bt3_match.c lets it only while fighter 3 is not a human), the
+   views are owned: view 0 = fighter 0, view 1 = fighter 2, view 2 = fighter 1 (a hidden CPU view, as a hidden CPU's
+   view today: it computes that fighter's camera and competes for the full screen), view 3 = fighter 4. With the three
+   humans shown, the layout rule below gives view 0 the left half, view 1 the top right quadrant and view 3 the bottom
+   right one (the user's layout: player 1 left half, player 2 top right, player 3 bottom right). Fighters 3 and 5 own no
+   view: their pre-cinematics are lent view 0 as fighters 4 / 5's are in a 3 vs 3 (btl_cam.c BtlCam_PortFindOther).
+   Every place where a view index meant a fighter asks Bt3TagTeam_ViewOwner(v) / Bt3TagTeam_FighterView(f). Without a
+   human in slot 4 (every other fight): owner(v) = v, FighterView(f) = f for 0..3, -1 for 4 / 5 -- as before.
+   Presentation decided by the fight's fixed setup (the same on every machine), built with the layout. */
+static const signed char kViewOwnerRemap[4] = {0, 2, 1, 4};
+static int Bt3TagTeam_RemapNow(void) {
+    return Bt3TagTeam_Enabled() && Bt3Match_Active() && Bt3Match_Present(4) && Bt3Match_IsHuman(4) && !Bt3Match_IsHuman(3);
+}
 
-    for (f = 0; f < 4; f++) {
-        shown[f] = !Bt3TagTeam_Absent(f);
-        if (shown[f] && Bt3Match_Active() && Bt3Match_IsHuman(f)) {
+static void Bt3TagTeam_BuildLayout(void) {
+    int shown[4], f, v, n = 0, a = -1, b = -1, humans[2] = {0, 0}, all = 1;
+    int sViewRemap = Bt3TagTeam_RemapNow();
+    signed char sViewOwner[4];
+
+    for (v = 0; v < 4; v++) {
+        sViewOwner[v] = (signed char)(sViewRemap ? kViewOwnerRemap[v] : v);
+    }
+    for (v = 0; v < 4; v++) { /* (shown[v]: view v, of its owner fighter f) */
+        f = sViewOwner[v];
+        shown[v] = !Bt3TagTeam_Absent(f);
+        if (shown[v] && Bt3Match_Active() && Bt3Match_IsHuman(f)) {
             humans[f & 1]++;
         }
     }
     if (Bt3Match_Active() && !(humans[0] > 0 && humans[1] > 0)) {
         all = 0;
     }
-    for (f = 0; f < 4; f++) {
+    for (v = 0; v < 4; v++) {
         if (!all) {
-            shown[f] = shown[f] && Bt3Match_IsHuman(f);
+            shown[v] = shown[v] && Bt3Match_IsHuman(sViewOwner[v]);
+        }
+    }
+    {
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (sViewRemap && getenv("BT3_TRACE_VIEWS") != 0) { /* (testing) */
+            printf("bt3: views: owners %d %d %d %d, shown %d %d %d %d%c", sViewOwner[0], sViewOwner[1], sViewOwner[2],
+                   sViewOwner[3], shown[0], shown[1], shown[2], shown[3], 10);
         }
     }
     if (!all && humans[0] + humans[1] == 0) {
@@ -1242,6 +1278,33 @@ int Bt3TagTeam_ViewLayout(int v) {
         Bt3TagTeam_BuildLayout();
     }
     return sViewLayout[v];
+}
+
+/* (part 145) the view owner table (above): the fighter that owns view v (v itself in every fight without a human in slot
+   4), the view fighter f owns (-1: none), and whether the table is not the identity. Asked from the fight's fixed setup
+   every time (nothing cached here, so no layout is built early). */
+int Bt3TagTeam_ViewRemap(void) {
+    return Bt3TagTeam_RemapNow();
+}
+
+int Bt3TagTeam_ViewOwner(int v) {
+    if (v < 0 || v >= 4 || !Bt3TagTeam_RemapNow()) {
+        return v;
+    }
+    return kViewOwnerRemap[v];
+}
+
+int Bt3TagTeam_FighterView(int f) {
+    int v;
+    if (!Bt3TagTeam_RemapNow()) {
+        return f >= 0 && f < 4 ? f : -1;
+    }
+    for (v = 0; v < 4; v++) {
+        if (kViewOwnerRemap[v] == f) {
+            return v;
+        }
+    }
+    return -1;
 }
 
 int Bt3TagTeam_ViewShown(int v) {
@@ -1298,8 +1361,9 @@ void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
    is a quadrant. */
 int Bt3TagTeam_ObjInQuadrant(int objId) {
     int f = Bt3TagTeam_FighterOfObj(objId), v;
-    if (f >= 0 && f < TT_FIGHTER_MAX && Bt3TagTeam_ViewShown(f)) {
-        return Bt3TagTeam_ViewLayout(f) >= TT_LAYOUT_QUAD0;
+    int fv = Bt3TagTeam_FighterView(f); /* (part 145: the view fighter f owns; f for 0..3 without the owner table) */
+    if (f >= 0 && f < TT_FIGHTER_MAX && fv >= 0 && Bt3TagTeam_ViewShown(fv)) {
+        return Bt3TagTeam_ViewLayout(fv) >= TT_LAYOUT_QUAD0;
     }
     for (v = 0; v < 4; v++) {
         if (Bt3TagTeam_ViewLayout(v) >= TT_LAYOUT_QUAD0) {
@@ -1900,6 +1964,25 @@ void Bt3TagTeam_UpdateSpectators(void) {
             sSpectate[f] = Bt3TagTeam_NextStanding(f, sSpectate[f] < 0 ? f : sSpectate[f], -1);
         }
     }
+    {   /* (part 145, BT3_TRACE_VIEWS, testing) each change of what a view shows (its owner, or the fighter it watches) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void);
+        extern int Bt3TagTeam_ViewFighterOwn(int view), Bt3TagTeam_ViewOwner(int v);
+        static int on = -1, last[4] = {-9, -9, -9, -9};
+        int v;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_VIEWS") != 0;
+        }
+        for (v = 0; on && v < 4; v++) {
+            int w = Bt3TagTeam_ViewFighterOwn(v);
+            if (w != last[v]) {
+                printf("bt3: views: view %d (owner fighter %d) shows fighter %d, fight frame %d%c", v, Bt3TagTeam_ViewOwner(v), w,
+                       BtlChar_GetFrame(), 10);
+                last[v] = w;
+            }
+        }
+    }
 }
 
 /* Part 73, the COM-vs-COM spectator (playtest 2026-11-12): in a match setup without any human fighter (`com`, any all-CPU
@@ -1995,8 +2078,19 @@ void Bt3TagTeam_PortUpdateFollow(void) {
 
 /* The fighter whose camera view `view` shows by the game's own rules: its own, or the one it watches (above). The HUD's
    panels use this one (the spectator does not change them). */
+int Bt3TagTeam_ViewOwner(int v), Bt3TagTeam_ViewRemap(void);
 int Bt3TagTeam_ViewFighterOwn(int view) {
-    return view >= 0 && view < 4 && sSpectate[view] >= 0 ? sSpectate[view] : view;
+    int o = Bt3TagTeam_ViewOwner(view); /* (part 145: the view's owner fighter; = view without the owner table) */
+    return view >= 0 && view < 4 && o >= 0 && o < TT_FIGHTER_MAX && sSpectate[o] >= 0 ? sSpectate[o] : o;
+}
+
+/* (part 145) the fighter whose camera fighter f's own view shows: the one it watches when knocked out, else itself (the HUD's
+   other panel, hud_a.c). Fighters 4 / 5 only with the view owner table (before, they had no view: themselves). */
+int Bt3TagTeam_FighterWatches(int f) {
+    if (f < 0 || f >= TT_FIGHTER_MAX || (f >= 4 && !Bt3TagTeam_ViewRemap())) {
+        return f;
+    }
+    return sSpectate[f] >= 0 ? sSpectate[f] : f;
 }
 
 /* The fighter whose camera view `view` shows: its own, the one it watches (above), or for the spectator's view 0 the
