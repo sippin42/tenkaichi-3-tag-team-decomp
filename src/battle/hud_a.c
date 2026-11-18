@@ -1183,6 +1183,7 @@ static s32 sPortPhudSaid = -2;     /* (BT3_TRACE_PHUD: the last owner said) */
 static s32 sPortPhudSaidTo[6];     /* (part 143, BT3_TRACE_PHUD: the teammates said per owner, bits) */
 static s32 sPortPhudSplit;         /* (part 143) sPortPhudOwner is a mask of split-screen views, not a fighter */
 static s32 sPortPhudSplitOff = -1; /* (part 143, BT3_PHUD_SPLIT=0: no mini HUD in split screen, the old rule) */
+static s32 sPortPhudOnView[4] = {1, 1, 1, 1}; /* (part 144) split screen: each view's own L1 + Up switch (HUD drawing only) */
 
 static s32 Hud_PortPhudNum(const char *key, const char *env, s32 def, s32 lo, s32 hi) {
     extern int Port_Setting(const char *name, int def);
@@ -1209,6 +1210,9 @@ static void Hud_PortPhudInit(void) {
         for (i = 0; i < 6; i++) {
             sPortPhudSaidTo[i] = 0;
         }
+        for (i = 0; i < 4; i++) {
+            sPortPhudOnView[i] = sPortPhudOn; /* (part 144: every view starts from the setting, as the shared switch) */
+        }
     }
     sPortPhudSplit = 0;
 }
@@ -1230,15 +1234,36 @@ static s32 Hud_PortPhudOwner(void) {
     if ((s32)gGsFrame != sPortPhudFrame) { /* (once a picture shown: the pictures' count is never rewound, so a frame run
                                              again after a rewind does not toggle again; it goes on under the fight's
                                              freezes too, where the fight frame stands still and a press was missed) */
+        s32 hit;
         sPortPhudFrame = (s32)gGsFrame;
-        if (BtlInput_PortPhudCombo()) {
-            sPortPhudOn = !sPortPhudOn;
-            if (sPortPhudTrace) {
-                printf("bt3: partner hud: L1 + Up: %s, fight frame %d%c", sPortPhudOn ? "shown" : "hidden", (int)frame, 10);
+        hit = BtlInput_PortPhudCombo();
+        if (hit) {
+            /* (part 144, the user) in split screen each player's L1 + Up toggles only its own view's mini HUD
+               (sPortPhudOnView); the single view keeps the one switch sPortPhudOn */
+            s32 f, global = 0;
+            for (f = 0; f < 4; f++) {
+                if (!(hit & (1 << f))) {
+                    continue;
+                }
+                if (Bt3TagTeam_ViewShown(f) && !Bt3TagTeam_ViewIsFull(f)) {
+                    sPortPhudOnView[f] = !sPortPhudOnView[f];
+                    if (sPortPhudTrace) {
+                        printf("bt3: partner hud: L1 + Up: view %d %s, fight frame %d%c", (int)f, sPortPhudOnView[f] ? "shown" : "hidden",
+                               (int)frame, 10);
+                    }
+                } else {
+                    global = 1;
+                }
+            }
+            if (global) {
+                sPortPhudOn = !sPortPhudOn;
+                if (sPortPhudTrace) {
+                    printf("bt3: partner hud: L1 + Up: %s, fight frame %d%c", sPortPhudOn ? "shown" : "hidden", (int)frame, 10);
+                }
             }
         }
     }
-    if (!sPortPhudOn || Battle_GetMode() == 7 || BtlGame_IsReplay() || !Hud_PortQuadOn() || !(gHud->flags & HUD_SHOW_GAUGES) ||
+    if (Battle_GetMode() == 7 || BtlGame_IsReplay() || !Hud_PortQuadOn() || !(gHud->flags & HUD_SHOW_GAUGES) ||
         (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_PAUSE_MENU))) {
         return -1;
     }
@@ -1265,14 +1290,14 @@ static s32 Hud_PortPhudOwner(void) {
             return -1;
         }
         for (v = 0; v < 4; v++) {
-            if (Bt3TagTeam_ViewShown(v) && v < HUD_PORT_BANKS && Bt3TagTeam_HasTeammate(v)) {
+            if (Bt3TagTeam_ViewShown(v) && v < HUD_PORT_BANKS && sPortPhudOnView[v] && Bt3TagTeam_HasTeammate(v)) {
                 mask |= 1 << v;
             }
         }
         sPortPhudSplit = mask != 0;
         return mask != 0 ? mask : -1;
     }
-    if (full < 0) {
+    if (full < 0 || !sPortPhudOn) {
         return -1;
     }
     v = Bt3TagTeam_PortFollowed();

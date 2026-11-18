@@ -768,13 +768,15 @@ s32 BtlInput_PortNewlyHeld(BtlInputChr *chr) {
    not both held the previous time this was asked -- one toggle per press of the pair, none while it stays held, none for L1
    or Up alone. Online only this player's own pad (each player shows / hides it for themselves). The game keeps both
    buttons: L1's only battle input is its double tap (action input 46) and Up moves, as ever. Reads the pads only; the
-   caller asks once per fight frame (hud_a.c). */
+   caller asks once per fight frame (hud_a.c). (part 144) Returns a mask: bit f = fighter f's pad pressed the pair now
+   (per-view toggle in split screen). */
 s32 BtlInput_PortPhudCombo(void) {
     extern void *BtlChar_Get(s32 i);
     extern s32 BtlChar_GetCount(void);
     extern int Port_NetActive(void), Port_NetMe(void);
     static u8 sWas[PORT_PAD_COUNT];
     u8 now[PORT_PAD_COUNT] = {0};
+    s32 padOf[4] = {-1, -1, -1, -1}; /* (part 144: the result is a mask of the fighters whose pad pressed the pair) */
     s32 f, k, hit = 0;
 
     for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
@@ -783,6 +785,7 @@ s32 BtlInput_PortPhudCombo(void) {
         if (c == NULL || c->injectOn || !Bt3TagTeam_HasTeammate(f) || c->pad < 0 || c->pad >= PORT_PAD_COUNT) {
             continue;
         }
+        padOf[f] = c->pad;
         if (Port_NetActive() && c->pad != Port_NetMe()) {
             continue;
         }
@@ -802,8 +805,12 @@ s32 BtlInput_PortPhudCombo(void) {
             last[c->pad] = held;
         }
     }
+    for (f = 0; f < 4; f++) {
+        if (padOf[f] >= 0 && now[padOf[f]] && !sWas[padOf[f]]) {
+            hit |= 1 << f;
+        }
+    }
     for (k = 0; k < PORT_PAD_COUNT; k++) {
-        hit |= now[k] && !sWas[k];
         sWas[k] = now[k];
     }
     return hit;
