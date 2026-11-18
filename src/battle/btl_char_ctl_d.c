@@ -429,15 +429,23 @@ void BtlChars_UpdateHold(void) {
            the only holder.) */
         extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_SeqPartner(int i);
         if (Bt3TagTeam_Enabled() && BtlChar_GetCount() > 2) {
-            BtlCtlChr *holders[4];
+            /* (part 138) every fighter, 4 / 5 of a 3 vs 3 too: the loops stopped at 4, so a throw BY or OF fighter 4 / 5 never
+               attached its victim, which ran off at the thrown animation's 1000 km/h (btl_act_h_b.c BtlAct_Thrown). Six = the
+               port's TT_FIGHTER_MAX (bt3_tagteam.h); with 4 fighters the loops are the same as before. */
+            BtlCtlChr *holders[6];
             s32 nh = 0, j;
-            for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+            static s32 lim = 0;
+            if (lim == 0) { /* BT3_NO_HOLDFIX=1 (testing): the old loops to 4, for comparison */
+                extern char *getenv(const char *);
+                lim = getenv("BT3_NO_HOLDFIX") != NULL ? 4 : 6;
+            }
+            for (i = 0; i < BtlChar_GetCount() && i < lim; i++) {
                 BtlCtlChr *c = BtlChar_Get(i);
                 if (!BtlChar_IsFrozen(c) && BtlChar_TestFlag(c, 0x8B)) {
                     holders[nh++] = c;
                 }
             }
-            for (i = 0; i < BtlChar_GetCount() && i < 4; i++) {
+            for (i = 0; i < BtlChar_GetCount() && i < lim; i++) {
                 BtlCtlChr *c = BtlChar_Get(i);
                 BtlCtlChr *h = NULL;
                 s32 p;
@@ -460,10 +468,13 @@ void BtlChars_UpdateHold(void) {
                     {   /* BT3_TRACE_SEQ (testing): who holds whom, when it changes */
                         extern char *getenv(const char *);
                         extern int printf(const char *, ...);
-                        static BtlCtlChr *last[4];
+                        static BtlCtlChr *last[6];
                         if (last[i] != h && getenv("BT3_TRACE_SEQ") != NULL) {
-                            printf("bt3: hold: fighter %d held by fighter %d%c", (int)i, (int)(h == BtlChar_Get(0) ? 0 :
-                                   h == BtlChar_Get(1) ? 1 : h == BtlChar_Get(2) ? 2 : 3), 10);
+                            s32 hf = 0;
+                            while (hf < BtlChar_GetCount() - 1 && BtlChar_Get(hf) != h) {
+                                hf++;
+                            }
+                            printf("bt3: hold: fighter %d held by fighter %d%c", (int)i, (int)hf, 10);
                         }
                         last[i] = h;
                     }

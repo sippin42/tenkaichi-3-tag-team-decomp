@@ -636,6 +636,11 @@ void Port_Trace(unsigned vblanks) {
                        *(const float *)(c + 0x1284));
             }
         }
+        if (getenv("BT3_TRACE_POS") != NULL) { /* (part 138, testing: every fighter (all six in a 3 vs 3): action and position x y z) */
+            extern void BtlChar_PortTracePos(void); /* (game code, btl_char_action.c: floats are read there) */
+            fflush(stdout);
+            BtlChar_PortTracePos();
+        }
         printf("\n");
     }
     if (every <= 0 || vblanks % (unsigned)every != 0 || sBattles == 0 || gBtlSeq == NULL || gBtlSeq->state < 2) {

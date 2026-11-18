@@ -246,7 +246,8 @@ void BtlChange_RequestChara(s32 player, s32 chara, s32 costume, s32 variant, s32
         extern void *BtlChar_Get(s32 i);
         s32 f;
         if (req != NULL && Bt3TagTeam_Enabled()) {
-            for (f = 0; f < 4; f++) {
+            extern s32 BtlChar_GetCount(void);
+            for (f = 0; f < BtlChar_GetCount() && f < 6; f++) { /* (part 138: fighters 4 / 5 too) */
                 if (f != player && Bt3TagTeam_AssistCine(f) == 2 && Bt3TagTeam_AssistOf(f) == player) {
                     BtlAct_PortSecondVictimTear(BtlChar_Get(f));
                 }
@@ -344,7 +345,7 @@ s32 BtlChange_PortPairMask(void) {
         off = getenv("BT3_NO_TSFIX") != NULL;
     }
     who = q->cur->player;
-    if (off || who < 0 || who > 3) {
+    if (off || who < 0 || who > 5) { /* (part 138: a change of fighter 4 / 5 in a sequence stops only its sequence, as 0..3's) */
         return 0;
     }
     /* (part 79, P1: every member of the sequence, the pair plus whoever assists it -- the pair alone: the same two bits;
@@ -358,7 +359,7 @@ s32 BtlChange_PortPairMask(void) {
         extern void *BtlChar_Get(s32 i);
         extern s32 BtlChar_GetCount(void);
         s32 j;
-        for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
+        for (j = 0; j < 6 && j < BtlChar_GetCount(); j++) { /* (part 138: fighters 4 / 5 too) */
             if (j != who && ((partner >> j) & 1) && BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104) {
                 partner &= ~(1 << j);
             }
@@ -417,7 +418,7 @@ static s32 BtlChange_PortLane2Mask(void) {
     }
     who = sPortLane2Req.player;
     mask = Bt3TagTeam_SeqMask(who) | (1 << who);
-    for (j = 0; j < 4 && j < BtlChar_GetCount(); j++) {
+    for (j = 0; j < 6 && j < BtlChar_GetCount(); j++) { /* (part 138: fighters 4 / 5 too) */
         if (j != who && ((mask >> j) & 1) && BtlAct_GetCurrent(BtlChar_Get(j)) == 0x104) {
             mask &= ~(1 << j);
         }
@@ -431,13 +432,13 @@ s32 BtlChars_PortTimeStopFor(void *chr) {
     s32 mask = BtlChange_PortPairMask();
     s32 f = *(s32 *)((u8 *)chr + 8);
 
-    if (sPortLane2Stop && sPortLane2State != BTL_CHANGE_IDLE && f >= 0 && f < 4 && ((BtlChange_PortLane2Mask() >> f) & 1)) {
+    if (sPortLane2Stop && sPortLane2State != BTL_CHANGE_IDLE && f >= 0 && f < 6 && ((BtlChange_PortLane2Mask() >> f) & 1)) { /* (part 138: 4 / 5 too) */
         return 1; /* (part 83: the second lane's change stops its sequence as the first's does) */
     }
     if (mask == 0) {
         return gBtlChars->change.timeStop;
     }
-    return f >= 0 && f < 4 && ((mask >> f) & 1) ? gBtlChars->change.timeStop : 0;
+    return f >= 0 && f < 6 && ((mask >> f) & 1) ? gBtlChars->change.timeStop : 0; /* (part 138: 4 / 5 too) */
 }
 #endif
 

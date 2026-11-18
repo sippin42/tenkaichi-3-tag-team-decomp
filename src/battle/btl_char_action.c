@@ -3512,3 +3512,20 @@ s32 BtlAct_Action05(BtlActChr *chr, s32 phase) {
         }
     }
 }
+
+#ifdef PORT
+/* BT3_TRACE_POS (part 138, testing; called from headless.c's BT3_TRACE_ANIM line): every fighter's action and position
+   (x y z, whole units), all six in a 3 vs 3. */
+void BtlChar_PortTracePos(void) {
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern int Bt3TagTeam_GetRealObjId(int f);
+    extern s32 BtlChar_GetCount(void);
+    extern int printf(const char *, ...);
+    s32 k;
+    Vec4 p;
+    for (k = 0; k < BtlChar_GetCount(); k++) {
+        BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(k), &p);
+        printf(" || f%d act %x pos %d %d %d", (int)k, (int)BtlAct_GetCurrent(BtlChar_Get(k)), (int)p.x, (int)p.y, (int)p.z);
+    }
+}
+#endif
