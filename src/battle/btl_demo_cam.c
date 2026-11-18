@@ -382,11 +382,21 @@ s32 DemoCam_PortPlaysFor(void *obj) {
            (sPortDemoCam1 != NULL && DemoCam_PortCamPlaysFor(&sPortDemoCam2, obj));
 }
 
-/* The fighter (0..3) a demo camera plays for, or -1. */
+/* (part 140, D1) the fighters the two demo cameras' bookkeeping knows: 4, or all six of a 3 vs 3. Before, fighters 4 / 5
+   were not seen: a connected sequence of 4 / 5 started on the game's camera even while it played the cinematic of
+   another pair (e.g. the human fighter 0's own grab), which then lost its camera. Every fight of 4 or fewer fighters: 4,
+   as before. */
+static s32 DemoCam_PortFighters(void) {
+    extern s32 BtlChar_GetCount(void);
+    s32 n = BtlChar_GetCount();
+    return n > 4 && n <= 6 ? n : 4;
+}
+
+/* The fighter (0..3; part 140: 0..5 in a 3 vs 3) a demo camera plays for, or -1. */
 static s32 DemoCam_PortOwner(DemoCam *cam) {
     extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
     s32 f;
-    for (f = 0; f < 4; f++) {
+    for (f = 0; f < DemoCam_PortFighters(); f++) {
         if (DemoCam_PortCamPlaysFor(cam, BtlObj_Get(Bt3TagTeam_GetRealObjId(f)))) {
             return f;
         }
@@ -412,7 +422,7 @@ DemoCam *DemoCam_PortEnter(s32 objId, s32 start) {
         return saved;
     }
     f = Bt3TagTeam_FighterOfObj(objId);
-    if (f < 0 || f > 3) {
+    if (f < 0 || f >= DemoCam_PortFighters()) { /* (part 140: 4 / 5 too) */
         return NULL;
     }
     p = Bt3TagTeam_SeqPartner(f);
@@ -449,7 +459,7 @@ s32 DemoCam_PortForeignCut(s32 objId) {
         return 0;
     }
     f = Bt3TagTeam_FighterOfObj(objId);
-    if (f < 0 || f > 3) {
+    if (f < 0 || f >= DemoCam_PortFighters()) { /* (part 140: 4 / 5 too) */
         return 0;
     }
     (void)p;

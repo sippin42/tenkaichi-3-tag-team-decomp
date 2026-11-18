@@ -728,8 +728,11 @@ s32 BtlScene_IsEffectHidden(s32 objId, s32 kind) {
         extern int Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_Absent(int f);
         extern s32 BtlCharApi_HasCamPriority(s32 objId);
         if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+            extern s32 BtlChar_GetCount(void);
             s32 own = Bt3TagTeam_FighterOfObj(objId), f;
-            for (f = 0; f < 4 && !result; f++) {
+            s32 nf = BtlChar_GetCount() > 4 && BtlChar_GetCount() <= 6 ? BtlChar_GetCount() : 4; /* (part 140: a 4 / 5's
+                                                                    pre-cinematic hides the blasts too, as anyone's) */
+            for (f = 0; f < nf && !result; f++) {
                 s32 o = Bt3TagTeam_GetRealObjId(f);
                 if (Bt3TagTeam_Absent(f)) { /* (BT3_MATCH 2 vs 1: shares its leader's object, never in a sequence) */
                     continue;

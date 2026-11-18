@@ -3,7 +3,7 @@
  * actor / fighter 0..3; team = slot % 2: slots 0 and 2 are team A, 1 and 3 team B), each with its controller (human on
  * controller 1..4, CPU, or none) and its character. Taken from the environment once, when first asked:
  *
- *   BT3_MATCH=<preset>                 2v1, 1v2, 2v2, 2v2_4h, team, 1h, com, 2v1_com, 1v2_com (table below)
+ *   BT3_MATCH=<preset>                 2v1, 1v2, 2v2, 2v2_4h, team, 1h, com, 2v1_com, 1v2_com, 3v3_com, 3v3_1h (table below)
  *   BT3_SLOT<n>=<ctrl>[:<chara>[:<costume>]]   n = 0..3; ctrl p1 / p2 / p3 / p4 / cpu / none (overrides the preset)
  *   BT3_MATCH_STAGE, BT3_MATCH_TIME, BT3_MATCH_CPU      stage id, time limit (game's rule value), CPU level 0..4
  *
@@ -39,6 +39,8 @@ static const MatchPreset kPresets[] = {
     {"1v2_com", {MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_CPU, MATCH_NONE, MATCH_NONE}},
     /* (part 129, SIX_ACTORS_RECON.md A2) COM vs COM, 3 vs 3: fighters 0 / 2 / 4 against 1 / 3 / 5 */
     {"3v3_com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},
+    /* (part 140, D1) 1P VS COM 3 vs 3: the human on controller 1 (fighter 0) with two CPU allies (2 / 4) against three CPU */
+    {"3v3_1h", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},
 };
 
 /* default characters per slot: Goku (Early), the attract demo's sixth pairing's rival, Krillin, Freeza (1st form) */
@@ -148,6 +150,12 @@ static void Match_Parse(void) {
     for (i = 0; i < 2; i++) {
         if (sCtrl[i] == MATCH_NONE) {
             printf("bt3: match: slot %d leads its team and cannot be empty: CPU%c", i, 10);
+            sCtrl[i] = MATCH_CPU;
+        }
+    }
+    for (i = 4; i < TT_FIGHTER_MAX; i++) { /* (part 140: a human needs a view; fighters 4 / 5 have none until E1) */
+        if (sCtrl[i] >= 0 && sCtrl[i] <= 3) {
+            printf("bt3: match: slot %d cannot be a player yet (no view for fighters 4 / 5): CPU%c", i, 10);
             sCtrl[i] = MATCH_CPU;
         }
     }

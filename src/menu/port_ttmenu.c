@@ -736,11 +736,12 @@ static const signed char kTtCtrl[TT_BRANCHES][TT_ROWS][TT_SLOTS] = {
                                                                        free-for-all: fighter n on controller n + 1, fixed (part 125) */
     {{9, 9, 9, 9, 9, 9}, {9, 9, 9, 9, 9, 9}, {9, 9, 9, 9, 9, 9}},  /* COM VS COM: Team, free-for-all, 3 vs 3 */
 };
-/* (part 139) the slots a side shows and may fill (its fighters): 2, or 3 in COM VS COM's "3 vs 3". 1P VS COM stays at
-   2 until part D1 (one human with two CPU allies against three CPU: the view / prompts / mini HUD of fighter 0's side
-   for three); BT3_TT_1PCOM_MAX=3 (testing only) lets its select show 3 a side. */
+/* (part 139) the slots a side shows and may fill (its fighters): 2, or 3 in COM VS COM's "3 vs 3". (part 140, D1) 1P VS
+   COM: 3 a side -- player 1 with up to two allies (a friend who joined takes the first, START; the second is always the
+   COM until E1) against one to three COM, END to stop a side early as before. BT3_TT_1PCOM_MAX=2 (testing only) gives
+   it back its 2 a side of parts 124..139. */
 static const signed char kTtTeamMax[TT_BRANCHES][TT_ROWS] = {
-    {2, 2, 2},
+    {3, 3, 3},
     {2, 2, 2},
     {2, 2, 3},
 };
@@ -813,11 +814,11 @@ s32 PortTt_TeamMax(s32 side) {
        (part 139) COM VS COM "3 vs 3": three a bar (fighters 0 / 2 / 4 top, 1 / 3 / 5 bottom). */
     if (gPortTtFight / TT_ROWS == 0) {
         static s32 env = -1;
-        if (env < 0) {
-            env = getenv("BT3_TT_1PCOM_MAX") != NULL && atoi(getenv("BT3_TT_1PCOM_MAX")) == 3 ? 3 : 0;
+        if (env < 0) { /* (part 140: 3 a side is the default now; =2 the old 2, testing only) */
+            env = getenv("BT3_TT_1PCOM_MAX") != NULL && atoi(getenv("BT3_TT_1PCOM_MAX")) == 2 ? 2 : 0;
         }
-        if (env == 3) {
-            return 3;
+        if (env == 2) {
+            return 2;
         }
     }
     return kTtTeamMax[gPortTtFight / TT_ROWS][gPortTtFight % TT_ROWS];

@@ -618,18 +618,25 @@ static s32 BtlCam_PortOwnPrecine(s32 v) {
    them, so their pre-cinematic froze the fight seen from outside (the p128 case again). The spectator's view 0 takes the
    camera of such a fighter -- the first one in fighter order that the freeze lets move -- while its own fighter 0 is in
    none, and competes for the full screen with it. -1: none (always in a fight of 4 or fewer fighters). Drawing only. */
+/* (part 140, D1: 1P VS COM 3 vs 3, one human with two CPU allies against three CPU) the same for a fight with a human:
+   view 0 is fighter 0's (the human leader's, full screen; or a half when a friend joined) and is lent the same way,
+   whatever the layout -- fighters 4 / 5 never have a view of their own. Part 133 asked the COM spectator only. And a
+   waiting (frozen) fighter 4 / 5 no longer takes view 0 from its own fighter's moving pre-cinematic: the frozen one is
+   lent only while view 0's fighter has no camera priority of its own (before, the spectator following fighter 0 lost
+   0's pre-cinematic to a queued 4 / 5). Every fight of 4 or fewer fighters: -1, as before. */
 static s32 sPortCamOther = -1;
 s32 BtlCam_PortCamOther(void) {
     return sPortCamOther;
 }
 static s32 BtlCam_PortFindOther(void) {
-    extern int Bt3TagTeam_PortFollowed(void), Bt3TagTeam_Absent(int f), Bt3TagTeam_SeqCamera(int i), Bt3TagTeam_WarCamera(int i);
+    extern int Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ViewFighter(int view);
+    extern int Bt3TagTeam_Absent(int f), Bt3TagTeam_SeqCamera(int i), Bt3TagTeam_WarCamera(int i);
     extern s32 BtlChar_GetCount(void);
     extern s32 BtlChange_PortWaitsBehind(s32 who);
     extern void *BtlChar_Get(s32 i);
     extern s32 BtlChar_IsFrozen(void *chr);
-    s32 g, first = -1;
-    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || Bt3TagTeam_PortFollowed() < 0 || BtlChar_GetCount() <= 4) {
+    s32 g, first = -1, own;
+    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || !Bt3TagTeam_ViewShown(0) || BtlChar_GetCount() <= 4) {
         return -1;
     }
     for (g = 4; g < BtlChar_GetCount() && g < 6; g++) {
@@ -642,6 +649,10 @@ static s32 BtlCam_PortFindOther(void) {
                 first = g;
             }
         }
+    }
+    own = Bt3TagTeam_ViewFighter(0);
+    if (first >= 0 && own >= 0 && own < BtlChar_GetCount() && BtlCharApi_HasCamPriority(Bt3TagTeam_GetRealObjId(own))) {
+        return -1; /* (view 0's own fighter's camera has the cut: a frozen 4 / 5 waits its turn) */
     }
     return first;
 }
@@ -1048,7 +1059,10 @@ s32 BtlCam_UpdateOverride(void) {
         /* Phase 1, sub-step 6b (owner's rule): a connected sequence's cinematic (a rush or throw that connected) is
            shown only in its two fighters' quadrants: each view already follows its own fighter's camera, so the
            quadrants stay; a pre-cinematic (no connection yet) takes the full screen, as the original. */
-        if (idx >= 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Bt3TagTeam_SeqPartner(idx) >= 0) {
+        /* (part 140: view 0 lent to fighter 4 / 5's pre-cinematic is that fighter's camera: ITS sequence counts, not view 0's
+           fighter's -- a pre-cinematic of 4 while the human fighter 0 was being grabbed stayed out of the screen) */
+        if (idx >= 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 &&
+            Bt3TagTeam_SeqPartner(idx == 0 && sPortCamOther >= 0 ? sPortCamOther : idx) >= 0) {
             idx = -1;
         }
 #endif
@@ -1241,8 +1255,8 @@ void BtlCam_PortTracePrecine(s32 singleView) {
     extern int strcmp(const char *a, const char *b);
     extern char *strcpy(char *d, const char *s);
     static s32 on = -1, said;
-    static char last[512];
-    char cur[512]; /* (a line is about 330 characters) */
+    static char last[768];
+    char cur[768]; /* (a line is about 330 characters; part 140: about 480 with six fighters) */
     s32 f, n = 0, of = -1;
     void *owner;
 
@@ -1253,16 +1267,23 @@ void BtlCam_PortTracePrecine(s32 singleView) {
         return;
     }
     owner = DemoCam_IsActive() ? (gDemoCam->obj != NULL ? gDemoCam->obj : gDemoCam->chr) : NULL;
-    for (f = 0; f < 4; f++) {
+    {
+        extern s32 BtlChar_GetCount(void);
+        s32 nf = BtlChar_GetCount() > 4 && BtlChar_GetCount() <= 6 ? BtlChar_GetCount() : 4; /* (part 140: 4 / 5 too) */
+    for (f = 0; f < nf; f++) {
         if (owner != NULL && BtlObj_Get(Bt3TagTeam_GetRealObjId(f)) == owner) {
             of = f;
         }
     }
-    for (f = 0; f < 4; f++) {
+    if (nf > 4) {
+        n += sprintf(cur + n, "lent %d ", (int)sPortCamOther);
+    }
+    for (f = 0; f < nf; f++) {
         s32 o = Bt3TagTeam_GetRealObjId(f);
         n += sprintf(cur + n, "f%d[pri %d frz %d rush %d seq %d seqcam %d wait %d] ", (int)f, (int)BtlCharApi_HasCamPriority(o),
                      (int)BtlCharApi_IsFrozen(o), (int)BtlCharApi_IsInRushSequence(o), Bt3TagTeam_SeqPartner(f),
                      Bt3TagTeam_SeqCamera(f), (int)BtlChange_PortWaitsBehind(f));
+    }
     }
     n += sprintf(cur + n, "views pri %d %d %d %d shown %d%d%d%d | prioView %d drawn %d single %d demo %d owner %d",
                  (int)gBtlCam->views[0].priority, (int)gBtlCam->views[1].priority, (int)gBtlCam->views[2].priority,

@@ -2546,10 +2546,26 @@ static s32 BtlFuse_Mate(s32 f, s32 row) {
     /* (part 137) the part-135 switch-off of fusion in a 3 vs 3 is gone: the crash after a 3 vs 3 fusion was the object
        table (12) filled by six fighters plus a 7-model rush technique, not the fusion (btl_obj.c BtlObj_PortInitExtra). */
     nm =Bt3TagTeam_Teammates(f, mates);
-    for (k = 0; k < nm; k++) {
-        BtlAct_PortFormNow(BtlChar_Get(mates[k]), pf);
-        if (row < 0 ? BtlAct_PortPairFuses(BtlChar_Get(f), pf[0]) : BtlAct_PortRowHasPartner(BtlChar_Get(f), row, pf[0])) {
-            return mates[k];
+    {   /* (part 140, D1: the human's fusion with two teammates) when two teammates fit (a team holding two forms of one
+           character), the first one FREE to fuse now (BtlFuse_Unfit 0: standing, not merged, not busy) is the one asked,
+           so a knocked-out or busy first teammate does not refuse a fusion the other could make; none free: the first
+           that fits, for the refusal as before. With 2 a side (one teammate) nothing changes. */
+        s32 pass, first = -1;
+        for (pass = 0; pass < 2; pass++) {
+            for (k = 0; k < nm; k++) {
+                BtlAct_PortFormNow(BtlChar_Get(mates[k]), pf);
+                if (row < 0 ? BtlAct_PortPairFuses(BtlChar_Get(f), pf[0]) : BtlAct_PortRowHasPartner(BtlChar_Get(f), row, pf[0])) {
+                    if (nm < 2 || pass == 1 || BtlFuse_Unfit(mates[k]) == 0) {
+                        return mates[k];
+                    }
+                    if (first < 0) {
+                        first = mates[k];
+                    }
+                }
+            }
+            if (first < 0) {
+                break; /* (no teammate fits: none) */
+            }
         }
     }
     return -1;
