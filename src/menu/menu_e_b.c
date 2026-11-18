@@ -2141,6 +2141,12 @@ f32 TeamSel_Input(s32 *result) {
                     if (PortTt_TeamActive() && getenv("BT3_TRACE_TTMENU") != NULL) { /* (part 139, testing) */
                         printf("bt3: ttmenu: select: side %d has %d members (last chara %d), cursor %d%c", (int)CUR_N,
                                (int)CUR_SIDE->memberCount, (int)CUR_SIDE->member[CUR_SIDE->memberCount - 1].chara, (int)CUR_SIDE->cur, 10);
+                        {   /* (part 141) the Z Item plate of the member just completed and its items */
+                            u16 *it = (u16 *)&CUR_SIDE->member[CUR_SIDE->memberCount - 1].items;
+                            printf("bt3: ttmenu: select: side %d member %d plate %d items %d %d %d %d %d %d %d %d%c", (int)CUR_N,
+                                   (int)CUR_SIDE->memberCount - 1, (int)CUR_SIDE->member[CUR_SIDE->memberCount - 1].plate,
+                                   it[0], it[1], it[2], it[3], it[4], it[5], it[6], it[7], 10);
+                        }
                     }
 #endif
                     if (CUR_SIDE->cur == TS_CUR_MENU) {
@@ -2520,6 +2526,14 @@ s32 TeamSel_Run(s32 section) {
             PortTt_TeamBattle(count, chara2, costume2, gSaveData->rule[1], handicap);
             for (i = 0; i < TEAMSEL_SIDES; i++) {
                 for (j = 0; j < count[i]; j++) {
+                    {   /* (part 141, testing) BT3_TEST_ZITEM<f>=id,id,... (1-based item ids, up to 8): fighter f's member gets
+                           these items as if its plate had them (a save without item sets can test fighters 2..5's Z Items) */
+                        extern int Bt3Match_TestItems(int f, unsigned short *out); /* port/src/bt3_match.c (host strings) */
+                        if (Bt3Match_TestItems(i + 2 * j, (unsigned short *)&gTeamSel->side[i]->member[j].items) >= 0) {
+                            printf("bt3: zitem: test: fighter %d (side %d member %d) items set from BT3_TEST_ZITEM%d%c",
+                                   (int)(i + 2 * j), (int)i, (int)j, (int)(i + 2 * j), 10);
+                        }
+                    }
                     BattleSetup_SetMember(i, j, gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color,
                                           0, cpuLevel, 100.0f, gTeamSel->side[i]->member[j].items.id);
                 }

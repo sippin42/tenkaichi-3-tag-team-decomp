@@ -441,6 +441,25 @@ void BtlChar_Reset(BtlMgrChr *chr) {
         m = BattleSide_GetMember(side, BTLCHAR_ROSTER(chr, i));
         BtlMember_LoadParams(chr, i, 1, m->health, BattleSide_GetMemberVariant(side, BTLCHAR_ROSTER(chr, i)));
     }
+#ifdef PORT
+    {   /* (part 141, testing) BT3_TRACE_ZITEM=1: what each fighter took from its member's Z Items at its reset */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        static int zt = -1;
+        if (zt < 0) {
+            zt = getenv("BT3_TRACE_ZITEM") != NULL;
+        }
+        if (zt && chr->memberCount > 0) {
+            extern s32 BtlParam_CanFly(void *chr); /* (1 unless parameter flag 0x1000 without ability 0x36, the flight item) */
+            mem = &chr->members[0];
+            printf("bt3: zitem: fighter %d (team %d, member %d) chara %d bonus %d %d %d %d %d %d %d ability %08x %08x"
+                   " %08x %08x aiType %d canFly %d%c", (int)chr->index, (int)side, (int)BTLCHAR_ROSTER(chr, 0), (int)mem->chara,
+                   (int)mem->bonus[0], (int)mem->bonus[1], (int)mem->bonus[2], (int)mem->bonus[3], (int)mem->bonus[4],
+                   (int)mem->bonus[5], (int)mem->bonus[6], (unsigned)mem->ability[0], (unsigned)mem->ability[1],
+                   (unsigned)mem->ability[2], (unsigned)mem->ability[3], (int)mem->aiType, (int)BtlParam_CanFly(chr), 10);
+        }
+    }
+#endif
     chr->unk99C = 0;
     if (BtlMember_HasAbility(chr, 0x1B)) {
         chr->unk99C = 100000;

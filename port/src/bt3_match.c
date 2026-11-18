@@ -342,3 +342,34 @@ int Bt3Match_Costume(int f) {
 int Bt3Match_FighterCount(void) {
     return Bt3Match_Present(4) || Bt3Match_Present(5) ? 6 : 4;
 }
+
+/* (part 141, testing) BT3_TEST_ZITEM<f>=id,id,... (1-based item ids, up to 8): the Z Items the Tag Team menu's team select
+   gives fighter f's member, as if its item plate held them (src/menu/menu_e_b.c), so a save without item sets can test
+   the Z Items of fighters 2..5. Writes 8 ids to out (unused 0) and returns how many were given, -1 when the variable is
+   not set (out untouched). Host code: the game cannot read a host string. */
+int Bt3Match_TestItems(int f, unsigned short *out) {
+    char key[16] = "BT3_TEST_ZITEM0";
+    const char *v;
+    char *e;
+    int k;
+    if (f < 0 || f > 9) {
+        return -1;
+    }
+    key[14] = (char)('0' + f);
+    v = getenv(key);
+    if (v == 0) {
+        return -1;
+    }
+    for (k = 0; k < 8; k++) {
+        out[k] = 0;
+    }
+    for (k = 0; k < 8 && *v; k++) {
+        long id = strtol(v, &e, 10);
+        if (e == v) {
+            break;
+        }
+        out[k] = (unsigned short)id;
+        v = *e == ',' ? e + 1 : e;
+    }
+    return k;
+}

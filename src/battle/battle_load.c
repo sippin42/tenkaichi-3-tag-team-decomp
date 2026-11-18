@@ -1761,6 +1761,66 @@ void BtlMember_Init(BattleMember *m, s32 chara, s32 costume, s32 variant, s32 cp
 
 #ifdef PORT
 extern int Port_TestScreen(void), Port_TestScreenAnyMode(void); /* port/src/plat_stages.c (testing) */
+
+/* (part 141) BattleSetup_FinishEx rewrites a Tag Team side's members 1 / 2 (fighters 2..5) from the match setup. When the
+   menu already wrote that member (the team select of the Tag Team menu: menu_e_b.c, member idx < the side's count, same
+   character and costume), its items are the Z Items the player picked for it: copied into `keep` and returned, to be
+   written again. Otherwise NULL (the hook / BT3_MATCH paths: a member the setup adds has no items, as before). */
+static BattleItemSet *BtlMember_PortKeepItems(BattleSide *side, s32 idx, s32 chara, s32 costume, BattleItemSet *keep) {
+    extern char *getenv(const char *);
+    BattleMember *m = &side->members[idx];
+    static int off = -1;
+    if (off < 0) {
+        off = getenv("BT3_NO_ZITEMFIX") != NULL; /* (testing: the old behaviour, for comparison) */
+    }
+    if (!off && idx < side->memberCount && m->chara == chara && m->costume == costume) {
+        *keep = m->items;
+        return keep;
+    }
+    return NULL;
+}
+
+/* (part 141, testing) BT3_TRACE_ZITEM=1: every member of the setup, its items and what they give (bonus levels,
+   ability words, AI type), once the setup is finished. */
+static void BtlMember_PortTraceItems(void) {
+    extern char *getenv(const char *);
+    extern int atoi(const char *s);
+    extern int printf(const char *, ...);
+    static int on = -1;
+    s32 s, j;
+    if (on < 0) {
+        on = getenv("BT3_TRACE_ZITEM") != NULL && atoi(getenv("BT3_TRACE_ZITEM")) != 0;
+    }
+    if (!on) {
+        return;
+    }
+    if (atoi(getenv("BT3_TRACE_ZITEM")) == 2) { /* (=2: also what each item id 1..160 gives alone; flight = ability 0x36) */
+        static int dumped;
+        BattleItemSet one;
+        s32 st[5], ab[4], id;
+        for (id = 1; id <= 160 && !dumped; id++) {
+            memset(&one, 0, sizeof(one));
+            one.id[0] = (u16)id;
+            ItemSet_GetStats(&one, st, ab, 0);
+            printf("bt3: zitem: item %d stats %d %d %d %d ai %d ability %08x %08x %08x %08x%s%c", (int)id, (int)st[0],
+                   (int)st[1], (int)st[2], (int)st[3], (int)st[4], (unsigned)ab[0], (unsigned)ab[1], (unsigned)ab[2],
+                   (unsigned)ab[3], (ab[1] >> 22) & 1 ? " (flight)" : "", 10);
+        }
+        dumped = 1;
+    }
+    for (s = 0; s < 2; s++) {
+        BattleSide *side = &SETUP()->sides[s];
+        for (j = 0; j < side->memberCount && j < BTL_MEMBER_MAX; j++) {
+            BattleMember *m = &side->members[j];
+            printf("bt3: zitem: setup side %d member %d chara %d items %d %d %d %d %d %d %d %d bonus %d %d %d %d %d %d %d"
+                   " ability %08x %08x %08x %08x aiType %d%c", (int)s, (int)j, (int)m->chara, m->items.id[0],
+                   m->items.id[1], m->items.id[2], m->items.id[3], m->items.id[4], m->items.id[5], m->items.id[6],
+                   m->items.id[7], (int)m->bonus[1], (int)m->bonus[2], (int)m->bonus[3], (int)m->bonus[4],
+                   (int)m->bonus[5], (int)m->bonus[6], (int)m->bonus[7], (unsigned)m->ability[0],
+                   (unsigned)m->ability[1], (unsigned)m->ability[2], (unsigned)m->ability[3], (int)m->aiType, 10);
+        }
+    }
+}
 #endif
 
 /* Forces the settings a mode does not allow (split-screen, time limit, team size, who is CPU). */
@@ -2058,7 +2118,11 @@ void BattleSetup_FinishEx(s32 wide) {
             if (chara2 >= 0) {
                 extern s32 CpuLevel_FromSetting(u32 setting); /* view_b_c.c */
                 extern int Bt3Match_CpuSetting(void); /* (part 121: the Tag Team menu's fight, the Battle Settings' level) */
-                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, NULL);
+                BattleItemSet keep;
+                /* (part 141) the Tag Team menu's team select already wrote this member WITH the Z Items picked for it
+                   (menu_e_b.c, the member's plate); rewriting it with no items dropped them for fighters 2..5 */
+                BattleItemSet *items = BtlMember_PortKeepItems(side, 1, chara2, Bt3TagTeam_Costume2(i), &keep);
+                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, items);
                 if (side->memberCount < 2) {
                     side->memberCount = 2;
                 }
@@ -2070,13 +2134,31 @@ void BattleSetup_FinishEx(s32 wide) {
                 if (chara3 >= 0 && side->memberCount >= 2) {
                     extern s32 CpuLevel_FromSetting(u32 setting);
                     extern int Bt3Match_CpuSetting(void);
-                    BattleSetup_SetMember(i, 2, chara3, Bt3TagTeam_Costume3(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, NULL);
+                    BattleItemSet keep3;
+                    BattleItemSet *items3 = BtlMember_PortKeepItems(side, 2, chara3, Bt3TagTeam_Costume3(i), &keep3);
+                    BattleSetup_SetMember(i, 2, chara3, Bt3TagTeam_Costume3(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, items3);
                     if (side->memberCount < 3) {
                         side->memberCount = 3;
                     }
                 }
                 if (side->memberCount > cap) {
                     side->memberCount = cap;
+                }
+            }
+        }
+        {   /* (part 141, testing) BT3_TEST_ZITEM<f> in a BT3_MATCH fight (no team select there): fighter f's member gets
+               these Z Items (its stat levels and abilities; the AI type is kept) */
+            extern int Bt3Match_FromEnv(void), Bt3Match_TestItems(int f, unsigned short *out);
+            if (Bt3Match_FromEnv()) {
+                for (i = 0; i < 2; i++) {
+                    for (j = 0; j < SETUP()->sides[i].memberCount && j < 3; j++) {
+                        m = &SETUP()->sides[i].members[j];
+                        if (Bt3Match_TestItems(i + 2 * j, (unsigned short *)&m->items) >= 0) {
+                            s32 ai = m->aiType;
+                            BtlMember_ApplyItems(m);
+                            m->aiType = ai;
+                        }
+                    }
                 }
             }
         }
@@ -2157,6 +2239,9 @@ void BattleSetup_FinishEx(s32 wide) {
         }
     }
     BattleSetup_DefaultOptions();
+#ifdef PORT
+    BtlMember_PortTraceItems(); /* (part 141, BT3_TRACE_ZITEM) */
+#endif
     SETUP()->unk5A0 = 1;
     memset(&gBattleReplay, 0, sizeof(BtlReplay));
     gBattleReplay.setup = *SETUP();
