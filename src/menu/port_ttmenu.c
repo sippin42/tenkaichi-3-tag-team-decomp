@@ -915,6 +915,8 @@ void PortTt_KeepDuelProg(void) {
 /* MainMenu_Init: the Tag Team menu is left: the duel's choice back, no Tag Team fight pending. */
 void PortTt_MainMenuInit(void) {
     extern void Bt3Match_ClearRuntime(void);
+    extern void ChrTbl_PortDumpLinks(void);
+    ChrTbl_PortDumpLinks(); /* (part 156, BT3_DUMP_CHRLINKS, testing) */
     if (sTtKept) {
         sTtKept = 0;
         DUEL_PROG->versus = sTtKeptVersus;

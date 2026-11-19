@@ -46,6 +46,7 @@ extern s32 PortTt_SlotCtrl(s32 f);
 extern void PortTt_TeamJoinPoll(void);
 extern void PortTt_TeamOverlay(void);
 extern char *getenv(const char *); /* (part 139: BT3_TRACE_TTMENU's select lines) */
+extern int atoi(const char *); /* (part 156) */
 extern int printf(const char *, ...);
 #define TS_TT_KEYS 5
 static const char *const kTsTtKey[TS_TT_KEYS] = { "col", "row", "form", "plate", "color" };
@@ -1659,6 +1660,21 @@ f32 TeamSel_Input(s32 *result) {
     if (!(gTeamSel->flags & TEAMSEL_STAGE)) {
         PortTt_TeamJoinPoll(); /* (part 122: START to join) */
     }
+    {   /* (part 156, BT3_TRACE_TTMENU=2, testing) the grid of side 0 once: each cell's character and its forms */
+        static TeamSel *dumped;
+        if (dumped != gTeamSel && getenv("BT3_TRACE_TTMENU") != NULL && atoi(getenv("BT3_TRACE_TTMENU")) == 2) {
+            s32 k, f;
+            dumped = gTeamSel;
+            for (k = 0; k < gTeamSel->rows[0] * TS_COLS && k < TS_CELL_MAX; k++) {
+                printf("bt3: ttmenu: grid cell %d (row %d col %d) id %d forms %d:", (int)k, (int)(k / TS_COLS), (int)(k % TS_COLS),
+                       (int)gTeamSel->cells[0][k].id, (int)gTeamSel->cells[0][k].formCount);
+                for (f = 0; f < gTeamSel->cells[0][k].formCount && f < 7; f++) {
+                    printf(" %d", (int)gTeamSel->cells[0][k].form[f]);
+                }
+                printf("%c", 10);
+            }
+        }
+    }
 #endif
 
     if (gTeamSel->flags & TEAMSEL_STAGE) {
@@ -1968,6 +1984,12 @@ f32 TeamSel_Input(s32 *result) {
                         Snd_PlaySe(1, 7);
                     } else if (!TeamSel_IsCharaFree(CUR_N, CUR_SIDE->chara)) {
                         Snd_PlaySe(1, 7);
+#ifdef PORT
+                        if (getenv("BT3_TRACE_TTMENU") != NULL) { /* (part 156, testing) */
+                            printf("bt3: ttmenu: select: side %d form pick of chara %d refused (the same person is in the team)%c",
+                                   (int)CUR_N, (int)CUR_SIDE->chara, 10);
+                        }
+#endif
                     } else {
                         Flash_GotoLabel(&gTeamSel->flash[CUR_N + 5], "fl_custom_in", 1);
                         TeamSel_ClipGoto(CUR_N + 3, CUR_N, TEAMSEL_CLIP_FORM_CHIP, "fl_ok");

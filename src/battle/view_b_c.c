@@ -99,8 +99,54 @@ s32 ChrTbl_IsRelated(s32 a, s32 b) {
             return 1;
         }
     }
+#ifdef PORT
+    {   /* (part 156, the user: Goku (GT) Super Saiyan 4 could join a team with Goku (GT) base / SSJ / SSJ3) The link lists
+           (the "same person" table, used only by the team selects) list each character's transformation family, and the
+           two Super Saiyan 4 entries are not in their character's family: Goku (GT) SSJ4 (10) with Goku (GT) 7 / 8 / 9,
+           and Vegeta (second form) SSJ4 (38) with Vegeta (second form) 34 / 35 / 36 (the same name in the game's own
+           text, a pass over all 161 ids found no other such case). They count as the same person here.
+           BT3_NO_SAMEFORMFIX=1 (testing) = the original table. */
+        static const u8 kSame[][4] = {{10, 7, 8, 9}};
+        static s32 old = -1;
+        u32 k, j;
+        if (old < 0) {
+            extern char *getenv(const char *);
+            old = getenv("BT3_NO_SAMEFORMFIX") != NULL;
+        }
+        for (k = 0; !old && k < sizeof(kSame) / sizeof(kSame[0]); k++) {
+            for (j = 1; j < 4; j++) {
+                if ((a == kSame[k][0] && b == kSame[k][j]) || (b == kSame[k][0] && a == kSame[k][j])) {
+                    return 1;
+                }
+            }
+        }
+    }
+#endif
     return 0;
 }
+
+#ifdef PORT
+/* (part 156, BT3_DUMP_CHRLINKS=1, testing) every character id's link list (its other forms), once (the main menu). */
+void ChrTbl_PortDumpLinks(void) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    static s32 done;
+    ChrTblFile *file;
+    ChrTblEntry *table;
+    s32 i;
+
+    if (done || getenv("BT3_DUMP_CHRLINKS") == NULL || gCommonRes == NULL || gCommonRes->data[2] == NULL) {
+        return;
+    }
+    done = 1;
+    file = (ChrTblFile *)gCommonRes->data[2];
+    table = (ChrTblEntry *)((u8 *)file + ((file->charaOffset >> 2) << 2));
+    for (i = 0; i < 168; i++) {
+        printf("bt3: chrlinks: %d cost %d links %d %d %d %d%c", (int)i, (int)table[i].cost, (int)table[i].link[0],
+               (int)table[i].link[1], (int)table[i].link[2], (int)table[i].link[3], 10);
+    }
+}
+#endif
 
 /* CPU level of a difficulty setting 0..4. */
 s32 CpuLevel_FromSetting(u32 setting) {

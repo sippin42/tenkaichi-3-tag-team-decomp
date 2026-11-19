@@ -514,6 +514,16 @@ void Port_Trace(unsigned vblanks) {
     if (Port_NetWarp() && sNetEntered && gProgress != NULL && !(gProgress->flags & 0x40)) {
         Port_NetArrived(); /* the logos and the card check are over: the character select is next, with picture and sound */
     }
+    {   /* (part 156, BT3_TEST_UNLOCKALL=1, testing) the F1 > Cheats "Unlock everything" once the save is loaded */
+        static int testUnlock = -1;
+        if (testUnlock < 0) {
+            testUnlock = getenv("BT3_TEST_UNLOCKALL") != NULL ? atoi(getenv("BT3_TEST_UNLOCKALL")) : 0; /* (=<vblank>: from then on) */
+        }
+        if (testUnlock > 0 && (int)vblanks >= testUnlock && gSaveData != NULL) {
+            testUnlock = 0;
+            gPortUnlockAll = 1;
+        }
+    }
     if (gPortUnlockAll) {
         gPortUnlockAll = 0;
         if (gSaveData != NULL) {
