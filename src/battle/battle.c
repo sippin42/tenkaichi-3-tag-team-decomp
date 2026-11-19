@@ -457,6 +457,7 @@ void Battle_Loop(void) {
         }
 #ifdef PORT
         { extern void Port_ProfMark(int slot); Port_ProfMark(0); } /* (BT3_G0_PROF: where a battle tick's time goes) */
+        { extern void Bt3TtRec_LoopTop(void); Bt3TtRec_LoopTop(); } /* (part 149: the Tag Team replay recorder, BT3_TTREC) */
 #endif
         Job_Run();
         OBJ_CHECK("Job_Run");
@@ -474,6 +475,7 @@ void Battle_Loop(void) {
         BtlAiMgr_Update();
         BtlChars_SampleInput();
 #ifdef PORT
+        { extern void Bt3TtRec_AfterInput(void); Bt3TtRec_AfterInput(); } /* (part 149) */
         { extern void Port_ProfMark(int slot); Port_ProfMark(1); }
 #endif
         draw = Battle_Update();

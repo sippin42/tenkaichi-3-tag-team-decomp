@@ -1857,6 +1857,46 @@ void BtlChars_SampleInput(void) {
     }
 }
 
+#ifdef PORT
+/* (part 149, the Tag Team replay recorder, port/src/bt3_ttrec.c) Read-only facts of the fight for the recorder:
+   bit 0 the roster started (BTL_CHARS_STARTED), bit 1 paused, bit 2 a stage job loads, bit 3 time stopped. */
+s32 BtlChars_PortRecInfo(void) {
+    s32 r = 0;
+    if (gBtlChars == NULL) {
+        return 0;
+    }
+    if (gBtlChars->flags & BTL_CHARS_STARTED) {
+        r |= 1;
+    }
+    if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
+        r |= 2;
+    }
+    if (Battle_GetWork()->flags & BATTLE_FLAG_LOADING) {
+        r |= 4;
+    }
+    if (BtlChars_IsTimeStopped()) {
+        r |= 8;
+    }
+    return r;
+}
+
+/* (part 149) Fighter i's controller as the fight uses it: its pad (bits 0..7), 0x100 its input comes from the AI, 0x200 the
+   save's per-pad flag (padFlagA). -1 when there is no such fighter. */
+s32 BtlChar_PortRecCtrl(s32 i) {
+    BtlMgrChr *chr;
+    if (gBtlChars == NULL || i < 0 || i >= BtlChar_GetCount()) {
+        return -1;
+    }
+    chr = BtlChar_Get(i);
+    return (chr->pad & 0xFF) | (chr->injectOn ? 0x100 : 0) | (chr->padFlagA ? 0x200 : 0);
+}
+
+/* (part 149) The roster's own generator (BtlChar_Rand, roster +0x18): for the recorder's checksum. */
+u32 BtlChars_PortRecRand(void) {
+    return gBtlChars != NULL ? (u32)gBtlChars->unk18 : 0;
+}
+#endif
+
 /* Phase 1: resets the roster the first frame the sequence reaches Ready or Fight; returns 1 when it did. */
 s32 BtlChars_CheckStart(void) {
     s32 ret = 0;

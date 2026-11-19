@@ -582,10 +582,16 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                         every = getenv("BT3_TEST_L3") != NULL ? atoi(getenv("BT3_TEST_L3")) : 0;
                     }
                     static s32 only = -2; /* BT3_TEST_L3_ONLY=<f> (testing, part 61): only fighter f gets it */
+                    static s32 noReplay = -1; /* (part 149, BT3_TEST_L3_NOREPLAY=1, testing: not while a replay plays, as a
+                                                 player's real L3 is not there in a replay: the replay recon R0) */
                     if (only == -2) {
                         only = getenv("BT3_TEST_L3_ONLY") != NULL ? atoi(getenv("BT3_TEST_L3_ONLY")) : -1;
                     }
-                    if (every > 0 && BtlChar_GetFrame() % every < 2 && (only < 0 || only == f)) {
+                    if (noReplay < 0) {
+                        noReplay = getenv("BT3_TEST_L3_NOREPLAY") != NULL;
+                    }
+                    if (every > 0 && BtlChar_GetFrame() % every < 2 && (only < 0 || only == f) &&
+                        !(noReplay && BattleReplay_IsActive())) {
                         held |= PAD_L3;
                     }
                 }
@@ -597,6 +603,10 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                 } else {
                     if (sPortL3Held[f] && !sPortL3Spoiled[f]) {
                         Bt3TagTeam_CycleTarget(f);
+                        {   /* (part 149) the replay recorder notes the cycle: L3 alone is not in the input record */
+                            extern void Bt3TtRec_L3(s32 f);
+                            Bt3TtRec_L3(f);
+                        }
                         if (getenv("BT3_TRACE_L3") != NULL) { /* (part 146, testing) whose target L3 changed */
                             extern int Bt3TagTeam_GetOpponent(int fighterIndex);
                             extern s32 BtlChar_GetFrame(void);
@@ -627,6 +637,13 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
         } else {
             BtlReplay_Record(chr, buttons, commands, stick);
         }
+#ifdef PORT
+        {   /* (part 149) the Tag Team replay recorder (port/src/bt3_ttrec.c, BT3_TTREC): this fighter's record as the fight
+               uses it, for every fighter (players on any pad, the CPUs' AI output). Reads only. */
+            extern void Bt3TtRec_Input(s32 f, u32 buttons, u8 *stick, s32 cpu);
+            Bt3TtRec_Input(*(s32 *)((u8 *)chr + 8), buttons, stick, chr->injectOn);
+        }
+#endif
     } else {
         buttons = 0;
         stick[1] = stick[0] = BTL_STICK_CENTER;

@@ -845,6 +845,15 @@ s32 BtlSeq_GetTimeLeft(void) {
     return BtlSeq_GetClock()->timeLeft;
 }
 
+#ifdef PORT
+/* (part 149, the Tag Team replay recorder, port/src/bt3_ttrec.c) Whole seconds the battle clock has counted (it counts with
+   or without a time limit, and stands still while the fight is paused or frozen, BtlSeq_CheckBattleEnd). Read only. */
+s32 BtlSeq_PortClockSeconds(void) {
+    BtlClock *clock = BtlSeq_GetClock();
+    return clock->hours * 3600 + clock->minutes * 60 + clock->seconds;
+}
+#endif
+
 /* Stops both fighters' talk animation and both voice players. */
 void BtlSeq_StopTalk(void) {
     BtlObj_SetSubState(BtlObj_Get(BattleSide_GetObjId(0)), 0, -1);
@@ -1929,6 +1938,22 @@ s32 BtlSeqEnd_Update(BtlSeqWaitCtx *ctx) {
                 printf("bt3: test: fight again (%d more): heap free %d, largest %u, port region %u KB%c", (int)left,
                        (int)Heap_GetFreeSize(), (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);
                 BattleResult_Set(BTL_RESULT_ABORT, 0x8000);
+            }
+        }
+        {   /* (part 149) BT3_TEST_VIEWREPLAY=<n> (testing, the replay recon R0): the result menu picks "View Replay Data" by
+               itself, n times (the game's in-session replay of the fight just played: reason 0x10000, hud_0.c) */
+            extern char *getenv(const char *);
+            extern s32 atoi(const char *);
+            extern int printf(const char *, ...);
+            extern void BattleResult_Set(s32 flags, s32 reason);
+            static s32 views = -2;
+            if (views == -2) {
+                views = getenv("BT3_TEST_VIEWREPLAY") != NULL ? atoi(getenv("BT3_TEST_VIEWREPLAY")) : 0;
+            }
+            if (views > 0 && !BattleResult_IsAborted()) {
+                views--;
+                printf("bt3: test: view replay (%d more)%c", (int)views, 10);
+                BattleResult_Set(BTL_RESULT_ABORT, 0x10000);
             }
         }
 #endif
