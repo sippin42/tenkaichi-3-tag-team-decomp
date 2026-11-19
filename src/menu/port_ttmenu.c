@@ -3,6 +3,7 @@
 #include "sys/pad.h"
 #include "menu/port_screen.h"
 #include "menu/tbo_art.h"
+#include "sys/save.h"
 
 #ifdef PORT
 /*
@@ -277,6 +278,133 @@ static void PortTt_RowOver(void *arg, f32 *prop) {
     }
 }
 
+/* ---------------------------------------------------------------------------------------------- the battle time */
+/* (part 148, the user) Battle Settings' Time row in the Tag Team menu: 180 / 240 / 360 / 480 / infinite instead of the
+   duel's 60 / 90 / 180 / 240 / infinite. Its own setting tt_time (seconds, 0 = infinite) in bt3_settings.txt: the duel's
+   time (the save's rule 0) is neither read nor written by it, except as the first value when tt_time is not saved yet
+   (mapped to the nearest: 60 / 90 -> 180). Any saved value maps to the nearest of the list (60 / 90 -> 180). The fight's
+   time setting (BattleSetup_SetRule): 3 / 4 = the disc's 180 / 240, 6 / 7 = 360 / 480 (battle_load.c
+   Battle_GetTimeLimit), 0 none. The picker shows the disc's own lettering for 180 / 240 / infinite (its rows 2 / 3 / 4)
+   and writes 360 / 480 in the same label style (gs/menu_text.c: the "180" row as the template). */
+#define TT_TIMES 5
+static const s32 kTtTimeSec[TT_TIMES] = {180, 240, 360, 480, 0};
+static const s32 kTtTimeRule[TT_TIMES] = {3, 4, 6, 7, 0};
+static const s32 kTtTimeDiscRow[TT_TIMES] = {2, 3, -1, -1, 4}; /* the disc's lettering row, -1 ours */
+static const char *const kTtTimeText[TT_TIMES] = {"180", "240", "360", "480", ""};
+
+static s32 PortTt_TimeIndex(void) {
+    static const s32 kDuelSec[5] = {60, 90, 180, 240, 0};
+    s32 s = Port_Setting("tt_time", -1);
+
+    if (s < 0) { /* (not saved yet: the duel's time, mapped) */
+        s32 r = gSaveData->rule[0];
+        s = r >= 0 && r < 5 ? kDuelSec[r] : 240;
+    }
+    if (s == 0) {
+        return 4;
+    }
+    return s <= 210 ? 0 : s <= 300 ? 1 : s <= 420 ? 2 : 3;
+}
+
+/* TeamSel_Run (menu_e_b.c), a Tag Team menu fight: the fight's time setting. */
+s32 PortTt_TimeRule(void) {
+    s32 i = PortTt_TimeIndex();
+    if (PortTt_Trace()) {
+        printf("bt3: ttmenu: battle time %d s (tt_time %d, rule %d)%c", (int)kTtTimeSec[i], (int)Port_Setting("tt_time", -1),
+               (int)kTtTimeRule[i], 10);
+    }
+    return kTtTimeRule[i];
+}
+
+/* DuelMenu_SetupValue: the Time row's picker starts on the Tag Team value. */
+void PortTt_SetupValue(void) {
+    if (gPortTtMenu && DM != NULL && DM->sel[DUEL_LEVEL_SETTING] == 0) {
+        DM->value[0] = PortTt_TimeIndex();
+    }
+}
+
+/* DuelMenu_Input, a value confirmed: non-zero when it was the Tag Team time (kept in tt_time, not in the save). */
+s32 PortTt_SaveValue(s32 rule, s32 value) {
+    if (!gPortTtMenu || rule != 0 || value < 0 || value >= TT_TIMES) {
+        return 0;
+    }
+    Port_SettingSave("tt_time", kTtTimeSec[value]);
+    Port_SettingsWrite();
+    if (PortTt_Trace()) {
+        printf("bt3: ttmenu: time set to %d s (tt_time)%c", (int)kTtTimeSec[value], 10);
+    }
+    return 1;
+}
+
+/* A time value's clip whose lettering is ours (360 / 480): written centred on its 256-wide row, as the disc's (centre
+   128, capitals' middle 15 down), its alpha and size the clip's. arg: list index | 0x10 the chosen (orange) clip. */
+static void PortTt_TimeOver(void *arg, f32 *prop) {
+    s32 i = (s32)(u32)arg & 0xF;
+    s32 lit = ((s32)(u32)arg & 0x10) != 0;
+    f32 alpha = prop[24];
+    s32 a = (s32)(alpha * 128.0f);
+
+    if (!gPortTtMenu || i < 0 || i >= TT_TIMES || kTtTimeText[i][0] == 0 || a <= 0) {
+        return;
+    }
+    Ps_PageIdentity();
+    Ps_Align(1);
+    if (Ps_LabelXY(prop[14] + 128.0f * prop[12], prop[17] + 15.0f * prop[16], (char *)kTtTimeText[i], prop[12], prop[16], 0.0f,
+                   lit ? 7 : 6, PS_PLAIN, a > 0x80 ? 0x80 : a) < 0.0f) {
+        PortTt_Line(prop[14] + 128.0f * prop[12], Ps_TextTop(prop[17] + 15.0f * prop[16], 0.9f * prop[16]), kTtTimeText[i], 0.9f * prop[16],
+                    0.0f, lit ? 1 : 0, alpha);
+    }
+    Ps_Align(0);
+    if (getenv("BT3_TRACE_TTTIME") != NULL) {
+        static s32 n;
+        if (n++ < 40) {
+            printf("bt3: tttime: value %d lit %d at (%d, %d) scale (%d, %d) alpha %d%c", (int)i, (int)lit, (int)prop[14], (int)prop[17],
+                   (int)(prop[12] * 100.0f), (int)(prop[16] * 100.0f), (int)(alpha * 100.0f), 10);
+        }
+    }
+}
+
+/* One time value clip (its "off" and "on" letterings): the disc's row of value i, or hidden + ours. */
+static void PortTt_TimeClip(MFlash *flash, const char *parent, const char *off, const char *on, s32 i) {
+    MFlashRef ref;
+    MFlashUv uv;
+    s32 k;
+
+    uv.unk10 = 0;
+    uv.x0 = 0;
+    if (kTtTimeDiscRow[i] >= 0) {
+        uv.y0 = kTtTimeDiscRow[i] * 0x20;
+        uv.y1 = uv.y0 + 0x20;
+        uv.x1 = 0x100;
+    } else {
+        uv.y0 = 0;
+        uv.y1 = 1;
+        uv.x1 = 1;
+    }
+    for (k = 0; k < 2; k++) {
+        Flash_FindLabel(flash, (char *)parent, (char *)(k ? on : off), &ref);
+        Flash_ClipSetUv(flash, &ref, &uv);
+        if (kTtTimeDiscRow[i] >= 0) {
+            Flash_ClipSetCallbackC(flash, &ref, NULL, NULL);
+        } else {
+            Flash_ClipSetCallbackC(flash, &ref, PortTt_TimeOver, (void *)(u32)(i | (k ? 0x10 : 0)));
+        }
+    }
+}
+
+/* PortTt_DuelBeforeFlash: the Time row's shown value and its picker's five values, the Tag Team list. */
+static void PortTt_TimeClips(MFlash *flash) {
+    char name[32];
+    s32 i;
+
+    PortTt_TimeClip(flash, "mc_set_1", "mc_set_1_off", "mc_set_1_on", PortTt_TimeIndex()); /* (as the game: the saved value) */
+    for (i = 0; i < TT_TIMES; i++) {
+        Ps_Copy(name, "mc_set_1_1", sizeof(name));
+        name[9] = (char)('1' + i);
+        PortTt_TimeClip(flash, name, "mc_set_1_off", "mc_set_1_on", i);
+    }
+}
+
 /* The title, where the icon window's words were (its clip's origin; their texture is gone, the emblem stays). */
 static void PortTt_TitleOver(void *arg, f32 *prop) {
     f32 alpha = prop[24];
@@ -420,6 +548,7 @@ void PortTt_DuelBeforeFlash(void) {
         return;
     }
     PortTt_TitleHook();
+    PortTt_TimeClips(flash); /* (part 148) */
     uv.x0 = 0;
     uv.y0 = 0;
     uv.x1 = 1;

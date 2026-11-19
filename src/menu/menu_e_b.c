@@ -106,6 +106,10 @@ static void TeamSel_PortTtSave(void) {
             }
         }
     }
+    /* (part 148) the Tag Team menu's own last stage and music (ids; Random = TS_STAGE_RANDOM / TS_BGM_RANDOM, saved as
+       chosen, before the draw): the duel's remembered ones (gTsProgress) are not written from a Tag Team select */
+    Port_SettingSave("tt_stage", gTeamSel->stage->stage);
+    Port_SettingSave("tt_bgm", gTeamSel->bgmIds[gTeamSel->stage->bgm]);
     Port_SettingsWrite();
 }
 #endif
@@ -891,6 +895,46 @@ void TeamSel_Init(s32 section) {
         gTeamSel->stage->col = 0;
         gTeamSel->stage->row = 0;
     }
+#ifdef PORT
+    if (PortTt_TeamActive()) {
+        /* (part 148, the user) the Tag Team menu's select: its own last stage and music (tt_stage / tt_bgm in
+           bt3_settings.txt, written when a fight leaves the select); with none saved (or not offered now), "Random" */
+        s32 want = Port_Setting("tt_stage", TS_STAGE_RANDOM), cell = -1, rnd = -1, b;
+        for (i = 0; i < gTeamSel->stageCount && i < sPortStageRows * TS_STAGE_COLS; i++) {
+            if (!StgGrid_IsSelectable(gTeamSel->stageIds, i)) {
+                continue;
+            }
+            if (gTeamSel->stageIds[i] == want && cell < 0) {
+                cell = i;
+            }
+            if (gTeamSel->stageIds[i] == TS_STAGE_RANDOM && rnd < 0) {
+                rnd = i;
+            }
+        }
+        if (cell < 0) {
+            cell = rnd;
+        }
+        if (cell >= 0) {
+            gTeamSel->stage->col = cell % TS_STAGE_COLS;
+            gTeamSel->stage->row = cell / TS_STAGE_COLS;
+        }
+        b = Port_Setting("tt_bgm", TS_BGM_RANDOM);
+        gTeamSel->stage->bgmCursor = gTeamSel->bgmCount - 1; /* (the "random" entry is always the list's last) */
+        for (i = 0; i < gTeamSel->bgmCount; i++) {
+            if (gTeamSel->bgmIds[i] == b && b != TS_BGM_LOCKED) {
+                gTeamSel->stage->bgmCursor = i;
+                break;
+            }
+        }
+        if (getenv("BT3_TRACE_TTMENU") != NULL) {
+            printf("bt3: ttmenu: select opens on stage cell %d (id %d, saved %d) and music %d (id %d, saved %d); the duel's remembered: stage cell %d (id %d), music id %d%c", (int)cell,
+                   (int)(cell >= 0 ? gTeamSel->stageIds[cell] : -1), (int)want, (int)gTeamSel->stage->bgmCursor,
+                   (int)gTeamSel->bgmIds[gTeamSel->stage->bgmCursor], (int)b, (int)gTsProgress->stageCell,
+                   (int)(gTsProgress->stageCell >= 0 && gTsProgress->stageCell < gTeamSel->stageCount ? gTeamSel->stageIds[gTsProgress->stageCell] : -1),
+                   (int)gTsProgress->bgm, 10);
+        }
+    }
+#endif
     TeamSel_SetChips(0);
     TeamSel_SetChips(1);
     TeamSel_SetStageChips();
@@ -2446,15 +2490,15 @@ s32 TeamSel_Run(s32 section) {
                 ColorFade_StartOut(0, 0, 0, 0x14);
 #ifdef PORT
                 if (PortTt_TeamActive()) {
-                    TeamSel_PortTtSave(); /* (part 121: the Tag Team menu's, not the duel's remembered team) */
+                    TeamSel_PortTtSave(); /* (part 121: the Tag Team menu's, not the duel's remembered team; part 148: its stage / music too) */
                 } else
 #endif
                 {
                     gTsProgress->team[0] = *(TsTeam *)gTeamSel->side[0];
                     gTsProgress->team[1] = *(TsTeam *)gTeamSel->side[1];
+                    gTsProgress->stageCell = gTeamSel->stage->col + gTeamSel->stage->row * TS_STAGE_COLS;
+                    gTsProgress->bgm = gTeamSel->bgmIds[gTeamSel->stage->bgm];
                 }
-                gTsProgress->stageCell = gTeamSel->stage->col + gTeamSel->stage->row * TS_STAGE_COLS;
-                gTsProgress->bgm = gTeamSel->bgmIds[gTeamSel->stage->bgm];
             }
             continue;
         }
@@ -2520,6 +2564,13 @@ s32 TeamSel_Run(s32 section) {
                 s32 s = i & 1, m = 1 + i / 2;
                 chara2[i] = count[s] > m ? gTeamSel->side[s]->member[m].chara : -1;
                 costume2[i] = count[s] > m ? gTeamSel->side[s]->member[m].color : 0;
+            }
+            {   /* (part 148, the user) the Tag Team time list (180 / 240 / 360 / 480 / infinite, tt_time), not the duel's */
+                extern s32 PortTt_TimeRule(void);
+                timeLimit = PortTt_TimeRule();
+                if (getenv("BT3_TRACE_TTMENU") != NULL) {
+                    printf("bt3: ttmenu: fight stage %d music %d%c", (int)gTeamSel->stage->stage, (int)bgm, 10);
+                }
             }
             BattleSetup_SetRule(1, 0, bgm, timeLimit, gSaveData->rule[2], gTeamSel->stage->stage,
                                 gSaveData->rule[5] ^ 1);

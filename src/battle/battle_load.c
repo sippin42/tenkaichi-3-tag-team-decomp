@@ -2345,6 +2345,15 @@ s32 Battle_GetMode(void) {
 
 /* Time limit in seconds (-1 = none). */
 s32 Battle_GetTimeLimit(void) {
+#ifdef PORT
+    /* (part 148) the Tag Team menu's longer times: settings 6 / 7 (the disc's table holds 0 there, never used) */
+    if (SETUP()->rule.timeLimit == 6) {
+        return 360;
+    }
+    if (SETUP()->rule.timeLimit == 7) {
+        return 480;
+    }
+#endif
     return gBattleTimeLimitTbl[SETUP()->rule.timeLimit];
 }
 

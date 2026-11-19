@@ -2681,7 +2681,8 @@ static int label_template(int lit, MenuLabel *out) {
     int n, seen = 0;
     menu_text_labels();
     for (n = 0; n < sCount; n++) {
-        if (sLabels[n].rowHeight == 32 && strcmp(sLabels[n].text, "Single Battle") == 0 && seen++ == lit) {
+        /* (part 148) lit 3 / 4: the duel menu's time values ("180", as it is / chosen) for the Tag Team time list */
+        if (sLabels[n].rowHeight == 32 && strcmp(sLabels[n].text, lit >= 3 ? "180" : "Single Battle") == 0 && seen++ == (lit >= 3 ? lit - 3 : lit)) {
             *out = sLabels[n];
             return 1;
         }

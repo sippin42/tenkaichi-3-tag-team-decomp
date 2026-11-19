@@ -14,6 +14,8 @@ extern s32 PortTt_DuelMsg(void);
 extern void PortTt_DuelOverlay(void);
 extern s32 PortTt_DuelInput(void);
 extern s32 PortTt_DuelKeepsCursors(void);
+extern void PortTt_SetupValue(void); /* (part 148) the Tag Team time list */
+extern s32 PortTt_SaveValue(s32 rule, s32 value);
 #endif
 
 DuelMenu *gDuelMenu = NULL; /* 0x3B38E8 */
@@ -190,6 +192,9 @@ void DuelMenu_SetupValue(void) {
         DM->tex[48] = MTEX(DM->setRes, 2);
         break;
     }
+#ifdef PORT
+    PortTt_SetupValue();
+#endif
 }
 
 #define DM_RES(n) \
@@ -888,6 +893,9 @@ void DuelMenu_Input(s32 *result) {
                 DM->column ^= 1;
                 gSaveData->rule[DM->rule + 1] = DM->value[1];
             }
+#ifdef PORT
+            if (!PortTt_SaveValue(DM->rule, DM->value[0]))
+#endif
             gSaveData->rule[DM->rule] = DM->value[0];
             DM->level = DUEL_LEVEL_SETTING;
             DM_LEVEL_GOTO("fl_on_start");

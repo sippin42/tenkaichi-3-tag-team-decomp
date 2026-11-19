@@ -1640,6 +1640,21 @@ s32 BtlSeq_CheckBattleEnd(void) {
         if (getenv("BT3_TEST_TIMEUP_AT") != NULL && BtlChar_GetFrame() >= atoi(getenv("BT3_TEST_TIMEUP_AT"))) {
             timeUp = 1;
         }
+        if (getenv("BT3_TRACE_TIME") != NULL) { /* (part 148, testing: the clock, every 30 s, the last 3 s, the time-up) */
+            extern int printf(const char *, ...);
+            static s32 last = -2;
+            static s32 lastFrame;
+            s32 left = BtlSeq_GetTimeLeft();
+            if (BtlChar_GetFrame() < lastFrame) {
+                last = -2; /* (a new fight) */
+            }
+            lastFrame = BtlChar_GetFrame();
+            if (left != last && (last == -2 || left % 30 == 0 || left <= 3 || timeUp)) {
+                printf("bt3: time: fight frame %d time left %d (limit %d, setting %d) time up %d%c", (int)BtlChar_GetFrame(), (int)left,
+                       (int)Battle_GetTimeLimit(), (int)Battle_GetSetup()->rule.timeLimit, (int)timeUp, 10);
+            }
+            last = left;
+        }
     }
 #endif
     if (Battle_GetMode() == 1) {

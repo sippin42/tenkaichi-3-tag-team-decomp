@@ -77,7 +77,7 @@ int PortTbo_TextId(const char *text, int kind) {
     uint64_t now = SDL_GetTicks();
     int i, spare = -1, id = -1;
 
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 5) { /* (3, 4: the Tag Team menu's labels, part 120b; 5 its headings, 120c) */
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 7) { /* (3, 4: the Tag Team menu's labels, part 120b; 5 its headings, 120c; 6, 7 time values, 148) */
         return -1;
     }
     {   /* a line of the menu in the chosen language (translations/port/<language>.json; as it is without one), here
@@ -117,7 +117,7 @@ int PortTbo_TextId(const char *text, int kind) {
 
 /* (part 120b) the capitals' height (the disc's pixels) of the Tag Team menu's labels: kind 3 or 4; 0 without them */
 int PortTbo_LabelCap(int kind) {
-    return kind == 3 || kind == 4 ? MenuText_LabelCap(kind - 3) : 0;
+    return kind == 3 || kind == 4 || kind == 6 || kind == 7 ? MenuText_LabelCap(kind - 3) : 0; /* (6, 7: part 148) */
 }
 
 /* How far the pen goes for a line, in thousandths of its capitals' height, without keeping it (for laying out:
