@@ -3,6 +3,7 @@
 #ifdef PORT
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
 extern void Port_MenuFill(int on);
+extern s32 EvoZ_PortRedPotara(u32 type, u32 flags, s32 item); /* menu_v_b.c (part 158) */
 #endif
 
 /* The customising screen's work pointer (0x3BB140): this object owns it. */
@@ -52,6 +53,13 @@ void EvoZ_Init(s32 section) {
             gEvoZ->list.ids[gEvoZ->items[i].type + 1][gEvoZ->list.count[gEvoZ->items[i].type + 1]] = i;
             gEvoZ->list.count[gEvoZ->items[i].type + 1]++;
         }
+#ifdef PORT
+        else if (EvoZ_PortRedPotara(gEvoZ->items[i].type, gEvoZ->items[i].flags, i)) {
+            /* (part 158) an owned red potara item: "All Items" only (there is no tab for type 3) */
+            gEvoZ->list.ids[0][gEvoZ->list.count[0]] = i;
+            gEvoZ->list.count[0]++;
+        }
+#endif
     }
     gEvoZ->list.rows = 6;
     gEvoZ->list.rowsF = 6.16f;

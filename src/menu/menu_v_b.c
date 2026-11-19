@@ -782,6 +782,28 @@ void EvoZ_RequestFace(EvoZ *ez) {
     ez->side->flags |= EVOZ_SIDE_FACE_CHANGE;
 }
 
+#ifdef PORT
+/* (part 158) The "red potara" Z Items: type 3 of the item table (Ultimate Warrior 1-8, Super Mode, the Extremes,
+ * God of Battle, Fierce God, ...). The game never lists them (its lists take types 0..2) and no character may
+ * equip them (neither equip flag), yet it draws them and uses them in battle when a set holds them (sets edited
+ * outside the game). Here an OWNED type-3 item that the table marks as listed (flag 0x40, not hidden by 1 / 4)
+ * appears in Evolution Z's "All Items" and can be equipped by anyone: in practice after F1 > Cheats > "Unlock
+ * Everything", which owns every item (the game itself never gives them). The handicaps and stat steps of type 3
+ * are marked hidden and stay out. Menu only; online fights take no Z items. BT3_NO_REDPOTARA=1 = the old lists. */
+s32 EvoZ_PortRedPotara(u32 type, u32 flags, s32 item) {
+    extern char *getenv(const char *);
+    static s32 off = -1;
+
+    if (off < 0) {
+        off = getenv("BT3_NO_REDPOTARA") != NULL;
+    }
+    if (off || type != 3 || (flags & 5) || !(flags & 0x40) || item < 0 || item >= SAVE_ITEM_COUNT) {
+        return 0;
+    }
+    return ((u8)VSAVE->item[item] & 1) != 0;
+}
+#endif
+
 /* Whether an item can go into the slot under the cursor: owned, allowed for the character, within the slot
    capacity and not of the same kind as an item in another slot. */
 s32 EvoZ_CanEquip(EvoZ *ez, s32 item) {
@@ -794,7 +816,11 @@ s32 EvoZ_CanEquip(EvoZ *ez, s32 item) {
         return 0;
     }
     ids = VSAVE->custom[EZ_CELL].set[ez->set].id;
-    if (!ItemTbl_CanEquip(item, ez->side->chara, ez->items)) {
+    if (!ItemTbl_CanEquip(item, ez->side->chara, ez->items)
+#ifdef PORT
+        && !EvoZ_PortRedPotara(ez->items[item].type, ez->items[item].flags, item)
+#endif
+    ) {
         ret = 0;
     } else {
         if (ez->curItem != 0) {
