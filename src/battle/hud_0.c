@@ -104,6 +104,16 @@ BtlMenu *PauseMenu_GetMenu(s32 which) {
     case 0:
         switch (Battle_GetMode()) {
         case 0:
+#ifdef PORT
+            {   /* (part 153, the user) a Tag Team recording played back in the replay viewer (port/src/bt3_ttrec.c) pauses
+                   with the game's own replay pause menu, the one of the game's "View Replay" */
+                extern s32 Bt3TtRec_ViewerOn(void);
+                if (!BattleReplay_IsActive() && Bt3TtRec_ViewerOn()) {
+                    menu = &gPauseMenuReplayRec;
+                    break;
+                }
+            }
+#endif
             if (!BattleReplay_IsActive()) {
                 menu = &gPauseMenuVersus;
             } else if (!BattleReplay_IsLoaded()) {

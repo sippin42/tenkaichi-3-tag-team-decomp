@@ -1197,8 +1197,12 @@ void BtlObj_UpdateVisibility(s32 view) {
     BtlObj *obj;
     BtlObjState *state;
     s32 idx;
-
+#ifdef PORT
+    extern s32 gBtlObjPortViewerVis; /* (part 153: the replay viewer's own list, built under the game's pause too) */
+    if ((Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) && !gBtlObjPortViewerVis) {
+#else
     if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
+#endif
         return;
     }
     /* Phase 1 sub-step 6 (PHASE1_PLAN.md): `view == 1` only ever distinguished the vanilla two views
@@ -1248,6 +1252,7 @@ static BtlObjView *sPortVwPtr[BTLOBJ_PORT_VIEWER_MAX];
 static BtlObjDrawList sPortVwList;
 static View *sPortVwView;
 static s32 sPortVwSaved;
+s32 gBtlObjPortViewerVis;
 void BtlObj_PortViewerVis(s32 begin) {
     BtlObjVis *vis = BtlObjVis_Get();
     BtlObjNode *node;
@@ -1272,7 +1277,9 @@ void BtlObj_PortViewerVis(s32 begin) {
         sPortVwView = vis->views[0];
         sPortVwSaved = 1;
         sPortSplitVis = 1;
+        gBtlObjPortViewerVis = 1;
         BtlObj_UpdateVisibility(0);
+        gBtlObjPortViewerVis = 0;
         sPortSplitVis = 0;
         return;
     }

@@ -450,8 +450,8 @@ void Battle_Loop(void) {
     s32 draw;
     s32 done;
 #ifdef PORT
-    extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_ViewerPaused(void), Bt3TtRec_ViewerFighter(void);
-    extern void Bt3TtRec_ViewerKeys(void), Bt3TtRec_ViewerHold(void), BtlCam_PortViewerDraw(s32 f);
+    extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_ViewerFighter(void);
+    extern void Bt3TtRec_ViewerKeys(void), BtlCam_PortViewerDraw(s32 f);
     draw = 0;
     done = 0;
 #endif
@@ -461,16 +461,6 @@ void Battle_Loop(void) {
             Battle_Restart();
             Battle_GetWork()->flags &= ~BATTLE_FLAG_RESTART;
         }
-#ifdef PORT
-        if (Bt3TtRec_ViewerPaused()) {
-            /* (part 151) the Tag Team replay viewer paused (bt3_ttrec.c): no tick of the fight runs and nothing is drawn; the
-               last picture is shown again (Gs_HoldFrame) and the pads read for the viewer's buttons */
-            Pad_Update();
-            Bt3TtRec_ViewerKeys();
-            Bt3TtRec_ViewerHold();
-            continue;
-        }
-#endif
 #ifdef PORT
         { extern void Port_ProfMark(int slot); Port_ProfMark(0); } /* (BT3_G0_PROF: where a battle tick's time goes) */
         { extern void Bt3TtRec_LoopTop(void); Bt3TtRec_LoopTop(); } /* (part 149: the Tag Team replay recorder, BT3_TTREC) */

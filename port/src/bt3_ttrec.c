@@ -375,17 +375,17 @@ static void TtRec_PlayCompare(const unsigned char *t) {
     }
 }
 
-/* ---- The replay viewer (part 151, R3) ----
+/* ---- The replay viewer (part 151, R3; part 153: the game's own pause, R2 for 2x) ----
    While a recording is played back (BT3_TTREC_PLAY): ONE full-screen view following ONE fighter (decision 6), drawn as
    presentation only (btl_cam.c BtlCam_PortViewerDraw: the fight keeps its own views); the followed fighter switched among
-   every fighter of the fight with L1 / R1 or Left / Right of controller 1 (fighters not in the fight skipped); START pauses
-   (no tick runs, the last picture is held: battle.c), SELECT toggles 2x (the blanks' pace, plat_stub.c Port_SpeedMilli,
-   decision 7); a line at the top of the picture says which fighter is followed, the fight's time, and "OUT OF SYNC" when a
-   tick did not match the recording (decision 10; gs/ui.cpp). None of it is the game's state (a pc_ file outside
+   every fighter of the fight with L1 / R1 or Left / Right of controller 1 (fighters not in the fight skipped); R2 toggles 2x
+   (the blanks' pace, plat_stub.c Port_SpeedMilli, decision 7); START is the game's own pause, with the pause menu of the
+   game's "View Replay" (hud_0.c PauseMenu_GetMenu: part 153, the user's choice; the viewer's buttons are not read while
+   it is open); a line at the bottom of the picture says which fighter is followed, the fight's time, and "OUT OF SYNC"
+   when a tick did not match the recording (decision 10; gs/ui.cpp). None of it is the game's state (a pc_ file outside
    make_state.py's PORT_STATE) and none of it is read by the fight. Testing (headless): BT3_TEST_VIEW_EVERY=<n> the next
-   fighter every n battle frames, BT3_TEST_VIEW_PAUSE=<tick>:<frames> a pause, BT3_TEST_VIEW_FAST=1 2x from the start. */
-static int sViewF, sViewPaused, sViewFast, sViewClock, sViewInit, sViewEvery, sViewPauseAt = -1, sViewPauseLen, sViewFrames;
-static int sViewPausedSince;
+   fighter every n battle frames, BT3_TEST_VIEW_FAST=1 2x from the start. */
+static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames;
 
 int Bt3TtRec_ViewerOn(void) {
     return sPlayMode == 1 && sPlayFight != 2;
@@ -393,10 +393,6 @@ int Bt3TtRec_ViewerOn(void) {
 
 int Bt3TtRec_ViewerFighter(void) {
     return sViewF;
-}
-
-int Bt3TtRec_ViewerPaused(void) {
-    return Bt3TtRec_ViewerOn() && sViewPaused;
 }
 
 int Bt3TtRec_ViewerFast(void) {
@@ -417,7 +413,8 @@ static void TtRec_ViewerStep(int step) {
     }
 }
 
-/* Once a battle frame (battle.c, after the pads were read): the viewer's buttons. */
+/* Once a battle frame (battle.c, after the pads were read): the viewer's buttons (not while the game is paused: its pause
+   menu has the pad then). */
 void Bt3TtRec_ViewerKeys(void) {
     extern int Pad_IsPressed(int pad, unsigned mask);
     if (!Bt3TtRec_ViewerOn()) {
@@ -427,14 +424,13 @@ void Bt3TtRec_ViewerKeys(void) {
         const char *e = getenv("BT3_TEST_VIEW_EVERY");
         sViewInit = 1;
         sViewEvery = e != 0 ? atoi(e) : 0;
-        e = getenv("BT3_TEST_VIEW_PAUSE");
-        if (e != 0 && sscanf(e, "%d:%d", &sViewPauseAt, &sViewPauseLen) != 2) {
-            sViewPauseAt = -1;
-        }
         sViewFast = getenv("BT3_TEST_VIEW_FAST") != 0 && getenv("BT3_TEST_VIEW_FAST")[0] == '1';
         if (BtlChar_GetCount() > 0 && Bt3TagTeam_Absent(sViewF)) {
             TtRec_ViewerStep(1);
         }
+    }
+    if (BtlChars_PortRecInfo() & 2) { /* (the game's pause) */
+        return;
     }
     sViewFrames++;
     if (Pad_IsPressed(0, 0x800 | 0x20)) { /* PAD_R1 | PAD_RIGHT: the next fighter */
@@ -444,40 +440,18 @@ void Bt3TtRec_ViewerKeys(void) {
     } else if (sViewEvery > 0 && sViewFrames % sViewEvery == 0) {
         TtRec_ViewerStep(1);
     }
-    if (Pad_IsPressed(0, 0x8)) { /* PAD_START: pause / go on */
-        sViewPaused = !sViewPaused;
-    }
-    if (Pad_IsPressed(0, 0x1)) { /* PAD_SELECT: 2x / 1x */
+    if (Pad_IsPressed(0, 0x200)) { /* PAD_R2: 2x / 1x (part 153, the user: R2, not SELECT) */
         sViewFast = !sViewFast;
     }
-    if (sViewPauseAt >= 0 && sCur != 0 && sCur->playback && sCur->count == sViewPauseAt && !sViewPaused && sViewPausedSince == 0) {
-        sViewPaused = 1; /* (testing) */
-        sViewPausedSince = sViewFrames;
-    }
-    if (sViewPaused && sViewPausedSince > 0 && sViewFrames - sViewPausedSince >= sViewPauseLen) {
-        sViewPaused = 0;
-        sViewPausedSince = -1;
-        printf("bt3: ttrec: viewer: test pause over after %d frames%c", sViewPauseLen, 10);
-    }
 }
-
-/* A paused viewer's battle frame (battle.c): the last picture shown again (gs_draw.c Gs_HoldFrame: nothing of the game is
-   touched), about 60 times a second. (Drawing the paused frame again blurred into the screen effects' feedback: part 151.) */
-void Bt3TtRec_ViewerHold(void) {
-    extern void Gs_HoldFrame(void);
-    extern void SDL_Delay(uint32_t ms);
-    Gs_HoldFrame();
-    SDL_Delay(16);
-}
-
 /* The line the viewer shows (gs/ui.cpp, the window's thread: plain numbers only). 0 when there is no viewer. */
 int Bt3TtRec_ViewerText(char *text, int size, int *oosTick) {
     int s = sViewClock;
     if (!Bt3TtRec_ViewerOn()) {
         return 0;
     }
-    snprintf(text, (size_t)size, "REPLAY   Fighter %d (team %c)   %d:%02d%s%s   L1 / R1: fighter   START: pause   SELECT: 2x", sViewF,
-             (sViewF & 1) ? 'B' : 'A', s / 60, s % 60, sViewPaused ? "   PAUSED" : "", sViewFast ? "   2x" : "");
+    snprintf(text, (size_t)size, "REPLAY   Fighter %d (team %c)   %d:%02d%s   L1 / R1: fighter   START: pause   R2: 2x", sViewF,
+             (sViewF & 1) ? 'B' : 'A', s / 60, s % 60, sViewFast ? "   2x" : "");
     *oosTick = sPlayOos;
     return 1;
 }
