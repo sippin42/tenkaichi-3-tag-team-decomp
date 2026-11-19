@@ -695,6 +695,73 @@ static s32 BtlCam_PortDemoViewFighter(s32 v) {
 static s32 BtlCam_PortCamOwnView(s32 v) {
     return BtlCam_PortCamFighter(v) == Bt3TagTeam_ViewOwner(v) || (v == 0 && sPortCamOther >= 0);
 }
+/* (part 147, the user: in the 3-human layout the right quadrants' spectator, watching Goku in the left half, was far too
+   close) A fighter's camera is framed for ITS own view (btl_char_cam.c ChrCam_GetOffset and btl_char_cam_cut.c: 1.85 x
+   farther in a quadrant, the console's distance in a half or the whole screen: Bt3TagTeam_ObjInQuadrant). A knocked-out
+   fighter's view that watches another fighter showed that camera as it is: a quadrant watching a half-framed camera was
+   1.85 x too close, a half watching a quadrant-framed one 1.85 x too far. The watching view's copy of the pose is moved
+   along its own direction so it is framed for the watching view (its distance to the watched camera's subject, here the
+   object the pose belongs to, times 1.85 or 1 / 1.85). Only a spectating view in split screen (not a lent view, not a
+   view showing its own fighter's pre-cinematic); drawing only. BT3_NO_SPECFRAME=1 (testing) = as before. */
+static void BtlCam_PortSpectatorFraming(s32 v, s32 objId, Vec4 *pos, Vec4 *rot) {
+    extern int Bt3TagTeam_ViewOwner(int v), Bt3TagTeam_ViewFighterOwn(int view), Bt3TagTeam_ViewLayout(int v);
+    extern int Bt3TagTeam_ViewShown(int v), Bt3TagTeam_ObjInQuadrant(int objId);
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern f32 sinf(f32 x), cosf(f32 x);
+    static s32 off = -1;
+    s32 o, w, viewQuad, camQuad;
+    f32 k, d;
+    Vec4 base, rel;
+    extern f32 Vec3_Length(Vec4 *v);
+    if (off < 0) {
+        extern char *getenv(const char *);
+        off = getenv("BT3_NO_SPECFRAME") != NULL;
+    }
+    if (off || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4 || !Battle_IsSplitScreen() || v < 0 || v >= 4 ||
+        !Bt3TagTeam_ViewShown(v) || ((sPortCamOwn >> v) & 1) || (v == 0 && sPortCamOther >= 0)) {
+        return;
+    }
+    o = Bt3TagTeam_ViewOwner(v);
+    w = Bt3TagTeam_ViewFighterOwn(v);
+    if (w < 0 || w == o) {
+        return; /* (not a spectator: its own fighter's camera, framed for it) */
+    }
+    viewQuad = Bt3TagTeam_ViewLayout(v) >= 3; /* (TT_LAYOUT_QUAD0: a quadrant; else a half or the whole screen) */
+    camQuad = Bt3TagTeam_ObjInQuadrant(objId) != 0;
+    if (viewQuad == camQuad) {
+        return;
+    }
+    k = viewQuad ? 1.85f : 1.0f / 1.85f;
+    BtlCharApi_GetBasePos(objId, &base);
+    rel.x = pos->x - base.x;
+    rel.y = pos->y - base.y;
+    rel.z = pos->z - base.z;
+    rel.w = 0.0f;
+    d = Vec3_Length(&rel); /* (not __builtin_sqrtf: it gives 0 in the game-facing pipeline) */
+    /* (the view direction from the pose's angles, as btl_char_cam_cut.c builds them: x = asin(-dir.y), y = atan2(dir.x, dir.z)) */
+    pos->x -= sinf(rot->y) * cosf(rot->x) * d * (k - 1.0f);
+    pos->y -= -sinf(rot->x) * d * (k - 1.0f);
+    pos->z -= cosf(rot->y) * cosf(rot->x) * d * (k - 1.0f);
+    {   /* (BT3_TRACE_SPECFRAME, testing) once per change of view / watched object / factor */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 last[4] = {-1, -1, -1, -1};
+        s32 key = objId * 2 + viewQuad;
+        if (getenv("BT3_TRACE_SPECFRAME") != NULL && (last[v] != key || BtlChar_GetFrame() % 120 == 0)) {
+            Vec4 n2;
+            n2.x = pos->x - base.x;
+            n2.y = pos->y - base.y;
+            n2.z = pos->z - base.z;
+            n2.w = 0.0f;
+            last[v] = key;
+            printf("bt3: specframe: view %d (%s) watches object %d framed for a %s: eye %d %d %d subject %d %d %d distance %d -> %d, fight frame %d%c", (int)v,
+                   viewQuad ? "quadrant" : "half / full", (int)objId, camQuad ? "quadrant" : "half / full", (int)pos->x, (int)pos->y, (int)pos->z,
+                   (int)base.x, (int)base.y, (int)base.z, (int)d,
+                   (int)Vec3_Length(&n2), (int)BtlChar_GetFrame(), 10);
+        }
+    }
+}
 #endif
 void BtlCam_UpdateView(s32 side) {
     BtlCamView *view = gBtlCam->cur;
@@ -761,6 +828,9 @@ void BtlCam_UpdateView(s32 side) {
         BtlCam_SetLayout(1, 0);
     }
     BtlCharApi_GetCamPose(objId, &view->pos, &view->rot);
+#ifdef PORT
+    BtlCam_PortSpectatorFraming(side, objId, &view->pos, &view->rot);
+#endif
 #ifdef PORT
     {   /* PC only: the script mods' on_camera (port/src/mods_game.c, docs/port/mods.md) may change this view's copy of
            the pose, which is only drawn: nothing of the fight reads it back. Mods are a 2-player-only feature

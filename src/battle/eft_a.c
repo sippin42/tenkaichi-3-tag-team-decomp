@@ -1142,6 +1142,28 @@ void EftCam_Clear(void) {
 void EftCam_PortClear(s32 mode) {
     extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId);
     s32 owner = mode == 2 ? 0 : mode == 3 ? 1 : mode == 5 ? 2 : mode == 6 ? 3 : -1;
+    /* (part 147, the user: after Goku's rush cinematic, while Vegeta mid = fighter 4 had its chaser, Goku's camera stayed
+       "from below, from the front" until another fighter's pre-cinematic: the part-49 symptom again) Fighters 4 / 5's
+       resets (modes 7 / 8, part 130 BtlScene_PortCharResetMode) were not in this list: owner -1 = EftCam_Clear(), which
+       zeroed EVERY running cut -- another fighter's included -- without stopping its demo camera, so that camera kept
+       playing its last frame. They drop only their own cut now, as fighters 0..3's. BT3_NO_CUT45FIX=1 (testing) = old. */
+    if (owner < 0 && (mode == 7 || mode == 8)) {
+        extern char *getenv(const char *);
+        static s32 old = -1;
+        if (old < 0) {
+            old = getenv("BT3_NO_CUT45FIX") != NULL;
+        }
+        if (!old) {
+            owner = mode == 7 ? 4 : 5;
+        }
+        if (getenv("BT3_TRACE_SEQ") != NULL && gEftCam != NULL && (gEftCam->active || sPortEftCam2.active)) { /* (testing) */
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            printf("bt3: eftcam: reset mode %d (fighter %d) with cuts of objects %d (active %d) / %d (active %d): %s, fight frame %d%c",
+                   (int)mode, mode == 7 ? 4 : 5, (int)gEftCam->objId, (int)gEftCam->active, (int)sPortEftCam2.objId,
+                   (int)sPortEftCam2.active, old ? "ALL cleared (old)" : "only its own", (int)BtlChar_GetFrame(), 10);
+        }
+    }
 
     if (owner < 0 || gEftCam == NULL || !Bt3TagTeam_Enabled() || Bt3TagTeam_FighterCount() != 4) {
         EftCam_Clear();
