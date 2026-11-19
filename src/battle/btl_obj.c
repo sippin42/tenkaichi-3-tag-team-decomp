@@ -1235,6 +1235,65 @@ void BtlObj_UpdateVisibility(s32 view) {
 #endif
 }
 
+#ifdef PORT
+/* (part 152, the Tag Team replay viewer, btl_cam.c BtlCam_PortViewerDraw; the user: "the fighters out of fighter 0's view
+   are not drawn when I follow another fighter") Each view's object records and draw list are built by the frame's update
+   for that view's own camera; the viewer lends view 0 another fighter's camera for its drawing, so view 0's list (fighter 0's
+   frustum, or an emptied hidden view's) left out whoever fighter 0 does not see. begin = 1: view 0's records, record
+   pointers and list are kept aside and built again for the lent camera (the current view, applied); begin = 0: put back as
+   the update left them. Drawing only: nothing between the two calls but the viewer's drawing. */
+#define BTLOBJ_PORT_VIEWER_MAX 96
+static BtlObjView sPortVwRec[BTLOBJ_PORT_VIEWER_MAX];
+static BtlObjView *sPortVwPtr[BTLOBJ_PORT_VIEWER_MAX];
+static BtlObjDrawList sPortVwList;
+static View *sPortVwView;
+static s32 sPortVwSaved;
+void BtlObj_PortViewerVis(s32 begin) {
+    BtlObjVis *vis = BtlObjVis_Get();
+    BtlObjNode *node;
+    BtlObj *obj;
+    s32 n = 0;
+
+    if (begin) {
+        sPortVwSaved = 0;
+        for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
+             node = (BtlObjNode *)List_GetNext(&node->link)) {
+            obj = &node->obj;
+            if (obj->unk04 != 0 && obj->active != 0) {
+                if (n >= BTLOBJ_PORT_VIEWER_MAX) {
+                    return; /* (more objects than kept: the fight's list is drawn as it is) */
+                }
+                sPortVwRec[n] = obj->state.views[0];
+                sPortVwPtr[n] = obj->state.view;
+                n++;
+            }
+        }
+        sPortVwList = *BtlObjVis_GetListExt(0);
+        sPortVwView = vis->views[0];
+        sPortVwSaved = 1;
+        sPortSplitVis = 1;
+        BtlObj_UpdateVisibility(0);
+        sPortSplitVis = 0;
+        return;
+    }
+    if (!sPortVwSaved) {
+        return;
+    }
+    sPortVwSaved = 0;
+    for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
+         node = (BtlObjNode *)List_GetNext(&node->link)) {
+        obj = &node->obj;
+        if (obj->unk04 != 0 && obj->active != 0 && n < BTLOBJ_PORT_VIEWER_MAX) {
+            obj->state.views[0] = sPortVwRec[n];
+            obj->state.view = sPortVwPtr[n];
+            n++;
+        }
+    }
+    *BtlObjVis_GetListExt(0) = sPortVwList;
+    vis->views[0] = sPortVwView;
+}
+#endif
+
 /* Combines the view records into per-object and global flags, then sends the alpha table. */
 void BtlObj_FinishVisibility(s32 split) {
     BtlObjVis *vis = BtlObjVis_Get();

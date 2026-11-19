@@ -1128,7 +1128,14 @@ void BtlCam_PortViewerDraw(s32 f) {
         View_UpdateMatrices(&v0->view, &dpos);
     }
     Bt3TagTeam_PortViewerSet(f);
-    Battle_DrawSplit();
+    {   /* (part 152) the objects seen from the lent camera: view 0's object list built again for it, put back after */
+        extern void BtlObj_PortViewerVis(s32 begin);
+        BtlCam_SelectView(0);
+        BtlCam_ApplyView(0);
+        BtlObj_PortViewerVis(1);
+        Battle_DrawSplit();
+        BtlObj_PortViewerVis(0);
+    }
     Bt3TagTeam_PortViewerSet(-1);
     *v0 = sPortViewerSaved;
     BtlCam_SelectView(last);
