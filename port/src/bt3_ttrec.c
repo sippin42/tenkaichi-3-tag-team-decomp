@@ -1126,6 +1126,24 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
         }
         chara10[(f & 1) * 5 + f / 2] = chara >= 0 && chara < 0xA4 ? chara : 0xA4;
     }
+    {   /* (part 155) the chips from the header's battle setup, as the game's own replays have them (its sides' members in
+           order: member m of side s is fighter s + 2 m). The match setup's characters above are only a fallback: a fight of
+           the Tag Team menu leaves the leaders' (fighters 0 / 1) at -1 there, the team select giving them in the setup. */
+        const unsigned char *setup = h + 2952;
+        int s, m;
+        for (s = 0; s < 2; s++) {
+            const unsigned char *side = setup + 0xC0 + s * 0x270;
+            int count = (int)get32(side);
+            if (count < 1 || count > 5) {
+                continue;
+            }
+            for (m = 0; m < 5; m++) {
+                int f = s + 2 * m, chara = (int)get32(side + 4 + m * 0x64);
+                int here = m < count && (f >= TTREC_FIGHTERS || get32(h + 120 + f * 40) != 0);
+                chara10[s * 5 + m] = here && chara >= 0 && chara < 0xA4 ? chara : 0xA4;
+            }
+        }
+    }
     clock = (int)get32(h + 36);
     win = (int)get32(h + 40);
     ffa = get32(h + 388) != 0;
