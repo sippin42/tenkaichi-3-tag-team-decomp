@@ -449,12 +449,28 @@ s32 Battle_DrawSplit(void) {
 void Battle_Loop(void) {
     s32 draw;
     s32 done;
+#ifdef PORT
+    extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_ViewerPaused(void), Bt3TtRec_ViewerFighter(void);
+    extern void Bt3TtRec_ViewerKeys(void), Bt3TtRec_ViewerHold(void), BtlCam_PortViewerDraw(s32 f);
+    draw = 0;
+    done = 0;
+#endif
 
     do {
         if (Battle_GetWork()->flags & BATTLE_FLAG_RESTART) {
             Battle_Restart();
             Battle_GetWork()->flags &= ~BATTLE_FLAG_RESTART;
         }
+#ifdef PORT
+        if (Bt3TtRec_ViewerPaused()) {
+            /* (part 151) the Tag Team replay viewer paused (bt3_ttrec.c): no tick of the fight runs and nothing is drawn; the
+               last picture is shown again (Gs_HoldFrame) and the pads read for the viewer's buttons */
+            Pad_Update();
+            Bt3TtRec_ViewerKeys();
+            Bt3TtRec_ViewerHold();
+            continue;
+        }
+#endif
 #ifdef PORT
         { extern void Port_ProfMark(int slot); Port_ProfMark(0); } /* (BT3_G0_PROF: where a battle tick's time goes) */
         { extern void Bt3TtRec_LoopTop(void); Bt3TtRec_LoopTop(); } /* (part 149: the Tag Team replay recorder, BT3_TTREC) */
@@ -468,6 +484,9 @@ void Battle_Loop(void) {
         }
         BtlChars_CheckStart();
         Pad_Update();
+#ifdef PORT
+        Bt3TtRec_ViewerKeys(); /* (part 151: the replay viewer's buttons, only while a recording is played back) */
+#endif
         Snd_Update();
         Snd_SendFighters();
         BtlGame_PreUpdate();
@@ -482,6 +501,12 @@ void Battle_Loop(void) {
         done = BtlGame_Update();
 #ifdef PORT
         { extern void Port_ProfMark(int slot); Port_ProfMark(4); }
+#endif
+#ifdef PORT
+        if (Bt3TtRec_ViewerOn() && Battle_IsSplitScreen() && draw) {
+            /* (part 151) a recording played back: one full-screen view of the followed fighter, drawing only (btl_cam.c) */
+            BtlCam_PortViewerDraw(Bt3TtRec_ViewerFighter());
+        } else
 #endif
         if (Battle_IsSplitScreen() && draw) {
             Battle_DrawSplit();

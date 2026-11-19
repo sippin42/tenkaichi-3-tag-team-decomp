@@ -1213,6 +1213,13 @@ int Port_BattleQuadrants(void) {
 extern int Bt3Match_IsHuman(int f); /* bt3_match.c */
 static signed char sViewLayout[4];
 static int sViewLayoutReady;
+/* (part 151) The Tag Team replay viewer (bt3_ttrec.c, a recording played back): while it draws the picture, the screen is
+   ONE full view (view 0) showing the followed fighter. Set only around that drawing (btl_cam.c BtlCam_PortViewerDraw) and
+   -1 again before anything of the fight runs: the views of the fight itself are never changed by it. -1: off. */
+static int sViewerF = -1;
+void Bt3TagTeam_PortViewerSet(int f) {
+    sViewerF = f;
+}
 
 /* (part 145, E1: 1P VS COM with three HUMANS on team A, the user's request) THE VIEW OWNER TABLE. The game has 4 views
    and until now view v always showed fighter v (team = fighter % 2): team A's third member, fighter 4, had none, so it
@@ -1299,6 +1306,9 @@ int Bt3TagTeam_ViewLayout(int v) {
     if (v < 0 || v >= 4) {
         return -1;
     }
+    if (sViewerF >= 0) { /* (part 151: the replay viewer's drawing) */
+        return v == 0 ? TT_LAYOUT_FULL : -1;
+    }
     if (!sViewLayoutReady) {
         Bt3TagTeam_BuildLayout();
     }
@@ -1313,6 +1323,9 @@ int Bt3TagTeam_ViewRemap(void) {
 }
 
 int Bt3TagTeam_ViewOwner(int v) {
+    if (sViewerF >= 0 && v == 0) { /* (part 151) */
+        return sViewerF;
+    }
     if (v < 0 || v >= 4 || !Bt3TagTeam_RemapNow()) {
         return v;
     }
@@ -1321,6 +1334,9 @@ int Bt3TagTeam_ViewOwner(int v) {
 
 int Bt3TagTeam_FighterView(int f) {
     int v;
+    if (sViewerF >= 0) { /* (part 151) */
+        return f == sViewerF ? 0 : -1;
+    }
     if (!Bt3TagTeam_RemapNow()) {
         return f >= 0 && f < 4 ? f : -1;
     }
@@ -2034,6 +2050,9 @@ static int Bt3TagTeam_SpectatorMatch(void) {
 }
 
 int Bt3TagTeam_PortFollowed(void) {
+    if (sViewerF >= 0) { /* (part 151: the replay viewer's fighter, for its HUD) */
+        return sViewerF;
+    }
     return sFollow;
 }
 
@@ -2070,6 +2089,12 @@ void Bt3TagTeam_PortUpdateFollow(void) {
         step = 1;
     } else if (Pad_IsPressed(0, 0x400 | 0x80)) { /* PAD_L1 | PAD_LEFT */
         step = -1;
+    }
+    {   /* (part 151) the spectator's choice changes the fight (view 0's full-screen arbitration, which the AI's target lock
+           reads): a Tag Team recording keeps it, and a recording played back takes it from there, never from the live pad
+           (whose L1 / R1 / Left / Right are the replay viewer's then: bt3_ttrec.c) */
+        extern int Bt3TtRec_FollowStep(int step);
+        step = Bt3TtRec_FollowStep(step);
     }
     f = BtlChar_GetFrame();
     if (every > 0 && f > 0 && f % every == 0 && f != lastFrame) {
@@ -2121,6 +2146,9 @@ int Bt3TagTeam_FighterWatches(int f) {
 /* The fighter whose camera view `view` shows: its own, the one it watches (above), or for the spectator's view 0 the
    fighter followed. Drawing / camera only. */
 int Bt3TagTeam_ViewFighter(int view) {
+    if (view == 0 && sViewerF >= 0) { /* (part 151) */
+        return Bt3TagTeam_ViewFighterOwn(0);
+    }
     if (view == 0 && sFollow >= 0) {
         return sFollow;
     }

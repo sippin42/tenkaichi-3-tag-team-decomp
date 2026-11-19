@@ -115,6 +115,7 @@ extern "C" void Port_UiNotice(const char *text);
 extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist prompt)
 extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); extern "C" int BtlScene_IsSingleView(void), Port_BattleQuadrants(void); extern "C" float Hud_PortReviveBreath(void); // (part 114) // (part 94: the ally revive's prompt / refusal)
 extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's countdown)
+extern "C" int Bt3TtRec_ViewerText(char *text, int size, int *oosTick); // (part 151: the replay viewer's line, bt3_ttrec.c)
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 extern "C" int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1); // (part 99: full screen follows)
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
@@ -3181,6 +3182,36 @@ static bool frame_build(void) {
                 }
             }
             dl->AddText(font, size, ImVec2(x, y), sec <= 10 ? IM_COL32(255, 90, 70, 255) : IM_COL32(255, 236, 120, 255), text);
+        }
+    }
+    { // (part 151) the Tag Team replay viewer's line (port/src/bt3_ttrec.c Bt3TtRec_ViewerText): which fighter is followed,
+      // the fight's time, paused / 2x, the buttons; and "OUT OF SYNC" in red under it once a tick did not match the recording
+        char text[192];
+        int oos = -1;
+        if (Bt3TtRec_ViewerText(text, (int)sizeof(text), &oos) && gUiPresentW > 0 && gUiPresentH > 0) {
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            ImFont *font = ImGui::GetFont();
+            float size = (float)gUiPresentH * 0.028f;
+            size = size < 14.0f ? 14.0f : size;
+            for (int line = 0; line < 2; line++) {
+                char oosText[64];
+                const char *t = text;
+                ImU32 col = IM_COL32(255, 255, 255, 255);
+                if (line == 1) {
+                    if (oos < 0) {
+                        break;
+                    }
+                    snprintf(oosText, sizeof(oosText), "OUT OF SYNC  (from tick %d)", oos);
+                    t = oosText;
+                    col = IM_COL32(255, 70, 60, 255);
+                }
+                ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, t);
+                float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;
+                float y = (float)gUiPresentY + (float)gUiPresentH * 0.93f - (line == 0 ? 0.0f : size * 1.3f);
+                dl->AddRectFilled(ImVec2(x - size * 0.4f, y - size * 0.15f), ImVec2(x + ext.x + size * 0.4f, y + ext.y + size * 0.15f),
+                                  IM_COL32(0, 0, 0, 150), size * 0.2f);
+                dl->AddText(font, size, ImVec2(x, y), col, t);
+            }
         }
     }
     { // (part 83, the clash assist prompt, decision D1) "L3 + R3  ASSIST" in the quadrant of a human who may join its

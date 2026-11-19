@@ -1078,6 +1078,64 @@ void BtlCam_ApplyView(s32 scissor) {
 }
 
 #ifdef PORT
+/* (part 151, the Tag Team replay viewer: port/src/bt3_ttrec.c) Draws the frame as ONE full-screen view of fighter f, in place
+   of the fight's split screen, as presentation only. The fight keeps its own views: they were all computed by this frame's
+   update as in the recorded fight (the views, their layout, the full-screen arbitration that the AI reads: part 150 found
+   that changing those changes the fight). Here, only for the drawing: view 0 is lent the picture of f -- f's own shown view
+   as it is (its cinematic camera included), or else f's fighter camera --, laid out on the whole screen, the layout answers
+   "view 0 alone, full" (bt3_tagteam.c Bt3TagTeam_PortViewerSet) while the frame is drawn, then view 0 is put back as it was
+   and the view the split screen's drawing would have left selected is selected again. What the drawing draws from the
+   generators is undone by the playback at the next tick's top (bt3_ttrec.c: rand / VU0 R set, the twister rebuilt). */
+extern s32 Battle_DrawSplit(void);
+s32 BtlCam_PortViewShowsDemo(s32 v);
+static BtlCamView sPortViewerSaved;
+void BtlCam_PortViewerDraw(s32 f) {
+    extern int Bt3TagTeam_FighterView(int f), Bt3TagTeam_ViewShown(int v);
+    extern void Bt3TagTeam_PortViewerSet(int f);
+    BtlCamView *v0 = &gBtlCam->views[0];
+    s32 last = 0, v, i, demo = 0;
+    Mtx44 w2v, w2v2;
+    Vec4 dpos;
+
+    for (i = 0; i < 4; i++) {
+        if (Bt3TagTeam_ViewShown(i)) {
+            last = i;
+        }
+    }
+    v = Bt3TagTeam_FighterView(f);
+    if (v >= 0 && !Bt3TagTeam_ViewShown(v)) {
+        v = -1;
+    }
+    sPortViewerSaved = *v0;
+    if (v > 0) {
+        *v0 = gBtlCam->views[v];
+        v0->index = sPortViewerSaved.index;
+    }
+    if (v >= 0 && BtlCam_PortViewShowsDemo(v)) { /* (a cinematic's camera: its matrices, not the fighter's pose) */
+        demo = 1;
+        Mtx_Copy(&w2v, &v0->view.world2view);
+        Mtx_Copy(&w2v2, &v0->view.world2view2);
+        Vec4_Copy(&dpos, &v0->view.pos);
+    }
+    if (v < 0) {
+        BtlCharApi_GetCamPose(Bt3TagTeam_GetRealObjId(f), &v0->pos, &v0->rot);
+    }
+    BtlCam_SetViewLayout(v0, VIEW_LAYOUT_FULL);
+    BtlCam_BuildView(v0, 0);
+    if (demo) {
+        Mtx_Copy(&v0->view.world2view, &w2v);
+        Mtx_Copy(&v0->view.world2view2, &w2v2);
+        View_UpdateMatrices(&v0->view, &dpos);
+    }
+    Bt3TagTeam_PortViewerSet(f);
+    Battle_DrawSplit();
+    Bt3TagTeam_PortViewerSet(-1);
+    *v0 = sPortViewerSaved;
+    BtlCam_SelectView(last);
+}
+#endif
+
+#ifdef PORT
 extern int Port_NetView(void); /* port/src/gs/net.c: the local player's view (0 or 1), or -1 */
 #endif
 #ifdef PORT

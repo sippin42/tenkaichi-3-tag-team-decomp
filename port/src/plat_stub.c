@@ -137,7 +137,8 @@ void Port_GameSpeedSet(int percent) {
     }
 }
 int Port_SpeedMilli(void) {
-    return Port_NetSession() || Port_NetActive() ? Port_NetSpeedMilli() : Port_GameSpeed() * 10;
+    extern int Bt3TtRec_ViewerFast(void); /* (part 151: the Tag Team replay viewer's 2x, the blanks' pace only) */
+    return Port_NetSession() || Port_NetActive() ? Port_NetSpeedMilli() : Port_GameSpeed() * 10 * (Bt3TtRec_ViewerFast() ? 2 : 1);
 }
 /* BT3_LAG_LOG=1: when things happen in a tick, in microseconds since the start: V a vertical blank (after its wait),
    R a pad read, E the window's events taken (which is when a controller's state is renewed), S a picture handed to
