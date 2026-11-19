@@ -99,6 +99,7 @@ typedef struct {
     char text[TTREC_TEXT_MAX];
     int textLen;
     uint32_t mtBase;     /* gPortMtDraws at the first tick's top */
+    int32_t resFlags, resReason, clockEnd; /* (part 154) the fight's result and clock when the recording was closed */
 } TtRec;
 
 static unsigned char sBuf[2][TTREC_MAX_TICKS * TTREC_TICK];
@@ -142,8 +143,10 @@ static uint32_t fnv(uint32_t h, uint32_t v) {
 static int TtRec_On(void) {
     if (sOn < 0) {
         const char *d = getenv("BT3_TTREC");
-        sOn = d != 0 && d[0] != 0;
-        if (sOn) {
+        /* (part 154, R4) every Tag Team fight is recorded, in memory: "View Replay Data" plays it in the viewer and "Save
+           Replay Data" keeps it in a Tag Team slot of the Data Center. Its own file only with BT3_TTREC (testing). */
+        sOn = 1;
+        if (d != 0 && d[0] != 0) {
             strncpy(sDir, d, sizeof(sDir) - 1);
             sDir[sizeof(sDir) - 1] = 0;
         }
@@ -192,6 +195,11 @@ static int sPlayEnd = -1; /* ticks played when the playback stopped before the r
 static uint32_t sShadowMt[TTREC_MT_N], sShadowDraws;
 static int32_t sShadowIdx;
 static char sPlayEnv[8][48];
+static int sPlayN;        /* (part 154) the bytes of the recording in sPlay */
+static int sPlayFromDc;   /* (part 154) it was chosen in the Data Center's Tag Team page */
+static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames; /* (the viewer, below) */
+static int sBattleNo, sRec0Battle = -1, sCanSave; /* (part 154) battles left; the one sRec[0] was recorded in; it may be saved */
+static int sDcOn;         /* (part 154) the Data Center's replay list is up (its overlay, gs/ui.cpp) */
 
 static uint32_t get32(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -209,11 +217,11 @@ static void TtRec_PlayEnv(int k, const char *name, int value) {
 }
 
 /* Reads the recording (once, before the battle: headless.c Progress_Main, and lazily) and sets the header's rules. */
+static int TtRec_PlayParse(int n, const char *what);
 void Bt3TtRec_PlayInit(void) {
     const char *path;
     FILE *fp;
-    int n, ver;
-    const unsigned char *rules;
+    int n;
     if (sPlayInit) {
         return;
     }
@@ -230,28 +238,28 @@ void Bt3TtRec_PlayInit(void) {
     }
     n = (int)fread(sPlay, 1, sizeof(sPlay), fp);
     fclose(fp);
-    if (n < TTREC_HEADER_FIXED + 4 || memcmp(sPlay, "BT3TTRP", 8) != 0) {
-        printf("bt3: ttrec: playback: %s is not a Tag Team recording%c", path, 10);
-        return;
+    TtRec_PlayParse(n, path);
+}
+
+/* (part 154) The rules of the recording in sPlay as temporary environment overrides of this run (bt3_newmech.c reads them
+   first; never the user's settings), and their removal (an empty value is "not set" there) once its fight is over. */
+static const char *const kPlayEnvNames[7] = {"BT3_NEW_MECH", "BT3_REVIVE", "BT3_FUSION", "BT3_ASSIST_CPU", "BT3_FUSION_TIME",
+                                             "BT3_FUSION_BUFFS", "BT3_LONE_BUFFS"};
+static int sPlayEnvKept; /* the run's own values of those variables are kept in sPlayEnvWas (put back afterwards) */
+static char sPlayEnvWas[7][40];
+static int sPlayEnvHad[7];
+
+static void TtRec_PlayRules(void) {
+    const unsigned char *rules = sPlay + 360;
+    if (!sPlayEnvKept) {
+        int k;
+        for (k = 0; k < 7; k++) {
+            const char *v = getenv(kPlayEnvNames[k]);
+            sPlayEnvHad[k] = v != 0;
+            snprintf(sPlayEnvWas[k], sizeof(sPlayEnvWas[k]), "%s", v != 0 ? v : "");
+        }
+        sPlayEnvKept = 1;
     }
-    ver = (int)get32(sPlay + 8);
-    if (ver != TTREC_VERSION || get32(sPlay + 16) != TTREC_TICK) {
-        printf("bt3: ttrec: playback: %s has format %d, this build plays format %d only: REFUSED%c", path, ver, TTREC_VERSION, 10);
-        return;
-    }
-    sPlayHsize = (int)get32(sPlay + 12);
-    sPlayCount = (int)get32(sPlay + 20);
-    if (sPlayHsize < TTREC_HEADER_FIXED + 4 || sPlayHsize + sPlayCount * TTREC_TICK > n) {
-        printf("bt3: ttrec: playback: %s is cut short: REFUSED%c", path, 10);
-        return;
-    }
-    sPlayOtherBuild = strncmp((const char *)sPlay + 56, TtRec_Build(), 64) != 0;
-    if (sPlayOtherBuild) {
-        printf("bt3: ttrec: playback: WARNING: recorded by another build (\"%.64s\", this is \"%s\"): it stops at the first "
-               "difference%c", (const char *)sPlay + 56, TtRec_Build(), 10);
-    }
-    /* the rules that change the fight, as recorded: temporary overrides of this run (bt3_newmech.c reads them first) */
-    rules = sPlay + 360;
     TtRec_PlayEnv(0, "BT3_NEW_MECH", (int)get32(rules));
     TtRec_PlayEnv(1, "BT3_REVIVE", (int)get32(rules + 4));
     TtRec_PlayEnv(2, "BT3_FUSION", (int)get32(rules + 8));
@@ -259,9 +267,61 @@ void Bt3TtRec_PlayInit(void) {
     TtRec_PlayEnv(4, "BT3_FUSION_TIME", get32(rules + 16) == 1800 ? 60 : get32(rules + 16) == 0 ? 0 : 30);
     TtRec_PlayEnv(5, "BT3_FUSION_BUFFS", (int)get32(rules + 20));
     TtRec_PlayEnv(6, "BT3_LONE_BUFFS", (int)get32(rules + 24));
+}
+
+static void TtRec_PlayRulesClear(void) {
+    int k;
+    if (getenv("BT3_TTREC_PLAY") != 0 || !sPlayEnvKept) {
+        return; /* (the test harness: its overrides stay for the run; or nothing was overridden) */
+    }
+    for (k = 0; k < 7; k++) { /* (the run's own value back; "NAME=" where it had none: an empty value is "not set" there) */
+        snprintf(sPlayEnv[k], sizeof(sPlayEnv[k]), "%s=%s", kPlayEnvNames[k], sPlayEnvHad[k] ? sPlayEnvWas[k] : "");
+        putenv(sPlayEnv[k]);
+    }
+    sPlayEnvKept = 0;
+}
+
+/* Gets the playback of sPlay (n bytes read) ready for the next Tag Team fight: the checks of format 2 (an older one is
+   refused, another build's played with a warning, decision 4), the rules, the state. 1 when it will be played. */
+static int TtRec_PlayParse(int n, const char *what) {
+    int ver;
+    sPlayMode = -1;
+    if (n < TTREC_HEADER_FIXED + 4 || memcmp(sPlay, "BT3TTRP", 8) != 0) {
+        printf("bt3: ttrec: playback: %s is not a Tag Team recording%c", what, 10);
+        return 0;
+    }
+    ver = (int)get32(sPlay + 8);
+    if (ver != TTREC_VERSION || get32(sPlay + 16) != TTREC_TICK) {
+        printf("bt3: ttrec: playback: %s has format %d, this build plays format %d only: REFUSED%c", what, ver, TTREC_VERSION, 10);
+        return 0;
+    }
+    sPlayHsize = (int)get32(sPlay + 12);
+    sPlayCount = (int)get32(sPlay + 20);
+    if (sPlayHsize < TTREC_HEADER_FIXED + 4 || sPlayHsize + sPlayCount * TTREC_TICK > n) {
+        printf("bt3: ttrec: playback: %s is cut short: REFUSED%c", what, 10);
+        return 0;
+    }
+    sPlayOtherBuild = strncmp((const char *)sPlay + 56, TtRec_Build(), 64) != 0;
+    if (sPlayOtherBuild) {
+        printf("bt3: ttrec: playback: WARNING: recorded by another build (\"%.64s\", this is \"%s\"): it stops at the first "
+               "difference%c", (const char *)sPlay + 56, TtRec_Build(), 10);
+    }
+    TtRec_PlayRules();
+    sPlayN = n;
+    sViewInit = 0; /* (the viewer starts afresh: fighter 0 followed, 1x) */
+    sViewF = 0;
+    sViewFast = 0;
+    sViewFrames = 0;
     sPlayMode = 1;
-    printf("bt3: ttrec: playback of %s: %d ticks, %d fighters, flags 0x%X%s%c", path, sPlayCount, (int)get32(sPlay + 48),
+    sPlayFight = 0;
+    sPlayStopped = 0;
+    sPlayOos = -1;
+    sPlayBad = 0;
+    sPlayEnd = -1;
+    sPlayTick = 0;
+    printf("bt3: ttrec: playback of %s: %d ticks, %d fighters, flags 0x%X%s%c", what, sPlayCount, (int)get32(sPlay + 48),
            get32(sPlay + 24), (get32(sPlay + 24) & 4) ? " (truncated recording)" : "", 10);
+    return 1;
 }
 
 /* 1 while a recording's tick is being played. */
@@ -385,8 +445,6 @@ static void TtRec_PlayCompare(const unsigned char *t) {
    when a tick did not match the recording (decision 10; gs/ui.cpp). None of it is the game's state (a pc_ file outside
    make_state.py's PORT_STATE) and none of it is read by the fight. Testing (headless): BT3_TEST_VIEW_EVERY=<n> the next
    fighter every n battle frames, BT3_TEST_VIEW_FAST=1 2x from the start. */
-static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames;
-
 int Bt3TtRec_ViewerOn(void) {
     return sPlayMode == 1 && sPlayFight != 2;
 }
@@ -447,7 +505,8 @@ void Bt3TtRec_ViewerKeys(void) {
 /* The line the viewer shows (gs/ui.cpp, the window's thread: plain numbers only). 0 when there is no viewer. */
 int Bt3TtRec_ViewerText(char *text, int size, int *oosTick) {
     int s = sViewClock;
-    if (!Bt3TtRec_ViewerOn()) {
+    /* (part 154: not over the menus nor the loading: sViewInit is set by the battle loop, on the game's thread) */
+    if (!Bt3TtRec_ViewerOn() || sDcOn || !sViewInit) {
         return 0;
     }
     snprintf(text, (size_t)size, "REPLAY   Fighter %d (team %c)   %d:%02d%s   L1 / R1: fighter   START: pause   R2: 2x", sViewF,
@@ -591,20 +650,14 @@ static void TtRec_TakeHeader(TtRec *r) {
     r->haveHeader = 1;
 }
 
-static void TtRec_Write(TtRec *r) {
-    static unsigned char h[TTREC_HEADER_FIXED + TTREC_TEXT_MAX + 4];
-    char path[512], build[64];
+/* (part 154) The file's header of recording r into h (TTREC_HEADER_FIXED + 4 + TTREC_TEXT_MAX bytes at most); its size. */
+static int TtRec_Header(TtRec *r, unsigned char *h) {
+    char build[64];
     unsigned char *p;
-    int f, k, textPad, resultFlags, resultReason;
-    FILE *fp;
+    int f, k, textPad, resultFlags = r->resFlags, resultReason = r->resReason;
 
-    if (!r->haveHeader) {
-        return;
-    }
-    resultFlags = BattleResult_GetFlags();
-    resultReason = BattleResult_GetReason();
     textPad = (r->textLen + 3) & ~3;
-    memset(h, 0, sizeof(h));
+    memset(h, 0, TTREC_HEADER_FIXED + 4 + textPad);
     memcpy(h, "BT3TTRP", 8);
     put32(h + 8, TTREC_VERSION);
     put32(h + 12, (uint32_t)(TTREC_HEADER_FIXED + 4 + textPad));
@@ -613,7 +666,7 @@ static void TtRec_Write(TtRec *r) {
     put32(h + 24, (uint32_t)(r->flags | (r->truncated ? 4 : 0) | ((resultFlags & 0x1F) != 0 ? 8 : 0) | (r->playback ? 0x10 : 0)));
     put32(h + 28, (uint32_t)r->endReason);
     put32(h + 32, TTREC_CAP_SECONDS);
-    put32(h + 36, (uint32_t)BtlSeq_PortClockSeconds());
+    put32(h + 36, (uint32_t)r->clockEnd);
     put32(h + 40, (uint32_t)resultFlags);
     put32(h + 44, (uint32_t)resultReason);
     put32(h + 48, (uint32_t)r->fighterCount);
@@ -644,6 +697,26 @@ static void TtRec_Write(TtRec *r) {
     p += TTREC_SETUP_SIZE;                 /* 4400 */
     put32(p, (uint32_t)r->textLen);
     memcpy(p + 4, r->text, (size_t)r->textLen);
+    return TTREC_HEADER_FIXED + 4 + textPad;
+}
+
+static void Bt3TtRec_TestSave(TtRec *r);
+static void TtRec_Write(TtRec *r) {
+    static unsigned char h[TTREC_HEADER_FIXED + TTREC_TEXT_MAX + 4];
+    char path[512];
+    int hsize, resultFlags, resultReason;
+    FILE *fp;
+
+    if (!r->haveHeader) {
+        return;
+    }
+    r->resFlags = resultFlags = BattleResult_GetFlags();
+    r->resReason = resultReason = BattleResult_GetReason();
+    r->clockEnd = BtlSeq_PortClockSeconds();
+    hsize = TtRec_Header(r, h);
+    if (!r->playback) {
+        Bt3TtRec_TestSave(r); /* (testing: BT3_TEST_TTSAVE_SLOT) */
+    }
     if (r->playback && sPlayMode == 1 && sPlayFight == 1) { /* (part 150) the playback's outcome */
         const unsigned char *rh = sPlay;
         printf("bt3: ttrec: playback summary: %d of %d recorded ticks played, %s; result recorded 0x%X / 0x%X, now 0x%X / 0x%X%s%c",
@@ -652,6 +725,10 @@ static void TtRec_Write(TtRec *r) {
                sPlayOos < 0 ? "" : " (see the first difference above)", 10);
         if (sPlayOos >= 0) {
             printf("bt3: ttrec: playback: first difference at tick %d, %d ticks differ%c", sPlayOos, sPlayBad, 10);
+        }
+        if (!r->active) { /* (part 154) the playback's fight is over: its result screens follow, its rules go */
+            sPlayFight = 3;
+            TtRec_PlayRulesClear();
         }
     }
     if (sDir[0] == 0) {
@@ -663,12 +740,31 @@ static void TtRec_Write(TtRec *r) {
         printf("bt3: ttrec: cannot write %s%c", path, 10);
         return;
     }
-    fwrite(h, 1, (size_t)(TTREC_HEADER_FIXED + 4 + textPad), fp);
+    fwrite(h, 1, (size_t)hsize, fp);
     fwrite(r->buf, TTREC_TICK, (size_t)r->count, fp);
     fclose(fp);
     printf("bt3: ttrec: wrote %s: %d ticks, %d bytes, %d fighters, end reason %d%s, clock %d s, result 0x%X / 0x%X%c", path, r->count,
-           TTREC_HEADER_FIXED + 4 + textPad + r->count * TTREC_TICK, r->fighterCount, r->endReason, r->truncated ? " (truncated)" : "",
-           BtlSeq_PortClockSeconds(), resultFlags, resultReason, 10);
+           hsize + r->count * TTREC_TICK, r->fighterCount, r->endReason, r->truncated ? " (truncated)" : "",
+           r->clockEnd, resultFlags, resultReason, 10);
+}
+
+/* (part 154) The first byte where two battle setups differ, -1 when they are the same; the loader's own words of each
+   member (BattleMember data / buf[2], include/battle/battle.h: heap blocks given at every battle's load, which a setup read
+   from a file brings stale, as the game's own replays do) are not compared: they differ from one run to the next. */
+static int TtRec_SetupDiff(const unsigned char *a, const unsigned char *b) {
+    int k;
+    for (k = 0; k < TTREC_SETUP_SIZE; k++) {
+        if (k >= 0xC0 && k < 0xC0 + 2 * 0x270) {
+            int inSide = (k - 0xC0) % 0x270;
+            if (inSide >= 4 && inSide < 4 + 5 * 0x64 && (inSide - 4) % 0x64 >= 0x58) {
+                continue;
+            }
+        }
+        if (a[k] != b[k]) {
+            return k;
+        }
+    }
+    return -1;
 }
 
 /* Top of each battle iteration (battle.c Battle_Loop, after a restart was handled). */
@@ -701,7 +797,8 @@ void Bt3TtRec_LoopTop(void) {
         return;
     }
     if (!(info & 1)) { /* the fight's first tick: the roster is reset in this iteration (BtlChars_CheckStart) */
-        TtRec *r = &sRec[BattleReplay_IsActive() ? 1 : 0];
+        /* (part 154) a playback is recorded in sRec[1]: sRec[0] keeps the last fight played, "Save Replay Data"'s source */
+        TtRec *r = &sRec[BattleReplay_IsActive() || (sPlayMode == 1 && sPlayFight == 0) ? 1 : 0];
         if (sCur != 0 && sCur->active) {
             sCur->active = 0;
             TtRec_Write(sCur);
@@ -713,15 +810,15 @@ void Bt3TtRec_LoopTop(void) {
         r->number = ++sNumber;
         r->pausedRun = 0;
         sCur = r;
+        if (r == &sRec[0]) {
+            sRec0Battle = sBattleNo; /* (part 154: the battle whose fight "Save Replay Data" keeps) */
+        }
         if (sPlayMode == 1 && sPlayFight == 0 && !BattleReplay_IsActive()) { /* (part 150) the recording's fight starts */
             sPlayFight = 1;
             r->playback = 1;
             sPlayTick = 0;
-            if (memcmp(Battle_GetSetup(), sPlay + 2952, TTREC_SETUP_SIZE) != 0) {
-                int k = 0;
-                while (k < TTREC_SETUP_SIZE && ((unsigned char *)Battle_GetSetup())[k] == sPlay[2952 + k]) {
-                    k++;
-                }
+            if (TtRec_SetupDiff((const unsigned char *)Battle_GetSetup(), sPlay + 2952) >= 0) {
+                int k = TtRec_SetupDiff((const unsigned char *)Battle_GetSetup(), sPlay + 2952);
                 printf("bt3: ttrec: playback REFUSED: this fight's battle setup is not the recording's (first difference at byte "
                        "0x%X): start the run with the recording's match%c", k, 10);
                 sPlayStopped = 1; sPlayEnd = 0;
@@ -749,8 +846,9 @@ void Bt3TtRec_LoopTop(void) {
                 sShadowIdx = gRandIndex;
                 sShadowDraws = 0;
             }
-        } else if (sPlayFight == 1) {
-            sPlayFight = 2; /* (a later fight of the run is not played) */
+        } else if (sPlayFight == 1 || sPlayFight == 3) {
+            sPlayFight = 2; /* (a later fight of the run is not played: "Fight Again" after a replay is a fight) */
+            TtRec_PlayRulesClear();
         }
         if (r->playback && sSeed && sRec[0].haveHeader && BattleReplay_IsActive()) { /* (testing, R0) the fight's generators at its first tick */
             gPortRandNext = sRec[0].rand0;
@@ -890,4 +988,292 @@ void Bt3TtRec_L3(int f) {
     } else if (sTickRec != 0) {
         sTickRec[40 + f * 16 + 6] |= 0x10;
     }
+}
+
+/* ---- The Data Center's Tag Team replays and "View / Save Replay Data" (part 154, R4) ----
+   The user's decisions (tagteam_pc_port/REPLAYS_RECON.md, 2026-11-19): 20 slots of Tag Team recordings in a folder of their
+   own (<BT3_SAVES or saves>/tagteam_replays/slot_NN.bt3r, this file's format 2: never the game's card files, never McFlow);
+   saving over a slot replaces it (no delete). The game's 7 replay slots, their files and their format are not touched.
+   - "View Replay Data" after a Tag Team fight (battle_load.c BattleResult_Set, reason 0x10000): that fight's recording
+     (sRec[0], kept in memory for every Tag Team fight) is played back in the viewer, not the game's two-track replay (which
+     does not replay a Tag Team fight, R0). The battle restarts as for "Fight Again" and the recording drives it.
+   - "Save Replay Data" after a Tag Team fight: the replay list opens on the Tag Team page (menu_za_d.c) and the slot
+     chosen gets sRec[0].
+   - The Data Center's Tag Team page: a slot chosen is read into sPlay, its fight set up (the battle setup and the 6-slot
+     match setup of its header) and the battle started; its pause and result menus are the game's for a replay loaded
+     from the Data Center (hud_0.c: gPauseMenuReplayPlay), which go back to the replay list. */
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define TTREC_MKDIR(p) _mkdir(p)
+#else
+#define TTREC_MKDIR(p) mkdir(p, 0755)
+#endif
+#define TTREC_SLOTS 20
+extern void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level);
+extern void Bt3Match_SetRuntimeFfa(int on), Bt3Match_ClearRuntime(void);
+extern void Battle_ClearWork(void), BattleReplay_SetActive(int active);
+static int sDcPage, sDcSlot, sDcLock, sDcSave;
+static struct {
+    int state;         /* 0 empty, 1 a recording this build plays, 2 a file it cannot play */
+    char line[112];    /* what the slot holds (the overlay's line) */
+} sDcInfo[TTREC_SLOTS];
+
+static void TtRec_SlotPath(int slot, char *out, size_t size, int make) {
+    const char *root = getenv("BT3_SAVES") != 0 ? getenv("BT3_SAVES") : "saves";
+    char dir[480];
+    snprintf(dir, sizeof(dir), "%s/tagteam_replays", root);
+    if (make) {
+        TTREC_MKDIR(root);
+        TTREC_MKDIR(dir);
+    }
+    snprintf(out, size, "%s/slot_%02d.bt3r", dir, slot + 1);
+}
+
+/* 1 when the battle just left had a Tag Team fight recorded (sRec[0]): "Save Replay Data" saves it in a Tag Team slot. */
+int Bt3TtRec_CanSave(void) {
+    return sCanSave && sRec[0].haveHeader && sRec[0].count > 0;
+}
+
+/* Writes recording r into Tag Team slot `slot` (0..19), replacing what it held. 1 when written. */
+static int TtRec_SaveTo(TtRec *r, int slot) {
+    static unsigned char h[TTREC_HEADER_FIXED + TTREC_TEXT_MAX + 4];
+    char path[512], tmp[520];
+    int hsize, ok;
+    FILE *fp;
+    if (slot < 0 || slot >= TTREC_SLOTS || !r->haveHeader || r->count <= 0 || r->active) {
+        return 0;
+    }
+    TtRec_SlotPath(slot, path, sizeof(path), 1);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    hsize = TtRec_Header(r, h);
+    fp = fopen(tmp, "wb");
+    if (fp == 0) {
+        printf("bt3: ttrec: cannot write %s%c", tmp, 10);
+        return 0;
+    }
+    ok = fwrite(h, 1, (size_t)hsize, fp) == (size_t)hsize && fwrite(r->buf, TTREC_TICK, (size_t)r->count, fp) == (size_t)r->count;
+    ok = fclose(fp) == 0 && ok;
+    if (ok) {
+        remove(path); /* (Windows: rename does not replace) */
+        ok = rename(tmp, path) == 0;
+    }
+    if (!ok) {
+        remove(tmp);
+        printf("bt3: ttrec: saving Tag Team slot %d failed (%s)%c", slot + 1, path, 10);
+        return 0;
+    }
+    printf("bt3: ttrec: Tag Team replay saved in slot %d: %s, %d ticks, %d bytes%c", slot + 1, path, r->count,
+           hsize + r->count * TTREC_TICK, 10);
+    return 1;
+}
+
+/* The Tag Team page's confirm in save mode (menu_za_d.c). */
+int Bt3TtRec_SaveSlot(int slot) {
+    if (!Bt3TtRec_CanSave()) {
+        return 0;
+    }
+    return TtRec_SaveTo(&sRec[0], slot);
+}
+
+/* (testing) BT3_TEST_TTSAVE_SLOT=<1..20>: each Tag Team fight played is saved in that slot once it is over. */
+static void Bt3TtRec_TestSave(TtRec *r) {
+    const char *e = getenv("BT3_TEST_TTSAVE_SLOT");
+    if (e != 0 && e[0] != 0 && !r->active && r == &sRec[0]) {
+        TtRec_SaveTo(r, atoi(e) - 1);
+    }
+}
+
+/* Reads slot `slot`'s header for the list: the chips (10: team A's fighters 0 / 2 / 4, then team B's 1 / 3 / 5; 0xA4 the
+   game's empty member) and the overlay's line. 0 empty, 1 a recording this build plays, 2 a file it cannot play. */
+int Bt3TtRec_ScanSlot(int slot, int *chara10) {
+    static unsigned char h[TTREC_HEADER_FIXED + 4];
+    char path[512];
+    FILE *fp;
+    int n, k, f, players = 0, cpus = 0, sideN[2] = {0, 0}, clock, win, ffa;
+    if (slot < 0 || slot >= TTREC_SLOTS) {
+        return 0;
+    }
+    for (k = 0; k < 10; k++) {
+        chara10[k] = 0xA4;
+    }
+    sDcInfo[slot].state = 0;
+    sDcInfo[slot].line[0] = 0;
+    TtRec_SlotPath(slot, path, sizeof(path), 0);
+    fp = fopen(path, "rb");
+    if (fp == 0) {
+        return 0;
+    }
+    n = (int)fread(h, 1, sizeof(h), fp);
+    fclose(fp);
+    if (n < (int)sizeof(h) || memcmp(h, "BT3TTRP", 8) != 0 || get32(h + 8) != TTREC_VERSION || get32(h + 16) != TTREC_TICK) {
+        sDcInfo[slot].state = 2;
+        snprintf(sDcInfo[slot].line, sizeof(sDcInfo[slot].line), "Format %d: this version cannot play it",
+                 n >= 12 && memcmp(h, "BT3TTRP", 8) == 0 ? (int)get32(h + 8) : 0);
+        return 2;
+    }
+    for (f = 0; f < TTREC_FIGHTERS; f++) {
+        const unsigned char *s = h + 120 + f * 40;
+        int chara = (int)get32(s + 12);
+        if (!get32(s)) {
+            continue;
+        }
+        sideN[f & 1]++;
+        if (get32(s + 8)) {
+            players++;
+        } else {
+            cpus++;
+        }
+        chara10[(f & 1) * 5 + f / 2] = chara >= 0 && chara < 0xA4 ? chara : 0xA4;
+    }
+    clock = (int)get32(h + 36);
+    win = (int)get32(h + 40);
+    ffa = get32(h + 388) != 0;
+    snprintf(sDcInfo[slot].line, sizeof(sDcInfo[slot].line), "%s %d vs %d   %d player%s, %d COM   %d:%02d   %s%s",
+             ffa ? "Free-for-all" : "Tag Team", sideN[0], sideN[1], players, players == 1 ? "" : "s", cpus, clock / 60,
+             clock % 60, ffa ? ((win & 0x1F) ? "Finished" : "Not finished") :
+             (win & 1) ? "Team A won" : (win & 2) ? "Team B won" : (win & 4) ? "Draw" : "Not finished",
+             strncmp((const char *)h + 56, TtRec_Build(), 64) != 0 ? "   (another version)" : "");
+    sDcInfo[slot].state = 1;
+    return 1;
+}
+
+/* The Tag Team page's confirm (menu_za_d.c): slot `slot` is read and its fight set up; the battle that follows plays it in
+   the viewer. 1 when it will be played. */
+int Bt3TtRec_LoadSlot(int slot) {
+    char path[512], what[64];
+    FILE *fp;
+    int n, f, matched = 0;
+    int ctrl[TTREC_FIGHTERS], chara[TTREC_FIGHTERS], costume[TTREC_FIGHTERS];
+    if (slot < 0 || slot >= TTREC_SLOTS || !TtRec_On()) {
+        return 0;
+    }
+    TtRec_SlotPath(slot, path, sizeof(path), 0);
+    fp = fopen(path, "rb");
+    if (fp == 0) {
+        return 0;
+    }
+    n = (int)fread(sPlay, 1, sizeof(sPlay), fp);
+    fclose(fp);
+    snprintf(what, sizeof(what), "Tag Team slot %d", slot + 1);
+    if (!TtRec_PlayParse(n, what)) {
+        sPlayMode = 0;
+        return 0;
+    }
+    for (f = 0; f < TTREC_FIGHTERS; f++) {
+        const unsigned char *s = sPlay + 120 + f * 40;
+        ctrl[f] = (int)get32(s + 4);
+        chara[f] = (int)get32(s + 12);
+        costume[f] = (int)get32(s + 16);
+        matched |= ctrl[f] != -2;
+    }
+    if (matched) { /* the fight's 6 slots (the Tag Team menu's, or a test's BT3_MATCH) */
+        Bt3Match_SetRuntime(ctrl, chara, costume, (int)get32(sPlay + 424));
+        Bt3Match_SetRuntimeFfa((int)get32(sPlay + 388));
+    } else if (!Bt3TagTeam_Enabled()) { /* (a Tag Team fight of the setting alone: it needs the setting on) */
+        printf("bt3: ttrec: playback: %s was a Tag Team fight without a match setup: turn Tag Team on to play it%c", what, 10);
+        TtRec_PlayRulesClear();
+        sPlayMode = 0;
+        return 0;
+    }
+    Battle_ClearWork(); /* (as the game's own load does, McFlow mode 6) */
+    memcpy(Battle_GetSetup(), sPlay + 2952, TTREC_SETUP_SIZE);
+    BattleReplay_SetActive(0);
+    sPlayFromDc = 1;
+    return 1;
+}
+
+/* "View Replay Data" (battle_load.c BattleResult_Set): 1 when the fight to show is a Tag Team one, armed here. */
+int Bt3TtRec_ArmViewReplay(void) {
+    if (!TtRec_On() || (getenv("BT3_TTREC_PLAY") != 0 && sPlayMode != 1)) {
+        return 0;
+    }
+    if (sCur != 0 && sCur->active) {
+        sCur->active = 0;
+        TtRec_Write(sCur);
+        sCur = 0;
+    }
+    if (sPlayMode == 1 && sPlayFight != 2) { /* the fight shown was a recording: the same recording again */
+        int fromDc = sPlayFromDc;
+        if (!TtRec_PlayParse(sPlayN, "the replay")) {
+            return 0;
+        }
+        sPlayFromDc = fromDc;
+        return 1;
+    }
+    if (sRec[0].haveHeader && sRec[0].count > 0 && sRec0Battle == sBattleNo) { /* the fight just played */
+        int hsize = TtRec_Header(&sRec[0], sPlay);
+        memcpy(sPlay + hsize, sRec[0].buf, (size_t)sRec[0].count * TTREC_TICK);
+        if (!TtRec_PlayParse(hsize + sRec[0].count * TTREC_TICK, "the fight just played")) {
+            return 0;
+        }
+        sPlayFromDc = 0;
+        return 1;
+    }
+    return 0;
+}
+
+/* 1 while the viewer shows a recording chosen in the Data Center (hud_0.c: the game's pause menu for such a replay). */
+int Bt3TtRec_FromDataCenter(void) {
+    return sPlayFromDc && Bt3TtRec_ViewerOn();
+}
+
+/* The battle is left (battle.c Battle_Main): its fight can be saved; the viewer and the recording's rules end with it. */
+void Bt3TtRec_BattleEnd(void) {
+    if (sCur != 0 && sCur->active && TtRec_On()) {
+        sCur->active = 0;
+        TtRec_Write(sCur);
+        sCur = 0;
+    }
+    sCanSave = sRec[0].haveHeader && sRec[0].count > 0 && sRec0Battle == sBattleNo;
+    sBattleNo++;
+    sViewInit = 0; /* (the viewer's line is not shown over what follows) */
+    if (sPlayMode != 0 && getenv("BT3_TTREC_PLAY") == 0) {
+        sPlayMode = 0;
+        sPlayFight = 0;
+        TtRec_PlayRulesClear();
+        if (sPlayFromDc) {
+            Bt3Match_ClearRuntime();
+            printf("bt3: ttrec: the Data Center's Tag Team replay is over%c", 10);
+        }
+    }
+    sPlayFromDc = 0;
+}
+
+/* The replay list's state (menu_za_d.c, each frame it is drawn; active 0 when it is left). */
+void Bt3TtRec_DcSet(int active, int page, int slot, int lock, int save) {
+    sDcOn = active;
+    sDcPage = page;
+    sDcSlot = slot;
+    sDcLock = lock;
+    sDcSave = save;
+}
+
+/* 1 while the replay list is up (gs/ui.cpp). */
+int Bt3TtRec_DcOn(void) {
+    return sDcOn;
+}
+
+/* The replay list's overlay (gs/ui.cpp, the window's thread): the page's title, the slot's line, the buttons. 0 when the
+   list is not up. */
+int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize) {
+    int slot = sDcSlot;
+    if (!sDcOn) {
+        return 0;
+    }
+    slot = slot < 0 ? 0 : slot >= TTREC_SLOTS ? TTREC_SLOTS - 1 : slot;
+    if (!sDcPage) {
+        title[0] = 0;
+        line[0] = 0;
+        snprintf(keys, (size_t)ksize, "%s", sDcLock ? "" : "L1 / R1: Tag Team replays");
+        return 1;
+    }
+    snprintf(title, (size_t)tsize, "TAG TEAM REPLAYS   slot %d / %d", slot + 1, TTREC_SLOTS);
+    snprintf(line, (size_t)lsize, "%s", sDcInfo[slot].state != 0 ? sDcInfo[slot].line : "Empty");
+    if (sDcSave) {
+        snprintf(keys, (size_t)ksize, "%s", sDcInfo[slot].state != 0 ? "Save here: replaces this replay" : "Save here");
+    } else {
+        snprintf(keys, (size_t)ksize, "%s", "L1 / R1: original replays");
+    }
+    return 1;
 }

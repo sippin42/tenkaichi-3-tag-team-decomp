@@ -1237,6 +1237,16 @@ void BattleResult_Set(s32 flags, s32 reason) {
         BattleReplay_SetActive(0);
     }
     if (reason & 0x10000) {
+#ifdef PORT
+        /* (part 154, R4) "View Replay Data" after a Tag Team fight: its Tag Team recording is played back in the replay viewer
+           (port/src/bt3_ttrec.c), not the game's two-track replay (which does not replay a Tag Team fight: R0). The battle
+           restarts as for "Fight Again" and the recording drives it. Any other fight: the game's replay, as before. */
+        extern s32 Bt3TtRec_ArmViewReplay(void);
+        if (Bt3TtRec_ArmViewReplay()) {
+            BattleReplay_SetActive(0);
+            return;
+        }
+#endif
         BattleReplay_SetActive(1);
     }
 }

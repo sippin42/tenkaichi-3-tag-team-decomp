@@ -27,6 +27,41 @@ ReplayMenu *gReplayMenu = NULL;
 
 void ReplayMenu_SetPlayable(s32 on);
 
+#ifdef PORT
+/* (part 154, R4) The Tag Team replays' page of this screen (the user's decisions 1-3, tagteam_pc_port/REPLAYS_RECON.md): 20 slots
+   of Tag Team recordings (port/src/bt3_ttrec.c: files of their own beside the game's 7, never through McFlow); L1 / R1 switch
+   between the game's page and this one in the Data Center; arriving to save after a battle shows the page of that battle's
+   kind and does not switch. The game's page, its 7 slots and their files are as they were. */
+#define REPLAY_PORT_TT_SLOTS 20
+static s32 sPortTtPage;   /* 1: the Tag Team page is shown */
+static s32 sPortTtLock;   /* (save mode: no switching) */
+static s32 sPortTtCursor; /* the Tag Team page's slot (kept between visits) */
+static s32 sPortGameCursor;
+static ReplaySlot sPortTtSlot[REPLAY_PORT_TT_SLOTS];
+extern int Bt3TtRec_ScanSlot(int slot, int *chara10), Bt3TtRec_SaveSlot(int slot), Bt3TtRec_LoadSlot(int slot), Bt3TtRec_CanSave(void);
+extern int Bt3TagTeam_Enabled(void);
+extern void Bt3Match_ClearRuntime(void), Bt3TtRec_DcSet(int active, int page, int slot, int lock, int save);
+
+static ReplaySlot *ReplayMenu_PortSlot(s32 i) {
+    return sPortTtPage ? &sPortTtSlot[i] : &ZAPROG->replay[i];
+}
+
+static s32 ReplayMenu_PortSlotMax(void) {
+    return sPortTtPage ? REPLAY_PORT_TT_SLOTS - 1 : REPLAY_SLOT_NUM - 1;
+}
+
+static void ReplayMenu_PortScanTt(void) {
+    s32 i, k;
+    int chara[10];
+    for (i = 0; i < REPLAY_PORT_TT_SLOTS; i++) {
+        sPortTtSlot[i].flags = Bt3TtRec_ScanSlot(i, chara) > 0 ? 1 : 0;
+        for (k = 0; k < 10; k++) {
+            sPortTtSlot[i].chara[k] = sPortTtSlot[i].flags ? chara[k] : 0xA4;
+        }
+    }
+}
+#endif
+
 #define REPLAY_HOST "host:data/ps2/test/main/DC/Replay/"
 
 /* Plays an animation of the "no data" plate. */
@@ -46,14 +81,22 @@ void ReplayMenu_DrawChips(void) {
 
     for (team = 0; team < REPLAY_TEAM_NUM; team++) {
         for (i = 0; i < REPLAY_MEMBER_NUM; i++) {
+#ifdef PORT
+            s32 chara = ReplayMenu_PortSlot(gReplayMenu->cursor)->chara[team * REPLAY_MEMBER_NUM + i];
+#else
             s32 chara = ZAPROG->replay[gReplayMenu->cursor].chara[team * REPLAY_MEMBER_NUM + i];
+#endif
             MTexRes *res = (MTexRes *)MPACK_AT(gReplayMenu->chips, chara + 1);
             s32 slot = i + team * REPLAY_MEMBER_NUM;
 
             gReplayMenu->chip[team][i] = res->tex;
             sprintf(name, "mc_chara_base_%d", slot);
             Flash_FindLabel(&gReplayMenu->flash[0], NULL, name, &ref);
+#ifdef PORT
+            Flash_ClipSetTex(&gReplayMenu->flash[0], &ref, ReplayMenu_PortSlot(gReplayMenu->cursor)->flags & 1);
+#else
             Flash_ClipSetTex(&gReplayMenu->flash[0], &ref, ZAPROG->replay[gReplayMenu->cursor].flags & 1);
+#endif
         }
     }
 }
@@ -100,7 +143,11 @@ void ReplayMenu_SetPlayable(s32 on) {
 
 /* Whether a slot holds a replay. */
 static inline s32 ReplayMenu_HasData(s32 slot) {
+#ifdef PORT
+    if (ReplayMenu_PortSlot(slot)->flags & 1) {
+#else
     if (ZAPROG->replay[slot].flags & 1) {
+#endif
         return 1;
     }
     return 0;
@@ -324,6 +371,21 @@ void ReplayMenu_Init(s32 section) {
     Progress_ClearTeams();
     gReplayMenu->timer = 30;
     gReplayMenu->cursor = ZAPROG->replayCursor;
+#ifdef PORT
+    /* (part 154) the page: in save mode the one of the battle just played (a Tag Team fight has its recording), locked;
+       else the game's page first. A Tag Team match setup left by the menus is cleared here: a replay of the game played from
+       this screen is the game's, and a Tag Team one sets its own (bt3_ttrec.c Bt3TtRec_LoadSlot). */
+    sPortTtLock = (ZAPROG->replayFlags & ZAPROG_REPLAY_SAVE) != 0;
+    sPortTtPage = sPortTtLock && Bt3TagTeam_Enabled() && Bt3TtRec_CanSave();
+    if (!sPortTtLock) { /* (save mode goes back to the select screen the battle came from: its setup is left as it was) */
+        Bt3Match_ClearRuntime();
+    }
+    ReplayMenu_PortScanTt();
+    sPortGameCursor = ZAPROG->replayCursor;
+    if (sPortTtPage) {
+        gReplayMenu->cursor = sPortTtCursor;
+    }
+#endif
 }
 
 /* Advances the movie; on the first frame starts the card scan (McFlow mode 7). */
@@ -348,6 +410,9 @@ void ReplayMenu_Update(void) {
 void ReplayMenu_Term(void) {
     s32 i;
 
+#ifdef PORT
+    Bt3TtRec_DcSet(0, 0, 0, 0, 0);
+#endif
     Dialog_Term();
     McFlow_Term();
     for (i = 0; i < 1; i++) {
@@ -398,7 +463,11 @@ void ReplayMenu_Draw(void) {
     if (gReplayMenu->cursor == 0) {
         strcpy(parent, "mc_yajirusi_up");
         strcpy(name, "mc_yajirusi_icon_up");
+#ifdef PORT
+    } else if (gReplayMenu->cursor == ReplayMenu_PortSlotMax()) {
+#else
     } else if (gReplayMenu->cursor == REPLAY_SLOT_NUM - 1) {
+#endif
         strcpy(parent, "mc_yajirusi_down");
         strcpy(name, "mc_yajirusi_icon_down");
     }
@@ -424,6 +493,7 @@ void ReplayMenu_Draw(void) {
     }
     ReplayMenu_DrawChips();
 #ifdef PORT
+    Bt3TtRec_DcSet(1, sPortTtPage, gReplayMenu->cursor, sPortTtLock, (ZAPROG->replayFlags & ZAPROG_REPLAY_SAVE) != 0);
     Port_MenuPage(41); /* widescreen menus: this screen's page, its backdrop filling the width */
     Port_MenuFill(1);
     Sprite_DrawPicture(gReplayMenu->bg, 0, 0, 0x80);
@@ -484,7 +554,11 @@ void ReplayMenu_WatchCard(void) {
 
 /* Keeps the cursor in 0..6; returns whether it was in range. */
 static inline s32 ReplayMenu_ClampCursor(s32 *cursor) {
+#ifdef PORT
+    s32 max = ReplayMenu_PortSlotMax();
+#else
     s32 max = REPLAY_SLOT_NUM - 1;
+#endif
 
     if (*cursor < 0) {
         *cursor = 0;
@@ -517,6 +591,48 @@ void ReplayMenu_Input(void) {
     if (gReplayMenu->busy != REPLAY_BUSY_NONE) {
         return;
     }
+#ifdef PORT
+    if (!sPortTtLock && (gPad[0].gamePressed & (PADG_L1 | PADG_R1))) {
+        /* (part 154) L1 / R1: the other page (each page keeps its slot) */
+        if (sPortTtPage) {
+            sPortTtCursor = gReplayMenu->cursor;
+            gReplayMenu->cursor = sPortGameCursor;
+        } else {
+            sPortGameCursor = gReplayMenu->cursor;
+            gReplayMenu->cursor = sPortTtCursor;
+        }
+        sPortTtPage = !sPortTtPage;
+        Snd_PlaySe(1, 0);
+        ReplayMenu_RefreshSlot();
+        Flash_GotoLabel(&gReplayMenu->flash[0], "fl_next_file", 1);
+        return;
+    }
+    if (sPortTtPage && (gPad[0].gamePressed & PADG_CROSS)) {
+        /* (part 154) the Tag Team page: its files are the port's, read and written at once (bt3_ttrec.c) */
+        if (ZAPROG->replayFlags & ZAPROG_REPLAY_SAVE) {
+            if (Bt3TtRec_SaveSlot(gReplayMenu->cursor)) {
+                ReplayMenu_PortScanTt();
+                ReplayMenu_RefreshSlot();
+                ReplayMenu_ConfirmPlate();
+                Snd_PlaySe(1, 1);
+                gReplayMenu->unkEC = 0;
+                gReplayMenu->result = ZAPROG->battleType != 0 ? REPLAY_RESULT_TEAM : REPLAY_RESULT_SINGLE;
+                gReplayMenu->flags |= REPLAY_LEAVE;
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        } else if ((sPortTtSlot[gReplayMenu->cursor].flags & 1) && Bt3TtRec_LoadSlot(gReplayMenu->cursor)) {
+            ReplayMenu_ConfirmPlate();
+            Snd_PlaySe(1, 1);
+            gReplayMenu->unkEC = 0;
+            gReplayMenu->result = REPLAY_RESULT_PLAY;
+            gReplayMenu->flags |= REPLAY_LEAVE;
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+        return;
+    }
+#endif
     if (gPad[0].gameRepeat & PADG_UP) {
         gReplayMenu->cursor--;
         if (ReplayMenu_ClampCursor(&gReplayMenu->cursor)) {
@@ -574,7 +690,16 @@ s32 ReplayMenu_CheckLeave(s32 *result) {
         }
         if (--gReplayMenu->timer == 0) {
             *result = gReplayMenu->result;
+#ifdef PORT
+            if (sPortTtPage) { /* (part 154) each page keeps its own slot */
+                sPortTtCursor = gReplayMenu->cursor;
+                ZAPROG->replayCursor = sPortGameCursor;
+            } else {
+                ZAPROG->replayCursor = gReplayMenu->cursor;
+            }
+#else
             ZAPROG->replayCursor = gReplayMenu->cursor;
+#endif
             return 1;
         }
         if (ColorFade_IsFadingOut()) {

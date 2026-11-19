@@ -519,6 +519,9 @@ s32 Battle_Main(void) {
     Battle_GetWork()->running = 1;
     Battle_Init();
     Battle_Loop();
+#ifdef PORT
+    { extern void Bt3TtRec_BattleEnd(void); Bt3TtRec_BattleEnd(); } /* (part 154: a Tag Team replay's viewer ends with its battle) */
+#endif
     Battle_Term();
     Battle_GetWork()->running = 0;
     return 1;

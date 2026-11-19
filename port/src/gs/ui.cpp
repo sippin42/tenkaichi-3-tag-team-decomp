@@ -116,6 +116,8 @@ extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist
 extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); extern "C" int BtlScene_IsSingleView(void), Port_BattleQuadrants(void); extern "C" float Hud_PortReviveBreath(void); // (part 114) // (part 94: the ally revive's prompt / refusal)
 extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's countdown)
 extern "C" int Bt3TtRec_ViewerText(char *text, int size, int *oosTick); // (part 151: the replay viewer's line, bt3_ttrec.c)
+extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
+extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 extern "C" int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1); // (part 99: full screen follows)
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
@@ -3032,11 +3034,12 @@ static bool frame_build(void) {
     bool saving = save_icon_on(now) && sReady && gUiPresentW > 0 && gUiPresentH > 0;
     bool watched = sReady && Port_NetWatchers() > 0 && !sOpen;  // a player's: who watches the match
     bool mods = sReady && Mods_HudActive();                      // the script mods drew over the picture (gs/mods.c)
+    bool ttrec = sReady && (Bt3TtRec_DcOn() || Bt3TtRec_ViewerOn()); // (part 154: the replay list's / the viewer's lines)
     meter_count();
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
@@ -3211,6 +3214,31 @@ static bool frame_build(void) {
                 dl->AddRectFilled(ImVec2(x - size * 0.4f, y - size * 0.15f), ImVec2(x + ext.x + size * 0.4f, y + ext.y + size * 0.15f),
                                   IM_COL32(0, 0, 0, 150), size * 0.2f);
                 dl->AddText(font, size, ImVec2(x, y), col, t);
+            }
+        }
+    }
+    { // (part 154) the Data Center's replay list (port/src/bt3_ttrec.c Bt3TtRec_DcText): on the Tag Team page its title and
+      // slot, what the slot holds and the buttons; on the game's page only the button to the Tag Team page
+        char title[96], line[128], keys[96];
+        if (Bt3TtRec_DcText(title, (int)sizeof(title), line, (int)sizeof(line), keys, (int)sizeof(keys)) && gUiPresentW > 0 &&
+            gUiPresentH > 0) {
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            ImFont *font = ImGui::GetFont();
+            float size = (float)gUiPresentH * 0.034f;
+            size = size < 15.0f ? 15.0f : size;
+            const char *rows[3] = {title, line, keys};
+            const float at[3] = {0.035f, 0.035f + 0.045f, 0.93f};
+            for (int r = 0; r < 3; r++) {
+                if (rows[r][0] == '\0') {
+                    continue;
+                }
+                float s = r == 0 ? size * 1.15f : size;
+                ImVec2 ext = font->CalcTextSizeA(s, FLT_MAX, 0.0f, rows[r]);
+                float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;
+                float y = (float)gUiPresentY + (float)gUiPresentH * at[r];
+                dl->AddRectFilled(ImVec2(x - s * 0.4f, y - s * 0.15f), ImVec2(x + ext.x + s * 0.4f, y + ext.y + s * 0.15f),
+                                  IM_COL32(0, 0, 0, 160), s * 0.2f);
+                dl->AddText(font, s, ImVec2(x, y), r == 0 ? IM_COL32(255, 220, 90, 255) : IM_COL32(255, 255, 255, 255), rows[r]);
             }
         }
     }

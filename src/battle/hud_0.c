@@ -106,10 +106,11 @@ BtlMenu *PauseMenu_GetMenu(s32 which) {
         case 0:
 #ifdef PORT
             {   /* (part 153, the user) a Tag Team recording played back in the replay viewer (port/src/bt3_ttrec.c) pauses
-                   with the game's own replay pause menu, the one of the game's "View Replay" */
-                extern s32 Bt3TtRec_ViewerOn(void);
+                   with the game's own replay pause menu, the one of the game's "View Replay"; (part 154) one loaded from the
+                   Data Center with the game's menu of a replay loaded from there */
+                extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_FromDataCenter(void);
                 if (!BattleReplay_IsActive() && Bt3TtRec_ViewerOn()) {
-                    menu = &gPauseMenuReplayRec;
+                    menu = Bt3TtRec_FromDataCenter() ? &gPauseMenuReplayPlay : &gPauseMenuReplayRec;
                     break;
                 }
             }
@@ -148,6 +149,16 @@ BtlMenu *PauseMenu_GetMenu(s32 which) {
     case 1:
         switch (Battle_GetMode()) {
         case 0:
+#ifdef PORT
+            {   /* (part 154) the end of a Tag Team recording played back: the game's result menu of a replay, the one of its
+                   "View Replay" or, loaded from the Data Center, the one of a replay loaded from there (as the pause above) */
+                extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_FromDataCenter(void);
+                if (!BattleReplay_IsActive() && Bt3TtRec_ViewerOn()) {
+                    menu = Bt3TtRec_FromDataCenter() ? &gPauseMenuResultReplayPlay : &gPauseMenuResultReplayRec;
+                    break;
+                }
+            }
+#endif
             if (!BattleReplay_IsActive()) {
                 menu = &gPauseMenuResultVersus;
             } else if (!BattleReplay_IsLoaded()) {
