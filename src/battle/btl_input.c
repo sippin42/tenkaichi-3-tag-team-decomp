@@ -574,6 +574,18 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                         f &= 3;
                     }
                 }
+                {   /* (part 150) a Tag Team recording played back (BT3_TTREC_PLAY, port/src/bt3_ttrec.c): the recording's L3
+                       cycles, at the same point, never the live pad's */
+                    extern s32 Bt3TtRec_Playing(void), Bt3TtRec_PlayL3(s32 f);
+                    extern void Bt3TtRec_L3(s32 f);
+                    if (Bt3TtRec_Playing()) {
+                        if (Bt3TtRec_PlayL3(f)) {
+                            Bt3TagTeam_CycleTarget(f);
+                            Bt3TtRec_L3(f);
+                        }
+                        goto portL3Done;
+                    }
+                }
                 u32 held = raw->rawHeld;
                 {   /* BT3_TEST_L3=<n> (testing, headless): L3 held for 2 frames every n frames of the fight */
                     extern s32 BtlChar_GetFrame(void);
@@ -617,6 +629,7 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                     }
                     sPortL3Held[f] = sPortL3Spoiled[f] = 0;
                 }
+            portL3Done:;
             }
 #endif
         }
@@ -631,6 +644,15 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
         }
     }
     if (active) {
+#ifdef PORT
+        {   /* (part 150) a Tag Team recording played back (BT3_TTREC_PLAY): this fighter's own recorded record (the first
+               sample of the tick, or the fresh one after a freeze), whatever the pad or the AI gave */
+            extern s32 Bt3TtRec_PlayInput(s32 f, u32 *buttons, u8 *stick);
+            if (Bt3TtRec_PlayInput(*(s32 *)((u8 *)chr + 8), &buttons, stick)) {
+                commands = BtlInput_BuildCommands(chr, buttons, prevButtons);
+            }
+        }
+#endif
         if (BattleReplay_IsActive()) {
             BtlReplay_Play(chr, &buttons, stick);
             commands = BtlInput_BuildCommands(chr, buttons, prevButtons);

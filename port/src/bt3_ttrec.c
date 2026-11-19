@@ -30,10 +30,10 @@
 #include "port_release.h"
 
 #define TTREC_FIGHTERS 6
-#define TTREC_VERSION 1
+#define TTREC_VERSION 2 /* (part 150: 2 adds the twister's draw count per tick; 1 is refused) */
 #define TTREC_CAP_SECONDS 480
 #define TTREC_MAX_TICKS (TTREC_CAP_SECONDS * 30 * 2) /* 480 s at 30 ticks a second, twice over for frozen time */
-#define TTREC_TICK 136
+#define TTREC_TICK 140
 #define TTREC_MT_N 624
 
 /* the game's and the port's functions read here (all read only) */
@@ -65,6 +65,9 @@ extern unsigned long long gPortRandNext;
 extern uint32_t gPortVu0R;
 extern uint32_t gRandState[TTREC_MT_N];
 extern int32_t gRandIndex;
+extern uint32_t gPortMtDraws; /* (sys/rand.c: the twister's draws since the start) */
+extern uint32_t Rand_Next(void);
+#include <stdlib.h> /* (putenv) */
 extern int gPortResim;
 /* the gameplay rules (bt3_gameplay_rules.h; its struct returned by value) */
 struct Bt3TtRecRules { uint32_t revision, flags; };
@@ -95,6 +98,7 @@ typedef struct {
     int32_t fighterCount, realCount, flags;
     char text[TTREC_TEXT_MAX];
     int textLen;
+    uint32_t mtBase;     /* gPortMtDraws at the first tick's top */
 } TtRec;
 
 static unsigned char sBuf[2][TTREC_MAX_TICKS * TTREC_TICK];
@@ -108,7 +112,7 @@ static int sTick;     /* this battle iteration is a recorded tick (decided at th
 static int sPhase;    /* 0 until the fighters' inputs were sampled (phase 2), 1 after: a second sample is a "fresh" one */
 static unsigned char *sTickRec; /* this tick's record, once written */
 static unsigned long long sPendRand;
-static uint32_t sPendVu0, sPendMtIndex, sPendMtHash;
+static uint32_t sPendVu0, sPendMtIndex, sPendMtHash, sPendMtDraws;
 static struct {
     uint32_t buttons;
     unsigned char stick[2], flags;
@@ -147,8 +151,228 @@ static int TtRec_On(void) {
         sForce = getenv("BT3_TEST_RPL_FORCE") != 0 ? atoi(getenv("BT3_TEST_RPL_FORCE")) : 0;
         sRec[0].buf = sBuf[0];
         sRec[1].buf = sBuf[1];
+        {   /* (part 150) a playback records too, in memory (its file only with BT3_TTREC): its ticks are compared */
+            extern void Bt3TtRec_PlayInit(void);
+            const char *p = getenv("BT3_TTREC_PLAY");
+            if (p != 0 && p[0] != 0) {
+                Bt3TtRec_PlayInit();
+                sOn = 1;
+            }
+        }
     }
     return sOn && !gPortResim && !Port_NetActive() && !Port_NetSession();
+}
+
+/* ---- Playback (part 150, R2): BT3_TTREC_PLAY=<file> ----
+   A test harness for now (the Data Center is R4): the run sets up the same fight as the recording (BT3_MATCH and its slots,
+   as the recording's own run did; the header is checked against it) and its first Tag Team fight is played from the file:
+   - every fighter takes its own recorded record each tick (the first sample, and the fresh one after a freeze where one was
+     recorded: never decided from the live pad or AI), and the recorded L3 cycles at the same point;
+   - the generators are the recorded ones at every tick's top: libc rand() and VU0 R as recorded, the twister brought from
+     the header's state to the recorded number of draws (so drawing, which draws from it as many times as views are shown,
+     cannot move the fight's numbers);
+   - the rules that change the fight are the header's (temporary environment overrides for this run: the user's settings
+     are never written);
+   - each tick's checksum, targets, active fighters and twister are compared with the recording: the first difference is
+     logged as "OUT OF SYNC" and the playback goes on (decision 10); with a recording of another build it stops there
+     (decision 4). A format other than this one is refused.
+   Shown as the fight was (its views): forcing one full-screen view through the game's camera override (as its own replays
+   do) changes the fight -- the AI's target lock reads BtlScene_IsSingleView and the second demo camera is stepped only in
+   the quadrant branch (part 150: a COM 3 vs 3 played back that way differed from tick 198) -- so the single view of decision 6
+   is left to the viewer (R3), as presentation only. */
+#define TTREC_PLAY_MAX (TTREC_HEADER_FIXED + 4 + TTREC_TEXT_MAX + TTREC_MAX_TICKS * TTREC_TICK)
+static unsigned char sPlay[TTREC_PLAY_MAX];
+static int sPlayMode;     /* 0 none, 1 a recording to play, -1 refused */
+static int sPlayInit;
+static int sPlayStopped;  /* refused at the start, the end of the recording, or a mismatch with another build's recording */
+static int sPlayFight;    /* the fight being played was started (only the run's first Tag Team fight is played) */
+static int sPlayCount, sPlayHsize, sPlayOtherBuild, sPlayOos = -1, sPlayBad;
+static int sPlayTick;     /* the tick being played */
+static int sPlayEnd = -1; /* ticks played when the playback stopped before the recording's end */
+static uint32_t sShadowMt[TTREC_MT_N], sShadowDraws;
+static int32_t sShadowIdx;
+static char sPlayEnv[8][48];
+
+static uint32_t get32(const unsigned char *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static const char *TtRec_Build(void) {
+    static char build[64];
+    snprintf(build, sizeof(build), "release %d %s %s", PORT_RELEASE, __DATE__, __TIME__); /* (the recorder's own compile) */
+    return build;
+}
+
+static void TtRec_PlayEnv(int k, const char *name, int value) {
+    snprintf(sPlayEnv[k], sizeof(sPlayEnv[k]), "%s=%d", name, value);
+    putenv(sPlayEnv[k]);
+}
+
+/* Reads the recording (once, before the battle: headless.c Progress_Main, and lazily) and sets the header's rules. */
+void Bt3TtRec_PlayInit(void) {
+    const char *path;
+    FILE *fp;
+    int n, ver;
+    const unsigned char *rules;
+    if (sPlayInit) {
+        return;
+    }
+    sPlayInit = 1;
+    path = getenv("BT3_TTREC_PLAY");
+    if (path == 0 || path[0] == 0) {
+        return;
+    }
+    sPlayMode = -1;
+    fp = fopen(path, "rb");
+    if (fp == 0) {
+        printf("bt3: ttrec: playback: cannot read %s%c", path, 10);
+        return;
+    }
+    n = (int)fread(sPlay, 1, sizeof(sPlay), fp);
+    fclose(fp);
+    if (n < TTREC_HEADER_FIXED + 4 || memcmp(sPlay, "BT3TTRP", 8) != 0) {
+        printf("bt3: ttrec: playback: %s is not a Tag Team recording%c", path, 10);
+        return;
+    }
+    ver = (int)get32(sPlay + 8);
+    if (ver != TTREC_VERSION || get32(sPlay + 16) != TTREC_TICK) {
+        printf("bt3: ttrec: playback: %s has format %d, this build plays format %d only: REFUSED%c", path, ver, TTREC_VERSION, 10);
+        return;
+    }
+    sPlayHsize = (int)get32(sPlay + 12);
+    sPlayCount = (int)get32(sPlay + 20);
+    if (sPlayHsize < TTREC_HEADER_FIXED + 4 || sPlayHsize + sPlayCount * TTREC_TICK > n) {
+        printf("bt3: ttrec: playback: %s is cut short: REFUSED%c", path, 10);
+        return;
+    }
+    sPlayOtherBuild = strncmp((const char *)sPlay + 56, TtRec_Build(), 64) != 0;
+    if (sPlayOtherBuild) {
+        printf("bt3: ttrec: playback: WARNING: recorded by another build (\"%.64s\", this is \"%s\"): it stops at the first "
+               "difference%c", (const char *)sPlay + 56, TtRec_Build(), 10);
+    }
+    /* the rules that change the fight, as recorded: temporary overrides of this run (bt3_newmech.c reads them first) */
+    rules = sPlay + 360;
+    TtRec_PlayEnv(0, "BT3_NEW_MECH", (int)get32(rules));
+    TtRec_PlayEnv(1, "BT3_REVIVE", (int)get32(rules + 4));
+    TtRec_PlayEnv(2, "BT3_FUSION", (int)get32(rules + 8));
+    TtRec_PlayEnv(3, "BT3_ASSIST_CPU", (int)get32(rules + 12));
+    TtRec_PlayEnv(4, "BT3_FUSION_TIME", get32(rules + 16) == 1800 ? 60 : get32(rules + 16) == 0 ? 0 : 30);
+    TtRec_PlayEnv(5, "BT3_FUSION_BUFFS", (int)get32(rules + 20));
+    TtRec_PlayEnv(6, "BT3_LONE_BUFFS", (int)get32(rules + 24));
+    sPlayMode = 1;
+    printf("bt3: ttrec: playback of %s: %d ticks, %d fighters, flags 0x%X%s%c", path, sPlayCount, (int)get32(sPlay + 48),
+           get32(sPlay + 24), (get32(sPlay + 24) & 4) ? " (truncated recording)" : "", 10);
+}
+
+/* 1 while a recording's tick is being played. */
+int Bt3TtRec_Playing(void) {
+    return sPlayMode == 1 && !sPlayStopped && sTick && sCur != 0 && sCur->playback && sPlayFight == 1 && sPlayTick < sPlayCount;
+}
+
+/* 1 while a recording is played in this run (for the viewer, R3). */
+int Bt3TtRec_PlayView(void) {
+    return sPlayMode == 1;
+}
+
+static unsigned char *TtRec_PlayFighter(int f) {
+    return sPlay + sPlayHsize + sPlayTick * TTREC_TICK + 40 + f * 16;
+}
+
+/* This fighter's recorded record for this tick (btl_input.c): the first sample, or the fresh one after a freeze. */
+int Bt3TtRec_PlayInput(int f, uint32_t *buttons, unsigned char *stick) {
+    unsigned char *x;
+    if (f < 0 || f >= TTREC_FIGHTERS || !Bt3TtRec_Playing()) {
+        return 0;
+    }
+    x = TtRec_PlayFighter(f);
+    if (sPhase == 0) {
+        *buttons = get32(x);
+        stick[0] = x[4];
+        stick[1] = x[5];
+    } else {
+        *buttons = get32(x + 8);
+        stick[0] = x[12];
+        stick[1] = x[13];
+    }
+    return 1;
+}
+
+/* 1 when the recording has an L3 cycle of fighter f at this point of the tick (btl_input.c). */
+int Bt3TtRec_PlayL3(int f) {
+    if (f < 0 || f >= TTREC_FIGHTERS || !Bt3TtRec_Playing()) {
+        return 0;
+    }
+    return (TtRec_PlayFighter(f)[6] & (sPhase == 0 ? 2 : 0x10)) != 0;
+}
+
+/* Whether fighter f's pad is sampled again after a freeze on this tick (btl_char_mgr.c): -1 when no recording is played. */
+int Bt3TtRec_PlayFresh(int f) {
+    if (!Bt3TtRec_Playing()) {
+        return -1;
+    }
+    if (f < 0 || f >= TTREC_FIGHTERS) {
+        return 0;
+    }
+    return (TtRec_PlayFighter(f)[6] & 8) != 0;
+}
+
+/* The tick's top during playback: the recorded generators. */
+static void TtRec_PlayGenerators(void) {
+    const unsigned char *t = sPlay + sPlayHsize + sPlayTick * TTREC_TICK;
+    uint32_t want = get32(t + 136);
+    gPortRandNext = (unsigned long long)get32(t + 16) | (unsigned long long)get32(t + 20) << 32;
+    gPortVu0R = get32(t + 24);
+    if (want < sShadowDraws) {
+        printf("bt3: ttrec: playback: the twister's recorded draws go back at tick %d (%u after %u)%c", sPlayTick, want, sShadowDraws, 10);
+        want = sShadowDraws;
+    }
+    memcpy(gRandState, sShadowMt, sizeof(sShadowMt));
+    gRandIndex = sShadowIdx;
+    while (sShadowDraws < want) {
+        Rand_Next();
+        sShadowDraws++;
+    }
+    memcpy(sShadowMt, gRandState, sizeof(sShadowMt));
+    sShadowIdx = gRandIndex;
+    gPortMtDraws = sCur->mtBase + sShadowDraws;
+}
+
+/* After a tick was recorded during playback: is it the recorded tick? */
+static void TtRec_PlayCompare(const unsigned char *t) {
+    const unsigned char *r = sPlay + sPlayHsize + sPlayTick * TTREC_TICK;
+    const char *what = 0;
+    int f;
+    char buf[96];
+    if (get32(t + 36) != get32(r + 36)) {
+        what = "checksum (positions, health, actions, targets)";
+    } else if (get32(t + 4) != get32(r + 4) || t[8] != r[8]) {
+        what = "fight frame / sequence state";
+    } else if (t[10] != r[10]) {
+        what = "fighters taking input";
+    } else if (get32(t + 28) != get32(r + 28) || get32(t + 32) != get32(r + 32)) {
+        what = "twister";
+    } else {
+        for (f = 0; f < TTREC_FIGHTERS; f++) {
+            if (t[40 + f * 16 + 7] != r[40 + f * 16 + 7]) {
+                snprintf(buf, sizeof(buf), "fighter %d's target (recorded %d, now %d)", f, r[40 + f * 16 + 7], t[40 + f * 16 + 7]);
+                what = buf;
+                break;
+            }
+        }
+    }
+    if (what == 0) {
+        return;
+    }
+    sPlayBad++;
+    if (sPlayOos < 0) {
+        sPlayOos = sPlayTick;
+        printf("bt3: ttrec: playback OUT OF SYNC at tick %d (fight frame %d): %s%c", sPlayTick, (int)get32(r + 4), what, 10);
+        if (sPlayOtherBuild) {
+            sPlayStopped = 1;
+            sPlayEnd = sPlayTick + 1;
+            printf("bt3: ttrec: playback stopped at the first difference (a recording of another build)%c", 10);
+        }
+    }
 }
 
 static uint32_t TtRec_MtHash(void) {
@@ -296,7 +520,7 @@ static void TtRec_Write(TtRec *r) {
     put32(h + 44, (uint32_t)resultReason);
     put32(h + 48, (uint32_t)r->fighterCount);
     put32(h + 52, (uint32_t)r->realCount);
-    snprintf(build, sizeof(build), "release %d %s %s", PORT_RELEASE, __DATE__, __TIME__); /* (the build: the recorder's own compile) */
+    snprintf(build, sizeof(build), "%s", TtRec_Build());
     memcpy(h + 56, build, strlen(build));
     p = h + 120;
     for (f = 0; f < TTREC_FIGHTERS; f++) {
@@ -322,6 +546,19 @@ static void TtRec_Write(TtRec *r) {
     p += TTREC_SETUP_SIZE;                 /* 4400 */
     put32(p, (uint32_t)r->textLen);
     memcpy(p + 4, r->text, (size_t)r->textLen);
+    if (r->playback && sPlayMode == 1 && sPlayFight == 1) { /* (part 150) the playback's outcome */
+        const unsigned char *rh = sPlay;
+        printf("bt3: ttrec: playback summary: %d of %d recorded ticks played, %s; result recorded 0x%X / 0x%X, now 0x%X / 0x%X%s%c",
+               sPlayEnd >= 0 ? sPlayEnd : r->count < sPlayCount ? r->count : sPlayCount, sPlayCount,
+               sPlayOos < 0 ? "every tick identical" : "OUT OF SYNC", get32(rh + 40), get32(rh + 44), resultFlags, resultReason,
+               sPlayOos < 0 ? "" : " (see the first difference above)", 10);
+        if (sPlayOos >= 0) {
+            printf("bt3: ttrec: playback: first difference at tick %d, %d ticks differ%c", sPlayOos, sPlayBad, 10);
+        }
+    }
+    if (sDir[0] == 0) {
+        return;
+    }
     snprintf(path, sizeof(path), "%s/ttrec_%03d_%s.bt3r", sDir, r->number, r->playback ? "play" : "rec");
     fp = fopen(path, "wb");
     if (fp == 0) {
@@ -378,7 +615,46 @@ void Bt3TtRec_LoopTop(void) {
         r->number = ++sNumber;
         r->pausedRun = 0;
         sCur = r;
-        if (r->playback && sSeed && sRec[0].haveHeader) { /* (testing, R0) the fight's generators at its first tick */
+        if (sPlayMode == 1 && sPlayFight == 0 && !BattleReplay_IsActive()) { /* (part 150) the recording's fight starts */
+            sPlayFight = 1;
+            r->playback = 1;
+            sPlayTick = 0;
+            if (memcmp(Battle_GetSetup(), sPlay + 2952, TTREC_SETUP_SIZE) != 0) {
+                int k = 0;
+                while (k < TTREC_SETUP_SIZE && ((unsigned char *)Battle_GetSetup())[k] == sPlay[2952 + k]) {
+                    k++;
+                }
+                printf("bt3: ttrec: playback REFUSED: this fight's battle setup is not the recording's (first difference at byte "
+                       "0x%X): start the run with the recording's match%c", k, 10);
+                sPlayStopped = 1; sPlayEnd = 0;
+            } else {
+                int f;
+                for (f = 0; f < TTREC_FIGHTERS; f++) {
+                    int ctrl = Bt3Match_Active() ? (Bt3Match_Present(f) ? (Bt3Match_Pad(f) >= 0 ? Bt3Match_Pad(f) : 9) : -1) : -2;
+                    if (ctrl != (int)get32(sPlay + 120 + f * 40 + 4)) {
+                        printf("bt3: ttrec: playback REFUSED: slot %d's controller is %d, the recording's %d%c", f, ctrl,
+                               (int)get32(sPlay + 120 + f * 40 + 4), 10);
+                        sPlayStopped = 1; sPlayEnd = 0;
+                        break;
+                    }
+                }
+            }
+            if (!sPlayStopped) { /* the recording's generators at its first tick */
+                int k;
+                gPortRandNext = (unsigned long long)get32(sPlay + 440) | (unsigned long long)get32(sPlay + 444) << 32;
+                gPortVu0R = get32(sPlay + 448);
+                gRandIndex = (int32_t)get32(sPlay + 452);
+                for (k = 0; k < TTREC_MT_N; k++) {
+                    gRandState[k] = get32(sPlay + 456 + k * 4);
+                }
+                memcpy(sShadowMt, gRandState, sizeof(sShadowMt));
+                sShadowIdx = gRandIndex;
+                sShadowDraws = 0;
+            }
+        } else if (sPlayFight == 1) {
+            sPlayFight = 2; /* (a later fight of the run is not played) */
+        }
+        if (r->playback && sSeed && sRec[0].haveHeader && BattleReplay_IsActive()) { /* (testing, R0) the fight's generators at its first tick */
             gPortRandNext = sRec[0].rand0;
             gPortVu0R = sRec[0].vu0;
             memcpy(gRandState, sRec[0].mt, sizeof(sRec[0].mt));
@@ -388,11 +664,22 @@ void Bt3TtRec_LoopTop(void) {
         r->vu0 = gPortVu0R;
         r->mtIndex = (uint32_t)gRandIndex;
         memcpy(r->mt, gRandState, sizeof(r->mt));
+        r->mtBase = gPortMtDraws;
     }
     if (sCur == 0 || !sCur->active || sCur->stopped) {
         return;
     }
-    if (sCur->playback && sForce && sCur->count < sRec[0].count) { /* (testing, R0) the fight's rand() / VU0 R at this tick */
+    if (sCur->playback && sPlayMode == 1 && sPlayFight == 1 && !sPlayStopped) { /* (part 150) the recorded tick's generators */
+        sPlayTick = sCur->count;
+        if (sPlayTick >= sPlayCount) {
+            sPlayStopped = 1;
+            printf("bt3: ttrec: playback: the recording ends at tick %d%s; the fight goes on without it%c", sPlayCount,
+                   (get32(sPlay + 24) & 4) ? " (a truncated recording)" : "", 10);
+        } else {
+            TtRec_PlayGenerators();
+        }
+    }
+    if (sCur->playback && sForce && BattleReplay_IsActive() && sCur->count < sRec[0].count) { /* (testing, R0) the fight's rand() / VU0 R at this tick */
         const unsigned char *t = sRec[0].buf + sCur->count * TTREC_TICK;
         gPortRandNext = (unsigned long long)(t[16] | t[17] << 8 | t[18] << 16 | (uint32_t)t[19] << 24) |
                         (unsigned long long)(t[20] | t[21] << 8 | t[22] << 16 | (uint32_t)t[23] << 24) << 32;
@@ -410,6 +697,7 @@ void Bt3TtRec_LoopTop(void) {
     sPendVu0 = gPortVu0R;
     sPendMtIndex = (uint32_t)gRandIndex;
     sPendMtHash = TtRec_MtHash();
+    sPendMtDraws = gPortMtDraws - sCur->mtBase;
     sTick = 1;
 }
 
@@ -453,8 +741,12 @@ void Bt3TtRec_AfterInput(void) {
         }
     }
     t[10] = (unsigned char)active;
+    put32(t + 136, sPendMtDraws); /* (format 2) the twister's draws since the first tick's top */
     sCur->pausedRun = 0;
     sTickRec = t;
+    if (Bt3TtRec_Playing()) {
+        TtRec_PlayCompare(t); /* (the fresh samples come later in the tick: they are played as recorded, never decided) */
+    }
     sCur->count++;
     /* The cap: this tick is the last one recorded. (A fight decided by then -- a 480 s time-up, decided on the tick before the
        clock reads 480 -- goes on being recorded to its end: its clock no longer moves.) */

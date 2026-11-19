@@ -123,6 +123,10 @@ int __wrap_Progress_Main(int arg) {
         Port_VerifyStart();
     }
     port_stage_replace_init();
+    {   /* (part 150) BT3_TTREC_PLAY: a Tag Team recording to play back (bt3_ttrec.c), read before the battle: its rules */
+        extern void Bt3TtRec_PlayInit(void);
+        Bt3TtRec_PlayInit();
+    }
     path = getenv("BT3_REPLAY");
 
     if (path == NULL && getenv("BT3_DEMO") == NULL && !Bt3Match_FromEnv()) {

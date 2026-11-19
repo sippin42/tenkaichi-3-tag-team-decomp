@@ -55,9 +55,19 @@ void Rand_SeedByArray(u32 *key, s32 keyLen) {
 /* Returns the next 32-bit random number (MT19937 genrand_int32).
  * The refill lacks the reference code's second loop (kk = N-M .. N-2), so words 227..622 of the state
  * are never regenerated: this is not a true MT19937 sequence. */
+#ifdef PORT
+/* (part 150, the Tag Team replays, port/src/bt3_ttrec.c) How many numbers the twister has given since the program started:
+   its state at any moment is the state it started a fight with, advanced by that many draws, so a playback can bring it
+   to a recorded moment without storing it (drawing code draws from it too, as many times as views are shown). Counts only;
+   nothing of the game reads it. */
+u32 gPortMtDraws;
+#endif
 u32 Rand_Next(void) {
     u32 y;
 
+#ifdef PORT
+    gPortMtDraws++;
+#endif
     if (gRandIndex >= RAND_N) {
         s32 kk;
 

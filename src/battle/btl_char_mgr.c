@@ -1402,7 +1402,9 @@ void BtlChar_BeginFrame(BtlMgrChr *chr) {
         /* (only when the live pad holds a button the stale record does not: a button pressed during the freeze and still
            held. A press made on the freeze's first tick and already let go keeps the stale record, which sees it: that
            way of dodging stays as the original) */
-        if (Bt3NewMech_FreshAfterFreeze() && BtlInput_PortNewlyHeld(chr)) {
+        extern s32 Bt3TtRec_PlayFresh(s32 f); /* (part 150: a recording played back says it, not the live pad / AI) */
+        s32 playFresh = Bt3TtRec_PlayFresh(chr->index);
+        if (playFresh >= 0 ? playFresh : (Bt3NewMech_FreshAfterFreeze() && BtlInput_PortNewlyHeld(chr))) {
             if (Bt3NewMech_Trace()) {
                 extern int printf(const char *, ...);
                 printf("bt3: newmech: fighter %d unfrozen at fight frame %d holding a new button: its pad sampled again%c",
