@@ -676,6 +676,21 @@ static s32 BtlCam_PortCamFighter(s32 v) {
     }
     return (sPortCamOwn >> v) & 1 ? Bt3TagTeam_ViewOwner(v) : Bt3TagTeam_ViewFighter(v); /* (part 145: the owner) */
 }
+/* (part 146, the user: CPU powers' pre-cinematics sometimes not seen; a full-screen connection cinematic looked stuck) The
+   fighter whose camera view v shows for the demo camera's "views of the pair" test. A view lent this frame to another
+   fighter's pre-cinematic (view 0 for the fighters without a view: 4 / 5 in a 3 vs 3, 3 / 5 with the view owner table) or
+   showing its own fighter's pre-cinematic keeps that camera: before, the test asked the view's fighter (ViewFighter), so
+   with that fighter in the connected pair the pair's demo pose was written over the pre-cinematic's camera, and the full
+   screen showed the pair's cinematic, frozen by the pre-cinematic. BT3_NO_DEMOLENTFIX=1 (testing) = the old test. */
+static s32 BtlCam_PortDemoViewFighter(s32 v) {
+    extern int Bt3TagTeam_ViewFighter(int view);
+    static s32 old = -1;
+    if (old < 0) {
+        extern char *getenv(const char *);
+        old = getenv("BT3_NO_DEMOLENTFIX") != NULL;
+    }
+    return old ? Bt3TagTeam_ViewFighter(v) : BtlCam_PortCamFighter(v);
+}
 /* 1 when view v competes for the full screen as the camera of a fighter of its own (not a lent view's other fighter). */
 static s32 BtlCam_PortCamOwnView(s32 v) {
     return BtlCam_PortCamFighter(v) == Bt3TagTeam_ViewOwner(v) || (v == 0 && sPortCamOther >= 0);
@@ -1128,7 +1143,7 @@ s32 BtlCam_UpdateOverride(void) {
                     s32 b2 = Bt3TagTeam_SeqPartner(a);
                     DemoCam_Update();
                     for (v = 0; v < 4; v++) {
-                        s32 w = Bt3TagTeam_ViewFighter(v);
+                        s32 w = BtlCam_PortDemoViewFighter(v); /* (part 146: the camera the view shows this frame) */
                         if (w == a || w == b2 || BtlCam_PortSecondVictim(w, a, b2)) { /* (part 87) */
                             View *dst = &gBtlCam->views[v].view;
                             BtlCam_PortDemoFov(dst, v, 1);
@@ -1176,13 +1191,27 @@ s32 BtlCam_UpdateOverride(void) {
                 s32 b2 = Bt3TagTeam_SeqPartner(a);
                 DemoCam_Update(); /* (the pose of this frame, in gDemoCam->view) */
                 for (v = 0; v < 4; v++) {
-                    s32 w = Bt3TagTeam_ViewFighter(v);
+                    s32 w = BtlCam_PortDemoViewFighter(v); /* (part 146: see BtlCam_PortDemoViewFighter) */
                     if (w == a || w == b2 || BtlCam_PortSecondVictim(w, a, b2)) { /* (part 87) */
                         View *dst = &gBtlCam->views[v].view;
                         BtlCam_PortDemoFov(dst, v, 1);
                         Mtx_Copy(&dst->world2view, &gDemoCam->view.world2view2);
                         Mtx_Copy(&dst->world2view2, &gDemoCam->view.world2view2);
                         View_UpdateMatrices(dst, &gDemoCam->view.pos);
+                    }
+                }
+                {   /* (part 146, BT3_TRACE_DEMO, testing) the game's demo camera shown in its pair's views: each frame */
+                    extern char *getenv(const char *);
+                    extern int printf(const char *, ...);
+                    extern s32 BtlChar_GetFrame(void);
+                    extern f32 DemoCam_GetTime(void);
+                    static s32 on = -1;
+                    if (on < 0) {
+                        on = getenv("BT3_TRACE_DEMO") != NULL;
+                    }
+                    if (on) {
+                        printf("bt3: demo: fight frame %d pair %d / %d t %d shown %d full %d%c", (int)BtlChar_GetFrame(),
+                               (int)a, (int)b2, (int)(DemoCam_GetTime() * 1000.0f), (int)sPortDemoShown, (int)portPrio, 10);
                     }
                 }
                 if (portPrio >= 0) {
@@ -1196,6 +1225,17 @@ s32 BtlCam_UpdateOverride(void) {
 #endif
         DemoCam_Update();
         ret = 1;
+#ifdef PORT
+        {   /* (part 146, BT3_TRACE_DEMO, testing) the demo camera of no sequence: the whole screen */
+            extern char *getenv(const char *);
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            extern f32 DemoCam_GetTime(void);
+            if (getenv("BT3_TRACE_DEMO") != NULL && Bt3TagTeam_Enabled()) {
+                printf("bt3: demo: fight frame %d full screen t %d%c", (int)BtlChar_GetFrame(), (int)(DemoCam_GetTime() * 1000.0f), 10);
+            }
+        }
+#endif
     }
 #ifdef PORT
     {   /* BT3_TRACE_V0 (testing, part 126b): one line when view 0's eye jumps more than 300 units in a frame, or when the

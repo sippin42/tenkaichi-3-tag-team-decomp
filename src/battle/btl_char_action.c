@@ -917,13 +917,18 @@ void BtlAct_CheckForced(BtlActChr *chr) {
     {   /* BT3_TEST_MAXPOWER=<fighter> (testing): that fighter stays in max power with full blast stock (its ultimate,
            L2 + Down + Triangle, can be forced with BT3_TEST_BTN) */
         extern void BtlMember_SetMaxPower(void *chr, s32 value);
+        extern s32 BtlChar_GetFrame(void);
         static s32 mp = -2, mp2;
         if (mp == -2) {
             mp = getenv("BT3_TEST_MAXPOWER") != NULL ? atoi(getenv("BT3_TEST_MAXPOWER")) : -1;
             mp2 = getenv("BT3_TEST_MAXPOWER_ALSO") != NULL ? atoi(getenv("BT3_TEST_MAXPOWER_ALSO")) : -1; /* (a 2nd one) */
         }
-        if ((mp >= 0 && (*(s32 *)((u8 *)chr + 8) == mp || *(s32 *)((u8 *)chr + 8) == mp2)) ||
-            getenv("BT3_TEST_MAXPOWER_ALL") != NULL) { /* (_ALL: every fighter) */
+        static s32 mpFrom = -2; /* (part 146, BT3_TEST_MAXPOWER_FROM=<fight frame>: only from then on, e.g. in a replay) */
+        if (mpFrom == -2) {
+            mpFrom = getenv("BT3_TEST_MAXPOWER_FROM") != NULL ? atoi(getenv("BT3_TEST_MAXPOWER_FROM")) : -1;
+        }
+        if (((mp >= 0 && (*(s32 *)((u8 *)chr + 8) == mp || *(s32 *)((u8 *)chr + 8) == mp2)) ||
+             getenv("BT3_TEST_MAXPOWER_ALL") != NULL) && (mpFrom < 0 || BtlChar_GetFrame() >= mpFrom)) { /* (_ALL: every fighter) */
             BtlMember_SetMaxPower(chr, 30000);
             BtlMember_AddBlast(chr, 100000);
             BtlMember_AddKi(chr, 1000000); /* (ki full: no charging needed) */

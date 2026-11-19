@@ -497,6 +497,31 @@ void Bt3TagTeam_UpdateSequences(void) {
     }
     Bt3TagTeam_UpdateTechLock(); /* (part 61) */
     Bt3TagTeam_UpdateWarHold();  /* (part 63) */
+    {   /* (part 146, BT3_TRACE_SHIELD, testing) on each change: every fighter's sequence mask (non-zero = shielded from
+           everyone outside its sequence), assist link and frozen state */
+        extern char *getenv(const char *name);
+        extern int printf(const char *, ...);
+        extern int BtlChar_GetFrame(void), BtlChar_IsFrozen(void *chr);
+        static int on = -1;
+        extern int sprintf(char *s, const char *fmt, ...), strcmp(const char *a, const char *b);
+        extern char *strcpy(char *d, const char *s);
+        static char last[320];
+        char cur[320];
+        int k, n = 0;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_SHIELD") != 0;
+        }
+        if (on) {
+            for (k = 0; k < BtlChar_GetCount() && k < TT_FIGHTER_MAX; k++) {
+                n += sprintf(cur + n, " f%d[mask %d asst %d pair %d frz %d]", k, Bt3TagTeam_SeqMask(k), sAssistOf[k], sSeqPartner[k],
+                             BtlChar_IsFrozen(BtlChar_Get(k)));
+            }
+            if (strcmp(cur, last) != 0) {
+                strcpy(last, cur);
+                printf("bt3: shield: frame %d%s%c", BtlChar_GetFrame(), cur, 10);
+            }
+        }
+    }
     {   /* (part 76, testing: BT3_TRACE_BUFF) */
         extern void Bt3TagTeam_TraceBuff(void);
         Bt3TagTeam_TraceBuff();

@@ -562,7 +562,18 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                    the next living enemy becomes this fighter's target (bt3_tagteam.c). Only from the pad state the
                    game reads, and kept in the game's own variables: the same on every copy of a match, and rewound
                    with it. */
-                s32 f = *(s32 *)((u8 *)chr + 8) & 3; /* (the fighter's own index, +8) */
+                s32 f = *(s32 *)((u8 *)chr + 8); /* (the fighter's own index, +8) */
+                /* (part 146, the user: player 3 = fighter 4 could not change target with L3: `& 3` made fighter 4 cycle
+                   fighter 0's target and fighter 5 fighter 1's. The arrays are TT_FIGHTER_MAX wide: the index as is.) */
+                {
+                    static s32 old = -1; /* (BT3_NO_L3FIX=1, testing: the old `& 3`, to compare / replay p145 recordings) */
+                    if (old < 0) {
+                        old = getenv("BT3_NO_L3FIX") != NULL;
+                    }
+                    if (old || f < 0 || f >= TT_FIGHTER_MAX) {
+                        f &= 3;
+                    }
+                }
                 u32 held = raw->rawHeld;
                 {   /* BT3_TEST_L3=<n> (testing, headless): L3 held for 2 frames every n frames of the fight */
                     extern s32 BtlChar_GetFrame(void);
@@ -586,6 +597,13 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                 } else {
                     if (sPortL3Held[f] && !sPortL3Spoiled[f]) {
                         Bt3TagTeam_CycleTarget(f);
+                        if (getenv("BT3_TRACE_L3") != NULL) { /* (part 146, testing) whose target L3 changed */
+                            extern int Bt3TagTeam_GetOpponent(int fighterIndex);
+                            extern s32 BtlChar_GetFrame(void);
+                            extern int printf(const char *, ...);
+                            printf("bt3: l3: fighter %d (own index %d) cycles: fighter %d's target now %d, fight frame %d%c", (int)f,
+                                   (int)*(s32 *)((u8 *)chr + 8), (int)f, Bt3TagTeam_GetOpponent(f), (int)BtlChar_GetFrame(), 10);
+                        }
                     }
                     sPortL3Held[f] = sPortL3Spoiled[f] = 0;
                 }
