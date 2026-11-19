@@ -205,6 +205,45 @@ static void PortMainMenu_TtSheet(s32 k, s32 slot) {
     sPortTtSheet[k] = blk;
     gMainMenu->tex[slot] = blk;
 }
+
+/* (part 157, the user's choice: ICON_RECON.md option B) "Tag Team"'s icon is the game's own 4-star dragon ball (the
+   loose balls 1..7 of this screen, pack section 10 = tex[43], 256 x 128, cells of 64: ball n at ((n-1) % 4, (n-1) / 4)),
+   still (no animation of its own). The icon atlas's texture file (pack section 7: entry 0 the still icons = tex[7], entry
+   1 the animated ones = tex[11], entry 2 Shenron's) is copied with a fourth entry, the balls' entry as it is (its own
+   palette and pixels): the "off" icon clip draws entry 3, the "play" clip (whose file starts at entry 1) its texture 2.
+   The other items keep their icons; Tenkaichi Budokai Online keeps Dragon Net Battle's. Drawing only. */
+static u8 *sPortTtIcon;
+#define MM_TT_BALL_X 0xC0 /* ball 4: cell (3, 0) */
+#define MM_TT_BALL_Y 0x00
+static void PortMainMenu_TtIcon(void) {
+    u8 *blk;
+
+    if (gMainMenu->tex[7] == NULL || gMainMenu->tex[43] == NULL || gMainMenu->tex[11] != gMainMenu->tex[7] + 0x40) {
+        return; /* (not the layout this was written for: the shared icon stays) */
+    }
+    blk = Heap_Alloc(0x100, 0x80, 0, 2);
+    if (blk == NULL) {
+        return;
+    }
+    memcpy(blk, gMainMenu->tex[7], 0xC0);      /* entries 0..2, as they are */
+    memcpy(blk + 0xC0, gMainMenu->tex[43], 0x40); /* entry 3: the dragon balls' entry */
+    sPortTtIcon = blk;
+    gMainMenu->tex[7] = blk;
+    gMainMenu->tex[11] = blk + 0x40;
+}
+
+/* The ball's rectangle for item `item` ("off" clip: the whole 64 x 64 cell; "play" clip, drawn 48 x 48: the cell's middle
+   48 x 48, so the ball keeps its size); 0 when the item is not Tag Team or the icon could not be set up. */
+static s32 PortMainMenu_TtIconUv(s32 item, s32 play, MFlashUv *uv) {
+    if (item != MAINMENU_TT || sPortTtIcon == NULL) {
+        return 0;
+    }
+    uv->x0 = MM_TT_BALL_X + (play ? 8 : 0);
+    uv->y0 = MM_TT_BALL_Y + (play ? 8 : 0);
+    uv->x1 = uv->x0 + (play ? 0x30 : 0x40);
+    uv->y1 = uv->y0 + (play ? 0x30 : 0x40);
+    return 1;
+}
 #else
 #define MM_ICON(item) (item)
 #define MM_LABEL_ROW(item) ((item) % 8)
@@ -369,6 +408,7 @@ void MainMenu_Init(s32 section) {
     }
     PortMainMenu_TtSheet(0, 8); /* (part 120) after the second sheets have the online item's label */
     PortMainMenu_TtSheet(1, 12);
+    PortMainMenu_TtIcon(); /* (part 157: the 4-star dragon ball as Tag Team's icon) */
     gPortTtMenu = 0;
     {
         extern void PortTt_MainMenuInit(void); /* (part 121: the duel's choice back, no Tag Team fight pending) */
@@ -415,6 +455,10 @@ void MainMenu_Term(void) {
     s32 i;
 
 #ifdef PORT
+    if (sPortTtIcon != NULL) { /* (part 157) */
+        Heap_Free(sPortTtIcon);
+        sPortTtIcon = NULL;
+    }
     for (i = 0; i < 2; i++) { /* (part 120) the Tag Team label sheets */
         if (sPortTtSheet[i] != NULL) {
             Heap_Free(sPortTtSheet[i]);
@@ -506,12 +550,26 @@ void MainMenu_Draw(void) {
             uv.x1 = uv.x0 + 0x40;
             uv.y1 = uv.y0 + 0x40;
             Flash_FindLabel(flash, name, "mc_icon_off", &ref);
+#ifdef PORT
+            if (PortMainMenu_TtIconUv(item, 0, &uv)) { /* (part 157) */
+                Flash_ClipSetTex(flash, &ref, 3);
+            } else if (sPortTtIcon != NULL) {
+                Flash_ClipSetTex(flash, &ref, 0);
+            }
+#endif
             Flash_ClipSetUv(flash, &ref, &uv);
             uv.x0 = 0;
             uv.y0 = (MM_ICON(item) % 10) * 0x30;
             uv.x1 = 0x30;
             uv.y1 = uv.y0 + 0x30;
             Flash_FindLabel(flash, name, "mc_icon_play", &ref);
+#ifdef PORT
+            if (PortMainMenu_TtIconUv(item, 1, &uv)) { /* (part 157: still: no animation of its own) */
+                Flash_ClipSetUv(flash, &ref, &uv);
+                Flash_ClipSetTex(flash, &ref, 2);
+                continue;
+            }
+#endif
             Flash_ClipSetUv(flash, &ref, &uv);
             Flash_ClipSetTex(flash, &ref, MM_ICON(item) / 10);
             if (item == MAINMENU_CUR(gMainMenu)) {
@@ -538,14 +596,29 @@ void MainMenu_Draw(void) {
         uv.x1 = uv.x0 + 0x40;
         uv.y1 = uv.y0 + 0x40;
         Flash_FindLabel(flash, "mc_menu_plate_7", "mc_icon_off", &ref);
+#ifdef PORT
+        if (PortMainMenu_TtIconUv(item, 0, &uv)) { /* (part 157) */
+            Flash_ClipSetTex(flash, &ref, 3);
+        } else if (sPortTtIcon != NULL) {
+            Flash_ClipSetTex(flash, &ref, 0);
+        }
+#endif
         Flash_ClipSetUv(flash, &ref, &uv);
         uv.x0 = 0;
         uv.y0 = (MM_ICON(item) % 10) * 0x30;
         uv.x1 = 0x30;
         uv.y1 = uv.y0 + 0x30;
         Flash_FindLabel(flash, "mc_menu_plate_7", "mc_icon_play", &ref);
+#ifdef PORT
+        if (PortMainMenu_TtIconUv(item, 1, &uv)) { /* (part 157) */
+            Flash_ClipSetUv(flash, &ref, &uv);
+            Flash_ClipSetTex(flash, &ref, 2);
+        } else
+#endif
+        {
         Flash_ClipSetUv(flash, &ref, &uv);
         Flash_ClipSetTex(flash, &ref, MM_ICON(item) / 10);
+        }
     }
 
     for (i = 0; i < 2; i++) {
