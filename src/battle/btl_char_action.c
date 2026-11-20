@@ -987,6 +987,54 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             }
         }
     }
+    {   /* BT3_TEST_RING=<fighter> (testing, part 164): in the last BT3_TEST_RING_HOLD frames (default 40) of every
+           BT3_TEST_RING_EVERY-th (default 400), every other fighter stands on a ring BT3_TEST_RING_R units (default 70) around
+           that one, spread by its order; fighters in BT3_TEST_RING_FAR (a bit mask of fighters) stand at BT3_TEST_RING_FARR
+           (default 1200) instead (outside an area attack). E.g. an explosive wave with several enemies around.
+           BT3_TEST_RING_LINE=1: a row instead of a ring: the k-th of the others not in RING_FAR stands (k + 1) * R units
+           along +x from that fighter (enemies lined up for a beam: put the first one, its target, nearest); the RING_FAR
+           ones stand side by side FARR units away along +z. */
+        extern s32 BtlChar_GetFrame(void);
+        extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+        extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
+        extern s32 BtlChar_GetCount(void);
+        extern int atoi(const char *s);
+        static s32 rc = -2, rr, re, rh, rf, rfr, rl;
+        static const f32 kCos[6] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f};
+        static const f32 kSin[6] = {0.0f, 0.8660254f, 0.8660254f, 0.0f, -0.8660254f, -0.8660254f};
+        s32 me = *(s32 *)((u8 *)chr + 8);
+        if (rc == -2) {
+            rc = getenv("BT3_TEST_RING") != NULL ? atoi(getenv("BT3_TEST_RING")) : -1;
+            rr = getenv("BT3_TEST_RING_R") != NULL ? atoi(getenv("BT3_TEST_RING_R")) : 70;
+            re = getenv("BT3_TEST_RING_EVERY") != NULL ? atoi(getenv("BT3_TEST_RING_EVERY")) : 400;
+            rh = getenv("BT3_TEST_RING_HOLD") != NULL ? atoi(getenv("BT3_TEST_RING_HOLD")) : 40;
+            rf = getenv("BT3_TEST_RING_FAR") != NULL ? atoi(getenv("BT3_TEST_RING_FAR")) : 0;
+            rfr = getenv("BT3_TEST_RING_FARR") != NULL ? atoi(getenv("BT3_TEST_RING_FARR")) : 1200;
+            rl = getenv("BT3_TEST_RING_LINE") != NULL ? atoi(getenv("BT3_TEST_RING_LINE")) : 0;
+        }
+        if (rc >= 0 && me != rc && me >= 0 && me < 6 && re > rh && BtlChar_GetFrame() % re >= re - rh) {
+            Vec4 v;
+            s32 k = me < rc ? me : me - 1; /* (the slot on the ring) */
+            f32 r = ((rf >> me) & 1) ? (f32)rfr : (f32)rr;
+            BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(rc), &v);
+            if (rl) {
+                s32 j, rank = 0;
+                for (j = 0; j < me; j++) { /* (the order among the others not sent far) */
+                    rank += j != rc && !((rf >> j) & 1);
+                }
+                if ((rf >> me) & 1) {
+                    v.x += (f32)(k * 150);
+                    v.z += (f32)rfr;
+                } else {
+                    v.x += (f32)(rr * (rank + 1));
+                }
+            } else {
+                v.x += r * kCos[k % 6];
+                v.z += r * kSin[k % 6];
+            }
+            { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
+        }
+    }
     {   /* BT3_TEST_ACTION=<fighter> BT3_TEST_ACTION_ID=<action, decimal> BT3_TEST_ACTION_EVERY=<n> (testing): that action
            is requested every n frames of the fight (e.g. 66 = 0x42, the counter wave) */
         extern s32 BtlChar_GetFrame(void);

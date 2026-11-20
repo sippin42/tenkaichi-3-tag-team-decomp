@@ -1213,6 +1213,43 @@ s32 EftDet_HitFighterMulti(EftDetRec *rec, s32 target, s32 idx) {
     }
 }
 
+#ifdef PORT
+extern s32 EftHit_PortSwapHitCount(EftDetRec *rec, s32 n); /* (eft_a.c, part 164) */
+/* (part 164) 1 for a record of a Super Explosive Wave: a technique shot (record type 1) of a Blast 2 or an Ultimate
+   (definition class 1 / 2) of the game's explosion kind 9 (a shot that the game itself does not stop at a fighter,
+   EftHit_IsStoppedByHit, and tests only against stage objects, not the ground, EftDet_StagePass) AND one of the shot
+   definitions named "Super Explosive Wave" in the characters' own skill lists: 361 (Ultimate Gohan, Great Saiyaman,
+   Goku (End) SSJ3, Super Gogeta, King Vegeta / Bardock / Nappa Great Ape, King Cold, Slug Giant), 362 (Android 13
+   Fusion), 363 (Hildegarn), 463 (Nail, Future Gohan) as Blast 2; 649 / 650 / 651 / 652 (Goku (GT) SSJ, Super Trunks,
+   Vegeta, Vegeta (2nd Form) SSJ, Uub, Evil Buu, Broly SSJ) as Ultimate. Found by loading all 161 characters
+   (SIX_ACTORS_RECON.md "Explosive waves (part 164)"). The other kind 9 explosions (Final Explosion, Death Storm,
+   Blazing Storm, Volcano Explosion, Eighters Anger, Gigantic Blaze, Perfect Barrier, Angry Explosion, Revenge Death
+   Bomber, Recoome Fighting Bomber) are left as they were; beams (kinds 0..2, 8), volleys, balls, rushes and skills
+   (class 0) never match. Reads only. */
+static s32 EftDet_PortIsWave(EftDetRec *rec) {
+    EftDetDef *d;
+    s32 id;
+    if (rec->type != 1 || rec->src == NULL || rec->atk != NULL || rec->src->def == NULL) {
+        return 0;
+    }
+    d = rec->src->def;
+    if ((d->cls != 1 && d->cls != 2) || d->kind != 9) {
+        return 0;
+    }
+    id = *(s16 *)d; /* (the definition's shot id, EftShotDef.id) */
+    return id == 361 || id == 362 || id == 363 || id == 463 || id == 649 || id == 650 || id == 651 || id == 652;
+}
+/* BT3_NO_WAVEFIX=1 (testing, part 164): the fix off (a Super Explosive Wave hits one enemy, as p163), to compare. */
+static s32 EftDet_PortNoWaveFix(void) {
+    extern char *getenv(const char *);
+    static s32 off = -1;
+    if (off < 0) {
+        off = getenv("BT3_NO_WAVEFIX") != NULL;
+    }
+    return off;
+}
+#endif
+
 /* Record against fighter. Each record is tested against ONE fighter: target = owner id ^ 1, and the object tested
  * is the active fighter of side (target != 0). A contact that lies behind a stage contact of the same record
  * (found by EftDet_StagePass, which ran before) is dropped. Then the fighter answers, first yes wins: dodge
@@ -1246,6 +1283,9 @@ void EftDet_FighterPass(void) {
                ENEMY it touches in the frame, not only the first. A multi-hit one counts its hits on the first
                fighter it touches and the others take the same hit on the same frames. Other effects: unchanged.) */
             s32 area = 0, taken = 0, landed = 0;
+            /* (part 164: the explosive wave, see EftDet_PortIsWave: which candidate took the record, whether it dodged,
+               the task's hit count before this frame) */
+            s32 took = -1, dodged = 0, hitsBefore = own >= 0 ? EftHit_GetHitCount(rec) : 0;
             if (own >= 0) {
                 extern s32 BtlAct_GetCurrent(void *chr);
                 extern void *BtlChar_Get(s32 i);
@@ -1292,6 +1332,7 @@ void EftDet_FighterPass(void) {
                     }
                     if (!taken) { /* (the first fighter it touched: its impact is placed there, eft_a.c) */
                         extern void EftHit_PortSetVictim(s32 idx, s32 objId);
+                        took = c;
                         EftHit_PortSetVictim(i, target);
                         if (own >= 0) {
                             extern void Bt3TagTeam_SetVictim(int i, int victim);
@@ -1322,6 +1363,7 @@ void EftDet_FighterPass(void) {
 #endif
                     if (BtlColl_TryDodge(target, rec)) {
 #ifdef PORT
+                        dodged = 1;
                         break; /* (out of the candidates: the next record, as the original's continue) */
 #else
                         continue;
@@ -1367,6 +1409,90 @@ void EftDet_FighterPass(void) {
 #endif
             }
 #ifdef PORT
+            }
+            /* (part 164, the user's request: Super Explosive Wave, L2 + Up + Triangle of Ultimate Gohan and the like) an
+               explosive wave reaches EVERY enemy inside it, the same as the one it took above. Only for a record that
+               EftDet_PortIsWave names (a Super Explosive Wave shot); every other record never gets here, and the loop
+               above ran exactly as before for this one too. Enemies only: the candidates are the owner's foes
+               (Bt3TagTeam_Foes, everyone in the free-for-all), as for every record; allies are never tested. The other enemies are tested on a copy of the
+               shape (the record keeps the first one's contact); each is asked for dodge / deflect / reflect / absorb, then
+               a single-hit wave hits it, a multi-hit one hits it only on the frames the first one's hit landed (its hit
+               count and pacing are the record's and move only with the first one, as part 33's area skills: never more
+               hits, never a second hit in a frame). Not after the first one dodged (as the area skills). */
+            if (own >= 0 && !area && took >= 0 && !dodged && EftDet_PortIsWave(rec) && !EftDet_PortNoWaveFix()) {
+                s32 k;
+                for (k = 0; k < nc; k++) {
+                    EftDetShape tmp;
+                    s32 saved, dodge;
+                    if (k == took || Bt3TagTeam_IsShielded(cand[k], own)) {
+                        continue;
+                    }
+                    target = BtlChar_GetObjId(cand[k]);
+                    obj = BtlObj_Get(target);
+                    tmp = rec->shape;
+                    if (!test[tmp.type](obj, &tmp)) {
+                        continue;
+                    }
+                    if ((tmp.hitFlags & EFT_DET_HIT_STAGE) && !(tmp.dist < tmp.stageDist)) {
+                        continue;
+                    }
+                    {
+                        extern void Port_TraceHit(s32 owner, s32 target);
+                        Port_TraceHit(list->rec[i].objId, target);
+                    }
+                    saved = EftHit_PortSwapHitCount(rec, hitsBefore); /* (the count the first one saw: an automatic
+                                                                        dodge is only against the first hit) */
+                    dodge = BtlColl_TryDodge(target, rec);
+                    EftHit_PortSwapHitCount(rec, saved);
+                    if (dodge || BtlColl_TryDeflect(target, rec) || BtlColl_TryReflect(target, rec) ||
+                        BtlColl_TryAbsorb(target, rec)) {
+                        continue;
+                    }
+                    if (!EftHit_IsMultiHit(rec)) {
+                        EftDet_HitFighter(rec, target, i);
+                    } else if (landed && !BtlColl_TryGuard(target, rec)) {
+                        BtlColl_Hit(target, rec);
+                    }
+                    {
+                        extern char *getenv(const char *);
+                        extern int printf(const char *, ...);
+                        extern s32 BtlChar_GetFrame(void);
+                        if (getenv("BT3_TRACE_HITS") != NULL) { /* (testing) */
+                            printf("bt3: explosive wave of fighter %d also reaches fighter %d (hit landed %d, hit %d), fight frame %d%c",
+                                   (int)own, (int)cand[k], (int)(!EftHit_IsMultiHit(rec) || landed),
+                                   (int)EftHit_GetHitCount(rec), (int)BtlChar_GetFrame(), 10);
+                        }
+                    }
+                }
+            }
+            {   /* BT3_TRACE_REACH=1 (testing, part 164): every frame, each record of a fighter that touches any of its
+                   enemies: which ones it touched (a mask of fighters, tested on a copy of the shape: nothing changes),
+                   its shot (slot, definition id / class / kind), its hit count, whether it is a Super Explosive Wave.
+                   E.g. a Kamehameha through three enemies in a row: touched 3 of them, hit 1. */
+                extern char *getenv(const char *);
+                extern int printf(const char *, ...);
+                extern s32 BtlChar_GetFrame(void);
+                static s32 on = -1;
+                if (on < 0) {
+                    on = getenv("BT3_TRACE_REACH") != NULL;
+                }
+                if (on && own >= 0) {
+                    s32 mask = 0, k;
+                    for (k = 0; k < nc; k++) {
+                        EftDetShape tmp = rec->shape;
+                        if (test[tmp.type](BtlObj_Get(BtlChar_GetObjId(cand[k])), &tmp)) {
+                            mask |= 1 << cand[k];
+                        }
+                    }
+                    if (mask) {
+                        EftDetSrc *s = list->rec[i].src;
+                        u8 *d = (s != NULL && list->rec[i].type == 1) ? (u8 *)s->def : NULL;
+                        printf("bt3: reach: frame %d record %d of fighter %d touched 0x%x, shot slot %d id %d class %d kind %d, hits %d, wave %d%c",
+                               (int)BtlChar_GetFrame(), (int)i, (int)own, (int)mask, d ? (int)*(s32 *)((u8 *)s + 4) : -1,
+                               d ? (int)*(s16 *)d : -1, d ? (int)(s8)d[4] : -1, d ? (int)(s8)d[5] : -1,
+                               (int)EftHit_GetHitCount(rec), (int)EftDet_PortIsWave(rec), 10);
+                    }
+                }
             }
 #endif
         }

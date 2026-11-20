@@ -1785,6 +1785,44 @@ void EftShotChar_Update(void) {
         if (BtlChar_GetFrame() != lastFrame) {
             lastFrame = BtlChar_GetFrame();
             EftShot_PortTestKill();
+            extern char *getenv(const char *);
+            if (lastFrame == 5 && getenv("BT3_TRACE_SHOTDEFS") != NULL) {
+                /* BT3_TRACE_SHOTDEFS=1 (testing, part 164): at fight frame 5, every battle object's skill-list names
+                   (entries 0..9; 0..4 = slots 0..4) and the shot definition of each of its 5 slots (id, class, kind,
+                   shape, hit limit / interval, flags): how the list of Super Explosive Wave shots was found (all 161
+                   characters, six per fight). The skill list is the HUD's text pointer, put back at once. Reads only. */
+                extern void *BtlObj_Get(s32 i);
+                extern int printf(const char *, ...);
+                s32 k, s;
+                extern u16 *BtlMenu_GetScript2(void);
+                extern void BtlMenu_SetScript2(u16 *text);
+                extern u16 *BtlText_FindEntry(s32 n);
+                extern int PortA11y_Utf8(char *out, int cap, const u16 *str);
+                for (k = 0; k < gEftShot->count; k++) {
+                    u16 *old = BtlMenu_GetScript2();
+                    s32 n;
+                    BtlMenu_SetScript2(*(u16 **)((u8 *)BtlObj_Get(k) + 0xBC));
+                    for (n = 0; n < 10; n++) {
+                        u16 *str = BtlText_FindEntry(n);
+                        char buf[200];
+                        buf[0] = 0;
+                        if (str != NULL) {
+                            PortA11y_Utf8(buf, sizeof(buf), str);
+                        }
+                        printf("bt3: shotname: obj %d chara %d entry %d '%s'%c", (int)k, (int)((s32 *)BtlObj_Get(k))[3], (int)n, buf, 10);
+                    }
+                    BtlMenu_SetScript2(old);
+                }
+                for (k = 0; k < gEftShot->count; k++) {
+                    for (s = 0; s < EFT_SHOT_SLOTS; s++) {
+                        EftShotChar *pc = &gEftShot->chr[k];
+                        u8 *d = (u8 *)&pc->def[s];
+                        printf("bt3: shotdef: obj %d chara %d slot %d pack %d id %d cls %d kind %d shape %d unk9 %d maxh %d unkB %d flags 0x%x%c", (int)k,
+                               (int)((s32 *)BtlObj_Get(k))[3], (int)s, pc->slot[s].pack != NULL, (int)*(s16 *)d, (int)(s8)d[4], (int)(s8)d[5],
+                               (int)(s8)d[8], (int)(s8)d[9], (int)(s8)d[0xA], (int)(s8)d[0xB], (int)*(s32 *)(d + 0x3C), 10);
+                    }
+                }
+            }
             {
                 extern void EftShot_PortCheckGroups(void);
                 EftShot_PortCheckGroups();

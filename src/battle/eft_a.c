@@ -130,6 +130,19 @@ void EftHit_PortSetVictim(s32 idx, s32 objId) {
         sPortHitVictim[idx] = objId;
     }
 }
+
+/* (part 164, the explosive wave's other enemies, eft_det_a.c) sets the hit count of a record's task, returns the one it
+   had. Only used to show another enemy of the same wave hit the count the first one saw (BtlColl_TryDodge reads it: an
+   automatic dodge only against a technique's first hit) and put the real count back at once. */
+s32 EftHit_PortSwapHitCount(EftHitRec *rec, s32 n) {
+    s32 old;
+    if (rec->task == NULL) {
+        return 0;
+    }
+    old = rec->task->hitCount;
+    rec->task->hitCount = n;
+    return old;
+}
 #endif
 
 #ifdef PORT

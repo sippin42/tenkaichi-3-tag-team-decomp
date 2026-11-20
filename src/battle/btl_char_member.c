@@ -509,6 +509,22 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
         g->health = 0;
         health = 0;
     }
+#ifdef PORT
+    {   /* BT3_TRACE_DMG=1 (testing, part 164): every damage taken, by fighter: amount, health before / after, flags */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_DMG") != NULL;
+        }
+        if (on && before != health) {
+            printf("bt3: dmg: fighter %d took %d (health %d -> %d, flags 0x%x, combo hit %d), fight frame %d%c",
+                   (int)*(s32 *)((u8 *)chr + 8), (int)(before - health), (int)before, (int)health, (int)flags,
+                   (int)combo->hits, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     if (before > 0 && health == 0) {
         s32 other = Bt3TagTeam_Side(BtlOpp_GetPlayer(chr)); /* (the opponent's team: BtlOpp_GetPlayer gives its fighter; part 160: its side) */
 
