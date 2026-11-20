@@ -933,12 +933,97 @@ s32 PortTt_TeamActive(void) {
     return gPortTtMenu && gPortTtFight >= 0 && gPortTtFight < TT_BRANCHES * TT_ROWS;
 }
 
+/* (part 163, MV3 of MANY_VS_ONE_RECON.md, the user's decisions Q1 / Q2) MANY VS ONE in 1P VS COM, automatic: once player
+   1 has CONFIRMED team A in the team select (side 0 done), team B (the COM) may have min(5, 6 - A's fighters): 1 vs 5,
+   1 vs 4, 2 vs 4, and 3 a side as before. Team B's members 3 / 4 play the slots team A leaves free (2, then 4: the layout
+   the engine of part 162 takes, bt3_match.c Bt3Match_SetRuntimeTeams). Limit (the engine of part 162 makes every slot but
+   0 a CPU with such a layout): while a second human plays on team A (a friend who joined), team B keeps its 3. Before
+   team A is confirmed team B shows its 3 slots, as before. Nothing changes in the other modes. BT3_NO_MANY=1 (testing) =
+   the old 3 a side. */
+extern s32 TeamSel_PortMemberCount(s32 side); /* menu_e_b.c */
+extern s32 TeamSel_PortSideDone(s32 side);    /* menu_e_b.c */
+s32 PortTt_SlotCtrl(s32 f);
+static s32 PortTt_ManyOn(void) {
+    static s32 off = -1;
+    if (off < 0) {
+        off = getenv("BT3_NO_MANY") != NULL && atoi(getenv("BT3_NO_MANY")) != 0;
+    }
+    if (off || !PortTt_TeamActive() || gPortTtFight / TT_ROWS != 0) {
+        return 0;
+    }
+    return !(getenv("BT3_TT_1PCOM_MAX") != NULL && atoi(getenv("BT3_TT_1PCOM_MAX")) == 2);
+}
+
+/* (part 163) team B's most once team A is confirmed: min(5, 6 - A's fighters); 3 while team A has a second human */
+static s32 PortTt_ManyMax(void) {
+    s32 a = TeamSel_PortMemberCount(0), f, humans = 0;
+    a = a < 1 ? 1 : a > 3 ? 3 : a;
+    for (f = 0; f < a; f++) { /* (team A's fighters: slots 0, 2, 4; a human = a controller, the leader's or a friend's) */
+        if (PortTt_SlotCtrl(2 * f) >= 0 && PortTt_SlotCtrl(2 * f) <= 3) {
+            humans++;
+        }
+    }
+    if (humans > 1) {
+        return 3;
+    }
+    return 6 - a < 5 ? 6 - a : 5;
+}
+
+/* (part 163) The fighter slot (0..5) that plays member m of side s, for the members a side has (count[0] / count[1]) and
+   the side of slot f: team A's members 0..2 = slots 0, 2, 4, team B's 0..2 = slots 1, 3, 5 (the parity rule); team B's
+   members 3 / 4 (more than 3 only in 1P VS COM, part 163) take team A's free slots in order (2, then 4). A slot no member
+   plays keeps its parity side / member (it then has no fighter: its member is past its side's count). */
+void PortTt_LayoutOf(const s32 *count, s32 f, s32 *side, s32 *member) {
+    s32 k;
+    *side = f & 1;
+    *member = f / 2;
+    if (count[1] <= 3 || (f & 1) || f / 2 < count[0]) {
+        return;
+    }
+    k = f / 2 - count[0];
+    if (3 + k < count[1]) {
+        *side = 1;
+        *member = 3 + k;
+    }
+}
+
+s32 PortTt_LayoutSlot(const s32 *count, s32 side, s32 member) {
+    s32 f, s, m;
+    for (f = 0; f < TT_SLOTS; f++) {
+        PortTt_LayoutOf(count, f, &s, &m);
+        if (s == side && m == member) {
+            return f;
+        }
+    }
+    return -1;
+}
+
+/* (part 163) The most members a side may ever show in this mode (the remembered picks loaded / kept: team B's 5 in
+   1P VS COM). */
+s32 PortTt_TeamMax(s32 side);
+s32 PortTt_TeamMaxEver(s32 side) {
+    return side == 1 && PortTt_ManyOn() ? 5 : PortTt_TeamMax(side);
+}
+
+/* (part 163) A friend's START may take team A's slot f now: always, until team A is confirmed; after that only a slot
+   team A plays, and only while team B's most is already 3 (a second human on team A keeps team B at 3: the join may not
+   take back slots team B was given). Else "Team full". */
+static s32 PortTt_JoinFits(s32 f) {
+    if (!PortTt_ManyOn() || !TeamSel_PortSideDone(0) || Bt3TagTeam_Side(f) != 0) {
+        return 1;
+    }
+    return Bt3TagTeam_Member(f) < TeamSel_PortMemberCount(0) && PortTt_ManyMax() <= 3;
+}
+
 /* The most members a side may choose (the slots shown), and the fewest it may end its team with. */
 s32 PortTt_TeamFfa(void);
 s32 PortTt_TeamMax(s32 side) {
     (void)side;
     if (!PortTt_TeamActive()) {
         return 5;
+    }
+    if (side == 1 && PortTt_ManyOn() && TeamSel_PortSideDone(0)) { /* (part 163, MV3) */
+        return PortTt_ManyMax();
     }
     /* (part 125b) the free-for-all too: two slots a bar (top: fighters 0 / 2 = controllers 1 / 3, bottom: fighters 1 / 3
        = controllers 2 / 4), each player its own; 2..4 fighters. (Part 125 capped the bottom bar at one while the top had
@@ -1024,7 +1109,8 @@ void PortTt_TeamJoinPoll(void) {
             Snd_PlaySe(1, 2);
             printf("bt3: ttmenu: player %d left slot %d (back to the COM)%c", (int)k + 1, (int)mine, 10);
         } else if (mine < 0) {
-            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0 && Bt3TagTeam_Member(f) < PortTt_TeamMax(Bt3TagTeam_Side(f))); f++) { /* (part 145: a slot the side shows) */
+            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0 && Bt3TagTeam_Member(f) < PortTt_TeamMax(Bt3TagTeam_Side(f))
+                                         && PortTt_JoinFits(f)); f++) { /* (part 145: a slot the side shows; part 163: team B's slots) */
             }
             if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (part 139: members 2 never, until E1) */
                 Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
@@ -1068,7 +1154,7 @@ void PortTt_TeamOverlay(void) {
             if (Bt3TagTeam_Side(f) != side) {
                 continue;
             }
-            free |= kTtJoinable[b][r][f] && sTtJoin[f] < 0;
+            free |= kTtJoinable[b][r][f] && sTtJoin[f] < 0 && PortTt_JoinFits(f); /* (part 163) */
         }
         if (sTtJoinSaid > 0 && sTtJoinSaidSide == side) {
             f32 a = sTtJoinSaid > 20 ? 1.0f : (f32)sTtJoinSaid / 20.0f;
@@ -1083,12 +1169,14 @@ void PortTt_TeamOverlay(void) {
 
 /* TeamSel_Run, the battle written: each side's leader human (control 0, its pad) or CPU (control 2), split screen (the
    views by who is human: bt3_tagteam.c), and the match setup's slots for the fight (Bt3Match_SetRuntime): a side of one
-   member has no fighter in its slot 2 / 3. count: the team select's sides' members; chara2 / costume2: the choices of
-   fighters 2..5 (index f - 2: fighter f = side f % 2, member f / 2; part 139: members 2 = fighters 4 / 5). */
-void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2, s32 levelSetting, s32 *handicap) {
+   member has no fighter in its slot 2 / 3. count: the team select's sides' members; memChara / memCostume: each side's
+   members' choices (index side * 5 + member, part 163: up to 5 a side; before, the choices of fighters 2..5). Each fighter
+   slot plays the member PortTt_LayoutOf gives it (the parity rule, or team B's members 3 / 4 on slots 2 / 4, part 163). */
+void PortTt_TeamBattle(const s32 *count, const s32 *memChara, const s32 *memCostume, s32 levelSetting, s32 *handicap) {
     extern void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level);
-    int ctrl[TT_SLOTS], chara[TT_SLOTS], costume[TT_SLOTS];
-    s32 f;
+    extern void Bt3Match_SetRuntimeTeams(const int *team);
+    int ctrl[TT_SLOTS], chara[TT_SLOTS], costume[TT_SLOTS], team[TT_SLOTS];
+    s32 f, uneven = 0;
 
     {   /* (part 125: the slots shown are the fighters: a member past PortTt_TeamMax is not one) */
         s32 i;
@@ -1097,15 +1185,21 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
         }
     }
     for (f = 0; f < TT_SLOTS; f++) {
-        s32 member = Bt3TagTeam_Member(f), fs = Bt3TagTeam_Side(f); /* (part 160: the team table) */
+        s32 member, fs;
+        PortTt_LayoutOf(count, f, &fs, &member); /* (part 163; the parity rule unless team B has more than 3) */
         ctrl[f] = PortTt_SlotCtrl(f) >= 0 ? PortTt_SlotCtrl(f) : 9;
-        chara[f] = f >= 2 && count[fs] > member ? chara2[f - 2] : -1;
-        costume[f] = f >= 2 ? costume2[f - 2] : 0;
+        chara[f] = f >= 2 && count[fs] > member ? memChara[fs * 5 + member] : -1;
+        costume[f] = f >= 2 && count[fs] > member ? memCostume[fs * 5 + member] : 0;
         if (f >= 2 && count[fs] <= member) {
             ctrl[f] = -1;
         }
         if (f >= 4 && ctrl[f] != -1 && !(f == 4 && sTtJoin[f] >= 0)) { /* (part 145: a player who joined as member 2 of team A keeps it: its own view) */
             ctrl[f] = 9; /* (part 139: members 2 are the COM until E1) */
+        }
+        team[f] = ctrl[f] != -1 ? fs : -1;
+        if (ctrl[f] != -1 && fs != (f & 1)) { /* (part 163) a slot team B takes from team A's: always the COM */
+            ctrl[f] = 9;
+            uneven = 1;
         }
     }
     for (f = 0; f < 2; f++) {
@@ -1116,6 +1210,9 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
         }
     }
     Bt3Match_SetRuntime(ctrl, chara, costume, levelSetting);
+    if (uneven) {
+        Bt3Match_SetRuntimeTeams(team); /* (part 163, MV3: the team table of the fight, bt3_match.c) */
+    }
     {
         extern void Bt3Match_SetRuntimeFfa(int on);
         Bt3Match_SetRuntimeFfa(PortTt_TeamFfa()); /* (part 125) */

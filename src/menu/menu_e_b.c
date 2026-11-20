@@ -38,7 +38,11 @@ extern void Port_MenuFill(int on);
 extern s32 PortTt_TeamActive(void);
 extern s32 PortTt_TeamMax(s32 side);
 extern s32 PortTt_TeamMin(s32 side);
-extern void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2, s32 levelSetting, s32 *handicap);
+extern void PortTt_TeamBattle(const s32 *count, const s32 *memChara, const s32 *memCostume, s32 levelSetting, s32 *handicap);
+/* (part 163, MV3) team B up to 5 in 1P VS COM once team A is confirmed (port_ttmenu.c): the fighter slot of a member, the
+   most a side may ever show (its remembered picks) */
+extern s32 PortTt_LayoutSlot(const s32 *count, s32 side, s32 member);
+extern s32 PortTt_TeamMaxEver(s32 side);
 extern void Bt3Match_ClearRuntime(void);
 extern int Port_Setting(const char *name, int def);
 extern void Port_SettingSave(const char *name, int value);
@@ -57,6 +61,16 @@ s32 TeamSel_PortMemberCount(s32 side) {
     return gTeamSel != NULL && side >= 0 && side < TEAMSEL_SIDES ? gTeamSel->side[side]->memberCount : 0;
 }
 
+/* (part 163, MV3) 1 while a side's team is confirmed (END pressed: the other side, or the stage, is being chosen) */
+s32 TeamSel_PortSideDone(s32 side) {
+    return gTeamSel != NULL && side >= 0 && side < TEAMSEL_SIDES && gTeamSel->side[side] != NULL &&
+           gTeamSel->side[side]->state == TEAMSEL_ST_DONE;
+}
+
+/* (part 163) the team bar slots the port hid (TeamSel_Draw), a bit per slot and side: shown again when the side's most
+   grows (team B's slots 3 / 4 once team A is confirmed with 1 or 2 fighters) */
+static s32 sPortTsHidden[TEAMSEL_SIDES];
+
 static void TeamSel_PortTtKey(char *out, s32 side, s32 j, s32 k) {
     sprintf(out, "tt_ts%d%d_%s", (int)side, (int)j, kTsTtKey[k]);
 }
@@ -71,7 +85,7 @@ static void TeamSel_PortTtLoad(void) {
             memset(&gTeamSel->side[i]->member[j], 0, sizeof(TsMember));
             gTeamSel->side[i]->member[j].col = i;
             gTeamSel->side[i]->member[j].chara = -1;
-            if (j >= PortTt_TeamMax(i)) {
+            if (j >= PortTt_TeamMaxEver(i)) { /* (part 163: team B's 5 in 1P VS COM) */
                 continue;
             }
             for (k = 0; k < TS_TT_KEYS; k++) {
@@ -96,7 +110,7 @@ static void TeamSel_PortTtSave(void) {
     s32 i, j, k, v[TS_TT_KEYS];
 
     for (i = 0; i < TEAMSEL_SIDES; i++) {
-        for (j = 0; j < PortTt_TeamMax(i) && j < TS_MEMBER_MAX; j++) {
+        for (j = 0; j < PortTt_TeamMaxEver(i) && j < TS_MEMBER_MAX; j++) { /* (part 163: team B's 5 in 1P VS COM) */
             v[0] = gTeamSel->side[i]->member[j].col;
             v[1] = gTeamSel->side[i]->member[j].row;
             v[2] = gTeamSel->side[i]->member[j].form;
@@ -842,6 +856,7 @@ void TeamSel_Init(s32 section) {
     *(TsTeam *)gTeamSel->side[1] = gTsProgress->team[1];
 #ifdef PORT
     Bt3Match_ClearRuntime(); /* (part 121: a fight of the Tag Team menu is set up again here, or the game's own is) */
+    sPortTsHidden[0] = sPortTsHidden[1] = 0; /* (part 163: a new screen, every slot shown) */
     if (PortTt_TeamActive()) {
         TeamSel_PortTtLoad();
     }
@@ -1490,6 +1505,16 @@ void TeamSel_Draw(void) {
                 sprintf(name, "mc_team_%d", j);
                 Flash_FindLabel(flash, NULL, name, &ref);
                 Flash_ClipSetFlags(flash, &ref, 2, 0);
+                sPortTsHidden[i] |= 1 << j; /* (part 163) */
+            }
+            for (j = 0; j < PortTt_TeamMax(i) && j < TS_MEMBER_MAX; j++) {
+                if (sPortTsHidden[i] & (1 << j)) { /* (part 163, MV3) a slot hidden before and shown now (team B's 4th / 5th
+                                                      once team A is confirmed with 1 / 2 fighters): visible again */
+                    sprintf(name, "mc_team_%d", j);
+                    Flash_FindLabel(flash, NULL, name, &ref);
+                    Flash_ClipSetFlags(flash, &ref, 2, 1);
+                    sPortTsHidden[i] &= ~(1 << j);
+                }
             }
         }
     }
@@ -2578,15 +2603,28 @@ s32 TeamSel_Run(s32 section) {
                side's leader on its pad or the CPU, its partner (member 1) the match setup's slot 2 / 3 */
             /* (part 139) members 1 / 2 = fighters 2..5 (index f - 2; fighter f = side f % 2, member f / 2); count up to
                the side's slots (PortTt_TeamMax: 3 in "3 vs 3") */
-            s32 count[2], chara2[4], costume2[4];
+            /* (part 163, MV3) each side's members, up to 5 (index side * 5 + member): team B's members 3 / 4 in 1P VS COM
+               (port_ttmenu.c PortTt_TeamBattle gives each fighter slot its member) */
+            s32 count[2], memChara[TEAMSEL_SIDES * TS_MEMBER_MAX], memCostume[TEAMSEL_SIDES * TS_MEMBER_MAX];
 
             for (i = 0; i < TEAMSEL_SIDES; i++) {
                 count[i] = gTeamSel->side[i]->memberCount < PortTt_TeamMax(i) ? gTeamSel->side[i]->memberCount : PortTt_TeamMax(i);
             }
-            for (i = 0; i < 4; i++) {
-                s32 s = Bt3TagTeam_Side(i + 2), m = Bt3TagTeam_Member(i + 2); /* (part 160: fighter i + 2, the team table) */
-                chara2[i] = count[s] > m ? gTeamSel->side[s]->member[m].chara : -1;
-                costume2[i] = count[s] > m ? gTeamSel->side[s]->member[m].color : 0;
+            for (i = 0; i < TEAMSEL_SIDES; i++) {
+                for (j = 0; j < TS_MEMBER_MAX; j++) {
+                    memChara[i * TS_MEMBER_MAX + j] = count[i] > j ? gTeamSel->side[i]->member[j].chara : -1;
+                    memCostume[i * TS_MEMBER_MAX + j] = count[i] > j ? gTeamSel->side[i]->member[j].color : 0;
+                }
+            }
+            if (getenv("BT3_TRACE_TTMENU") != NULL) { /* (part 163, testing) what the select shows, side by side */
+                for (i = 0; i < TEAMSEL_SIDES; i++) {
+                    printf("bt3: ttmenu: select result: side %d %d of %d:", (int)i, (int)count[i], (int)PortTt_TeamMax(i));
+                    for (j = 0; j < count[i]; j++) {
+                        printf(" m%d chara %d color %d slot %d", (int)j, (int)gTeamSel->side[i]->member[j].chara,
+                               (int)gTeamSel->side[i]->member[j].color, (int)PortTt_LayoutSlot(count, i, j));
+                    }
+                    printf("%c", 10);
+                }
             }
             {   /* (part 148, the user) the Tag Team time list (180 / 240 / 360 / 480 / infinite, tt_time), not the duel's */
                 extern s32 PortTt_TimeRule(void);
@@ -2597,15 +2635,19 @@ s32 TeamSel_Run(s32 section) {
             }
             BattleSetup_SetRule(1, 0, bgm, timeLimit, gSaveData->rule[2], gTeamSel->stage->stage,
                                 gSaveData->rule[5] ^ 1);
-            PortTt_TeamBattle(count, chara2, costume2, gSaveData->rule[1], handicap);
+            PortTt_TeamBattle(count, memChara, memCostume, gSaveData->rule[1], handicap);
             for (i = 0; i < TEAMSEL_SIDES; i++) {
                 for (j = 0; j < count[i]; j++) {
                     {   /* (part 141, testing) BT3_TEST_ZITEM<f>=id,id,... (1-based item ids, up to 8): fighter f's member gets
                            these items as if its plate had them (a save without item sets can test fighters 2..5's Z Items) */
                         extern int Bt3Match_TestItems(int f, unsigned short *out); /* port/src/bt3_match.c (host strings) */
-                        if (Bt3Match_TestItems(i + 2 * j, (unsigned short *)&gTeamSel->side[i]->member[j].items) >= 0) {
+                        s32 tf = PortTt_LayoutSlot(count, i, j); /* (part 163: the member's fighter slot; i + 2j by parity) */
+                        if (tf < 0) {
+                            tf = i + 2 * j;
+                        }
+                        if (Bt3Match_TestItems(tf, (unsigned short *)&gTeamSel->side[i]->member[j].items) >= 0) {
                             printf("bt3: zitem: test: fighter %d (side %d member %d) items set from BT3_TEST_ZITEM%d%c",
-                                   (int)(i + 2 * j), (int)i, (int)j, (int)(i + 2 * j), 10);
+                                   (int)tf, (int)i, (int)j, (int)tf, 10);
                         }
                     }
                     BattleSetup_SetMember(i, j, gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color,

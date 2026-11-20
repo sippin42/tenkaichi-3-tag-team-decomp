@@ -1979,6 +1979,22 @@ s32 BtlSeqEnd_Update(BtlSeqWaitCtx *ctx) {
                 BattleResult_Set(BTL_RESULT_ABORT, 0x10000);
             }
         }
+        {   /* (part 163, testing) BT3_TEST_RESULT=<reason>: the result menu picks the item of that reason by itself, once
+               (16 = "Return to Character Select", menu_a_b.c Progress_Main; a recorded D-pad Down is not taken there) */
+            extern char *getenv(const char *);
+            extern s32 atoi(const char *);
+            extern int printf(const char *, ...);
+            extern void BattleResult_Set(s32 flags, s32 reason);
+            static s32 pick = -2;
+            if (pick == -2) {
+                pick = getenv("BT3_TEST_RESULT") != NULL ? atoi(getenv("BT3_TEST_RESULT")) : 0;
+            }
+            if (pick > 0 && !BattleResult_IsAborted()) {
+                printf("bt3: test: result menu item of reason %d%c", (int)pick, 10);
+                BattleResult_Set(BTL_RESULT_ABORT, pick);
+                pick = 0;
+            }
+        }
 #endif
         PauseMenu_Update(BtlPause_GetMenuPad(), 1);
         PauseMenu_Draw();

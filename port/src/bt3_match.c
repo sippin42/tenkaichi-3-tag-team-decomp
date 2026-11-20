@@ -374,6 +374,10 @@ int Bt3Match_NoAi(int f) {
    online. Not game state: it is fixed for the whole fight, as BT3_MATCH's is (set in the menus, before it). */
 extern void Bt3TagTeam_PortMatchChanged(void); /* bt3_tagteam.c */
 static int sRuntimeLevel = 2;
+/* (part 163, MV3) the Tag Team menu's team layout (1P VS COM, team B of 4 / 5: Bt3Match_SetRuntimeTeams), as sTeam is for
+   BT3_TEAMS; off (the parity rule) for every other fight of the menu */
+static signed char sRuntimeTeam[TT_FIGHTER_MAX];
+static int sRuntimeTeamsOn;
 
 void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level) {
     extern int Port_NetSession(void);
@@ -407,6 +411,7 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
         }
     }
     sRuntimeLevel = level;
+    sRuntimeTeamsOn = 0; /* (part 163: the parity rule unless Bt3Match_SetRuntimeTeams follows) */
     sOn = 1;
     sRuntime = 1;
     Bt3TagTeam_PortMatchChanged();
@@ -419,12 +424,80 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
     }
 }
 
+/* (part 163, MV3 of MANY_VS_ONE_RECON.md) The Tag Team menu's 1P VS COM with team B of 4 / 5 (src/menu/port_ttmenu.c
+   PortTt_TeamBattle), right after Bt3Match_SetRuntime: each slot's team (0 A, 1 B, -1 no fighter), team B's members 3 / 4
+   on team A's free slots 2 / 4. The same rules as BT3_TEAMS (Match_ApplyTeams): slot 0 leads team A, slot 1 team B, each
+   team fills its own slots in order, only team B takes slots of the other parity and only after its own 1, 3, 5; every
+   slot but 0 is the COM (the menu keeps team B at 3 while team A has a second human). Refused (log line): the parity
+   rule stays. The fight's team table is built from it (bt3_tagteam.c Bt3TagTeam_BuildTeams, Bt3Match_TeamOf). */
+void Bt3Match_SetRuntimeTeams(const int *team) {
+    extern int Port_NetSession(void);
+    int i, s, t, gap, borrowed = 0;
+    const char *why = 0;
+    if (!sRuntime || Port_NetSession()) {
+        return;
+    }
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        if ((sCtrl[i] == MATCH_NONE) != (team[i] < 0) || team[i] > 1) {
+            why = "a slot's team and fighter disagree";
+        }
+    }
+    if (why == 0 && (team[0] != 0 || team[1] != 1)) {
+        why = "slot 0 leads team A and slot 1 team B";
+    }
+    for (t = 0; t < 2 && why == 0; t++) {
+        for (s = t, gap = 0; s < TT_FIGHTER_MAX; s += 2) {
+            if (team[s] == t) {
+                if (gap) {
+                    why = "a team fills its own slots in order (A: 0, 2, 4; B: 1, 3, 5)";
+                }
+            } else {
+                gap = 1;
+            }
+        }
+    }
+    for (s = 0; s < TT_FIGHTER_MAX && why == 0; s++) {
+        if (team[s] >= 0 && team[s] != s % 2) {
+            borrowed++;
+            if (team[s] == 0) {
+                why = "only team B takes slots of the other parity";
+            } else if (team[1] != 1 || team[3] != 1 || team[5] != 1) {
+                why = "team B takes slots 2 / 4 only after its own 1, 3 and 5";
+            }
+        }
+    }
+    if (why != 0 || borrowed == 0) {
+        printf("bt3: match: Tag Team menu: team layout refused: %s; the parity rule stays%c", why != 0 ? why : "no slot borrowed", 10);
+        return;
+    }
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        sRuntimeTeam[i] = (signed char)(team[i] >= 0 ? team[i] : i % 2);
+        if (i != 0 && sCtrl[i] >= 0 && sCtrl[i] <= 3) {
+            printf("bt3: match: slot %d cannot be a player with this team layout (only slot 0): CPU%c", i, 10);
+            sCtrl[i] = MATCH_CPU;
+        }
+    }
+    sRuntimeTeamsOn = 1;
+    Bt3TagTeam_PortMatchChanged();
+    printf("bt3: match: Tag Team menu: team layout");
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        printf(" %c", team[i] < 0 ? '-' : team[i] ? 'B' : 'A');
+    }
+    printf(" (team B takes slots of the other parity): slot 2 %d (chara %d), slot 4 %d (chara %d)%c",
+           sCtrl[2] == MATCH_CPU ? 9 : sCtrl[2] == MATCH_NONE ? -1 : sCtrl[2], sChara[2],
+           sCtrl[4] == MATCH_CPU ? 9 : sCtrl[4] == MATCH_NONE ? -1 : sCtrl[4], sChara[4], 10);
+}
+
 void Bt3Match_ClearRuntime(void) {
     if (sRuntime) {
         sRuntime = 0;
         sOn = 0;
         sRuntimeLevel = 2;
+        sRuntimeTeamsOn = 0; /* (part 163) */
         Bt3TagTeam_PortMatchChanged();
+        /* (part 163) the team table back to the parity rule for the menus (the team select reads it: a 1 vs 5 of the menu
+           left an uneven table behind; the next fight builds its own in BattleSetup_FinishEx) */
+        Bt3TagTeam_BuildTeams();
     }
 }
 
@@ -464,8 +537,11 @@ int Bt3Match_CpuSetting(void) {
 }
 
 /* (part 162, MV2) Slot f's team in a team layout other than the parity rule (Match_ApplyTeams), -1 without one (every
-   other fight, the Tag Team menu's included: its fights keep the parity rule until MV3). */
+   other fight). (part 163, MV3) The Tag Team menu's fights: its layout (Bt3Match_SetRuntimeTeams), else -1. */
 int Bt3Match_TeamOf(int f) {
+    if (Bt3Match_Active() && sRuntime) {
+        return sRuntimeTeamsOn && f >= 0 && f < TT_FIGHTER_MAX ? sRuntimeTeam[f] : -1;
+    }
     return Bt3Match_Active() && !sRuntime && sTeamsOn && f >= 0 && f < TT_FIGHTER_MAX ? sTeam[f] : -1;
 }
 
