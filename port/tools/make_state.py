@@ -76,7 +76,12 @@ def linux_map(text):
             continue
         # an input section: " name addr size object", or the name alone with the rest on the next line
         parts = l.split()
-        if len(parts) == 1 and i < len(lines):
+        # (only when the next line IS that rest: it starts with the address. A one-word line can also be a pattern of
+        # the linker script, " *(COMMON)", and the input section on the line after it is a line of its own: taking it
+        # as the pattern's rest lost it. The first COMMON variable of the Linux build, sPortWinShow (btl_char_ctl_d.c,
+        # the fighter whose final scene plays), was left out of the state that way: SYNCTEST's bursts at the start of
+        # the win / defeat scenes, part 159.)
+        if len(parts) == 1 and i < len(lines) and lines[i].split()[:1] and lines[i].split()[0].startswith("0x"):
             parts += lines[i].split()
             i += 1
         if len(parts) < 4 or not parts[1].startswith("0x") or not parts[2].startswith("0x"):
