@@ -38,6 +38,7 @@
 
 /* the game's and the port's functions read here (all read only) */
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_Ffa(void), Bt3TagTeam_Absent(int f), Bt3TagTeam_RealFighterCount(void);
+extern int Bt3TagTeam_Uneven(void); /* (part 162) */
 extern int Bt3TagTeam_GetOpponent(int f);
 extern int Bt3Match_Active(void), Bt3Match_FromEnv(void), Bt3Match_Present(int f), Bt3Match_Pad(int f), Bt3Match_IsHuman(int f);
 extern int Bt3Match_Chara(int f), Bt3Match_Costume(int f), Bt3Match_NoAi(int f), Bt3Match_CpuSetting(void);
@@ -787,6 +788,19 @@ void Bt3TtRec_LoopTop(void) {
         sCur = 0;
     }
     if (!Bt3TagTeam_Enabled() || !fight) {
+        return;
+    }
+    if (Bt3TagTeam_Uneven()) {
+        /* (part 162, MV2) a fight of an uneven team table (1 vs 5 / 1 vs 4 / BT3_TEAMS) is NOT recorded: this format's header
+           has no team table, so its replay would rebuild the parity rule's teams and play another fight. The header must
+           store the table first (the user's decision; MANY_VS_ONE_RECON.md section 9: slot[f][8..9] and a TTREC_VERSION
+           bump). "View Replay Data" / "Save Replay Data" then have no Tag Team recording of this fight. */
+        static int said;
+        if (!said) {
+            said = 1;
+            printf("bt3: ttrec: this fight is not recorded: its team table is not the parity rule's (1 vs 5 / 1 vs 4), which "
+                   "the replay format cannot store yet%c", 10);
+        }
         return;
     }
     tick = !(info & 2) && ((info & 1) || st == 2 || st == 3);

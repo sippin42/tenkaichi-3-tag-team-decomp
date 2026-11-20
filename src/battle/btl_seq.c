@@ -1236,6 +1236,7 @@ s32 BtlSeqWinTalk_Enter(BtlSeqTalkCtx *ctx) {
    shows the team's two fighters, leader then partner (a fighter is "disintegrated" = not shown: not detectable, only
    knocked-out ones are in the defeat). Tag Team off or no pair: as before. Steps 20..24 are the second scene. */
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_HasPair(int side), Bt3TagTeam_IsOut(int i), Bt3TagTeam_GetRealObjId(int f);
+extern int Bt3TagTeam_Uneven(void), Bt3TagTeam_FighterAt(int t, int m); /* (part 162) */
 extern void BtlChar_PortWinShow(void *chr), BtlChar_PortWinClear(void);
 extern void *BtlChar_Get(s32 i);
 /* (part 133, the 3 vs 3) The team's fighters that appear, in fighter order (the leader, member 1, member 2): a win shows
@@ -1246,6 +1247,22 @@ static s32 BtlSeq_PortNth(BtlSeqTalkCtx *ctx, s32 n) {
     extern int Bt3TagTeam_Absent(int f);
     s32 team = ctx->side[0], f, k = 0;
     if (!Bt3TagTeam_Enabled() || team < 0 || team > 1 || !Bt3TagTeam_HasPair(team)) {
+        return n == 0 ? team : -1;
+    }
+    if (Bt3TagTeam_Uneven()) {
+        /* (part 162, MV2) an uneven table: the side's members in MEMBER order (team B of a 1 vs 5: fighters 1, 3, 5, 2, 4),
+           at most 3 scenes (steps 0 / 20 / 30, the user's decision Q9). In 1P VS COM only the human's side has scenes: a
+           win shows its fighters standing, a loss (BattleResult_IsPlayerWin 0) its defeat scene, never the CPUs' win. */
+        s32 m;
+        for (m = 0; m < 5; m++) {
+            f = Bt3TagTeam_FighterAt(team, m);
+            if (f < 0 || f >= BtlChar_GetCount() || Bt3TagTeam_Absent(f) || (BtlSeq_IsWin() && Bt3TagTeam_IsOut(f))) {
+                continue;
+            }
+            if (k++ == n) {
+                return f;
+            }
+        }
         return n == 0 ? team : -1;
     }
     for (f = 0; f < 6 && (f < 4 || f < BtlChar_GetCount()); f++) { /* (part 160: the side table) */

@@ -630,7 +630,8 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         res->sndChara[1] = File_Request3(BattleSide_GetStartChara(1) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
 #ifdef PORT
         for (side = 0; side < TT_FIGHTER_MAX - 2; side++) { /* ([fighter - 2]; part 130: members 2 of a 3 vs 3 too) */
-            s32 f = side + 2, ch = Bt3TagTeam_Member(f) < 2 ? Bt3TagTeam_Char2(Bt3TagTeam_Side(f)) : Bt3TagTeam_Char3(Bt3TagTeam_Side(f)); /* (part 160) */
+            s32 f = side + 2, ch = Bt3TagTeam_Member(f) < 2 ? Bt3TagTeam_Char2(Bt3TagTeam_Side(f)) : Bt3TagTeam_Member(f) == 2 ? Bt3TagTeam_Char3(Bt3TagTeam_Side(f))
+                                                                         : Bt3TagTeam_MemberChara(Bt3TagTeam_Side(f), Bt3TagTeam_Member(f)); /* (part 160; part 162: members 3 / 4) */
             sPortSndChara2[side] = NULL;
             if (f < BTLLOAD_FIGHTERS && Bt3TagTeam_HasMember(f) && ch >= 0) {
                 sPortSndChara2[side] = File_Request3(ch + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
@@ -2152,6 +2153,24 @@ void BattleSetup_FinishEx(s32 wide) {
                         side->memberCount = 3;
                     }
                 }
+                if (Bt3TagTeam_Uneven()) { /* (part 162, MV2) an uneven table: members 3 / 4 (team B's borrowed slots 2 / 4),
+                                              each after the one before it, the same CPU level; the cap is the team's size */
+                    s32 k;
+                    for (k = 3; k < 5; k++) {
+                        s32 ck = Bt3TagTeam_MemberChara(i, k);
+                        if (ck >= 0 && side->memberCount >= k) {
+                            extern s32 CpuLevel_FromSetting(u32 setting);
+                            extern int Bt3Match_CpuSetting(void);
+                            BattleItemSet keepK;
+                            BattleItemSet *itemsK = BtlMember_PortKeepItems(side, k, ck, Bt3TagTeam_MemberCostume(i, k), &keepK);
+                            BattleSetup_SetMember(i, k, ck, Bt3TagTeam_MemberCostume(i, k), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, itemsK);
+                            if (side->memberCount < k + 1) {
+                                side->memberCount = k + 1;
+                            }
+                        }
+                    }
+                    cap = Bt3TagTeam_TeamSize(i) < 1 ? 1 : Bt3TagTeam_TeamSize(i) > 5 ? 5 : Bt3TagTeam_TeamSize(i);
+                }
                 if (side->memberCount > cap) {
                     side->memberCount = cap;
                 }
@@ -2162,7 +2181,7 @@ void BattleSetup_FinishEx(s32 wide) {
             extern int Bt3Match_FromEnv(void), Bt3Match_TestItems(int f, unsigned short *out);
             if (Bt3Match_FromEnv()) {
                 for (i = 0; i < 2; i++) {
-                    for (j = 0; j < SETUP()->sides[i].memberCount && j < 3; j++) {
+                    for (j = 0; j < SETUP()->sides[i].memberCount && j < (Bt3TagTeam_Uneven() ? 5 : 3); j++) { /* (part 162: 5) */
                         m = &SETUP()->sides[i].members[j];
                         if (Bt3Match_TestItems(Bt3TagTeam_FighterAt(i, j), /* (part 160) */ (unsigned short *)&m->items) >= 0) {
                             s32 ai = m->aiType;

@@ -183,7 +183,7 @@ void BtlChar_Place(BtlCtlChr *chr, Vec4 *pos, Vec4 *rot, s32 area) {
 
 #ifdef PORT
 extern int Bt3TagTeam_Enabled(void);
-extern int Bt3TagTeam_Team(int f), Bt3TagTeam_FighterAt(int t, int m); /* (part 160) */
+extern int Bt3TagTeam_Team(int f), Bt3TagTeam_FighterAt(int t, int m), Bt3TagTeam_Member(int f); /* (part 160; 162) */
 /* Part 54 (owner): the team's second fighter (fighter 2 / 3) does not start on the leader's spot: it stands to the leader's
    RIGHT (fighter 2) or LEFT (fighter 3, so that 2 and 3 face each other), `gap` units away: 2.4 times the two bodies' radii, at
    least 60 (room for two giants of a team). Fighters 0 / 1 and Tag Team off: unchanged. */
@@ -195,6 +195,15 @@ static s32 BtlChar_PortSpread(BtlCtlChr *chr, Vec4 *pos, Vec4 *rot) {
         f32 sign = (f == 2 || f == 5) ? 1.0f : -1.0f;
         if (gap < 60.0f) {
             gap = 60.0f;
+        }
+        if (Bt3TagTeam_Member(f) >= 3) {
+            /* (part 162, MV2: members 3 / 4 of an uneven table, team B's borrowed fighters 2 / 4 in a 1 vs 5) a second row:
+               one gap BEHIND the leader (away from where it faces), half a gap to the side of member 1 (member 3) or of
+               member 2 (member 4): between the leader and its flank, never on anyone's spot. Members 0..2 as before. */
+            f32 side = ((Bt3TagTeam_Member(f) == 3) == (Bt3TagTeam_Team(f) == 0)) ? 1.0f : -1.0f;
+            pos->x += Mathf_Cos(rot->y) * gap * 0.5f * side - Mathf_Sin(rot->y) * gap;
+            pos->z -= Mathf_Sin(rot->y) * gap * 0.5f * side + Mathf_Cos(rot->y) * gap;
+            return 1;
         }
         pos->x += Mathf_Cos(rot->y) * gap * sign;
         pos->z -= Mathf_Sin(rot->y) * gap * sign;

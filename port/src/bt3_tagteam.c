@@ -69,14 +69,86 @@ int Bt3TagTeam_Ffa(void) {
 static signed char sTtTeam[TT_FIGHTER_MAX] = {0, 1, 0, 1, 0, 1};
 static signed char sTtSide[TT_FIGHTER_MAX] = {0, 1, 0, 1, 0, 1};
 static signed char sTtMember[TT_FIGHTER_MAX] = {0, 0, 1, 1, 2, 2};
+/* (part 162, MV2) 1 when the table is not the parity rule's (a team takes slots of the other parity: BT3_MATCH=1v5 /
+   1v4 / BT3_TEAMS, bt3_match.c Match_ApplyTeams), and each team's fighters (members 0..n-1). 0 / 3 / 3 for the parity
+   rule. Built with the table, fixed for the fight. */
+static int sTtUneven;
+static int sTtSize[2] = {3, 3};
 
 void Bt3TagTeam_BuildTeams(void) {
-    int f;
+    extern int Bt3Match_TeamOf(int f);
+    int f, t, n;
+    sTtUneven = 0;
+    sTtSize[0] = sTtSize[1] = 3;
     for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (the parity layout: team A = 0, 2, 4, team B = 1, 3, 5, leaders 0 / 1) */
         sTtTeam[f] = (signed char)(f % 2);
         sTtSide[f] = (signed char)(f % 2);
         sTtMember[f] = (signed char)(f / 2);
     }
+    if (!Bt3TagTeam_Enabled() || Bt3TagTeam_Ffa() || Bt3Match_TeamOf(0) < 0) {
+        return;
+    }
+    /* (part 162) a team layout of the match setup: team = side = the slot's team; members: the team's own-parity slots
+       first, in slot order (they keep the members the parity rule gives them), then the slots it takes from the other
+       parity, in slot order (members 3 / 4 of team B: fighters 2 / 4). A slot without a fighter keeps the parity values:
+       Match_ApplyTeams lets only team B borrow, after its own three, so such a slot is one of team A's past A's last member
+       (Bt3TagTeam_HasMember 0 for it, as in a 2 vs 3 of the parity rule). */
+    sTtUneven = 1;
+    for (t = 0; t < 2; t++) {
+        n = 0;
+        for (f = t; f < TT_FIGHTER_MAX; f += 2) {
+            if (Bt3Match_Present(f) && Bt3Match_TeamOf(f) == t) {
+                sTtMember[f] = (signed char)n++;
+            }
+        }
+        for (f = 1 - t; f < TT_FIGHTER_MAX; f += 2) {
+            if (Bt3Match_Present(f) && Bt3Match_TeamOf(f) == t) {
+                sTtTeam[f] = (signed char)t;
+                sTtSide[f] = (signed char)t;
+                sTtMember[f] = (signed char)n++;
+            }
+        }
+        sTtSize[t] = n;
+    }
+    {
+        extern int printf(const char *, ...);
+        printf("bt3: teams: uneven table:");
+        for (f = 0; f < TT_FIGHTER_MAX; f++) {
+            printf(" %d=%c%d%s", f, sTtTeam[f] ? 'B' : 'A', (int)sTtMember[f], Bt3TagTeam_Absent(f) ? "(none)" : "");
+        }
+        printf(" (team A %d, team B %d)%c", sTtSize[0], sTtSize[1], 10);
+    }
+}
+
+/* (part 162) 1 with a team table other than the parity rule's (MV2: 1 vs 5 / 1 vs 4 / BT3_TEAMS). */
+int Bt3TagTeam_Uneven(void) {
+    return sTtUneven;
+}
+
+/* (part 162) How many fighters team t has (its members), with an uneven table; 3 otherwise (the old cap). */
+int Bt3TagTeam_TeamSize(int t) {
+    return t >= 0 && t < 2 ? sTtSize[t] : 0;
+}
+
+/* (part 162, MV2) The clash slots (btl_char_flag_clash.c ClashPair / ClashSlotCount): with the parity rule slot s is
+   anchored on member s of team A (fighters 0 / 2 / 4) and there are parityCount slots, as before. With an uneven table
+   the anchors are the members of the SMALLER team (team A when equal) and there is one slot per such member (at most 3):
+   every clash has one fighter of each team, so each fighter of the smaller team is in at most one of them and no two
+   slots can hold the same pair (in a 1 vs 5 one slot, anchored on the human, whose clashes are every clash there is). */
+int Bt3TagTeam_ClashAnchor(int slot) {
+    if (!sTtUneven) {
+        return Bt3TagTeam_FighterAt(0, slot);
+    }
+    return Bt3TagTeam_FighterAt(sTtSize[0] <= sTtSize[1] ? 0 : 1, slot);
+}
+
+int Bt3TagTeam_ClashSlots(int parityCount) {
+    int n;
+    if (!sTtUneven) {
+        return parityCount;
+    }
+    n = sTtSize[0] <= sTtSize[1] ? sTtSize[0] : sTtSize[1];
+    return n < 1 ? 1 : n > 3 ? 3 : n;
 }
 
 int Bt3TagTeam_Team(int f) {
@@ -92,15 +164,16 @@ int Bt3TagTeam_Member(int f) {
 }
 
 /* The fighter that is member m of team t (the first in fighter order); with no such fighter in the table, the parity
-   rule's slot t + 2 * m (what the callers computed before part 160). */
+   rule's slot t + 2 * m (what the callers computed before part 160). (part 162) With an uneven table, -1 instead: there
+   t + 2 * m can be a fighter of the OTHER team (1 vs 5: member 1 of team A would be fighter 2, a CPU of team B). */
 int Bt3TagTeam_FighterAt(int t, int m) {
     int f;
     for (f = 0; f < TT_FIGHTER_MAX; f++) {
-        if (sTtTeam[f] == t && sTtMember[f] == m) {
+        if (sTtTeam[f] == t && sTtMember[f] == m && !(sTtUneven && Bt3TagTeam_Absent(f))) {
             return f;
         }
     }
-    return t + 2 * m;
+    return sTtUneven ? -1 : t + 2 * m;
 }
 
 /* 1 when fighters a and b are enemies: of different teams (the team table), or any two different fighters in the
@@ -1083,6 +1156,24 @@ void Bt3TagTeam_ResetTargets(void) {
     }
 }
 
+/* (part 162, MV2) With an uneven team table: fighter i's enemy by rank -- the other team's member of i's own member number
+   when it stands (a valid enemy: present, not knocked out), else the other team's members in member order, the first one
+   standing; -1 when none stands. `skip`: a fighter not to answer (-1 none). Used by GetOpponent and FallbackEnemy. */
+static int Bt3TagTeam_ValidEnemy(int i, int t);
+static int Bt3TagTeam_RankedEnemy(int i, int skip) {
+    int other = 1 - Bt3TagTeam_Team(i), m, k = Bt3TagTeam_FighterAt(other, Bt3TagTeam_Member(i));
+    if (k != skip && Bt3TagTeam_ValidEnemy(i, k)) {
+        return k;
+    }
+    for (m = 0; m < 5; m++) {
+        k = Bt3TagTeam_FighterAt(other, m);
+        if (k != skip && Bt3TagTeam_ValidEnemy(i, k)) {
+            return k;
+        }
+    }
+    return -1;
+}
+
 int Bt3TagTeam_GetOpponent(int fighterIndex) {
     int side, other, sameSlot, otherSlot;
 
@@ -1107,6 +1198,13 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
             }
         }
         return (fighterIndex + 1) % (n > 1 ? n : 2);
+    }
+    if (sTtUneven && fighterIndex >= 0 && fighterIndex < TT_FIGHTER_MAX) {
+        /* (part 162, MV2) an uneven table: the same rank rule by MEMBER -- the enemy of my member number standing, else
+           the other team's members in member order -- so in a 1 vs 5 the human faces team B's leader first and every CPU
+           faces the human (the user's decision Q8: all of them attack at once); all down: the other team's leader */
+        int k = Bt3TagTeam_RankedEnemy(fighterIndex, -1);
+        return k >= 0 ? k : Bt3TagTeam_FighterAt(1 - Bt3TagTeam_Team(fighterIndex), 0);
     }
     /* (part 160: teams and ranks from the team table; the rank rule itself -- leader, member 1, member 2 -- is the old
        slot layout's, generalized in MV2) */
@@ -1215,6 +1313,21 @@ int Bt3TagTeam_Char3(int side) {
 
 int Bt3TagTeam_Costume3(int side) {
     return side >= 0 && side <= 1 && Bt3Match_Active() ? Bt3Match_Costume(Bt3TagTeam_FighterAt(side, 2)) : 0; /* (part 160) */
+}
+
+/* (part 162, MV2) The character / costume of member m (3 / 4) of a side with an uneven table: the match setup's slot of
+   that member (bt3_match.c), -1 / 0 when it has none. Members 1 / 2 stay Char2 / Char3 (the settings hook included). */
+int Bt3TagTeam_MemberChara(int side, int m) {
+    int f;
+    if (!Bt3TagTeam_Enabled() || side < 0 || side > 1 || !Bt3Match_Active() || !sTtUneven) {
+        return -1;
+    }
+    f = Bt3TagTeam_FighterAt(side, m);
+    return Bt3Match_Present(f) ? Bt3Match_Chara(f) : -1;
+}
+
+int Bt3TagTeam_MemberCostume(int side, int m) {
+    return side >= 0 && side <= 1 && Bt3Match_Active() && sTtUneven ? Bt3Match_Costume(Bt3TagTeam_FighterAt(side, m)) : 0;
 }
 
 /* (part 130) 1 when fighter f (2..5) plays a roster member of its own: its side has member f / 2 (members 1 / 2 =
@@ -1658,6 +1771,9 @@ void Bt3TagTeam_NoteHit(int atk, int def) {
 static int Bt3TagTeam_FallbackEnemy(int i) {
     int other = 1 - Bt3TagTeam_Team(i); /* (part 160: the team table; ranks as GetOpponent) */
     int sameSlot = Bt3TagTeam_FighterAt(other, i < 2 ? 0 : 1), otherSlot = Bt3TagTeam_FighterAt(other, i < 2 ? 1 : 0), k;
+    if (sTtUneven) { /* (part 162, MV2: an uneven table, ranks by member as GetOpponent) */
+        return Bt3TagTeam_RankedEnemy(i, -1);
+    }
     if (i >= 4) { /* (part 130, a 3 vs 3: the same rank first) */
         sameSlot = Bt3TagTeam_FighterAt(other, 2);
         otherSlot = Bt3TagTeam_FighterAt(other, 0);

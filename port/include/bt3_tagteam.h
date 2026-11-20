@@ -55,6 +55,14 @@ int Bt3TagTeam_Team(int f);
 int Bt3TagTeam_Side(int f);
 int Bt3TagTeam_Member(int f);
 int Bt3TagTeam_FighterAt(int t, int m);
+/* (part 162, MV2) An uneven table (1 vs 5 / 1 vs 4 / BT3_TEAMS: team B takes slots 2 / 4 as its members 3 / 4): 1 then;
+   each team's size; the character / costume of a side's member 3 / 4; the clash slots' anchors and count. */
+int Bt3TagTeam_Uneven(void);
+int Bt3TagTeam_TeamSize(int t);
+int Bt3TagTeam_MemberChara(int side, int m);
+int Bt3TagTeam_MemberCostume(int side, int m);
+int Bt3TagTeam_ClashAnchor(int slot);
+int Bt3TagTeam_ClashSlots(int parityCount);
 int Bt3TagTeam_HasTeammate(int f); /* (part 126: the partner mini HUD) */
 int Bt3TagTeam_Teammates(int f, int *out); /* (part 134: f's present teammates in fighter order; returns the count) */
 int Bt3TagTeam_IsTeammate(int a, int b);   /* (part 134) */

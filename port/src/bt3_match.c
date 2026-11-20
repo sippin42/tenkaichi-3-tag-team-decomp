@@ -25,6 +25,7 @@ extern int printf(const char *fmt, ...);
 typedef struct {
     const char *name;
     signed char ctrl[TT_FIGHTER_MAX]; /* 0..3 = controller 1..4, MATCH_CPU, MATCH_NONE (part 129: slots 4 / 5 = the 3 vs 3) */
+    const char *teams; /* (part 162, MV2) the team layout, as BT3_TEAMS (below); 0 = the parity rule (team = slot % 2) */
 } MatchPreset;
 
 static const MatchPreset kPresets[] = {
@@ -41,7 +42,16 @@ static const MatchPreset kPresets[] = {
     {"3v3_com", {MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},
     /* (part 140, D1) 1P VS COM 3 vs 3: the human on controller 1 (fighter 0) with two CPU allies (2 / 4) against three CPU */
     {"3v3_1h", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}},
+    /* (part 162, MV2 of MANY_VS_ONE_RECON.md) 1P VS COM, one human (fighter 0) against five / four CPUs: team B takes its
+       own slots 1 / 3 / 5 (members 0 / 1 / 2) and borrows slot 2 (member 3) and slot 4 (member 4); in the 1 vs 4 slot 4
+       has no fighter */
+    {"1v5", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_CPU}, "ABBBBB"},
+    {"1v4", {0, MATCH_CPU, MATCH_CPU, MATCH_CPU, MATCH_NONE, MATCH_CPU}, "ABBB-B"},
 };
+
+/* (part 162) the default characters of slots 2 / 4 when team B borrows them (Piccolo 22, character 3), so that a default 1 vs 5 has
+   five different characters on team B (the parity defaults of 2 / 4 repeat 5's and 1's) */
+static const int kBorrowChara[TT_FIGHTER_MAX] = {-1, -1, 22, -1, 3, -1};
 
 /* default characters per slot: Goku (Early), the attract demo's sixth pairing's rival, Krillin, Freeza (1st form) */
 static const int kDefaultChara[TT_FIGHTER_MAX] = {0, 0x1E, 25, 91, 0x1E, 25}; /* (part 129: slots 4 / 5 of a 3 vs 3) */
@@ -52,6 +62,12 @@ static int sCtrl[TT_FIGHTER_MAX];    /* as asked: 0..3, MATCH_CPU, MATCH_NONE */
 static int sChara[TT_FIGHTER_MAX];
 static int sCostume[TT_FIGHTER_MAX];
 static int sNoAi[TT_FIGHTER_MAX];    /* (testing: BT3_MATCH_AI=0 or BT3_SLOTn=...:noai: a CPU slot that gets no input at all) */
+static int sCharaSet[TT_FIGHTER_MAX]; /* (part 162: BT3_SLOTn gave this slot's character) */
+/* (part 162, MV2) A team layout other than the parity rule (BT3_TEAMS or a preset's): each slot's team (0 = A, 1 = B; a
+   slot without a fighter keeps its parity), set only when at least one slot is on the team of the other parity. The
+   fight's team table (bt3_tagteam.c Bt3TagTeam_BuildTeams) is built from it. Fixed for the run, as the rest. */
+static signed char sTeam[TT_FIGHTER_MAX];
+static int sTeamsOn;
 extern char *strstr(const char *s, const char *sub);
 
 static int Match_Eq(const char *a, const char *b) {
@@ -93,6 +109,91 @@ static int Match_SlotMayBeHuman(int i) {
 /* (part 160) The slot of the next member of slot i's team (bt3_tagteam.c, the team table: i + 2 with the parity table). */
 static int Match_NextMember(int i) {
     return Bt3TagTeam_FighterAt(Bt3TagTeam_Team(i), Bt3TagTeam_Member(i) + 1);
+}
+
+/* (part 162, MV2 of MANY_VS_ONE_RECON.md) BT3_TEAMS=<layout>: the team of each slot 0..5, one letter per slot: A (or a, 0)
+   = team A, B (or b, 1) = team B, - (or x, .) = no fighter in that slot. A slot given a team and no fighter by the preset
+   gets a CPU (its default character); a missing letter (a shorter layout) leaves the slot as the preset has it. Examples:
+   ABBBBB = 1 vs 5 (BT3_MATCH=1v5), ABBB-B = 1 vs 4 (BT3_MATCH=1v4), ABABBB = 2 vs 4, AB-B-B = 1 vs 3 (the parity rule).
+   Accepted only when it can be played: slot 0 leads team A and slot 1 team B; each team fills its own slots in order (A:
+   0, 2, 4; B: 1, 3, 5); only team B takes slots of the other parity (2 / 4: its members 3 / 4, after its own 1 / 3 / 5),
+   because the only many-vs-one mode is 1P VS COM (the user's decision Q1). Refused (with a log line): the parity rule
+   stays. With a slot on the other parity's team every slot but 0 is a CPU (no view for a CPU of a borrowed slot, and the
+   recorder cannot store such a table yet: bt3_ttrec.c). Members: a team's own slots first in slot order, then the borrowed
+   ones (bt3_tagteam.c Bt3TagTeam_BuildTeams). */
+static void Match_ApplyTeams(const char *lay) {
+    int ctrl[TT_FIGHTER_MAX], team[TT_FIGHTER_MAX], i, t, s, gap, borrowed = 0;
+    const char *why = 0;
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        ctrl[i] = sCtrl[i];
+        team[i] = i % 2;
+    }
+    for (i = 0; i < TT_FIGHTER_MAX && lay[i] != 0; i++) {
+        char c = lay[i];
+        if (c == 'A' || c == 'a' || c == '0' || c == 'B' || c == 'b' || c == '1') {
+            team[i] = (c == 'B' || c == 'b' || c == '1');
+            ctrl[i] = ctrl[i] == MATCH_NONE ? MATCH_CPU : ctrl[i];
+        } else if (c == '-' || c == 'x' || c == 'X' || c == '.') {
+            ctrl[i] = MATCH_NONE;
+        } else {
+            why = "each slot's letter must be A, B or -";
+        }
+    }
+    if (why == 0 && i == TT_FIGHTER_MAX && lay[i] != 0) {
+        why = "more than 6 slots";
+    }
+    if (why == 0 && (team[0] != 0 || team[1] != 1 || ctrl[0] == MATCH_NONE || ctrl[1] == MATCH_NONE)) {
+        why = "slot 0 leads team A and slot 1 team B";
+    }
+    for (t = 0; t < 2 && why == 0; t++) { /* (a team's own slots in order: the game's members are filled in order) */
+        for (s = t, gap = 0; s < TT_FIGHTER_MAX; s += 2) {
+            if (ctrl[s] != MATCH_NONE && team[s] == t) {
+                if (gap) {
+                    why = "a team fills its own slots in order (A: 0, 2, 4; B: 1, 3, 5)";
+                }
+            } else {
+                gap = 1;
+            }
+        }
+    }
+    for (s = 0; s < TT_FIGHTER_MAX && why == 0; s++) {
+        if (ctrl[s] != MATCH_NONE && team[s] != s % 2) {
+            borrowed++;
+            if (team[s] == 0) {
+                why = "only team B takes slots of the other parity (1P VS COM: the human's team is A)";
+            } else if (ctrl[1] == MATCH_NONE || ctrl[3] == MATCH_NONE || ctrl[5] == MATCH_NONE || team[3] != 1 || team[5] != 1) {
+                why = "team B takes slots 2 / 4 only after its own 1, 3 and 5";
+            }
+        }
+    }
+    if (why != 0) {
+        printf("bt3: match: team layout \"%s\" refused: %s; the parity rule stays%c", lay, why, 10);
+        return;
+    }
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        if (ctrl[i] == MATCH_NONE) {
+            sCtrl[i] = MATCH_NONE;
+        } else if (sCtrl[i] == MATCH_NONE) {
+            sCtrl[i] = MATCH_CPU;
+            if (sChara[i] < 0) {
+                sChara[i] = kDefaultChara[i];
+            }
+        }
+        sTeam[i] = (signed char)(ctrl[i] != MATCH_NONE ? team[i] : i % 2);
+        if (borrowed > 0 && sTeam[i] != i % 2 && !sCharaSet[i] && kBorrowChara[i] >= 0) {
+            sChara[i] = kBorrowChara[i];
+        }
+        if (borrowed > 0 && i != 0 && sCtrl[i] >= 0 && sCtrl[i] <= 3) {
+            printf("bt3: match: slot %d cannot be a player with this team layout (only slot 0): CPU%c", i, 10);
+            sCtrl[i] = MATCH_CPU;
+        }
+    }
+    sTeamsOn = borrowed > 0;
+    printf("bt3: match: team layout %s:", lay);
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        printf(" %c", sCtrl[i] == MATCH_NONE ? '-' : sTeam[i] ? 'B' : 'A');
+    }
+    printf(" (%s)%c", sTeamsOn ? "team B takes slots of the other parity" : "the parity rule", 10);
 }
 
 static void Match_Parse(void) {
@@ -147,6 +248,7 @@ static void Match_Parse(void) {
             long v = strtol(e + 1, &e2, 0);
             if (e2 != e + 1) {
                 sChara[i] = (int)v;
+                sCharaSet[i] = 1;
             }
             if (*e2 == ':') {
                 sCostume[i] = (int)strtol(e2 + 1, 0, 0);
@@ -179,6 +281,15 @@ static void Match_Parse(void) {
             if (sChara[i] < 0) {
                 sChara[i] = kDefaultChara[i];
             }
+        }
+    }
+    {   /* (part 162, MV2) the team layout: BT3_TEAMS, else the preset's (1v5 / 1v4); none = the parity rule */
+        const char *lay = getenv("BT3_TEAMS");
+        if (lay == 0 || lay[0] == 0) {
+            lay = k < (int)(sizeof(kPresets) / sizeof(kPresets[0])) ? kPresets[k].teams : 0;
+        }
+        if (lay != 0) {
+            Match_ApplyTeams(lay);
         }
     }
     printf("bt3: match: %s: slot 0 %s %d, slot 1 %s %d, slot 2 %s %d, slot 3 %s %d%c", m,
@@ -344,7 +455,18 @@ int Bt3Match_Ffa(void) {
 /* The CPU level setting (0..4) of the partners the battle setup adds (BattleSetup_FinishEx): the Battle Settings' with
    the Tag Team menu's fight, else 2 as before. */
 int Bt3Match_CpuSetting(void) {
+    if (!sRuntime && sTeamsOn && getenv("BT3_MATCH_CPU") != 0) { /* (part 162, the user's decision Q13: one CPU level for
+        every CPU of a many-vs-one, the leader's BT3_MATCH_CPU, view_b_c.c Demo_PortSetupMatch; other fights unchanged) */
+        int l = atoi(getenv("BT3_MATCH_CPU"));
+        return l < 0 ? 0 : l > 4 ? 4 : l;
+    }
     return sRuntime ? sRuntimeLevel : 2;
+}
+
+/* (part 162, MV2) Slot f's team in a team layout other than the parity rule (Match_ApplyTeams), -1 without one (every
+   other fight, the Tag Team menu's included: its fights keep the parity rule until MV3). */
+int Bt3Match_TeamOf(int f) {
+    return Bt3Match_Active() && !sRuntime && sTeamsOn && f >= 0 && f < TT_FIGHTER_MAX ? sTeam[f] : -1;
 }
 
 int Bt3Match_Chara(int f) {

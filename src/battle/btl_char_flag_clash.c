@@ -38,7 +38,8 @@
    never called for slot != 0, and slot 0 always resolves to (0, 1). */
 static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
     extern int Bt3TagTeam_GetClash(int i);
-    s32 a = Bt3TagTeam_FighterAt(0, slot); /* (part 130: slot 2 anchored on fighter 4; part 160: member slot of team A, team table) */
+    s32 a = Bt3TagTeam_ClashAnchor(slot); /* (part 130: slot 2 anchored on fighter 4; part 160: member slot of team A, team table;
+                                             part 162: of the smaller team with an uneven table, bt3_tagteam.c) */
     s32 b = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetOpponent(a) : 1;
     /* (playtest 2026-11-09c: the fighter it is actually clashing with, when it is in a clash: a beam struggle or a clash
        of blows with an enemy that is not its target, e.g. 0 against 3 while 0 targets 1) */
@@ -93,7 +94,8 @@ void *BtlClash_PortClashC(s32 slot) {
 /* How many of the up to PORT_TAGTEAM_CLASH_MAX slots are real candidate pairs this frame: 1
    without Tag Team (vanilla: always slot 0, pair (0,1)), 2 with it. */
 static s32 ClashSlotCount(void) {
-    return Bt3TagTeam_Enabled() ? (BtlChar_GetCount() > 4 ? 3 : 2) : 1; /* (part 130: 3 only when fighter 4 exists) */
+    return Bt3TagTeam_Enabled() ? Bt3TagTeam_ClashSlots(BtlChar_GetCount() > 4 ? 3 : 2) : 1; /* (part 130: 3 only when fighter 4
+                                                                    exists; part 162: one per member of the smaller team with an uneven table) */
 }
 
 /* (part 130) the clash slot whose pair holds fighter f (ClashPair), -1 none */
@@ -1410,6 +1412,18 @@ static void BtlClash_PortUpdateAssist(void) {
             continue;
         }
         why = BtlClash_PortAssistRefusal(t);
+        if (why == NULL) { /* (part 162, MV2, the user's decision Q7: at most 2 assistants for one struggling fighter -- the
+                              two assist spots that exist, btl_char_action.c; never reached with 3 a side: 2 teammates) */
+            s32 g, n = 0;
+            for (g = 0; g < TT_FIGHTER_MAX && g < BtlChar_GetCount(); g++) {
+                if (g != t && Bt3TagTeam_AssistOf(g) == f) {
+                    n++;
+                }
+            }
+            if (n >= 2) {
+                why = "two teammates already assist it";
+            }
+        }
         if (why != NULL) {
             if (BtlClash_PortAssistTrace() && why != sLastRefusal[t] && Bt3TagTeam_AssistOf(t) != f) {
                 printf("bt3: assist: fighter %d cannot assist %d: %s, fight frame %d%c", (int)t, (int)f, why,
