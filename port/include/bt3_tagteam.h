@@ -46,6 +46,15 @@ int Bt3TagTeam_Foes(int a, int b); /* (part 125: enemies; any two fighters in th
    Bt3TagTeam_FighterCount stays 4 (the 4-fighter mode of the views). Views stay 4 (a view is not a fighter). */
 #define TT_FIGHTER_MAX 6
 int Bt3TagTeam_Ffa(void);
+/* (part 160, MV1 of MANY_VS_ONE_RECON.md) The team table, built once per fight from the match setup and fixed for it:
+   Team(f) = who is an enemy / a teammate, Side(f) = the game's chr->side (per-side data), Member(f) = the roster entry of
+   that side fighter f plays; FighterAt(t, m) = member m of team t. Identity of the old parity rule for every fight that
+   exists today (Team = Side = f % 2, Member = f / 2); out of 0..TT_FIGHTER_MAX - 1 the old formulas. */
+void Bt3TagTeam_BuildTeams(void);
+int Bt3TagTeam_Team(int f);
+int Bt3TagTeam_Side(int f);
+int Bt3TagTeam_Member(int f);
+int Bt3TagTeam_FighterAt(int t, int m);
 int Bt3TagTeam_HasTeammate(int f); /* (part 126: the partner mini HUD) */
 int Bt3TagTeam_Teammates(int f, int *out); /* (part 134: f's present teammates in fighter order; returns the count) */
 int Bt3TagTeam_IsTeammate(int a, int b);   /* (part 134) */

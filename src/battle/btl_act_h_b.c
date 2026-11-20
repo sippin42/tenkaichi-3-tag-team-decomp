@@ -5,6 +5,7 @@
    fighter itself (offset 8, 0..3, the same value as the team for fighters 0 / 1), as the throw code's thr.atkSide / defSide
    (btl_char_coll_b.c BTLCOLL_WHO). With Tag Team off: the team, as before. */
 extern int Bt3TagTeam_Enabled(void);
+extern int Bt3TagTeam_Side(int f); /* (part 160: bt3_tagteam.c, the side table) */
 #define BTLCHG_WHO(chr) (Bt3TagTeam_Enabled() ? *(s32 *)((u8 *)(chr) + 8) : (chr)->player)
 #else
 #define BTLCHG_WHO(chr) ((chr)->player)
@@ -570,7 +571,7 @@ void BtlActSwitch_SaveEntryPlacement(BtlActHChr *chr) {
     f32 len;
 
     BtlStage_GetStartPlace(chr->player, &own, &dir, 0);
-    BtlStage_GetStartPlace(BtlOpp_GetPlayer(chr) % 2, &opp, &dir, 0); /* (the opponent's team) */
+    BtlStage_GetStartPlace(Bt3TagTeam_Side(BtlOpp_GetPlayer(chr)) /* (part 160) */, &opp, &dir, 0); /* (the opponent's team) */
     limit = BtlStage_GetTop();
     dir.x = own.x - opp.x;
     dir.z = own.z - opp.z;

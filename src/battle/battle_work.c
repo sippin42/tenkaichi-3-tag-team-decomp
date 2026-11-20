@@ -120,7 +120,7 @@ s32 Battle_Load(void) {
     if (Bt3TagTeam_Enabled()) {
         for (ttSide = 2; ttSide < TT_FIGHTER_MAX; ttSide++) { /* (part 130: ttSide = the FIGHTER 2..5, in order: ids 2..5) */
             ttSlot = ttSide < Bt3TagTeam_RealFighterCount() ? Bt3TagTeam_GetSlot2ModelSlot(ttSide) : -1;
-            Bt3TagTeam_SetSlot2ObjId(ttSide, ttSlot >= 0 ? BtlObj_CreateChara(ttSlot) : BattleSide_GetObjId(ttSide & 1));
+            Bt3TagTeam_SetSlot2ObjId(ttSide, ttSlot >= 0 ? BtlObj_CreateChara(ttSlot) : BattleSide_GetObjId(Bt3TagTeam_Side(ttSide))); /* (part 160) */
         }
     }
 #endif

@@ -32,6 +32,7 @@ extern s32 BtlInput_TestAction(BtlActJChr *chr, s32 id, s32 want);
 extern s32 BtlAnim_GetId(BtlActJChr *chr);
 extern s32 BtlAnim_GetFlags(s32 anim);
 extern s32 BtlOpp_GetPlayer(BtlActJChr *chr);
+extern int Bt3TagTeam_Side(int f); /* (part 160: bt3_tagteam.c, the side table) */
 extern s32 BtlOpp_GetUnkD88(BtlActJChr *chr);
 
 extern BtlActJMember *BtlMember_Get(BtlActJChr *chr, s32 member);
@@ -1148,7 +1149,7 @@ s32 BtlAct_QueueReaction(BtlActJChr *chr, u32 reaction) {
             break;
     }
     if (BtlAnim_GetFlags(BtlAnim_GetId(chr))) {
-        BtlEvent_Raise(BtlOpp_GetPlayer(chr) % 2, 0x55); /* (the opponent's team) */
+        BtlEvent_Raise(Bt3TagTeam_Side(BtlOpp_GetPlayer(chr)) /* (part 160) */, 0x55); /* (the opponent's team) */
     }
     BtlChar_SetFlag(chr, 0x129);
     BtlAct_SetQueue(chr, 0, action);

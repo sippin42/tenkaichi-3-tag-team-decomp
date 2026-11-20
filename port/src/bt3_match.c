@@ -90,6 +90,11 @@ static int Match_SlotMayBeHuman(int i) {
     return i == 4 && !(sCtrl[3] >= 0 && sCtrl[3] <= 3);
 }
 
+/* (part 160) The slot of the next member of slot i's team (bt3_tagteam.c, the team table: i + 2 with the parity table). */
+static int Match_NextMember(int i) {
+    return Bt3TagTeam_FighterAt(Bt3TagTeam_Team(i), Bt3TagTeam_Member(i) + 1);
+}
+
 static void Match_Parse(void) {
     const char *m = getenv("BT3_MATCH");
     int i, k;
@@ -168,8 +173,8 @@ static void Match_Parse(void) {
         }
     }
     for (i = 2; i < 4; i++) { /* (part 130: a side's members are filled in order: slot 4 / 5 needs slot 2 / 3) */
-        if (sCtrl[i] == MATCH_NONE && sCtrl[i + 2] != MATCH_NONE) {
-            printf("bt3: match: slot %d has a fighter, so slot %d cannot be empty: CPU%c", i + 2, i, 10);
+        if (sCtrl[i] == MATCH_NONE && sCtrl[Match_NextMember(i)] != MATCH_NONE) { /* (part 160: the team table) */
+            printf("bt3: match: slot %d has a fighter, so slot %d cannot be empty: CPU%c", Match_NextMember(i), i, 10);
             sCtrl[i] = MATCH_CPU;
             if (sChara[i] < 0) {
                 sChara[i] = kDefaultChara[i];
@@ -283,7 +288,7 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
         }
     }
     for (i = 2; i < 4; i++) {
-        if (sCtrl[i] == MATCH_NONE && sCtrl[i + 2] != MATCH_NONE) {
+        if (sCtrl[i] == MATCH_NONE && sCtrl[Match_NextMember(i)] != MATCH_NONE) { /* (part 160: the team table) */
             sCtrl[i] = MATCH_CPU;
             if (sChara[i] < 0) {
                 sChara[i] = kDefaultChara[i];

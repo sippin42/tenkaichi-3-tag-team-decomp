@@ -1240,7 +1240,7 @@ void EftDet_FighterPass(void) {
                touches takes it. Before, target = owner ^ 1 named fighter 3 for fighter 2's blasts but tested the
                object of team 1's first fighter, and fighter 3's blasts (2) the same object: the extra fighters'
                ki blasts and specials only ever reached fighter 1. */
-            s32 cand[3], nc = 0, c, own = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(list->rec[i].objId) : -1;
+            s32 cand[TT_FIGHTER_MAX], nc = 0, /* (part 160, MANY_VS_ONE_RECON 1.E-1: first + every other foe; was 3, overflowed with 4+ foes) */ c, own = Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(list->rec[i].objId) : -1;
             /* (playtest 2026-11-09b C2, owner's rule R9, the PS2 mod's patch 44: the effect of a skill, "blast 1",
                L2 + Circle / Up: explosive wave, barriers, ...: its owner in a skill action 0xFD..0x102, reaches every
                ENEMY it touches in the frame, not only the first. A multi-hit one counts its hits on the first

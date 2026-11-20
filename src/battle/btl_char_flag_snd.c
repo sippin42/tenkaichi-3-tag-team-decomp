@@ -338,7 +338,7 @@ void BtlCharSnd_PlayRequests(void) {
         case 4:
             BtlCharSnd_CalcVolPan(&req->pos, &vol, &pan, req->p.near, req->p.far);
 #ifdef PORT
-            StreamSe_Play(owner & 1, req->p.id, vol, pan); /* (the team's player: there are two) */
+            StreamSe_Play(Bt3TagTeam_Side(owner), req->p.id, vol, pan); /* (the team's player: there are two; part 160: the side table) */
 #else
             StreamSe_Play(owner, req->p.id, vol, pan);
 #endif

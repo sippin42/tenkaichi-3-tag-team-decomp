@@ -37,11 +37,11 @@ extern s32 BtlRes_CommitReloadBig(void);
    is keyed by the fighter, btl_act_f.c / btl_act_h_b.c BTLCHG_WHO), what was the side before. A fighter 2 / 3
    without a real pair still shares its side's object: its change is its side's, as before 6b. */
 static s32 BtlLoad_Who(s32 f) {
-    return (Bt3TagTeam_Enabled() && f >= 2 && !Bt3TagTeam_HasMember(f)) ? (f & 1) : f; /* (part 130: 4 / 5 too) */
+    return (Bt3TagTeam_Enabled() && f >= 2 && !Bt3TagTeam_HasMember(f)) ? Bt3TagTeam_Side(f) : f; /* (part 130: 4 / 5 too; part 160: the side table) */
 }
 /* the team of a job's fighter (BattleSide, file ids with the side in them) */
 static s32 BtlLoad_Team(s32 f) {
-    return Bt3TagTeam_Enabled() ? (f & 1) : f;
+    return Bt3TagTeam_Enabled() ? Bt3TagTeam_Side(f) : f; /* (part 160: the side table) */
 }
 static s32 BtlLoad_ModelSlotOf(s32 f) {
     return f >= 2 ? Bt3TagTeam_GetSlot2ModelSlot(f) : BattleSide_GetModelSlot(f); /* (part 130: per fighter) */
@@ -630,7 +630,7 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         res->sndChara[1] = File_Request3(BattleSide_GetStartChara(1) + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
 #ifdef PORT
         for (side = 0; side < TT_FIGHTER_MAX - 2; side++) { /* ([fighter - 2]; part 130: members 2 of a 3 vs 3 too) */
-            s32 f = side + 2, ch = f < 4 ? Bt3TagTeam_Char2(f & 1) : Bt3TagTeam_Char3(f & 1);
+            s32 f = side + 2, ch = Bt3TagTeam_Member(f) < 2 ? Bt3TagTeam_Char2(Bt3TagTeam_Side(f)) : Bt3TagTeam_Char3(Bt3TagTeam_Side(f)); /* (part 160) */
             sPortSndChara2[side] = NULL;
             if (f < BTLLOAD_FIGHTERS && Bt3TagTeam_HasMember(f) && ch >= 0) {
                 sPortSndChara2[side] = File_Request3(ch + ((gSaveData->flags & SAVE_FLAG_VOICE) ? BTL_FILE_VOICE_ALT : BTL_FILE_VOICE), NULL, 0);
@@ -710,15 +710,15 @@ s32 BtlLoad_StepInitial(BtlJob *job) {
         if (Bt3TagTeam_Enabled()) {
             for (side = 2; side < TT_FIGHTER_MAX; side++) { /* (part 130: side is the FIGHTER 2..5, member side / 2 of team side & 1) */
                 if (side < BTLLOAD_FIGHTERS && Bt3TagTeam_HasMember(side)) {
-                    ttChara = BattleSide_GetMemberChara(side & 1, side / 2);
-                    ttCostume = BattleSide_GetMemberCostume(side & 1, side / 2);
-                    ttVariant = BattleSide_GetMemberVariant(side & 1, side / 2);
+                    ttChara = BattleSide_GetMemberChara(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side));
+                    ttCostume = BattleSide_GetMemberCostume(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side));
+                    ttVariant = BattleSide_GetMemberVariant(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side));
                     ttModel = (ttVariant != 0) ? (ttChara * 10 + ttCostume + 0x594) : (ttChara * 10 + ttCostume + 0x590);
                     Bt3TagTeam_SetSlot2ModelSlot(side, BtlRes_RequestBig(ttModel, ttChara * 10 + 0x598, ttChara * 10 + 0x599));
                     if (Bt3TagTeam_TraceSix() || side >= 4) {
                         extern int printf(const char *, ...);
                         printf("bt3: load: fighter %d = member %d of team %d, character %d costume %d: model slot %d%c", (int)side,
-                               (int)(side / 2), (int)(side & 1), (int)ttChara, (int)ttCostume, (int)Bt3TagTeam_GetSlot2ModelSlot(side), 10);
+                               (int)Bt3TagTeam_Member(side), (int)Bt3TagTeam_Side(side), (int)ttChara, (int)ttCostume, (int)Bt3TagTeam_GetSlot2ModelSlot(side), 10);
                     }
                 } else {
                     Bt3TagTeam_SetSlot2ModelSlot(side, -1);
@@ -1036,8 +1036,8 @@ void BtlLoad_Reload(void) {
         extern int atoi(const char *s);
         extern void BtlRes_ReloadBig(s32 number, s32 model, s32 anim0, s32 anim1);
         s32 t = getenv("BT3_TEST_PENDTORN") != NULL ? atoi(getenv("BT3_TEST_PENDTORN")) : -1;
-        if (t >= 2 && t < 4 && Bt3TagTeam_HasPair(t & 1)) {
-            BtlRes_ReloadBig(BTLLOAD_SLOT(t), BattleSide_GetMemberChara(t & 1, 1) * 10 + BattleSide_GetMemberCostume(t & 1, 1) + BTL_FILE_CHARA + 4,
+        if (t >= 2 && t < 4 && Bt3TagTeam_HasPair(Bt3TagTeam_Side(t))) { /* (part 160) */
+            BtlRes_ReloadBig(BTLLOAD_SLOT(t), BattleSide_GetMemberChara(Bt3TagTeam_Side(t), Bt3TagTeam_Member(t)) * 10 + BattleSide_GetMemberCostume(Bt3TagTeam_Side(t), Bt3TagTeam_Member(t)) + BTL_FILE_CHARA + 4,
                              -1, -1);
             sPortForm2Changed[t - 2] = 1;
         }
@@ -1071,8 +1071,8 @@ void BtlLoad_Reload(void) {
                 want = BattleSide_GetStartChara(f2) * 10 + BattleSide_GetStartCostume(f2) +
                        (BattleSide_GetStartVariant(f2) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
             } else {
-                want = BattleSide_GetMemberChara(f2 & 1, f2 / 2) * 10 + BattleSide_GetMemberCostume(f2 & 1, f2 / 2) +
-                       (BattleSide_GetMemberVariant(f2 & 1, f2 / 2) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
+                want = BattleSide_GetMemberChara(Bt3TagTeam_Side(f2), Bt3TagTeam_Member(f2)) * 10 + BattleSide_GetMemberCostume(Bt3TagTeam_Side(f2), Bt3TagTeam_Member(f2)) +
+                       (BattleSide_GetMemberVariant(Bt3TagTeam_Side(f2), Bt3TagTeam_Member(f2)) != 0 ? BTL_FILE_CHARA + 4 : BTL_FILE_CHARA);
             }
             have = BtlLoad_PortModelFile(f2);
             sPortWrongModel[f2] = have >= 0 && have != want;
@@ -1123,12 +1123,12 @@ void BtlLoad_Reload(void) {
        (the one it was loaded with, BtlLoad_StepInitial); the same reload, through its own model slot and bank. */
     for (side = 2; side < BTLLOAD_FIGHTERS && side < TT_FIGHTER_MAX; side++) { /* (part 130: member side / 2: 4 / 5 too) */
         if ((sPortForm2Changed[side - 2] || sPortWrongModel[side] /* (part 91) */ ||
-             (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetMemberVariant(side & 1, side / 2))) && /* (part 90) */
+             (sPortLoadedVar[side] >= 0 && sPortLoadedVar[side] != BattleSide_GetMemberVariant(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side)))) && /* (part 90) */
             Bt3TagTeam_HasMember(side)) {
             sPortForm2Changed[side - 2] = 0;
-            chara = BattleSide_GetMemberChara(side & 1, side / 2);
-            costume = BattleSide_GetMemberCostume(side & 1, side / 2);
-            variant = BattleSide_GetMemberVariant(side & 1, side / 2);
+            chara = BattleSide_GetMemberChara(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side));
+            costume = BattleSide_GetMemberCostume(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side));
+            variant = BattleSide_GetMemberVariant(Bt3TagTeam_Side(side), Bt3TagTeam_Member(side));
             job = BtlJob_Alloc();
             memset(job, 0, sizeof(BtlJob));
             job->step = BtlLoad_StepChara;
@@ -2120,6 +2120,7 @@ void BattleSetup_FinishEx(s32 wide) {
        (tagteam_pN_char2 / _costume2, bt3_tagteam.c) sets member 1 -- a test / recording path that needs no
        menu. Member 1 made by the hook is a CPU-strength member like the attract demo's (its fighter is a CPU
        ally while the pads are 2). Nothing changes with Tag Team off. */
+    Bt3TagTeam_BuildTeams(); /* (part 160: the fight's team table, from the match setup; fixed for the fight) */
     if (Bt3TagTeam_Enabled()) {
         for (i = 0; i < 2; i++) {
             s32 chara2 = Bt3TagTeam_Char2(i);
@@ -2163,7 +2164,7 @@ void BattleSetup_FinishEx(s32 wide) {
                 for (i = 0; i < 2; i++) {
                     for (j = 0; j < SETUP()->sides[i].memberCount && j < 3; j++) {
                         m = &SETUP()->sides[i].members[j];
-                        if (Bt3Match_TestItems(i + 2 * j, (unsigned short *)&m->items) >= 0) {
+                        if (Bt3Match_TestItems(Bt3TagTeam_FighterAt(i, j), /* (part 160) */ (unsigned short *)&m->items) >= 0) {
                             s32 ai = m->aiType;
                             BtlMember_ApplyItems(m);
                             m->aiType = ai;

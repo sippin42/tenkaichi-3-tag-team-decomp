@@ -1277,7 +1277,7 @@ void BtlChar_RaiseEvents(BtlMgrChr *chr) {
     }
     if (BtlChar_TestFlag(chr, 3)) {
         BattleResult *res = BattleResult_GetPtr();
-        s32 opp = BtlOpp_GetPlayer(chr) % 2; /* (the opponent's team: BtlOpp_GetPlayer gives its fighter) */
+        s32 opp = Bt3TagTeam_Side(BtlOpp_GetPlayer(chr)); /* (the opponent's team: BtlOpp_GetPlayer gives its fighter; part 160: its side) */
 
         if (res->unk1C[opp] < chr->unkD40) {
             res->unk1C[opp] = chr->unkD40;
@@ -1806,9 +1806,9 @@ void BtlChar_ResetAll(void) {
            and 3 (i>=2, only reachable with Tag Team on) share side 0/1's own pad and lead member
            for now -- a real 2nd controller / distinct character per side is sub-step 4's concern
            (AI team-awareness), not this one. */
-        chr->side = i % 2;
+        chr->side = Bt3TagTeam_Side(i); /* (part 160: S[f], the side table) */
         chr->index = i;
-        pad = BattleSide_GetPad(i % 2);
+        pad = BattleSide_GetPad(Bt3TagTeam_Side(i));
         chr->index = i;
         chr->pad = pad;
         BtlChar_BindObject(chr);

@@ -38,7 +38,7 @@
    never called for slot != 0, and slot 0 always resolves to (0, 1). */
 static void ClashPair(s32 slot, s32 *lo, s32 *hi) {
     extern int Bt3TagTeam_GetClash(int i);
-    s32 a = slot * 2; /* (part 130: slot 2 anchored on fighter 4) */
+    s32 a = Bt3TagTeam_FighterAt(0, slot); /* (part 130: slot 2 anchored on fighter 4; part 160: member slot of team A, team table) */
     s32 b = Bt3TagTeam_Enabled() ? Bt3TagTeam_GetOpponent(a) : 1;
     /* (playtest 2026-11-09c: the fighter it is actually clashing with, when it is in a clash: a beam struggle or a clash
        of blows with an enemy that is not its target, e.g. 0 against 3 while 0 targets 1) */

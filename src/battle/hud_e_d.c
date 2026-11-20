@@ -41,7 +41,7 @@ extern s32 gPauseMenuWhich; /* hud_0.c: 0 the pause menu, 1 the result menu */
 
 /* The side of the fighter pad `pad` plays (its slot in the match setup), -1 when it plays none. */
 static s32 BtlPause_PortSideOf(s32 pad) {
-    extern int Bt3Match_Active(void), Bt3Match_Pad(int f);
+    extern int Bt3Match_Active(void), Bt3Match_Pad(int f), Bt3TagTeam_Side(int f);
     s32 f;
 
     if (!Bt3Match_Active()) {
@@ -49,7 +49,7 @@ static s32 BtlPause_PortSideOf(s32 pad) {
     }
     for (f = 0; f < 6; f++) { /* (part 145: a human fighter 4 too; Bt3Match_Pad is -1 for a CPU) */
         if (Bt3Match_Pad(f) == pad) {
-            return f & 1;
+            return Bt3TagTeam_Side(f); /* (part 160: the side table) */
         }
     }
     return -1;

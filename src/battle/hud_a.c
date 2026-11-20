@@ -1320,14 +1320,18 @@ static s32 Hud_PortPhudOwner(void) {
    the teammates without a view of their own are stacked (a view shown = a human's, with its own HUD). */
 static s32 Hud_PortPhudSlotOf(s32 o, s32 b) {
     extern int Bt3TagTeam_Absent(int f);
+    extern int Bt3TagTeam_Team(int f); /* (part 160) */
     extern s32 BtlFuse_PortMerged(s32 f);
     s32 g, k = 0;
 
-    if (o < 0 || b == o || (b & 1) != (o & 1) || Bt3TagTeam_Absent(b) || BtlFuse_PortMerged(b) || BtlFuse_PortMerged(o) ||
+    if (o < 0 || b == o || Bt3TagTeam_Team(b) != Bt3TagTeam_Team(o) /* (part 160) */ || Bt3TagTeam_Absent(b) || BtlFuse_PortMerged(b) || BtlFuse_PortMerged(o) ||
         (sPortPhudSplit && Hud_PortHasOwnView(b))) {
         return -1;
     }
-    for (g = o & 1; g < b; g += 2) {
+    for (g = 0; g < b; g++) { /* (part 160: o's team, team table) */
+        if (Bt3TagTeam_Team(g) != Bt3TagTeam_Team(o)) {
+            continue;
+        }
         if (g != o && !Bt3TagTeam_Absent(g) && !BtlFuse_PortMerged(g) && !(sPortPhudSplit && Hud_PortHasOwnView(g))) {
             k++;
         }

@@ -11,6 +11,7 @@ extern volatile int gUiSongX, gUiSongY, gUiSongW, gUiSongH;
 extern volatile int gUiSongIdx, gUiSongReady, gUiSongLit;
 static s32 sPortSongNameHidden;
 #include "plat_stages.h" /* the stages added from outside the disc: their ids and names */
+extern int Bt3TagTeam_Side(int f), Bt3TagTeam_Member(int f); /* (part 160: bt3_tagteam.c, the team table) */
 /* The port's stage-name overlay, as the duel's select uses it. */
 extern volatile int gUiNameX, gUiNameY, gUiNameW, gUiNameH;
 extern volatile int gUiNameIdx, gUiNameReady;
@@ -2583,7 +2584,7 @@ s32 TeamSel_Run(s32 section) {
                 count[i] = gTeamSel->side[i]->memberCount < PortTt_TeamMax(i) ? gTeamSel->side[i]->memberCount : PortTt_TeamMax(i);
             }
             for (i = 0; i < 4; i++) {
-                s32 s = i & 1, m = 1 + i / 2;
+                s32 s = Bt3TagTeam_Side(i + 2), m = Bt3TagTeam_Member(i + 2); /* (part 160: fighter i + 2, the team table) */
                 chara2[i] = count[s] > m ? gTeamSel->side[s]->member[m].chara : -1;
                 costume2[i] = count[s] > m ? gTeamSel->side[s]->member[m].color : 0;
             }

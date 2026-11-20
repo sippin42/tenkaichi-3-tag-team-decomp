@@ -908,7 +908,7 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                 if (waitForm >= 0 && waitForm < 4 && killAt[f] >= 0 && now >= killAt[f] && (now - killAt[f]) % 30 == 0 &&
                     !Bt3TagTeam_IsOut(f) &&
                     *(s32 *)((u8 *)BtlObj_Get(Bt3TagTeam_GetRealObjId(waitForm)) + 0xC) !=
-                        BattleSide_GetMemberChara(waitForm & 1, waitForm >> 1)) {
+                        BattleSide_GetMemberChara(Bt3TagTeam_Side(waitForm), Bt3TagTeam_Member(waitForm))) {
                     BtlMember_Damage(chr, 1000000, 0);
                 }
             }
@@ -1997,7 +1997,7 @@ static s32 BtlRevive_Check(s32 f, s32 *target) {
     if (!Bt3TagTeam_Enabled() || !Bt3NewMech_ReviveOn() || f < 0 || f >= TT_FIGHTER_MAX) {
         return 0;
     }
-    if (!Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Absent(f) || BtlChar_IsDead(BtlChar_Get(f))) {
+    if (!Bt3TagTeam_HasPair(Bt3TagTeam_Side(f)) /* (part 160) */ || Bt3TagTeam_Absent(f) || BtlChar_IsDead(BtlChar_Get(f))) {
         return 0;
     }
     /* (part 134, 3v3 B1) the teammate to revive: one knocked out (not merged in a fusion: part 95), chosen by
@@ -2277,8 +2277,8 @@ static void BtlRevive_Run(BtlActChr *chr) {
                     {
                         extern int Bt3TagTeam_GetOpponent(int fighterIndex), Bt3TagTeam_IsTeamOut(int team);
                         printf("bt3: revive: opponents now 0->%d 1->%d 2->%d 3->%d; team %d out %d%c", Bt3TagTeam_GetOpponent(0),
-                               Bt3TagTeam_GetOpponent(1), Bt3TagTeam_GetOpponent(2), Bt3TagTeam_GetOpponent(3), (int)(t % 2),
-                               Bt3TagTeam_IsTeamOut(t % 2), 10);
+                               Bt3TagTeam_GetOpponent(1), Bt3TagTeam_GetOpponent(2), Bt3TagTeam_GetOpponent(3), (int)Bt3TagTeam_Team(t),
+                               Bt3TagTeam_IsTeamOut(Bt3TagTeam_Team(t)), 10); /* (part 160) */
                     }
                 }
             } else if (BtlRevive_Trace()) {
@@ -2545,7 +2545,7 @@ static s32 BtlFuse_Mate(s32 f, s32 row) {
     extern s32 BtlAct_PortPairFuses(void *chr, s32 partnerChara);
     extern s32 BtlAct_PortRowHasPartner(void *chr, s32 index, s32 partnerChara);
     s32 mates[TT_FIGHTER_MAX], nm, k, pf[3];
-    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || !Bt3TagTeam_HasPair(f % 2)) {
+    if (!Bt3TagTeam_Enabled() || !Bt3NewMech_FusionOn() || f < 0 || f >= TT_FIGHTER_MAX || !Bt3TagTeam_HasPair(Bt3TagTeam_Side(f)) /* (part 160) */) {
         return -1;
     }
     /* (part 137) the part-135 switch-off of fusion in a 3 vs 3 is gone: the crash after a 3 vs 3 fusion was the object
@@ -2619,7 +2619,7 @@ static s32 BtlFuse_CanAsk(s32 f, s32 row, s32 *mate) {
     if (BtlFuse_AskerOf(f) >= 0) {
         return -1; /* (its teammate asked first: this input answers it, BtlFuse_PortInput) */
     }
-    if (sFuseUsed[f % 2] || sFuseState[f] != BTL_FUSE_NONE || BtlFuse_MateBusy(f)) {
+    if (sFuseUsed[Bt3TagTeam_Team(f)] /* (part 160: one per team) */ || sFuseState[f] != BTL_FUSE_NONE || BtlFuse_MateBusy(f)) {
         return BTL_FUSE_MSG_USED;
     }
     why = BtlFuse_Unfit(f);
@@ -2670,7 +2670,7 @@ static s32 BtlFuse_CpuWants(s32 f) {
                 low = 1;
             }
         }
-        want = BtlChar_GetFrame() >= 600 && low && Bt3TagTeam_TeamHealth(f % 2) < Bt3TagTeam_TeamHealth((f % 2) ^ 1);
+        want = BtlChar_GetFrame() >= 600 && low && Bt3TagTeam_TeamHealth(Bt3TagTeam_Team(f)) < Bt3TagTeam_TeamHealth(Bt3TagTeam_Team(f) ^ 1) /* (part 160) */;
     }
     for (row = 0; want && row < 3; row++) {
         s32 why = BtlFuse_CanAsk(f, row, &mate);
@@ -2838,7 +2838,7 @@ static void BtlFuse_Start(s32 f) {
     sFuseState[f] = BTL_FUSE_CHANGING;
     sFuseSeen[f] = 0;
     sFuseLeft[f] = 0;
-    sFuseUsed[f % 2] = 1;
+    sFuseUsed[Bt3TagTeam_Team(f)] /* (part 160: one per team) */ = 1;
     /* the teammate: merged (its model plays its half of the dance as the action's extra object; the fighter itself
        vanishes: no health, hidden, out of everything) */
     BtlMember_PortSetHealth(p, 0);

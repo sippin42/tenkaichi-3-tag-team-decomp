@@ -186,7 +186,7 @@ f32 EftStruggle_Start(EftRVec *pos, EftRRec *a, EftRRec *b) {
     Vec4_Copy(&arg.pos, pos);
 #ifdef PORT
     /* (6b: team 0's beam first, whichever of its fighters owns it; the same as below without Tag Team) */
-    if (Bt3TagTeam_Enabled() ? Bt3TagTeam_FighterOfObj(a->objId) % 2 == 0 : a->objId == 0) {
+    if (Bt3TagTeam_Enabled() ? Bt3TagTeam_Team(Bt3TagTeam_FighterOfObj(a->objId)) == 0 /* (part 160) */ : a->objId == 0) {
 #else
     if (a->objId == 0) {
 #endif

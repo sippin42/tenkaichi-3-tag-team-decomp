@@ -57,7 +57,53 @@ int Bt3TagTeam_Ffa(void) {
     return Bt3TagTeam_Enabled() && Bt3Match_Ffa();
 }
 
-/* 1 when fighters a and b are enemies: of different teams (fighter % 2), or any two different fighters in the
+/* (part 160, MV1 of MANY_VS_ONE_RECON.md) THE TEAM TABLE: for each fighter f, its team T (who is an enemy, who is a
+   teammate), its side S (the game's own chr->side: start place, side settings, events, results, the side's roster) and
+   its member M (which roster entry of side S it plays). Until part 160 these were the slot's parity everywhere (T = S =
+   f % 2, M = f / 2); now every place that derives them asks the table. Built once from the match setup
+   (Bt3TagTeam_BuildTeams, BattleSetup_FinishEx) and fixed for the whole fight: the same on every copy, in every rewound
+   frame and in a replay, so it needs no saved state of its own. Today the match setup has no team choice, so the table
+   is the identity of the parity rule for every fight that can exist (MV2 adds the 1 vs 5 / N vs M tables). Outside
+   0..TT_FIGHTER_MAX - 1 the accessors give the old formulas (f % 2, f & 1, f / 2), so every caller computes exactly the
+   value it computed before, even for an index no fighter has. */
+static signed char sTtTeam[TT_FIGHTER_MAX] = {0, 1, 0, 1, 0, 1};
+static signed char sTtSide[TT_FIGHTER_MAX] = {0, 1, 0, 1, 0, 1};
+static signed char sTtMember[TT_FIGHTER_MAX] = {0, 0, 1, 1, 2, 2};
+
+void Bt3TagTeam_BuildTeams(void) {
+    int f;
+    for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (the parity layout: team A = 0, 2, 4, team B = 1, 3, 5, leaders 0 / 1) */
+        sTtTeam[f] = (signed char)(f % 2);
+        sTtSide[f] = (signed char)(f % 2);
+        sTtMember[f] = (signed char)(f / 2);
+    }
+}
+
+int Bt3TagTeam_Team(int f) {
+    return f >= 0 && f < TT_FIGHTER_MAX ? sTtTeam[f] : f % 2;
+}
+
+int Bt3TagTeam_Side(int f) {
+    return f >= 0 && f < TT_FIGHTER_MAX ? sTtSide[f] : (f & 1);
+}
+
+int Bt3TagTeam_Member(int f) {
+    return f >= 0 && f < TT_FIGHTER_MAX ? sTtMember[f] : f / 2;
+}
+
+/* The fighter that is member m of team t (the first in fighter order); with no such fighter in the table, the parity
+   rule's slot t + 2 * m (what the callers computed before part 160). */
+int Bt3TagTeam_FighterAt(int t, int m) {
+    int f;
+    for (f = 0; f < TT_FIGHTER_MAX; f++) {
+        if (sTtTeam[f] == t && sTtMember[f] == m) {
+            return f;
+        }
+    }
+    return t + 2 * m;
+}
+
+/* 1 when fighters a and b are enemies: of different teams (the team table), or any two different fighters in the
    free-for-all. Every "same team / other team" test of the port goes through here. */
 static int sFfaHurt[TT_FIGHTER_MAX]; /* (part 125: Bt3TagTeam_FfaNoteHurt, below) */
 
@@ -65,7 +111,7 @@ int Bt3TagTeam_Foes(int a, int b) {
     if (Bt3TagTeam_Ffa()) {
         return a != b;
     }
-    return a % 2 != b % 2;
+    return Bt3TagTeam_Team(a) != Bt3TagTeam_Team(b);
 }
 
 /* Minimal, pointer-opaque externs into the fighter-core files (src/battle/btl_char_flag_opp.c
@@ -86,8 +132,8 @@ int Bt3TagTeam_HasTeammate(int f) {
     if (!Bt3TagTeam_Enabled() || Bt3TagTeam_Ffa() || f < 0 || f >= BtlChar_GetCount()) {
         return 0;
     }
-    for (g = f % 2; g < BtlChar_GetCount(); g += 2) {
-        if (g != f && !Bt3TagTeam_Absent(g)) {
+    for (g = 0; g < BtlChar_GetCount(); g++) { /* (part 160: the team table) */
+        if (g != f && Bt3TagTeam_Team(g) == Bt3TagTeam_Team(f) && !Bt3TagTeam_Absent(g)) {
             return 1;
         }
     }
@@ -105,8 +151,8 @@ int Bt3TagTeam_Teammates(int f, int *out) {
     if (!Bt3TagTeam_Enabled() || f < 0 || f >= BtlChar_GetCount() || f >= TT_FIGHTER_MAX) {
         return 0;
     }
-    for (g = f % 2; g < BtlChar_GetCount() && g < TT_FIGHTER_MAX; g += 2) {
-        if (g != f && !Bt3TagTeam_Absent(g)) {
+    for (g = 0; g < BtlChar_GetCount() && g < TT_FIGHTER_MAX; g++) { /* (part 160: the team table) */
+        if (g != f && Bt3TagTeam_Team(g) == Bt3TagTeam_Team(f) && !Bt3TagTeam_Absent(g)) {
             out[n++] = g;
         }
     }
@@ -1062,22 +1108,24 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
         }
         return (fighterIndex + 1) % (n > 1 ? n : 2);
     }
-    side = fighterIndex % 2;
+    /* (part 160: teams and ranks from the team table; the rank rule itself -- leader, member 1, member 2 -- is the old
+       slot layout's, generalized in MV2) */
+    side = Bt3TagTeam_Team(fighterIndex);
     other = 1 - side;
-    sameSlot = other + (fighterIndex < 2 ? 0 : 2);  /* same slot, other side: 0<->1, 2<->3 */
-    otherSlot = other + (fighterIndex < 2 ? 2 : 0); /* other side's other slot */
+    sameSlot = Bt3TagTeam_FighterAt(other, fighterIndex < 2 ? 0 : 1);  /* same slot, other side: 0<->1, 2<->3 */
+    otherSlot = Bt3TagTeam_FighterAt(other, fighterIndex < 2 ? 1 : 0); /* other side's other slot */
     if (fighterIndex >= 4 && fighterIndex < TT_FIGHTER_MAX && BtlChar_GetCount() > 4) {
         /* (part 130, a 3 vs 3: fighter 4 / 5's same rank on the other side, then the other side's others in order) */
-        int k, same = other + 4;
+        int k, same = Bt3TagTeam_FighterAt(other, 2);
         if (same < BtlChar_GetCount() && !Bt3TagTeam_Absent(same) && !BtlChar_IsDead(BtlChar_Get(same))) {
             return same;
         }
-        for (k = other; k < BtlChar_GetCount() && k < TT_FIGHTER_MAX; k += 2) {
-            if (!Bt3TagTeam_Absent(k) && !BtlChar_IsDead(BtlChar_Get(k))) {
+        for (k = 0; k < BtlChar_GetCount() && k < TT_FIGHTER_MAX; k++) {
+            if (Bt3TagTeam_Team(k) == other && !Bt3TagTeam_Absent(k) && !BtlChar_IsDead(BtlChar_Get(k))) {
                 return k;
             }
         }
-        return other; /* (all down: a valid pointer, its team's leader) */
+        return Bt3TagTeam_FighterAt(other, 0); /* (all down: a valid pointer, its team's leader) */
     }
     if (!BtlChar_IsDead(BtlChar_Get(sameSlot))) {
         return sameSlot;
@@ -1085,9 +1133,9 @@ int Bt3TagTeam_GetOpponent(int fighterIndex) {
     if (!BtlChar_IsDead(BtlChar_Get(otherSlot))) {
         return otherSlot;
     }
-    if (BtlChar_GetCount() > 4 && other + 4 < BtlChar_GetCount() && !Bt3TagTeam_Absent(other + 4) &&
-        !BtlChar_IsDead(BtlChar_Get(other + 4))) {
-        return other + 4; /* (part 130, a 3 vs 3: the other side's third fighter) */
+    if (BtlChar_GetCount() > 4 && Bt3TagTeam_FighterAt(other, 2) < BtlChar_GetCount() && !Bt3TagTeam_Absent(Bt3TagTeam_FighterAt(other, 2)) &&
+        !BtlChar_IsDead(BtlChar_Get(Bt3TagTeam_FighterAt(other, 2)))) {
+        return Bt3TagTeam_FighterAt(other, 2); /* (part 130, a 3 vs 3: the other side's third fighter) */
     }
     return sameSlot; /* both dead: still a valid pointer for callers that don't check */
 }
@@ -1109,7 +1157,7 @@ void Bt3TagTeam_SetSlot2ModelSlot(int f, int slot) {
 
 int Bt3TagTeam_GetSlot2ObjId(int f) {
     extern int BattleSide_GetObjId(int side);
-    return f >= 2 && f < TT_FIGHTER_MAX ? sSlot2ObjId[f] : BattleSide_GetObjId(f & 1);
+    return f >= 2 && f < TT_FIGHTER_MAX ? sSlot2ObjId[f] : BattleSide_GetObjId(Bt3TagTeam_Side(f)); /* (part 160: the side table) */
 }
 
 void Bt3TagTeam_SetSlot2ObjId(int f, int objId) {
@@ -1133,7 +1181,7 @@ int Bt3TagTeam_Char2(int side) {
         return -1;
     }
     if (Bt3Match_Active()) { /* (the match setup's partner: slot side + 2, none = no pair) */
-        return Bt3Match_Present(side + 2) ? Bt3Match_Chara(side + 2) : -1;
+        return Bt3Match_Present(Bt3TagTeam_FighterAt(side, 1)) ? Bt3Match_Chara(Bt3TagTeam_FighterAt(side, 1)) : -1; /* (part 160) */
     }
     return Port_Setting(side == 0 ? "tagteam_p1_char2" : "tagteam_p2_char2", -1);
 }
@@ -1144,7 +1192,7 @@ int Bt3TagTeam_Costume2(int side) {
         return 0;
     }
     if (Bt3Match_Active()) {
-        return Bt3Match_Costume(side + 2);
+        return Bt3Match_Costume(Bt3TagTeam_FighterAt(side, 1)); /* (part 160) */
     }
     c = Port_Setting(side == 0 ? "tagteam_p1_costume2" : "tagteam_p2_costume2", 0);
     return c < 0 ? 0 : c;
@@ -1162,11 +1210,11 @@ int Bt3TagTeam_Char3(int side) {
     if (!Bt3TagTeam_Enabled() || side < 0 || side > 1 || !Bt3Match_Active()) {
         return -1;
     }
-    return Bt3Match_Present(side + 4) ? Bt3Match_Chara(side + 4) : -1;
+    return Bt3Match_Present(Bt3TagTeam_FighterAt(side, 2)) ? Bt3Match_Chara(Bt3TagTeam_FighterAt(side, 2)) : -1; /* (part 160) */
 }
 
 int Bt3TagTeam_Costume3(int side) {
-    return side >= 0 && side <= 1 && Bt3Match_Active() ? Bt3Match_Costume(side + 4) : 0;
+    return side >= 0 && side <= 1 && Bt3Match_Active() ? Bt3Match_Costume(Bt3TagTeam_FighterAt(side, 2)) : 0; /* (part 160) */
 }
 
 /* (part 130) 1 when fighter f (2..5) plays a roster member of its own: its side has member f / 2 (members 1 / 2 =
@@ -1175,7 +1223,7 @@ int Bt3TagTeam_HasMember(int f) {
     if (f >= 0 && f < 2) {
         return 1;
     }
-    return Bt3TagTeam_Enabled() && f >= 2 && f < TT_FIGHTER_MAX && BattleSide_GetMemberCount(f & 1) > f / 2;
+    return Bt3TagTeam_Enabled() && f >= 2 && f < TT_FIGHTER_MAX && BattleSide_GetMemberCount(Bt3TagTeam_Side(f)) > Bt3TagTeam_Member(f); /* (part 160) */
 }
 
 /* Phase 1, sub-step 6b: the fighter whose battle object `objId` is, -1 for none (an object that is no fighter). */
@@ -1249,7 +1297,7 @@ static void Bt3TagTeam_BuildLayout(void) {
         f = sViewOwner[v];
         shown[v] = !Bt3TagTeam_Absent(f);
         if (shown[v] && Bt3Match_Active() && Bt3Match_IsHuman(f)) {
-            humans[f & 1]++;
+            humans[Bt3TagTeam_Team(f)]++; /* (part 160: per team) */
         }
     }
     if (Bt3Match_Active() && !(humans[0] > 0 && humans[1] > 0)) {
@@ -1608,11 +1656,11 @@ void Bt3TagTeam_NoteHit(int atk, int def) {
 /* The enemy the game falls back on for fighter i (GetOpponent without a chosen target): the same-slot enemy standing, else
    the other; -1 none standing. */
 static int Bt3TagTeam_FallbackEnemy(int i) {
-    int other = 1 - i % 2;
-    int sameSlot = other + (i < 2 ? 0 : 2), otherSlot = other + (i < 2 ? 2 : 0), k;
+    int other = 1 - Bt3TagTeam_Team(i); /* (part 160: the team table; ranks as GetOpponent) */
+    int sameSlot = Bt3TagTeam_FighterAt(other, i < 2 ? 0 : 1), otherSlot = Bt3TagTeam_FighterAt(other, i < 2 ? 1 : 0), k;
     if (i >= 4) { /* (part 130, a 3 vs 3: the same rank first) */
-        sameSlot = other + 4;
-        otherSlot = other;
+        sameSlot = Bt3TagTeam_FighterAt(other, 2);
+        otherSlot = Bt3TagTeam_FighterAt(other, 0);
     }
     if (Bt3TagTeam_ValidEnemy(i, sameSlot)) {
         return sameSlot;
@@ -1620,8 +1668,8 @@ static int Bt3TagTeam_FallbackEnemy(int i) {
     if (Bt3TagTeam_ValidEnemy(i, otherSlot)) {
         return otherSlot;
     }
-    for (k = other; k < TT_FIGHTER_MAX; k += 2) { /* (part 130: the third enemy of a 3 vs 3) */
-        if (Bt3TagTeam_ValidEnemy(i, k)) {
+    for (k = 0; k < TT_FIGHTER_MAX; k++) { /* (part 130: the third enemy of a 3 vs 3) */
+        if (Bt3TagTeam_Team(k) == other && Bt3TagTeam_ValidEnemy(i, k)) {
             return k;
         }
     }
@@ -1745,7 +1793,7 @@ int Bt3TagTeam_IsOut(int i) {
 }
 
 int Bt3TagTeam_RosterIndex(int fighterIndex) {
-    return (fighterIndex >= 2 && Bt3TagTeam_HasMember(fighterIndex)) ? fighterIndex / 2 : 0; /* (part 130: member 2 for 4 / 5) */
+    return (fighterIndex >= 2 && Bt3TagTeam_HasMember(fighterIndex)) ? Bt3TagTeam_Member(fighterIndex) : 0; /* (part 130: member 2 for 4 / 5; part 160: the member table) */
 }
 
 /* Phase 1, sub-step 6b (victory): a team is out when every fighter of it is (fighter i belongs to team i % 2; a
@@ -1764,8 +1812,11 @@ int Bt3TagTeam_IsTeamOut(int team) {
         }
         return alive == 0 || (alive == 1 && who % 2 != team);
     }
-    for (f = team; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f += 2) {
-        if (f >= 2 && !Bt3TagTeam_HasMember(f)) { /* (part 130: member 2 too) */
+    for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) { /* (part 160: the team table, members in fighter order) */
+        if (Bt3TagTeam_Team(f) != team) {
+            continue;
+        }
+        if (Bt3TagTeam_Member(f) > 0 && !Bt3TagTeam_HasMember(f)) { /* (part 130: member 2 too) */
             break;
         }
         if (!BtlCtrl_IsTeamDead(f)) {
@@ -1789,8 +1840,11 @@ int Bt3TagTeam_TeamHealth(int team) {
         }
         return best;
     }
-    for (f = team; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f += 2) {
-        if (f >= 2 && !Bt3TagTeam_HasMember(f)) { /* (part 130: member 2 too) */
+    for (f = 0; f < BtlChar_GetCount() && f < TT_FIGHTER_MAX; f++) { /* (part 160: the team table, members in fighter order) */
+        if (Bt3TagTeam_Team(f) != team) {
+            continue;
+        }
+        if (Bt3TagTeam_Member(f) > 0 && !Bt3TagTeam_HasMember(f)) { /* (part 130: member 2 too) */
             break;
         }
         sum += BtlMember_PortTotalHealth(BtlChar_Get(f));
@@ -1938,8 +1992,8 @@ static void Bt3TagTeam_UpdateDeaths(void) {
     }
     for (team = 0; team < 2; team++) {
         n = 0;
-        for (f = team; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f += 2) {
-            if (sDeathKey[f] == 0 && !Bt3TagTeam_Absent(f) && Bt3TagTeam_IsOut(f)) {
+        for (f = 0; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f++) { /* (part 160: the team table) */
+            if (Bt3TagTeam_Team(f) == team && sDeathKey[f] == 0 && !Bt3TagTeam_Absent(f) && Bt3TagTeam_IsOut(f)) {
                 fresh[n++] = f;
             }
         }
@@ -1962,7 +2016,7 @@ void Bt3TagTeam_UpdateSpectators(void) {
     int f;
     Bt3TagTeam_UpdateDeaths(); /* (part 135) */
     for (f = 0; f < TT_FIGHTER_MAX; f++) { /* (part 130) */
-        if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !(Bt3TagTeam_HasPair(f % 2) || Bt3TagTeam_Ffa()) ||
+        if (!Bt3TagTeam_Enabled() || f >= BtlChar_GetCount() || !(Bt3TagTeam_HasPair(Bt3TagTeam_Side(f)) || Bt3TagTeam_Ffa()) ||
             Bt3TagTeam_Absent(f) || !Bt3TagTeam_IsOut(f)) { /* (part 125: in a free-for-all every knocked-out fighter watches) */
             sSpectate[f] = -1;
             sOutFrames[f] = 0;
@@ -2263,12 +2317,12 @@ static int Bt3TagTeam_LoneFighter(void) {
         return -1;
     }
     for (f = 0; f < TT_FIGHTER_MAX && f < BtlChar_GetCount(); f++) { /* (part 130) */
-        if (f >= 2 && !Bt3TagTeam_HasMember(f)) {
+        if (Bt3TagTeam_Member(f) > 0 && !Bt3TagTeam_HasMember(f)) { /* (part 160: a non-leader) */
             continue; /* (no fighter there: an absent match slot, or Tag Team without a partner) */
         }
         if (!Bt3TagTeam_IsOut(f)) {
-            alive[f & 1]++;
-            who[f & 1] = f;
+            alive[Bt3TagTeam_Team(f)]++; /* (part 160: the team table) */
+            who[Bt3TagTeam_Team(f)] = f;
         }
     }
     for (t = 0; t < 2; t++) {

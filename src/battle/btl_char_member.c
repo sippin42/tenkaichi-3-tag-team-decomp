@@ -54,6 +54,7 @@ extern f32 BtlAnim_GetFrame(BtlMemberChr *chr);
 extern s32 BtlAnim_TestAttr(BtlMemberChr *chr, u64 mask);
 extern f32 BtlStat_GetScale7(BtlMemberChr *chr);
 extern s32 BtlOpp_GetPlayer(BtlMemberChr *chr);
+extern int Bt3TagTeam_Side(int f); /* (part 160: bt3_tagteam.c, the side table) */
 extern s32 BtlOpp_HasAbility(BtlMemberChr *chr, s32 n);
 extern f32 BtlParam_GetDamageTakenScale(BtlMemberChr *chr);
 extern s32 BtlCharApi_IsInTechnique(s32 objId);
@@ -509,7 +510,7 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
         health = 0;
     }
     if (before > 0 && health == 0) {
-        s32 other = BtlOpp_GetPlayer(chr) % 2; /* (the opponent's team: BtlOpp_GetPlayer gives its fighter) */
+        s32 other = Bt3TagTeam_Side(BtlOpp_GetPlayer(chr)); /* (the opponent's team: BtlOpp_GetPlayer gives its fighter; part 160: its side) */
 
         BtlEvent_Raise(chr->side, 0x4A);
         BtlEvent_Raise(other, 0x48);

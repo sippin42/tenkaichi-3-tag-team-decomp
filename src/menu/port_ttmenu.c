@@ -4,6 +4,7 @@
 #include "menu/port_screen.h"
 #include "menu/tbo_art.h"
 #include "sys/save.h"
+extern int Bt3TagTeam_Side(int f), Bt3TagTeam_Member(int f), Bt3TagTeam_FighterAt(int t, int m); /* (part 160: bt3_tagteam.c, the team table) */
 
 #ifdef PORT
 /*
@@ -965,8 +966,11 @@ s32 PortTt_TeamMin(s32 side) {
     if (TT_IS_3V3_ROW(gPortTtFight / TT_ROWS, gPortTtFight % TT_ROWS)) {
         return 3; /* (part 139) "3 vs 3": END once the side has its three (two a side is the Team row) */
     }
-    for (f = side; f < TT_SLOTS; f += 2) {
-        if (PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3) { n = f / 2 + 1; } /* (part 145: up to its last human member: a human member 2 needs three fighters) */
+    for (f = 0; f < TT_SLOTS; f++) { /* (part 160: the side table) */
+        if (Bt3TagTeam_Side(f) != side) {
+            continue;
+        }
+        if (PortTt_SlotCtrl(f) >= 0 && PortTt_SlotCtrl(f) <= 3) { n = Bt3TagTeam_Member(f) + 1; } /* (part 145: up to its last human member: a human member 2 needs three fighters) */
     }
     return n > 1 ? n : 1;
 }
@@ -1015,12 +1019,12 @@ void PortTt_TeamJoinPoll(void) {
             sTtJoin[mine] = -1;
             Ps_Copy(sTtJoinText, "Player 0 left", sizeof(sTtJoinText));
             sTtJoinText[7] = (char)('1' + k);
-            sTtJoinSaidSide = mine & 1;
+            sTtJoinSaidSide = Bt3TagTeam_Side(mine);
             sTtJoinSaid = 150;
             Snd_PlaySe(1, 2);
             printf("bt3: ttmenu: player %d left slot %d (back to the COM)%c", (int)k + 1, (int)mine, 10);
         } else if (mine < 0) {
-            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0 && f / 2 < PortTt_TeamMax(f & 1)); f++) { /* (part 145: a slot the side shows) */
+            for (f = 0; f < TT_SLOTS && !(kTtJoinable[b][r][f] && sTtJoin[f] < 0 && Bt3TagTeam_Member(f) < PortTt_TeamMax(Bt3TagTeam_Side(f))); f++) { /* (part 145: a slot the side shows) */
             }
             if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (part 139: members 2 never, until E1) */
                 Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
@@ -1032,11 +1036,11 @@ void PortTt_TeamJoinPoll(void) {
                 sTtJoin[f] = k;
                 Ps_Copy(sTtJoinText, "Player 0 joined!", sizeof(sTtJoinText));
                 sTtJoinText[7] = (char)('1' + k);
-                sTtJoinSaidSide = f & 1;
+                sTtJoinSaidSide = Bt3TagTeam_Side(f);
                 sTtJoinSaid = 150;
                 Snd_PlaySe(1, 1);
                 printf("bt3: ttmenu: player %d (controller %d) joined slot %d (team %c)%c", (int)k + 1, (int)k + 1, (int)f,
-                       (f & 1) ? 'B' : 'A', 10);
+                       Bt3TagTeam_Side(f) ? 'B' : 'A', 10);
             }
         }
     }
@@ -1060,7 +1064,10 @@ void PortTt_TeamOverlay(void) {
         f32 x = side == 0 ? 22.0f : 278.0f;
         s32 free = 0;
 
-        for (f = side; f < TT_SLOTS; f += 2) {
+        for (f = 0; f < TT_SLOTS; f++) { /* (part 160: the side table) */
+            if (Bt3TagTeam_Side(f) != side) {
+                continue;
+            }
             free |= kTtJoinable[b][r][f] && sTtJoin[f] < 0;
         }
         if (sTtJoinSaid > 0 && sTtJoinSaidSide == side) {
@@ -1090,11 +1097,11 @@ void PortTt_TeamBattle(const s32 *count, const s32 *chara2, const s32 *costume2,
         }
     }
     for (f = 0; f < TT_SLOTS; f++) {
-        s32 member = f / 2;
+        s32 member = Bt3TagTeam_Member(f), fs = Bt3TagTeam_Side(f); /* (part 160: the team table) */
         ctrl[f] = PortTt_SlotCtrl(f) >= 0 ? PortTt_SlotCtrl(f) : 9;
-        chara[f] = f >= 2 && count[f & 1] > member ? chara2[f - 2] : -1;
+        chara[f] = f >= 2 && count[fs] > member ? chara2[f - 2] : -1;
         costume[f] = f >= 2 ? costume2[f - 2] : 0;
-        if (f >= 2 && count[f & 1] <= member) {
+        if (f >= 2 && count[fs] <= member) {
             ctrl[f] = -1;
         }
         if (f >= 4 && ctrl[f] != -1 && !(f == 4 && sTtJoin[f] >= 0)) { /* (part 145: a player who joined as member 2 of team A keeps it: its own view) */

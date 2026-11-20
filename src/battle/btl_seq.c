@@ -929,7 +929,7 @@ s32 BtlSeqIntroTalk_Enter(BtlSeqTalkCtx *ctx) {
 /* Part 54 (owner): in a Tag Team fight with four fighters the entrance scenes of fighters 2 and 3 follow those of 0 and 1
    (steps 10..14), each skippable like the original's (the skip button ends them all). The same pose, camera cut and voice
    line routine, with the fighter index instead of the side. */
-extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_Absent(int f);
+extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_Absent(int f), Bt3TagTeam_Side(int f); /* (part 160) */
 extern void *BtlChar_Get(s32 i);
 static s32 BtlSeq_PortIntroMore(void) {
     return Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4;
@@ -954,8 +954,8 @@ static void BtlSeq_PortIntroStart(BtlSeqTalkCtx *ctx, s32 f) {
     BtlCtrl_StartEntrance(f);
     Ramp_Start(&ctx->timer, 10.0f, 0.0f, 1.0f);
     DemoCam_PlayObjAnim(Bt3TagTeam_GetRealObjId(f), 0);
-    Voice_PlayChara(f, o->chara, ctx->line[f & 1]);
-    BtlObj_SetSubState((void *)o, 2, ctx->line[f & 1]);
+    Voice_PlayChara(f, o->chara, ctx->line[Bt3TagTeam_Side(f)]);
+    BtlObj_SetSubState((void *)o, 2, ctx->line[Bt3TagTeam_Side(f)]);
 }
 #endif
 
@@ -1248,7 +1248,10 @@ static s32 BtlSeq_PortNth(BtlSeqTalkCtx *ctx, s32 n) {
     if (!Bt3TagTeam_Enabled() || team < 0 || team > 1 || !Bt3TagTeam_HasPair(team)) {
         return n == 0 ? team : -1;
     }
-    for (f = team; f < 6 && (f < 4 || f < BtlChar_GetCount()); f += 2) {
+    for (f = 0; f < 6 && (f < 4 || f < BtlChar_GetCount()); f++) { /* (part 160: the side table) */
+        if (Bt3TagTeam_Side(f) != team) {
+            continue;
+        }
         if (f >= 4 && Bt3TagTeam_Absent(f)) {
             continue;
         }
@@ -1601,7 +1604,10 @@ static s32 BtlSeq_PortFlag7(s32 team) {
     if (!Bt3TagTeam_Enabled()) {
         return BtlCtrl_TestFlag7(team);
     }
-    for (i = team; i < 6 && i < BtlChar_GetCount(); i += 2) { /* (part 130: a 3 vs 3's third fighter too) */
+    for (i = 0; i < 6 && i < BtlChar_GetCount(); i++) { /* (part 130: a 3 vs 3's third fighter too; part 160: the side table) */
+        if (Bt3TagTeam_Side(i) != team) {
+            continue;
+        }
         if (BtlCtrl_TestFlag7(i)) {
             return 1;
         }
