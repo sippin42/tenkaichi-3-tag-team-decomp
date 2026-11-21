@@ -198,6 +198,7 @@ static int32_t sShadowIdx;
 static char sPlayEnv[8][48];
 static int sPlayN;        /* (part 154) the bytes of the recording in sPlay */
 static int sPlayFromDc;   /* (part 154) it was chosen in the Data Center's Tag Team page */
+static int sPlayAgain;    /* (part 166) "Fight Again" was picked in the viewer: 1 picked, 2 the battle restarted (viewer off) */
 static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames; /* (the viewer, below) */
 static int sBattleNo, sRec0Battle = -1, sCanSave; /* (part 154) battles left; the one sRec[0] was recorded in; it may be saved */
 static int sDcOn;         /* (part 154) the Data Center's replay list is up (its overlay, gs/ui.cpp) */
@@ -309,6 +310,7 @@ static int TtRec_PlayParse(int n, const char *what) {
     }
     TtRec_PlayRules();
     sPlayN = n;
+    sPlayAgain = 0;
     sViewInit = 0; /* (the viewer starts afresh: fighter 0 followed, 1x) */
     sViewF = 0;
     sViewFast = 0;
@@ -447,7 +449,20 @@ static void TtRec_PlayCompare(const unsigned char *t) {
    make_state.py's PORT_STATE) and none of it is read by the fight. Testing (headless): BT3_TEST_VIEW_EVERY=<n> the next
    fighter every n battle frames, BT3_TEST_VIEW_FAST=1 2x from the start. */
 int Bt3TtRec_ViewerOn(void) {
-    return sPlayMode == 1 && sPlayFight != 2;
+    return sPlayMode == 1 && sPlayFight != 2 && sPlayAgain != 2;
+}
+
+/* (part 166, the user: "Fight Again" in the replay's pause fights again with the same configuration, as the game's own
+   Fight Again does) battle_load.c BattleResult_Set, a restart reason (0x8000: "Fight Again" of a pause or result menu).
+   The battle restarts as for any Fight Again (same battle setup, match slots and rules: nothing of them is touched); what
+   is added is that a recording being played in the viewer is over from the restart on (Bt3TtRec_LoopTop: state 0), not
+   from the new fight's first tick: before, its loading and entrance scenes still had the viewer (the "REPLAY" line with
+   the replay's frozen clock, R2 = 2x, L1 / R1, START = the replay's pause menu). The playback's own end (its summary,
+   rules, recording) is unchanged. */
+void Bt3TtRec_FightAgain(void) {
+    if (sPlayMode == 1 && sPlayFight != 2 && sPlayAgain == 0) {
+        sPlayAgain = 1;
+    }
 }
 
 int Bt3TtRec_ViewerFighter(void) {
@@ -777,6 +792,10 @@ void Bt3TtRec_LoopTop(void) {
     }
     info = BtlChars_PortRecInfo();
     st = BtlSeq_GetState();
+    if (sPlayAgain == 1 && st == 0) {
+        sPlayAgain = 2; /* (part 166) the restart of "Fight Again": the viewer is over */
+        printf("bt3: ttrec: Fight Again: the replay viewer ends with the restart; a new fight with the same setup%c", 10);
+    }
     fight = st >= 2 && st <= 4;
     sTick = 0;
     sTickRec = 0;
@@ -862,6 +881,7 @@ void Bt3TtRec_LoopTop(void) {
             }
         } else if (sPlayFight == 1 || sPlayFight == 3) {
             sPlayFight = 2; /* (a later fight of the run is not played: "Fight Again" after a replay is a fight) */
+            sPlayAgain = 0;
             TtRec_PlayRulesClear();
         }
         if (r->playback && sSeed && sRec[0].haveHeader && BattleReplay_IsActive()) { /* (testing, R0) the fight's generators at its first tick */
@@ -1270,6 +1290,7 @@ void Bt3TtRec_BattleEnd(void) {
         }
     }
     sPlayFromDc = 0;
+    sPlayAgain = 0;
 }
 
 /* The replay list's state (menu_za_d.c, each frame it is drawn; active 0 when it is left). */
@@ -1308,4 +1329,33 @@ int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, i
         snprintf(keys, (size_t)ksize, "%s", "L1 / R1: original replays");
     }
     return 1;
+}
+
+/* (part 166, testing: BT3_TEST_PAUSE_PICK, hud_0.c PauseMenu_PortTestFightStart) A fight's configuration at the start of
+   its fight state, one line: the battle setup (a hash without the loader's per-load words, as TtRec_SetupDiff; then its
+   mode, music, time limit, stage and both sides' first members), the 6 match slots (controller, character, costume), the
+   team table and the gameplay rules. Two fights with the same configuration print the same line. */
+void Bt3TtRec_TestLogConfig(int fight) {
+    const unsigned char *s = (const unsigned char *)Battle_GetSetup();
+    extern int Bt3TagTeam_Team(int f);
+    uint32_t h = 2166136261u;
+    int k, f;
+    for (k = 0; k < TTREC_SETUP_SIZE; k++) {
+        if (k >= 0xC0 && k < 0xC0 + 2 * 0x270) {
+            int inSide = (k - 0xC0) % 0x270;
+            if (inSide >= 4 && inSide < 4 + 5 * 0x64 && (inSide - 4) % 0x64 >= 0x58) {
+                continue;
+            }
+        }
+        h = (h ^ s[k]) * 16777619u;
+    }
+    printf("bt3: test: fight %d config: setup %08X (mode %d music %d time %d stage %d) slots", fight, h, (int)get32(s + 8),
+           (int)get32(s + 12), (int)get32(s + 16), (int)get32(s + 0x1C));
+    for (f = 0; f < TTREC_FIGHTERS; f++) {
+        printf(" %d:%d/%d/%d/t%d%s", f, Bt3Match_Active() ? (Bt3Match_Present(f) ? Bt3Match_Pad(f) : -1) : -2, Bt3Match_Chara(f),
+               Bt3Match_Costume(f), Bt3TagTeam_Team(f), Bt3TagTeam_Absent(f) ? "-" : "");
+    }
+    printf(" fighters %d tagteam %d ffa %d uneven %d rules %d %d %d %d %d %d %d cpu %d%c", BtlChar_GetCount(), Bt3TagTeam_Enabled(),
+           Bt3TagTeam_Ffa(), Bt3TagTeam_Uneven(), Bt3NewMech_On(), Bt3NewMech_ReviveOn(), Bt3NewMech_FusionOn(), Bt3NewMech_AssistCpuOn(),
+           Bt3NewMech_FusionFrames(), Bt3NewMech_FusionBuffs(), Bt3NewMech_LoneBuffs(), Bt3Match_CpuSetting(), 10);
 }

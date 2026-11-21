@@ -1236,6 +1236,12 @@ void BattleResult_Set(s32 flags, s32 reason) {
     result->reason = reason;
     if (reason & 0x8000) {
         BattleReplay_SetActive(0);
+#ifdef PORT
+        {   /* (part 166) "Fight Again" while a Tag Team recording is played in the viewer: the viewer ends with the restart */
+            extern void Bt3TtRec_FightAgain(void);
+            Bt3TtRec_FightAgain();
+        }
+#endif
     }
     if (reason & 0x10000) {
 #ifdef PORT

@@ -522,6 +522,78 @@ void PauseMenu_Term(void) {
     BtlMenu_Term();
 }
 
+#ifdef PORT
+/* (part 166, testing) BT3_TEST_PAUSE_PICK=<item id>: in fight number BT3_TEST_PAUSE_FIGHT of the run (default 1; each
+   start of the fight state counts, a replay's and a restart's too), once its fight frame reaches BT3_TEST_PAUSE_AT
+   (default 300), the pause menu opens as START opens it (btl_seq.c BtlSeqFight_Update) and the item of that id is
+   taken as if it had been confirmed (PauseMenu_Update: the same switch as a confirmed item). The menu's items are
+   printed first. Unset: nothing. */
+static s32 sPortTestPick = -2, sPortTestFight, sPortTestAt, sPortTestFights, sPortTestPending;
+
+static void PauseMenu_PortTestInit(void) {
+    extern char *getenv(const char *);
+    extern s32 atoi(const char *);
+    if (sPortTestPick == -2) {
+        sPortTestPick = getenv("BT3_TEST_PAUSE_PICK") != NULL ? atoi(getenv("BT3_TEST_PAUSE_PICK")) : 0;
+        sPortTestFight = getenv("BT3_TEST_PAUSE_FIGHT") != NULL ? atoi(getenv("BT3_TEST_PAUSE_FIGHT")) : 1;
+        sPortTestAt = getenv("BT3_TEST_PAUSE_AT") != NULL ? atoi(getenv("BT3_TEST_PAUSE_AT")) : 300;
+    }
+}
+
+/* btl_seq.c BtlSeqFight_Enter: a fight starts. */
+void PauseMenu_PortTestFightStart(void) {
+    PauseMenu_PortTestInit();
+    if (sPortTestPick != 0) {
+        extern void Bt3TtRec_TestLogConfig(s32 fight); /* port/src/bt3_ttrec.c */
+        sPortTestFights++;
+        Bt3TtRec_TestLogConfig(sPortTestFights);
+    }
+}
+
+/* btl_seq.c BtlSeqFight_Update: 1 when the test's pause is to open now (once). */
+s32 PauseMenu_PortTestDue(void) {
+    extern s32 BtlChar_GetFrame(void);
+    PauseMenu_PortTestInit();
+    if (sPortTestPick <= 0 || sPortTestFights != sPortTestFight || BtlChar_GetFrame() < sPortTestAt) {
+        return 0;
+    }
+    sPortTestPending = sPortTestPick;
+    sPortTestPick = -1; /* (once) */
+    return 1;
+}
+
+static BtlMenuItem *PauseMenu_PortTestItem(BtlMenu *menu) {
+    extern int printf(const char *, ...);
+    extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_FromDataCenter(void);
+    BtlMenuItem *found = NULL;
+    s32 i, k;
+    if (sPortTestPending <= 0) {
+        return NULL;
+    }
+    printf("bt3: test: pause menu %s (fight %d, replay: game's %d, Tag Team viewer %d, from the Data Center %d), items:",
+           menu == &gPauseMenuVersus ? "Versus" : menu == &gPauseMenuReplayRec ? "ReplayRec (View Replay)"
+           : menu == &gPauseMenuReplayPlay ? "ReplayPlay (Data Center replay)" : "other",
+           (int)sPortTestFights, (int)BattleReplay_IsActive(), (int)Bt3TtRec_ViewerOn(), (int)Bt3TtRec_FromDataCenter());
+    for (i = 0; i < menu->count; i++) {
+        BtlMenuItem *it = &menu->items[i];
+        printf(" 0x%X(text %d)", (int)it->id, (int)it->text[0]);
+        if (it->id == sPortTestPending && found == NULL) {
+            found = it;
+        }
+        if (it->sub != NULL) {
+            printf("[");
+            for (k = 0; k < it->sub->count; k++) {
+                printf(" 0x%X", (int)it->sub->items[k].id);
+            }
+            printf(" ]");
+        }
+    }
+    printf("; picked 0x%X: %s%c", (int)sPortTestPending, found != NULL ? "found" : "NOT IN THIS MENU", 10);
+    sPortTestPending = 0;
+    return found;
+}
+#endif
+
 /* One frame of the pause menu (which = 0) or the result menu (which = 1) for controller port `pad`.
    Returns 0 when the menu closed (pause flag cleared, voices resumed), else 1. */
 s32 PauseMenu_Update(s32 pad, s32 which) {
@@ -548,6 +620,11 @@ s32 PauseMenu_Update(s32 pad, s32 which) {
     }
     BtlMenu_SetTop(menu);
     item = BtlMenu_FindResult(NULL, menu);
+#ifdef PORT
+    if (item == NULL && which == 0) {
+        item = PauseMenu_PortTestItem(menu); /* (part 166, testing: BT3_TEST_PAUSE_PICK; NULL when unset) */
+    }
+#endif
     if (item != NULL) {
         Snd_PlaySe(1, 1);
         switch (item->id) {

@@ -1762,6 +1762,7 @@ s32 BtlSeq_CheckBattleEnd(void) {
 s32 BtlSeqFight_Enter(BtlSeqWaitCtx *ctx) {
 #ifdef PORT
     BtlSeq_PortLogForms("at the start");
+    { extern void PauseMenu_PortTestFightStart(void); PauseMenu_PortTestFightStart(); } /* (part 166, testing: hud_0.c) */
 #endif
     Battle_GetWork()->flags &= ~BATTLE_FLAG_DEMO;
     Battle_GetWork()->flags &= ~BATTLE_FLAG_READY;
@@ -1779,6 +1780,14 @@ s32 BtlSeqFight_PreUpdate(BtlSeqWaitCtx *ctx) {
 /* State 3 update: opens / runs the pause menu, then checks for the end of the battle (-> 4, or 6 without a finish scene). */
 s32 BtlSeqFight_Update(BtlSeqWaitCtx *ctx) {
     if (Battle_GetMode() != 8) {
+#ifdef PORT
+        extern s32 PauseMenu_PortTestDue(void); /* (part 166, testing: BT3_TEST_PAUSE_PICK, hud_0.c; 0 when unset) */
+        if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE_MENU) && !Port_NetActive() && PauseMenu_PortTestDue()) {
+            Battle_GetWork()->flags |= BATTLE_FLAG_PAUSE_MENU | BATTLE_FLAG_PAUSE; /* (as START opens it, below) */
+            Adx_PauseSeVoice();
+            Snd_SetPause(4, 1);
+        }
+#endif
         if (ctx->poll != NULL && !(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE_MENU) && ctx->poll()) {
             if (Battle_GetMode() == 7) {
                 BattleResult_Set(BTL_RESULT_ABORT, 0);
