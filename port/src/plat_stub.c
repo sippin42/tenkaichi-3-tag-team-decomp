@@ -465,13 +465,34 @@ void Port_VBlank(void) {
         extern void Port_NetBeginTick(unsigned tick); /* gs/net.c: online play */
         Port_NetBeginTick(gPortVBlanks);
     }
+    int live; /* (BT3_STOP_BLANKS, below: this blank ran for real, not as a pass a rollback / the sync test undoes) */
     {
         extern void Port_SyncTest(unsigned vblank); /* gs/state.c: BT3_SYNCTEST */
         extern void Port_AdxTick(void);             /* plat_sndstate.c */
+        extern int gPortResim;
+        live = !gPortResim; /* (read before the sync test sets it for the coming blank) */
         Port_AdxTick();
         Port_SyncTest(gPortVBlanks);
     }
     Port_Trace(gPortVBlanks);
+    {
+        /* BT3_STOP_BLANKS=N (tests only): the program ends by itself once vertical blank N has run for real, so a
+           test covers the same blanks however busy the machine is (the tests' wall-clock timeout stays as a safety
+           net). Unset: nothing happens here. (PORT_HOST: not the game's state; the number is read once.) */
+        PORT_HOST static unsigned stopAt = 0;
+        PORT_HOST static int stopRead = 0;
+        if (!stopRead) {
+            const char *e = getenv("BT3_STOP_BLANKS");
+            stopRead = 1;
+            stopAt = e != NULL && atoi(e) > 0 ? (unsigned)atoi(e) : 0;
+        }
+        if (stopAt != 0 && live && gPortVBlanks >= stopAt) {
+            fflush(stderr);
+            printf("stop: vertical blank %u reached (BT3_STOP_BLANKS=%u), exiting\n", gPortVBlanks, stopAt);
+            fflush(stdout);
+            exit(0);
+        }
+    }
     if (sVsyncHandler != NULL) {
         sVsyncHandler(0);
     }
