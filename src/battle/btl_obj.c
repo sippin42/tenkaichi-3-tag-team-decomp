@@ -1245,13 +1245,23 @@ void BtlObj_UpdateVisibility(s32 view) {
    for that view's own camera; the viewer lends view 0 another fighter's camera for its drawing, so view 0's list (fighter 0's
    frustum, or an emptied hidden view's) left out whoever fighter 0 does not see. begin = 1: view 0's records, record
    pointers and list are kept aside and built again for the lent camera (the current view, applied); begin = 0: put back as
-   the update left them. Drawing only: nothing between the two calls but the viewer's drawing. */
+   the update left them. Drawing only: nothing between the two calls but the viewer's drawing.
+   (part 167, the user: "in mode 1 the replay is all broken, as if it showed the 4 quadrants and Goku's full screen at the
+   same time") The object pass (gfxm_d_b.c BtlObjDraw_Draw) draws the list of every view of the update's split frame
+   (vis->viewCount, 4 in Tag Team), each from its own view's camera. A fight where only view 0 is shown (1 human + CPU vs
+   CPU: 3v3_1h, 2v2_1h, com) has the other views' lists emptied by the update (BtlObj_UpdateVisibility: a view not shown
+   draws nothing), so the viewer showed only view 0's; in a fight where every fighter has a view (2v2 / 2v1 / 1v2, a human
+   on each side) views 1..3's lists stayed full and their fighters were drawn over the full screen from their own cameras.
+   Since part 151. The viewer's picture is ONE view: while it draws, the object pass draws view 0's list only, as a
+   single-view frame does (viewCount 1: view 0, the lent camera, is the current view, applied by the stage pass); the
+   update's count is put back after. */
 #define BTLOBJ_PORT_VIEWER_MAX 96
 static BtlObjView sPortVwRec[BTLOBJ_PORT_VIEWER_MAX];
 static BtlObjView *sPortVwPtr[BTLOBJ_PORT_VIEWER_MAX];
 static BtlObjDrawList sPortVwList;
 static View *sPortVwView;
 static s32 sPortVwSaved;
+static s32 sPortVwCount = -1; /* (part 167) the update's vis->viewCount while the viewer draws; -1: not kept */
 s32 gBtlObjPortViewerVis;
 void BtlObj_PortViewerVis(s32 begin) {
     BtlObjVis *vis = BtlObjVis_Get();
@@ -1260,6 +1270,8 @@ void BtlObj_PortViewerVis(s32 begin) {
     s32 n = 0;
 
     if (begin) {
+        sPortVwCount = vis->viewCount; /* (part 167) */
+        vis->viewCount = 1;
         sPortVwSaved = 0;
         for (node = (BtlObjNode *)List_GetHead(BtlObj_GetUsedList()); node != NULL;
              node = (BtlObjNode *)List_GetNext(&node->link)) {
@@ -1282,6 +1294,10 @@ void BtlObj_PortViewerVis(s32 begin) {
         gBtlObjPortViewerVis = 0;
         sPortSplitVis = 0;
         return;
+    }
+    if (sPortVwCount >= 0) { /* (part 167) */
+        vis->viewCount = sPortVwCount;
+        sPortVwCount = -1;
     }
     if (!sPortVwSaved) {
         return;
