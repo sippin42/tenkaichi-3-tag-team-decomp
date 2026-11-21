@@ -1222,10 +1222,11 @@ extern s32 EftHit_PortSwapHitCount(EftDetRec *rec, s32 n); /* (eft_a.c, part 164
    Goku (End) SSJ3, Super Gogeta, King Vegeta / Bardock / Nappa Great Ape, King Cold, Slug Giant), 362 (Android 13
    Fusion), 363 (Hildegarn), 463 (Nail, Future Gohan) as Blast 2; 649 / 650 / 651 / 652 (Goku (GT) SSJ, Super Trunks,
    Vegeta, Vegeta (2nd Form) SSJ, Uub, Evil Buu, Broly SSJ) as Ultimate. Found by loading all 161 characters
-   (SIX_ACTORS_RECON.md "Explosive waves (part 164)"). The other kind 9 explosions (Final Explosion, Death Storm,
-   Blazing Storm, Volcano Explosion, Eighters Anger, Gigantic Blaze, Perfect Barrier, Angry Explosion, Revenge Death
-   Bomber, Recoome Fighting Bomber) are left as they were; beams (kinds 0..2, 8), volleys, balls, rushes and skills
-   (class 0) never match. Reads only. */
+   (SIX_ACTORS_RECON.md "Explosive waves (part 164)"). Part 165 (the user: "the same fix for every other explosive
+   wave"): the other 12 kind 9 explosions too (listed in the switch below), each checked first to be an area around its
+   user with the same record mechanism (SIX_ACTORS_RECON.md "Part 165"): every class 1 / 2 kind 9 shot of the 161
+   characters is now named here. Beams (kinds 0..2, 8), volleys, balls, rushes and skills (class 0) never match. Reads
+   only. */
 static s32 EftDet_PortIsWave(EftDetRec *rec) {
     EftDetDef *d;
     s32 id;
@@ -1237,9 +1238,25 @@ static s32 EftDet_PortIsWave(EftDetRec *rec) {
         return 0;
     }
     id = *(s16 *)d; /* (the definition's shot id, EftShotDef.id) */
-    return id == 361 || id == 362 || id == 363 || id == 463 || id == 649 || id == 650 || id == 651 || id == 652;
+    switch (id) {
+    case 361: case 362: case 363: case 463: case 649: case 650: case 651: case 652: /* Super Explosive Wave (part 164) */
+    case 407: /* Gigantic Blaze, Omega Shenron (part 165) */
+    case 408: /* Death Storm, Frieza 2nd Form */
+    case 409: /* Blazing Storm, Shin Shenron (single hit) */
+    case 488: /* Eighters Anger, Hatchan */
+    case 512: /* Volcano Explosion, Nappa */
+    case 513: /* Blazing Storm, Nappa (single hit) */
+    case 644: /* Recoome Fighting Bomber, Recoome (ultimate) */
+    case 645: /* Angry Explosion, Majin Buu (ultimate) */
+    case 646: /* Perfect Barrier, Perfect Cell (ultimate) */
+    case 647: /* Final Explosion, Majin Vegeta (ultimate; its own self-damage is the action's, untouched) */
+    case 648: /* Revenge Death Bomber, Super Buu (ultimate; the same) */
+    case 676: /* Gigantic Blaze, Shin Shenron (ultimate) */
+        return 1;
+    }
+    return 0;
 }
-/* BT3_NO_WAVEFIX=1 (testing, part 164): the fix off (a Super Explosive Wave hits one enemy, as p163), to compare. */
+/* BT3_NO_WAVEFIX=1 (testing, part 164): the fix off (every explosive wave hits one enemy, as p163), to compare. */
 static s32 EftDet_PortNoWaveFix(void) {
     extern char *getenv(const char *);
     static s32 off = -1;
@@ -1412,7 +1429,7 @@ void EftDet_FighterPass(void) {
             }
             /* (part 164, the user's request: Super Explosive Wave, L2 + Up + Triangle of Ultimate Gohan and the like) an
                explosive wave reaches EVERY enemy inside it, the same as the one it took above. Only for a record that
-               EftDet_PortIsWave names (a Super Explosive Wave shot); every other record never gets here, and the loop
+               EftDet_PortIsWave names (an explosive wave shot); every other record never gets here, and the loop
                above ran exactly as before for this one too. Enemies only: the candidates are the owner's foes
                (Bt3TagTeam_Foes, everyone in the free-for-all), as for every record; allies are never tested. The other enemies are tested on a copy of the
                shape (the record keeps the first one's contact); each is asked for dodge / deflect / reflect / absorb, then
@@ -1467,7 +1484,7 @@ void EftDet_FighterPass(void) {
             }
             {   /* BT3_TRACE_REACH=1 (testing, part 164): every frame, each record of a fighter that touches any of its
                    enemies: which ones it touched (a mask of fighters, tested on a copy of the shape: nothing changes),
-                   its shot (slot, definition id / class / kind), its hit count, whether it is a Super Explosive Wave.
+                   its shot (slot, definition id / class / kind), its hit count, whether it is an explosive wave (EftDet_PortIsWave).
                    E.g. a Kamehameha through three enemies in a row: touched 3 of them, hit 1. */
                 extern char *getenv(const char *);
                 extern int printf(const char *, ...);
@@ -1487,10 +1504,16 @@ void EftDet_FighterPass(void) {
                     if (mask) {
                         EftDetSrc *s = list->rec[i].src;
                         u8 *d = (s != NULL && list->rec[i].type == 1) ? (u8 *)s->def : NULL;
-                        printf("bt3: reach: frame %d record %d of fighter %d touched 0x%x, shot slot %d id %d class %d kind %d, hits %d, wave %d%c",
+                        EftDetVec op;
+                        f32 dx, dz;
+                        BtlCharApi_GetBasePos(list->rec[i].objId, &op);
+                        dx = list->rec[i].pos.x - op.x;
+                        dz = list->rec[i].pos.z - op.z;
+                        printf("bt3: reach: frame %d record %d of fighter %d touched 0x%x, shot slot %d id %d class %d kind %d, hits %d, wave %d, "
+                               "centre %d from its owner%c",
                                (int)BtlChar_GetFrame(), (int)i, (int)own, (int)mask, d ? (int)*(s32 *)((u8 *)s + 4) : -1,
                                d ? (int)*(s16 *)d : -1, d ? (int)(s8)d[4] : -1, d ? (int)(s8)d[5] : -1,
-                               (int)EftHit_GetHitCount(rec), (int)EftDet_PortIsWave(rec), 10);
+                               (int)EftHit_GetHitCount(rec), (int)EftDet_PortIsWave(rec), (int)sqrtf(dx * dx + dz * dz), 10);
                     }
                 }
             }
