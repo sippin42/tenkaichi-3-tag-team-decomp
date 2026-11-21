@@ -117,6 +117,8 @@ void DemoCam_Reset(void) {
    own camera, as before. (Game state: a static of this file, rewound with the rest.) */
 static DemoCam sPortDemoCam2 __attribute__((aligned(32)));
 static DemoCam *sPortDemoCam1; /* the game's own (the heap's) */
+static s32 sPortLentBy = -1;  /* (part 168, DemoCam_PortLend) the fighter camera 1 is lent to, or -1 */
+static s32 sPortLentFor = -1; /* the fighter whose cinematic it was playing */
 #endif
 
 /* Allocates the demo camera. */
@@ -127,6 +129,8 @@ void DemoCam_Init(void) {
     DemoCam_Reset();
 #ifdef PORT
     sPortDemoCam1 = gDemoCam;
+    sPortLentBy = -1; /* (part 168) */
+    sPortLentFor = -1;
     memset(&sPortDemoCam2, 0, sizeof(DemoCam));
     gDemoCam = &sPortDemoCam2;
     View_InitLayout(&gDemoCam->view, VIEW_LAYOUT_FULL);
@@ -471,6 +475,107 @@ void DemoCam_PortLeave(DemoCam *saved) {
     if (saved != NULL) {
         gDemoCam = saved;
     }
+}
+
+/* Part 168 (the user's Tag Team replay 1, fight clock 176: Ultimate Gohan = fighter 0 in a connection cinematic, team B's
+   Bardock = fighter 5 transforms): a fighter OUTSIDE any connected sequence (a transformation) plays its own camera
+   animation (flags 0xD7..0xD9, ChrCam_UpdateDemo) on the game's demo camera, which was playing another pair's connection
+   cinematic. The second camera is only for a second connected sequence (DemoCam_PortEnter), so the transformation took
+   camera 1 over: (1) the connection cinematic's cut (EftCam_Update) went on setting camera 1's time to the frozen
+   technique time of its fighter every frame, so the transformation's animation stood still at that time (the "strange
+   camera"); (2) the transformation's stop (flag 0xDA) then stopped camera 1, and the connection cinematic went on with
+   no demo camera: its views showed the normal follow camera. Now camera 1 is LENT: its whole state is kept here when
+   the transformation takes it, the cinematic's cut does not step it meanwhile (everyone but the transforming fighter is
+   stopped by a transformation, part 60, so the cinematic's time does not move), and when the transformation's camera
+   stops (or ends by itself) camera 1 gets the kept state back: the cinematic goes on with its own camera from where it
+   was. Only with Tag Team and a camera 1 playing a connected sequence's cinematic of another fighter; everything else
+   as before. BT3_NO_LENDFIX=1 (testing) = old. (Game state: statics of this file, rewound with the rest.) */
+static DemoCam sPortLentSave __attribute__((aligned(32)));
+
+static s32 DemoCam_PortLendOld(void) {
+    extern char *getenv(const char *);
+    static s32 old = -1;
+    if (old < 0) {
+        old = getenv("BT3_NO_LENDFIX") != NULL;
+    }
+    return old;
+}
+
+static void DemoCam_PortLendTrace(const char *what, s32 by, s32 owner) { /* (testing) */
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern s32 BtlChar_GetFrame(void);
+    if (getenv("BT3_TRACE_SEQ") != NULL) {
+        printf("bt3: demo camera 1 %s (fighter %d, fighter %d's cinematic) at fight frame %d, t %d%c", what, (int)by, (int)owner,
+               (int)BtlChar_GetFrame(), (int)(sPortDemoCam1->time * 1000.0f), 10);
+    }
+}
+
+/* Before fighter objId plays a camera animation of its own on the selected demo camera (ChrCam_UpdateDemo). */
+void DemoCam_PortLend(s32 objId) {
+    extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void), Bt3TagTeam_FighterOfObj(int objId);
+    extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_InSeqWith(int a, int b);
+    s32 f, g;
+
+    if (sPortLentBy >= 0 || sPortDemoCam1 == NULL || gDemoCam != sPortDemoCam1 || !Bt3TagTeam_Enabled() ||
+        Bt3TagTeam_FighterCount() != 4 || DemoCam_PortLendOld()) {
+        return;
+    }
+    f = Bt3TagTeam_FighterOfObj(objId);
+    if (f < 0 || f >= DemoCam_PortFighters()) {
+        return;
+    }
+    g = DemoCam_PortOwner(sPortDemoCam1);
+    if (g < 0 || g == f || Bt3TagTeam_InSeqWith(f, g) || Bt3TagTeam_SeqMask(g) == 0) {
+        return;
+    }
+    memcpy(&sPortLentSave, sPortDemoCam1, sizeof(DemoCam));
+    sPortLentBy = f;
+    sPortLentFor = g;
+    DemoCam_PortLendTrace("lent", f, g);
+}
+
+/* Camera 1 back to the kept cinematic. why 0: the borrower's stop request (flag 0xDA of fighter objId; returns 1 when it
+   was handled here: no DemoCam_Stop then); why 1: the per-frame check (EftCam_Update), which gives it back once the
+   borrower's animation no longer plays. The kept state is put back only while its fighter is still in a connected
+   sequence and its camera would still be driven (an animation of its own, or that fighter's running cut). */
+s32 DemoCam_PortLendEnd(s32 why, s32 objId) {
+    extern int Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_SeqMask(int i), Bt3TagTeam_GetRealObjId(int f);
+    extern s32 EftCam_PortDrives(s32 fighter);
+    s32 g;
+
+    if (sPortLentBy < 0 || sPortDemoCam1 == NULL) {
+        return 0;
+    }
+    if (why == 0 && (gDemoCam != sPortDemoCam1 || Bt3TagTeam_FighterOfObj(objId) != sPortLentBy)) {
+        return 0;
+    }
+    if (why == 1 && DemoCam_PortCamPlaysFor(sPortDemoCam1, BtlObj_Get(Bt3TagTeam_GetRealObjId(sPortLentBy)))) {
+        return 0;
+    }
+    g = sPortLentFor;
+    if (Bt3TagTeam_SeqMask(g) == 0 || !((sPortLentSave.flags & DEMO_CAM_AUTO) || EftCam_PortDrives(g))) {
+        DemoCam_PortLendTrace("not given back (its cinematic is over)", sPortLentBy, g);
+        sPortLentBy = -1;
+        sPortLentFor = -1;
+        return 0;
+    }
+    memcpy(sPortDemoCam1, &sPortLentSave, sizeof(DemoCam));
+    DemoCam_PortLendTrace(why == 0 ? "given back (the borrower's stop)" : "given back (the borrower's camera ended)", sPortLentBy, g);
+    sPortLentBy = -1;
+    sPortLentFor = -1;
+    return 1;
+}
+
+/* 1 when the selected camera is camera 1 lent to a fighter other than `objId`'s: a cut of objId must not step it. */
+s32 DemoCam_PortLentSkip(s32 objId) {
+    extern int Bt3TagTeam_FighterOfObj(int objId);
+    return sPortLentBy >= 0 && gDemoCam == sPortDemoCam1 && (objId < 0 || Bt3TagTeam_FighterOfObj(objId) != sPortLentBy);
+}
+
+/* The fighter whose cinematic camera 1 keeps while lent, or -1. */
+s32 DemoCam_PortLentFor(void) {
+    return sPortLentBy >= 0 ? sPortLentFor : -1;
 }
 
 /* BT3_TEST_DEMO2 (testing N3, bt3_tagteam.c): the game's camera's animation, from its start, on the second camera for

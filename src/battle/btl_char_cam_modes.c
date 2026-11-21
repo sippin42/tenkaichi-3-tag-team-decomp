@@ -618,10 +618,18 @@ void ChrCam_UpdateDemo(ChrCamChr *chr) {
     if (BtlChar_TestFlag(chr, 0xDA)) {
 #ifdef PORT
         extern s32 DemoCam_PortForeignCut(s32 objId);
-        if (!DemoCam_PortForeignCut(CHRCAM_DEMO_OBJ)) /* (part 50: not another pair's running cinematic) */
+        extern s32 DemoCam_PortLendEnd(s32 why, s32 objId);
+        /* (part 50: not another pair's running cinematic; part 168: a lent camera 1 goes back to the cinematic it kept) */
+        if (!DemoCam_PortForeignCut(CHRCAM_DEMO_OBJ) && !DemoCam_PortLendEnd(0, CHRCAM_DEMO_OBJ))
 #endif
         DemoCam_Stop();
     }
+#ifdef PORT
+    if (portSaved == NULL && (BtlChar_TestFlag(chr, 0xD7) || BtlChar_TestFlag(chr, 0xD8) || BtlChar_TestFlag(chr, 0xD9))) {
+        extern void DemoCam_PortLend(s32 objId);
+        DemoCam_PortLend(CHRCAM_DEMO_OBJ); /* (part 168: over another pair's cinematic, camera 1 is lent, not taken) */
+    }
+#endif
     if (BtlChar_TestFlag(chr, 0xD7)) {
         DemoCam_PlayCharAnim0(CHRCAM_DEMO_OBJ);
     }

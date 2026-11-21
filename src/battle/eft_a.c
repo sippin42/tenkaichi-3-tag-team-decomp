@@ -1183,7 +1183,10 @@ void EftCam_PortClear(s32 mode) {
         return;
     }
     if (gEftCam->active && (gEftCam->objId < 0 || Bt3TagTeam_FighterOfObj(gEftCam->objId) == owner)) {
-        DemoCam_Stop();
+        extern s32 DemoCam_PortLentFor(void);
+        if (DemoCam_PortLentFor() != owner) { /* (part 168: camera 1 lent to a transformation is not this cut's now) */
+            DemoCam_Stop();
+        }
         memset(gEftCam, 0, sizeof(EftCam));
     }
     if (sPortEftCam2.active && (sPortEftCam2.objId < 0 || Bt3TagTeam_FighterOfObj(sPortEftCam2.objId) == owner)) {
@@ -1194,6 +1197,14 @@ void EftCam_PortClear(s32 mode) {
         }
         memset(&sPortEftCam2, 0, sizeof(EftCam));
     }
+}
+#endif
+
+#ifdef PORT
+/* (part 168, btl_demo_cam.c DemoCam_PortLendEnd) 1 while the game's cut (camera 1's) runs for fighter `fighter`. */
+s32 EftCam_PortDrives(s32 fighter) {
+    extern int Bt3TagTeam_FighterOfObj(int objId);
+    return gEftCam != NULL && gEftCam->active && gEftCam->objId >= 0 && Bt3TagTeam_FighterOfObj(gEftCam->objId) == fighter;
 }
 #endif
 
@@ -1297,6 +1308,10 @@ void EftCam_PortStopFor(s32 objId) {
 
 /* Per frame: the game's cut, then the second one (on the second demo camera). */
 void EftCam_Update(void) {
+    {   /* (part 168: camera 1 lent to a transformation goes back to its cinematic once the transformation's camera ended) */
+        extern s32 DemoCam_PortLendEnd(s32 why, s32 objId);
+        DemoCam_PortLendEnd(1, -1);
+    }
     EftCam_UpdateOne();
     if (sPortEftCam2.active) {
         void *saved = DemoCam_PortEnter(-1, 0);
@@ -1330,6 +1345,14 @@ void EftCam_Update(void) {
     if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
         return;
     }
+#ifdef PORT
+    {   /* (part 168: while camera 1 is lent to another fighter's transformation, this cut does not step it) */
+        extern s32 DemoCam_PortLentSkip(s32 objId);
+        if (DemoCam_PortLentSkip(gEftCam->objId)) {
+            return;
+        }
+    }
+#endif
     if (gEftCam->objId != -1) {
         if (!BtlCharApi_IsInTechnique(gEftCam->objId)) {
             return;
