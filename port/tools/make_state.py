@@ -16,7 +16,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from toolchain import OBJ, DATA, EXE, MAC
 
 PORT_STATE = {"headless", "mathf_pc", "plat_file", "plat_libm", "plat_mc", "plat_mem", "plat_sndstate", "plat_stub", "plat_sys", "softfloat_ps2",
-              "vu0_a", "vu0_b", "gs_marker", "bt3_tagteam", "bt3_newmech"}
+              "vu0_a", "vu0_b", "gs_marker", "bt3_tagteam", "bt3_newmech",
+              # F1 > Tech (part 169): the fight's active rules (bt3_gameplay_rules.c, `match`) and Z Counter 2's ghosts,
+              # counters and saved VU0 (bt3_zcounter2.c, `state`, 672 KB); both are read and written during the fight
+              "bt3_gameplay_rules", "bt3_zcounter2"}
 WRITABLE = (".data", ".bss", ".sdata", ".sbss", ".ldata", ".lbss", ".tbss", ".tdata")
 
 def is_game(obj):
