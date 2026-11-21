@@ -7,6 +7,22 @@
  * 32-bit addresses on Windows/Linux and the macOS address-window build.
  * These are engine-owned objects: unlike the injectable DLL, this module
  * does not probe host virtual-memory permissions or executable signatures.
+ *
+ * Tag Team (part 171): the fighter (0x1600 bytes) keeps its PS2 layout, but
+ * the battle OBJECT does not: Phase 1 sub-step 6 grew BtlObjState.views[]
+ * from 2 to 4 (btl_obj.h, BTL_OBJ_VIEW_MAX), so every object field after
+ * the views sits OBJ_GROW (0xA0) bytes further out and the object is 0x1710
+ * bytes. The package was written for the vanilla 0x1670-byte object; with its
+ * offsets the node table (vanilla 0xD6C) was read 0xA0 bytes too early, an
+ * entry held the float 1.0 (0x3f800000), and the joint copy faulted (Goku,
+ * 44, 133) or the capture gave up (25, 91, 12): no Z Counter 2 ever worked.
+ * The OBJ_* offsets below are the package's vanilla ones plus OBJ_GROW.
+ * This file is not compiled with port_compat.h (no PORT, so btl_obj.h would
+ * give the vanilla layout here); the values were measured with the game's
+ * flags (-m32 -include port_compat.h): sizeof(BtlObj) = sizeof(BObj) =
+ * sizeof(BobjObj) = 0x1710, BObj.nodes 0xE0C, body 0xFF0, body.cur 0x1040,
+ * body.box 0x1060, hit.hitIndex 0xD4D, charaWork 0x1700. If BTL_OBJ_VIEW_MAX
+ * ever changes, OBJ_GROW must follow: (BTL_OBJ_VIEW_MAX - 2) * 0x50.
  */
 #include <stdint.h>
 #include <stddef.h>
@@ -15,6 +31,19 @@
 #include "port/vu0_a.h"
 #include "bt3_gameplay_rules.h"
 #include "bt3_zcounter2.h"
+
+/* Battle object (BtlChar_GetObj) offsets in this build. Vanilla value + OBJ_GROW. */
+enum {
+    OBJ_GROW = (4 - 2) * 0x50,                 /* btl_obj.h BtlObjState.views[]: BTL_OBJ_VIEW_MAX 2 -> 4 */
+    OBJ_SIZE = 0x1670 + OBJ_GROW,              /* whole object */
+    OBJ_HITNO = 0xcad + OBJ_GROW,              /* s8: current hit window of the animation */
+    OBJ_NODES = 0xd6c + OBJ_GROW,              /* node pointer table, MAX_JOINTS entries up to the body */
+    OBJ_BODY = 0xf50 + OBJ_GROW,               /* body block; its first word = body parts pointer */
+    OBJ_SPHERE_CUR = 0xfa0 + OBJ_GROW,         /* body.cur / body.prev: pointers into the object itself */
+    OBJ_SPHERE_PREV = 0xfa4 + OBJ_GROW,
+    OBJ_BODY_BOX = 0xfc0 + OBJ_GROW,           /* body.box: bounds of every body part box */
+    OBJ_WORK = 0x1660 + OBJ_GROW               /* charaWork pointer */
+};
 
 /* The project declares partial views of fighters in each translation unit.
  * No aggregate passes by value here. The build lowers float calls together
@@ -52,7 +81,7 @@ enum { MAX_FIGHTERS = 10, MAX_JOINTS = 121, MAX_BODY_PARTS = 64 };
 struct Ghost {
     uint32_t actor, frame, valid, boxes;
     uint8_t master[0x1600];
-    uint8_t model[0x1670];
+    uint8_t model[OBJ_SIZE];
     uint32_t original[MAX_JOINTS];
     uint8_t joint[MAX_JOINTS][0xd0];
     uint8_t body[MAX_BODY_PARTS][0x1d0];
@@ -74,8 +103,22 @@ struct ZCounterState {
 static struct ZCounterState state;
 
 typedef char vu0_layout_must_match[(sizeof(RefVu0State) == 0x12b8) ? 1 : -1];
-typedef char ghost_layout_must_match[(sizeof(struct Ghost) == 0x104b4) ? 1 : -1];
-typedef char state_layout_must_match[(sizeof(struct ZCounterState) == 672268) ? 1 : -1];
+/* Package sizes (0x104b4 / 672268) plus the object growth, once per ghost. */
+typedef char ghost_layout_must_match[(sizeof(struct Ghost) == 0x104b4 + OBJ_GROW) ? 1 : -1];
+typedef char state_layout_must_match[(sizeof(struct ZCounterState) == 672268 + MAX_FIGHTERS * OBJ_GROW) ? 1 : -1];
+
+/* Test-only log (part 171): BT3_ZC2_LOG set -> stderr lines on blanks run for real (not a SYNCTEST
+ * / rollback re-run): "capture" = a ghost was saved (with the ghost's and the live object's body
+ * box), "capture ... skipped" = Up + Square in neutral but no ghost (why), "ghost test" = an
+ * opponent's hit test ran against a ghost saved this same frame, "counter 1" = the ghost pose was
+ * hit and the counter was handed to the game's guard / counter code. Reads no game state for
+ * decisions and writes none; unset (the default), nothing is printed. Only ints are printed. */
+#include <stdio.h>
+#include <stdlib.h>
+extern int gPortResim; /* gs/state.c: blanks being run again */
+static int zc2_log(void) { return !gPortResim && getenv("BT3_ZC2_LOG") != NULL; }
+/* Capture: the input was Up + Square in neutral but no ghost was saved (the game's own code runs as without the rule). */
+#define SKIP(why, n) do { if (zc2_log()) fprintf(stderr, "zc2: capture fighter %d skipped: %s %d\n", k, why, (int)(n)); return; } while (0)
 
 static uint32_t read_u32(const void *p, size_t o) {
     uint32_t v;
@@ -136,43 +179,43 @@ void Bt3ZCounter2_Capture(void *fighter) {
     if (read_s32(fighter, 0x948) != 11 ||
         (read_u32(fighter, 0x744) & 0x18) != 0x18) return;
     animation = read_s32(fighter, 0x974);
-    if (animation != 0 && animation != 1 && animation != 0x26 && animation != 0x27) return;
+    if (animation != 0 && animation != 1 && animation != 0x26 && animation != 0x27) SKIP("motion", animation);
     model = BtlChar_GetObj(fighter);
-    if (!game_span(model, 0x1670)) return;
-    body = read_ptr(model, 0xf50);
+    if (!game_span(model, OBJ_SIZE)) SKIP("model", 0);
+    body = read_ptr(model, OBJ_BODY);
     count = 0;
     for (; count < MAX_BODY_PARTS; ++count) {
-        if (!game_span(body, (size_t)(count + 1) * 0x1d0)) return;
+        if (!game_span(body, (size_t)(count + 1) * 0x1d0)) SKIP("body parts", count);
         if (read_u32(body, (size_t)count * 0x1d0) & 1) { ++count; break; }
     }
-    if (!count || !(read_u32(body, (size_t)(count - 1) * 0x1d0) & 1)) return;
+    if (!count || !(read_u32(body, (size_t)(count - 1) * 0x1d0) & 1)) SKIP("body end", count);
     memcpy(g->master, fighter, sizeof g->master);
     memcpy(g->model, model, sizeof g->model);
     memcpy(g->body, body, (size_t)count * 0x1d0);
     joints = 0;
     for (i = 0; i < MAX_JOINTS; ++i) {
-        uint32_t p = read_u32(model, 0xd6c + 4 * i);
+        uint32_t p = read_u32(model, OBJ_NODES + 4 * i);
         uint8_t *q;
         if (!p) continue;
-        if (!game_span(Port_Ptr(p), 0xd0)) return;
+        if (!game_span(Port_Ptr(p), 0xd0)) SKIP("node", i);
         q = copied_joint(g, p, joints);
         if (!q) {
-            if (joints >= MAX_JOINTS) return;
+            if (joints >= MAX_JOINTS) SKIP("joints", joints);
             g->original[joints] = p;
             q = g->joint[joints++];
             memcpy(q, Port_Ptr(p), 0xd0);
         }
-        write_u32(g->model, 0xd6c + 4 * i, Port_Addr(q));
+        write_u32(g->model, OBJ_NODES + 4 * i, Port_Addr(q));
     }
     for (i = 0; i < count; ++i) {
         uint8_t *q = copied_joint(g, read_u32(g->body[i], 12), joints);
-        if (!q) return;
+        if (!q) SKIP("part node", i);
         write_u32(g->body[i], 12, Port_Addr(q));
     }
-    write_u32(g->model, 0xf50, Port_Addr(g->body));
-    for (i = 0xfa0; i <= 0xfa4; i += 4) {
+    write_u32(g->model, OBJ_BODY, Port_Addr(g->body));
+    for (i = OBJ_SPHERE_CUR; i <= OBJ_SPHERE_PREV; i += 4) {
         uint32_t p = read_u32(model, i), m = Port_Addr(model);
-        if (p >= m && p - m < 0x1670)
+        if (p >= m && p - m < OBJ_SIZE)
             write_u32(g->model, i, Port_Addr(g->model) + p - m);
     }
 
@@ -194,7 +237,7 @@ void Bt3ZCounter2_Capture(void *fighter) {
     BtlChar_PoseToObj(g->master, 0);
     BtlObjAnim_SamplePose(g->model);
     BtlObjPose_CalcMatrices(g->model);
-    BtlObjBody_UpdateParts(g->model + 0xf50);
+    BtlObjBody_UpdateParts(g->model + OBJ_BODY);
     memcpy(&gRefVu0, state.vu0, sizeof state.vu0);
     state.active_master = state.active_model = state.busy = 0;
     g->actor = Port_Addr(fighter);
@@ -203,6 +246,17 @@ void Bt3ZCounter2_Capture(void *fighter) {
     state.live_model[k] = Port_Addr(model);
     g->valid = 1;
     ++state.captures;
+    if (zc2_log()) {
+        /* body.box (min xyz, max xyz) of the ghost and of the live object, in tenths of a unit */
+        float gb[6], lb[6];
+        memcpy(gb, g->model + OBJ_BODY_BOX, sizeof gb);
+        memcpy(lb, model + OBJ_BODY_BOX, sizeof lb);
+        fprintf(stderr, "zc2: capture fighter %d frame %u joints %d boxes %d (captures %u) ghost box %d %d %d / %d %d %d"
+                " live box %d %d %d / %d %d %d\n", k, (unsigned)g->frame, joints, count, (unsigned)state.captures,
+                (int)(gb[0] * 10), (int)(gb[1] * 10), (int)(gb[2] * 10), (int)(gb[3] * 10), (int)(gb[4] * 10),
+                (int)(gb[5] * 10), (int)(lb[0] * 10), (int)(lb[1] * 10), (int)(lb[2] * 10), (int)(lb[3] * 10),
+                (int)(lb[4] * 10), (int)(lb[5] * 10));
+    }
 }
 
 static int dodge_wins(void *attacker, void *defender, uint32_t attack_flags) {
@@ -225,11 +279,11 @@ static int can_counter(void *attacker, void *defender, struct Ghost *g) {
     if (read_s32(defender, 0x1070) <= 0 || (read_u32(defender, 0x744) & 0x18) != 0x18) return 0;
     if (read_s32(defender, 0x948) != 13 && read_s32(defender, 0x948) != 14) return 0;
     model = BtlChar_GetObj(attacker);
-    if (!game_span(model, 0x1670)) return 0;
-    work = read_ptr(model, 0x1660);
+    if (!game_span(model, OBJ_SIZE)) return 0;
+    work = read_ptr(model, OBJ_WORK);
     if (!game_span(work, 0x1a0c0) || (read_u32(work, 0x18020) & 0xf000000)) return 0;
     if (BtlChar_TestFlag(attacker, 0x60) || BtlChar_TestFlag(attacker, 0x65) || BtlAtk_GetId(attacker) == -1) return 0;
-    if (!BtlChar_IsFree(defender) || ((int8_t *)model)[0xcad] != 0) return 0;
+    if (!BtlChar_IsFree(defender) || ((int8_t *)model)[OBJ_HITNO] != 0) return 0;
     animation_flags = BtlAnim_GetFlags(BtlAnim_GetId(defender));
     if (!(animation_flags & 0x31)) return 0;
     attack_flags = BtlAtk_GetFlags(attacker);
@@ -243,8 +297,8 @@ static int can_counter(void *attacker, void *defender, struct Ghost *g) {
         return 0;
     }
     ++state.queries;
-    if (!ColBox_Overlaps(work + 0x18080, g->model + 0xfc0)) return 0;
-    return BtlBodyHit_TestVolumes(work, g->model + 0xf50) != 0;
+    if (!ColBox_Overlaps(work + 0x18080, g->model + OBJ_BODY_BOX)) return 0;
+    return BtlBodyHit_TestVolumes(work, g->model + OBJ_BODY) != 0;
 }
 
 void Bt3ZCounter2_BeforeHit(void *attacker) {
@@ -272,6 +326,10 @@ void Bt3ZCounter2_BeforeHit(void *attacker) {
         if (BtlHit_CheckGuard(attacker, defender, &state.guard_full) && !state.guard_full)
             ++state.accepted;
     }
+    if (zc2_log())
+        fprintf(stderr, "zc2: ghost test fighter %d by %d frame %d counter %d (queries %u accepted %u rejected %u)\n",
+                opponent, fighter_slot(attacker), BtlChar_GetFrame(), ok, (unsigned)state.queries,
+                (unsigned)state.accepted, (unsigned)state.rejected);
     /* Keep this pose for other eligible pairs in the same tick. Native flags
      * suppress duplicate handling; the frame check prevents late reuse. */
 }
