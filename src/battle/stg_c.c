@@ -356,7 +356,7 @@ void StgHaze_Reset(void) {
     StgHaze *haze = gStgHaze;
     s32 i;
 
-    for (i = 0; i < 2; i++, haze++) {
+    for (i = 0; i < STG_PERVIEW_COUNT; i++, haze++) {
         haze->cols = 20;
         haze->rows = 50;
         haze->ampX = 0x80;
@@ -548,14 +548,14 @@ void StgHaze_SetParams(StgHazeParam *param) {
 
     haze = gStgHaze;
     if (param == NULL) {
-        for (i = 0; i < 2; i++, haze++) {
+        for (i = 0; i < STG_PERVIEW_COUNT; i++, haze++) {
             Vec4_Set(&haze->curve.key[0].pos, 0.0f, 0.0f, 128.0f, 1.0f);
             Vec4_Set(&haze->curve.key[1].pos, 200.0f, 0.0f, 128.0f, 1.0f);
             Vec4_Set(&haze->curve.key[2].pos, 255.0f, 0.0f, 255.0f, 1.0f);
         }
     } else {
         key = param->key;
-        for (i = 0; i < 2; i++) {
+        for (i = 0; i < STG_PERVIEW_COUNT; i++) {
             StgHaze_SetGrid(i, param->cols, param->rows);
             StgHaze_SetAmplitude(i, param->ampX, param->ampY);
             StgHaze_SetColor(i, param->color[0], param->color[1], param->color[2], param->color[3]);
