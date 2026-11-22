@@ -3076,7 +3076,7 @@ static void tas_panel(void) {
             }
 
             ImGui::SeparatorText("Slots");
-            ImGui::TextDisabled("Saved and loaded only during a Tag Team fight; kept in saves/lab_states.");
+            ImGui::TextDisabled("Saved and loaded anywhere (menus too); kept in saves/lab_states."); // (part 188)
             if (ImGui::BeginTable("lab_slots", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadInnerX)) {
                 ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
                 ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
@@ -3088,6 +3088,8 @@ static void tas_panel(void) {
                         char text[48];
                         if (info == 1) {
                             snprintf(text, sizeof(text), "%s%2d  state at %d:%02d", k == cur ? "> " : "  ", k + 1, clock / 60, clock % 60);
+                        } else if (info == 3) { // (part 188: a state taken outside a Tag Team fight)
+                            snprintf(text, sizeof(text), "%s%2d  state (menus)", k == cur ? "> " : "  ", k + 1);
                         } else if (info == 2) { // (part 183: a file this version cannot load)
                             snprintf(text, sizeof(text), "%s%2d  other version", k == cur ? "> " : "  ", k + 1);
                         } else {

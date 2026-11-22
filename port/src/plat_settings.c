@@ -25,6 +25,39 @@ static int sDirty;
 static int sCount;
 static pthread_once_t sOnce = PTHREAD_ONCE_INIT;
 static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
+/* (part 188, Lab savestates anywhere: tagteam_pc_port/TAS_SAVESTATES_RECON.md section 13) The settings a Lab slot puts
+   back when it is loaded (Port_SettingsLabImport): what the game's menus and fights read of the settings (the Tag Team
+   menu's remembered choices tt_*, TAG TEAM OPTIONS, the Tech rules, the partners...), as they were when the slot was
+   saved. They are TEMPORARY: never written to the file (Port_SettingsWrite writes the player's own values), dropped one
+   by one when the setting is stored again (Port_SettingSave: the player or the game changed it), all replaced at the
+   next load, gone when the game ends. Only a load with the Lab tools on makes any. */
+#define MAX_OVER 160
+static struct { char name[24]; int value, present; } sOver[MAX_OVER]; /* present 0: "not in the file" (the default) */
+static int sOverCount;
+
+/* The names a Lab slot keeps and puts back (see above). Not the picture, sound, controls, online or Lab settings. */
+static int lab_name(const char *n) {
+    static const char *const kNames[] = {"tagteam", "new_mechanics", "revive", "fusion", "fusion_time", "fusion_buffs", "lone_buffs",
+                                         "assist_cpu", "partner_hud", "tech_zcounter2", "tech_bombardment", "save_quick"};
+    size_t k;
+    for (k = 0; k < sizeof(kNames) / sizeof(kNames[0]); k++) {
+        if (strcmp(n, kNames[k]) == 0) {
+            return 1;
+        }
+    }
+    return strncmp(n, "tt_", 3) == 0 || strncmp(n, "tagteam_", 8) == 0 || strncmp(n, "test_pad_actor", 14) == 0;
+}
+
+/* (with sLock held) the override of name, -1 none */
+static int over_find(const char *name) {
+    int i;
+    for (i = 0; i < sOverCount; i++) {
+        if (strcmp(sOver[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
 
 static const char *path(void) {
     const char *p = getenv("BT3_SETTINGS");
@@ -71,6 +104,9 @@ int Port_Setting(const char *name, int def) {
             v = sSet[i].value;
         }
     }
+    if (sOverCount > 0 && (i = over_find(name)) >= 0) { /* (part 188: a Lab slot's value, after a load) */
+        v = sOver[i].present ? sOver[i].value : def;
+    }
     pthread_mutex_unlock(&sLock);
     return v;
 }
@@ -81,6 +117,9 @@ void Port_SettingSave(const char *name, int value) {
 
     pthread_once(&sOnce, load);
     pthread_mutex_lock(&sLock);
+    if (sOverCount > 0 && (i = over_find(name)) >= 0) { /* (part 188: stored again = no longer the Lab slot's) */
+        sOver[i] = sOver[--sOverCount];
+    }
     for (i = 0; i < sCount && strcmp(sSet[i].name, name) != 0; i++) {
     }
     if (i < MAX_SETTINGS) {
@@ -186,5 +225,64 @@ void Port_SettingsWrite(void) {
         fclose(fp);
     }
     sDirty = 0;
+    pthread_mutex_unlock(&sLock);
+}
+
+/* (part 188) A Lab slot's save: the settings of lab_name as the game sees them now (overrides included), one
+   `name=value` line each, into out (size bytes, ended by a 0). Its length. Any thread. */
+int Port_SettingsLabExport(char *out, int size) {
+    int i, n = 0, j;
+
+    pthread_once(&sOnce, load);
+    pthread_mutex_lock(&sLock);
+    out[0] = '\0';
+    for (i = 0; i < sCount && n < size - 48; i++) {
+        if (!lab_name(sSet[i].name)) {
+            continue;
+        }
+        j = over_find(sSet[i].name);
+        if (j >= 0 && !sOver[j].present) {
+            continue;
+        }
+        n += snprintf(out + n, (size_t)(size - n), "%s=%d\n", sSet[i].name, j >= 0 ? sOver[j].value : sSet[i].value);
+    }
+    for (j = 0; j < sOverCount && n < size - 48; j++) { /* (an override of a name the file does not have) */
+        for (i = 0; i < sCount && strcmp(sSet[i].name, sOver[j].name) != 0; i++) {
+        }
+        if (i == sCount && sOver[j].present) {
+            n += snprintf(out + n, (size_t)(size - n), "%s=%d\n", sOver[j].name, sOver[j].value);
+        }
+    }
+    pthread_mutex_unlock(&sLock);
+    return n;
+}
+
+/* (part 188) A Lab slot's load: the settings of lab_name become exactly those of the text (Port_SettingsLabExport's),
+   as temporary overrides: a name the text has reads its value, one it has not reads as not set (its default). The file
+   is not touched. Any thread. */
+void Port_SettingsLabImport(const char *text) {
+    int i;
+
+    pthread_once(&sOnce, load);
+    pthread_mutex_lock(&sLock);
+    sOverCount = 0;
+    while (text != NULL && *text != '\0' && sOverCount < MAX_OVER) {
+        char name[24];
+        int value, used = 0;
+        if (sscanf(text, "%23[a-z0-9_]=%d%n", name, &value, &used) == 2 && lab_name(name) && over_find(name) < 0) {
+            snprintf(sOver[sOverCount].name, sizeof(sOver[0].name), "%s", name);
+            sOver[sOverCount].value = value;
+            sOver[sOverCount++].present = 1;
+        }
+        text = strchr(text + used, '\n');
+        text = text != NULL ? text + 1 : NULL;
+    }
+    for (i = 0; i < sCount && sOverCount < MAX_OVER; i++) { /* (a name of the file the slot did not have: not set) */
+        if (lab_name(sSet[i].name) && over_find(sSet[i].name) < 0) {
+            snprintf(sOver[sOverCount].name, sizeof(sOver[0].name), "%s", sSet[i].name);
+            sOver[sOverCount].value = 0;
+            sOver[sOverCount++].present = 0;
+        }
+    }
     pthread_mutex_unlock(&sLock);
 }

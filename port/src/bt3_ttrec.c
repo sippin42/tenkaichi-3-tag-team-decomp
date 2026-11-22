@@ -1881,3 +1881,44 @@ unsigned Bt3TtRec_ConfigKey(void) {
     }
     return h;
 }
+
+/* (part 188, Lab savestates anywhere: tagteam_pc_port/TAS_SAVESTATES_RECON.md section 13) A Lab state taken outside a
+   battle's iterations (the menus, a battle's loading, another mode's fight: gs/tas.c, at the top of a blank) holds no
+   recording; its load leaves the battle being played, if any, as "Return to the menus" would, but without writing it:
+   the fight being recorded is dropped (its timeline is not the one played now), the battle counter goes on (a slot of
+   the battle that was left is no longer "this battle"), the re-records and the "no recording" mark of that battle end,
+   no replay of it is offered to save, and the Data Center list's overlay is off until the list (if the state is in it)
+   is drawn again. A replay played back is never touched (gs/tas.c refuses such a load while one plays). */
+void Bt3TtRec_TasLeave(void) {
+    int dropped = 0;
+    if (sCur != 0 && sCur->active && !sCur->playback) {
+        dropped = sCur->count;
+    }
+    if (sCur == 0 || !sCur->playback) {
+        if (sCur == &sRec[0] || sRec0Battle == sBattleNo) {
+            sRec[0].active = 0;
+            sRec[0].haveHeader = 0;
+            sRec[0].count = 0;
+        }
+        sRec0Battle = -1;
+        sCur = 0;
+    }
+    sTick = 0;
+    sTickRec = 0;
+    sPhase = 0;
+    sTasNoRec = 0;
+    sRerecMax = sRerecPre = 0;
+    sCanSave = 0;
+    sBattleNo++;
+    sViewInit = 0;
+    sDcOn = 0;
+    if (dropped > 0) {
+        printf("bt3: ttrec: a saved state of the menus was loaded: the fight being recorded is dropped (%d ticks; not saved, "
+               "not offered by View / Save Replay Data); the next fight records from its first tick%c", dropped, 10);
+    }
+}
+
+/* (part 188) 1 when a slot's copy of the recorder (Bt3TtRec_TasSave's) holds a recording of its battle. */
+int Bt3TtRec_TasMovieIn(const void *buf) {
+    return buf != 0 && ((const TtTasSlot *)buf)->movie != 0;
+}

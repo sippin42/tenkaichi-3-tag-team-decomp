@@ -10,8 +10,18 @@
  * 1, on a thread of its own); a slot this program run has not saved is read from its file when it is loaded (another run
  * of the game, the same build, the game's memory at the same addresses, a fight set up the same way: else refused with a
  * message, nothing changed). The Lab panel's "Open movie" lists saves/lab_movies and plays the one chosen from Data
- * Center > Replay in the replay viewer (only a movie of this build). Loading a state into a fight set up otherwise, or
- * from the menus, is not done yet (TAS_SAVESTATES_RECON.md, part 183).
+ * Center > Replay in the replay viewer (only a movie of this build).
+ * Part 188 (TAS_SAVESTATES_RECON.md section 13, the user's 2026-11-22 flow, part 1 of 3): states ANYWHERE offline, not
+ * only in a Tag Team fight: the menus, Battle Settings, the selects, loading screens, a fight of any mode, the end menu.
+ * A key's request is carried out at the top of the next battle iteration while a Tag Team fight's iterations run (as
+ * before: whole ticks, the recorder's copy exact), else at the top of the next vertical blank (Port_TasBlankTest, from
+ * plat_stub.c Port_VBlank: the point the online session and the experiment of section 6 use). And a slot loads
+ * wherever the game is (S3b): each slot also keeps what the game goes by outside its state (the match setup of
+ * bt3_match.c, the settings the menus and fights read, the 7 rule variables of a replay), put back at the load as
+ * temporary overrides (never written to the player's settings file); so a slot of a fight set up otherwise, of a menu,
+ * or of another fight loads from the main menu, another screen or another fight, and the game jumps there. No state is
+ * saved while a movie (MPEG) is shown: its pictures are not the game's state. Slot files are version 2 (version 1 files
+ * are refused as of another version).
  *
  *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
  *   F5          save the current slot (overwritten without asking)
@@ -29,11 +39,12 @@
  *   - the sound: where each stream was in its file (snd_adx.c Port_AdxPosKeep: music and voices resume at that place),
  *     and the effects' bank table and sound memory (snd_se.c PortSe_SlotKeep, shared between slots with the same banks);
  *     with the option on, streams are counted in blanks (snd_adx.c by_ticks), as the recon asks;
- *   - what the fight is set up with outside the state (bt3_ttrec.c Bt3TtRec_ConfigKey: the port's match setup, the
- *     settings and environment lines a recording keeps, the battle setup): S1 applies no overrides, so a slot of a
- *     battle set up otherwise is refused with a message. A slot of the same battle (a "Fight Again" included) loads.
- * Saving and loading happen at one point, the top of a battle iteration (battle.c Battle_Loop, before the recorder's
- * Bt3TtRec_LoopTop): a slot always holds whole ticks. Never while frames are re-run (gPortResim); no saving while a replay
+ *   - (part 188) what the game goes by outside its state (cfg_take: bt3_match.c Bt3Match_LabSave, plat_settings.c
+ *     Port_SettingsLabExport, the rule variables kRuleEnv), put back at the load (cfg_put) before the game goes on.
+ *     (S1-S3 refused a slot of a fight set up otherwise, Bt3TtRec_ConfigKey; the key is now only checked and logged.)
+ * In a Tag Team fight, saving and loading happen at the top of a battle iteration (battle.c Battle_Loop, before the
+ * recorder's Bt3TtRec_LoopTop): such a slot holds whole ticks; (part 188) elsewhere at the top of a vertical blank (a
+ * slot of kind 2, without a recording: its load leaves the battle being played, Bt3TtRec_TasLeave). Never while frames are re-run (gPortResim); no saving while a replay
  * plays (Bt3TtRec_TasReplay), loading then only through Bt3TtRec_TasCheck. A load puts the slot's recorder back
  * (Bt3TtRec_TasLoad; part 174's Bt3TtRec_TasLoaded, which ends the battle's recording, only for a slot without that copy),
  * and drops the sync test's stretch in progress (BT3_SYNCTEST runs).
@@ -49,6 +60,10 @@
  *                    of the game does; l<slot> of a slot not saved in this run reads its file too
  *   BT3_TAS_TEST_MOVIE=<path>  (part 183) that Lab movie is chosen at the start, as the panel's Play does (it plays when
  *                    the Data Center's replay list is up: BT3_MENU_MODE=56 starts there)
+ *   BT3_TAS_TEST_BLANK=<a><slot>@<n>,...   (part 174's experiment; part 188: the keys themselves) at the top of live
+ *                    blank n (blanks run for real, counted from the first one, never brought back by a load) F5 (a = s),
+ *                    F7 (l) or F7 from the slot's file (f) is pressed on that slot: carried out where a key's request
+ *                    is (that blank's top, or the next battle iteration's in a Tag Team fight)
  *
  * Nothing here is the game's state (a gs_ file): these variables are not saved, rolled back or brought back by a load.
  */
@@ -91,9 +106,21 @@ extern void Bt3TtRec_TasSave(void *buf);
 extern int Bt3TtRec_TasCheck(const void *buf, int slotNo, char *text, int size);
 extern int Bt3TtRec_TasLoad(const void *buf);
 extern int BtlSeq_GetState(void), BtlSeq_PortClockSeconds(void);
+/* (part 188) states anywhere: what a slot keeps beside the game's state, the battle left, the movies */
+extern int Bt3Match_LabSize(void);
+extern void Bt3Match_LabSave(void *out), Bt3Match_LabLoad(const void *in);
+extern int Port_SettingsLabExport(char *out, int size);
+extern void Port_SettingsLabImport(const char *text);
+extern void Bt3TtRec_TasLeave(void);
+extern int Bt3TtRec_TasMovieIn(const void *buf);
+extern int Port_MoviePlaying(void);
+extern void Port_MovieDrop(void);
 
 typedef struct TasSlot {
     int used;
+    int kind;                /* (part 188) 1 = taken at a Tag Team fight's iteration top, 2 = at a blank's top (anywhere) */
+    void *cfg;               /* (part 188) what the game goes by outside its state (cfg_take) */
+    size_t cfgSize, cfgCap;
     void *snap, *gs, *se, *adx;
     void *rec;               /* (part 180) the recorder's copy (bt3_ttrec.c Bt3TtRec_TasSave) */
     size_t recCap;
@@ -101,7 +128,7 @@ typedef struct TasSlot {
     size_t recSize;          /* (part 183) its bytes (Bt3TtRec_TasSize at the save) */
     int fromFile;            /* (part 183) read from the slot's file in this program run */
     unsigned key;           /* the battle's set-up (Bt3TtRec_ConfigKey) */
-    int battle, clock;       /* the battle it was taken in; the fight's clock then (seconds) */
+    int battle, clock, seq;     /* the battle it was taken in; the fight's clock then (seconds) */
     unsigned iter, blank;    /* the TAS iteration and the game's blank it was taken at */
 } TasSlot;
 
@@ -109,14 +136,16 @@ static TasSlot sSlots[TAS_SLOTS];
 static int sOn = -1, sVerbose, sMeasure;
 static int sNetSeen;                 /* an online session ran in this program: the slots are dropped */
 static volatile int sSlot;           /* the current slot, 0..9 (the window's thread changes it) */
-static volatile int sReq, sReqSlot;  /* a key's request for the game's thread: 1 save, 2 load */
-static volatile Uint64 sLiveAt;      /* SDL_GetTicks of the last battle iteration where saving was possible */
+static volatile int sReq, sReqSlot;  /* a key's request for the game's thread: 1 save, 2 load (3 from the file: tests) */
+static int sIterSeen;                /* (part 188) a Tag Team fight's iterations run: sIterBlank = the blank of the last */
+static unsigned sIterBlank;
 static unsigned sIter;               /* TAS iterations so far */
 static int sKeyBattle = -1;
 static unsigned sKey;
 static int sLoading = -1;            /* the slot being loaded (read back after the load, where the save returns again) */
 static Uint64 sLoadT0;
-static unsigned sLoadIter;
+static unsigned sLoadIter, sLoadBlank;
+static int sLoadReadOnly;            /* (part 188) the load was made while a replay plays (Bt3TtRec_TasCheck's read-only case) */
 static int sLastSeq = -1;
 static struct { char act; int slot; unsigned at; int done; } sTest[TAS_TEST_MAX];
 static int sTests;
@@ -307,7 +336,7 @@ int PortTas_SlotInfo(int k, int *clock) {
     }
     if (sSlots[k].used) {
         *clock = sSlots[k].clock;
-        return 1;
+        return sSlots[k].kind == 2 ? 3 : 1; /* (part 188: 3 = a state taken outside a Tag Team fight) */
     }
     return file_peek(k, clock);
 }
@@ -331,6 +360,8 @@ int PortTas_Event(const SDL_Event *ev) {
         info = PortTas_SlotInfo(s, &clock); /* (part 183: its file too) */
         if (info == 1) {
             snprintf(text, sizeof(text), "Slot %d: state at %d:%02d", s + 1, clock / 60, clock % 60);
+        } else if (info == 3) {
+            snprintf(text, sizeof(text), "Slot %d: state outside a Tag Team fight", s + 1);
         } else if (info == 2) {
             snprintf(text, sizeof(text), "Slot %d: a state this version cannot load", s + 1);
         } else {
@@ -340,14 +371,8 @@ int PortTas_Event(const SDL_Event *ev) {
         return 1;
     }
     if (key == SDLK_F5 || key == SDLK_F7) {
-        /* (part 175: "during a fight" = a battle iteration in the last half second, or in the last 4 blanks when the
-           TAS speed makes them longer: at 10% of the game's pace an iteration takes 334 ms, at 5% 667 ms) */
-        extern unsigned long long Port_BlankNs(void); /* plat_stub.c */
-        Uint64 live = 4ull * Port_BlankNs() / 1000000ull;
-        if (sLiveAt == 0 || SDL_GetTicks() - sLiveAt > (live > 500 ? live : 500)) {
-            say("States are saved and loaded only during a Tag Team fight");
-            return 1;
-        }
+        /* (part 188: anywhere; the game's thread carries it out at the next battle iteration's top in a Tag Team fight,
+           else at the next blank's top. Part 175's "only during a Tag Team fight" is gone.) */
         sReqSlot = sSlot;
         sReq = key == SDLK_F5 ? 1 : 2;
         return 1;
@@ -397,7 +422,9 @@ static void measure(TasSlot *s, size_t gsBytes) {
 #include "../../third_party/xxhash/xxhash.h"
 #include <time.h>
 
-#define LAB_FILE_VERSION 1
+/* (part 188) version 2: + the slot's kind and its cfg block (cfg_take) at the end of the stream; a version 1 file (part
+   183) is refused as of another version (it lacks what a load anywhere puts back; it was saved by an older build too) */
+#define LAB_FILE_VERSION 2
 extern const char *Bt3TtRec_BuildId(void);
 extern size_t Gs_SlotSize(void);
 extern size_t Port_TasSnapCtxSize(void);
@@ -419,6 +446,8 @@ typedef struct LabHead {
     uint64_t gsSize, adxSize, banksSize, memSize, recSize;
     uint64_t raw, packed, hash; /* the data's bytes, its deflate stream's bytes, XXH3 of the data */
     int64_t saved;             /* time() */
+    int32_t kind;              /* (version 2) 1 a Tag Team fight's iteration top, 2 a blank's top (TasSlot.kind) */
+    uint32_t cfgSize;          /* (version 2) the cfg block's bytes, the stream's last piece */
     uint64_t headHash;         /* XXH3 of the header (this field 0), the parts table and the record */
 } LabHead;
 
@@ -589,7 +618,7 @@ static void file_write(int k) {
     j->head.key = s->key;
     j->head.clock = s->clock;
     j->head.battle = s->battle;
-    j->head.seq = BtlSeq_GetState();
+    j->head.seq = s->seq;
     j->head.iter = s->iter;
     j->head.blank = s->blank;
     j->head.parts = (uint32_t)parts;
@@ -599,6 +628,8 @@ static void file_write(int k) {
     j->head.banksSize = PortSe_SlotBanksSize();
     j->head.recSize = s->recOk ? s->recSize : 0;
     j->head.saved = (int64_t)time(NULL);
+    j->head.kind = s->kind;
+    j->head.cfgSize = (uint32_t)s->cfgSize;
     for (i = 0; i < parts; i++) {
         uint64_t at = Port_TasSnapAt(s->snap, i), size;
         Port_TasSnapPart(s->snap, i, &p, &n);
@@ -621,6 +652,8 @@ static void file_write(int k) {
     j->piece[j->pieces++].n = (size_t)j->head.memSize;
     j->piece[j->pieces].p = s->rec;
     j->piece[j->pieces++].n = (size_t)j->head.recSize;
+    j->piece[j->pieces].p = s->cfg; /* (part 188) */
+    j->piece[j->pieces++].n = s->cfgSize;
     if (!exitHook) {
         exitHook = 1;
         atexit(writer_wait_all); /* (a file being written when the game ends is finished first) */
@@ -653,6 +686,9 @@ static int file_peek(int k, int *clock) {
             state = fread(&h, sizeof(h), 1, fp) == 1 && memcmp(h.magic, "BT3LABS", 8) == 0 && h.version == LAB_FILE_VERSION &&
                     strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) == 0 ? 1 : 2;
             c = state == 1 ? h.clock : 0;
+            if (state == 1 && h.kind == 2) {
+                state = 3; /* (part 188: taken outside a Tag Team fight) */
+            }
             fclose(fp);
         }
         SDL_LockSpinlock(&sFileLock);
@@ -728,8 +764,14 @@ static int file_import(int k, char *text, int size) {
         return 0;
     }
     memcpy(&h, data, sizeof(h));
-    if (memcmp(h.magic, "BT3LABS", 8) != 0 || h.version != LAB_FILE_VERSION) {
+    if (memcmp(h.magic, "BT3LABS", 8) != 0) {
         fprintf(stderr, "bt3: lab: %s is not a saved state of this format\n", path);
+        goto done;
+    }
+    if (h.version != LAB_FILE_VERSION) { /* (part 188: a version 1 file, part 183's, or a later one) */
+        fprintf(stderr, "bt3: lab: %s is a saved state of file version %u, this build reads version %d only: refused\n", path,
+                (unsigned)h.version, LAB_FILE_VERSION);
+        snprintf(text, (size_t)size, "Slot %d was saved by another version of the game: not loaded", k + 1);
         goto done;
     }
     if (strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) != 0) {
@@ -741,7 +783,7 @@ static int file_import(int k, char *text, int size) {
     if (parts < 1 || parts > 256 || h.ctxSize != Port_TasSnapCtxSize() || h.headSize != sizeof(LabHead) + (size_t)parts * 16 + h.ctxSize ||
         (uint64_t)len != h.headSize + h.packed || h.gsSize != Gs_SlotSize() || h.adxSize != (uint64_t)Port_AdxPosSize() ||
         h.banksSize != PortSe_SlotBanksSize() || (h.memSize != 0 && h.memSize != PortSe_SlotMemSize()) || h.recSize > (1ull << 30) ||
-        head_hash(&h, data + sizeof(LabHead)) != h.headHash) {
+        (h.kind != 1 && h.kind != 2) || h.cfgSize < 16 || h.cfgSize > (1u << 20) || head_hash(&h, data + sizeof(LabHead)) != h.headHash) {
         fprintf(stderr, "bt3: lab: %s: its header does not hold together (sizes or checksum)\n", path);
         goto done;
     }
@@ -775,9 +817,17 @@ static int file_import(int k, char *text, int size) {
             s->recCap = (size_t)h.recSize;
         }
     }
+    if (h.cfgSize > s->cfgCap) { /* (part 188) */
+        void *p = realloc(s->cfg, (size_t)h.cfgSize);
+        if (p != NULL) {
+            s->cfg = p;
+            s->cfgCap = (size_t)h.cfgSize;
+        }
+    }
     banks = malloc(PortSe_SlotBanksSize());
     mem = h.memSize != 0 ? malloc((size_t)h.memSize) : NULL;
-    if (s->gs == NULL || s->adx == NULL || banks == NULL || (h.memSize != 0 && mem == NULL) || h.recSize > s->recCap) {
+    if (s->gs == NULL || s->adx == NULL || banks == NULL || (h.memSize != 0 && mem == NULL) || h.recSize > s->recCap ||
+        h.cfgSize > s->cfgCap) {
         snprintf(text, (size_t)size, "No memory to load slot %d", k + 1);
         goto done;
     }
@@ -803,6 +853,8 @@ static int file_import(int k, char *text, int size) {
         piece[in.pieces++].n = (size_t)h.memSize;
         piece[in.pieces].p = s->rec;
         piece[in.pieces++].n = (size_t)h.recSize;
+        piece[in.pieces].p = s->cfg; /* (part 188) */
+        piece[in.pieces++].n = (size_t)h.cfgSize;
         in.piece = piece;
         in.st = XXH3_createState();
         if (in.st == NULL) {
@@ -827,9 +879,12 @@ static int file_import(int k, char *text, int size) {
     }
     s->recOk = h.recSize > 0;
     s->recSize = (size_t)h.recSize;
+    s->kind = h.kind;
+    s->cfgSize = (size_t)h.cfgSize;
     s->key = h.key;
     s->battle = h.battle;
     s->clock = h.clock;
+    s->seq = h.seq;
     s->iter = h.iter;
     s->blank = h.blank;
     s->fromFile = 1;
@@ -860,13 +915,117 @@ static void __attribute__((noinline)) stack_ready(uint64_t downTo) {
 
 static void after_load(void);
 
-static void do_save(int k) {
+/* ---- (part 188) what the game goes by outside its state, kept by each slot and put back at its load ----
+   The cfg block: 4 little-endian 32-bit sizes (the match setup, the settings' text, the variables' text, 0), then the
+   match setup (bt3_match.c Bt3Match_LabSave: same build only, as the rest of a slot), the settings of
+   plat_settings.c lab_name as `name=value` lines (Port_SettingsLabExport), the rule variables of kRuleEnv that are set as
+   `NAME=value` lines. A load puts them back (cfg_put): the match setup as it was, the settings as temporary overrides
+   (Port_SettingsLabImport: never written to the player's file), each variable set or removed as it was. */
+#define LAB_CFG_TEXT 8192
+static const char *const kRuleEnv[7] = {"BT3_NEW_MECH", "BT3_REVIVE", "BT3_FUSION", "BT3_ASSIST_CPU", "BT3_FUSION_TIME",
+                                        "BT3_FUSION_BUFFS", "BT3_LONE_BUFFS"}; /* (bt3_ttrec.c kPlayEnvNames) */
+static char sRuleEnvBuf[7][80]; /* (putenv keeps the string on Linux) */
+
+static void put32le(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)v;
+    p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16);
+    p[3] = (unsigned char)(v >> 24);
+}
+
+static void cfg_take(TasSlot *s) {
+    int msize = Bt3Match_LabSize(), slen, elen = 0, i;
+    size_t need = 16 + (size_t)msize + LAB_CFG_TEXT + 7 * 80;
+    unsigned char *b;
+    char *env;
+    if (need > s->cfgCap) {
+        void *p = realloc(s->cfg, need);
+        if (p == NULL) {
+            s->cfgSize = 0;
+            return;
+        }
+        s->cfg = p;
+        s->cfgCap = need;
+    }
+    b = s->cfg;
+    Bt3Match_LabSave(b + 16);
+    slen = Port_SettingsLabExport((char *)b + 16 + msize, LAB_CFG_TEXT);
+    env = (char *)b + 16 + msize + slen;
+    for (i = 0; i < 7; i++) {
+        const char *v = getenv(kRuleEnv[i]);
+        if (v != NULL) {
+            elen += snprintf(env + elen, (size_t)(7 * 80 - elen), "%s=%.60s\n", kRuleEnv[i], v);
+        }
+    }
+    put32le(b, (uint32_t)msize);
+    put32le(b + 4, (uint32_t)slen);
+    put32le(b + 8, (uint32_t)elen);
+    put32le(b + 12, 0);
+    s->cfgSize = 16 + (size_t)msize + (size_t)slen + (size_t)elen;
+}
+
+/* 1 = put back; 0 = the block does not fit this build (nothing changed) */
+static int cfg_put(const TasSlot *s) {
+    const unsigned char *b = s->cfg;
+    uint32_t msize, slen, elen;
+    char *text;
+    int i;
+    if (b == NULL || s->cfgSize < 16) {
+        return 0;
+    }
+    msize = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+    slen = (uint32_t)b[4] | (uint32_t)b[5] << 8 | (uint32_t)b[6] << 16 | (uint32_t)b[7] << 24;
+    elen = (uint32_t)b[8] | (uint32_t)b[9] << 8 | (uint32_t)b[10] << 16 | (uint32_t)b[11] << 24;
+    if (msize != (uint32_t)Bt3Match_LabSize() || 16 + (size_t)msize + slen + elen != s->cfgSize || (text = malloc(slen + elen + 2)) == NULL) {
+        return 0;
+    }
+    Bt3Match_LabLoad(b + 16);
+    memcpy(text, b + 16 + msize, slen);
+    text[slen] = '\0';
+    Port_SettingsLabImport(text);
+    memcpy(text, b + 16 + msize + slen, elen);
+    text[elen] = '\0';
+    for (i = 0; i < 7; i++) {
+        size_t n = strlen(kRuleEnv[i]);
+        const char *v = NULL, *line = text;
+        while (line != NULL && *line != '\0') {
+            if (strncmp(line, kRuleEnv[i], n) == 0 && line[n] == '=') {
+                v = line + n + 1;
+                break;
+            }
+            line = strchr(line, '\n');
+            line = line != NULL ? line + 1 : NULL;
+        }
+        if (v != NULL) {
+            const char *e = strchr(v, '\n');
+            int len = e != NULL ? (int)(e - v) : (int)strlen(v);
+            snprintf(sRuleEnvBuf[i], sizeof(sRuleEnvBuf[i]), "%s=%.*s", kRuleEnv[i], len, v);
+            putenv(sRuleEnvBuf[i]);
+        } else if (getenv(kRuleEnv[i]) != NULL) {
+#ifdef _WIN32
+            snprintf(sRuleEnvBuf[i], sizeof(sRuleEnvBuf[i]), "%s=", kRuleEnv[i]); /* (the CRT: "NAME=" removes it) */
+            putenv(sRuleEnvBuf[i]);
+#else
+            unsetenv(kRuleEnv[i]);
+#endif
+        }
+    }
+    free(text);
+    return 1;
+}
+
+static void do_save(int k, int kind) {
     TasSlot *s = &sSlots[k];
     Uint64 t0 = SDL_GetTicksNS(), t1, t2;
     size_t gsBytes, seAdded, sz[5];
     char text[96];
 
+    if (Port_MoviePlaying()) { /* (part 188) a movie's pictures are not the game's state */
+        say("No saving of states while a movie plays");
+        return;
+    }
     writer_wait(k); /* (part 183: this slot's file still being written from its copy) */
+    cfg_take(s); /* (part 188) */
     if (s->snap == NULL) {
         s->snap = Port_TasSnapNew();
     }
@@ -892,12 +1051,14 @@ static void do_save(int k) {
         }
     }
     s->fromFile = 0;
-    s->key = sKey;
+    s->kind = kind;
+    s->key = kind == 1 ? sKey : 0; /* (part 188: outside a battle its setup and sequence may not exist) */
     s->battle = Bt3TtRec_BattleNo();
-    s->clock = BtlSeq_PortClockSeconds();
+    s->clock = kind == 1 ? BtlSeq_PortClockSeconds() : 0;
+    s->seq = kind == 1 ? BtlSeq_GetState() : -1;
     s->iter = sIter;
     s->blank = gPortVBlanks;
-    s->used = s->snap != NULL && s->adx != NULL && s->gs != NULL;
+    s->used = s->snap != NULL && s->adx != NULL && s->gs != NULL && s->cfgSize >= 16;
     t1 = SDL_GetTicksNS();
     sLoading = -1;
     if (Port_TasSnapSave(s->snap) != 0) {
@@ -906,10 +1067,11 @@ static void do_save(int k) {
     }
     t2 = SDL_GetTicksNS();
     Port_TasSnapSizes(s->snap, sz);
-    fprintf(stderr, "bt3: lab: slot %d saved at iteration %u (blank %u, fight clock %d:%02d, sequence state %d): state %.2f MB "
+    fprintf(stderr, "bt3: lab: slot %d saved %s %u (blank %u, fight clock %d:%02d, sequence state %d): state %.2f MB "
                     "(variables %.2f, heap %.2f, scratchpad %.3f, port memory %.2f, stack %.3f) + picture %.2f MB + effects memory "
                     "%.2f MB new; %.2f ms (picture and sound %.2f, state %.2f)\n",
-            k + 1, sIter, gPortVBlanks, s->clock / 60, s->clock % 60, BtlSeq_GetState(),
+            k + 1, kind == 1 ? "at iteration" : "at a blank's top (outside a Tag Team fight's iterations), iteration", sIter,
+            gPortVBlanks, s->clock / 60, s->clock % 60, s->seq,
             (double)(sz[0] + sz[1] + sz[2] + sz[3] + sz[4]) / 1048576.0, (double)sz[0] / 1048576.0, (double)sz[1] / 1048576.0,
             (double)sz[2] / 1048576.0, (double)sz[3] / 1048576.0, (double)sz[4] / 1048576.0, (double)gsBytes / 1048576.0,
             (double)seAdded / 1048576.0, (double)(t2 - t0) / 1e6, (double)(t1 - t0) / 1e6, (double)(t2 - t1) / 1e6);
@@ -935,6 +1097,8 @@ static void do_load(int k) {
     sLoading = k;
     sLoadT0 = SDL_GetTicksNS();
     sLoadIter = sIter;
+    sLoadBlank = gPortVBlanks;
+    sLoadReadOnly = Bt3TtRec_TasReplay(); /* (part 188) */
     Port_TasSnapLoad(sSlots[k].snap); /* (does not return: the slot's save returns a second time, after_load) */
 }
 
@@ -949,22 +1113,44 @@ static void after_load(void) {
     }
     s = &sSlots[k];
     gPortResim = 0;
+    /* (part 188) what the game goes by outside its state, as when the slot was saved; not while a replay plays (read
+       only: the replay's own setup and rules stay, and the slot's recording begins that replay: Bt3TtRec_TasCheck) */
+    if (!sLoadReadOnly && !cfg_put(s)) {
+        fprintf(stderr, "bt3: lab: slot %d: its match setup / settings block does not fit this build: not put back\n", k + 1);
+    }
     Port_SyncTestForget();
     Gs_SlotBack(s->gs);
     Port_AdxResyncAt(s->adx);
     PortSe_SlotBack(s->se);
+    Port_MovieDrop(); /* (part 188: a movie decoder open belongs to the timeline that was left) */
+    sKeyBattle = -1;  /* (part 188: the set-up is read again at the next iteration) */
+    sIterSeen = s->kind == 1;
+    sIterBlank = gPortVBlanks;
     {   /* (part 180, S2) the recorder from the slot: a re-record, or a replay going on from the slot's tick */
         Uint64 t2 = SDL_GetTicksNS();
-        int how = s->recOk ? Bt3TtRec_TasLoad(s->rec) : 0;
-        if (!s->recOk) {
+        int how = 0;
+        if (s->recOk && s->kind == 2 && !Bt3TtRec_TasMovieIn(s->rec)) {
+            Bt3TtRec_TasLeave(); /* (part 188: a state outside a battle's iterations) */
+            how = 3;
+        } else if (s->recOk) {
+            how = Bt3TtRec_TasLoad(s->rec);
+        } else {
             Bt3TtRec_TasLoaded();
         }
         sLastSeq = -1;
-        fprintf(stderr, "bt3: lab: slot %d loaded at iteration %u: back to iteration %u (blank %u, fight clock %d:%02d); %.2f ms (state %.2f, "
+        if (s->kind == 1) { /* (part 188: S1's key, no longer a refusal: the set-up put back should give it again) */
+            unsigned now = Bt3TtRec_ConfigKey();
+            if (now != s->key) {
+                fprintf(stderr, "bt3: lab: slot %d: WARNING: the fight's set-up after the load is %08X, the slot's was %08X\n", k + 1, now, s->key);
+            }
+        }
+        fprintf(stderr, "bt3: lab: slot %d loaded at iteration %u (blank %u): back to %s %u (blank %u, fight clock %d:%02d); %.2f ms (state %.2f, "
                         "picture and sound %.2f, movie %.2f)\n",
-                k + 1, sLoadIter, s->iter, s->blank, s->clock / 60, s->clock % 60, ms_since(sLoadT0), (double)(t1 - sLoadT0) / 1e6,
-                (double)(t2 - t1) / 1e6, ms_since(t2));
-        if (how == 2) {
+                k + 1, sLoadIter, sLoadBlank, s->kind == 1 ? "iteration" : "a blank's top, iteration", s->iter, s->blank, s->clock / 60,
+                s->clock % 60, ms_since(sLoadT0), (double)(t1 - sLoadT0) / 1e6, (double)(t2 - t1) / 1e6, ms_since(t2));
+        if (how == 3) {
+            snprintf(text, sizeof(text), "State loaded from slot %d", k + 1);
+        } else if (how == 2) {
             snprintf(text, sizeof(text), "State loaded from slot %d   (the replay goes on from there)", k + 1);
         } else if (how == 1) {
             snprintf(text, sizeof(text), "State loaded from slot %d", k + 1);
@@ -975,14 +1161,15 @@ static void after_load(void) {
     say(text);
 }
 
-static void act(int what, int k) {
+/* kind: where the game's thread is (1 a Tag Team fight's iteration top, 2 a blank's top) */
+static void act(int what, int k, int kind) {
     char text[128];
     if (what == 1) {
         if (Bt3TtRec_TasReplay()) {
             say("No saving of states while a replay plays");
             return;
         }
-        do_save(k);
+        do_save(k, kind);
         return;
     }
     if (sNetSeen) {
@@ -998,11 +1185,8 @@ static void act(int what, int k) {
         say(text);
         return;
     }
-    if (sSlots[k].key != sKey) {
-        snprintf(text, sizeof(text), "Slot %d holds a state of a fight set up otherwise (other fighters, stage or rules): not loaded", k + 1);
-        say(text);
-        return;
-    }
+    /* (part 188, S3b: no refusal of a slot of a fight set up otherwise or of another screen: its set-up is put back in
+       after_load; part 174's "set up otherwise" message is gone) */
     /* (part 180) while a replay plays: only a state whose movie begins this replay (read only); the game's own replay: none */
     if (!Bt3TtRec_TasCheck(sSlots[k].recOk ? sSlots[k].rec : NULL, k + 1, text, sizeof(text))) {
         say(text);
@@ -1011,15 +1195,17 @@ static void act(int what, int k) {
     do_load(k);
 }
 
-/* (part 174, testing only: the feasibility experiment of savestates in the menus) BT3_TAS_TEST_BLANK=<a><slot>@<blank>,...
-   saves / loads a slot at the top of that vertical blank (plat_stub.c Port_VBlank, the point an online session's state
-   exchange uses), anywhere: menus, character select, a fight. Each entry once (counted by blanks run for real, never
-   brought back by a load). Nothing user-visible; unset: nothing happens. */
+/* (part 188) The top of each vertical blank (plat_stub.c Port_VBlank, right after the online session's poll: the point
+   an online session's state exchange uses), on the game's thread: a key's request (F5 / F7) is carried out here when no
+   Tag Team fight's iterations run (no iteration in the last 4 blanks): the menus, Battle Settings, the selects, loading
+   screens, the end menu, a fight of another mode. In a Tag Team fight it waits for the next iteration's top
+   (Port_TasLoopTop). With the option off it returns at once (no request is ever made then).
+   Testing: BT3_TAS_TEST_BLANK=<a><slot>@<n>,... (part 174's experiment, made the keys themselves in part 188): at live
+   blank n (blanks run for real, never brought back by a load) F5 (s), F7 (l) or F7 from the file (f) on that slot, carried
+   out as a key's request is. Unset: nothing. */
 static struct { char act; int slot; unsigned at; int done; } sBlankTest[TAS_TEST_MAX];
 static int sBlankTests = -1;
 static unsigned sLiveBlanks;
-static int sBlankLoading = -1;
-static Uint64 sBlankT0;
 
 void Port_TasBlankTest(void) {
     int i, what = 0, k = 0;
@@ -1030,7 +1216,8 @@ void Port_TasBlankTest(void) {
             char act;
             int slot, n = 0;
             unsigned at;
-            if (sscanf(t, " %c%d@%u%n", &act, &slot, &at, &n) != 3 || slot < 1 || slot > TAS_SLOTS) {
+            if (sscanf(t, " %c%d@%u%n", &act, &slot, &at, &n) != 3 || slot < 1 || slot > TAS_SLOTS || (act != 's' && act != 'l' && act != 'f')) {
+                fprintf(stderr, "bt3: lab: BT3_TAS_TEST_BLANK: cannot read \"%s\"\n", t);
                 break;
             }
             sBlankTest[sBlankTests].act = act;
@@ -1043,68 +1230,30 @@ void Port_TasBlankTest(void) {
             }
         }
     }
-    if (sBlankTests == 0 || gPortResim || Port_NetActive() || Port_NetSession()) {
+    if ((sReq == 0 && sBlankTests == 0) || gPortResim || !PortTas_On()) {
         return;
     }
-    sLiveBlanks++;
-    for (i = 0; i < sBlankTests && what == 0; i++) {
-        if (!sBlankTest[i].done && sBlankTest[i].at == sLiveBlanks) {
-            sBlankTest[i].done = 1;
-            what = sBlankTest[i].act == 's' ? 1 : 2;
-            k = sBlankTest[i].slot;
-        }
-    }
-    if (what == 1) {
-        TasSlot *s = &sSlots[k];
-        Uint64 t0 = SDL_GetTicksNS();
-        size_t gsBytes, sz[5];
-        if (s->snap == NULL) {
-            s->snap = Port_TasSnapNew();
-            s->adx = malloc((size_t)Port_AdxPosSize());
-        }
-        gsBytes = Gs_SlotKeep(&s->gs);
-        Port_AdxPosKeep(s->adx);
-        PortSe_SlotKeep(&s->se);
-        s->blank = gPortVBlanks;
-        s->iter = sLiveBlanks;
-        s->used = 1;
-        s->recOk = 0; /* (part 180: no copy of the recorder here) */
-        sBlankLoading = -1;
-        if (Port_TasSnapSave(s->snap) == 0) {
-            Port_TasSnapSizes(s->snap, sz);
-            fprintf(stderr, "bt3: lab: blank test: slot %d saved at live blank %u (game blank %u): state %.2f MB (variables %.2f, heap %.2f, "
-                            "port memory %.2f, stack %.3f) + picture %.2f MB; %.2f ms\n",
-                    k + 1, sLiveBlanks, gPortVBlanks, (double)(sz[0] + sz[1] + sz[2] + sz[3] + sz[4]) / 1048576.0, (double)sz[0] / 1048576.0,
-                    (double)sz[1] / 1048576.0, (double)sz[3] / 1048576.0, (double)sz[4] / 1048576.0, (double)gsBytes / 1048576.0, ms_since(t0));
-            if (sMeasure) {
-                measure(s, gsBytes);
+    if (sBlankTests > 0) {
+        sLiveBlanks++;
+        for (i = 0; i < sBlankTests; i++) {
+            if (!sBlankTest[i].done && sBlankTest[i].at == sLiveBlanks) {
+                sBlankTest[i].done = 1;
+                sReqSlot = sBlankTest[i].slot;
+                sReq = sBlankTest[i].act == 's' ? 1 : sBlankTest[i].act == 'f' ? 3 : 2;
+                if (sVerbose) {
+                    fprintf(stderr, "bt3: lab: blank test: live blank %u (game blank %u): %c%d\n", sLiveBlanks, gPortVBlanks,
+                            sBlankTest[i].act, sBlankTest[i].slot + 1);
+                }
+                break;
             }
-            return;
         }
-        /* here again: loaded */
-        k = sBlankLoading;
-        sBlankLoading = -1;
-        if (k >= 0) {
-            s = &sSlots[k];
-            gPortResim = 0;
-            Port_SyncTestForget();
-            Gs_SlotBack(s->gs);
-            Port_AdxResyncAt(s->adx);
-            PortSe_SlotBack(s->se);
-            Bt3TtRec_TasLoaded();
-            fprintf(stderr, "bt3: lab: blank test: slot %d loaded at live blank %u: back to game blank %u; %.2f ms\n", k + 1, sLiveBlanks,
-                    s->blank, ms_since(sBlankT0));
-        }
-        return;
     }
-    if (what == 2) {
-        if (!sSlots[k].used) {
-            fprintf(stderr, "bt3: lab: blank test: slot %d is empty\n", k + 1);
-            return;
-        }
-        sBlankLoading = k;
-        sBlankT0 = SDL_GetTicksNS();
-        Port_TasSnapLoad(sSlots[k].snap);
+    if (sReq != 0 && !(sIterSeen && gPortVBlanks - sIterBlank <= 4u)) {
+        what = sReq;
+        k = sReqSlot;
+        sReq = 0;
+        sIterSeen = 0;
+        act(what, k, 2);
     }
 }
 
@@ -1115,7 +1264,8 @@ void Port_TasLoopTop(void) {
     if (!PortTas_On() || gPortResim || !Bt3TagTeam_Enabled()) {
         return;
     }
-    sLiveAt = SDL_GetTicks();
+    sIterSeen = 1; /* (part 188: a key's request waits for this point while these iterations run) */
+    sIterBlank = gPortVBlanks;
     sIter++;
     if (Bt3TtRec_BattleNo() != sKeyBattle) { /* (a new battle: its set-up, once) */
         sKeyBattle = Bt3TtRec_BattleNo();
@@ -1142,7 +1292,7 @@ void Port_TasLoopTop(void) {
         sReq = 0;
     }
     if (what != 0) {
-        act(what, k);
+        act(what, k, 1);
     }
 }
 

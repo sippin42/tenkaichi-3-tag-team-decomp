@@ -99,3 +99,14 @@ int sceMpegGetPicture(void *mp, void *rgb, int blocks) {
     }
     return 0;
 }
+
+/* (part 188, Lab savestates anywhere) 1 while a movie is shown (its pictures are decoded here, outside the game's state:
+   a Lab state is not saved then). Port_MovieDrop: after a Lab state was loaded (never one taken during a movie), a
+   decoder still open belongs to the timeline that was left. */
+int Port_MoviePlaying(void) {
+    return sStarted && !sEnd;
+}
+
+void Port_MovieDrop(void) {
+    movie_close();
+}

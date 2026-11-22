@@ -400,7 +400,7 @@ void Port_VBlank(void) {
         Port_SessionPoll();
     }
     {
-        extern void Port_TasBlankTest(void); /* gs/tas.c (part 174, testing only: BT3_TAS_TEST_BLANK; unset: nothing) */
+        extern void Port_TasBlankTest(void); /* gs/tas.c (part 188: the Lab tools' F5 / F7 outside a Tag Team fight's iterations, and BT3_TAS_TEST_BLANK; nothing with the tools off) */
         Port_TasBlankTest();
     }
     {

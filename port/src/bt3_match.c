@@ -587,3 +587,60 @@ int Bt3Match_TestItems(int f, unsigned short *out) {
     }
     return k;
 }
+
+/* (part 188, Lab savestates anywhere: tagteam_pc_port/TAS_SAVESTATES_RECON.md section 13) The match setup is not the
+   game's state (it is set by the Tag Team menu at a fight's start, or by BT3_MATCH once), but a fight goes by it. A Lab
+   slot keeps a copy of it next to the game's state and a load puts the copy back, so a slot of a fight set up otherwise
+   (other fighters, teams, CPU level) or taken in the menus loads anywhere and goes on as it was saved. Nothing is called
+   back (Bt3TagTeam_PortMatchChanged): what bt3_tagteam.c built from the setup is the game's state, restored with it. */
+typedef struct {
+    int parsed, on, ctrl[TT_FIGHTER_MAX], chara[TT_FIGHTER_MAX], costume[TT_FIGHTER_MAX], noAi[TT_FIGHTER_MAX];
+    int charaSet[TT_FIGHTER_MAX], teamsOn, runtime, runtimeLevel, runtimeTeamsOn, runtimeFfa;
+    signed char team[TT_FIGHTER_MAX], runtimeTeam[TT_FIGHTER_MAX];
+} MatchLab;
+
+int Bt3Match_LabSize(void) {
+    return (int)sizeof(MatchLab);
+}
+
+void Bt3Match_LabSave(void *out) {
+    MatchLab *m = (MatchLab *)out;
+    int i;
+    m->parsed = sParsed;
+    m->on = sOn;
+    m->teamsOn = sTeamsOn;
+    m->runtime = sRuntime;
+    m->runtimeLevel = sRuntimeLevel;
+    m->runtimeTeamsOn = sRuntimeTeamsOn;
+    m->runtimeFfa = sRuntimeFfa;
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        m->ctrl[i] = sCtrl[i];
+        m->chara[i] = sChara[i];
+        m->costume[i] = sCostume[i];
+        m->noAi[i] = sNoAi[i];
+        m->charaSet[i] = sCharaSet[i];
+        m->team[i] = sTeam[i];
+        m->runtimeTeam[i] = sRuntimeTeam[i];
+    }
+}
+
+void Bt3Match_LabLoad(const void *in) {
+    const MatchLab *m = (const MatchLab *)in;
+    int i;
+    sParsed = m->parsed;
+    sOn = m->on;
+    sTeamsOn = m->teamsOn;
+    sRuntime = m->runtime;
+    sRuntimeLevel = m->runtimeLevel;
+    sRuntimeTeamsOn = m->runtimeTeamsOn;
+    sRuntimeFfa = m->runtimeFfa;
+    for (i = 0; i < TT_FIGHTER_MAX; i++) {
+        sCtrl[i] = m->ctrl[i];
+        sChara[i] = m->chara[i];
+        sCostume[i] = m->costume[i];
+        sNoAi[i] = m->noAi[i];
+        sCharaSet[i] = m->charaSet[i];
+        sTeam[i] = m->team[i];
+        sRuntimeTeam[i] = m->runtimeTeam[i];
+    }
+}
