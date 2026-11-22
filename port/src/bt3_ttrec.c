@@ -23,6 +23,10 @@
  * which stops while the fight is paused or frozen): the tick on which the clock reaches 480 s is the last recorded one;
  * the fight itself goes on untouched and the file says "truncated" when its result was not decided by then. (A fight whose
  * result is decided by then, a 480 s time-up, is recorded to its end: its clock stops at 480.)
+ * (part 180, TAS S2, the user's decision 10) No cap for a fight recorded while the Lab tools are on (gs/tas.c PortTas_On):
+ * its buffer grows as needed (TtRec_Room), its header says cap 0, and it is also written, when it is left, to its own folder
+ * <BT3_SAVES or saves>/lab_movies/ (never one of the Data Center's 20 slots). A recording whose header says cap 0 is played
+ * back without the cap too. With the tools off nothing of this runs.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -47,6 +51,7 @@ extern int Bt3NewMech_FusionFrames(void), Bt3NewMech_FusionBuffs(void), Bt3NewMe
 extern int Bt3Gameplay_MatchActive(void);
 extern int Port_Setting(const char *name, int def);
 extern int Port_NetActive(void), Port_NetSession(void);
+extern int PortTas_On(void); /* (part 180) gs/tas.c: the Lab tools are on (never online) */
 extern int BtlSeq_GetState(void), BtlSeq_PortClockSeconds(void);
 extern int BtlChars_PortRecInfo(void), BtlChar_PortRecCtrl(int i);
 extern unsigned BtlChars_PortRecRand(void);
@@ -101,9 +106,40 @@ typedef struct {
     int textLen;
     uint32_t mtBase;     /* gPortMtDraws at the first tick's top */
     int32_t resFlags, resReason, clockEnd; /* (part 154) the fight's result and clock when the recording was closed */
+    int cap;             /* (part 180) ticks buf has room for (TTREC_MAX_TICKS: the static buffer; more: grown, Lab tools) */
+    int nocap;           /* (part 180) recorded with the Lab tools on: no 480 s cap, header cap 0, a copy in lab_movies */
+    int rerecords;       /* (part 180) saved states loaded into this recording's timeline (text line lab_rerecords=N) */
 } TtRec;
 
 static unsigned char sBuf[2][TTREC_MAX_TICKS * TTREC_TICK];
+static int sRerecMax, sRerecPre; /* (part 180) re-records in this battle; those made before the fight's first tick */
+
+/* (part 180) Room for `ticks` ticks in r's buffer: the static one first, then the C library's (host memory, never the
+   game's state), only for a recording without the cap. 1 when there is room. */
+static int TtRec_Room(TtRec *r, int ticks) {
+    unsigned char *p;
+    int cap;
+    if (ticks <= r->cap) {
+        return 1;
+    }
+    cap = r->cap + r->cap / 2;
+    cap = cap < ticks ? ticks : cap;
+    if (r->buf == sBuf[0] || r->buf == sBuf[1]) {
+        p = (unsigned char *)malloc((size_t)cap * TTREC_TICK);
+        if (p != 0) {
+            memcpy(p, r->buf, (size_t)r->cap * TTREC_TICK);
+        }
+    } else {
+        p = (unsigned char *)realloc(r->buf, (size_t)cap * TTREC_TICK);
+    }
+    if (p == 0) {
+        printf("bt3: ttrec: no memory for %d ticks%c", ticks, 10);
+        return 0;
+    }
+    r->buf = p;
+    r->cap = cap;
+    return 1;
+}
 #define TTREC_TEST_MT_TICKS 3000 /* (testing, BT3_TEST_RPL_FORCE=2: the fight's whole twister per tick, its first 100 s) */
 static uint32_t sTestMt[TTREC_TEST_MT_TICKS][TTREC_MT_N], sTestMtIndex[TTREC_TEST_MT_TICKS];
 static TtRec sRec[2]; /* 0 a fight as played, 1 the game's replay of it */
@@ -155,6 +191,7 @@ static int TtRec_On(void) {
         sForce = getenv("BT3_TEST_RPL_FORCE") != 0 ? atoi(getenv("BT3_TEST_RPL_FORCE")) : 0;
         sRec[0].buf = sBuf[0];
         sRec[1].buf = sBuf[1];
+        sRec[0].cap = sRec[1].cap = TTREC_MAX_TICKS;
         {   /* (part 150) a playback records too, in memory (its file only with BT3_TTREC): its ticks are compared */
             extern void Bt3TtRec_PlayInit(void);
             const char *p = getenv("BT3_TTREC_PLAY");
@@ -185,8 +222,10 @@ static int TtRec_On(void) {
    the quadrant branch (part 150: a COM 3 vs 3 played back that way differed from tick 198) -- so the single view of decision 6
    is left to the viewer (R3), as presentation only. */
 #define TTREC_PLAY_MAX (TTREC_HEADER_FIXED + 4 + TTREC_TEXT_MAX + TTREC_MAX_TICKS * TTREC_TICK)
-static unsigned char sPlay[TTREC_PLAY_MAX];
-static int sPlayMode;     /* 0 none, 1 a recording to play, -1 refused */
+static unsigned char sPlayFixed[TTREC_PLAY_MAX];
+static unsigned char *sPlay = sPlayFixed; /* (part 180: a longer recording, made without the cap, gets a larger buffer) */
+static size_t sPlayCap = TTREC_PLAY_MAX;
+static int sPlayMode;    /* 0 none, 1 a recording to play, -1 refused */
 static int sPlayInit;
 static int sPlayStopped;  /* refused at the start, the end of the recording, or a mismatch with another build's recording */
 static int sPlayFight;    /* the fight being played was started (only the run's first Tag Team fight is played) */
@@ -206,6 +245,38 @@ static int sTasNoRec;     /* (part 174) a TAS state was loaded in this battle: n
 
 static uint32_t get32(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* (part 180) Room for n bytes in sPlay (a recording without the cap can be longer than the static buffer). */
+static void TtRec_PlayRoom(size_t n) {
+    unsigned char *p;
+    if (n <= sPlayCap) {
+        return;
+    }
+    p = (unsigned char *)malloc(n);
+    if (p == 0) {
+        printf("bt3: ttrec: playback: no memory for %u bytes%c", (unsigned)n, 10);
+        return;
+    }
+    memcpy(p, sPlay, sPlayCap);
+    if (sPlay != sPlayFixed) {
+        free(sPlay);
+    }
+    sPlay = p;
+    sPlayCap = n;
+}
+
+/* (part 180) Reads a recording file into sPlay (made larger first when the file is); the bytes read. */
+static int TtRec_PlayRead(FILE *fp) {
+    long size = -1;
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        size = ftell(fp);
+    }
+    fseek(fp, 0, SEEK_SET);
+    if (size > 0) {
+        TtRec_PlayRoom((size_t)size);
+    }
+    return (int)fread(sPlay, 1, sPlayCap, fp);
 }
 
 static const char *TtRec_Build(void) {
@@ -239,7 +310,7 @@ void Bt3TtRec_PlayInit(void) {
         printf("bt3: ttrec: playback: cannot read %s%c", path, 10);
         return;
     }
-    n = (int)fread(sPlay, 1, sizeof(sPlay), fp);
+    n = TtRec_PlayRead(fp);
     fclose(fp);
     TtRec_PlayParse(n, path);
 }
@@ -668,12 +739,21 @@ static void TtRec_TakeHeader(TtRec *r) {
 }
 
 /* (part 154) The file's header of recording r into h (TTREC_HEADER_FIXED + 4 + TTREC_TEXT_MAX bytes at most); its size. */
-static int TtRec_Header(TtRec *r, unsigned char *h) {
-    char build[64];
-    unsigned char *p;
-    int f, k, textPad, resultFlags = r->resFlags, resultReason = r->resReason;
+/* (part 180) 1 when recording r has no 480 s cap: made with the Lab tools on, or the playback of such a recording. */
+static int TtRec_NoCap(const TtRec *r) {
+    return r->nocap || (r->playback && sPlayMode == 1 && get32(sPlay + 32) == 0);
+}
 
-    textPad = (r->textLen + 3) & ~3;
+static int TtRec_Header(TtRec *r, unsigned char *h) {
+    char build[64], text[TTREC_TEXT_MAX];
+    unsigned char *p;
+    int f, k, textPad, resultFlags = r->resFlags, resultReason = r->resReason, textLen = r->textLen;
+
+    memcpy(text, r->text, (size_t)textLen);
+    if (r->rerecords > 0 && textLen < TTREC_TEXT_MAX - 40) { /* (part 180) re-records: one more line of the text block */
+        textLen += snprintf(text + textLen, (size_t)(TTREC_TEXT_MAX - textLen), "lab_rerecords=%d\n", r->rerecords);
+    }
+    textPad = (textLen + 3) & ~3;
     memset(h, 0, TTREC_HEADER_FIXED + 4 + textPad);
     memcpy(h, "BT3TTRP", 8);
     put32(h + 8, TTREC_VERSION);
@@ -682,7 +762,7 @@ static int TtRec_Header(TtRec *r, unsigned char *h) {
     put32(h + 20, (uint32_t)r->count);
     put32(h + 24, (uint32_t)(r->flags | (r->truncated ? 4 : 0) | ((resultFlags & 0x1F) != 0 ? 8 : 0) | (r->playback ? 0x10 : 0)));
     put32(h + 28, (uint32_t)r->endReason);
-    put32(h + 32, TTREC_CAP_SECONDS);
+    put32(h + 32, TtRec_NoCap(r) ? 0 : TTREC_CAP_SECONDS); /* (part 180: 0 = recorded without the cap) */
     put32(h + 36, (uint32_t)r->clockEnd);
     put32(h + 40, (uint32_t)resultFlags);
     put32(h + 44, (uint32_t)resultReason);
@@ -712,12 +792,13 @@ static int TtRec_Header(TtRec *r, unsigned char *h) {
     }
     memcpy(p, r->setup, TTREC_SETUP_SIZE); /* 2952 */
     p += TTREC_SETUP_SIZE;                 /* 4400 */
-    put32(p, (uint32_t)r->textLen);
-    memcpy(p + 4, r->text, (size_t)r->textLen);
+    put32(p, (uint32_t)textLen);
+    memcpy(p + 4, text, (size_t)textLen);
     return TTREC_HEADER_FIXED + 4 + textPad;
 }
 
 static void Bt3TtRec_TestSave(TtRec *r);
+static void TtRec_LabMovie(TtRec *r, const unsigned char *h, int hsize);
 static void TtRec_Write(TtRec *r) {
     static unsigned char h[TTREC_HEADER_FIXED + TTREC_TEXT_MAX + 4];
     char path[512];
@@ -733,6 +814,9 @@ static void TtRec_Write(TtRec *r) {
     hsize = TtRec_Header(r, h);
     if (!r->playback) {
         Bt3TtRec_TestSave(r); /* (testing: BT3_TEST_TTSAVE_SLOT) */
+        if (r->nocap && r->count > 0) {
+            TtRec_LabMovie(r, h, hsize); /* (part 180) a recording made with the Lab tools on: its own folder */
+        }
     }
     if (r->playback && sPlayMode == 1 && sPlayFight == 1) { /* (part 150) the playback's outcome */
         const unsigned char *rh = sPlay;
@@ -894,6 +978,11 @@ void Bt3TtRec_LoopTop(void) {
             memcpy(gRandState, sRec[0].mt, sizeof(sRec[0].mt));
             gRandIndex = (int32_t)sRec[0].mtIndex;
         }
+        r->nocap = !r->playback && PortTas_On(); /* (part 180) the Lab tools on: no cap, a copy in lab_movies */
+        r->rerecords = r->playback ? 0 : sRerecPre; /* (part 180) states loaded before this first tick (into the intro) */
+        if (!r->playback) {
+            sRerecPre = 0;
+        }
         r->rand0 = gPortRandNext;
         r->vu0 = gPortVu0R;
         r->mtIndex = (uint32_t)gRandIndex;
@@ -946,6 +1035,18 @@ void Bt3TtRec_AfterInput(void) {
     if (!sCur->haveHeader) {
         TtRec_TakeHeader(sCur);
     }
+    if (!sCur->nocap && !sCur->playback && PortTas_On()) {
+        sCur->nocap = 1; /* (part 180) the Lab tools turned on during the fight: no cap from now on */
+    }
+    if (sCur->count >= sCur->cap && !TtRec_Room(sCur, sCur->count + 1)) {
+        /* (part 180; only without the cap: with it the recording stops at the static buffer's end, below) */
+        sCur->stopped = 1;
+        sCur->endReason = 2;
+        sCur->truncated = (BattleResult_GetFlags() & 0x1F) == 0;
+        printf("bt3: ttrec: the recording stops at %d ticks (no memory for more); the fight goes on%c", sCur->count, 10);
+        TtRec_Write(sCur);
+        return;
+    }
     t = sCur->buf + sCur->count * TTREC_TICK;
     memset(t, 0, TTREC_TICK);
     clock = BtlSeq_PortClockSeconds();
@@ -985,7 +1086,8 @@ void Bt3TtRec_AfterInput(void) {
     sCur->count++;
     /* The cap: this tick is the last one recorded. (A fight decided by then -- a 480 s time-up, decided on the tick before the
        clock reads 480 -- goes on being recorded to its end: its clock no longer moves.) */
-    if ((clock >= TTREC_CAP_SECONDS && (BattleResult_GetFlags() & 0x1F) == 0) || sCur->count >= TTREC_MAX_TICKS) {
+    if (!TtRec_NoCap(sCur) && /* (part 180: not without the cap, the Lab tools) */
+        ((clock >= TTREC_CAP_SECONDS && (BattleResult_GetFlags() & 0x1F) == 0) || sCur->count >= TTREC_MAX_TICKS)) {
         sCur->stopped = 1;
         sCur->endReason = sCur->count >= TTREC_MAX_TICKS ? 2 : 1;
         sCur->truncated = (BattleResult_GetFlags() & 0x1F) == 0;
@@ -1068,6 +1170,53 @@ static void TtRec_SlotPath(int slot, char *out, size_t size, int make) {
     snprintf(out, size, "%s/slot_%02d.bt3r", dir, slot + 1);
 }
 
+/* (part 180, TAS S2) A recording made with the Lab tools on (no cap) is also written, when it is left, to
+   <BT3_SAVES or saves>/lab_movies/movie_<date>_<time>_<number>.bt3r (this format 2; never a Data Center slot). Each time
+   a fight is left with the tools on gives one file: a fight left, a state of it loaded and the fight left again gives two
+   (the timeline as it was each time). */
+#include <time.h>
+static void TtRec_LabMovie(TtRec *r, const unsigned char *h, int hsize) {
+    const char *root = getenv("BT3_SAVES") != 0 ? getenv("BT3_SAVES") : "saves";
+    char dir[480], stamp[32], path[560], tmp[570];
+    time_t now = time(0);
+    struct tm *tm = localtime(&now);
+    FILE *fp;
+    int k, ok;
+    snprintf(dir, sizeof(dir), "%s/lab_movies", root);
+    TTREC_MKDIR(root);
+    TTREC_MKDIR(dir);
+    if (tm == 0 || strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", tm) == 0) {
+        snprintf(stamp, sizeof(stamp), "%u", (unsigned)now);
+    }
+    for (k = 1; k < 100; k++) { /* (another file of the same second and number: a suffix) */
+        if (k == 1) {
+            snprintf(path, sizeof(path), "%s/movie_%s_%03d.bt3r", dir, stamp, r->number);
+        } else {
+            snprintf(path, sizeof(path), "%s/movie_%s_%03d_%d.bt3r", dir, stamp, r->number, k);
+        }
+        fp = fopen(path, "rb");
+        if (fp == 0) {
+            break;
+        }
+        fclose(fp);
+    }
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    fp = fopen(tmp, "wb");
+    if (fp == 0) {
+        printf("bt3: ttrec: cannot write %s%c", tmp, 10);
+        return;
+    }
+    ok = fwrite(h, 1, (size_t)hsize, fp) == (size_t)hsize && fwrite(r->buf, TTREC_TICK, (size_t)r->count, fp) == (size_t)r->count;
+    ok = fclose(fp) == 0 && ok;
+    if (!ok || rename(tmp, path) != 0) {
+        remove(tmp);
+        printf("bt3: ttrec: writing the Lab movie %s failed%c", path, 10);
+        return;
+    }
+    printf("bt3: ttrec: Lab movie written: %s, %d ticks, %d bytes, re-records %d%c", path, r->count, hsize + r->count * TTREC_TICK,
+           r->rerecords, 10);
+}
+
 /* 1 when the battle just left had a Tag Team fight recorded (sRec[0]): "Save Replay Data" saves it in a Tag Team slot. */
 int Bt3TtRec_CanSave(void) {
     return sCanSave && sRec[0].haveHeader && sRec[0].count > 0;
@@ -1125,8 +1274,8 @@ static void Bt3TtRec_TestSave(TtRec *r) {
 /* Reads slot `slot`'s header for the list: the chips (10: team A's fighters 0 / 2 / 4, then team B's 1 / 3 / 5; 0xA4 the
    game's empty member) and the overlay's line. 0 empty, 1 a recording this build plays, 2 a file it cannot play. */
 int Bt3TtRec_ScanSlot(int slot, int *chara10) {
-    static unsigned char h[TTREC_HEADER_FIXED + 4];
-    char path[512];
+    static unsigned char h[TTREC_HEADER_FIXED + 4 + TTREC_TEXT_MAX]; /* (part 180: and the text block, for lab_rerecords) */
+    char path[512], rerec[32];
     FILE *fp;
     int n, k, f, players = 0, cpus = 0, sideN[2] = {0, 0}, clock, win, ffa;
     if (slot < 0 || slot >= TTREC_SLOTS) {
@@ -1144,7 +1293,7 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
     }
     n = (int)fread(h, 1, sizeof(h), fp);
     fclose(fp);
-    if (n < (int)sizeof(h) || memcmp(h, "BT3TTRP", 8) != 0 || get32(h + 8) != TTREC_VERSION || get32(h + 16) != TTREC_TICK) {
+    if (n < TTREC_HEADER_FIXED + 4 || memcmp(h, "BT3TTRP", 8) != 0 || get32(h + 8) != TTREC_VERSION || get32(h + 16) != TTREC_TICK) {
         sDcInfo[slot].state = 2;
         snprintf(sDcInfo[slot].line, sizeof(sDcInfo[slot].line), "Format %d: this version cannot play it",
                  n >= 12 && memcmp(h, "BT3TTRP", 8) == 0 ? (int)get32(h + 8) : 0);
@@ -1185,10 +1334,26 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
     clock = (int)get32(h + 36);
     win = (int)get32(h + 40);
     ffa = get32(h + 388) != 0;
-    snprintf(sDcInfo[slot].line, sizeof(sDcInfo[slot].line), "%s %d vs %d   %d player%s, %d COM   %d:%02d   %s%s",
+    rerec[0] = 0;
+    {   /* (part 180, decision 9) the re-records of a recording made with the Lab tools (its text block's lab_rerecords=N) */
+        int len = (int)get32(h + TTREC_HEADER_FIXED), i;
+        const char *key = "lab_rerecords=";
+        len = len < 0 ? 0 : len > n - (TTREC_HEADER_FIXED + 4) ? n - (TTREC_HEADER_FIXED + 4) : len;
+        for (i = 0; i + 14 < len; i++) {
+            const char *t = (const char *)h + TTREC_HEADER_FIXED + 4 + i;
+            if ((i == 0 || t[-1] == '\n') && memcmp(t, key, 14) == 0) {
+                int v = atoi(t + 14);
+                if (v > 0) {
+                    snprintf(rerec, sizeof(rerec), "   %d re-record%s", v, v == 1 ? "" : "s");
+                }
+                break;
+            }
+        }
+    }
+    snprintf(sDcInfo[slot].line, sizeof(sDcInfo[slot].line), "%s %d vs %d   %d player%s, %d COM   %d:%02d   %s%s%s",
              ffa ? "Free-for-all" : "Tag Team", sideN[0], sideN[1], players, players == 1 ? "" : "s", cpus, clock / 60,
              clock % 60, ffa ? ((win & 0x1F) ? "Finished" : "Not finished") :
-             (win & 1) ? "Team A won" : (win & 2) ? "Team B won" : (win & 4) ? "Draw" : "Not finished",
+             (win & 1) ? "Team A won" : (win & 2) ? "Team B won" : (win & 4) ? "Draw" : "Not finished", rerec,
              strncmp((const char *)h + 56, TtRec_Build(), 64) != 0 ? "   (another version)" : "");
     sDcInfo[slot].state = 1;
     return 1;
@@ -1209,7 +1374,7 @@ int Bt3TtRec_LoadSlot(int slot) {
     if (fp == 0) {
         return 0;
     }
-    n = (int)fread(sPlay, 1, sizeof(sPlay), fp);
+    n = TtRec_PlayRead(fp);
     fclose(fp);
     snprintf(what, sizeof(what), "Tag Team slot %d", slot + 1);
     if (!TtRec_PlayParse(n, what)) {
@@ -1258,7 +1423,9 @@ int Bt3TtRec_ArmViewReplay(void) {
         return 1;
     }
     if (sRec[0].haveHeader && sRec[0].count > 0 && sRec0Battle == sBattleNo) { /* the fight just played */
-        int hsize = TtRec_Header(&sRec[0], sPlay);
+        int hsize;
+        TtRec_PlayRoom((size_t)(TTREC_HEADER_FIXED + 4 + TTREC_TEXT_MAX) + (size_t)sRec[0].count * TTREC_TICK); /* (part 180) */
+        hsize = TtRec_Header(&sRec[0], sPlay);
         memcpy(sPlay + hsize, sRec[0].buf, (size_t)sRec[0].count * TTREC_TICK);
         if (!TtRec_PlayParse(hsize + sRec[0].count * TTREC_TICK, "the fight just played")) {
             return 0;
@@ -1286,6 +1453,7 @@ void Bt3TtRec_BattleEnd(void) {
         printf("bt3: ttrec: the battle is left: recording again from the next fight (a saved state had been loaded in this one)%c", 10);
     }
     sTasNoRec = 0;
+    sRerecMax = sRerecPre = 0; /* (part 180) */
     sBattleNo++;
     sViewInit = 0; /* (the viewer's line is not shown over what follows) */
     if (sPlayMode != 0 && getenv("BT3_TTREC_PLAY") == 0) {
@@ -1369,8 +1537,9 @@ void Bt3TtRec_TestLogConfig(int fight) {
 }
 
 /* ---- TAS savestates, S1 (part 174, tagteam_pc_port/TAS_SAVESTATES_RECON.md) ----
-   The recorder is not the game's state and does not know how to go back in time yet (S2: the TAS movie, truncated and
-   re-recorded at each load). So in S1 a TAS state loaded in a battle (gs/tas.c, never while a replay plays) ends that
+   (part 180: since S2 a slot carries a copy of the recorder, Bt3TtRec_TasSave / TasLoad below; this is left for a state
+   loaded without one: gs/tas.c's BT3_TAS_TEST_BLANK experiment, or no memory for the copy.)
+   The recorder is not the game's state. So a TAS state loaded in a battle without a copy of the recorder ends that
    battle's recording: the fight being recorded is dropped (never written, never offered by "View / Save Replay Data"), the
    fight recorded before it in this battle too (a Fight Again's earlier fight: the timeline it records is not the one
    played now), and nothing is recorded again until the battle is left. A replay played back is never touched. */
@@ -1398,9 +1567,208 @@ void Bt3TtRec_TasLoaded(void) {
     sTasNoRec = 1;
 }
 
-/* 1 while a replay is played back (the Tag Team viewer / Data Center, or the game's own): no TAS save or load then. */
+/* 1 while a replay is played back (the Tag Team viewer / Data Center, or the game's own): no TAS save then (part 180: a
+   load only through Bt3TtRec_TasCheck, read only). */
 int Bt3TtRec_TasReplay(void) {
     return sPlayMode == 1 || BattleReplay_IsActive() != 0;
+}
+
+/* ---- TAS savestates, S2: the movie (part 180, tagteam_pc_port/TAS_SAVESTATES_RECON.md 5.6) ----
+   The recorder is still not the game's state (no hash, no rollback): a TAS slot (gs/tas.c) keeps a copy of it next to the
+   game's state, taken at the slot's save (the top of a battle iteration: whole ticks), and puts it back at the slot's load:
+   - while a fight is recorded (the normal case): a load is a RE-RECORD: sRec[0] becomes the slot's recording, cut at the
+     slot's tick (what was recorded after it is dropped), and goes on from there; its re-record count goes up by one (a line
+     lab_rerecords=N of the text block: format 2 unchanged). The recording of the fight as finally played is the one
+     "View / Save Replay Data", BT3_TTREC and the Lab movie file get. A slot taken before the fight's first tick (or with
+     no recording of this battle) holds no recording: its load drops the recording in progress and the next first tick
+     starts a new one, as when a fight starts.
+   - while a Tag Team replay is played (the viewer / Data Center / BT3_TTREC_PLAY: read only): saving stays refused (S1);
+     a load only when the slot's recorded ticks are a beginning of the replay (each tick's checksum, byte 36, equal); then
+     the replay goes on from the slot's tick exactly (its recording, tick number and twister brought back with the slot);
+     else it is refused with a message (the user's decision 6). The game's own replay: still no saving or loading.
+   Slot layout: TtTasSlot, then the recording's ticks (count x TTREC_TICK). */
+typedef struct {
+    int movie;         /* the slot holds this battle's recording (rec + its ticks) */
+    int cur;           /* that recording was going on (its fight in progress) */
+    int tasNoRec;
+    int shadowOk;      /* the twister at the slot's tick (for a replay going on from it), as a playback keeps it */
+    uint32_t shadowMt[TTREC_MT_N], shadowDraws;
+    int32_t shadowIdx;
+    TtRec rec;         /* (rec.buf / rec.cap not used) */
+} TtTasSlot;
+
+static TtRec *TtRec_TasMovie(void) {
+    if (sRec0Battle == sBattleNo && sRec[0].haveHeader && !sRec[0].playback) {
+        return &sRec[0];
+    }
+    return 0;
+}
+
+/* The bytes a slot's copy of the recorder takes now (gs/tas.c do_save, before Bt3TtRec_TasSave). */
+size_t Bt3TtRec_TasSize(void) {
+    TtRec *m;
+    TtRec_On();
+    m = TtRec_TasMovie();
+    return sizeof(TtTasSlot) + (m != 0 ? (size_t)m->count * TTREC_TICK : 0);
+}
+
+/* A slot's save (gs/tas.c do_save, at the top of a battle iteration; never while a replay plays): the recorder into buf
+   (Bt3TtRec_TasSize bytes). Nothing of the recorder changes. */
+void Bt3TtRec_TasSave(void *buf) {
+    TtTasSlot *s = (TtTasSlot *)buf;
+    TtRec *m = TtRec_TasMovie();
+    memset(s, 0, sizeof(*s));
+    s->tasNoRec = sTasNoRec;
+    if (m == 0) {
+        return;
+    }
+    s->movie = 1;
+    s->rec = *m;
+    s->rec.buf = 0;
+    s->cur = sCur == m && m->active;
+    memcpy(s + 1, m->buf, (size_t)m->count * TTREC_TICK);
+    if (s->cur) { /* the twister at this tick's top: as recorded for it (its draws since the first tick's top) */
+        s->shadowOk = 1;
+        memcpy(s->shadowMt, gRandState, sizeof(s->shadowMt));
+        s->shadowIdx = gRandIndex;
+        s->shadowDraws = gPortMtDraws - m->mtBase;
+    }
+}
+
+/* Before a slot is loaded (gs/tas.c act): 1 = it may be; 0 = refused, with the message in text. buf may be 0 (a slot
+   without a copy of the recorder). */
+int Bt3TtRec_TasCheck(const void *buf, int slotNo, char *text, int size) {
+    const TtTasSlot *s = (const TtTasSlot *)buf;
+    const unsigned char *ticks;
+    int k;
+    if (BattleReplay_IsActive()) {
+        snprintf(text, (size_t)size, "No saving or loading of states while a replay plays");
+        return 0;
+    }
+    if (sPlayMode != 1) {
+        return 1; /* (recording: any state of this fight is a re-record) */
+    }
+    if (sPlayFight == 2 || (sPlayStopped && sPlayEnd >= 0)) { /* (a later fight; a replay refused or stopped at a difference) */
+        snprintf(text, (size_t)size, "No loading of states: this replay is not playing");
+        return 0;
+    }
+    if (s == 0 || !s->movie || s->rec.count <= 0 || s->rec.count > sPlayCount) {
+        snprintf(text, (size_t)size, "Slot %d holds a state of another replay or fight: not loaded", slotNo);
+        return 0;
+    }
+    ticks = (const unsigned char *)(s + 1);
+    for (k = 0; k < s->rec.count; k++) {
+        if (get32(ticks + k * TTREC_TICK + 36) != get32(sPlay + sPlayHsize + k * TTREC_TICK + 36)) {
+            printf("bt3: ttrec: slot %d's recording is not this replay's from tick %d on (of its %d)%c", slotNo, k, s->rec.count, 10);
+            snprintf(text, (size_t)size, "Slot %d holds a state of another replay or fight: not loaded", slotNo);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* After a slot was loaded (gs/tas.c after_load, the game's state already back): the recorder from the slot. 1 = a
+   re-record, 2 = a replay goes on from the slot (read only), 0 = no room (the recording is dropped, as Bt3TtRec_TasLoaded). */
+int Bt3TtRec_TasLoad(const void *buf) {
+    const TtTasSlot *s = (const TtTasSlot *)buf;
+    const unsigned char *ticks = (const unsigned char *)(s + 1);
+    TtRec *r;
+    unsigned char *b;
+    int cap, number;
+    TtRec_On();
+    sTick = 0;
+    sTickRec = 0;
+    sPhase = 0;
+    if (sPlayMode == 1) { /* read only (Bt3TtRec_TasCheck: the slot's ticks begin this replay) */
+        r = &sRec[1];
+        if (!TtRec_Room(r, s->rec.count)) {
+            Bt3TtRec_TasLoaded();
+            return 0;
+        }
+        b = r->buf;
+        cap = r->cap;
+        number = r->number;
+        *r = s->rec;
+        r->buf = b;
+        r->cap = cap;
+        r->number = number;
+        r->playback = 1;
+        r->nocap = 0;
+        r->rerecords = 0;
+        memcpy(b, ticks, (size_t)s->rec.count * TTREC_TICK);
+        if (s->cur) {
+            r->active = 1;
+            r->stopped = r->endReason = r->truncated = 0;
+            sCur = r;
+            if (sPlayFight == 3) {
+                TtRec_PlayRules(); /* (the replay's fight had ended: its rules again) */
+            }
+            sPlayFight = 1;
+        } else {
+            r->active = 0;
+            sCur = 0;
+            if (sPlayFight == 1) {
+                TtRec_PlayRulesClear();
+            }
+            sPlayFight = 3;
+        }
+        if (s->shadowOk) {
+            memcpy(sShadowMt, s->shadowMt, sizeof(sShadowMt));
+            sShadowIdx = s->shadowIdx;
+            sShadowDraws = s->shadowDraws;
+        }
+        sPlayStopped = 0;
+        sPlayOos = -1;
+        sPlayBad = 0;
+        sPlayEnd = -1;
+        sPlayTick = r->count;
+        printf("bt3: ttrec: a saved state was loaded during the replay: it goes on from tick %d of %d%s%c", r->count, sPlayCount,
+               s->cur ? "" : " (the fight's end)", 10);
+        return 2;
+    }
+    /* recording: a re-record */
+    sRerecMax = (s->movie && s->rec.rerecords > sRerecMax ? s->rec.rerecords : sRerecMax) + 1;
+    sTasNoRec = s->tasNoRec;
+    if (!s->movie) {
+        if (sCur == &sRec[0] || sRec0Battle == sBattleNo) {
+            sRec[0].active = 0;
+            sRec[0].haveHeader = 0;
+            sRec[0].count = 0;
+            sRec0Battle = -1;
+        }
+        sCur = 0;
+        sRerecPre = sRerecMax;
+        printf("bt3: ttrec: a saved state was loaded (re-record %d): it holds no recording of this battle; the recording "
+               "starts again at the fight's first tick%c", sRerecMax, 10);
+        return 1;
+    }
+    r = &sRec[0];
+    if (!TtRec_Room(r, s->rec.count)) {
+        Bt3TtRec_TasLoaded();
+        return 0;
+    }
+    b = r->buf;
+    cap = r->cap;
+    *r = s->rec;
+    r->buf = b;
+    r->cap = cap;
+    r->playback = 0;
+    r->nocap = 1;
+    r->rerecords = sRerecMax;
+    memcpy(b, ticks, (size_t)s->rec.count * TTREC_TICK);
+    if (s->cur) {
+        r->active = 1;
+        r->stopped = r->endReason = r->truncated = 0;
+        sCur = r;
+    } else {
+        r->active = 0;
+        sCur = 0;
+    }
+    sRec0Battle = sBattleNo;
+    sRerecPre = 0;
+    printf("bt3: ttrec: a saved state was loaded (re-record %d): the recording goes on from tick %d%s%c", sRerecMax, r->count,
+           s->cur ? "" : " (the fight's end: recorded as it was then)", 10);
+    return 1;
 }
 
 /* The battle's number (counted at each battle left): a TAS slot remembers the battle it was taken in. */

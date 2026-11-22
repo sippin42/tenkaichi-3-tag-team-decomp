@@ -1,8 +1,11 @@
 /*
  * TAS savestates, step S1 (part 174; tagteam_pc_port/TAS_SAVESTATES_RECON.md, the user's decisions of 2026-11-19):
  * ten slots in memory, saved and loaded with keys during a Tag Team fight, only with the option "TAS tools" on and never
- * online. Files (S3), the TAS movie (S2: the recorder truncated and re-recording at each load) and the F1 tab with the
- * keys (S4) come later.
+ * online. Files (S3) and configurable keys (S4) come later. Part 180 (S2, the TAS movie): each slot also keeps a copy of
+ * the Tag Team recorder (bt3_ttrec.c Bt3TtRec_TasSave); a load while a fight is recorded is a re-record (the recording is
+ * cut at the slot's tick and goes on, lab_rerecords=N), a load while a Tag Team replay plays is allowed only for a slot
+ * whose recorded ticks begin that replay (read only: the replay goes on from the slot's tick); saving during a replay is
+ * still refused. With the tools on a recording has no 480 s cap and is written to saves/lab_movies.
  *
  *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
  *   F5          save the current slot (overwritten without asking)
@@ -24,9 +27,10 @@
  *     settings and environment lines a recording keeps, the battle setup): S1 applies no overrides, so a slot of a
  *     battle set up otherwise is refused with a message. A slot of the same battle (a "Fight Again" included) loads.
  * Saving and loading happen at one point, the top of a battle iteration (battle.c Battle_Loop, before the recorder's
- * Bt3TtRec_LoopTop): a slot always holds whole ticks. Never while frames are re-run (gPortResim) or a replay plays
- * (Bt3TtRec_TasReplay: refused with a message). A load ends the battle's Tag Team recording (bt3_ttrec.c
- * Bt3TtRec_TasLoaded; S2 makes it a re-record), and drops the sync test's stretch in progress (BT3_SYNCTEST runs).
+ * Bt3TtRec_LoopTop): a slot always holds whole ticks. Never while frames are re-run (gPortResim); no saving while a replay
+ * plays (Bt3TtRec_TasReplay), loading then only through Bt3TtRec_TasCheck. A load puts the slot's recorder back
+ * (Bt3TtRec_TasLoad; part 174's Bt3TtRec_TasLoaded, which ends the battle's recording, only for a slot without that copy),
+ * and drops the sync test's stretch in progress (BT3_SYNCTEST runs).
  *
  * Testing (headless, off unless set):
  *   BT3_TAS_TEST=<a><slot>@<n>,...   a = s (save) or l (load), slot 1..10, n = the TAS iteration (battle iterations of
@@ -71,12 +75,20 @@ extern int Bt3TagTeam_Enabled(void);
 extern int Bt3TtRec_TasReplay(void), Bt3TtRec_BattleNo(void);
 extern unsigned Bt3TtRec_ConfigKey(void);
 extern void Bt3TtRec_TasLoaded(void);
+/* (part 180, S2: the movie) the recorder's copy in each slot */
+extern size_t Bt3TtRec_TasSize(void);
+extern void Bt3TtRec_TasSave(void *buf);
+extern int Bt3TtRec_TasCheck(const void *buf, int slotNo, char *text, int size);
+extern int Bt3TtRec_TasLoad(const void *buf);
 extern int BtlSeq_GetState(void), BtlSeq_PortClockSeconds(void);
 
 typedef struct TasSlot {
     int used;
     void *snap, *gs, *se, *adx;
-    unsigned key;            /* the battle's set-up (Bt3TtRec_ConfigKey) */
+    void *rec;               /* (part 180) the recorder's copy (bt3_ttrec.c Bt3TtRec_TasSave) */
+    size_t recCap;
+    int recOk;               /* (part 180) rec holds this state's copy (0: none, the blank test's slots) */
+    unsigned key;           /* the battle's set-up (Bt3TtRec_ConfigKey) */
     int battle, clock;       /* the battle it was taken in; the fight's clock then (seconds) */
     unsigned iter, blank;    /* the TAS iteration and the game's blank it was taken at */
 } TasSlot;
@@ -358,6 +370,20 @@ static void do_save(int k) {
     gsBytes = Gs_SlotKeep(&s->gs);
     Port_AdxPosKeep(s->adx);
     seAdded = PortSe_SlotKeep(&s->se);
+    {   /* (part 180) the recorder (the movie up to this tick), kept apart from the game's state */
+        size_t need = Bt3TtRec_TasSize();
+        if (need > s->recCap) {
+            void *p = realloc(s->rec, need);
+            if (p != NULL) {
+                s->rec = p;
+                s->recCap = need;
+            }
+        }
+        s->recOk = s->rec != NULL && need <= s->recCap;
+        if (s->recOk) {
+            Bt3TtRec_TasSave(s->rec);
+        }
+    }
     s->key = sKey;
     s->battle = Bt3TtRec_BattleNo();
     s->clock = BtlSeq_PortClockSeconds();
@@ -408,23 +434,35 @@ static void after_load(void) {
     Gs_SlotBack(s->gs);
     Port_AdxResyncAt(s->adx);
     PortSe_SlotBack(s->se);
-    Bt3TtRec_TasLoaded();
-    sLastSeq = -1;
-    fprintf(stderr, "bt3: lab: slot %d loaded at iteration %u: back to iteration %u (blank %u, fight clock %d:%02d); %.2f ms (state %.2f, "
-                    "picture and sound %.2f)\n",
-            k + 1, sLoadIter, s->iter, s->blank, s->clock / 60, s->clock % 60, ms_since(sLoadT0), (double)(t1 - sLoadT0) / 1e6,
-            ms_since(t1));
-    snprintf(text, sizeof(text), "State loaded from slot %d   (this battle's replay recording is off)", k + 1);
+    {   /* (part 180, S2) the recorder from the slot: a re-record, or a replay going on from the slot's tick */
+        Uint64 t2 = SDL_GetTicksNS();
+        int how = s->recOk ? Bt3TtRec_TasLoad(s->rec) : 0;
+        if (!s->recOk) {
+            Bt3TtRec_TasLoaded();
+        }
+        sLastSeq = -1;
+        fprintf(stderr, "bt3: lab: slot %d loaded at iteration %u: back to iteration %u (blank %u, fight clock %d:%02d); %.2f ms (state %.2f, "
+                        "picture and sound %.2f, movie %.2f)\n",
+                k + 1, sLoadIter, s->iter, s->blank, s->clock / 60, s->clock % 60, ms_since(sLoadT0), (double)(t1 - sLoadT0) / 1e6,
+                (double)(t2 - t1) / 1e6, ms_since(t2));
+        if (how == 2) {
+            snprintf(text, sizeof(text), "State loaded from slot %d   (the replay goes on from there)", k + 1);
+        } else if (how == 1) {
+            snprintf(text, sizeof(text), "State loaded from slot %d", k + 1);
+        } else {
+            snprintf(text, sizeof(text), "State loaded from slot %d   (this battle's replay recording is off)", k + 1);
+        }
+    }
     say(text);
 }
 
 static void act(int what, int k) {
     char text[128];
-    if (Bt3TtRec_TasReplay()) {
-        say("No saving or loading of states while a replay plays");
-        return;
-    }
     if (what == 1) {
+        if (Bt3TtRec_TasReplay()) {
+            say("No saving of states while a replay plays");
+            return;
+        }
         do_save(k);
         return;
     }
@@ -435,6 +473,11 @@ static void act(int what, int k) {
     }
     if (sSlots[k].key != sKey) {
         snprintf(text, sizeof(text), "Slot %d holds a state of a fight set up otherwise (other fighters, stage or rules): not loaded", k + 1);
+        say(text);
+        return;
+    }
+    /* (part 180) while a replay plays: only a state whose movie begins this replay (read only); the game's own replay: none */
+    if (!Bt3TtRec_TasCheck(sSlots[k].recOk ? sSlots[k].rec : NULL, k + 1, text, sizeof(text))) {
         say(text);
         return;
     }
@@ -498,6 +541,7 @@ void Port_TasBlankTest(void) {
         s->blank = gPortVBlanks;
         s->iter = sLiveBlanks;
         s->used = 1;
+        s->recOk = 0; /* (part 180: no copy of the recorder here) */
         sBlankLoading = -1;
         if (Port_TasSnapSave(s->snap) == 0) {
             Port_TasSnapSizes(s->snap, sz);
