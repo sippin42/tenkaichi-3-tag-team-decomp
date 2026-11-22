@@ -560,6 +560,587 @@ void TeamSel_ClipGoto(s32 flash, s32 side, s32 kind, char *label) {
     Flash_ClipGotoLabel(f, &ref, label);
 }
 
+#ifdef PORT
+/* (part 177) VISTA 1 of the ONLINE character select (SELECT_SCREEN_RECON.md, ROADMAP_MASTER 14b): the four fighters of
+   a 2 vs 2 as four big portraits in quadrants of the 512 x 448 page, leaders on top, partners below (team A the left
+   column, team B the right one), each one the TOP HALF of its 256 x 512 render (per character offsets: kTsV1Crop), its
+   name big and its form small in a band at the quadrant's top. Only the drawing and a loader of 4 portraits (a
+   compressed + unpacked pair per quadrant, the game's 2 pairs for the leaders and 2 more): the fight, the battle setup
+   and the choices are untouched. There is no online select yet: BT3_SEL_V1=1 (testing, off by default) shows it in the
+   Tag Team menu's 2 vs 2 team select (Players vs Players, COM VS COM Team) instead of the game's two big portraits;
+   without it nothing here runs. sTsV1.view is the view index Vista 2 (the 3D models, SELECT) will switch. */
+#define TS_V1_QUADS 4
+#define TS_V1_NONE (-2)          /* a quadrant's buffer holds nothing yet */
+#define TS_V1_PAIR_FILE 0x16800  /* the game's sizes of a compressed / unpacked portrait */
+#define TS_V1_PAIR_RES 0x20800
+#define TS_V1_QW 256             /* quadrant: 256 wide, between the two rosters (page lines 86..366: 2 rows of 140) */
+#define TS_V1_QH 140
+#define TS_V1_TOP 86
+#define TS_V1_SCALE 875          /* per mille: render texels to page pixels (the render's 256 texels -> 224 pixels, the
+                                    game's own big pictures' scale) */
+#define TS_V1_FADE 40            /* the outer 40 pixels of each side of a portrait fade out (no hard cut: the user) */
+#define TS_V1_STRIPS 20
+#define TS_V1_DY 96              /* the crop's first texel row: the quadrant shows rows 96..256, the lower part of the top half,
+                                    where the renders' heads are (above it: hair, space); the name bars cover its top */
+/* Per character crop of the render's top half (the test BT3_SEL_V1_TEST captured all 161; SELECT_SCREEN_RECON.md has the
+   results): { id, dy = texels down, zoom = percent (100: the 256 x 256 top half; less shows more of the render) }. */
+static const s16 kTsV1Crop[][3] = {
+    {53, 60, 100}, /* Great Saiyaman 2: the helmet's visor sits high (under the name bar at row 96) */
+    {-1, 0, 100},
+};
+/* a sprite record as src/sys/sprite.c Sprite_DrawList reads it (include/sys/loading.h LoadSprite) */
+typedef struct TsV1Spr {
+    s32 flags, x0, y0, x1, y1, u0, v0, u1, v1, tex, r, g, b, a;
+} TsV1Spr;
+extern void Sprite_DrawList(void *res, s32 x, s32 y, TsV1Spr *list);
+extern int Port_MenuPart(int part); /* port/src/gs_marker.c: the widescreen part what follows belongs to */
+extern s32 Heap_GetFreeSize(void);
+extern u32 Heap_GetLargestFree(void);
+extern unsigned Port_GameBigAlloc(int size);
+extern unsigned Port_LowTopKB(void);
+extern void PortTt_KeepDuelProg(void);
+extern s32 gPortTtMenu, gPortTtFight; /* port_ttmenu.c */
+extern s32 PortTt_TeamFfa(void);
+extern const u16 *UiText_TranslateLine(const u32 *table, int line, const u16 *original);
+extern void Font_PushStyle(void);
+extern void Font_PopStyle(void);
+extern void Font_SetAlign(s32 align);
+extern void Font_SetScaleXY(f32 sx, f32 sy);
+extern void Font_SetColorRGBA(s32 r, s32 g, s32 b, s32 a);
+extern void Font_SetShadowMode(s32 mode);
+extern void Font_SetShadowOffset(s32 x, s32 y);
+extern void Font_SetShadowColor(u32 color);
+extern void Font_SetClip(s32 x0, s32 y0, s32 x1, s32 y1);
+extern void Font_SetSpacing(s32 x, s32 y);
+extern void Font_PrintAt(s32 x, s32 y, u16 *str);
+static struct {
+    s32 on;                     /* this select shows Vista 1 */
+    s32 view;                   /* 0 Vista 1 (Vista 2's part adds SELECT and the saved last view) */
+    s32 want[TS_V1_QUADS];      /* character each quadrant must show (-1 none) */
+    s32 have[TS_V1_QUADS];      /* character its buffers hold (TS_V1_NONE nothing) */
+    s32 alpha[TS_V1_QUADS];     /* fade in, 0..0x80 */
+    void *file[TS_V1_QUADS];
+    MTexRes *res[TS_V1_QUADS];
+    s32 own[TS_V1_QUADS];       /* buffers of this view (freed in Term); the leaders' are the game's */
+    s32 slot, loadId, reqFrame; /* the loader: quadrant, character and frame of the load in progress */
+    s32 frame, changeFrame, said;
+    s32 testEvery, testStart, testFrames; /* BT3_SEL_V1_TEST */
+    s32 trace;                  /* BT3_TRACE_SELV1 */
+    u32 sum[0xA8];              /* (trace) each portrait's checksum, first load: a later load must give the same */
+    s32 barY[2];                /* the game's name / form bars' lines on the original screen (measured) */
+    s32 lineDx[2], lineDy[2];   /* (TeamSel_PortV1Bars: where the name / form line goes from its clip) */
+    s32 boxes;                  /* the 8 text boxes below are set up */
+    MTextBox nameBox[TS_V1_QUADS], formBox[TS_V1_QUADS]; /* each quadrant's name / form line on the game's bars */
+} sTsV1;
+
+static s32 TeamSel_PortV1Env(const char *name, s32 def) {
+    char *e = getenv(name);
+    return e != NULL ? atoi(e) : def;
+}
+
+/* TeamSel_Init (PORT): BT3_SEL_TT_FIGHT=<n> (testing) opens this select as the Tag Team menu's mode n (branch * 3 + row:
+   3 Players vs Players, 6 COM VS COM Team), as if it had been chosen there; with BT3_MENU_MODE=40 the game starts on it. */
+static void TeamSel_PortV1TestFight(void) {
+    static s32 done;
+    s32 n = TeamSel_PortV1Env("BT3_SEL_TT_FIGHT", -1);
+
+    if (done || n < 0 || n > 8) {
+        return;
+    }
+    done = 1;
+    PortTt_KeepDuelProg();
+    gPortTtMenu = 1;
+    gPortTtFight = n;
+    gTsProgress->players = n / 3;
+    gTsProgress->battleType = 1;
+    printf("bt3: selv1: test: the select opens as the Tag Team menu's mode %d%c", (int)n, 10);
+}
+
+/* The character quadrant q (side q & 1, member q >> 1) shows: the one under the side's cursor while that member is being
+   chosen, else the member chosen, else none. */
+static s32 TeamSel_PortV1WantOf(s32 q) {
+    TeamSelSide *side = gTeamSel->side[q & 1];
+    s32 m = q >> 1;
+
+    if (sTsV1.testEvery > 0) {
+        s32 k = sTsV1.frame / sTsV1.testEvery;
+        if (sTsV1.testFrames > 0 && sTsV1.frame >= sTsV1.testFrames) {
+            k = (sTsV1.testFrames - 1) / sTsV1.testEvery; /* (then it stays: the last set must be the one shown) */
+        }
+        return (sTsV1.testStart + k * TS_V1_QUADS + q) % 161;
+    }
+    if (side->cur == m && side->state != TEAMSEL_ST_DONE) {
+        return side->chara >= 0 ? side->chara : -1;
+    }
+    if (m < side->memberCount) {
+        return side->member[m].chara;
+    }
+    return -1;
+}
+
+/* TeamSel_Init, after the game's two portraits are loaded: is this select Vista 1, and its two more buffers. */
+static void TeamSel_PortV1Init(void) {
+    s32 q, need = 2 * (TS_V1_PAIR_FILE + TS_V1_PAIR_RES), free0, large0, heap;
+
+    memset(&sTsV1, 0, sizeof(sTsV1));
+    sTsV1.trace = TeamSel_PortV1Env("BT3_TRACE_SELV1", 0);
+    if (TeamSel_PortV1Env("BT3_SEL_V1", 0) == 0 || !PortTt_TeamActive() || PortTt_TeamFfa() ||
+        PortTt_TeamMaxEver(0) > 2 || PortTt_TeamMaxEver(1) > 2) {
+        return; /* (2 vs 2 only: the online select's) */
+    }
+    free0 = Heap_GetFreeSize();
+    large0 = (s32)Heap_GetLargestFree();
+    heap = large0 >= need + 0x100000; /* the game's heap while it has room (1 MB to spare), else the port's region */
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        sTsV1.have[q] = TS_V1_NONE;
+        if (q < TEAMSEL_SIDES) {
+            sTsV1.file[q] = gTeamSel->faceFile[q];
+            sTsV1.res[q] = gTeamSel->faceRes[q];
+            sTsV1.have[q] = gTeamSel->side[q]->chara; /* (loaded just now, as the game does) */
+            continue;
+        }
+        sTsV1.own[q] = 1;
+        if (heap) {
+            sTsV1.file[q] = Heap_Alloc(TS_V1_PAIR_FILE, 0x40, 0, 2);
+            sTsV1.res[q] = Heap_Alloc(TS_V1_PAIR_RES, 0x20, 0, 2);
+        } else {
+            sTsV1.file[q] = (void *)Port_GameBigAlloc(TS_V1_PAIR_FILE);
+            sTsV1.res[q] = (MTexRes *)Port_GameBigAlloc(TS_V1_PAIR_RES);
+        }
+        if (sTsV1.file[q] == NULL || sTsV1.res[q] == NULL) {
+            printf("bt3: selv1: no memory for the portraits: Vista 1 off%c", 10);
+            for (q = TEAMSEL_SIDES; q < TS_V1_QUADS; q++) {
+                if (sTsV1.file[q] != NULL) {
+                    Heap_Free(sTsV1.file[q]);
+                }
+                if (sTsV1.res[q] != NULL) {
+                    Heap_Free(sTsV1.res[q]);
+                }
+            }
+            memset(&sTsV1, 0, sizeof(sTsV1));
+            return;
+        }
+    }
+    sTsV1.on = 1;
+    sTsV1.slot = TS_V1_QUADS - 1;
+    {
+        char *t = getenv("BT3_SEL_V1_TEST"); /* every[,start[,frames]]: the 4 quadrants show 4 new characters every
+                                                `every` frames from `start`, for `frames` frames (then they stay) */
+        if (t != NULL) {
+            sTsV1.testEvery = atoi(t);
+            while (*t != 0 && *t != ',') {
+                t++;
+            }
+            if (*t == ',') {
+                sTsV1.testStart = atoi(++t);
+                while (*t != 0 && *t != ',') {
+                    t++;
+                }
+                if (*t == ',') {
+                    sTsV1.testFrames = atoi(++t);
+                }
+            }
+        }
+    }
+    if (sTsV1.trace) {
+        printf("bt3: selv1: on: heap free %d largest %d before; 2 more portrait pairs (%d bytes) from the %s: heap free %d "
+               "largest %u after; port region %u KB%c",
+               (int)free0, (int)large0, (int)need, heap ? "game heap" : "port region", (int)Heap_GetFreeSize(),
+               (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);
+    }
+}
+
+/* TeamSel_Term: the two buffers of this view back; a load in progress dropped (its buffer is about to go). */
+static void TeamSel_PortV1Term(void) {
+    s32 q;
+
+    if (!sTsV1.on) {
+        return;
+    }
+    if (gTeamSel->faceState != TEAMSEL_LOAD_IDLE) {
+        File_CancelRequests();
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (sTsV1.own[q]) {
+            Heap_Free(sTsV1.file[q]); /* (Heap_Free gives a port region block back to the port) */
+            Heap_Free(sTsV1.res[q]);
+        }
+    }
+    if (sTsV1.trace) {
+        printf("bt3: selv1: off: heap free %d largest %u, port region %u KB%c", (int)Heap_GetFreeSize(),
+               (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);
+    }
+    memset(&sTsV1, 0, sizeof(sTsV1));
+}
+
+/* TeamSel_Run, in place of TeamSel_UpdateFaceLoad: the loader of the 4 portraits. One quadrant at a time, in turn,
+   whichever has a character other than the one it holds; it shares the file queue with the stage picture's loader as
+   the game's own does (faceState: neither starts while the other works). A quadrant whose character changes during
+   its load starts again with the new one. A load finishes in the same frame when the file is ready (PC). */
+static void TeamSel_PortV1Load(void) {
+    s32 q, n, size;
+    MTexRes *res;
+
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 w = TeamSel_PortV1WantOf(q);
+        if (w != sTsV1.want[q]) {
+            sTsV1.want[q] = w;
+            sTsV1.alpha[q] = 0;
+            sTsV1.changeFrame = sTsV1.frame;
+            sTsV1.said = 0;
+        }
+    }
+    sTsV1.frame++;
+    if (sTsV1.trace >= 3 && sTsV1.frame == 60) { /* (testing: the movies' clip names, once) */
+        extern void Port_FlashDumpClips(void *flash, s32 what);
+        for (n = 0; n < TEAMSEL_FLASH_NUM; n++) {
+            Port_FlashDumpClips(&gTeamSel->flash[n], n);
+        }
+    }
+    for (n = 0; n < 16; n++) {
+        switch (gTeamSel->faceState) {
+        case TEAMSEL_LOAD_IDLE:
+            if (gTeamSel->stageState != TEAMSEL_LOAD_IDLE || (gTeamSel->flags & TEAMSEL_LEAVING) ||
+                ColorFade_IsFadingOut()) {
+                return;
+            }
+            for (q = 1; q <= TS_V1_QUADS; q++) {
+                s32 k = (sTsV1.slot + q) % TS_V1_QUADS;
+                if (sTsV1.want[k] != sTsV1.have[k]) {
+                    break;
+                }
+            }
+            if (q > TS_V1_QUADS) {
+                if (!sTsV1.said && sTsV1.trace) {
+                    sTsV1.said = 1;
+                    printf("bt3: selv1: all 4 shown (%d %d %d %d), %d frames after the last change%c", (int)sTsV1.want[0],
+                           (int)sTsV1.want[1], (int)sTsV1.want[2], (int)sTsV1.want[3],
+                           (int)(sTsV1.frame - sTsV1.changeFrame), 10);
+                }
+                return;
+            }
+            sTsV1.slot = (sTsV1.slot + q) % TS_V1_QUADS;
+            gTeamSel->faceState = TEAMSEL_LOAD_REQUEST;
+            break;
+        case TEAMSEL_LOAD_REQUEST:
+            sTsV1.loadId = sTsV1.want[sTsV1.slot];
+            if (sTsV1.loadId < 0) {
+                sTsV1.have[sTsV1.slot] = sTsV1.loadId;
+                gTeamSel->faceState = TEAMSEL_LOAD_IDLE;
+                break;
+            }
+            File_CancelRequests();
+            File_Request(sTsV1.loadId + TS_FACE_FILE, sTsV1.file[sTsV1.slot], TS_V1_PAIR_FILE);
+            sTsV1.reqFrame = sTsV1.frame;
+            gTeamSel->faceState = TEAMSEL_LOAD_READ;
+            break;
+        case TEAMSEL_LOAD_READ:
+            if (sTsV1.want[sTsV1.slot] != sTsV1.loadId) {
+                File_CancelRequests(); /* (the cursor moved on: that portrait is not wanted any more) */
+                gTeamSel->faceState = TEAMSEL_LOAD_REQUEST;
+                break;
+            }
+            {   /* (the queue takes a step a call: open, read, close; a loose file on the PC is ready at once) */
+                s32 r, done = 0;
+                for (r = 0; r < 8 && !done; r++) {
+                    done = File_UpdateRequests();
+                }
+                if (!done) {
+                    return;
+                }
+            }
+            gTeamSel->faceState = TEAMSEL_LOAD_UNPACK;
+            break;
+        case TEAMSEL_LOAD_UNPACK:
+            size = 0;
+            Sprite_Unpack(sTsV1.file[sTsV1.slot], sTsV1.res[sTsV1.slot], &size);
+            if (sTsV1.trace) { /* (the unpacked picture, before its offsets become addresses: the same bytes for the
+                                  same character in any buffer) */
+                u32 h = 0x811C9DC5u;
+                s32 i;
+                const u8 *b = (const u8 *)sTsV1.res[sTsV1.slot];
+                for (i = 0; i < size && i < TS_V1_PAIR_RES; i += 2) {
+                    h = (h ^ b[i]) * 0x01000193u;
+                }
+                if (sTsV1.loadId < 0xA8 && sTsV1.sum[sTsV1.loadId] != 0 && sTsV1.sum[sTsV1.loadId] != h) {
+                    printf("bt3: selv1: MISMATCH: quadrant %d character %d: its file reads other bytes than the first time%c",
+                           (int)sTsV1.slot, (int)sTsV1.loadId, 10);
+                } else if (sTsV1.loadId < 0xA8) {
+                    sTsV1.sum[sTsV1.loadId] = h;
+                }
+                if (sTsV1.trace >= 2) {
+                    printf("bt3: selv1: quadrant %d character %d loaded in %d frames (%d bytes unpacked)%c", (int)sTsV1.slot,
+                           (int)sTsV1.loadId, (int)(sTsV1.frame - sTsV1.reqFrame), (int)size, 10);
+                }
+            }
+            res = sTsV1.res[sTsV1.slot];
+            Res_RelocateOffsets(&res, res, res);
+            sTsV1.have[sTsV1.slot] = sTsV1.loadId;
+            sTsV1.alpha[sTsV1.slot] = 0;
+            gTeamSel->faceState = TEAMSEL_LOAD_IDLE;
+            break;
+        default:
+            gTeamSel->faceState = TEAMSEL_LOAD_IDLE;
+            break;
+        }
+    }
+}
+
+/* The crop of character `chara`'s render: the source square (u0, v0, side in texels). */
+static void TeamSel_PortV1Crop(s32 chara, s32 *u0, s32 *v0, s32 *size) {
+    s32 i, dy = TS_V1_DY, zoom = 100;
+    static s32 envDy = -999;
+
+    if (envDy == -999) {
+        envDy = TeamSel_PortV1Env("BT3_SEL_V1_DY", -998); /* (testing: another first row for every character) */
+    }
+    if (envDy != -998) {
+        dy = envDy;
+    }
+
+    for (i = 0; kTsV1Crop[i][0] >= 0; i++) {
+        if (kTsV1Crop[i][0] == chara) {
+            dy = kTsV1Crop[i][1];
+            zoom = kTsV1Crop[i][2] > 0 ? kTsV1Crop[i][2] : 100;
+            break;
+        }
+    }
+    *size = 256 * 100 / zoom;
+    *u0 = 128 - *size / 2;
+    *v0 = dy;
+}
+
+/* TeamSel_Draw, after the stage pictures and before the movies (so the reels and bars stay on top): the 4 portraits,
+   each inside its quadrant. On a wide screen they keep to the line between the two teams, as the game's two big pictures
+   do there (port/src/gs_marker.c, the user's choice), and their name bars go against their side's edge as the game's. */
+static void TeamSel_PortV1DrawPortraits(void) {
+    TsV1Spr spr[2 * TS_V1_STRIPS + 2];
+    s32 q, prev = Port_MenuPart(4); /* (PORT_MENU_CENTER_ALL) */
+
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 u0, v0, size, x0, y0, dw, dh, du0, du1, dv0, dv1;
+
+        if (sTsV1.want[q] < 0 || sTsV1.have[q] != sTsV1.want[q] || gTeamSel->faceMask != 0) {
+            continue;
+        }
+        sTsV1.alpha[q] += 10;
+        if (sTsV1.alpha[q] > 0x80) {
+            sTsV1.alpha[q] = 0x80;
+        }
+        TeamSel_PortV1Crop(sTsV1.want[q], &u0, &v0, &size);
+        /* the crop square (`size` texels) is dw pixels wide; the quadrant shows its rows from v0 down to its foot (the
+           name band over the first ones) */
+        dw = 256 * TS_V1_SCALE / 1000;
+        dh = dw;
+        x0 = (q & 1) * TS_V1_QW + (TS_V1_QW - dw) / 2;
+        y0 = TS_V1_TOP + (q >> 1) * TS_V1_QH;
+        du0 = u0;
+        du1 = u0 + size;
+        dv0 = v0;
+        dv1 = v0 + TS_V1_QH * size / dh;
+        /* texels outside the render are not drawn: the rectangle shrinks with them */
+        if (du0 < 0) {
+            x0 += (0 - du0) * dw / size;
+            du0 = 0;
+        }
+        if (du1 > 256) {
+            du1 = 256;
+        }
+        if (dv0 < 0) {
+            y0 += (0 - dv0) * dh / size;
+            dv0 = 0;
+        }
+        if (dv1 > 512) {
+            dv1 = 512;
+        }
+        {
+            /* the picture in vertical strips: the outer TS_V1_FADE pixels of each side in TS_V1_STRIPS steps of alpha
+               (a sprite has one colour: no gradient), so the sides fade out instead of ending in a hard edge */
+            s32 X0 = x0, X1 = x0 + (du1 - du0) * dw / size, n = 0, k, a = sTsV1.alpha[q] > 0 ? sTsV1.alpha[q] : 1;
+            s32 fade = TS_V1_FADE < (X1 - X0) / 3 ? TS_V1_FADE : (X1 - X0) / 3;
+
+            memset(spr, 0, sizeof(spr));
+            for (k = 0; k < 2 * TS_V1_STRIPS + 1; k++) {
+                s32 sx0, sx1, sa;
+                if (k < TS_V1_STRIPS) {
+                    sx0 = X0 + fade * k / TS_V1_STRIPS;
+                    sx1 = X0 + fade * (k + 1) / TS_V1_STRIPS;
+                    sa = a * (2 * k + 1) / (2 * TS_V1_STRIPS);
+                } else if (k == TS_V1_STRIPS) {
+                    sx0 = X0 + fade;
+                    sx1 = X1 - fade;
+                    sa = a;
+                } else {
+                    s32 j = 2 * TS_V1_STRIPS - k; /* (TS_V1_STRIPS - 1 .. 0, the outermost last) */
+                    sx0 = X1 - fade * (j + 1) / TS_V1_STRIPS;
+                    sx1 = X1 - fade * j / TS_V1_STRIPS;
+                    sa = a * (2 * j + 1) / (2 * TS_V1_STRIPS);
+                }
+                if (sx1 <= sx0) {
+                    continue;
+                }
+                spr[n].flags = 1; /* LOAD_SPR_DRAW */
+                spr[n].x0 = sx0;
+                spr[n].x1 = sx1;
+                spr[n].y0 = y0;
+                spr[n].y1 = y0 + (dv1 - dv0) * dh / size;
+                spr[n].u0 = du0 + (sx0 - X0) * (du1 - du0) / (X1 - X0);
+                spr[n].u1 = du0 + (sx1 - X0) * (du1 - du0) / (X1 - X0);
+                spr[n].v0 = dv0;
+                spr[n].v1 = dv1;
+                spr[n].r = spr[n].g = spr[n].b = 0x80;
+                spr[n].a = sa > 0 ? sa : 1;
+                n++;
+            }
+            spr[n].flags = 2; /* LOAD_SPR_END */
+            if (n > 0) {
+                Sprite_DrawList(sTsV1.res[q], 0, 0, spr);
+            }
+        }
+    }
+    Port_MenuPart(prev);
+}
+
+/* The names: the GAME'S OWN name and form bars (movie 0's mc_name_plate_l / _r, mc_form_plate_l / _r and the text clips
+   on them: team A's blue ones, team B's red ones, the game's letters and lines), moved to the top of each quadrant, the
+   form bar smaller (the user: keep it, smaller, the name the most visible). The movie has one pair a side: the leaders'
+   are drawn with the movie (TeamSel_PortV1Bars(.., 0) before it), and the movie is drawn once more with only those
+   clips shown for the partners (TeamSel_PortV1PartnerPass). */
+#define TS_V1_BAR_X 0     /* the bars keep their x (against their side's edge); only their line changes */
+#define TS_V1_NAME_H 29   /* the name bar's height: the form bar starts there */
+#define TS_V1_FORM_K 0.6f /* the form bar and its letters at 60 % */
+#define TS_V1_FORM_DX 52  /* the form bar (242 wide) at 60 % about its middle: 48 pixels back to its side's edge, + 4 past it (its
+                             cut outer end off the screen, as the name bar's)  */
+#define TS_V1_FORM_H 24   /* the form bar's place over the quadrant's foot (its 19 lines at 60 %, clear of the roster below) */
+#define TS_V1_LINE_A 3    /* the black line between the two halves: 3 lines over the halves' border, 3 under it (the
+                             movie's line between the columns is as thick); the partners' bars start under it */
+#define TS_V1_LINE_B 3
+extern void Flash_ClipSetScale(MFlash *flash, MFlashRef *ref, f32 x, f32 y);
+extern void Flash_ClipGetPos(MFlash *flash, MFlashRef *ref, s32 *x, s32 *y);
+extern void TextBox_SetMaxSize(MTextBox *box, s32 w, s32 h);
+extern s32 Font_GetWidth(u16 *str);
+extern s32 Font_GetHeight(u16 *str);
+static const char *const kTsV1Clip[2][4] = {
+    {"mc_name_plate_l", "mc_form_plate_l", "mc_name_text_l", "mc_form_text_l"},
+    {"mc_name_plate_r", "mc_form_plate_r", "mc_name_text_r", "mc_form_text_r"},
+};
+
+/* The bars of side `side` for its member `member` (0 the leader, 1 the partner): shown with that quadrant's character
+   (hidden with none), at the top of the quadrant. */
+static void TeamSel_PortV1Bars(MFlash *flash, s32 side, s32 member) {
+    MFlashRef ref;
+    s32 q = side + 2 * member, chara = sTsV1.want[q], k, on, x, y;
+    s32 yt = TS_V1_TOP + member * TS_V1_QH + member * TS_V1_LINE_B; /* the quadrant's top (the partners' below the line) */
+
+    on = chara >= 0 && gTeamSel->faceMask == 0;
+    if (!sTsV1.boxes) { /* (each quadrant its own boxes, set up as the game's of that side: TeamSel_Init) */
+        sTsV1.boxes = 1;
+        for (k = 0; k < TS_V1_QUADS; k++) {
+            TextBox_Init(&sTsV1.nameBox[k], gTeamSel->nameText, (k & 1) + 1);
+            TextBox_SetUnk80(&sTsV1.nameBox[k], 1);
+            TextBox_Init(&sTsV1.formBox[k], gTeamSel->formText, (k & 1) + 3);
+            TextBox_SetUnk80(&sTsV1.formBox[k], 1);
+        }
+    }
+    if (sTsV1.barY[0] == 0) { /* (where the movie puts them: measured once) */
+        Flash_FindLabel(flash, NULL, "mc_name_plate_l", &ref);
+        Flash_ClipGetPos(flash, &ref, &x, &y);
+        sTsV1.barY[0] = y != 0 ? y : 291;
+        Flash_FindLabel(flash, NULL, "mc_form_plate_l", &ref);
+        Flash_ClipGetPos(flash, &ref, &x, &y);
+        sTsV1.barY[1] = y != 0 ? y : 323;
+        if (sTsV1.trace) {
+            printf("bt3: selv1: the game's name bar at line %d, form bar at line %d%c", (int)sTsV1.barY[0],
+                   (int)sTsV1.barY[1], 10);
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        /* the name bar at the quadrant's top; the form bar (60 %, scaled about its middle) in its outer bottom corner (the
+           user: left column bottom left, right column bottom right; never cut by the middle line or the screen edge) */
+        s32 dy = (k & 1) ? yt + TS_V1_QH - TS_V1_FORM_H - sTsV1.barY[1] : yt - sTsV1.barY[0];
+        s32 dx = (k & 1) ? (side ? TS_V1_FORM_DX : -TS_V1_FORM_DX) : 0;
+        Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][k], &ref);
+        Flash_ClipSetFlags(flash, &ref, 2, (u8)on);
+        /* (a text clip draws its line at its own place: the line is moved instead, TextBox_AttachLine's x / y) */
+        Flash_ClipSetOffset(flash, &ref, k < 2 ? dx : 0, k < 2 ? dy : 0);
+        sTsV1.lineDx[k & 1] = 2 * dx; /* (its line sat at the bar's inner end: twice as far, to stay on the smaller bar) */
+        sTsV1.lineDy[k & 1] = dy;
+        if (k == 1) {
+            Flash_ClipSetScale(flash, &ref, TS_V1_FORM_K, TS_V1_FORM_K);
+        }
+    }
+    {
+        u16 *str;
+        const u32 *text = (const u32 *)gTeamSel->formText;
+        Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][2], &ref);
+        TextBox_AttachLine(flash, &ref, sTsV1.lineDx[0], sTsV1.lineDy[0], on ? chara : -1, &sTsV1.nameBox[q]);
+        if (on && text != NULL) { /* (the form's letters at 60 % too: the box shrinks a text past its limits) */
+            str = (u16 *)((u8 *)text + ((text[chara + 1] >> 2) << 2));
+            str = (u16 *)UiText_TranslateLine(text, chara, str);
+            TextBox_SetMaxSize(&sTsV1.formBox[q], (s32)((f32)Font_GetWidth(str) * TS_V1_FORM_K),
+                               (s32)((f32)Font_GetHeight(str) * TS_V1_FORM_K));
+        }
+        Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][3], &ref);
+        TextBox_AttachLine(flash, &ref, sTsV1.lineDx[1], sTsV1.lineDy[1], on ? chara : -1, &sTsV1.formBox[q]);
+    }
+}
+
+/* (the user) a black line between the leaders' half and the partners' half, as the movie's own line between the two
+   columns: across the whole width (a backdrop's part on a wide screen), drawn after movie 0 (over the portraits and the
+   leaders' bars, which end above it) and before the rosters. */
+static void TeamSel_PortV1Divider(void) {
+    TsV1Spr spr[2];
+
+    memset(spr, 0, sizeof(spr));
+    spr[0].flags = 1;
+    spr[0].x0 = 0;
+    spr[0].x1 = 512;
+    spr[0].y0 = TS_V1_TOP + TS_V1_QH - TS_V1_LINE_A;
+    spr[0].y1 = TS_V1_TOP + TS_V1_QH + TS_V1_LINE_B;
+    spr[0].a = 0x80;
+    spr[1].flags = 2;
+    Port_MenuFill(1);
+    Sprite_DrawList(NULL, 0, 0, spr);
+    Port_MenuFill(0);
+}
+
+/* After the movies: movie 0 once more with only the bars shown, at the partners' quadrants; every clip's own
+   visibility is given back after. */
+static void TeamSel_PortV1PartnerPass(void) {
+    MFlash *flash = &gTeamSel->flash[0];
+    u8 *items = *(u8 **)((u8 *)flash->unk14[4] + 0); /* (Flash.clips: FlashClipList { items, count }) */
+    u32 count = *(u32 *)((u8 *)flash->unk14[4] + 4), i;
+    static u32 saved[160];
+    MFlashRef ref;
+    s32 side, k;
+
+    if (count > 160) {
+        count = 160;
+    }
+    for (i = 0; i < count; i++) { /* (FlashClip: 0xE4 bytes, its flags at 0x44, FLASH_CLIP_VISIBLE 2; named clips only) */
+        u32 *flags = (u32 *)(items + i * 0xE4 + 0x44);
+        saved[i] = *flags;
+        if (items[i * 0xE4] != 0) {
+            *flags &= ~2u;
+        }
+    }
+    for (side = 0; side < TEAMSEL_SIDES; side++) {
+        TeamSel_PortV1Bars(flash, side, 1);
+    }
+    Port_MenuMovie(0);
+    Flash_Draw(flash);
+    for (i = 0; i < count; i++) {
+        *(u32 *)(items + i * 0xE4 + 0x44) = saved[i];
+    }
+    for (side = 0; side < TEAMSEL_SIDES; side++) { /* (the leaders' places back for the next frame's update) */
+        for (k = 0; k < 4; k++) {
+            Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][k], &ref);
+            Flash_ClipSetOffset(flash, &ref, 0, 0);
+        }
+    }
+}
+#endif
+
 #define TS_RES(n) \
     res = (MTexRes *)MPACK_AT(gTeamSel->res, n); \
     Res_RelocateOffsets(&res, res, res)
@@ -572,6 +1153,9 @@ void TeamSel_Init(s32 section) {
 
     gTeamSel = Heap_Alloc(sizeof(TeamSel), 0x20, 0, 2);
     memset(gTeamSel, 0, sizeof(TeamSel));
+#ifdef PORT
+    TeamSel_PortV1TestFight(); /* (part 177, testing: BT3_SEL_TT_FIGHT) */
+#endif
     gTeamSel->pack = (u32 *)MPACK_AT(gMenuArc5, section);
     gTeamSel->res = Sprite_Unpack(gTeamSel->pack, NULL, NULL);
     TS_RES(47);
@@ -973,6 +1557,7 @@ void TeamSel_Init(s32 section) {
         gTeamSel->side[i]->flags |= TEAMSEL_SIDE_FACE_READY;
     }
 #ifdef PORT
+    TeamSel_PortV1Init(); /* (part 177: Vista 1, BT3_SEL_V1) */
     File_LoadSync(TS_STAGE_PICTURE(gTeamSel->stage->stage), gTeamSel->stageFile, 0x3B800);
 #else
     File_LoadSync(gTeamSel->stage->stage + TS_STAGE_FILE, gTeamSel->stageFile, 0x3B800);
@@ -1011,6 +1596,7 @@ void TeamSel_Term(void) {
 #ifdef PORT
     gUiSongIdx = -1; /* drop the port's song-name and stage-name overlays */
     gUiNameIdx = -1;
+    TeamSel_PortV1Term(); /* (part 177) */
 #endif
     IconWin_Term();
     ItemHelp_Term();
@@ -1104,6 +1690,11 @@ void TeamSel_Draw(void) {
         Sprite_DrawPicture(gTeamSel->bg[i], 0, 0, gTeamSel->bgAlpha[i]);
 #endif
     }
+#ifdef PORT
+    if (sTsV1.on) {
+        TeamSel_PortV1DrawPortraits(); /* (part 177: under the movies) */
+    }
+#endif
     flash = &gTeamSel->flash[0];
     for (i = 0; i < TEAMSEL_SIDES; i++) {
         Flash_FindLabel(flash, NULL, i ? "mc_face_mask_r" : "mc_face_mask_l", &ref);
@@ -1121,12 +1712,31 @@ void TeamSel_Draw(void) {
             gTeamSel->faceAlpha[i] = 0.0f;
         }
         Flash_FindLabel(flash, NULL, i ? "mc_single_chara_r" : "mc_single_chara_l", &ref);
+#ifdef PORT
+        /* (part 177) Vista 1 draws the 4 portraits and names itself: the game's two big portraits and their lines off */
+        Flash_ClipSetAlpha(flash, &ref, sTsV1.on ? 0.0f : gTeamSel->faceAlpha[i]);
+        if (sTsV1.on) { /* (and not drawn at all, nor their masks: no trace of the two big pictures) */
+            Flash_ClipSetFlags(flash, &ref, 2, 0);
+            Flash_FindLabel(flash, NULL, i ? "mc_face_mask_r" : "mc_face_mask_l", &ref);
+            Flash_ClipSetFlags(flash, &ref, 2, 0);
+            Flash_FindLabel(flash, NULL, i ? "mc_single_chara_r" : "mc_single_chara_l", &ref);
+        }
+        Flash_ClipSetFlags(flash, &ref, 0x80, (u8)gTeamSel->faceMask);
+        Flash_FindLabel(flash, NULL, i ? "mc_name_text_r" : "mc_name_text_l", &ref);
+        TextBox_AttachLine(flash, &ref, 0, 0, sTsV1.on ? -1 : gTeamSel->side[i]->chara, &gTeamSel->nameBox[i]);
+        Flash_FindLabel(flash, NULL, i ? "mc_form_text_r" : "mc_form_text_l", &ref);
+        TextBox_AttachLine(flash, &ref, 0, 0, sTsV1.on ? -1 : gTeamSel->side[i]->chara, &gTeamSel->formBox[i]);
+        if (sTsV1.on) { /* (part 177: the bars at the top of the leaders' quadrants; the partners' after the movies) */
+            TeamSel_PortV1Bars(flash, i, 0);
+        }
+#else
         Flash_ClipSetAlpha(flash, &ref, gTeamSel->faceAlpha[i]);
         Flash_ClipSetFlags(flash, &ref, 0x80, (u8)gTeamSel->faceMask);
         Flash_FindLabel(flash, NULL, i ? "mc_name_text_r" : "mc_name_text_l", &ref);
         TextBox_AttachLine(flash, &ref, 0, 0, gTeamSel->side[i]->chara, &gTeamSel->nameBox[i]);
         Flash_FindLabel(flash, NULL, i ? "mc_form_text_r" : "mc_form_text_l", &ref);
         TextBox_AttachLine(flash, &ref, 0, 0, gTeamSel->side[i]->chara, &gTeamSel->formBox[i]);
+#endif
     }
     uv.x0 = 0;
     uv.x1 = 0x200;
@@ -1523,9 +2133,15 @@ void TeamSel_Draw(void) {
         Port_MenuMovie(i == 3 || i == 4 ? i | 0x100 : i); /* (its movies as the one-on-one select's: 1, 3 and 5 the first
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
         Flash_Draw(&gTeamSel->flash[i]);
+        if (i == 0 && sTsV1.on) {
+            TeamSel_PortV1Divider(); /* (part 177: over the portraits and the leaders' bars, under the rosters) */
+        }
     }
     Port_MenuMovie(0);
-    if (!(gTeamSel->flags & TEAMSEL_STAGE)) {
+    if (sTsV1.on) {
+        TeamSel_PortV1PartnerPass(); /* (part 177: the partners' name bars, over the movies) */
+    }
+    if (!(gTeamSel->flags & TEAMSEL_STAGE) && !sTsV1.on) { /* (part 177: Vista 1 is the online select's: no "Press START to join" over its bars; START still joins) */
         PortTt_TeamOverlay(); /* (part 122: "Press START to join", "Player 3 joined!") */
     }
 #else
@@ -2505,7 +3121,15 @@ s32 TeamSel_Run(s32 section) {
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
         Gfx_BeginFrame();
+#ifdef PORT
+        if (sTsV1.on) {
+            TeamSel_PortV1Load(); /* (part 177: Vista 1's 4 portraits) */
+        } else {
+            TeamSel_UpdateFaceLoad();
+        }
+#else
         TeamSel_UpdateFaceLoad();
+#endif
         TeamSel_UpdateStageLoad();
         Pad_Update();
         Snd_Update();
