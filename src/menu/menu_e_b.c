@@ -632,6 +632,7 @@ static struct {
     u32 sum[0xA8];              /* (trace) each portrait's checksum, first load: a later load must give the same */
     s32 barY[2];                /* the game's name / form bars' lines on the original screen (measured) */
     s32 lineDx[2], lineDy[2];   /* (TeamSel_PortV1Bars: where the name / form line goes from its clip) */
+    s32 formGap[2];             /* (part 179) each side's form line: lines from its top to its bar's middle */
     s32 boxes;                  /* the 8 text boxes below are set up */
     MTextBox nameBox[TS_V1_QUADS], formBox[TS_V1_QUADS]; /* each quadrant's name / form line on the game's bars */
 } sTsV1;
@@ -1042,10 +1043,13 @@ static void TeamSel_PortV1Bars(MFlash *flash, s32 side, s32 member) {
     if (!sTsV1.boxes) { /* (each quadrant its own boxes, set up as the game's of that side: TeamSel_Init) */
         sTsV1.boxes = 1;
         for (k = 0; k < TS_V1_QUADS; k++) {
+            /* (part 179) drawn at once, where the movie draws its clip (TextBox_SetUnk80 0: no wait for the end of the
+               frame's font queue): each line in its bar's layer, so a later movie's window (the Custom Select / Select
+               Color panels over the leaders' quadrants) covers the bar AND its letters, as the game's other screens */
             TextBox_Init(&sTsV1.nameBox[k], gTeamSel->nameText, (k & 1) + 1);
-            TextBox_SetUnk80(&sTsV1.nameBox[k], 1);
+            TextBox_SetUnk80(&sTsV1.nameBox[k], 0);
             TextBox_Init(&sTsV1.formBox[k], gTeamSel->formText, (k & 1) + 3);
-            TextBox_SetUnk80(&sTsV1.formBox[k], 1);
+            TextBox_SetUnk80(&sTsV1.formBox[k], 0);
         }
     }
     if (sTsV1.barY[0] == 0) { /* (where the movie puts them: measured once) */
@@ -1058,6 +1062,24 @@ static void TeamSel_PortV1Bars(MFlash *flash, s32 side, s32 member) {
         if (sTsV1.trace) {
             printf("bt3: selv1: the game's name bar at line %d, form bar at line %d%c", (int)sTsV1.barY[0],
                    (int)sTsV1.barY[1], 10);
+        }
+    }
+    if (member == 0) { /* (part 179) how far the side's form line starts above its bar's middle (the clip of a bar is at
+                          its middle; measured before this frame moves the bar: the movie's left side 11 lines, right
+                          side 12 once its opening has played) */
+        s32 py, ty;
+        Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][1], &ref);
+        x = py = 0;
+        Flash_ClipGetPos(flash, &ref, &x, &py);
+        Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][3], &ref);
+        x = ty = 0;
+        Flash_ClipGetPos(flash, &ref, &x, &ty);
+        if (py != 0 && ty != 0 && py - ty != sTsV1.formGap[side]) {
+            sTsV1.formGap[side] = py - ty;
+            if (sTsV1.trace) {
+                printf("bt3: selv1: side %d: form bar's middle at line %d, its line at %d%c", (int)side, (int)py, (int)ty,
+                       10);
+            }
         }
     }
     for (k = 0; k < 4; k++) {
@@ -1078,16 +1100,23 @@ static void TeamSel_PortV1Bars(MFlash *flash, s32 side, s32 member) {
     {
         u16 *str;
         const u32 *text = (const u32 *)gTeamSel->formText;
+        s32 formDy = 0;
         Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][2], &ref);
         TextBox_AttachLine(flash, &ref, sTsV1.lineDx[0], sTsV1.lineDy[0], on ? chara : -1, &sTsV1.nameBox[q]);
         if (on && text != NULL) { /* (the form's letters at 60 % too: the box shrinks a text past its limits) */
+            s32 maxH;
             str = (u16 *)((u8 *)text + ((text[chara + 1] >> 2) << 2));
             str = (u16 *)UiText_TranslateLine(text, chara, str);
-            TextBox_SetMaxSize(&sTsV1.formBox[q], (s32)((f32)Font_GetWidth(str) * TS_V1_FORM_K),
-                               (s32)((f32)Font_GetHeight(str) * TS_V1_FORM_K));
+            maxH = (s32)((f32)Font_GetHeight(str) * TS_V1_FORM_K);
+            TextBox_SetMaxSize(&sTsV1.formBox[q], (s32)((f32)Font_GetWidth(str) * TS_V1_FORM_K), maxH);
+            /* (part 179) the bar shrinks about its middle, the letters from their top line: the line's top goes to
+               60 % of its distance above the bar's middle, as if the line had shrunk about the bar's middle too, so
+               the letters keep the game's place in the middle of the bar (the user: they sat on its upper edge) */
+            k = sTsV1.formGap[side] != 0 ? sTsV1.formGap[side] : 11;
+            formDy = k - (s32)((f32)k * TS_V1_FORM_K + 0.5f);
         }
         Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][3], &ref);
-        TextBox_AttachLine(flash, &ref, sTsV1.lineDx[1], sTsV1.lineDy[1], on ? chara : -1, &sTsV1.formBox[q]);
+        TextBox_AttachLine(flash, &ref, sTsV1.lineDx[1], sTsV1.lineDy[1] + formDy, on ? chara : -1, &sTsV1.formBox[q]);
     }
 }
 
@@ -1110,8 +1139,8 @@ static void TeamSel_PortV1Divider(void) {
     Port_MenuFill(0);
 }
 
-/* After the movies: movie 0 once more with only the bars shown, at the partners' quadrants; every clip's own
-   visibility is given back after. */
+/* After movie 0 (part 179; part 177: after all the movies): movie 0 once more with only the bars shown, at the
+   partners' quadrants; every clip's own visibility is given back after. */
 static void TeamSel_PortV1PartnerPass(void) {
     MFlash *flash = &gTeamSel->flash[0];
     u8 *items = *(u8 **)((u8 *)flash->unk14[4] + 0); /* (Flash.clips: FlashClipList { items, count }) */
@@ -2141,12 +2170,13 @@ void TeamSel_Draw(void) {
         Flash_Draw(&gTeamSel->flash[i]);
         if (i == 0 && sTsV1.on) {
             TeamSel_PortV1Divider(); /* (part 177: over the portraits and the leaders' bars, under the rosters) */
+            /* (part 179) the partners' bars right after movie 0 too (part 177 drew them after all the movies): in movie
+               0's layer as the leaders', under the later movies' Custom Select / Select Color panels (the user: the
+               names and their bars go behind those) */
+            TeamSel_PortV1PartnerPass();
         }
     }
     Port_MenuMovie(0);
-    if (sTsV1.on) {
-        TeamSel_PortV1PartnerPass(); /* (part 177: the partners' name bars, over the movies) */
-    }
     if (!(gTeamSel->flags & TEAMSEL_STAGE) && !sTsV1.on) { /* (part 177: Vista 1 is the online select's: no "Press START to join" over its bars; START still joins) */
         PortTt_TeamOverlay(); /* (part 122: "Press START to join", "Player 3 joined!") */
     }
