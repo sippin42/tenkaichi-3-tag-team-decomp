@@ -576,6 +576,7 @@ void TeamSel_ClipGoto(s32 flash, s32 side, s32 kind, char *label) {
 #define TS_V1_QW 256             /* quadrant: 256 wide, between the two rosters (page lines 86..366: 2 rows of 140) */
 #define TS_V1_QH 140
 #define TS_V1_TOP 86
+#define TS_V1_PAGE_H 448         /* (part 182) the page's height: the partners' portraits go on down to it */
 #define TS_V1_SCALE 875          /* per mille: render texels to page pixels (the render's 256 texels -> 224 pixels, the
                                     game's own big pictures' scale) */
 #define TS_V1_FADE 40            /* the outer 40 pixels of each side of a portrait fade out (no hard cut: the user) */
@@ -670,6 +671,7 @@ static struct {
     s32 shownKey[TEAMSEL_SIDES];
     s32 chipSt[TEAMSEL_SIDES][TS_COLS]; /* each chip's clip: 0 off, 1 cursor, 2 picked; -1 not known */
     s32 panel[TEAMSEL_SIDES];     /* the side's Select Color panel is open for member panel - 1 (0 closed) */
+    s32 vdir[TS_V1_QUADS];        /* (part 182) this frame's grid move of slot q: -1 up, 1 down, 0 none (the reel's way) */
     s32 trace, frame;             /* BT3_TRACE_SELPAR */
 } sTsPar;
 
@@ -755,6 +757,8 @@ static s32 TeamSel_PortV1WantOf(s32 q) {
     return -1;
 }
 
+extern s32 ChrGrid_FixCursor(TsCell *cells, s32 *col, s32 *row, s32 rows);
+
 /* TeamSel_Init, after the game's two portraits are loaded: is this select Vista 1, and its two more buffers. */
 static void TeamSel_PortV1Init(void) {
     s32 q, need = 2 * (TS_V1_PAIR_FILE + TS_V1_PAIR_RES), free0, large0, heap;
@@ -803,6 +807,42 @@ static void TeamSel_PortV1Init(void) {
     sTsV1.on = 1;
     sTsV1.me = TeamSel_PortV1Env("BT3_SEL_V1_ME", 0) & 3;
     sTsV1.slot = TS_V1_QUADS - 1;
+    {   /* (part 182, the user) the online select has no custom characters: the grid's last rows without a character (the
+           custom characters' row, its "computer" cell, after the locked ones) are not there, so the cursor wraps from the
+           first row to the last row of characters and back; a remembered cursor on such a row goes to the first one */
+        s32 s, j, k;
+        for (s = 0; s < TEAMSEL_SIDES; s++) {
+            s32 rows = gTeamSel->rows[s], real = 0;
+            while (rows > 1 && !real) {
+                for (k = 0; k < TS_COLS; k++) {
+                    real |= gTeamSel->cells[s][(rows - 1) * TS_COLS + k].id < TS_RANDOM;
+                }
+                if (!real) {
+                    rows--;
+                }
+            }
+            if (rows == gTeamSel->rows[s]) {
+                continue;
+            }
+            printf("bt3: selv1: side %d's grid: %d rows -> %d (no row without a character)%c", (int)s, (int)gTeamSel->rows[s],
+                   (int)rows, 10);
+            gTeamSel->rows[s] = rows;
+            for (j = 0; j < TS_MEMBER_MAX; j++) {
+                TsMember *m = &gTeamSel->side[s]->member[j];
+                if (m->row < rows) {
+                    continue;
+                }
+                m->row = 0;
+                m->col = s;
+                ChrGrid_FixCursor(gTeamSel->cells[s], &m->col, &m->row, rows);
+                if (j == gTeamSel->side[s]->cur) { /* (TeamSel_Init's reel and portrait were this cursor's) */
+                    TeamSel_SetChips(s);
+                    gTeamSel->side[s]->chara = gTeamSel->side[s]->chip[0][m->col];
+                    sTsV1.have[s] = TS_V1_NONE;
+                }
+            }
+        }
+    }
     if (TeamSel_PortV1Env("BT3_SEL_PAR", 0) != 0) { /* (part 181) the four parallel picks */
         s32 s, k;
         sTsPar.on = 1;
@@ -1032,6 +1072,37 @@ static void TeamSel_PortV1DrawPortraits(void) {
         du1 = u0 + size;
         dv0 = v0;
         dv1 = v0 + TS_V1_QH * size / dh;
+        /* (part 182, the user) each portrait goes on behind its roster to the screen's edge, as the game's two big
+           pictures: the leaders' up to the top line, the partners' down to the bottom one (their quadrant's crop is the
+           same; while the teams are chosen the rosters cover most of the new part, and the "VS" after the stage, with the
+           rosters gone, shows them uncut instead of ending at the quadrant's edge) */
+        {
+            /* (whole steps of texels that are whole pixels too: the quadrant's part keeps its exact place) */
+            s32 a = dh, b = size, t, ext;
+            while (b != 0) {
+                t = a % b;
+                a = b;
+                b = t;
+            }
+            t = size / a;
+            if ((q >> 1) == 0) {
+                ext = y0 * size / dh < dv0 ? y0 * size / dh : dv0;
+                ext -= ext % t;
+                if (ext > 0) {
+                    dv0 -= ext;
+                    y0 -= ext * dh / size;
+                }
+            } else {
+                ext = ((TS_V1_PAGE_H - (y0 + TS_V1_QH)) * size + dh - 1) / dh;
+                ext += (t - ext % t) % t; /* (rounded up: past the bottom line is off the page) */
+                if (ext > 512 - dv1) {
+                    ext = (512 - dv1) - (512 - dv1) % t;
+                }
+                if (ext > 0) {
+                    dv1 += ext;
+                }
+            }
+        }
         /* texels outside the render are not drawn: the rectangle shrinks with them */
         if (du0 < 0) {
             x0 += (0 - du0) * dw / size;
@@ -2295,7 +2366,11 @@ void TeamSel_Draw(void) {
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
         Flash_Draw(&gTeamSel->flash[i]);
         if (i == 0 && sTsV1.on) {
-            TeamSel_PortV1Divider(); /* (part 177: over the portraits and the leaders' bars, under the rosters) */
+            if (!(gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask == 0) {
+                /* (part 177: over the portraits and the leaders' bars, under the rosters; part 182, the user: not while
+                   the stage and the music are chosen, when the portraits are hidden; back with them for the "VS") */
+                TeamSel_PortV1Divider();
+            }
             /* (part 179) the partners' bars right after movie 0 too (part 177 drew them after all the movies): in movie
                0's layer as the leaders', under the later movies' Custom Select / Select Color panels (the user: the
                names and their bars go behind those) */
@@ -2528,7 +2603,16 @@ static void TeamSel_PortParSync(s32 s) {
         if (mode != sTsPar.shownMode[s] || mode == 1) {
             Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_form", 1);
         } else {
-            Flash_GotoLabel(&gTeamSel->flash[3 + s], key < sTsPar.shownKey[s] ? "fl_reel_down" : "fl_reel_up", 1);
+            /* (part 182, the user) the reel turns the way the player pressed, as the game's (up: "fl_reel_down"), also when
+               the cursor wraps from the first row to the last or back; without a press of his this frame (the other
+               member's view shown) by the rows */
+            s32 up = sTsPar.vdir[q] != 0 ? sTsPar.vdir[q] < 0 : key < sTsPar.shownKey[s];
+            const char *reel = up ? "fl_reel_down" : "fl_reel_up";
+            Flash_GotoLabel(&gTeamSel->flash[3 + s], (char *)reel, 1);
+            if (sTsPar.trace) {
+                printf("bt3: selpar: frame %d side %d reel: row %d -> %d, %s%c", (int)sTsPar.frame, (int)s,
+                       (int)sTsPar.shownKey[s], (int)key, reel, 10);
+            }
         }
         side->mask = 1;
         if (mode) {
@@ -2622,11 +2706,13 @@ static void TeamSel_PortParSlot(s32 q) {
         } else if (rep & 8) {
             if (gTeamSel->rows[s] >= 2) {
                 ChrGrid_MoveUp(gTeamSel->cells[s], &mem->col, &mem->row, gTeamSel->rows[s]);
+                sTsPar.vdir[q] = -1; /* (part 182: the reel's way, TeamSel_PortParSync) */
                 Snd_PlaySe(2, 2);
             }
         } else if (rep & 4) {
             if (gTeamSel->rows[s] >= 2) {
                 ChrGrid_MoveDown(gTeamSel->cells[s], &mem->col, &mem->row, gTeamSel->rows[s]);
+                sTsPar.vdir[q] = 1;
                 Snd_PlaySe(2, 1);
             }
         } else if (prs & 0x200) {
@@ -2733,6 +2819,9 @@ static void TeamSel_PortParInput(void) {
     }
     for (s = 0; s < TEAMSEL_SIDES; s++) {
         TeamSel_PortParSync(s);
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        sTsPar.vdir[q] = 0; /* (part 182: this frame's presses only) */
     }
     for (q = 0; q < TS_V1_QUADS && sTsPar.st[q] == TS_PAR_DONE; q++) {
     }
