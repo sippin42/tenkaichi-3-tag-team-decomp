@@ -754,6 +754,46 @@ void Port_RollBack(int k) {
     roll_back(k);
 }
 
+/* (part 174, TAS savestates S1: gs/tas.c) Whole snapshots kept as long as the program runs, one per TAS slot: what
+   state_save copies (the game's variables, heap, scratchpad, the port's block region and allocator, the used stack and
+   the registers). Port_TasSnapSave returns 0 after saving and 1 when Port_TasSnapLoad of the same snapshot has put it
+   back (as state_save). Never online, never while frames are re-run (gs/tas.c decides). */
+void *Port_TasSnapNew(void) {
+    return calloc(1, sizeof(Snapshot));
+}
+int __attribute__((noinline)) Port_TasSnapSave(void *snap) {
+    return state_save((Snapshot *)snap);
+}
+void Port_TasSnapLoad(void *snap) {
+    state_load((Snapshot *)snap); /* (does not return) */
+}
+/* What a snapshot holds, in bytes: [0] the game's variables, [1] its heap, [2] the scratchpad, [3] the port's memory
+   (the block region with fighters 2-5, the allocator), [4] the stack. */
+void Port_TasSnapSizes(void *snap, size_t out[5]) {
+    Snapshot *s = snap;
+    int k;
+    memset(out, 0, sizeof(size_t) * 5);
+    for (k = 0; k < s->parts; k++) {
+        int kind = k == s->parts - 1 ? 4 : k >= sRegions ? 3 : strcmp(sRegion[k].what, "heap") == 0 ? 1 :
+                   strcmp(sRegion[k].what, "scratchpad") == 0 ? 2 : 0;
+        out[kind] += s->part[k].n;
+    }
+}
+int Port_TasSnapPart(void *snap, int k, const void **p, size_t *n) {
+    Snapshot *s = snap;
+    if (k < 0 || k >= s->parts) {
+        return 0;
+    }
+    *p = s->part[k].copy;
+    *n = s->part[k].n;
+    return 1;
+}
+
+static volatile int sSyncForget; /* (part 174) a TAS slot was loaded: the sync test's stretch in progress is dropped */
+void Port_SyncTestForget(void) {
+    sSyncForget = 1;
+}
+
 #define SYNC_MAX_DEPTH 64
 
 void Port_SyncTest(unsigned vblank) {
@@ -782,6 +822,15 @@ void Port_SyncTest(unsigned vblank) {
     }
     if (sRegions < 0) {
         regions_init();
+    }
+    if (sSyncForget) {
+        /* (part 174) a TAS slot was loaded in the middle of a stretch (gs/tas.c, never while frames are re-run): what
+           the stretch noted belongs to the timeline that was left, so it is not compared; a new stretch starts here,
+           from the loaded state (its ring was emptied by the load) */
+        sSyncForget = 0;
+        c->phase = 0;
+        c->step = 0;
+        fprintf(stderr, "sync: blank %u: a TAS state was loaded, the stretch in progress is not compared; a new one starts\n", vblank);
     }
     if (c->phase == 1) {
         /* first pass: note what each blank of the stretch ended with; after the last, go back to its start */

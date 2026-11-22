@@ -68,10 +68,13 @@ extern int Port_NetActive(void); /* net.c */
 static int by_ticks(void) {
     extern int Port_NetSession(void); /* net.c */
     static int on = -1;
+    extern int PortTas_On(void); /* (part 174) gs/tas.c: "TAS tools" on (never online) */
     if (on < 0) {
         on = getenv("BT3_SYNCTEST") != NULL || getenv("BT3_SOUND_TICKS") != NULL;
     }
-    return on || Port_NetSession();
+    /* (part 174) with the TAS tools on, always counted in blanks: waiting for a voice line (the intro, the win talk)
+       takes the same blanks on every machine and in every new try from a loaded state */
+    return on || Port_NetSession() || PortTas_On();
 }
 
 /* The length of an ADX file in vertical blanks (59.94 a second), -1 if it loops, 0 if it cannot be read. */
@@ -501,6 +504,11 @@ static const char *voice_own_path(const char *path, char *buf, size_t size) {
     return buf;
 }
 
+/* (part 174, TAS savestates S1) Where a TAS slot's streams were (Port_AdxPosKeep): set only while Port_AdxResyncAt starts
+   them again, so a stream that was playing then continues from that place instead of its beginning. */
+typedef struct AdxPos { int valid; char path[512]; uint32_t pos; int hist[2][2]; } AdxPos;
+static const AdxPos *sStartAt;
+
 static void start(Player *p, const char *path) {
     SDL_AudioSpec spec;
     FILE *fp;
@@ -586,6 +594,13 @@ static void start(Player *p, const char *path) {
     adx_coefs(highpass, p->rate, &p->c1, &p->c2);
     memset(p->hist, 0, sizeof(p->hist));
     p->pos = 0;
+    if (sStartAt != NULL && sStartAt->valid && strcmp(sStartAt->path, p->path) == 0 && sStartAt->pos < p->total) {
+        p->pos = sStartAt->pos; /* (part 174: a TAS slot loaded, this stream played there) */
+        memcpy(p->hist, sStartAt->hist, sizeof(p->hist));
+        if (getenv("BT3_SND_VERBOSE") != NULL) {
+            fprintf(stderr, "adx: player %d resumes %s at %.1f s\n", (int)(p - sPlayers), path, (double)p->pos / (double)p->rate);
+        }
+    }
     spec.format = SDL_AUDIO_S16;
     spec.channels = 2;
     spec.freq = (int)p->rate;
@@ -777,6 +792,74 @@ void Port_AdxResync(void) {
             p->paused = v->paused;
             if (v->stat == ADXT_STAT_PLAYING && v->path[0] != '\0') {
                 start(p, v->path);
+            }
+        }
+    }
+}
+
+/* (part 174, TAS savestates S1: gs/tas.c) A TAS slot keeps where each stream was in its file (Port_AdxPosKeep, the bytes
+   Port_AdxPosSize says); loading the slot is Port_AdxResync, except that a stream playing the same file as then goes on
+   from that place: music and a voice line resume where they were (the user's decision 8). A miniaudio stream (a song mod
+   in mp3 / wav / flac) starts from its beginning, as before. */
+int Port_AdxPosSize(void) {
+    return (int)sizeof(AdxPos) * MAX_PLAYERS;
+}
+
+void Port_AdxPosKeep(void *buf) {
+    AdxPos *at = buf;
+    int i;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Player *p = &sPlayers[i];
+        memset(&at[i], 0, sizeof(at[i]));
+        if (p->stream != NULL) {
+            SDL_LockAudioStream(p->stream);
+            at[i].valid = p->file != NULL && p->stat == ADXT_STAT_PLAYING;
+            snprintf(at[i].path, sizeof(at[i].path), "%s", p->path);
+            at[i].pos = p->pos;
+            memcpy(at[i].hist, p->hist, sizeof(at[i].hist));
+            SDL_UnlockAudioStream(p->stream);
+        }
+    }
+}
+
+void Port_AdxResyncAt(const void *buf) {
+    int i;
+    for (i = 0; i < MAX_PLAYERS; i++) {
+        Player *p = &sPlayers[i];
+        PortAdxView *v = &gPortAdxView[i];
+        const AdxPos *at = buf != NULL ? &((const AdxPos *)buf)[i] : NULL;
+        if (i < gPortAdxCount && at != NULL && at->valid && v->stat == ADXT_STAT_PLAYING && p->stream != NULL && p->file != NULL &&
+            strcmp(v->path, p->path) == 0 && strcmp(at->path, p->path) == 0 && at->pos < p->total) {
+            /* the same file plays already (the music of the same fight): only its place changes, nothing is read again */
+            SDL_LockAudioStream(p->stream);
+            SDL_ClearAudioStream(p->stream);
+            p->pos = at->pos;
+            memcpy(p->hist, at->hist, sizeof(p->hist));
+            p->stat = ADXT_STAT_PLAYING;
+            p->paused = v->paused;
+            p->pan[0] = v->pan[0];
+            p->pan[1] = v->pan[1];
+            p->stN = 0;
+            p->stHasTail = 0;
+            p->stSkip = 0.0;
+            SDL_UnlockAudioStream(p->stream);
+            p->vol = v->vol;
+            apply_volume(p);
+            if (getenv("BT3_SND_VERBOSE") != NULL) {
+                fprintf(stderr, "adx: player %d goes on at %.1f s of %s\n", i, (double)p->pos / (double)p->rate, p->path);
+            }
+            continue;
+        }
+        stop(p);
+        if (i < gPortAdxCount) {
+            p->vol = v->vol;
+            p->pan[0] = v->pan[0];
+            p->pan[1] = v->pan[1];
+            p->paused = v->paused;
+            if (v->stat == ADXT_STAT_PLAYING && v->path[0] != '\0') {
+                sStartAt = at;
+                start(p, v->path);
+                sStartAt = NULL;
             }
         }
     }

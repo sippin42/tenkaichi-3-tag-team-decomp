@@ -53,6 +53,18 @@ void GsVu1_StateKeep(int restore) {
     }
 }
 
+/* (part 174) the same into / from a TAS slot's own copy (gs_core.c Gs_SlotKeep) */
+size_t GsVu1_StateSize(void) {
+    return sizeof(vu);
+}
+void GsVu1_StateCopy(void *buf, int restore) {
+    if (!restore) {
+        memcpy(buf, &vu, sizeof(vu));
+    } else {
+        memcpy(&vu, buf, sizeof(vu));
+    }
+}
+
 static unsigned sUnknown[2][128];
 static unsigned sStatRuns, sStatInstr, sStatKicks;
 static unsigned sProgSize;

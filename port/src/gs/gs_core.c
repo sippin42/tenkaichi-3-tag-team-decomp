@@ -224,6 +224,47 @@ void Gs_StateBack(void) {
     }
 }
 
+/* (part 174, TAS savestates S1: gs/tas.c) The same as Gs_StateKeep / Gs_StateBack, into / from a copy of a TAS slot's
+   own (allocated on its first use, *kept): GS memory, registers, the pages' upload generations and the vertex unit.
+   A slot loaded from another scene shows its own textures, not those of whatever ran in between. */
+typedef struct GsSlotKept { uint32_t vram[1 << 20]; GsState gs; uint32_t gen[512]; } GsSlotKept;
+size_t Gs_SlotKeep(void **kept) {
+    extern size_t GsVu1_StateSize(void);
+    extern void GsVu1_StateCopy(void *buf, int restore);
+    GsSlotKept *k;
+    Gs_RenderIdle();
+    if (*kept == NULL) {
+        *kept = malloc(sizeof(GsSlotKept) + GsVu1_StateSize());
+    }
+    k = *kept;
+    memcpy(k->vram, sVram, sizeof(k->vram));
+    k->gs = gGs;
+    memcpy(k->gen, gGsPageGen, sizeof(k->gen));
+    GsVu1_StateCopy(k + 1, 0);
+    return sizeof(GsSlotKept) + GsVu1_StateSize();
+}
+
+void Gs_SlotBack(void *kept) {
+    extern void GsVu1_StateCopy(void *buf, int restore);
+    GsSlotKept *k = kept;
+    int i;
+    if (k == NULL) {
+        return;
+    }
+    Gs_RenderIdle();
+    memcpy(sVram, k->vram, sizeof(k->vram));
+    gGs = k->gs;
+    sMoved += 0x01000000u; /* (as Gs_StateBack: nothing decoded in between is taken for these pages) */
+    for (i = 0; i < 512; i++) {
+        gGsPageGen[i] = k->gen[i] != 0 ? k->gen[i] + sMoved : 0;
+    }
+    GsVu1_StateCopy(k + 1, 1);
+    if (sGpu) {
+        extern void GsGpu_PagesMoved(uint32_t delta); /* gs_gpu.c */
+        GsGpu_PagesMoved(0x01000000u);
+    }
+}
+
 uint32_t Gs_VramRead(uint32_t bp, uint32_t bw, uint32_t psm, uint32_t x, uint32_t y) {
     return vram_rw(bp, bw, psm, x, y, 0, 0);
 }

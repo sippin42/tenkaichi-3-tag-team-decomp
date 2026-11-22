@@ -116,6 +116,7 @@ extern "C" int Bt3TagTeam_AssistPromptView(int v); // (part 83: the clash assist
 extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); extern "C" int BtlScene_IsSingleView(void), Port_BattleQuadrants(void); extern "C" float Hud_PortReviveBreath(void); // (part 114) // (part 94: the ally revive's prompt / refusal)
 extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's countdown)
 extern "C" int Bt3TtRec_ViewerText(char *text, int size, int *oosTick); // (part 151: the replay viewer's line, bt3_ttrec.c)
+extern "C" int PortTas_Text(char *text, int size); // (part 174: the TAS tools' line, gs/tas.c)
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -3035,11 +3036,13 @@ static bool frame_build(void) {
     bool watched = sReady && Port_NetWatchers() > 0 && !sOpen;  // a player's: who watches the match
     bool mods = sReady && Mods_HudActive();                      // the script mods drew over the picture (gs/mods.c)
     bool ttrec = sReady && (Bt3TtRec_DcOn() || Bt3TtRec_ViewerOn()); // (part 154: the replay list's / the viewer's lines)
+    char tasLine[8];
+    bool tas = sReady && PortTas_Text(tasLine, (int)sizeof(tasLine)); // (part 174: the TAS tools' line, gs/tas.c)
     meter_count();
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
@@ -3215,6 +3218,22 @@ static bool frame_build(void) {
                                   IM_COL32(0, 0, 0, 150), size * 0.2f);
                 dl->AddText(font, size, ImVec2(x, y), col, t);
             }
+        }
+    }
+    { // (part 174) the TAS tools' line (gs/tas.c PortTas_Text): "State saved to slot 3", "No state in slot 3", the slot
+      // chosen with F6...: at the top of the picture for a few seconds, drawn as the replay viewer's line
+        char text[192];
+        if (PortTas_Text(text, (int)sizeof(text)) && gUiPresentW > 0 && gUiPresentH > 0) {
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            ImFont *font = ImGui::GetFont();
+            float size = (float)gUiPresentH * 0.030f;
+            size = size < 14.0f ? 14.0f : size;
+            ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+            float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;
+            float y = (float)gUiPresentY + (float)gUiPresentH * 0.12f;
+            dl->AddRectFilled(ImVec2(x - size * 0.4f, y - size * 0.15f), ImVec2(x + ext.x + size * 0.4f, y + ext.y + size * 0.15f),
+                              IM_COL32(0, 0, 0, 160), size * 0.2f);
+            dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 236, 120, 255), text);
         }
     }
     { // (part 154) the Data Center's replay list (port/src/bt3_ttrec.c Bt3TtRec_DcText): on the Tag Team page its title and

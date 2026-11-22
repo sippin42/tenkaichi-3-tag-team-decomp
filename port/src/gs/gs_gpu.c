@@ -1117,6 +1117,12 @@ static void vk_frame_end(void) {
         if (Ui_Event(&ev)) { /* the settings window is open and used it (Esc closes it) */
             continue;
         }
+        {
+            extern int PortTas_Event(const SDL_Event *ev); /* (part 174) tas.c: F5 save / F6 slot / F7 load, TAS tools on */
+            if (PortTas_Event(&ev)) {
+                continue;
+            }
+        }
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE) {
             if (!ev.key.repeat && !Ui_QuitAsk()) { exit(0); } /* (asks first) */
         }

@@ -551,6 +551,77 @@ static void voice_own_bank(int slot) {
     free(b);
 }
 
+/* (part 174, TAS savestates S1: gs/tas.c) A TAS slot's effects: the bank table and the sound chip's memory as they were
+   (the banks the fight had loaded: a slot loaded after another fighter's or a transformation's bank came in plays its own
+   fight's sounds). The memory is 8 MB and the same for every slot of one fight, so each different content is kept once,
+   shared by the slots that have it (by its checksum). Loading: the bank table and, when it differs, the memory come back;
+   the effects sounding are cut (an effect lasts a moment; the game starts its own again). */
+#define XXH_INLINE_ALL
+#include "../../third_party/xxhash/xxhash.h"
+#define SE_POOL 12
+static struct { uint64_t hash; uint8_t *mem; int refs; } sSePool[SE_POOL];
+typedef struct SeSlotKept { Bank banks[SE_BANKS]; uint64_t hash; int pool; } SeSlotKept;
+
+/* Returns the bytes newly copied for it (0 when its memory was kept already). */
+size_t PortSe_SlotKeep(void **kept) {
+    SeSlotKept *k;
+    uint64_t h;
+    int i, empty = -1;
+    size_t added = 0;
+    if (*kept == NULL) {
+        *kept = calloc(1, sizeof(SeSlotKept));
+        ((SeSlotKept *)*kept)->pool = -1;
+    }
+    k = *kept;
+    if (sStream != NULL) { SDL_LockAudioStream(sStream); }
+    memcpy(k->banks, sBanks, sizeof(k->banks));
+    h = XXH3_64bits(sSpu, SPU_SIZE);
+    if (k->pool >= 0 && --sSePool[k->pool].refs == 0) { /* (what the slot held before) */
+        free(sSePool[k->pool].mem);
+        sSePool[k->pool].mem = NULL;
+    }
+    k->pool = -1;
+    for (i = 0; i < SE_POOL; i++) {
+        if (sSePool[i].mem != NULL && sSePool[i].hash == h) {
+            k->pool = i;
+            break;
+        }
+        if (sSePool[i].mem == NULL && empty < 0) {
+            empty = i;
+        }
+    }
+    if (k->pool < 0 && empty >= 0 && (sSePool[empty].mem = malloc(SPU_SIZE)) != NULL) {
+        memcpy(sSePool[empty].mem, sSpu, SPU_SIZE);
+        sSePool[empty].hash = h;
+        sSePool[empty].refs = 0;
+        k->pool = empty;
+        added = SPU_SIZE;
+    }
+    if (k->pool >= 0) {
+        sSePool[k->pool].refs++;
+    }
+    k->hash = h;
+    if (sStream != NULL) { SDL_UnlockAudioStream(sStream); }
+    return added;
+}
+
+void PortSe_SlotBack(void *kept) {
+    SeSlotKept *k = kept;
+    int i;
+    if (k == NULL) {
+        return;
+    }
+    if (sStream != NULL) { SDL_LockAudioStream(sStream); }
+    for (i = 0; i < VOICES; i++) {
+        sVoices[i].on = 0;
+    }
+    memcpy(sBanks, k->banks, sizeof(sBanks));
+    if (k->pool >= 0 && XXH3_64bits(sSpu, SPU_SIZE) != k->hash) {
+        memcpy(sSpu, sSePool[k->pool].mem, SPU_SIZE);
+    }
+    if (sStream != NULL) { SDL_UnlockAudioStream(sStream); }
+}
+
 /* the game's structure: its two pointers are 4 bytes wide in every build (PS2 layout) */
 typedef struct SifDmaData { uint32_t data, addr; int32_t size, mode; } SifDmaData;
 

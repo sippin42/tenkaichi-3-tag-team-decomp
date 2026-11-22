@@ -387,6 +387,10 @@ void Port_VBlank(void) {
         Port_SessionPoll();
     }
     {
+        extern void Port_TasBlankTest(void); /* gs/tas.c (part 174, testing only: BT3_TAS_TEST_BLANK; unset: nothing) */
+        Port_TasBlankTest();
+    }
+    {
         extern void Port_LobbyAuto(void); /* gs/net.c: BT3_LOBBY, the room-code lobby without its window (tests) */
         Port_LobbyAuto();
     }

@@ -202,6 +202,7 @@ static int sPlayAgain;    /* (part 166) "Fight Again" was picked in the viewer: 
 static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames; /* (the viewer, below) */
 static int sBattleNo, sRec0Battle = -1, sCanSave; /* (part 154) battles left; the one sRec[0] was recorded in; it may be saved */
 static int sDcOn;         /* (part 154) the Data Center's replay list is up (its overlay, gs/ui.cpp) */
+static int sTasNoRec;     /* (part 174) a TAS state was loaded in this battle: nothing is recorded until it is left */
 
 static uint32_t get32(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -829,6 +830,9 @@ void Bt3TtRec_LoopTop(void) {
         }
         return;
     }
+    if (!(info & 1) && sTasNoRec) {
+        return; /* (part 174) a TAS state was loaded in this battle: no recording until the battle is left (Bt3TtRec_TasLoaded) */
+    }
     if (!(info & 1)) { /* the fight's first tick: the roster is reset in this iteration (BtlChars_CheckStart) */
         /* (part 154) a playback is recorded in sRec[1]: sRec[0] keeps the last fight played, "Save Replay Data"'s source */
         TtRec *r = &sRec[BattleReplay_IsActive() || (sPlayMode == 1 && sPlayFight == 0) ? 1 : 0];
@@ -1277,7 +1281,11 @@ void Bt3TtRec_BattleEnd(void) {
         TtRec_Write(sCur);
         sCur = 0;
     }
-    sCanSave = sRec[0].haveHeader && sRec[0].count > 0 && sRec0Battle == sBattleNo;
+    sCanSave = sRec[0].haveHeader && sRec[0].count > 0 && sRec0Battle == sBattleNo && !sTasNoRec;
+    if (sTasNoRec) {
+        printf("bt3: ttrec: the battle is left: recording again from the next fight (a TAS state had been loaded in this one)%c", 10);
+    }
+    sTasNoRec = 0;
     sBattleNo++;
     sViewInit = 0; /* (the viewer's line is not shown over what follows) */
     if (sPlayMode != 0 && getenv("BT3_TTREC_PLAY") == 0) {
@@ -1358,4 +1366,78 @@ void Bt3TtRec_TestLogConfig(int fight) {
     printf(" fighters %d tagteam %d ffa %d uneven %d rules %d %d %d %d %d %d %d cpu %d%c", BtlChar_GetCount(), Bt3TagTeam_Enabled(),
            Bt3TagTeam_Ffa(), Bt3TagTeam_Uneven(), Bt3NewMech_On(), Bt3NewMech_ReviveOn(), Bt3NewMech_FusionOn(), Bt3NewMech_AssistCpuOn(),
            Bt3NewMech_FusionFrames(), Bt3NewMech_FusionBuffs(), Bt3NewMech_LoneBuffs(), Bt3Match_CpuSetting(), 10);
+}
+
+/* ---- TAS savestates, S1 (part 174, tagteam_pc_port/TAS_SAVESTATES_RECON.md) ----
+   The recorder is not the game's state and does not know how to go back in time yet (S2: the TAS movie, truncated and
+   re-recorded at each load). So in S1 a TAS state loaded in a battle (gs/tas.c, never while a replay plays) ends that
+   battle's recording: the fight being recorded is dropped (never written, never offered by "View / Save Replay Data"), the
+   fight recorded before it in this battle too (a Fight Again's earlier fight: the timeline it records is not the one
+   played now), and nothing is recorded again until the battle is left. A replay played back is never touched. */
+void Bt3TtRec_TasLoaded(void) {
+    int dropped = 0;
+    if (sCur != 0 && sCur->active && !sCur->playback) {
+        dropped = sCur->count;
+    }
+    if (sCur == 0 || !sCur->playback) {
+        if (sCur == &sRec[0] || sRec0Battle == sBattleNo) {
+            sRec[0].active = 0;
+            sRec[0].haveHeader = 0;
+            sRec[0].count = 0;
+            sRec0Battle = -1;
+        }
+        sCur = 0;
+        sTick = 0;
+        sTickRec = 0;
+    }
+    if (!sTasNoRec || dropped) {
+        printf("bt3: ttrec: a TAS state was loaded: this battle's Tag Team recording is dropped (%d ticks; not saved, not "
+               "offered by View / Save Replay Data) and nothing is recorded until the battle is left (the TAS movie comes in S2)%c",
+               dropped, 10);
+    }
+    sTasNoRec = 1;
+}
+
+/* 1 while a replay is played back (the Tag Team viewer / Data Center, or the game's own): no TAS save or load then. */
+int Bt3TtRec_TasReplay(void) {
+    return sPlayMode == 1 || BattleReplay_IsActive() != 0;
+}
+
+/* The battle's number (counted at each battle left): a TAS slot remembers the battle it was taken in. */
+int Bt3TtRec_BattleNo(void) {
+    return sBattleNo;
+}
+
+/* What a fight is set up with outside the game's state (the port's match setup and settings) and its battle setup, as one
+   number: a TAS slot of a fight with another number is not loaded (S1: no overrides yet). The battle setup without the
+   loader's per-load words (as TtRec_SetupDiff), the 6 match slots, the team rules and the settings / environment lines of a
+   recording's text block. */
+unsigned Bt3TtRec_ConfigKey(void) {
+    static TtRec t;
+    const unsigned char *s = (const unsigned char *)Battle_GetSetup();
+    uint32_t h = 2166136261u;
+    int k, f;
+    for (k = 0; k < TTREC_SETUP_SIZE; k++) {
+        if (k >= 0xC0 && k < 0xC0 + 2 * 0x270) {
+            int inSide = (k - 0xC0) % 0x270;
+            if (inSide >= 4 && inSide < 4 + 5 * 0x64 && (inSide - 4) % 0x64 >= 0x58) {
+                continue;
+            }
+        }
+        h = (h ^ s[k]) * 16777619u;
+    }
+    for (f = 0; f < TTREC_FIGHTERS; f++) {
+        h = fnv(h, (uint32_t)(Bt3Match_Active() ? (Bt3Match_Present(f) ? Bt3Match_Pad(f) : -1) : -2));
+        h = fnv(h, (uint32_t)Bt3Match_Chara(f));
+        h = fnv(h, (uint32_t)Bt3Match_Costume(f));
+        h = fnv(h, (uint32_t)Bt3Match_NoAi(f));
+        h = fnv(h, (uint32_t)Bt3TagTeam_Absent(f));
+    }
+    h = fnv(h, (uint32_t)(Bt3TagTeam_Enabled() | Bt3TagTeam_Ffa() << 1 | Bt3TagTeam_Uneven() << 2 | Bt3Match_FromEnv() << 3));
+    h = fnv(h, (uint32_t)Bt3Match_CpuSetting());
+    TtRec_Text(&t);
+    for (k = 0; k < t.textLen; k++) {
+        h = (h ^ (unsigned char)t.text[k]) * 16777619u;
+    }
+    return h;
 }
