@@ -22,6 +22,10 @@
  * or of another fight loads from the main menu, another screen or another fight, and the game jumps there. No state is
  * saved while a movie (MPEG) is shown: its pictures are not the game's state. Slot files are version 2 (version 1 files
  * are refused as of another version).
+ * Part 190 (section 14 of the recon, part 2 of 3): Start / End recording in the Lab panel (tools on, offline): a state
+ * of the moment is the recording's start, every pad read from there on is kept, a load of a state saved during the
+ * recording rewinds it there; End writes saves/lab_movies/movie_*.bt3m (the start state's slot file inside). A movie is
+ * played only by a test hook (BT3_LAB_TEST_PLAY) in this part. See "Lab recordings" below.
  *
  *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
  *   F5          save the current slot (overwritten without asking)
@@ -87,6 +91,7 @@ extern void Port_TasSnapLoad(void *snap);
 extern void Port_TasSnapSizes(void *snap, size_t out[5]);
 extern int Port_TasSnapPart(void *snap, int k, const void **p, size_t *n);
 extern void Port_SyncTestForget(void);
+extern uint64_t Port_StateHash(void); /* (part 190: a Lab recording's checksums) */
 /* gs_core.c, snd_adx.c, snd_se.c */
 extern size_t Gs_SlotKeep(void **kept);
 extern void Gs_SlotBack(void *kept);
@@ -116,8 +121,30 @@ extern int Bt3TtRec_TasMovieIn(const void *buf);
 extern int Port_MoviePlaying(void);
 extern void Port_MovieDrop(void);
 
+/* (part 190) A Lab recording (Start / End recording of the Lab panel): every pad read the game made offline after the
+   recording's start state, the reads made before the top of each vertical blank after it, and every LAB_CHECK_EVERY
+   blanks the state's checksum (gs/state.c Port_StateHash). In process memory only (never the game's state); slots saved
+   while recording keep a copy up to their point (a load rewinds the recording there). */
+#define LAB_READ 19          /* one read: the controller port (socket), then the 18 bytes the game got */
+#define LAB_CHECK_EVERY 60
+/* hash: the whole state (gs/state.c Port_StateHash); fight: the fight's own values (headless.c Port_FightHash, 0
+   outside a fight). With a window the first differs between two runs of the same input (recon 11.4 / 14), the second
+   does not. */
+typedef struct LabCheck { uint32_t blank, zero; uint64_t hash, fight; } LabCheck;
+extern unsigned long long Port_FightHash(void); /* headless.c */
+typedef struct LabRec {
+    unsigned char *read;     /* LAB_READ bytes per read */
+    size_t reads, readCap;
+    uint32_t *blank;         /* blank[b]: the reads made before the top of blank b + 1 after the start */
+    size_t blanks, blankCap;
+    LabCheck *check;         /* the checksum at the top of blank .blank after the start (0: the start itself) */
+    size_t checks, checkCap;
+} LabRec;
+
 typedef struct TasSlot {
     int used;
+    uint64_t movId;          /* (part 190) the recording this slot was saved during (0: none), and its copy up to here */
+    LabRec mov;
     int kind;                /* (part 188) 1 = taken at a Tag Team fight's iteration top, 2 = at a blank's top (anywhere) */
     void *cfg;               /* (part 188) what the game goes by outside its state (cfg_take) */
     size_t cfgSize, cfgCap;
@@ -132,7 +159,10 @@ typedef struct TasSlot {
     unsigned iter, blank;    /* the TAS iteration and the game's blank it was taken at */
 } TasSlot;
 
-static TasSlot sSlots[TAS_SLOTS];
+/* (part 190) one slot more, never shown: a Lab recording's start state (TAS_REC_SLOT; its file
+   <saves>/lab_movies/.recording_start.bt3s until the movie holds it) */
+#define TAS_REC_SLOT TAS_SLOTS
+static TasSlot sSlots[TAS_SLOTS + 1];
 static int sOn = -1, sVerbose, sMeasure;
 static int sNetSeen;                 /* an online session ran in this program: the slots are dropped */
 static volatile int sSlot;           /* the current slot, 0..9 (the window's thread changes it) */
@@ -465,7 +495,7 @@ typedef struct LabJob {
 
 static SDL_Thread *sWriter;
 static int sWriterSlot = -1;
-static struct { int checked, state, clock; } sFile[TAS_SLOTS]; /* state: 0 none, 1 a state, 2 another build's / damaged */
+static struct { int checked, state, clock; } sFile[TAS_SLOTS + 1]; /* state: 0 none, 1 a state, 2 another build's / damaged */
 static SDL_SpinLock sFileLock;
 
 static const char *saves_root(void) {
@@ -474,6 +504,10 @@ static const char *saves_root(void) {
 }
 
 static void slot_path(int k, char *out, size_t size) {
+    if (k == TAS_REC_SLOT) { /* (part 190) a recording's start state, until End recording puts it in the movie */
+        snprintf(out, size, "%s/lab_movies/.recording_start.bt3s", saves_root());
+        return;
+    }
     snprintf(out, size, "%s/lab_states/slot_%02d.bt3s", saves_root(), k + 1);
 }
 
@@ -607,7 +641,7 @@ static void file_write(int k) {
     j->t0 = SDL_GetTicksNS();
     {
         char dir[520];
-        snprintf(dir, sizeof(dir), "%s/lab_states", saves_root());
+        snprintf(dir, sizeof(dir), "%s/%s", saves_root(), k == TAS_REC_SLOT ? "lab_movies" : "lab_states");
         SDL_CreateDirectory(dir);
     }
     slot_path(k, j->path, sizeof(j->path));
@@ -730,18 +764,36 @@ static int lab_in(const void *buf, int len, void *user) {
 
 /* Reads slot k's file into the slot (the game's thread, before a load). 1: the slot holds it; 0: refused or not there,
    with the line to show in text (nothing of the game changed). */
+/* (part 190) A slot file's bytes (data, len: read whole; path: what the log calls it) into slot k: the part of
+   file_import after the reading, also used for the start state a Lab movie holds. data stays the caller's. */
+static int slot_import(int k, unsigned char *data, long len, const char *path, char *text, int size);
+
+/* (part 190) a whole file in memory (malloc), its length in *len; NULL when it cannot be read whole */
+static unsigned char *read_whole(const char *path, long *len) {
+    FILE *fp = fopen(path, "rb");
+    unsigned char *data = NULL;
+    *len = -1;
+    if (fp == NULL) {
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        *len = ftell(fp);
+    }
+    fseek(fp, 0, SEEK_SET);
+    if (*len > 0 && (data = malloc((size_t)*len)) != NULL && fread(data, 1, (size_t)*len, fp) != (size_t)*len) {
+        free(data);
+        data = NULL;
+    }
+    fclose(fp);
+    return data;
+}
+
 static int file_import(int k, char *text, int size) {
-    TasSlot *s = &sSlots[k];
-    char path[600], why[200];
-    FILE *fp;
+    char path[600];
     long len = -1;
-    unsigned char *data = NULL, *table;
-    LabHead h;
-    LabPiece piece[8 + 256];
-    void *banks = NULL;
-    uint8_t *mem = NULL;
-    int ok = 0, i, parts;
-    Uint64 t0 = SDL_GetTicksNS();
+    unsigned char *data;
+    int ok;
+    FILE *fp;
     writer_wait(k);
     slot_path(k, path, sizeof(path));
     fp = fopen(path, "rb");
@@ -749,18 +801,31 @@ static int file_import(int k, char *text, int size) {
         snprintf(text, (size_t)size, "No state in slot %d", k + 1);
         return 0;
     }
-    if (fseek(fp, 0, SEEK_END) == 0) {
-        len = ftell(fp);
-    }
-    fseek(fp, 0, SEEK_SET);
-    if (len >= (long)sizeof(LabHead) && (data = malloc((size_t)len)) != NULL && fread(data, 1, (size_t)len, fp) != (size_t)len) {
-        free(data);
-        data = NULL;
-    }
     fclose(fp);
-    snprintf(text, (size_t)size, "Slot %d's file is damaged: not loaded", k + 1);
-    if (data == NULL) {
+    data = read_whole(path, &len);
+    if (data == NULL || len < (long)sizeof(LabHead)) {
+        snprintf(text, (size_t)size, "Slot %d's file is damaged: not loaded", k + 1);
         fprintf(stderr, "bt3: lab: %s: cannot be read whole (%ld bytes)\n", path, len);
+        free(data);
+        return 0;
+    }
+    ok = slot_import(k, data, len, path, text, size);
+    free(data);
+    return ok;
+}
+
+static int slot_import(int k, unsigned char *data, long len, const char *path, char *text, int size) {
+    TasSlot *s = &sSlots[k];
+    char why[200];
+    unsigned char *table;
+    LabHead h;
+    LabPiece piece[8 + 256];
+    void *banks = NULL;
+    uint8_t *mem = NULL;
+    int ok = 0, i, parts;
+    Uint64 t0 = SDL_GetTicksNS();
+    snprintf(text, (size_t)size, "Slot %d's file is damaged: not loaded", k + 1);
+    if (len < (long)sizeof(LabHead)) {
         return 0;
     }
     memcpy(&h, data, sizeof(h));
@@ -888,13 +953,13 @@ static int file_import(int k, char *text, int size) {
     s->iter = h.iter;
     s->blank = h.blank;
     s->fromFile = 1;
+    s->movId = 0; /* (part 190: a file never belongs to the recording going on) */
     s->used = 1;
     fprintf(stderr, "bt3: lab: slot %d read from %s: %.2f MB in the file, %.2f MB of data, saved at fight clock %d:%02d; %.0f ms\n", k + 1,
             path, (double)len / 1048576.0, (double)h.raw / 1048576.0, h.clock / 60, h.clock % 60, ms_since(t0));
 done:
     free(banks);
     free(mem);
-    free(data);
     return ok;
 }
 
@@ -914,6 +979,7 @@ static void __attribute__((noinline)) stack_ready(uint64_t downTo) {
 }
 
 static void after_load(void);
+static void feed_begin(void);
 
 /* ---- (part 188) what the game goes by outside its state, kept by each slot and put back at its load ----
    The cfg block: 4 little-endian 32-bit sizes (the match setup, the settings' text, the variables' text, 0), then the
@@ -1014,7 +1080,67 @@ static int cfg_put(const TasSlot *s) {
     return 1;
 }
 
-static void do_save(int k, int kind) {
+/* ---- (part 190) the Lab recording's buffers ---- */
+static void *grow(void *p, size_t *cap, size_t need, size_t unit, int *ok) {
+    size_t n;
+    void *q;
+    if (need <= *cap) {
+        return p;
+    }
+    n = *cap != 0 ? *cap : 4096;
+    while (n < need) {
+        n += n / 2;
+    }
+    q = realloc(p, n * unit);
+    if (q == NULL) {
+        *ok = 0;
+        return p;
+    }
+    *cap = n;
+    return q;
+}
+
+/* d becomes a copy of s (d's buffers reused / grown); 0 = no memory (d unchanged in length) */
+static int lr_copy(LabRec *d, const LabRec *s) {
+    int ok = 1;
+    d->read = grow(d->read, &d->readCap, s->reads, LAB_READ, &ok);
+    d->blank = grow(d->blank, &d->blankCap, s->blanks, sizeof(uint32_t), &ok);
+    d->check = grow(d->check, &d->checkCap, s->checks, sizeof(LabCheck), &ok);
+    if (!ok) {
+        return 0;
+    }
+    if (s->reads) {
+        memcpy(d->read, s->read, s->reads * LAB_READ);
+    }
+    if (s->blanks) {
+        memcpy(d->blank, s->blank, s->blanks * sizeof(uint32_t));
+    }
+    if (s->checks) {
+        memcpy(d->check, s->check, s->checks * sizeof(LabCheck));
+    }
+    d->reads = s->reads;
+    d->blanks = s->blanks;
+    d->checks = s->checks;
+    return 1;
+}
+
+static void lr_free(LabRec *r) {
+    free(r->read);
+    free(r->blank);
+    free(r->check);
+    memset(r, 0, sizeof(*r));
+}
+
+static volatile int sRecOn;          /* a Lab recording goes on */
+static uint64_t sRecId;              /* its number (slots saved during it carry it) */
+static LabRec sRec;
+static volatile unsigned sRecRerec;  /* loads that rewound it */
+static unsigned sRecPorts, sRecStartBlank, sRecFlags;
+static Uint64 sRecT0;
+
+/* Saves slot k: 1 saved, 0 refused (the line said), 2 = this is the slot's save returning again after a load of it
+   (after_load has run). */
+static int do_save(int k, int kind) {
     TasSlot *s = &sSlots[k];
     Uint64 t0 = SDL_GetTicksNS(), t1, t2;
     size_t gsBytes, seAdded, sz[5];
@@ -1022,7 +1148,15 @@ static void do_save(int k, int kind) {
 
     if (Port_MoviePlaying()) { /* (part 188) a movie's pictures are not the game's state */
         say("No saving of states while a movie plays");
-        return;
+        return 0;
+    }
+    s->movId = 0;
+    if (k != TAS_REC_SLOT && sRecOn) { /* (part 190) the recording up to here: a load of this slot rewinds it here */
+        if (lr_copy(&s->mov, &sRec)) {
+            s->movId = sRecId;
+        } else {
+            fprintf(stderr, "bt3: lab: no memory to keep the recording in slot %d: loading it will not rewind the recording\n", k + 1);
+        }
     }
     writer_wait(k); /* (part 183: this slot's file still being written from its copy) */
     cfg_take(s); /* (part 188) */
@@ -1063,7 +1197,7 @@ static void do_save(int k, int kind) {
     sLoading = -1;
     if (Port_TasSnapSave(s->snap) != 0) {
         after_load(); /* (here again: this slot was loaded) */
-        return;
+        return 2;
     }
     t2 = SDL_GetTicksNS();
     Port_TasSnapSizes(s->snap, sz);
@@ -1078,11 +1212,14 @@ static void do_save(int k, int kind) {
     if (sMeasure) {
         measure(s, gsBytes);
     }
-    snprintf(text, sizeof(text), "State saved to slot %d", k + 1);
-    say(text);
+    if (k != TAS_REC_SLOT) { /* (part 190: a recording's start says "Recording...") */
+        snprintf(text, sizeof(text), "State saved to slot %d", k + 1);
+        say(text);
+    }
     if (s->used) {
         file_write(k); /* (part 183) its file, on a thread of its own */
     }
+    return s->used ? 1 : 0;
 }
 
 static void do_load(int k) {
@@ -1108,7 +1245,7 @@ static void after_load(void) {
     Uint64 t1 = SDL_GetTicksNS();
     char text[160];
     sLoading = -1;
-    if (k < 0 || k >= TAS_SLOTS) {
+    if (k < 0 || k > TAS_REC_SLOT) { /* (part 190: the recording's start state too) */
         return;
     }
     s = &sSlots[k];
@@ -1148,7 +1285,18 @@ static void after_load(void) {
                         "picture and sound %.2f, movie %.2f)\n",
                 k + 1, sLoadIter, sLoadBlank, s->kind == 1 ? "iteration" : "a blank's top, iteration", s->iter, s->blank, s->clock / 60,
                 s->clock % 60, ms_since(sLoadT0), (double)(t1 - sLoadT0) / 1e6, (double)(t2 - t1) / 1e6, ms_since(t2));
-        if (how == 3) {
+        if (k == TAS_REC_SLOT) { /* (part 190) a Lab movie's start state (the test hook): its reads are fed from here */
+            feed_begin();
+            return;
+        }
+        if (sRecOn && s->movId == sRecId) { /* (part 190) the recording goes back to this slot's point (act checked it) */
+            if (lr_copy(&sRec, &s->mov)) {
+                sRecRerec++;
+                fprintf(stderr, "bt3: lab: recording rewound to slot %d's point: %u blanks, %llu reads (re-record %u)\n", k + 1,
+                        (unsigned)sRec.blanks, (unsigned long long)sRec.reads, sRecRerec);
+            }
+            snprintf(text, sizeof(text), "State loaded from slot %d   (the recording goes on from there)", k + 1);
+        } else if (how == 3) {
             snprintf(text, sizeof(text), "State loaded from slot %d", k + 1);
         } else if (how == 2) {
             snprintf(text, sizeof(text), "State loaded from slot %d   (the replay goes on from there)", k + 1);
@@ -1177,6 +1325,13 @@ static void act(int what, int k, int kind) {
         say(text);
         return;
     }
+    if (sRecOn && (!sSlots[k].used || sSlots[k].movId != sRecId || what == 3)) {
+        /* (part 190) while recording, only a state saved during this recording: its load rewinds the recording to its
+           point; any other (an earlier one, a file, another recording's) would leave the movie without the way there */
+        snprintf(text, sizeof(text), "Slot %d was not saved during this recording: not loaded", k + 1);
+        say(text);
+        return;
+    }
     if (what == 3) { /* (part 183, testing: BT3_TAS_TEST f<slot>@n) the slot from its file, as another run of the game would */
         writer_wait(k);
         sSlots[k].used = 0;
@@ -1193,6 +1348,527 @@ static void act(int what, int k, int kind) {
         return;
     }
     do_load(k);
+}
+
+/* ---- (part 190) Lab recordings: Start / End recording (the Lab panel), the movie file, the test hook ----
+   TAS_SAVESTATES_RECON.md section 14. Start recording (only with the Lab tools on, never online) takes a state at the
+   top of the next vertical blank, wherever the game is (the recording's start state: slot TAS_REC_SLOT, written to
+   <saves>/lab_movies/.recording_start.bt3s like any slot file); from there every pad read of the game (plat_stub.c
+   scePad2Read, offline: keyboard and controllers of the 4 ports, what the game got) is kept, with the reads made before
+   each blank's top and every LAB_CHECK_EVERY blanks the state's checksum. A slot saved during the recording keeps the
+   recording up to its point; loading it rewinds the recording there (what came after is dropped, re-records + 1); a slot
+   not saved during this recording is not loaded while recording. End recording (at a blank's top) writes
+   <saves>/lab_movies/movie_<date>_<time>.bt3m on a thread of its own: LabMovieHead, the start state's slot file as it
+   is (version 2, deflate inside), and one deflate block of the reads, the blank counts and the checksums.
+   Testing (no interface): BT3_LAB_TEST_PLAY=<movie file | last>, BT3_LAB_TEST_PLAY_AT=<n> (default 30): at the n-th
+   blank top of the run (blanks run for real) the movie's start state is loaded and its reads are fed to the game in
+   place of the pads until its last blank; every blank's read count and every checksum compared, a summary in the log.
+   BT3_TAS_TEST_BLANK actions r<slot>@n / e<slot>@n: Start / End recording at live blank n (the slot number unused). */
+#define LAB_MOVIE_VERSION 1
+typedef struct LabMovieHead {
+    char magic[8];            /* "BT3LABM" */
+    uint32_t version, headSize;
+    char build[64];           /* Bt3TtRec_BuildId: only this build plays it the same */
+    uint32_t flags;           /* bit 0: started while a Tag Team fight's iterations ran; bit 1: recorded with a window */
+    uint32_t rerecords;       /* loads that rewound the recording */
+    uint32_t blanks;          /* its length: vertical blanks after the start state */
+    uint32_t readSize;        /* LAB_READ */
+    uint64_t reads;           /* pad reads recorded */
+    uint32_t ports;           /* bit p: controller port p was read */
+    uint32_t checkEvery, checks, startBlank; /* startBlank: the game's blank count at the start */
+    uint64_t stateOff, stateSize;            /* the start state: a whole slot file (LabHead version 2) */
+    uint64_t dataOff, dataPacked, dataRaw;   /* deflate of: reads (LAB_READ each), blanks (uint32 each), checks (LabCheck each) */
+    uint64_t dataHash, stateHash;            /* XXH3 of the data (unpacked) and of the start state's bytes */
+    int64_t created;          /* time() */
+    uint32_t reserved[8];
+    uint64_t headHash;        /* XXH3 of this header with this field 0 */
+} LabMovieHead;
+
+typedef struct LabMovieJob {
+    LabMovieHead head;
+    LabRec rec;
+    char state[600], dir[520];
+    Uint64 t0;
+} LabMovieJob;
+
+static volatile int sRecReq;           /* 1 Start, 2 End (the panel's buttons, the tests), carried out at a blank's top */
+static SDL_Thread *sMovieWriter;
+static char sLastMovie[640];           /* the last movie written (BT3_LAB_TEST_PLAY=last) */
+static volatile int sRecSaved;         /* movies written in this run */
+
+static uint64_t movie_head_hash(const LabMovieHead *h) {
+    LabMovieHead c = *h;
+    c.headHash = 0;
+    return XXH3_64bits(&c, sizeof(c));
+}
+
+static void movie_writer_wait(void) {
+    if (sMovieWriter != NULL) {
+        SDL_WaitThread(sMovieWriter, NULL);
+        sMovieWriter = NULL;
+    }
+}
+
+static int SDLCALL movie_writer(void *user) {
+    LabMovieJob *j = user;
+    LabMovieHead *h = &j->head;
+    long stLen = -1;
+    unsigned char *st = read_whole(j->state, &stLen), *raw = NULL;
+    void *packed = NULL;
+    size_t rawLen, packedLen = 0, nr = j->rec.reads * LAB_READ, nb = j->rec.blanks * sizeof(uint32_t), nc = j->rec.checks * sizeof(LabCheck);
+    char path[700], tmp[720], name[80];
+    FILE *fp = NULL;
+    int ok = 0, n;
+    struct tm *tm;
+    time_t now = time(NULL);
+    if (st == NULL || stLen < (long)sizeof(LabHead) || memcmp(st, "BT3LABS", 8) != 0) {
+        fprintf(stderr, "bt3: lab: the recording's start state %s cannot be read: the movie is not written\n", j->state);
+        goto out;
+    }
+    rawLen = nr + nb + nc;
+    raw = malloc(rawLen ? rawLen : 1);
+    if (raw == NULL) {
+        goto out;
+    }
+    if (nr) {
+        memcpy(raw, j->rec.read, nr);
+    }
+    if (nb) {
+        memcpy(raw + nr, j->rec.blank, nb);
+    }
+    if (nc) {
+        memcpy(raw + nr + nb, j->rec.check, nc);
+    }
+    packed = tdefl_compress_mem_to_heap(raw, rawLen, &packedLen, 128); /* (level 6's probes; on this thread) */
+    if (packed == NULL && rawLen != 0) {
+        goto out;
+    }
+    h->stateOff = sizeof(LabMovieHead);
+    h->stateSize = (uint64_t)stLen;
+    h->stateHash = XXH3_64bits(st, (size_t)stLen);
+    h->dataOff = h->stateOff + h->stateSize;
+    h->dataPacked = packedLen;
+    h->dataRaw = rawLen;
+    h->dataHash = XXH3_64bits(raw, rawLen);
+    h->created = (int64_t)now;
+    h->headHash = movie_head_hash(h);
+    tm = localtime(&now);
+    snprintf(name, sizeof(name), "movie_%04d%02d%02d_%02d%02d%02d", tm ? tm->tm_year + 1900 : 0, tm ? tm->tm_mon + 1 : 0, tm ? tm->tm_mday : 0,
+             tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0, tm ? tm->tm_sec : 0);
+    snprintf(path, sizeof(path), "%s/%s.bt3m", j->dir, name);
+    for (n = 2; (fp = fopen(path, "rb")) != NULL && n < 1000; n++) { /* (a name not taken) */
+        fclose(fp);
+        snprintf(path, sizeof(path), "%s/%s_%d.bt3m", j->dir, name, n);
+    }
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    fp = fopen(tmp, "wb");
+    if (fp == NULL) {
+        goto out;
+    }
+    ok = fwrite(h, sizeof(*h), 1, fp) == 1 && fwrite(st, 1, (size_t)stLen, fp) == (size_t)stLen &&
+         (packedLen == 0 || fwrite(packed, 1, packedLen, fp) == packedLen);
+    ok = fclose(fp) == 0 && ok;
+    if (ok) {
+        remove(path);
+        ok = rename(tmp, path) == 0;
+    }
+    if (!ok) {
+        remove(tmp);
+    }
+out:
+    if (ok) {
+        char text[200];
+        const char *base = strrchr(path, '/');
+        unsigned sec = h->blanks / 60;
+        remove(j->state); /* (the movie holds it now) */
+        SDL_strlcpy(sLastMovie, path, sizeof(sLastMovie));
+        sRecSaved++;
+        fprintf(stderr, "bt3: lab: recording written: %s: %u blanks (%u:%02u), %llu pad reads, %u checksums, %u re-records; "
+                        "start state %.2f MB, input %.1f KB -> %.1f KB; file %.2f MB; %.0f ms after End\n",
+                path, h->blanks, sec / 60, sec % 60, (unsigned long long)h->reads, h->checks, h->rerecords, (double)stLen / 1048576.0,
+                (double)rawLen / 1024.0, (double)packedLen / 1024.0, (double)(sizeof(*h) + (size_t)stLen + packedLen) / 1048576.0, ms_since(j->t0));
+        snprintf(text, sizeof(text), "Recording saved: lab_movies/%s   (%u:%02u, %u re-record%s)", base != NULL ? base + 1 : path, sec / 60, sec % 60,
+                 h->rerecords, h->rerecords == 1 ? "" : "s");
+        say(text);
+    } else {
+        fprintf(stderr, "bt3: lab: the recording could not be written to %s\n", j->dir);
+        say("The recording could not be saved");
+    }
+    free(st);
+    free(raw);
+    free(packed);
+    lr_free(&j->rec);
+    free(j);
+    return ok;
+}
+
+static void check_take(LabCheck *c, uint32_t blank) {
+    c->blank = blank;
+    c->zero = 0;
+    c->hash = Port_StateHash();
+    c->fight = Port_FightHash();
+}
+
+/* Start recording (the game's thread, at a blank's top) */
+static void rec_start(void) {
+    static uint64_t serial;
+    int r;
+    if (sRecOn) {
+        say("Already recording");
+        return;
+    }
+    if (PortTas_NetEver()) {
+        say("No recording once online play has been on");
+        return;
+    }
+    if (Bt3TtRec_TasReplay()) {
+        say("No recording while a replay plays");
+        return;
+    }
+    movie_writer_wait(); /* (the movie before still reads the start state's file) */
+    r = do_save(TAS_REC_SLOT, 2);
+    if (r != 1) {
+        return; /* (refused, said; or 2: the start state was loaded and the game goes on from it: after_load) */
+    }
+    lr_free(&sRec);
+    sRecId = ((uint64_t)SDL_GetPerformanceCounter() << 8) ^ (uint64_t)time(NULL) ^ ++serial;
+    if (sRecId == 0) {
+        sRecId = 1;
+    }
+    sRecRerec = 0;
+    sRecPorts = 0;
+    sRecStartBlank = gPortVBlanks;
+    sRecFlags = (sIterSeen && gPortVBlanks - sIterBlank <= 4u ? 1u : 0u) | (GsGpu_Enabled() ? 2u : 0u);
+    sRecT0 = SDL_GetTicksNS();
+    sRecOn = 1;
+    {
+        int ok = 1;
+        sRec.check = grow(sRec.check, &sRec.checkCap, 1, sizeof(LabCheck), &ok);
+        if (ok) {
+            check_take(&sRec.check[0], 0);
+            sRec.checks = 1;
+        }
+    }
+    fprintf(stderr, "bt3: lab: recording started at blank %u (start state in slot file %d's place)\n", gPortVBlanks, TAS_REC_SLOT + 1);
+    say("Recording...");
+}
+
+static void rec_drop(const char *why) {
+    if (!sRecOn) {
+        return;
+    }
+    sRecOn = 0;
+    fprintf(stderr, "bt3: lab: recording dropped (%s): %u blanks\n", why, (unsigned)sRec.blanks);
+    lr_free(&sRec);
+}
+
+/* End recording (the game's thread, at a blank's top): the movie is written on a thread of its own */
+static void rec_end(void) {
+    LabMovieJob *j;
+    if (!sRecOn) {
+        say("Not recording");
+        return;
+    }
+    j = calloc(1, sizeof(*j));
+    if (j == NULL) {
+        say("No memory to save the recording");
+        return;
+    }
+    sRecOn = 0;
+    j->rec = sRec;
+    memset(&sRec, 0, sizeof(sRec));
+    j->t0 = SDL_GetTicksNS();
+    memcpy(j->head.magic, "BT3LABM", 8);
+    j->head.version = LAB_MOVIE_VERSION;
+    j->head.headSize = sizeof(LabMovieHead);
+    SDL_strlcpy(j->head.build, Bt3TtRec_BuildId(), sizeof(j->head.build));
+    j->head.flags = sRecFlags;
+    j->head.rerecords = sRecRerec;
+    j->head.blanks = (uint32_t)j->rec.blanks;
+    j->head.readSize = LAB_READ;
+    j->head.reads = j->rec.reads;
+    j->head.ports = sRecPorts;
+    j->head.checkEvery = LAB_CHECK_EVERY;
+    j->head.checks = (uint32_t)j->rec.checks;
+    j->head.startBlank = sRecStartBlank;
+    slot_path(TAS_REC_SLOT, j->state, sizeof(j->state));
+    snprintf(j->dir, sizeof(j->dir), "%s/lab_movies", saves_root());
+    SDL_CreateDirectory(j->dir);
+    writer_wait(TAS_REC_SLOT); /* (the start state's file: long written by now) */
+    fprintf(stderr, "bt3: lab: recording ended at blank %u: %u blanks, %llu reads, %u re-records (%.1f s of wall clock)\n", gPortVBlanks,
+            j->head.blanks, (unsigned long long)j->head.reads, j->head.rerecords, ms_since(sRecT0) / 1000.0);
+    {
+        static int exitHook;
+        if (!exitHook) {
+            exitHook = 1;
+            atexit(movie_writer_wait);
+        }
+    }
+    movie_writer_wait();
+    sMovieWriter = SDL_CreateThread(movie_writer, "lab_movie", j);
+    if (sMovieWriter == NULL) {
+        movie_writer(j);
+    }
+}
+
+/* the top of each blank while recording */
+static void rec_blank(void) {
+    int ok = 1;
+    if (Port_NetActive() || Port_NetSession()) {
+        rec_drop("online play began");
+        say("The recording was dropped: online play began");
+        return;
+    }
+    sRec.blank = grow(sRec.blank, &sRec.blankCap, sRec.blanks + 1, sizeof(uint32_t), &ok);
+    if (!ok) {
+        rec_drop("no memory");
+        say("The recording was dropped: no memory");
+        return;
+    }
+    sRec.blank[sRec.blanks++] = (uint32_t)sRec.reads;
+    if (sRec.blanks % LAB_CHECK_EVERY == 0) {
+        sRec.check = grow(sRec.check, &sRec.checkCap, sRec.checks + 1, sizeof(LabCheck), &ok);
+        if (ok) {
+            check_take(&sRec.check[sRec.checks], (uint32_t)sRec.blanks);
+            sRec.checks++;
+        }
+    }
+}
+
+/* ---- feeding a movie's reads to the game (the test hook; part 3's playback will start from this) ---- */
+static volatile int sFeedOn;
+static int sFeedPending;
+static LabRec sFeed;
+static size_t sFeedPos, sFeedBlank, sFeedCheck;
+static unsigned sFeedCountBad, sFeedSockBad, sFeedChecksOk, sFeedChecksBad, sFeedOut, sFeedFightOk, sFeedFightBad;
+
+static void feed_check(void) {
+    while (sFeedCheck < sFeed.checks && sFeed.check[sFeedCheck].blank <= sFeedBlank) {
+        const LabCheck *c = &sFeed.check[sFeedCheck++];
+        if (c->blank == sFeedBlank) {
+            LabCheck now;
+            check_take(&now, c->blank);
+            if (now.hash == c->hash) {
+                sFeedChecksOk++;
+            } else if (sFeedChecksBad++ == 0) {
+                fprintf(stderr, "bt3: lab: movie: the state's checksum differs first at blank %u after the start (game blank %u): "
+                                "%016llx, recorded %016llx\n", c->blank, gPortVBlanks, (unsigned long long)now.hash, (unsigned long long)c->hash);
+            }
+            if (now.fight == c->fight) {
+                sFeedFightOk++;
+            } else if (sFeedFightBad++ == 0) {
+                fprintf(stderr, "bt3: lab: movie: the fight's values differ first at blank %u after the start (game blank %u): "
+                                "%016llx, recorded %016llx\n", c->blank, gPortVBlanks, (unsigned long long)now.fight, (unsigned long long)c->fight);
+            }
+        }
+    }
+}
+
+static void feed_begin(void) {
+    if (!sFeedPending) {
+        return;
+    }
+    sFeedPending = 0;
+    sFeedOn = 1;
+    sFeedPos = sFeedBlank = sFeedCheck = 0;
+    sFeedCountBad = sFeedSockBad = sFeedChecksOk = sFeedChecksBad = sFeedOut = sFeedFightOk = sFeedFightBad = 0;
+    fprintf(stderr, "bt3: lab: movie: start state loaded at game blank %u; feeding %u blanks, %llu reads\n", gPortVBlanks,
+            (unsigned)sFeed.blanks, (unsigned long long)sFeed.reads);
+    feed_check(); /* (the start's own checksum) */
+}
+
+static void feed_read(int socket, unsigned char *data) {
+    const unsigned char *p;
+    if (sFeedPos >= sFeed.reads) {
+        if (sFeedOut++ == 0) {
+            fprintf(stderr, "bt3: lab: movie: the game read more than recorded (read %llu, blank %u after the start)\n",
+                    (unsigned long long)sFeedPos, (unsigned)sFeedBlank);
+        }
+        return;
+    }
+    p = sFeed.read + sFeedPos * LAB_READ;
+    if (p[0] != (unsigned char)socket && sFeedSockBad++ == 0) {
+        fprintf(stderr, "bt3: lab: movie: read %llu is of port %d, recorded of port %d (blank %u after the start)\n",
+                (unsigned long long)sFeedPos, socket, p[0], (unsigned)sFeedBlank);
+    }
+    memcpy(data, p + 1, 18);
+    sFeedPos++;
+}
+
+static void feed_blank(void) {
+    sFeedBlank++;
+    if (sFeedBlank <= sFeed.blanks && sFeed.blank[sFeedBlank - 1] != sFeedPos && sFeedCountBad++ == 0) {
+        fprintf(stderr, "bt3: lab: movie: before blank %u after the start the game made %llu reads, the movie %u\n", (unsigned)sFeedBlank,
+                (unsigned long long)sFeedPos, sFeed.blank[sFeedBlank - 1]);
+    }
+    feed_check();
+    if (sFeedBlank >= sFeed.blanks) {
+        int reads = sFeedCountBad == 0 && sFeedSockBad == 0 && sFeedOut == 0 && sFeedPos == sFeed.reads;
+        fprintf(stderr, "bt3: lab: movie played to its end (game blank %u): %u blanks, %llu of %llu reads, state checksums %u of %u identical, "
+                        "fight values %u of %u identical, %u blanks with another read count, %u reads of another port: %s\n",
+                gPortVBlanks, (unsigned)sFeedBlank, (unsigned long long)sFeedPos, (unsigned long long)sFeed.reads, sFeedChecksOk,
+                (unsigned)sFeed.checks, sFeedFightOk, (unsigned)sFeed.checks, sFeedCountBad, sFeedSockBad,
+                reads && sFeedChecksBad == 0 && sFeedFightBad == 0 ? "PLAYED THE SAME"
+                : reads && sFeedFightBad == 0 ? "THE SAME FIGHT VALUES (the whole state's checksum differs)" : "DIFFERENT");
+        sFeedOn = 0;
+    }
+}
+
+/* Reads a movie file: its start state into TAS_REC_SLOT and its reads into sFeed. 1 ready; 0 refused (logged). */
+static int movie_load(const char *path) {
+    long len = -1;
+    unsigned char *data = read_whole(path, &len), *raw = NULL;
+    LabMovieHead h;
+    size_t rawLen = 0, nr, nb, nc;
+    char text[160];
+    int ok = 0;
+    if (data == NULL || len < (long)sizeof(h)) {
+        fprintf(stderr, "bt3: lab: movie %s cannot be read\n", path);
+        goto out;
+    }
+    memcpy(&h, data, sizeof(h));
+    if (memcmp(h.magic, "BT3LABM", 8) != 0 || h.version != LAB_MOVIE_VERSION || h.headSize != sizeof(h) || movie_head_hash(&h) != h.headHash ||
+        h.readSize != LAB_READ || h.stateOff != sizeof(h) || h.dataOff != h.stateOff + h.stateSize || (uint64_t)len != h.dataOff + h.dataPacked) {
+        fprintf(stderr, "bt3: lab: movie %s: not a Lab movie of version %d, or its header does not hold together\n", path, LAB_MOVIE_VERSION);
+        goto out;
+    }
+    if (strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) != 0) {
+        fprintf(stderr, "bt3: lab: movie %s was recorded by another build (\"%.64s\"): refused\n", path, h.build);
+        goto out;
+    }
+    nr = (size_t)h.reads * LAB_READ;
+    nb = (size_t)h.blanks * sizeof(uint32_t);
+    nc = (size_t)h.checks * sizeof(LabCheck);
+    if (XXH3_64bits(data + h.stateOff, (size_t)h.stateSize) != h.stateHash) {
+        fprintf(stderr, "bt3: lab: movie %s: its start state is damaged\n", path);
+        goto out;
+    }
+    if (h.dataPacked != 0) {
+        raw = tinfl_decompress_mem_to_heap(data + h.dataOff, (size_t)h.dataPacked, &rawLen, 0);
+    }
+    if (rawLen != h.dataRaw || rawLen != nr + nb + nc || XXH3_64bits(raw, rawLen) != h.dataHash) {
+        fprintf(stderr, "bt3: lab: movie %s: its input is damaged\n", path);
+        goto out;
+    }
+    {
+        LabRec r;
+        r.read = raw;
+        r.reads = (size_t)h.reads;
+        r.blank = (uint32_t *)(void *)(raw + nr); /* (copied below: aligned buffers of their own) */
+        r.blanks = h.blanks;
+        r.check = (LabCheck *)(void *)(raw + nr + nb);
+        r.checks = h.checks;
+        {
+            uint32_t *b = malloc(nb ? nb : 4);
+            LabCheck *c = malloc(nc ? nc : sizeof(LabCheck));
+            if (b == NULL || c == NULL) {
+                free(b);
+                free(c);
+                goto out;
+            }
+            if (nb) {
+                memcpy(b, raw + nr, nb);
+            }
+            if (nc) {
+                memcpy(c, raw + nr + nb, nc);
+            }
+            r.blank = b;
+            r.check = c;
+            ok = lr_copy(&sFeed, &r);
+            free(b);
+            free(c);
+        }
+    }
+    if (!ok) {
+        goto out;
+    }
+    writer_wait(TAS_REC_SLOT);
+    ok = slot_import(TAS_REC_SLOT, data + h.stateOff, (long)h.stateSize, path, text, (int)sizeof(text));
+    if (!ok) {
+        fprintf(stderr, "bt3: lab: movie %s: its start state is refused: %s\n", path, text);
+        goto out;
+    }
+    fprintf(stderr, "bt3: lab: movie %s read: %u blanks, %llu reads, %u checksums, %u re-records, started at game blank %u\n", path,
+            h.blanks, (unsigned long long)h.reads, h.checks, h.rerecords, h.startBlank);
+out:
+    free(raw);
+    free(data);
+    return ok;
+}
+
+/* BT3_LAB_TEST_PLAY (testing): at the blank top chosen, the movie's start state is loaded and its reads fed */
+static void test_play(void) {
+    static int state = -1;
+    static unsigned at, live;
+    char path[640];
+    if (state < 0) {
+        const char *p = getenv("BT3_LAB_TEST_PLAY"), *a = getenv("BT3_LAB_TEST_PLAY_AT");
+        state = p != NULL && p[0] != '\0' ? 1 : 0;
+        at = a != NULL && atoi(a) > 0 ? (unsigned)atoi(a) : 30;
+    }
+    if (state != 1 || ++live != at) {
+        return;
+    }
+    state = 2;
+    SDL_strlcpy(path, getenv("BT3_LAB_TEST_PLAY"), sizeof(path));
+    if (strcmp(path, "last") == 0) {
+        movie_writer_wait();
+        SDL_strlcpy(path, sLastMovie, sizeof(path));
+    }
+    if (sRecOn) {
+        rec_drop("a movie is played (test)");
+    }
+    if (!movie_load(path)) {
+        fprintf(stderr, "bt3: lab: BT3_LAB_TEST_PLAY: movie not played\n");
+        return;
+    }
+    sFeedPending = 1;
+    do_load(TAS_REC_SLOT); /* (does not return: the start state's save returns again, after_load, feed_begin) */
+}
+
+/* plat_stub.c scePad2Read, offline, after the read (the game's thread): a recording keeps it, a movie played replaces it */
+void PortTas_PadHook(int socket, unsigned char *data) {
+    if (sFeedOn) {
+        feed_read(socket, data);
+        return;
+    }
+    if (sRecOn && !gPortResim) {
+        int ok = 1;
+        unsigned char *p;
+        sRec.read = grow(sRec.read, &sRec.readCap, sRec.reads + 1, LAB_READ, &ok);
+        if (!ok) {
+            rec_drop("no memory");
+            say("The recording was dropped: no memory");
+            return;
+        }
+        p = sRec.read + sRec.reads * LAB_READ;
+        p[0] = (unsigned char)socket;
+        memcpy(p + 1, data, 18);
+        sRec.reads++;
+        sRecPorts |= 1u << (socket & 31);
+    }
+}
+
+/* The panel (the window's thread): 1 Start, 2 End; done at the game's next blank top. Only with the tools on, offline. */
+void PortTas_RecRequest(int what) {
+    if (!PortTas_On() || PortTas_NetEver()) {
+        return;
+    }
+    sRecReq = what;
+}
+
+/* 1 while recording (*blanks: its length so far, *rerec: re-records) */
+int PortTas_RecInfo(int *blanks, int *rerec) {
+    if (!sRecOn) {
+        return 0;
+    }
+    if (blanks != NULL) {
+        *blanks = (int)sRec.blanks;
+    }
+    if (rerec != NULL) {
+        *rerec = (int)sRecRerec;
+    }
+    return 1;
 }
 
 /* (part 188) The top of each vertical blank (plat_stub.c Port_VBlank, right after the online session's poll: the point
@@ -1216,7 +1892,8 @@ void Port_TasBlankTest(void) {
             char act;
             int slot, n = 0;
             unsigned at;
-            if (sscanf(t, " %c%d@%u%n", &act, &slot, &at, &n) != 3 || slot < 1 || slot > TAS_SLOTS || (act != 's' && act != 'l' && act != 'f')) {
+            if (sscanf(t, " %c%d@%u%n", &act, &slot, &at, &n) != 3 || slot < 1 || slot > TAS_SLOTS ||
+                (act != 's' && act != 'l' && act != 'f' && act != 'r' && act != 'e')) { /* (part 190: r / e Start / End recording) */
                 fprintf(stderr, "bt3: lab: BT3_TAS_TEST_BLANK: cannot read \"%s\"\n", t);
                 break;
             }
@@ -1230,7 +1907,20 @@ void Port_TasBlankTest(void) {
             }
         }
     }
-    if ((sReq == 0 && sBlankTests == 0) || gPortResim || !PortTas_On()) {
+    if (gPortResim) {
+        return;
+    }
+    /* (part 190) a Lab recording counts this blank (before any save / load of this blank's top); a movie played (test)
+       too; the test hook's blank. All three nothing unless one is on / set. */
+    if (sRecOn) {
+        rec_blank();
+    }
+    if (sFeedOn) {
+        feed_blank();
+    }
+    test_play();
+    if ((sReq == 0 && sRecReq == 0 && sBlankTests == 0) || !PortTas_On()) {
+        sRecReq = 0;
         return;
     }
     if (sBlankTests > 0) {
@@ -1238,6 +1928,10 @@ void Port_TasBlankTest(void) {
         for (i = 0; i < sBlankTests; i++) {
             if (!sBlankTest[i].done && sBlankTest[i].at == sLiveBlanks) {
                 sBlankTest[i].done = 1;
+                if (sBlankTest[i].act == 'r' || sBlankTest[i].act == 'e') { /* (part 190) */
+                    sRecReq = sBlankTest[i].act == 'r' ? 1 : 2;
+                    break;
+                }
                 sReqSlot = sBlankTest[i].slot;
                 sReq = sBlankTest[i].act == 's' ? 1 : sBlankTest[i].act == 'f' ? 3 : 2;
                 if (sVerbose) {
@@ -1247,6 +1941,16 @@ void Port_TasBlankTest(void) {
                 break;
             }
         }
+    }
+    if (sRecReq != 0) { /* (part 190) Start / End recording: always at a blank's top, in a Tag Team fight too */
+        int r = sRecReq;
+        sRecReq = 0;
+        if (r == 1) {
+            rec_start();
+        } else {
+            rec_end();
+        }
+        return; /* (a key's request of this blank waits for the next) */
     }
     if (sReq != 0 && !(sIterSeen && gPortVBlanks - sIterBlank <= 4u)) {
         what = sReq;

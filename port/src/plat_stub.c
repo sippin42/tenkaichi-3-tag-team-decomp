@@ -581,7 +581,9 @@ int scePad2Read(int socket, unsigned char *data) {
         Port_NetInput(socket, data); /* both pads come from the exchange with the other player */
         n = 18;
     } else {
+        extern void PortTas_PadHook(int socket, unsigned char *data); /* gs/tas.c (part 190): a Lab recording keeps the read; nothing otherwise */
         n = pad_read(socket, data);
+        PortTas_PadHook(socket, data);
     }
     if (socket >= 0 && socket < 2) {
         memcpy(sPadLast[socket], data, 18);

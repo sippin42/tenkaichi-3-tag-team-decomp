@@ -484,6 +484,35 @@ static void Port_Watchdog(unsigned vblanks, int battle) {
     }
 }
 
+/* (part 190) A checksum of the fight's own values as BT3_HASH logs them (both fighters' health and position, the battle
+   clock, the C library generator's state); 0 outside a fight. gs/tas.c: a Lab recording's checksums (with a window the
+   checksum of the whole state differs between two runs of the same input, TAS_SAVESTATES_RECON.md 11.4 / 14; these do
+   not). Read only. */
+unsigned long long Port_FightHash(void) {
+    extern unsigned long long gPortRandNext;
+    struct { int hp[2]; unsigned pos[2][3]; int clock; unsigned long long rnd; } f;
+    const unsigned char *b = (const unsigned char *)&f;
+    unsigned long long h = 1469598103934665603ull;
+    unsigned i;
+    int k;
+    if (!((sBattles != 0 || sFromMenu) && gBtlSeq != NULL && gBtlSeq->state >= 2)) {
+        return 0;
+    }
+    memset(&f, 0, sizeof(f));
+    for (k = 0; k < 2; k++) {
+        float q[4] __attribute__((aligned(16)));
+        f.hp[k] = BtlCharApi_GetHp(k);
+        BtlCharApi_GetPos(k, q);
+        memcpy(f.pos[k], q, 12);
+    }
+    f.clock = BtlSeq_GetClock()[0];
+    f.rnd = gPortRandNext;
+    for (i = 0; i < sizeof(f); i++) { /* (FNV-1a) */
+        h = (h ^ b[i]) * 1099511628211ull;
+    }
+    return h != 0 ? h : 1;
+}
+
 void Port_Trace(unsigned vblanks) {
     static int every = -1;
     float p[2][4] __attribute__((aligned(16)));

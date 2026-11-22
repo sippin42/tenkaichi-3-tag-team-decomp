@@ -126,6 +126,8 @@ static bool sTasScan;            // (part 183) the movies' folder is read again 
 extern "C" int PortTas_MovieScan(void), PortTas_MovieCount(void), PortTas_MovieInfo(int i, char *name, int nsize, char *line, int lsize);
 extern "C" int PortTas_MovieChoose(int i), PortTas_MoviePending(char *name, int size), Bt3TtRec_DcPlayList(void);
 extern "C" void PortTas_MovieCancel(void);
+extern "C" void PortTas_RecRequest(int what); // (part 190: Start / End recording, gs/tas.c)
+extern "C" int PortTas_RecInfo(int *blanks, int *rerec);
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -1237,6 +1239,9 @@ int Ui_TasEvent(const SDL_Event *ev) {
             sTasOpen = !sTasOpen;
             sTasFocus = sTasOpen;
             sTasScan = sTasOpen;
+            if (PortTas_RecInfo(nullptr, nullptr)) {
+                PortInput_SwallowKeys(); // (part 190: a Shift bound to SELECT is not recorded while the panel's keys are held)
+            }
         }
         return 1;
     }
@@ -3056,6 +3061,32 @@ static void tas_panel(void) {
         static bool moviesWas;
         bool movies = false, tabs = ImGui::BeginTabBar("lab_tabs");
         if (tabs && ImGui::BeginTabItem("Tools")) {
+            // (part 190) Start / End recording (gs/tas.c PortTas_Rec*): the controllers from a state of this moment on;
+            // loading a state saved during the recording rewinds it there. Only with Lab tools on (offline: the panel is).
+            ImGui::SeparatorText("Recording");
+            {
+                int blanks = 0, rerec = 0;
+                if (PortTas_RecInfo(&blanks, &rerec)) {
+                    int sec = blanks / 60;
+                    ImGui::TextColored(gold, "Recording  %d:%02d", sec / 60, sec % 60);
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%d re-record%s", rerec, rerec == 1 ? "" : "s");
+                    ImGui::BeginDisabled(!on);
+                    if (ImGui::Button("End recording")) {
+                        PortTas_RecRequest(2);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::TextDisabled(on ? "Loading a state saved since the start rewinds the recording there."
+                                           : "Turn Lab tools on to end it.");
+                } else {
+                    ImGui::BeginDisabled(!on);
+                    if (ImGui::Button("Start recording")) {
+                        PortTas_RecRequest(1);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::TextDisabled("Records the controllers from here on; kept in saves/lab_movies.");
+                }
+            }
             ImGui::SeparatorText("Keys");
             if (ImGui::BeginTable("lab_keys", 2, ImGuiTableFlags_SizingFixedFit)) {
                 static const char *const kKeys[][2] = {
