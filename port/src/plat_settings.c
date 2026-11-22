@@ -34,6 +34,12 @@ static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 #define MAX_OVER 160
 static struct { char name[24]; int value, present; } sOver[MAX_OVER]; /* present 0: "not in the file" (the default) */
 static int sOverCount;
+/* (part 195, a Lab movie played: TAS_SAVESTATES_RECON.md "Parte 195") While a Lab movie plays (sHold), a setting of
+   lab_name the game stores becomes an override (the game reads it back the same), not a change of the player's own
+   value: the movie's menu choices never reach the player's file. The overrides of before the movie are kept (sKeep) and
+   put back exactly when the game goes back to the state of before it (Port_SettingsLabBack). */
+static int sHold, sKeepOn, sKeepCount;
+static struct { char name[24]; int value, present; } sKeep[MAX_OVER];
 
 /* The names a Lab slot keeps and puts back (see above). Not the picture, sound, controls, online or Lab settings. */
 static int lab_name(const char *n) {
@@ -117,6 +123,19 @@ void Port_SettingSave(const char *name, int value) {
 
     pthread_once(&sOnce, load);
     pthread_mutex_lock(&sLock);
+    if (sHold && lab_name(name)) { /* (part 195) a Lab movie plays: an override, the player's value untouched */
+        i = over_find(name);
+        if (i < 0 && sOverCount < MAX_OVER) {
+            i = sOverCount++;
+            snprintf(sOver[i].name, sizeof(sOver[0].name), "%s", name);
+        }
+        if (i >= 0) {
+            sOver[i].value = value;
+            sOver[i].present = 1;
+            pthread_mutex_unlock(&sLock);
+            return;
+        }
+    }
     if (sOverCount > 0 && (i = over_find(name)) >= 0) { /* (part 188: stored again = no longer the Lab slot's) */
         sOver[i] = sOver[--sOverCount];
     }
@@ -284,5 +303,33 @@ void Port_SettingsLabImport(const char *text) {
             sOver[sOverCount++].present = 0;
         }
     }
+    pthread_mutex_unlock(&sLock);
+}
+
+/* (part 195) A Lab movie starts (on = 1: the overrides of now are kept, the game's stores become overrides) or ends
+   (on = 0: stores work as before again; the kept overrides stay for Port_SettingsLabBack). Any thread. */
+void Port_SettingsLabHold(int on) {
+    pthread_once(&sOnce, load);
+    pthread_mutex_lock(&sLock);
+    if (on) {
+        memcpy(sKeep, sOver, sizeof(sOver));
+        sKeepCount = sOverCount;
+        sKeepOn = 1;
+    }
+    sHold = on != 0;
+    pthread_mutex_unlock(&sLock);
+}
+
+/* (part 195) Back to the state of before a Lab movie: the overrides exactly as they were before it (none if there
+   were none), the hold ended. */
+void Port_SettingsLabBack(void) {
+    pthread_once(&sOnce, load);
+    pthread_mutex_lock(&sLock);
+    if (sKeepOn) {
+        memcpy(sOver, sKeep, sizeof(sOver));
+        sOverCount = sKeepCount;
+        sKeepOn = 0;
+    }
+    sHold = 0;
     pthread_mutex_unlock(&sLock);
 }

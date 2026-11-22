@@ -798,6 +798,10 @@ void *Port_TasSnapNew(void) {
     return calloc(1, sizeof(Snapshot));
 }
 int __attribute__((noinline)) Port_TasSnapSave(void *snap) {
+    /* (part 195) the guard this run's frames hold now: after a snapshot of another run was put back (a Lab movie's start
+       state, a slot file) the thread holds that run's guard, and a snapshot of this run loaded later needs its own back
+       (Linux; found when a Lab movie's Stop went back to the state of before it: "stack smashing detected") */
+    ((Snapshot *)snap)->guard = guard_get();
     return state_save((Snapshot *)snap);
 }
 void Port_TasSnapLoad(void *snap) {

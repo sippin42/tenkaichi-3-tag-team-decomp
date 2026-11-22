@@ -128,6 +128,10 @@ extern "C" int PortTas_MovieChoose(int i), PortTas_MoviePending(char *name, int 
 extern "C" void PortTas_MovieCancel(void);
 extern "C" void PortTas_RecRequest(int what); // (part 190: Start / End recording, gs/tas.c)
 extern "C" int PortTas_RecInfo(int *blanks, int *rerec);
+extern "C" int PortTas_MovieIsLab(int i), PortTas_MoviePlay(int i); // (part 195: a Lab recording played by the game itself, gs/tas.c)
+extern "C" int PortTas_PlayInfo(int *blanks, int *total, int *rerec, int *oos, char *name, int size);
+extern "C" int PortTas_PlayLine(char *text, int size, int *oos);
+extern "C" void PortTas_PlayStop(void);
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -3047,9 +3051,15 @@ static void tas_panel(void) {
             }
         }
         bool on = PortTas_Option() != 0;
+        // (part 195) a Lab movie playing (or ended, Back still possible): nothing here may throw its feeding out of order
+        char playName[160];
+        int playAt = 0, playLen = 0, playRerec = 0, playOos = -1;
+        int playing = PortTas_PlayInfo(&playAt, &playLen, &playRerec, &playOos, playName, (int)sizeof(playName));
+        ImGui::BeginDisabled(playing == 1);
         if (ImGui::Checkbox("Lab tools", &on)) {
             PortTas_OptionSet(on);
         }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         if (on) {
             ImGui::TextColored(gold, "on");
@@ -3079,12 +3089,12 @@ static void tas_panel(void) {
                     ImGui::TextDisabled(on ? "Loading a state saved since the start rewinds the recording there."
                                            : "Turn Lab tools on to end it.");
                 } else {
-                    ImGui::BeginDisabled(!on);
+                    ImGui::BeginDisabled(!on || playing == 1);
                     if (ImGui::Button("Start recording")) {
                         PortTas_RecRequest(1);
                     }
                     ImGui::EndDisabled();
-                    ImGui::TextDisabled("Records the controllers from here on; kept in saves/lab_movies.");
+                    ImGui::TextDisabled(playing == 1 ? "Not while a Lab movie plays." : "Records the controllers from here on; kept in saves/lab_movies.");
                 }
             }
             ImGui::SeparatorText("Keys");
@@ -3183,7 +3193,8 @@ static void tas_panel(void) {
             }
             int count = PortTas_MovieCount();
             if (count == 0) {
-                ImGui::TextDisabled("No movie yet: each Tag Team fight played with Lab tools on is kept in saves/lab_movies.");
+                ImGui::TextDisabled("No movie yet: Start / End recording (Tools) keeps one in saves/lab_movies,");
+                ImGui::TextDisabled("and so does each Tag Team fight played with Lab tools on.");
             } else {
                 if (ImGui::BeginChild("lab_movies", ImVec2(U(440.0f), U(170.0f)), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoNav)) {
                     for (int i = 0; i < count; i++) {
@@ -3207,7 +3218,23 @@ static void tas_panel(void) {
             if (sel >= count) {
                 sel = -1;
             }
-            ImGui::BeginDisabled(sel < 0);
+            // (part 195) a Lab recording (.bt3m) is played by the game itself from its start state, from any screen
+            bool lab = sel >= 0 && PortTas_MovieIsLab(sel) != 0;
+            if (playing == 1) {
+                int a = playAt / 60, t = playLen / 60;
+                ImGui::TextColored(gold, "Playing: %s", playName);
+                ImGui::TextDisabled("    %d:%02d / %d:%02d   %d re-record%s", a / 60, a % 60, t / 60, t % 60, playRerec, playRerec == 1 ? "" : "s");
+                if (playOos >= 0) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.25f, 1.0f), "Out of sync from %d:%02d", playOos / 3600, playOos / 60 % 60);
+                }
+                if (ImGui::Button("Stop")) {
+                    PortTas_PlayStop();
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("back to where you were before the movie");
+                ImGui::TextDisabled("The controllers and F5 / F7 do nothing while it plays; SELECT hides its line.");
+            } else {
+            ImGui::BeginDisabled(sel < 0 || (lab && !on));
             if (ImGui::Button("Play")) {
                 PortTas_MovieChoose(sel);
             }
@@ -3216,7 +3243,21 @@ static void tas_panel(void) {
             if (ImGui::Button("Refresh")) {
                 sTasScan = true;
             }
-            if (PortTas_MoviePending(want, (int)sizeof(want))) {
+            if (playing == 2) {
+                ImGui::TextColored(gold, "Movie ended: %s", playName);
+                if (ImGui::Button("Back")) {
+                    PortTas_PlayStop();
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("to where you were before it (or go on playing from here)");
+            }
+            }
+            if (playing == 1) {
+                // (no old movie chosen while a Lab movie plays)
+            } else if (lab) {
+                ImGui::TextDisabled(on ? "Play: the game plays it now, from its start state (any screen)."
+                                       : "Turn Lab tools on to play a Lab recording.");
+            } else if (PortTas_MoviePending(want, (int)sizeof(want))) {
                 ImGui::TextColored(gold, "Chosen: %s", want);
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Cancel")) {
@@ -3311,6 +3352,11 @@ static bool frame_build(void) {
     bool ttrec = sReady && (Bt3TtRec_DcOn() || Bt3TtRec_ViewerOn()); // (part 154: the replay list's / the viewer's lines)
     char tasLine[8];
     bool tas = sReady && PortTas_Text(tasLine, (int)sizeof(tasLine)); // (part 174: the TAS tools' line, gs/tas.c)
+    {
+        char playLine[8];
+        int playOos = -1;
+        tas = tas || (sReady && PortTas_PlayLine(playLine, (int)sizeof(playLine), &playOos)); // (part 195: a Lab movie's line)
+    }
     PortTas_NetEver(); // (part 175: noted once an online session or match is on, for good)
     if (sTasOpen && !tas_offline()) { // (part 175: online the TAS panel is gone)
         sTasOpen = false;
@@ -3493,6 +3539,38 @@ static bool frame_build(void) {
                     col = IM_COL32(255, 70, 60, 255);
                 } else if (text[0] == '\0') {
                     continue; // (part 187: SELECT hid the line)
+                }
+                ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, t);
+                float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;
+                float y = (float)gUiPresentY + (float)gUiPresentH * 0.93f - (line == 0 ? 0.0f : size * 1.3f);
+                dl->AddRectFilled(ImVec2(x - size * 0.4f, y - size * 0.15f), ImVec2(x + ext.x + size * 0.4f, y + ext.y + size * 0.15f),
+                                  IM_COL32(0, 0, 0, 150), size * 0.2f);
+                dl->AddText(font, size, ImVec2(x, y), col, t);
+            }
+        }
+    }
+    { // (part 195) a Lab movie being played (gs/tas.c PortTas_PlayLine): the replay viewer's kind of line at the bottom (time
+      // played / its length, re-records, "SELECT: hide"; SELECT hides it) and the red OUT OF SYNC line, shown when hidden too
+        char text[192];
+        int oos = -1;
+        if (PortTas_PlayLine(text, (int)sizeof(text), &oos) && gUiPresentW > 0 && gUiPresentH > 0) {
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            ImFont *font = ImGui::GetFont();
+            float size = (float)gUiPresentH * 0.028f;
+            size = size < 14.0f ? 14.0f : size;
+            for (int line = 0; line < 2; line++) {
+                char oosText[64];
+                const char *t = text;
+                ImU32 col = IM_COL32(255, 255, 255, 255);
+                if (line == 1) {
+                    if (oos < 0) {
+                        break;
+                    }
+                    snprintf(oosText, sizeof(oosText), "OUT OF SYNC  (from %d:%02d)", oos / 3600, oos / 60 % 60);
+                    t = oosText;
+                    col = IM_COL32(255, 70, 60, 255);
+                } else if (text[0] == '\0') {
+                    continue; // (SELECT hid the line)
                 }
                 ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, t);
                 float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;
