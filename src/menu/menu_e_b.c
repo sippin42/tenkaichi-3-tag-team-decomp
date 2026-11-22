@@ -2526,14 +2526,15 @@ static Pad *TeamSel_PortParPad(s32 q) {
     return PAD_AT(q);
 }
 
-/* (BT3_TRACE_SELPAR=1, testing) an event of slot q, with a hash of the state the network would carry (made only from the
-   pads: two runs with the same presses print the same hashes). */
-static void TeamSel_PortParTrace(s32 q, const char *what) {
+/* A hash (FNV-1a) of the state the network carries: each slot's st, pend, formPick and TsMember (col, row, form, color,
+   chara). Made only from the pads: copies given the same presses have the same. (part 186) Also for gs/net.c's session of
+   4 copies (BT3_TRACE_NETSEL, its check values: headless.c Port_NetDigest); 0 while the parallel picks are not on. */
+u32 TeamSel_PortParHash(void) {
     u32 h = 2166136261u;
     s32 k, v[8];
 
-    if (!sTsPar.trace) {
-        return;
+    if (!sTsPar.on || gTeamSel == NULL) {
+        return 0;
     }
     for (k = 0; k < TS_V1_QUADS; k++) {
         s32 n;
@@ -2550,6 +2551,23 @@ static void TeamSel_PortParTrace(s32 q, const char *what) {
             h = (h ^ (u32)v[n]) * 16777619u;
         }
     }
+    return h;
+}
+
+/* (part 186) The parallel picks' frame count while they are on (the teams being chosen or the stage after), -1 off. */
+s32 TeamSel_PortParFrame(void) {
+    return sTsPar.on && gTeamSel != NULL ? sTsPar.frame : -1;
+}
+
+/* (BT3_TRACE_SELPAR=1, testing) an event of slot q, with a hash of the state the network would carry (made only from the
+   pads: two runs with the same presses print the same hashes). */
+static void TeamSel_PortParTrace(s32 q, const char *what) {
+    u32 h;
+
+    if (!sTsPar.trace) {
+        return;
+    }
+    h = TeamSel_PortParHash();
     printf("bt3: selpar: frame %d slot %d %s: state %d cursor %d pick %d | states %d %d %d %d | hash %08x%c", (int)sTsPar.frame,
            (int)q, what, (int)sTsPar.st[q], (int)TeamSel_PortParCursor(q), (int)TS_PAR_M(q).chara, (int)sTsPar.st[0],
            (int)sTsPar.st[1], (int)sTsPar.st[2], (int)sTsPar.st[3], (unsigned)h, 10);

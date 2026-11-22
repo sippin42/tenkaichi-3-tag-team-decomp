@@ -56,7 +56,14 @@ static void load(void) {
 /* The saved value of a setting, or `def` when the file does not have it. */
 int Port_Setting(const char *name, int def) {
     int i, v = def;
+    extern int Port_NetMeshCopies(void); /* gs/net.c (part 186) */
 
+    /* A copy of a session of 4 (BT3_NET_PEERS=4, testing): the Tag Team menu's remembered choices (tt_*: each member's
+       grid cursor, form, colour; the stage, the music, the time, the branch / mode) are not this player's but their
+       defaults, so the four copies open the select in the same state. */
+    if (strncmp(name, "tt_", 3) == 0 && Port_NetMeshCopies()) {
+        return def;
+    }
     pthread_once(&sOnce, load);
     pthread_mutex_lock(&sLock);
     for (i = 0; i < sCount; i++) {

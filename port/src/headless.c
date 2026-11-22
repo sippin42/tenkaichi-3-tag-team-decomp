@@ -374,6 +374,17 @@ unsigned long long Port_NetDigest(void) {
     for (i = 0; i < sizeof(d); i++) { /* FNV-1a */
         h = (h ^ b[i]) * 0x100000001B3ull;
     }
+    {   /* (part 186) the online select's parallel picks (BT3_SEL_PAR, testing): the state of the 4 slots' choices, the
+           same on every copy (src/menu/menu_e_b.c); without that select the number is what it always was */
+        extern unsigned TeamSel_PortParHash(void);
+        extern int TeamSel_PortParFrame(void);
+        if (TeamSel_PortParFrame() >= 0) {
+            unsigned s = TeamSel_PortParHash();
+            for (i = 0; i < 4; i++) {
+                h = (h ^ (s >> (i * 8) & 0xFF)) * 0x100000001B3ull;
+            }
+        }
+    }
     return h;
 }
 

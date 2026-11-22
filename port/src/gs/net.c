@@ -2295,15 +2295,435 @@ int Port_HudSwap(void) {
     return forced || (pref && Port_NetActive() && sMe == 1);
 }
 
-/* Which player this copy plays in an online match (0 the host, 1 the one who joined). */
+/* Which player this copy plays in an online match (0 the host, 1 the one who joined; in a session of 4 copies its
+   slot 0..3, below). */
 int Port_NetMe(void) {
     return sMe;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * (part 186) A session of 4 copies on one machine, for the online 2 vs 2 (testing; ONLINE_4COPIES_RECON.md, "parte 186").
+ *
+ *   BT3_NET_PEERS=4          four copies instead of two (any other value is refused)
+ *   BT3_NET_SLOT=<k>         this copy's slot 0..3: 0 / 1 the leaders of team A / B, 2 / 3 their partners (the Tag Team's
+ *                            numbering, the parallel select's TS_PAR_M(q)). Its player is ALWAYS the local player 1 (the
+ *                            keyboard and the controller of padslot_p1), whatever the slot: the slot is given here (later
+ *                            by the lobby), never by choosing controller 2, 3 or 4.
+ *   BT3_NET_PORT_BASE=<p>    copy k listens on 127.0.0.1:p+k and talks to 127.0.0.1:p+j. Loopback only: nothing leaves
+ *                            the machine; no matchmaking service, no STUN, no relay.
+ * Each copy sends its player's input to the 3 others (a mesh; 16 blanks in every packet, as the 2 copies) and runs a
+ * blank only with the 4 inputs of that blank (lockstep; rollback with 3 others is a later part). Slot 0 is the "host":
+ * its input delay (BT3_NET_DELAY, default 2) is the one all four use. As the 2 copies' BT3_NET_HOST / JOIN, the four run
+ * in step from the first blank on (logos, title, ...), each with an identical copy of the save folder (BT3_SAVES) and of
+ * the settings (BT3_SETTINGS); the Tag Team menu's remembered choices (tt_*) are read as their defaults in such a
+ * session (plat_settings.c), so the select opens the same on all four. The game reads its 4 pads from here (plat_stub.c).
+ * Test hooks of the 2 copies kept: BT3_NET_SCRIPT (here 4 columns: 72 bytes a blank, the pads of slots 0..3; a copy
+ * plays its own slot's column), BT3_NET_LOSS, BT3_NET_LATENCY, BT3_TEST_APART; and BT3_NET_JITTER=<ms> (each packet
+ * held back a further random 0..ms: packets overtake each other). The check values (Port_NetDigest, the parallel
+ * select's state in it) travel in every input packet and are compared with each of the 3 others; BT3_TRACE_NETSEL=1
+ * prints the select's state hash at every blank. Without BT3_NET_PEERS none of this runs: the session of 2 is untouched
+ * (its packets, its code paths).
+ * ------------------------------------------------------------------------------------------------------------- */
+#define MESH_QUIET_NS 6000000000ull /* (QUIET_NS of the 2 copies, defined further down) */
+enum { MESH_MAX = 4, T_MESH_HELLO = 13, T_MESH_INPUT = 14, MESH_HEAD = 32, MESH_MODE = 4, MESH_QUEUE = 1024 };
+static int sMeshCopies = -1;                 /* BT3_NET_PEERS: 4, or 0 (not asked) */
+static struct sockaddr_in sMeshAddr[MESH_MAX];
+static uint8_t sMIn[MESH_MAX][RING][PAD];    /* [slot][blank % RING] */
+static uint32_t sMHave[MESH_MAX];            /* each slot's inputs known for blanks below this */
+static unsigned sMeshHeard, sMeshDone;       /* the slots heard from / known to have heard all the others */
+static int sMeshCfg, sMeshJitter, sMeshTrace;
+static SyncNote sMSync[MESH_MAX][SYNC_SLOTS]; /* each other copy's check values */
+static unsigned sMeshCompared, sMeshDiffer, sMeshPkts;
+static uint32_t sMeshApartAt;
+static struct { uint64_t due; int to, n; uint8_t data[MESH_HEAD + REDUNDANT * PAD]; } sMQ[MESH_QUEUE];
+static int sMQn;
+
+/* 4 while this program is a copy of a session of 4 (only the environment is read: safe from any thread). */
+int Port_NetMeshCopies(void) {
+    if (sMeshCopies < 0) {
+        const char *e = getenv("BT3_NET_PEERS");
+        sMeshCopies = e != NULL && atoi(e) == MESH_MAX ? MESH_MAX : 0;
+    }
+    return sMeshCopies;
+}
+
+static void mesh_raw(int to, const void *buf, int n) {
+    if (sendto(sSock, (const char *)buf, n, 0, (const struct sockaddr *)&sMeshAddr[to], sizeof(sMeshAddr[to])) != n) {
+        sStatErr++;
+    }
+}
+
+/* What the test line held back and is due now (in due order or not: with BT3_NET_JITTER packets overtake each other). */
+static void mesh_flush(void) {
+    uint64_t now = SDL_GetTicksNS();
+    int i = 0;
+    while (i < sMQn) {
+        if (sMQ[i].due <= now) {
+            mesh_raw(sMQ[i].to, sMQ[i].data, sMQ[i].n);
+            sMQ[i] = sMQ[--sMQn];
+        } else {
+            i++;
+        }
+    }
+}
+
+static void mesh_send(int to, const void *buf, int n) {
+    if (sLoss != 0 && (rand() % 100) < sLoss) {
+        return;
+    }
+    if ((sLatencyMs > 0 || sMeshJitter > 0) && n <= (int)sizeof(sMQ[0].data) && sMQn < MESH_QUEUE) {
+        uint64_t ms = (uint64_t)sLatencyMs + (sMeshJitter > 0 ? (uint64_t)(rand() % (sMeshJitter + 1)) : 0);
+        sMQ[sMQn].due = SDL_GetTicksNS() + ms * 1000000ull;
+        sMQ[sMQn].to = to;
+        sMQ[sMQn].n = n;
+        memcpy(sMQ[sMQn].data, buf, (size_t)n);
+        sMQn++;
+        return;
+    }
+    mesh_raw(to, buf, n);
+}
+
+static void mesh_hello(void) {
+    uint32_t h[8] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe, (uint32_t)sDelay, sRules};
+    int k;
+    for (k = 0; k < MESH_MAX; k++) {
+        if (k != sMe) {
+            mesh_send(k, h, (int)sizeof(h));
+        }
+    }
+}
+
+/* This copy's input of the last 16 blanks, with its newest sure check value, to each of the 3 others. */
+static void mesh_send_inputs(void) {
+    uint8_t pkt[MESH_HEAD + REDUNDANT * PAD];
+    uint32_t head[6], n = sMHave[sMe] < REDUNDANT ? sMHave[sMe] : REDUNDANT, i;
+    int k;
+
+    head[0] = MAGIC;
+    head[1] = T_MESH_INPUT;
+    head[2] = (uint32_t)sMe;
+    head[3] = sMHave[sMe] - n;
+    head[4] = n;
+    head[5] = sSyncOutTick;
+    memcpy(pkt, head, sizeof(head));
+    memcpy(pkt + 24, &sSyncOutValue, 8);
+    for (i = 0; i < n; i++) {
+        memcpy(pkt + MESH_HEAD + i * PAD, sMIn[sMe][(head[3] + i) % RING], PAD);
+    }
+    for (k = 0; k < MESH_MAX; k++) {
+        if (k != sMe) {
+            mesh_send(k, pkt, (int)(MESH_HEAD + n * PAD));
+        }
+    }
+}
+
+/* Takes what came: only from the 3 other copies' addresses, and only packets of a session of 4. 1 if anything did. */
+static int mesh_receive(void) {
+    uint8_t pkt[2048];
+    struct sockaddr_in from;
+    int got = 0, n, j;
+
+    mesh_flush();
+    for (;;) {
+        socklen_t fromLen = sizeof(from);
+        uint32_t magic, type;
+        n = (int)recvfrom(sSock, (char *)pkt, (int)sizeof(pkt), 0, (struct sockaddr *)&from, &fromLen);
+        if (n < 0) {
+            break;
+        }
+        if (n < 8) {
+            continue;
+        }
+        memcpy(&magic, pkt, 4);
+        memcpy(&type, pkt + 4, 4);
+        for (j = 0; j < MESH_MAX && !(j != sMe && same_addr(&from, &sMeshAddr[j])); j++) {
+        }
+        if (magic != MAGIC || j == MESH_MAX) {
+            continue;
+        }
+        if (type == T_MESH_HELLO && n >= 32) {
+            uint32_t v[8];
+            memcpy(v, pkt, sizeof(v));
+            if (v[2] != NET_VERSION || v[3] != (uint32_t)j || v[4] != MESH_MAX) {
+                fprintf(stderr, "bt3: net4: the copy on port %u is another version or another session (version %u, slot %u, %u copies)\n",
+                        (unsigned)ntohs(from.sin_port), (unsigned)v[2], (unsigned)v[3], (unsigned)v[4]);
+                exit(2);
+            }
+            got = 1;
+            sMeshHeard |= 1u << j;
+            if ((v[5] & 0xFu) == 0xFu) {
+                sMeshDone |= 1u << j;
+            }
+            if (j == 0 && sMe != 0 && !sMeshCfg) { /* the host's (slot 0's) choices */
+                sDelay = (int)v[6] < 0 ? 0 : (int)v[6] > 30 ? 30 : (int)v[6];
+                sRules = v[7];
+                sMeshCfg = 1;
+            }
+        } else if (type == T_MESH_INPUT && n >= MESH_HEAD) {
+            uint32_t head[6], i;
+            memcpy(head, pkt, sizeof(head));
+            if (head[2] != (uint32_t)j) {
+                continue;
+            }
+            got = 1;
+            sMeshPkts++;
+            sMeshHeard |= 1u << j;
+            sMeshDone |= 1u << j; /* (an input packet says its copy is past the greetings) */
+            if (head[5] != 0) { /* its check value for that blank: compared when this copy is sure of it too */
+                SyncNote *o = &sMSync[j][head[5] / SYNC_EVERY % SYNC_SLOTS];
+                o->tick = head[5];
+                memcpy(&o->value, pkt + 24, 8);
+            }
+            for (i = 0; i < head[4] && MESH_HEAD + (i + 1) * PAD <= (uint32_t)n; i++) {
+                if (head[3] + i >= sMHave[j]) {
+                    if (head[3] + i > sMHave[j]) {
+                        break; /* a gap: a later packet covers it */
+                    }
+                    memcpy(sMIn[j][(head[3] + i) % RING], pkt + MESH_HEAD + i * PAD, PAD);
+                    sMHave[j] = head[3] + i + 1;
+                }
+            }
+        }
+    }
+    return got;
+}
+
+static void mesh_at_exit(void) {
+    uint8_t pkt[MESH_HEAD + REDUNDANT * PAD];
+    uint32_t head[6], n = sMHave[sMe] < REDUNDANT ? sMHave[sMe] : REDUNDANT, i;
+    int k, r;
+
+    /* (the program ends, e.g. BT3_STOP_BLANKS: its latest input goes once more straight to each other copy, past the test
+       line, so that a copy waiting for this one's last blanks is not left waiting on a packet the test line dropped) */
+    head[0] = MAGIC;
+    head[1] = T_MESH_INPUT;
+    head[2] = (uint32_t)sMe;
+    head[3] = sMHave[sMe] - n;
+    head[4] = n;
+    head[5] = 0;
+    memcpy(pkt, head, sizeof(head));
+    memset(pkt + 24, 0, 8);
+    for (i = 0; i < n; i++) {
+        memcpy(pkt + MESH_HEAD + i * PAD, sMIn[sMe][(head[3] + i) % RING], PAD);
+    }
+    for (r = 0; r < 3; r++) {
+        for (k = 0; k < MESH_MAX; k++) {
+            if (k != sMe) {
+                mesh_raw(k, pkt, (int)(MESH_HEAD + n * PAD));
+            }
+        }
+    }
+    fprintf(stderr, "bt3: net4: slot %d: %u checks against the other 3 copies, %u differed%s; %u input packets taken\n", sMe, sMeshCompared,
+            sMeshDiffer, sMeshApartAt != 0 ? " (see above)" : "", sMeshPkts);
+}
+
+/* Connects the 4 copies: greetings to the 3 others until each copy has heard all the others (it says so in its
+   greeting, or by sending input). Waits two minutes at most. */
+static void mesh_start(void) {
+    const char *slot = getenv("BT3_NET_SLOT"), *base = getenv("BT3_NET_PORT_BASE");
+    struct sockaddr_in local;
+    uint64_t t0, last = 0;
+    int k, port = base != NULL ? atoi(base) : 0;
+    uint32_t i;
+
+    sMe = slot != NULL ? atoi(slot) : -1;
+    if (sMe < 0 || sMe >= MESH_MAX || port < 1024 || port > 65535 - MESH_MAX) {
+        fprintf(stderr, "bt3: net4: BT3_NET_PEERS=4 needs BT3_NET_SLOT=0..3 and BT3_NET_PORT_BASE=1024..%d\n", 65535 - MESH_MAX);
+        exit(2);
+    }
+    sMode = MESH_MODE;
+    sTick = 0;
+    memset(sMIn, 0, sizeof(sMIn));
+    memset(sMHave, 0, sizeof(sMHave));
+    memset(sMSync, 0, sizeof(sMSync));
+    memset(sSyncMine, 0, sizeof(sSyncMine));
+    sSyncOutTick = 0;
+    sSyncOutValue = 0;
+    sMeshHeard = sMeshDone = 0;
+    sMeshCfg = 0;
+    sMQn = 0;
+    sLoss = getenv("BT3_NET_LOSS") != NULL ? atoi(getenv("BT3_NET_LOSS")) : 0;
+    sLatencyMs = getenv("BT3_NET_LATENCY") != NULL ? atoi(getenv("BT3_NET_LATENCY")) : 0;
+    sMeshJitter = getenv("BT3_NET_JITTER") != NULL ? atoi(getenv("BT3_NET_JITTER")) : 0;
+    sMeshTrace = getenv("BT3_TRACE_NETSEL") != NULL && atoi(getenv("BT3_TRACE_NETSEL")) != 0;
+    sDelay = getenv("BT3_NET_DELAY") != NULL ? atoi(getenv("BT3_NET_DELAY")) : 2;
+    if (sDelay < 0) { sDelay = 0; }
+    if (sDelay > 30) { sDelay = 30; }
+    sRollMax = 0;
+    if (getenv("BT3_NET_SCRIPT") != NULL) {
+        sScript = fopen(getenv("BT3_NET_SCRIPT"), "rb");
+    }
+#ifdef _WIN32
+    {
+        WSADATA w;
+        u_long on = 1;
+        WSAStartup(MAKEWORD(2, 2), &w);
+        sSock = (int)socket(AF_INET, SOCK_DGRAM, 0);
+        ioctlsocket(sSock, FIONBIO, &on);
+    }
+#else
+    sSock = socket(AF_INET, SOCK_DGRAM, 0);
+    fcntl(sSock, F_SETFL, fcntl(sSock, F_GETFL, 0) | O_NONBLOCK);
+#endif
+    for (k = 0; k < MESH_MAX; k++) {
+        memset(&sMeshAddr[k], 0, sizeof(sMeshAddr[k]));
+        sMeshAddr[k].sin_family = AF_INET;
+        sMeshAddr[k].sin_addr.s_addr = htonl(INADDR_LOOPBACK); /* (127.0.0.1 only: nothing goes out of the machine) */
+        sMeshAddr[k].sin_port = htons((uint16_t)(port + k));
+    }
+    local = sMeshAddr[sMe];
+    if (bind(sSock, (struct sockaddr *)&local, sizeof(local)) != 0) {
+        fprintf(stderr, "bt3: net4: cannot use 127.0.0.1:%d\n", port + sMe);
+        exit(2);
+    }
+    if (getenv("BT3_NET_ROLLBACK") != NULL) {
+        fprintf(stderr, "bt3: net4: BT3_NET_ROLLBACK is not for a session of 4 yet: lockstep\n");
+    }
+    fprintf(stderr, "bt3: net4: slot %d of 4 on 127.0.0.1:%d, waiting for the other 3 copies (ports %d..%d)...\n", sMe, port + sMe, port, port + MESH_MAX - 1);
+    t0 = SDL_GetTicksNS();
+    for (;;) {
+        uint64_t now = SDL_GetTicksNS();
+        if (now - last > 50000000ull) {
+            mesh_hello();
+            last = now;
+        }
+        mesh_receive();
+        if ((sMeshHeard | 1u << sMe) == 0xFu && (sMe == 0 || sMeshCfg) && (sMeshDone | 1u << sMe) == 0xFu) {
+            break;
+        }
+        if (now - t0 > 120000000000ull) {
+            fprintf(stderr, "bt3: net4: not all 4 copies answered in two minutes (heard %x, ready %x)\n", sMeshHeard, sMeshDone);
+            exit(2);
+        }
+        SDL_Delay(2);
+    }
+    mesh_hello(); /* (once more with every slot heard: a copy that waits for this one's word goes on) */
+    /* the blanks before any input can have arrived (0 .. delay) are idle for all four */
+    for (k = 0; k < MESH_MAX; k++) {
+        for (i = 0; i <= (uint32_t)sDelay; i++) {
+            memcpy(sMIn[k][i], kIdle, PAD);
+        }
+        if (k == sMe || sMHave[k] < (uint32_t)sDelay + 1) {
+            sMHave[k] = (uint32_t)sDelay + 1;
+        }
+    }
+    atexit(mesh_at_exit);
+    fprintf(stderr, "bt3: net4: the 4 copies are connected (%u ms); slot %d, input delay %d blanks (slot 0's), lockstep%s\n",
+            (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull), sMe, sDelay, sLoss || sLatencyMs || sMeshJitter ? "; test line: loss / latency / jitter" : "");
+}
+
+/* The local player's input of this blank (the local player 1, whatever the slot), for the blank `delay` later. */
+static void mesh_sample(unsigned tick) {
+    uint8_t mine[PAD];
+    uint32_t at = (uint32_t)tick + (uint32_t)sDelay;
+
+    if (at < sMHave[sMe]) {
+        return;
+    }
+    memcpy(mine, kIdle, PAD);
+    if (sScript != NULL) {
+        uint8_t all[MESH_MAX * PAD];
+        if (fseek(sScript, (long)tick * MESH_MAX * PAD, SEEK_SET) == 0 && fread(all, 1, sizeof(all), sScript) == sizeof(all)) {
+            memcpy(mine, all + sMe * PAD, PAD);
+        }
+    } else if (!Port_PadRead(0, mine)) {
+        memcpy(mine, kIdle, PAD);
+    }
+    memcpy(sMIn[sMe][at % RING], mine, PAD);
+    sMHave[sMe] = at + 1;
+}
+
+/* Every blank up to `sure` ran with all four real inputs (lockstep: all of them): the next check value to send, and
+   the other copies' that can be compared now. */
+static void mesh_sync_check(uint32_t sure, unsigned tick) {
+    uint32_t at = sure - sure % SYNC_EVERY;
+    int j, k;
+
+    if (at != 0 && sSyncMine[at / SYNC_EVERY % SYNC_SLOTS].tick == at) {
+        sSyncOutTick = at;
+        sSyncOutValue = sSyncMine[at / SYNC_EVERY % SYNC_SLOTS].value;
+    }
+    if (getenv("BT3_TEST_APART") != NULL && tick == (unsigned)atoi(getenv("BT3_TEST_APART"))) {
+        sSyncOutValue ^= 1; /* testing: from that blank on this copy claims another game than it has, once */
+    }
+    for (j = 0; j < MESH_MAX; j++) {
+        for (k = 0; j != sMe && k < SYNC_SLOTS; k++) {
+            SyncNote *o = &sMSync[j][k];
+            if (o->tick != 0 && o->tick <= sure) {
+                const SyncNote *m = &sSyncMine[k];
+                uint32_t was = o->tick;
+                o->tick = 0;
+                if (m->tick != was) {
+                    continue;
+                }
+                sMeshCompared++;
+                if (m->value != o->value) {
+                    sMeshDiffer++;
+                    if (sMeshApartAt == 0 || sMeshDiffer <= 8) {
+                        fprintf(stderr, "bt3: net4: this copy (slot %d) and slot %d's differ at blank %u (%016llx, %016llx)\n", sMe, j, (unsigned)was,
+                                (unsigned long long)m->value, (unsigned long long)o->value);
+                    }
+                    if (sMeshApartAt == 0) {
+                        sMeshApartAt = was;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* A blank of a copy of 4: its input out, and on only with all 4 inputs of this blank. */
+static void mesh_tick(unsigned tick) {
+    uint64_t t0, last;
+    int k;
+
+    mesh_sample(tick);
+    mesh_send_inputs();
+    mesh_receive();
+    t0 = last = SDL_GetTicksNS();
+    for (;;) {
+        uint64_t now = SDL_GetTicksNS();
+        for (k = 0; k < MESH_MAX && (k == sMe || sMHave[k] > tick); k++) {
+        }
+        if (k == MESH_MAX) {
+            break;
+        }
+        if (now - last > 4000000ull) {
+            mesh_send_inputs(); /* (another copy may be waiting for a packet that was lost) */
+            last = now;
+        }
+        if (!mesh_receive()) {
+            SDL_DelayNS(200000);
+        }
+        if (now - t0 > MESH_QUIET_NS) {
+            fprintf(stderr, "bt3: net4: nothing from slot %d for %u s at blank %u: the session ends\n", k, (unsigned)(MESH_QUIET_NS / 1000000000ull), tick);
+            exit(2);
+        }
+    }
+    sync_note(tick); /* (nothing is guessed: every blank is sure when it begins) */
+    mesh_sync_check(tick, tick);
+    if (sMeshTrace) {
+        extern unsigned TeamSel_PortParHash(void); /* src/menu/menu_e_b.c: the parallel select's state (BT3_SEL_PAR) */
+        extern int TeamSel_PortParFrame(void);
+        int frame = TeamSel_PortParFrame();
+        if (frame >= 0) {
+            printf("bt3: net4: blank %u selpar frame %d hash %08x\n", tick, frame, TeamSel_PortParHash());
+        }
+    }
 }
 
 int Port_NetActive(void) {
     if (sMode < 0) { /* first asked: connected from the start if the environment says so */
         const char *host = getenv("BT3_NET_HOST"), *join = getenv("BT3_NET_JOIN"), *watch = getenv("BT3_NET_SPECTATE");
         sMode = 0;
+        if (getenv("BT3_NET_PEERS") != NULL) { /* (part 186) a session of 4 copies by loopback, testing */
+            if (Port_NetMeshCopies() != MESH_MAX) {
+                fprintf(stderr, "bt3: net4: BT3_NET_PEERS=%s: only 4 is known\n", getenv("BT3_NET_PEERS"));
+                exit(2);
+            }
+            mesh_start();
+            return 1;
+        }
         if (host != NULL || join != NULL || watch != NULL) {
             sSession = getenv("BT3_NET_SESSION") != NULL;
             net_start(host != NULL ? 1 : join != NULL ? 2 : 3, host, join != NULL ? join : watch);
@@ -2841,6 +3261,10 @@ void Port_NetBeginTick(unsigned tick) {
         return;
     }
     sTick = tick;
+    if (sMode == MESH_MODE) { /* (part 186) a copy of a session of 4 */
+        mesh_tick(tick);
+        return;
+    }
     if (sMode == 3) {
         spec_tick(tick);
         return;
@@ -2914,6 +3338,10 @@ void Port_NetBeginTick(unsigned tick) {
 
 /* What the game reads for a pad during this blank. */
 void Port_NetInput(int player, unsigned char *data) {
+    if (sMode == MESH_MODE) { /* (part 186) the 4 slots' input: this copy's own and the 3 others' */
+        memcpy(data, player >= 0 && player < MESH_MAX && sTick < sMHave[player] ? sMIn[player][sTick % RING] : kIdle, PAD);
+        return;
+    }
     if (sMode == 3) { /* a spectator: both players' input as the host has it */
         memcpy(data, player >= 0 && player < 2 && sTick < sLogN ? sLog + ((size_t)sTick * 2 + (size_t)player) * PAD : kIdle, PAD);
         return;
@@ -2946,7 +3374,7 @@ int Port_NetView(void) {
     if (forced >= 0) {
         return forced & 1;
     }
-    return Port_NetActive() ? (sMode == 3 ? (sSpecView == 2 ? -1 : sSpecView) : sMe) : -1;
+    return Port_NetActive() ? (sMode == 3 ? (sSpecView == 2 ? -1 : sSpecView) : sMode == MESH_MODE ? (sMe & 1) : sMe) : -1;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------

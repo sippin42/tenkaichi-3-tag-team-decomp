@@ -572,7 +572,8 @@ int scePad2Read(int socket, unsigned char *data) {
         }
         Port_LagMark('R');
     }
-    if (Port_NetActive() && socket >= 2) { /* (part 122: online carries two pads; players 3 / 4 are idle there) */
+    extern int Port_NetMeshCopies(void); /* gs/net.c (part 186): a session of 4 copies carries all four pads */
+    if (Port_NetActive() && socket >= 2 && !Port_NetMeshCopies()) { /* (part 122: online carries two pads; players 3 / 4 are idle there) */
         static const unsigned char idle[18] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
         memcpy(data, idle, 18);
         n = 18;
