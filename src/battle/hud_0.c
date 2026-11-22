@@ -562,6 +562,23 @@ s32 PauseMenu_PortTestDue(void) {
     return 1;
 }
 
+/* (part 192) port/src/bt3_ttrec.c: a Tag Team replay whose recording is over while its fight goes on opens the pause
+   menu on controller `pad` as START opens it (btl_seq.c BtlSeqFight_Update) or a pulled-out pad does (hud_e_d.c): the
+   pause and its menu flags, the voices and sounds paused. 1 when it opened it now (0: the menu is already open). */
+s32 PauseMenu_PortOpen(s32 pad) {
+    extern void BtlPause_SetPad(s32 pad);
+    extern void Adx_PauseSeVoice(void);
+    extern void Snd_SetPause(s32 a, s32 b);
+    if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE_MENU) {
+        return 0;
+    }
+    BtlPause_SetPad(pad);
+    Battle_GetWork()->flags |= BATTLE_FLAG_PAUSE_MENU | BATTLE_FLAG_PAUSE;
+    Adx_PauseSeVoice();
+    Snd_SetPause(4, 1);
+    return 1;
+}
+
 static BtlMenuItem *PauseMenu_PortTestItem(BtlMenu *menu) {
     extern int printf(const char *, ...);
     extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_FromDataCenter(void);

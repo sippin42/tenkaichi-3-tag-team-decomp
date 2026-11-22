@@ -35,6 +35,14 @@
 
 #define TTREC_FIGHTERS 6
 #define TTREC_VERSION 2 /* (part 150: 2 adds the twister's draw count per tick; 1 is refused) */
+/* (part 192) Format 3 = format 2 + the fight's team table in the header (an uneven table: 1 vs 5, 1 vs 4, 2 vs 4,
+   BT3_TEAMS): per fighter slot[f][8] = the match layout's team of slot f (0 A, 1 B, -1 no fighter: what
+   Bt3Match_SetRuntimeTeams takes) and slot[f][9] = 0x1000000 | team | side << 8 | member << 16 (the table the fight was
+   played with, Bt3TagTeam_Team / _Side / _Member, checked at a playback's first tick); header flag 0x80. Only a fight
+   with an uneven table is written as format 3: every other fight is written exactly as before (format 2, those words 0),
+   so the files of the parity rule and the tests that compare their bytes are unchanged. Both formats are played. */
+#define TTREC_VERSION_TEAMS 3
+#define TTREC_VERSION_OK(v) ((v) == TTREC_VERSION || (v) == TTREC_VERSION_TEAMS)
 #define TTREC_CAP_SECONDS 480
 #define TTREC_MAX_TICKS (TTREC_CAP_SECONDS * 30 * 2) /* 480 s at 30 ticks a second, twice over for frozen time */
 #define TTREC_TICK 140
@@ -43,6 +51,8 @@
 /* the game's and the port's functions read here (all read only) */
 extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_Ffa(void), Bt3TagTeam_Absent(int f), Bt3TagTeam_RealFighterCount(void);
 extern int Bt3TagTeam_Uneven(void); /* (part 162) */
+extern int Bt3TagTeam_Team(int f), Bt3TagTeam_Side(int f), Bt3TagTeam_Member(int f); /* (part 192) */
+extern int Bt3Match_TeamOf(int f);
 extern int Bt3TagTeam_GetOpponent(int f);
 extern int Bt3Match_Active(void), Bt3Match_FromEnv(void), Bt3Match_Present(int f), Bt3Match_Pad(int f), Bt3Match_IsHuman(int f);
 extern int Bt3Match_Chara(int f), Bt3Match_Costume(int f), Bt3Match_NoAi(int f), Bt3Match_CpuSetting(void);
@@ -240,6 +250,8 @@ static int sPlayFromDc;   /* (part 154) it was chosen in the Data Center's Tag T
 static int sPlayAgain;    /* (part 166) "Fight Again" was picked in the viewer: 1 picked, 2 the battle restarted (viewer off) */
 static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames; /* (the viewer, below) */
 static int sViewHide;     /* (part 187) SELECT hid the viewer's line (for the rest of the run: not reset by a new replay) */
+static int sViewSide;     /* (part 192) the followed fighter's side (the team table: 1 vs 5 has team B on fighters 2 / 4) */
+static int sPlayEndSaid;  /* (part 192) the end pause was announced (once per playback) */
 static int sBattleNo, sRec0Battle = -1, sCanSave; /* (part 154) battles left; the one sRec[0] was recorded in; it may be saved */
 static int sDcOn;         /* (part 154) the Data Center's replay list is up (its overlay, gs/ui.cpp) */
 static int sTasNoRec;     /* (part 174) a TAS state was loaded in this battle: nothing is recorded until it is left */
@@ -366,8 +378,9 @@ static int TtRec_PlayParse(int n, const char *what) {
         return 0;
     }
     ver = (int)get32(sPlay + 8);
-    if (ver != TTREC_VERSION || get32(sPlay + 16) != TTREC_TICK) {
-        printf("bt3: ttrec: playback: %s has format %d, this build plays format %d only: REFUSED%c", what, ver, TTREC_VERSION, 10);
+    if (!TTREC_VERSION_OK(ver) || get32(sPlay + 16) != TTREC_TICK) {
+        printf("bt3: ttrec: playback: %s has format %d, this build plays formats %d and %d only: REFUSED%c", what, ver, TTREC_VERSION,
+               TTREC_VERSION_TEAMS, 10);
         return 0;
     }
     sPlayHsize = (int)get32(sPlay + 12);
@@ -395,8 +408,22 @@ static int TtRec_PlayParse(int n, const char *what) {
     sPlayBad = 0;
     sPlayEnd = -1;
     sPlayTick = 0;
+    sPlayEndSaid = 0;
     printf("bt3: ttrec: playback of %s: %d ticks, %d fighters, flags 0x%X%s%c", what, sPlayCount, (int)get32(sPlay + 48),
            get32(sPlay + 24), (get32(sPlay + 24) & 4) ? " (truncated recording)" : "", 10);
+    if (ver == TTREC_VERSION_TEAMS) { /* (part 192) */
+        int f;
+        printf("bt3: ttrec: playback: the recording's team table (format 3):");
+        for (f = 0; f < TTREC_FIGHTERS; f++) {
+            uint32_t t = get32(sPlay + 120 + f * 40 + 36);
+            if ((int)get32(sPlay + 120 + f * 40 + 32) < 0) {
+                printf(" %d=-", f);
+            } else {
+                printf(" %d=%c%d", f, ((t >> 8) & 0xFF) ? 'B' : 'A', (int)((t >> 16) & 0xFF));
+            }
+        }
+        printf("%c", 10);
+    }
     return 1;
 }
 
@@ -576,6 +603,7 @@ void Bt3TtRec_ViewerKeys(void) {
             TtRec_ViewerStep(1);
         }
     }
+    sViewSide = Bt3TagTeam_Side(sViewF);
     if (BtlChars_PortRecInfo() & 2) { /* (the game's pause) */
         return;
     }
@@ -594,6 +622,7 @@ void Bt3TtRec_ViewerKeys(void) {
                                     controls line, SELECT; kept for the rest of the run) */
         sViewHide = !sViewHide;
     }
+    sViewSide = Bt3TagTeam_Side(sViewF);
 }
 /* The line the viewer shows (gs/ui.cpp, the window's thread: plain numbers only). 0 when there is no viewer. */
 int Bt3TtRec_ViewerText(char *text, int size, int *oosTick) {
@@ -606,7 +635,7 @@ int Bt3TtRec_ViewerText(char *text, int size, int *oosTick) {
         text[0] = 0;
     } else {
         snprintf(text, (size_t)size, "REPLAY   Fighter %d (team %c)   %d:%02d%s   L1 / R1: fighter   START: pause   R2: 2x   SELECT: hide",
-                 sViewF, (sViewF & 1) ? 'B' : 'A', s / 60, s % 60, sViewFast ? "   2x" : "");
+                 sViewF, sViewSide ? 'B' : 'A', s / 60, s % 60, sViewFast ? "   2x" : ""); /* (part 192: the table's side) */
     }
     *oosTick = sPlayOos;
     return 1;
@@ -723,6 +752,13 @@ static void TtRec_TakeHeader(TtRec *r) {
         s[6] = BtlChar_PortRecCtrl(f);
         s[7] = Bt3TagTeam_Absent(f);
         s[8] = s[9] = 0;
+        if (Bt3TagTeam_Uneven()) { /* (part 192, format 3) the team table: the match layout's team and the table itself */
+            s[8] = Bt3Match_Present(f) ? Bt3Match_TeamOf(f) : -1;
+            s[9] = 0x1000000 | (Bt3TagTeam_Team(f) & 0xFF) | (Bt3TagTeam_Side(f) & 0xFF) << 8 | (Bt3TagTeam_Member(f) & 0xFF) << 16;
+        }
+    }
+    if (Bt3TagTeam_Uneven()) {
+        r->flags |= 0x80; /* (part 192) an uneven team table (format 3) */
     }
     r->rules[0] = Bt3NewMech_On();
     r->rules[1] = Bt3NewMech_ReviveOn();
@@ -765,7 +801,7 @@ static int TtRec_Header(TtRec *r, unsigned char *h) {
     textPad = (textLen + 3) & ~3;
     memset(h, 0, TTREC_HEADER_FIXED + 4 + textPad);
     memcpy(h, "BT3TTRP", 8);
-    put32(h + 8, TTREC_VERSION);
+    put32(h + 8, (r->flags & 0x80) ? TTREC_VERSION_TEAMS : TTREC_VERSION); /* (part 192: 3 only with an uneven team table) */
     put32(h + 12, (uint32_t)(TTREC_HEADER_FIXED + 4 + textPad));
     put32(h + 16, TTREC_TICK);
     put32(h + 20, (uint32_t)r->count);
@@ -877,6 +913,38 @@ static int TtRec_SetupDiff(const unsigned char *a, const unsigned char *b) {
     return -1;
 }
 
+/* (part 192, the user: "deberia abrirte el menu de pausa como lo hace el juego en las replays normales") 1 when the viewer
+   plays a recording that has nothing more to play while its fight goes on: its last recorded tick was played (a truncated
+   recording: the 480 s cap, a cut Lab movie), or the playback stopped at a difference (a recording of another build) or
+   was refused at its first tick. Before, the fight then went on live with the players' fighters standing (part 187). */
+static int TtRec_PlayOver(void) {
+    static int off = -1;
+    if (off < 0) { /* (testing) BT3_TEST_NO_ENDPAUSE=1: as before part 192 (the fight goes on live, the players standing) */
+        off = getenv("BT3_TEST_NO_ENDPAUSE") != 0 && getenv("BT3_TEST_NO_ENDPAUSE")[0] == '1';
+    }
+    return !off && sPlayMode == 1 && sPlayFight == 1 && sPlayAgain == 0 && Bt3TtRec_ViewerOn() && !BattleReplay_IsActive() &&
+           (sPlayStopped || (sCur != 0 && sCur->playback && sCur->count >= sPlayCount));
+}
+
+/* (part 192) The fight state's iteration after the recording's end, at the loop's top (before anything of the iteration
+   runs, so no live fight frame is played): the replay's own pause menu opens on controller 1, as START opens it (hud_0.c
+   PauseMenu_GetMenu: "Continue Replay / End Replay" for a Data Center replay, the "View Replay" pause after a fight). Its
+   items leave as they always do; "Continue Replay" closes it and it opens again at the next iteration: there is nothing
+   to continue. */
+static void TtRec_EndPause(void) {
+    extern int PauseMenu_PortOpen(int pad); /* src/battle/hud_0.c: 1 when it opened it now */
+    if (!sPlayStopped) {
+        sPlayStopped = 1;
+        printf("bt3: ttrec: playback: the recording ends at tick %d%s; the fight goes on without it%c", sPlayCount,
+               (get32(sPlay + 24) & 4) ? " (a truncated recording)" : "", 10);
+    }
+    if (PauseMenu_PortOpen(0) && !sPlayEndSaid) {
+        sPlayEndSaid = 1;
+        printf("bt3: ttrec: viewer: the recording is over (%d of %d ticks played): the replay's pause menu is open (Continue "
+               "Replay opens it again)%c", sCur != 0 && sCur->playback ? sCur->count : 0, sPlayCount, 10);
+    }
+}
+
 /* Top of each battle iteration (battle.c Battle_Loop, after a restart was handled). */
 void Bt3TtRec_LoopTop(void) {
     int info, st, fight, tick;
@@ -903,18 +971,11 @@ void Bt3TtRec_LoopTop(void) {
     if (!Bt3TagTeam_Enabled() || !fight) {
         return;
     }
-    if (Bt3TagTeam_Uneven()) {
-        /* (part 162, MV2) a fight of an uneven team table (1 vs 5 / 1 vs 4 / BT3_TEAMS) is NOT recorded: this format's header
-           has no team table, so its replay would rebuild the parity rule's teams and play another fight. The header must
-           store the table first (the user's decision; MANY_VS_ONE_RECON.md section 9: slot[f][8..9] and a TTREC_VERSION
-           bump). "View Replay Data" / "Save Replay Data" then have no Tag Team recording of this fight. */
-        static int said;
-        if (!said) {
-            said = 1;
-            printf("bt3: ttrec: this fight is not recorded: its team table is not the parity rule's (1 vs 5 / 1 vs 4), which "
-                   "the replay format cannot store yet%c", 10);
-        }
-        return;
+    /* (part 192) A fight of an uneven team table (1 vs 5 / 1 vs 4 / 2 vs 4 / BT3_TEAMS) is recorded too (part 162 left it
+       out: the header had no team table): its header stores the table (format 3, TtRec_TakeHeader). */
+    if (st == 3 && TtRec_PlayOver()) {
+        TtRec_EndPause(); /* (part 192) the recording is over before the fight: the replay's pause menu */
+        info = BtlChars_PortRecInfo();
     }
     tick = !(info & 2) && ((info & 1) || st == 2 || st == 3);
     if (!tick) {
@@ -961,6 +1022,17 @@ void Bt3TtRec_LoopTop(void) {
                                (int)get32(sPlay + 120 + f * 40 + 4), 10);
                         sPlayStopped = 1; sPlayEnd = 0;
                         break;
+                    }
+                }
+                /* (part 192) the team table: format 3's must be this fight's; format 2 was recorded with the parity rule */
+                for (f = 0; f < TTREC_FIGHTERS && !sPlayStopped; f++) {
+                    uint32_t want = get32(sPlay + 8) == TTREC_VERSION_TEAMS ? get32(sPlay + 120 + f * 40 + 36) : 0;
+                    uint32_t now = Bt3TagTeam_Uneven() ? 0x1000000 | (Bt3TagTeam_Team(f) & 0xFF) | (Bt3TagTeam_Side(f) & 0xFF) << 8 |
+                                                          (Bt3TagTeam_Member(f) & 0xFF) << 16 : 0;
+                    if (want != now) {
+                        printf("bt3: ttrec: playback REFUSED: fighter %d's team / side / member is 0x%06X, the recording's 0x%06X "
+                               "(0 = the parity rule): another team table%c", f, now & 0xFFFFFF, want & 0xFFFFFF, 10);
+                        sPlayStopped = 1; sPlayEnd = 0;
                     }
                 }
             }
@@ -1302,7 +1374,7 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
     }
     n = (int)fread(h, 1, sizeof(h), fp);
     fclose(fp);
-    if (n < TTREC_HEADER_FIXED + 4 || memcmp(h, "BT3TTRP", 8) != 0 || get32(h + 8) != TTREC_VERSION || get32(h + 16) != TTREC_TICK) {
+    if (n < TTREC_HEADER_FIXED + 4 || memcmp(h, "BT3TTRP", 8) != 0 || !TTREC_VERSION_OK((int)get32(h + 8)) || get32(h + 16) != TTREC_TICK) {
         sDcInfo[slot].state = 2;
         snprintf(sDcInfo[slot].line, sizeof(sDcInfo[slot].line), "Format %d: this version cannot play it",
                  n >= 12 && memcmp(h, "BT3TTRP", 8) == 0 ? (int)get32(h + 8) : 0);
@@ -1310,17 +1382,22 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
     }
     for (f = 0; f < TTREC_FIGHTERS; f++) {
         const unsigned char *s = h + 120 + f * 40;
-        int chara = (int)get32(s + 12);
+        int chara = (int)get32(s + 12), side = f & 1, member = f / 2;
         if (!get32(s)) {
             continue;
         }
-        sideN[f & 1]++;
+        if (get32(h + 8) == TTREC_VERSION_TEAMS) { /* (part 192) format 3: the fight's own team table (1 vs 5: B on 2 / 4) */
+            side = (int)((get32(s + 36) >> 8) & 0xFF) != 0;
+            member = (int)((get32(s + 36) >> 16) & 0xFF);
+            member = member < 0 || member > 4 ? 4 : member;
+        }
+        sideN[side]++;
         if (get32(s + 8)) {
             players++;
         } else {
             cpus++;
         }
-        chara10[(f & 1) * 5 + f / 2] = chara >= 0 && chara < 0xA4 ? chara : 0xA4;
+        chara10[side * 5 + member] = chara >= 0 && chara < 0xA4 ? chara : 0xA4;
     }
     {   /* (part 155) the chips from the header's battle setup, as the game's own replays have them (its sides' members in
            order: member m of side s is fighter s + 2 m). The match setup's characters above are only a fallback: a fight of
@@ -1336,6 +1413,13 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
             for (m = 0; m < 5; m++) {
                 int f = s + 2 * m, chara = (int)get32(side + 4 + m * 0x64);
                 int here = m < count && (f >= TTREC_FIGHTERS || get32(h + 120 + f * 40) != 0);
+                if (get32(h + 8) == TTREC_VERSION_TEAMS) { /* (part 192) format 3: member m of side s by the header's table */
+                    int g;
+                    for (g = 0, here = 0; g < TTREC_FIGHTERS; g++) {
+                        uint32_t t = get32(h + 120 + g * 40 + 36);
+                        here |= m < count && get32(h + 120 + g * 40) != 0 && (int)((t >> 8) & 0xFF) == s && (int)((t >> 16) & 0xFF) == m;
+                    }
+                }
                 chara10[s * 5 + m] = here && chara >= 0 && chara < 0xA4 ? chara : 0xA4;
             }
         }
@@ -1426,7 +1510,7 @@ static int TtRec_LoadPath(const char *path, const char *what, int exact) {
     }
     n = TtRec_PlayRead(fp);
     fclose(fp);
-    if (exact && (n < TTREC_HEADER_FIXED + 4 || memcmp(sPlay, "BT3TTRP", 8) != 0 || (int)get32(sPlay + 8) != TTREC_VERSION ||
+    if (exact && (n < TTREC_HEADER_FIXED + 4 || memcmp(sPlay, "BT3TTRP", 8) != 0 || !TTREC_VERSION_OK((int)get32(sPlay + 8)) ||
                   get32(sPlay + 16) != TTREC_TICK || (int)get32(sPlay + 12) + (int)get32(sPlay + 20) * TTREC_TICK > n)) {
         printf("bt3: ttrec: %s %s is not a whole recording of this format: refused%c", what, path, 10);
         PortTas_Say("The movie file is damaged or of another format: not played");
@@ -1455,6 +1539,22 @@ static int TtRec_LoadPath(const char *path, const char *what, int exact) {
     if (matched) { /* the fight's 6 slots (the Tag Team menu's, or a test's BT3_MATCH) */
         Bt3Match_SetRuntime(ctrl, chara, costume, (int)get32(sPlay + 424));
         Bt3Match_SetRuntimeFfa((int)get32(sPlay + 388));
+        if (get32(sPlay + 8) == TTREC_VERSION_TEAMS) { /* (part 192) format 3: the fight's team layout (1 vs 5, 1 vs 4, 2 vs 4) */
+            extern void Bt3Match_SetRuntimeTeams(const int *team);
+            int team[TTREC_FIGHTERS];
+            for (f = 0; f < TTREC_FIGHTERS; f++) {
+                team[f] = (int)get32(sPlay + 120 + f * 40 + 32);
+            }
+            Bt3Match_SetRuntimeTeams(team);
+        }
+        {   /* (part 192) the fight's team table from that layout: a replay loaded here does not go through the battle setup's
+               BattleSetup_FinishEx (its setup is the header's), where a fight's table is built; with the parity rule this
+               gives the identity table it already had */
+            extern void Bt3TagTeam_BuildTeams(void);
+            if (get32(sPlay + 8) == TTREC_VERSION_TEAMS || Bt3TagTeam_Uneven()) { /* (format 2 with the parity table: untouched) */
+                Bt3TagTeam_BuildTeams();
+            }
+        }
     } else if (!Bt3TagTeam_Enabled()) { /* (a Tag Team fight of the setting alone: it needs the setting on) */
         printf("bt3: ttrec: playback: %s was a Tag Team fight without a match setup: turn Tag Team on to play it%c", what, 10);
         if (exact) {
