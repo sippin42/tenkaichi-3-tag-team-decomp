@@ -1307,6 +1307,19 @@ static void TeamSel_PortV1PartnerPass(void) {
     MFlashRef ref;
     s32 side, k;
 
+    if (gTeamSel->faceMask != 0) {
+        /* (part 184, the user: the stage names sat behind their plate) while the portraits are hidden (the stage / music
+           choice and the way back to the teams) every bar is off (TeamSel_PortV1Bars: faceMask), so there is nothing to
+           draw; and the pass would draw again the movie's unnamed shapes, which it does not hide: the dark plate behind
+           the stage's name, over the name. The leaders' places still go back for the next frame. */
+        for (side = 0; side < TEAMSEL_SIDES; side++) {
+            for (k = 0; k < 4; k++) {
+                Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][k], &ref);
+                Flash_ClipSetOffset(flash, &ref, 0, 0);
+            }
+        }
+        return;
+    }
     if (count > 160) {
         count = 160;
     }
