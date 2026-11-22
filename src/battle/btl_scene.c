@@ -382,6 +382,59 @@ s32 BtlScene_IsAnyCharStopped(void) {
     return result;
 }
 
+#ifdef PORT
+/* (part 189, the user's 3 vs 3 replay: fighter 0's ki blasts stayed in its hand, unseen and hitting nobody, while fighters 4
+   and 5 ran a connected throw) BtlScene_IsAnyCharStopped for the effects of one fighter object: "any fighter stopped" stops
+   every ki blast, ki disc, ki bomb and thrown ki object, and their charge glow (effect kind 0). In the console's 1 vs 1 a
+   hit-stop stops both fighters, so it is the same thing; with Tag Team a connected sequence's cinematic (a throw or rush that
+   connected, btl_char_mgr.c BtlChars_UpdateFreeze, sub-step 6b) stops only the members of that sequence, and the others
+   fight on -- but their blasts were stopped too: not moved, no particles emitted (nothing drawn), no hit record (they hit
+   nobody), for as long as the pair's hit-stop lasted (frames 513..549 and 566..600 of the user's fight). Now a fighter
+   stopped as a member of a connected sequence stops only the effects of that sequence's members; a fighter stopped in no
+   sequence (a pre-cinematic, which stops everyone else; a plain hit-stop, which stops everyone but the hitter) stops every
+   effect, as before; so does the pause and a rush of a fighter without a partner (the rule above). Another object (not a
+   fighter's: a summon) and Tag Team off: the console's rule. Game state only (deterministic). BT3_NO_PAIRFREEZEFX=1
+   (testing): the old rule. */
+s32 BtlScene_PortAnyStoppedFor(s32 objId) {
+    extern s32 BtlChar_GetCount(void);
+    extern void *BtlChar_Get(s32 i);
+    extern s32 BtlChar_IsFrozen(void *chr);
+    extern int Bt3TagTeam_FighterOfObj(int objId), Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_SeqPartner(int i);
+    extern int Bt3TagTeam_SeqMask(int i), Bt3TagTeam_InSeqWith(int a, int b);
+    extern char *getenv(const char *);
+    static s32 old = -1;
+    s32 own, i, result = 0;
+
+    if (old < 0) {
+        old = getenv("BT3_NO_PAIRFREEZEFX") != NULL;
+    }
+    if (!Bt3TagTeam_Enabled() || old) {
+        return BtlScene_IsAnyCharStopped();
+    }
+    own = Bt3TagTeam_FighterOfObj(objId);
+    if (own < 0 || own >= TT_FIGHTER_MAX) {
+        return BtlScene_IsAnyCharStopped();
+    }
+    if (Battle_GetWork()->flags & BATTLE_FLAG_PAUSE) {
+        result = 1;
+    }
+    for (i = 0; i < BtlChar_GetCount() && !result; i++) {
+        if (i >= TT_FIGHTER_MAX) {
+            result = BtlScene_IsAnyCharStopped(); /* (more fighters than the sequence tables: the console's rule) */
+            break;
+        }
+        if (BtlChar_IsFrozen(BtlChar_Get(i)) &&
+            (Bt3TagTeam_SeqMask(i) == 0 || i == own || Bt3TagTeam_InSeqWith(i, own))) {
+            result = 1;
+        }
+        if (BtlCharApi_IsInRushSequence(Bt3TagTeam_GetRealObjId(i)) && Bt3TagTeam_SeqPartner(i) < 0) {
+            result = 1;
+        }
+    }
+    return result;
+}
+#endif
+
 /* Sets the number of characters the per-character tables are sized for. */
 void BtlScene_SetCharCount(s32 count) {
     gBtlSceneCharCount = count;
@@ -608,9 +661,15 @@ s32 BtlScene_IsEffectStopped(s32 objId, s32 kind) {
 
     switch (kind) {
     case 0:
+#ifdef PORT
+        if (BtlScene_PortAnyStoppedFor(objId)) { /* (part 189: a connected pair's hit-stop stops only that pair's effects) */
+            result = 1;
+        }
+#else
         if (BtlScene_IsAnyCharStopped()) {
             result = 1;
         }
+#endif
         break;
     case 1:
         if (BtlScene_IsCharStopped(objId)) {

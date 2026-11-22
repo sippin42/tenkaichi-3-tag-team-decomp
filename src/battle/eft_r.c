@@ -1867,7 +1867,12 @@ void EftKiBomb_Update(EftRTask *task) {
     EftKiBomb *w = task->work;
     s32 dead; /* a dead store after a call keeps it from becoming a tail call, as in the original */
 
+#ifdef PORT
+    extern s32 BtlScene_PortAnyStoppedFor(s32 objId); /* (part 189: another pair's hit-stop does not stop it) */
+    if (!BtlScene_PortAnyStoppedFor(w->arg.objId)) {
+#else
     if (!BtlScene_IsAnyCharStopped()) {
+#endif
         EftKiBomb_Move(task);
         if (w->flags & EFT_KIBOMB_HITS) {
             EftKiBomb_AddHitRecord(task);
@@ -2268,7 +2273,12 @@ void EftKiObj_Update(EftRTask *task) {
     EftKiObj *w = task->work;
     s32 dead; /* a dead store after a call keeps it from becoming a tail call, as in the original */
 
+#ifdef PORT
+    extern s32 BtlScene_PortAnyStoppedFor(s32 objId); /* (part 189: another pair's hit-stop does not stop it) */
+    if (!BtlScene_PortAnyStoppedFor(w->b.arg.objId)) {
+#else
     if (!BtlScene_IsAnyCharStopped()) {
+#endif
         EftKiObj_Step(task);
         if (w->b.flags & EFT_KIBOMB_HITS) {
             EftKiObj_AddHitRecord(task);
