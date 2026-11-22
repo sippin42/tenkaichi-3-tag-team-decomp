@@ -622,6 +622,68 @@ void PortSe_SlotBack(void *kept) {
     if (sStream != NULL) { SDL_UnlockAudioStream(sStream); }
 }
 
+/* (part 183, TAS S3: a slot written to a file, gs/tas.c) A slot's effects as bytes: the bank table (its header and
+   sequence pointers point into the game's memory, which a slot read back from a file puts at the same addresses: offline
+   no bank plays from tables of the port's own, voice_own_bank is online only) and the sound memory (SPU_SIZE bytes, NULL
+   when the slot holds none). Import: the same into a slot's copy, the memory shared with an equal one already kept. */
+size_t PortSe_SlotBanksSize(void) {
+    return sizeof(sBanks);
+}
+size_t PortSe_SlotMemSize(void) {
+    return SPU_SIZE;
+}
+const uint8_t *PortSe_SlotExport(const void *kept, void *banks) {
+    const SeSlotKept *k = kept;
+    if (k == NULL) {
+        memset(banks, 0, sizeof(sBanks));
+        return NULL;
+    }
+    memcpy(banks, k->banks, sizeof(k->banks));
+    return k->pool >= 0 ? sSePool[k->pool].mem : NULL;
+}
+int PortSe_SlotImport(void **kept, const void *banks, const uint8_t *mem) {
+    SeSlotKept *k;
+    uint64_t h = mem != NULL ? XXH3_64bits(mem, SPU_SIZE) : 0;
+    int i, empty = -1;
+    if (*kept == NULL) {
+        *kept = calloc(1, sizeof(SeSlotKept));
+        if (*kept == NULL) {
+            return 0;
+        }
+        ((SeSlotKept *)*kept)->pool = -1;
+    }
+    k = *kept;
+    memcpy(k->banks, banks, sizeof(k->banks));
+    if (k->pool >= 0 && --sSePool[k->pool].refs == 0) {
+        free(sSePool[k->pool].mem);
+        sSePool[k->pool].mem = NULL;
+    }
+    k->pool = -1;
+    k->hash = h;
+    if (mem == NULL) {
+        return 1;
+    }
+    for (i = 0; i < SE_POOL; i++) {
+        if (sSePool[i].mem != NULL && sSePool[i].hash == h) {
+            k->pool = i;
+            break;
+        }
+        if (sSePool[i].mem == NULL && empty < 0) {
+            empty = i;
+        }
+    }
+    if (k->pool < 0 && empty >= 0 && (sSePool[empty].mem = malloc(SPU_SIZE)) != NULL) {
+        memcpy(sSePool[empty].mem, mem, SPU_SIZE);
+        sSePool[empty].hash = h;
+        sSePool[empty].refs = 0;
+        k->pool = empty;
+    }
+    if (k->pool >= 0) {
+        sSePool[k->pool].refs++;
+    }
+    return 1;
+}
+
 /* the game's structure: its two pointers are 4 bytes wide in every build (PS2 layout) */
 typedef struct SifDmaData { uint32_t data, addr; int32_t size, mode; } SifDmaData;
 

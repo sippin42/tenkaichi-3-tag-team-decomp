@@ -1361,24 +1361,79 @@ int Bt3TtRec_ScanSlot(int slot, int *chara10) {
 
 /* The Tag Team page's confirm (menu_za_d.c): slot `slot` is read and its fight set up; the battle that follows plays it in
    the viewer. 1 when it will be played. */
+static int TtRec_LoadPath(const char *path, const char *what, int exact);
 int Bt3TtRec_LoadSlot(int slot) {
     char path[512], what[64];
-    FILE *fp;
-    int n, f, matched = 0;
-    int ctrl[TTREC_FIGHTERS], chara[TTREC_FIGHTERS], costume[TTREC_FIGHTERS];
     if (slot < 0 || slot >= TTREC_SLOTS || !TtRec_On()) {
         return 0;
     }
     TtRec_SlotPath(slot, path, sizeof(path), 0);
+    snprintf(what, sizeof(what), "Tag Team slot %d", slot + 1);
+    return TtRec_LoadPath(path, what, 0);
+}
+
+/* (part 183, TAS S3) This build's name in a recording's header (bytes 56..119): a Lab movie or a saved state of another
+   build is refused (gs/tas.c). */
+const char *Bt3TtRec_BuildId(void) {
+    static char id[64];
+    static volatile int ready;
+    if (!ready) { /* (asked by the window's thread too: its own copy, written once) */
+        snprintf(id, sizeof(id), "release %d %s %s", PORT_RELEASE, __DATE__, __TIME__);
+        ready = 1;
+    }
+    return id;
+}
+
+/* (part 183, TAS S3: "Open movie" of the Lab panel, gs/ui.cpp + gs/tas.c) The Data Center's replay list asks, each frame it
+   takes input (menu_za_d.c): a Lab movie chosen in the panel is read and its fight set up as a Tag Team slot's is, and the
+   battle that follows plays it in the viewer. 1 = it will be played (the list is left as for a slot); 0 = nothing chosen;
+   -1 = refused (the message is on the screen: another build's movie, a damaged file). */
+int Bt3TtRec_LabMovieTake(void) {
+    extern int PortTas_MovieTake(char *path, int size);
+    extern void PortTas_Say(const char *text);
+    char path[512];
+    if (!PortTas_MovieTake(path, (int)sizeof(path))) {
+        return 0;
+    }
+    if (!TtRec_On()) {
+        return -1;
+    }
+    return TtRec_LoadPath(path, "the Lab movie", 1) ? 1 : -1;
+}
+
+/* Reads recording `path` and sets its fight up (the Data Center's slots; part 183: a Lab movie, exact = 1: only one of
+   this build is played, else refused with the message on the screen). 1 when it will be played. */
+static int TtRec_LoadPath(const char *path, const char *what, int exact) {
+    extern void PortTas_Say(const char *text);
+    FILE *fp;
+    int n, f, matched = 0;
+    int ctrl[TTREC_FIGHTERS], chara[TTREC_FIGHTERS], costume[TTREC_FIGHTERS];
     fp = fopen(path, "rb");
     if (fp == 0) {
+        if (exact) {
+            PortTas_Say("The movie file cannot be read: not played");
+        }
         return 0;
     }
     n = TtRec_PlayRead(fp);
     fclose(fp);
-    snprintf(what, sizeof(what), "Tag Team slot %d", slot + 1);
+    if (exact && (n < TTREC_HEADER_FIXED + 4 || memcmp(sPlay, "BT3TTRP", 8) != 0 || (int)get32(sPlay + 8) != TTREC_VERSION ||
+                  get32(sPlay + 16) != TTREC_TICK || (int)get32(sPlay + 12) + (int)get32(sPlay + 20) * TTREC_TICK > n)) {
+        printf("bt3: ttrec: %s %s is not a whole recording of this format: refused%c", what, path, 10);
+        PortTas_Say("The movie file is damaged or of another format: not played");
+        return 0;
+    }
+    if (exact && strncmp((const char *)sPlay + 56, TtRec_Build(), 64) != 0) {
+        printf("bt3: ttrec: %s %s was recorded by another build (\"%.64s\", this is \"%s\"): refused (a movie plays exactly only "
+               "with the build and rules it was recorded with)%c", what, path, (const char *)sPlay + 56, TtRec_Build(), 10);
+        PortTas_Say("This movie was recorded with another version of the game: it would not play the same. Not played");
+        return 0;
+    }
     if (!TtRec_PlayParse(n, what)) {
         sPlayMode = 0;
+        if (exact) {
+            PortTas_Say("The movie file is damaged or of another format: not played");
+        }
         return 0;
     }
     for (f = 0; f < TTREC_FIGHTERS; f++) {
@@ -1393,6 +1448,9 @@ int Bt3TtRec_LoadSlot(int slot) {
         Bt3Match_SetRuntimeFfa((int)get32(sPlay + 388));
     } else if (!Bt3TagTeam_Enabled()) { /* (a Tag Team fight of the setting alone: it needs the setting on) */
         printf("bt3: ttrec: playback: %s was a Tag Team fight without a match setup: turn Tag Team on to play it%c", what, 10);
+        if (exact) {
+            PortTas_Say("This movie needs the Tag Team setting on: not played");
+        }
         TtRec_PlayRulesClear();
         sPlayMode = 0;
         return 0;
@@ -1481,6 +1539,11 @@ void Bt3TtRec_DcSet(int active, int page, int slot, int lock, int save) {
 /* 1 while the replay list is up (gs/ui.cpp). */
 int Bt3TtRec_DcOn(void) {
     return sDcOn;
+}
+
+/* (part 183) 1 while the replay list is up to play replays (not to save one): a Lab movie chosen now plays at once. */
+int Bt3TtRec_DcPlayList(void) {
+    return sDcOn && !sDcSave;
 }
 
 /* The replay list's overlay (gs/ui.cpp, the window's thread): the page's title, the slot's line, the buttons. 0 when the

@@ -6,6 +6,12 @@
  * cut at the slot's tick and goes on, lab_rerecords=N), a load while a Tag Team replay plays is allowed only for a slot
  * whose recorded ticks begin that replay (read only: the replay goes on from the slot's tick); saving during a replay is
  * still refused. With the tools on a recording has no 480 s cap and is written to saves/lab_movies.
+ * Part 183 (S3, files): every save also writes the slot to <BT3_SAVES or saves>/lab_states/slot_NN.bt3s (deflate level
+ * 1, on a thread of its own); a slot this program run has not saved is read from its file when it is loaded (another run
+ * of the game, the same build, the game's memory at the same addresses, a fight set up the same way: else refused with a
+ * message, nothing changed). The Lab panel's "Open movie" lists saves/lab_movies and plays the one chosen from Data
+ * Center > Replay in the replay viewer (only a movie of this build). Loading a state into a fight set up otherwise, or
+ * from the menus, is not done yet (TAS_SAVESTATES_RECON.md, part 183).
  *
  *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
  *   F5          save the current slot (overwritten without asking)
@@ -39,6 +45,10 @@
  *   BT3_TAS_VERBOSE=1   a line at every change of the fight's sequence state (iteration, blank, state, clock)
  *   BT3_TAS_MEASURE=1   after each save: the slot's state compressed with deflate level 1 (miniz), size and time
  *   BT3_TAS_TEST_NET=1  (part 175) as if an online session had run in this program: no slots, no panel, speed 100%
+ *   BT3_TAS_TEST=f<slot>@<n>   (part 183) load that slot from its FILE (its copy in memory dropped first), as another run
+ *                    of the game does; l<slot> of a slot not saved in this run reads its file too
+ *   BT3_TAS_TEST_MOVIE=<path>  (part 183) that Lab movie is chosen at the start, as the panel's Play does (it plays when
+ *                    the Data Center's replay list is up: BT3_MENU_MODE=56 starts there)
  *
  * Nothing here is the game's state (a gs_ file): these variables are not saved, rolled back or brought back by a load.
  */
@@ -88,6 +98,8 @@ typedef struct TasSlot {
     void *rec;               /* (part 180) the recorder's copy (bt3_ttrec.c Bt3TtRec_TasSave) */
     size_t recCap;
     int recOk;               /* (part 180) rec holds this state's copy (0: none, the blank test's slots) */
+    size_t recSize;          /* (part 183) its bytes (Bt3TtRec_TasSize at the save) */
+    int fromFile;            /* (part 183) read from the slot's file in this program run */
     unsigned key;           /* the battle's set-up (Bt3TtRec_ConfigKey) */
     int battle, clock;       /* the battle it was taken in; the fight's clock then (seconds) */
     unsigned iter, blank;    /* the TAS iteration and the game's blank it was taken at */
@@ -114,15 +126,23 @@ static SDL_Mutex *sTextLock;
 static char sText[192];
 static Uint64 sTextUntil;
 
+static SDL_SpinLock sTextInit;
 static void say(const char *text) {
+    SDL_LockSpinlock(&sTextInit); /* (part 183: the window's thread says things too, PortTas_Say) */
     if (sTextLock == NULL) {
         sTextLock = SDL_CreateMutex();
     }
+    SDL_UnlockSpinlock(&sTextInit);
     SDL_LockMutex(sTextLock);
     SDL_strlcpy(sText, text, sizeof(sText));
-    sTextUntil = SDL_GetTicks() + 2500;
+    sTextUntil = SDL_GetTicks() + (SDL_strlen(text) > 64 ? 4000 : 2500);
     SDL_UnlockMutex(sTextLock);
     fprintf(stderr, "bt3: lab: %s\n", text);
+}
+
+/* (part 183) The same line from elsewhere (bt3_ttrec.c: a Lab movie refused; gs/ui.cpp: the Lab panel). Any thread. */
+void PortTas_Say(const char *text) {
+    say(text);
 }
 
 /* The line to show now (gs/ui.cpp, the window's thread); 0 when there is none. */
@@ -163,7 +183,7 @@ static void init_once(void) {
         char act;
         int slot, n = 0;
         unsigned at;
-        if (sscanf(t, " %c%d@%u%n", &act, &slot, &at, &n) == 3 && (act == 's' || act == 'l') && slot >= 1 && slot <= TAS_SLOTS) {
+        if (sscanf(t, " %c%d@%u%n", &act, &slot, &at, &n) == 3 && (act == 's' || act == 'l' || act == 'f') && slot >= 1 && slot <= TAS_SLOTS) {
             sTest[sTests].act = act;
             sTest[sTests].slot = slot - 1;
             sTest[sTests].at = at;
@@ -278,13 +298,18 @@ int PortTas_SpeedPercent(void) {
     return sSpeed;
 }
 
-/* A slot as the panel shows it: 1 = it holds a state (its fight clock in *clock, seconds), 0 = empty. */
+/* A slot as the panel shows it: 1 = it holds a state (its fight clock in *clock, seconds), 0 = empty; (part 183) its file
+   counts when this run has not saved it: 2 = a file of another build or damaged. */
+static int file_peek(int k, int *clock);
 int PortTas_SlotInfo(int k, int *clock) {
-    if (k < 0 || k >= TAS_SLOTS || !sSlots[k].used || sNetSeen) {
+    if (k < 0 || k >= TAS_SLOTS || sNetSeen) {
         return 0;
     }
-    *clock = sSlots[k].clock;
-    return 1;
+    if (sSlots[k].used) {
+        *clock = sSlots[k].clock;
+        return 1;
+    }
+    return file_peek(k, clock);
 }
 
 int PortTas_CurrentSlot(void) {
@@ -301,9 +326,13 @@ int PortTas_Event(const SDL_Event *ev) {
     key = ev->key.key;
     if (key == SDLK_F6) {
         int s = (sSlot + ((ev->key.mod & SDL_KMOD_SHIFT) ? TAS_SLOTS - 1 : 1)) % TAS_SLOTS;
+        int clock = 0, info;
         sSlot = s;
-        if (sSlots[s].used && !sNetSeen) {
-            snprintf(text, sizeof(text), "Slot %d: state at %d:%02d", s + 1, sSlots[s].clock / 60, sSlots[s].clock % 60);
+        info = PortTas_SlotInfo(s, &clock); /* (part 183: its file too) */
+        if (info == 1) {
+            snprintf(text, sizeof(text), "Slot %d: state at %d:%02d", s + 1, clock / 60, clock % 60);
+        } else if (info == 2) {
+            snprintf(text, sizeof(text), "Slot %d: a state this version cannot load", s + 1);
         } else {
             snprintf(text, sizeof(text), "Slot %d: empty", s + 1);
         }
@@ -355,6 +384,480 @@ static void measure(TasSlot *s, size_t gsBytes) {
     }
 }
 
+/* ---- (part 183, S3) the slots in files: <BT3_SAVES or saves>/lab_states/slot_NN.bt3s ----
+   Written after every save, on a thread of its own (the game goes on at once: the slot's copy in memory is what is
+   written, deflate level 1); read when a slot that this program run has not saved is loaded (another run of the game).
+   The file: a header (LabHead, then the snapshot's parts table: each part's address and size, then the registers'
+   record), then one deflate stream of the parts' bytes, the picture, the streams' places, the effects' bank table and
+   sound memory, and the recorder's copy. A file is refused, with a message and nothing changed, when it is damaged (sizes,
+   checksums of the header and of the data), of another build (Bt3TtRec_BuildId) or made where this program's memory is
+   not at the same addresses (gs/state.c Port_TasSnapFit: the game's pointers are absolute; the experiment of the recon's
+   S0 / S3). Like a slot in memory it is loaded only in a fight set up the same way (Bt3TtRec_ConfigKey). */
+#define XXH_INLINE_ALL
+#include "../../third_party/xxhash/xxhash.h"
+#include <time.h>
+
+#define LAB_FILE_VERSION 1
+extern const char *Bt3TtRec_BuildId(void);
+extern size_t Gs_SlotSize(void);
+extern size_t Port_TasSnapCtxSize(void);
+extern void Port_TasSnapCtx(void *snap, void *out);
+extern uint64_t Port_TasSnapAt(void *snap, int k);
+extern int Port_TasSnapFit(void *snap, int parts, const uint64_t *at, const uint64_t *n, const void *ctx, char *why, int size);
+extern void *Port_TasSnapPartBuf(void *snap, int k);
+extern size_t PortSe_SlotBanksSize(void), PortSe_SlotMemSize(void);
+extern const uint8_t *PortSe_SlotExport(const void *kept, void *banks);
+extern int PortSe_SlotImport(void **kept, const void *banks, const uint8_t *mem);
+
+typedef struct LabHead {
+    char magic[8];             /* "BT3LABS" */
+    uint32_t version, headSize; /* headSize: this, the parts table and the registers' record */
+    char build[64];            /* Bt3TtRec_BuildId */
+    uint32_t key;              /* the fight's set-up (Bt3TtRec_ConfigKey) */
+    int32_t clock, battle, seq;
+    uint32_t iter, blank, parts, ctxSize;
+    uint64_t gsSize, adxSize, banksSize, memSize, recSize;
+    uint64_t raw, packed, hash; /* the data's bytes, its deflate stream's bytes, XXH3 of the data */
+    int64_t saved;             /* time() */
+    uint64_t headHash;         /* XXH3 of the header (this field 0), the parts table and the record */
+} LabHead;
+
+typedef struct LabPiece { const void *p; size_t n; } LabPiece;
+typedef struct LabJob {
+    int slot;
+    char path[600];
+    LabHead head;
+    unsigned char *table;      /* parts table + registers' record (head.headSize - sizeof(LabHead) bytes) */
+    void *banks;
+    LabPiece *piece;
+    int pieces;
+    Uint64 t0;
+} LabJob;
+
+static SDL_Thread *sWriter;
+static int sWriterSlot = -1;
+static struct { int checked, state, clock; } sFile[TAS_SLOTS]; /* state: 0 none, 1 a state, 2 another build's / damaged */
+static SDL_SpinLock sFileLock;
+
+static const char *saves_root(void) {
+    const char *r = getenv("BT3_SAVES");
+    return r != NULL && r[0] != '\0' ? r : "saves";
+}
+
+static void slot_path(int k, char *out, size_t size) {
+    snprintf(out, size, "%s/lab_states/slot_%02d.bt3s", saves_root(), k + 1);
+}
+
+static void file_forget(int k) {
+    SDL_LockSpinlock(&sFileLock);
+    sFile[k].checked = 0;
+    SDL_UnlockSpinlock(&sFileLock);
+}
+
+static uint64_t head_hash(const LabHead *h, const unsigned char *table) {
+    LabHead c = *h;
+    XXH3_state_t st;
+    c.headHash = 0;
+    XXH3_64bits_reset(&st);
+    XXH3_64bits_update(&st, &c, sizeof(c));
+    XXH3_64bits_update(&st, table, h->headSize - sizeof(LabHead));
+    return XXH3_64bits_digest(&st);
+}
+
+typedef struct { FILE *fp; uint64_t n; int ok; } LabOut;
+static mz_bool lab_out(const void *buf, int len, void *user) {
+    LabOut *o = user;
+    if (fwrite(buf, 1, (size_t)len, o->fp) != (size_t)len) {
+        o->ok = 0;
+        return MZ_FALSE;
+    }
+    o->n += (uint64_t)len;
+    return MZ_TRUE;
+}
+
+static int SDLCALL lab_writer(void *user) {
+    LabJob *j = user;
+    char tmp[620];
+    LabOut o = {NULL, 0, 1};
+    tdefl_compressor *d = malloc(sizeof(tdefl_compressor));
+    XXH3_state_t st;
+    uint64_t raw = 0;
+    int i;
+    snprintf(tmp, sizeof(tmp), "%s.tmp", j->path);
+    o.fp = fopen(tmp, "wb");
+    if (o.fp == NULL || d == NULL) {
+        fprintf(stderr, "bt3: lab: cannot write %s\n", tmp);
+        o.ok = 0;
+    } else {
+        o.ok = fwrite(&j->head, sizeof(LabHead), 1, o.fp) == 1 &&
+               fwrite(j->table, 1, j->head.headSize - sizeof(LabHead), o.fp) == j->head.headSize - sizeof(LabHead);
+        tdefl_init(d, lab_out, &o, 1 | TDEFL_GREEDY_PARSING_FLAG);
+        XXH3_64bits_reset(&st);
+        for (i = 0; i < j->pieces && o.ok; i++) {
+            if (j->piece[i].n == 0) {
+                continue;
+            }
+            XXH3_64bits_update(&st, j->piece[i].p, j->piece[i].n);
+            raw += j->piece[i].n;
+            if (tdefl_compress_buffer(d, j->piece[i].p, j->piece[i].n, TDEFL_NO_FLUSH) != TDEFL_STATUS_OKAY) {
+                o.ok = 0;
+            }
+        }
+        if (o.ok && tdefl_compress_buffer(d, NULL, 0, TDEFL_FINISH) != TDEFL_STATUS_DONE) {
+            o.ok = 0;
+        }
+        j->head.raw = raw;
+        j->head.packed = o.n;
+        j->head.hash = XXH3_64bits_digest(&st);
+        j->head.headHash = head_hash(&j->head, j->table);
+        if (o.ok && (fseek(o.fp, 0, SEEK_SET) != 0 || fwrite(&j->head, sizeof(LabHead), 1, o.fp) != 1)) {
+            o.ok = 0;
+        }
+    }
+    if (o.fp != NULL && fclose(o.fp) != 0) {
+        o.ok = 0;
+    }
+    if (o.ok) {
+        remove(j->path); /* (Windows: rename does not replace) */
+        o.ok = rename(tmp, j->path) == 0;
+    }
+    if (!o.ok) {
+        remove(tmp);
+        fprintf(stderr, "bt3: lab: writing slot %d's file %s failed\n", j->slot + 1, j->path);
+    } else {
+        fprintf(stderr, "bt3: lab: slot %d written to %s: %.2f MB -> %.2f MB (deflate level 1) in %.0f ms\n", j->slot + 1, j->path,
+                (double)raw / 1048576.0, (double)(o.n + j->head.headSize) / 1048576.0, ms_since(j->t0));
+    }
+    file_forget(j->slot);
+    free(d);
+    free(j->table);
+    free(j->banks);
+    free(j->piece);
+    free(j);
+    return o.ok;
+}
+
+/* waits for the file being written, when it is slot k's (k < 0: any) */
+static void writer_wait(int k) {
+    if (sWriter != NULL && (k < 0 || k == sWriterSlot)) {
+        SDL_WaitThread(sWriter, NULL);
+        sWriter = NULL;
+        sWriterSlot = -1;
+    }
+}
+
+static void writer_wait_all(void) {
+    writer_wait(-1);
+}
+
+/* After a slot's save (the game's thread): its file, written on a thread of its own from the slot's copy. */
+static void file_write(int k) {
+    TasSlot *s = &sSlots[k];
+    LabJob *j;
+    size_t ctx = Port_TasSnapCtxSize(), table;
+    const void *p;
+    size_t n;
+    int parts, i;
+    static int exitHook;
+    writer_wait_all(); /* (one at a time; the one before is mostly done by now) */
+    for (parts = 0; Port_TasSnapPart(s->snap, parts, &p, &n); parts++) {
+    }
+    table = (size_t)parts * 16 + ctx;
+    j = calloc(1, sizeof(LabJob));
+    if (j == NULL || (j->table = malloc(table)) == NULL || (j->banks = malloc(PortSe_SlotBanksSize())) == NULL ||
+        (j->piece = calloc((size_t)parts + 8, sizeof(LabPiece))) == NULL) {
+        if (j != NULL) {
+            free(j->table);
+            free(j->banks);
+            free(j);
+        }
+        fprintf(stderr, "bt3: lab: no memory to write slot %d's file\n", k + 1);
+        return;
+    }
+    j->slot = k;
+    j->t0 = SDL_GetTicksNS();
+    {
+        char dir[520];
+        snprintf(dir, sizeof(dir), "%s/lab_states", saves_root());
+        SDL_CreateDirectory(dir);
+    }
+    slot_path(k, j->path, sizeof(j->path));
+    memcpy(j->head.magic, "BT3LABS", 8);
+    j->head.version = LAB_FILE_VERSION;
+    j->head.headSize = (uint32_t)(sizeof(LabHead) + table);
+    SDL_strlcpy(j->head.build, Bt3TtRec_BuildId(), sizeof(j->head.build));
+    j->head.key = s->key;
+    j->head.clock = s->clock;
+    j->head.battle = s->battle;
+    j->head.seq = BtlSeq_GetState();
+    j->head.iter = s->iter;
+    j->head.blank = s->blank;
+    j->head.parts = (uint32_t)parts;
+    j->head.ctxSize = (uint32_t)ctx;
+    j->head.gsSize = Gs_SlotSize();
+    j->head.adxSize = (uint64_t)Port_AdxPosSize();
+    j->head.banksSize = PortSe_SlotBanksSize();
+    j->head.recSize = s->recOk ? s->recSize : 0;
+    j->head.saved = (int64_t)time(NULL);
+    for (i = 0; i < parts; i++) {
+        uint64_t at = Port_TasSnapAt(s->snap, i), size;
+        Port_TasSnapPart(s->snap, i, &p, &n);
+        size = n;
+        memcpy(j->table + i * 16, &at, 8);
+        memcpy(j->table + i * 16 + 8, &size, 8);
+        j->piece[j->pieces].p = p;
+        j->piece[j->pieces++].n = n;
+    }
+    Port_TasSnapCtx(s->snap, j->table + (size_t)parts * 16);
+    j->piece[j->pieces].p = s->gs;
+    j->piece[j->pieces++].n = Gs_SlotSize();
+    j->piece[j->pieces].p = s->adx;
+    j->piece[j->pieces++].n = (size_t)Port_AdxPosSize();
+    p = PortSe_SlotExport(s->se, j->banks);
+    j->piece[j->pieces].p = j->banks;
+    j->piece[j->pieces++].n = PortSe_SlotBanksSize();
+    j->head.memSize = p != NULL ? PortSe_SlotMemSize() : 0;
+    j->piece[j->pieces].p = p;
+    j->piece[j->pieces++].n = (size_t)j->head.memSize;
+    j->piece[j->pieces].p = s->rec;
+    j->piece[j->pieces++].n = (size_t)j->head.recSize;
+    if (!exitHook) {
+        exitHook = 1;
+        atexit(writer_wait_all); /* (a file being written when the game ends is finished first) */
+    }
+    sWriterSlot = k;
+    sWriter = SDL_CreateThread(lab_writer, "lab_save", j);
+    if (sWriter == NULL) {
+        sWriterSlot = -1;
+        lab_writer(j); /* (no thread: written here) */
+    }
+}
+
+/* Reads only the header of slot k's file: 0 none, 1 a state of this build (*clock: its fight clock), 2 another build's or
+   damaged. Remembered until the file is written again. Any thread. */
+static int file_peek(int k, int *clock) {
+    int state, c = 0;
+    SDL_LockSpinlock(&sFileLock);
+    if (sFile[k].checked) {
+        state = sFile[k].state;
+        c = sFile[k].clock;
+        SDL_UnlockSpinlock(&sFileLock);
+    } else {
+        char path[600];
+        FILE *fp;
+        LabHead h;
+        SDL_UnlockSpinlock(&sFileLock);
+        slot_path(k, path, sizeof(path));
+        state = 0;
+        if ((fp = fopen(path, "rb")) != NULL) {
+            state = fread(&h, sizeof(h), 1, fp) == 1 && memcmp(h.magic, "BT3LABS", 8) == 0 && h.version == LAB_FILE_VERSION &&
+                    strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) == 0 ? 1 : 2;
+            c = state == 1 ? h.clock : 0;
+            fclose(fp);
+        }
+        SDL_LockSpinlock(&sFileLock);
+        sFile[k].checked = 1;
+        sFile[k].state = state;
+        sFile[k].clock = c;
+        SDL_UnlockSpinlock(&sFileLock);
+    }
+    if (clock != NULL) {
+        *clock = c;
+    }
+    return state;
+}
+
+typedef struct { LabPiece *piece; int pieces, at; size_t off; uint64_t total; XXH3_state_t *st; } LabIn;
+static int lab_in(const void *buf, int len, void *user) {
+    LabIn *in = user;
+    const unsigned char *b = buf;
+    XXH3_64bits_update(in->st, buf, (size_t)len);
+    in->total += (uint64_t)len;
+    while (len > 0) {
+        size_t room, take;
+        while (in->at < in->pieces && in->off >= in->piece[in->at].n) {
+            in->at++;
+            in->off = 0;
+        }
+        if (in->at >= in->pieces) {
+            return 0; /* (more data than the header says: damaged) */
+        }
+        room = in->piece[in->at].n - in->off;
+        take = (size_t)len < room ? (size_t)len : room;
+        memcpy((unsigned char *)in->piece[in->at].p + in->off, b, take);
+        in->off += take;
+        b += take;
+        len -= (int)take;
+    }
+    return 1;
+}
+
+/* Reads slot k's file into the slot (the game's thread, before a load). 1: the slot holds it; 0: refused or not there,
+   with the line to show in text (nothing of the game changed). */
+static int file_import(int k, char *text, int size) {
+    TasSlot *s = &sSlots[k];
+    char path[600], why[200];
+    FILE *fp;
+    long len = -1;
+    unsigned char *data = NULL, *table;
+    LabHead h;
+    LabPiece piece[8 + 256];
+    void *banks = NULL;
+    uint8_t *mem = NULL;
+    int ok = 0, i, parts;
+    Uint64 t0 = SDL_GetTicksNS();
+    writer_wait(k);
+    slot_path(k, path, sizeof(path));
+    fp = fopen(path, "rb");
+    if (fp == NULL) {
+        snprintf(text, (size_t)size, "No state in slot %d", k + 1);
+        return 0;
+    }
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        len = ftell(fp);
+    }
+    fseek(fp, 0, SEEK_SET);
+    if (len >= (long)sizeof(LabHead) && (data = malloc((size_t)len)) != NULL && fread(data, 1, (size_t)len, fp) != (size_t)len) {
+        free(data);
+        data = NULL;
+    }
+    fclose(fp);
+    snprintf(text, (size_t)size, "Slot %d's file is damaged: not loaded", k + 1);
+    if (data == NULL) {
+        fprintf(stderr, "bt3: lab: %s: cannot be read whole (%ld bytes)\n", path, len);
+        return 0;
+    }
+    memcpy(&h, data, sizeof(h));
+    if (memcmp(h.magic, "BT3LABS", 8) != 0 || h.version != LAB_FILE_VERSION) {
+        fprintf(stderr, "bt3: lab: %s is not a saved state of this format\n", path);
+        goto done;
+    }
+    if (strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) != 0) {
+        fprintf(stderr, "bt3: lab: %s was saved by another build (\"%.64s\", this is \"%s\"): refused\n", path, h.build, Bt3TtRec_BuildId());
+        snprintf(text, (size_t)size, "Slot %d was saved by another version of the game: not loaded", k + 1);
+        goto done;
+    }
+    parts = (int)h.parts;
+    if (parts < 1 || parts > 256 || h.ctxSize != Port_TasSnapCtxSize() || h.headSize != sizeof(LabHead) + (size_t)parts * 16 + h.ctxSize ||
+        (uint64_t)len != h.headSize + h.packed || h.gsSize != Gs_SlotSize() || h.adxSize != (uint64_t)Port_AdxPosSize() ||
+        h.banksSize != PortSe_SlotBanksSize() || (h.memSize != 0 && h.memSize != PortSe_SlotMemSize()) || h.recSize > (1ull << 30) ||
+        head_hash(&h, data + sizeof(LabHead)) != h.headHash) {
+        fprintf(stderr, "bt3: lab: %s: its header does not hold together (sizes or checksum)\n", path);
+        goto done;
+    }
+    table = data + sizeof(LabHead);
+    {
+        uint64_t at[256], n[256];
+        for (i = 0; i < parts; i++) {
+            memcpy(&at[i], table + i * 16, 8);
+            memcpy(&n[i], table + i * 16 + 8, 8);
+        }
+        if (s->snap == NULL) {
+            s->snap = Port_TasSnapNew();
+        }
+        s->used = 0; /* (until the whole file is in) */
+        if (s->snap == NULL || !Port_TasSnapFit(s->snap, parts, at, n, table + (size_t)parts * 16, why, (int)sizeof(why))) {
+            fprintf(stderr, "bt3: lab: %s was saved with the game's memory elsewhere: %s: refused\n", path, s->snap != NULL ? why : "no memory");
+            snprintf(text, (size_t)size, "Slot %d was saved with the game's memory at other addresses: not loaded", k + 1);
+            goto done;
+        }
+    }
+    if (s->gs == NULL) {
+        s->gs = malloc(Gs_SlotSize());
+    }
+    if (s->adx == NULL) {
+        s->adx = malloc((size_t)Port_AdxPosSize());
+    }
+    if (h.recSize > s->recCap) {
+        void *p = realloc(s->rec, (size_t)h.recSize);
+        if (p != NULL) {
+            s->rec = p;
+            s->recCap = (size_t)h.recSize;
+        }
+    }
+    banks = malloc(PortSe_SlotBanksSize());
+    mem = h.memSize != 0 ? malloc((size_t)h.memSize) : NULL;
+    if (s->gs == NULL || s->adx == NULL || banks == NULL || (h.memSize != 0 && mem == NULL) || h.recSize > s->recCap) {
+        snprintf(text, (size_t)size, "No memory to load slot %d", k + 1);
+        goto done;
+    }
+    {
+        LabIn in;
+        size_t packed = (size_t)h.packed;
+        uint64_t got;
+        memset(&in, 0, sizeof(in));
+        for (i = 0; i < parts; i++) {
+            const void *dummy;
+            size_t n;
+            Port_TasSnapPart(s->snap, i, &dummy, &n);
+            piece[in.pieces].p = Port_TasSnapPartBuf(s->snap, i);
+            piece[in.pieces++].n = n;
+        }
+        piece[in.pieces].p = s->gs;
+        piece[in.pieces++].n = (size_t)h.gsSize;
+        piece[in.pieces].p = s->adx;
+        piece[in.pieces++].n = (size_t)h.adxSize;
+        piece[in.pieces].p = banks;
+        piece[in.pieces++].n = (size_t)h.banksSize;
+        piece[in.pieces].p = mem;
+        piece[in.pieces++].n = (size_t)h.memSize;
+        piece[in.pieces].p = s->rec;
+        piece[in.pieces++].n = (size_t)h.recSize;
+        in.piece = piece;
+        in.st = XXH3_createState();
+        if (in.st == NULL) {
+            snprintf(text, (size_t)size, "No memory to load slot %d", k + 1);
+            goto done;
+        }
+        XXH3_64bits_reset(in.st);
+        ok = tinfl_decompress_mem_to_callback(data + h.headSize, &packed, lab_in, &in, 0) == 1;
+        got = in.total;
+        ok = ok && got == h.raw && XXH3_64bits_digest(in.st) == h.hash;
+        XXH3_freeState(in.st);
+        if (!ok) {
+            fprintf(stderr, "bt3: lab: %s: its data is damaged (%llu of %llu bytes, checksum %s)\n", path, (unsigned long long)got,
+                    (unsigned long long)h.raw, got == h.raw ? "differs" : "not reached");
+            goto done;
+        }
+    }
+    if (!PortSe_SlotImport(&s->se, banks, mem)) {
+        ok = 0;
+        snprintf(text, (size_t)size, "No memory to load slot %d", k + 1);
+        goto done;
+    }
+    s->recOk = h.recSize > 0;
+    s->recSize = (size_t)h.recSize;
+    s->key = h.key;
+    s->battle = h.battle;
+    s->clock = h.clock;
+    s->iter = h.iter;
+    s->blank = h.blank;
+    s->fromFile = 1;
+    s->used = 1;
+    fprintf(stderr, "bt3: lab: slot %d read from %s: %.2f MB in the file, %.2f MB of data, saved at fight clock %d:%02d; %.0f ms\n", k + 1,
+            path, (double)len / 1048576.0, (double)h.raw / 1048576.0, h.clock / 60, h.clock % 60, ms_since(t0));
+done:
+    free(banks);
+    free(mem);
+    free(data);
+    return ok;
+}
+
+/* (part 183) Before a load: the game thread's stack pages down to where the slot's stack begins, touched from here
+   (Windows grows a thread's stack a page at a time, from its guard page; a state of another program run may reach a
+   little deeper than this run has). */
+static void __attribute__((noinline)) stack_ready(uint64_t downTo) {
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    if (downTo != 0 && downTo + 256 < here && here - downTo < (8u << 20)) {
+        size_t n = (size_t)(here - downTo) + 8192, off;
+        volatile unsigned char *p = __builtin_alloca(n);
+        for (off = n; off > 4096; off -= 4096) {
+            p[off - 1] = 0;
+        }
+        p[0] = 0;
+    }
+}
+
 static void after_load(void);
 
 static void do_save(int k) {
@@ -363,8 +866,11 @@ static void do_save(int k) {
     size_t gsBytes, seAdded, sz[5];
     char text[96];
 
+    writer_wait(k); /* (part 183: this slot's file still being written from its copy) */
     if (s->snap == NULL) {
         s->snap = Port_TasSnapNew();
+    }
+    if (s->adx == NULL) {
         s->adx = malloc((size_t)Port_AdxPosSize());
     }
     gsBytes = Gs_SlotKeep(&s->gs);
@@ -380,10 +886,12 @@ static void do_save(int k) {
             }
         }
         s->recOk = s->rec != NULL && need <= s->recCap;
+        s->recSize = s->recOk ? need : 0;
         if (s->recOk) {
             Bt3TtRec_TasSave(s->rec);
         }
     }
+    s->fromFile = 0;
     s->key = sKey;
     s->battle = Bt3TtRec_BattleNo();
     s->clock = BtlSeq_PortClockSeconds();
@@ -410,9 +918,20 @@ static void do_save(int k) {
     }
     snprintf(text, sizeof(text), "State saved to slot %d", k + 1);
     say(text);
+    if (s->used) {
+        file_write(k); /* (part 183) its file, on a thread of its own */
+    }
 }
 
 static void do_load(int k) {
+    if (sSlots[k].fromFile) { /* (part 183) */
+        const void *p;
+        size_t n;
+        int parts;
+        for (parts = 0; Port_TasSnapPart(sSlots[k].snap, parts, &p, &n); parts++) {
+        }
+        stack_ready(parts > 0 ? Port_TasSnapAt(sSlots[k].snap, parts - 1) : 0);
+    }
     sLoading = k;
     sLoadT0 = SDL_GetTicksNS();
     sLoadIter = sIter;
@@ -466,8 +985,16 @@ static void act(int what, int k) {
         do_save(k);
         return;
     }
-    if (!sSlots[k].used || sNetSeen) {
+    if (sNetSeen) {
         snprintf(text, sizeof(text), "No state in slot %d", k + 1);
+        say(text);
+        return;
+    }
+    if (what == 3) { /* (part 183, testing: BT3_TAS_TEST f<slot>@n) the slot from its file, as another run of the game would */
+        writer_wait(k);
+        sSlots[k].used = 0;
+    }
+    if (!sSlots[k].used && !file_import(k, text, (int)sizeof(text))) { /* (part 183) a slot not saved in this run: its file */
         say(text);
         return;
     }
@@ -605,7 +1132,7 @@ void Port_TasLoopTop(void) {
     for (i = 0; i < sTests && what == 0; i++) { /* (testing: one action per iteration, in the schedule's order) */
         if (!sTest[i].done && sTest[i].at == sIter) {
             sTest[i].done = 1;
-            what = sTest[i].act == 's' ? 1 : 2;
+            what = sTest[i].act == 's' ? 1 : sTest[i].act == 'f' ? 3 : 2;
             k = sTest[i].slot;
         }
     }
@@ -617,4 +1144,238 @@ void Port_TasLoopTop(void) {
     if (what != 0) {
         act(what, k);
     }
+}
+
+/* ---- (part 183, S3) "Open movie" of the Lab panel (gs/ui.cpp): the files of <BT3_SAVES or saves>/lab_movies ----
+   The panel lists them (newest first: name, date, length, the teams, re-records, whether this build can play it) and one
+   is chosen; the Data Center's replay list (Data Center > Replay, src/menu/menu_za_d.c through bt3_ttrec.c
+   Bt3TtRec_LabMovieTake) then plays it at once, as one of its Tag Team slots: the same viewer (one screen, pause, 2x).
+   Only a movie of this build is played (a movie plays the same only with the build and rules it was recorded with); one
+   of another build or a damaged file is refused with the line on the screen. Offline only (the panel is). */
+#define LAB_MOVIES_MAX 200
+typedef struct LabMovie {
+    char name[160], path[640];
+    Sint64 mtime;
+    int ticks, clock, sideN[2], players, cpus, rerec, win, ffa, state; /* state: 1 this build's, 2 another build's, 3 damaged */
+} LabMovie;
+static LabMovie *sMovies;
+static int sMovieCount;
+static SDL_SpinLock sMovieLock;
+static char sMovieWant[640]; /* the movie chosen in the panel, until the replay list takes it */
+static char sMovieWantName[160];
+
+static uint32_t le32(const unsigned char *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void movie_read(LabMovie *m) {
+    /* the header of format 2 (bt3_ttrec.c TtRec_Header; REPLAYS_RECON.md): its fixed part is 4400 bytes, its text after */
+    static unsigned char h[4400 + 4 + 2048];
+    FILE *fp = fopen(m->path, "rb");
+    long size = -1;
+    int n, f;
+    m->state = 3;
+    if (fp == NULL) {
+        return;
+    }
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        size = ftell(fp);
+    }
+    fseek(fp, 0, SEEK_SET);
+    n = (int)fread(h, 1, sizeof(h), fp);
+    fclose(fp);
+    if (n < 4404 || memcmp(h, "BT3TTRP", 8) != 0 || le32(h + 8) != 2 || le32(h + 16) != 140 ||
+        (long)le32(h + 12) + (long)le32(h + 20) * 140 > size) {
+        return;
+    }
+    m->ticks = (int)le32(h + 20);
+    m->clock = (int)le32(h + 36);
+    m->win = (int)le32(h + 40);
+    m->ffa = le32(h + 388) != 0;
+    m->sideN[0] = m->sideN[1] = m->players = m->cpus = 0;
+    for (f = 0; f < 6; f++) {
+        const unsigned char *s = h + 120 + f * 40;
+        if (!le32(s)) {
+            continue;
+        }
+        m->sideN[f & 1]++;
+        if (le32(s + 8)) {
+            m->players++;
+        } else {
+            m->cpus++;
+        }
+    }
+    m->rerec = 0;
+    {
+        int len = (int)le32(h + 4400), i;
+        len = len < 0 ? 0 : len > n - 4404 ? n - 4404 : len;
+        for (i = 0; i + 14 < len; i++) {
+            const char *t = (const char *)h + 4404 + i;
+            if ((i == 0 || t[-1] == '\n') && memcmp(t, "lab_rerecords=", 14) == 0) {
+                m->rerec = atoi(t + 14);
+                break;
+            }
+        }
+    }
+    m->state = strncmp((const char *)h + 56, Bt3TtRec_BuildId(), 64) == 0 ? 1 : 2;
+}
+
+static int movie_newer(const void *a, const void *b) {
+    const LabMovie *x = a, *y = b;
+    if (x->mtime != y->mtime) {
+        return x->mtime > y->mtime ? -1 : 1;
+    }
+    return strcmp(y->name, x->name);
+}
+
+/* Reads the folder again (the panel, when it opens and on Refresh: the window's thread). The number of movies. */
+int PortTas_MovieScan(void) {
+    char dir[520];
+    char **names;
+    int count = 0, i, k = 0;
+    if (sMovies == NULL) {
+        sMovies = calloc(LAB_MOVIES_MAX, sizeof(LabMovie));
+        if (sMovies == NULL) {
+            return 0;
+        }
+    }
+    snprintf(dir, sizeof(dir), "%s/lab_movies", saves_root());
+    names = SDL_GlobDirectory(dir, "*.bt3r", 0, &count);
+    for (i = 0; names != NULL && i < count && k < LAB_MOVIES_MAX; i++) {
+        LabMovie *m = &sMovies[k];
+        SDL_PathInfo info;
+        memset(m, 0, sizeof(*m));
+        SDL_strlcpy(m->name, names[i], sizeof(m->name));
+        snprintf(m->path, sizeof(m->path), "%s/%s", dir, names[i]);
+        m->mtime = SDL_GetPathInfo(m->path, &info) ? (Sint64)info.modify_time : 0;
+        movie_read(m);
+        k++;
+    }
+    SDL_free(names);
+    qsort(sMovies, (size_t)k, sizeof(LabMovie), movie_newer);
+    sMovieCount = k;
+    return k;
+}
+
+int PortTas_MovieCount(void) {
+    return sMovieCount;
+}
+
+/* Movie i as the panel shows it: its name, and a line (date, length, teams, re-records). 1 this build's, 2 another
+   build's, 3 damaged, 0 none. */
+int PortTas_MovieInfo(int i, char *name, int nsize, char *line, int lsize) {
+    const LabMovie *m;
+    char date[40] = "";
+    time_t t;
+    struct tm *tm;
+    if (sMovies == NULL || i < 0 || i >= sMovieCount) {
+        return 0;
+    }
+    m = &sMovies[i];
+    SDL_strlcpy(name, m->name, (size_t)nsize);
+    t = (time_t)(m->mtime / 1000000000);
+    tm = localtime(&t);
+    if (tm != NULL) {
+        strftime(date, sizeof(date), "%Y-%m-%d %H:%M", tm);
+    }
+    if (m->state == 3) {
+        snprintf(line, (size_t)lsize, "%s   damaged or another format", date);
+    } else {
+        char rr[32] = "";
+        if (m->rerec > 0) {
+            snprintf(rr, sizeof(rr), "   %d re-record%s", m->rerec, m->rerec == 1 ? "" : "s");
+        }
+        char who[40];
+        if (m->players > 0) {
+            snprintf(who, sizeof(who), "%dP + %d COM", m->players, m->cpus);
+        } else {
+            snprintf(who, sizeof(who), "%d COM", m->cpus);
+        }
+        snprintf(line, (size_t)lsize, "%s   %d:%02d   %d vs %d%s, %s%s%s", date, m->clock / 60, m->clock % 60, m->sideN[0], m->sideN[1],
+                 m->ffa ? " free-for-all" : "", who, rr, m->state == 2 ? "   (another version)" : "");
+    }
+    return m->state;
+}
+
+/* The panel's Play on movie i: refused at once (the line on the screen) when this build cannot play it, else chosen until
+   the replay list takes it (it plays at once when the list is up). 1 chosen. */
+int PortTas_MovieChoose(int i) {
+    if (sMovies == NULL || i < 0 || i >= sMovieCount) {
+        return 0;
+    }
+    movie_read(&sMovies[i]); /* (the file again: it may have changed) */
+    if (sMovies[i].state == 2) {
+        say("This movie was recorded with another version of the game: it would not play the same. Not played");
+        return 0;
+    }
+    if (sMovies[i].state != 1) {
+        say("The movie file is damaged or of another format: not played");
+        return 0;
+    }
+    SDL_LockSpinlock(&sMovieLock);
+    SDL_strlcpy(sMovieWant, sMovies[i].path, sizeof(sMovieWant));
+    SDL_strlcpy(sMovieWantName, sMovies[i].name, sizeof(sMovieWantName));
+    SDL_UnlockSpinlock(&sMovieLock);
+    fprintf(stderr, "bt3: lab: movie chosen: %s\n", sMovies[i].path);
+    return 1;
+}
+
+/* The movie chosen and not yet taken (its name), 0 none; and its cancel. */
+int PortTas_MoviePending(char *name, int size) {
+    int on;
+    SDL_LockSpinlock(&sMovieLock);
+    on = sMovieWant[0] != '\0';
+    if (on) {
+        SDL_strlcpy(name, sMovieWantName, (size_t)size);
+    }
+    SDL_UnlockSpinlock(&sMovieLock);
+    return on;
+}
+
+void PortTas_MovieCancel(void) {
+    SDL_LockSpinlock(&sMovieLock);
+    sMovieWant[0] = '\0';
+    SDL_UnlockSpinlock(&sMovieLock);
+}
+
+/* The replay list's side (the game's thread, bt3_ttrec.c Bt3TtRec_LabMovieTake): the chosen movie's path, taken (1), or
+   0 when none is chosen. Never online. */
+void PortTas_MovieTestInit(void);
+int PortTas_MovieTake(char *path, int size) {
+    int on;
+    PortTas_MovieTestInit();
+    if (sMovieWant[0] == '\0') {
+        return 0;
+    }
+    SDL_LockSpinlock(&sMovieLock);
+    on = sMovieWant[0] != '\0';
+    if (on) {
+        SDL_strlcpy(path, sMovieWant, (size_t)size);
+        sMovieWant[0] = '\0';
+    }
+    SDL_UnlockSpinlock(&sMovieLock);
+    if (on && (PortTas_NetEver() || Port_NetActive() || Port_NetSession())) {
+        return 0;
+    }
+    if (on) {
+        fprintf(stderr, "bt3: lab: the replay list plays the chosen movie %s\n", path);
+    }
+    return on;
+}
+
+/* (part 183, testing) BT3_TAS_TEST_MOVIE=<path>: that movie is chosen at the start, as the panel's Play does (it plays when
+   the Data Center's replay list is up). Unset: nothing. */
+void PortTas_MovieTestInit(void) {
+    static int done;
+    const char *p;
+    if (done) {
+        return;
+    }
+    done = 1;
+    p = getenv("BT3_TAS_TEST_MOVIE");
+    if (p == NULL || p[0] == '\0') {
+        return;
+    }
+    SDL_strlcpy(sMovieWant, p, sizeof(sMovieWant));
+    SDL_strlcpy(sMovieWantName, p, sizeof(sMovieWantName));
 }

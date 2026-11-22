@@ -122,6 +122,10 @@ extern "C" int PortTas_NetEver(void), PortTas_Option(void), PortTas_Speed(void),
 extern "C" void PortTas_OptionSet(int on), PortTas_SpeedSet(int percent, int write);
 extern "C" int PortTas_SlotInfo(int k, int *clock);
 static bool sTasOpen, sTasFocus; // (part 175) the TAS panel (Ctrl+Shift+F1) is up; it was just opened (on top of the settings window)
+static bool sTasScan;            // (part 183) the movies' folder is read again (the panel was just opened)
+extern "C" int PortTas_MovieScan(void), PortTas_MovieCount(void), PortTas_MovieInfo(int i, char *name, int nsize, char *line, int lsize);
+extern "C" int PortTas_MovieChoose(int i), PortTas_MoviePending(char *name, int size), Bt3TtRec_DcPlayList(void);
+extern "C" void PortTas_MovieCancel(void);
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -1232,6 +1236,7 @@ int Ui_TasEvent(const SDL_Event *ev) {
         if (!ev->key.repeat) {
             sTasOpen = !sTasOpen;
             sTasFocus = sTasOpen;
+            sTasScan = sTasOpen;
         }
         return 1;
     }
@@ -3030,6 +3035,12 @@ static void tas_panel(void) {
     }
     if (ImGui::Begin("Lab##lab", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav |
                                                    ImGuiWindowFlags_NoSavedSettings)) {
+        { // (part 183) its size follows its tab: kept inside the picture on the right
+            ImVec2 pos = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+            if (pos.x + size.x > io.DisplaySize.x && size.x < io.DisplaySize.x) {
+                ImGui::SetWindowPos(ImVec2(io.DisplaySize.x - size.x - U(12.0f) > 0.0f ? io.DisplaySize.x - size.x - U(12.0f) : 0.0f, pos.y));
+            }
+        }
         bool on = PortTas_Option() != 0;
         if (ImGui::Checkbox("Lab tools", &on)) {
             PortTas_OptionSet(on);
@@ -3041,80 +3052,155 @@ static void tas_panel(void) {
             ImGui::TextDisabled("off: F5 / F6 / F7 do nothing");
         }
 
-        ImGui::SeparatorText("Keys");
-        if (ImGui::BeginTable("lab_keys", 2, ImGuiTableFlags_SizingFixedFit)) {
-            static const char *const kKeys[][2] = {
-                {"F5", "save to the current slot (overwrites it)"},
-                {"F7", "load the current slot"},
-                {"F6", "next slot"},
-                {"Shift+F6", "previous slot"},
-                {"Ctrl+Shift+F1", "this panel (Esc closes it too)"},
-            };
-            for (const auto &k : kKeys) {
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::TextColored(gold, "%s", k[0]);
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(k[1]);
-            }
-            ImGui::EndTable();
-        }
-
-        ImGui::SeparatorText("Slots");
-        ImGui::TextDisabled("Saved and loaded only during a Tag Team fight.");
-        if (ImGui::BeginTable("lab_slots", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadInnerX)) {
-            ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
-            ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
-            int cur = PortTas_CurrentSlot();
-            for (int row = 0; row < 5; row++) {
-                ImGui::TableNextRow();
-                for (int col = 0; col < 2; col++) {
-                    int k = col * 5 + row, clock = 0;
-                    char text[48];
-                    if (PortTas_SlotInfo(k, &clock)) {
-                        snprintf(text, sizeof(text), "%s%2d  state at %d:%02d", k == cur ? "> " : "  ", k + 1, clock / 60, clock % 60);
-                    } else {
-                        snprintf(text, sizeof(text), "%s%2d  empty", k == cur ? "> " : "  ", k + 1);
-                    }
+        // (part 183) two tabs, so that the panel fits a small window: the tools as before, and "Open movie"
+        static bool moviesWas;
+        bool movies = false, tabs = ImGui::BeginTabBar("lab_tabs");
+        if (tabs && ImGui::BeginTabItem("Tools")) {
+            ImGui::SeparatorText("Keys");
+            if (ImGui::BeginTable("lab_keys", 2, ImGuiTableFlags_SizingFixedFit)) {
+                static const char *const kKeys[][2] = {
+                    {"F5", "save to the current slot (overwrites it)"},
+                    {"F7", "load the current slot"},
+                    {"F6", "next slot"},
+                    {"Shift+F6", "previous slot"},
+                    {"Ctrl+Shift+F1", "this panel (Esc closes it too)"},
+                };
+                for (const auto &k : kKeys) {
+                    ImGui::TableNextRow();
                     ImGui::TableNextColumn();
-                    if (k == cur) {
-                        ImGui::TextColored(gold, "%s", text);
-                    } else {
-                        ImGui::TextUnformatted(text);
+                    ImGui::TextColored(gold, "%s", k[0]);
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(k[1]);
+                }
+                ImGui::EndTable();
+            }
+
+            ImGui::SeparatorText("Slots");
+            ImGui::TextDisabled("Saved and loaded only during a Tag Team fight; kept in saves/lab_states.");
+            if (ImGui::BeginTable("lab_slots", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadInnerX)) {
+                ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
+                ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
+                int cur = PortTas_CurrentSlot();
+                for (int row = 0; row < 5; row++) {
+                    ImGui::TableNextRow();
+                    for (int col = 0; col < 2; col++) {
+                        int k = col * 5 + row, clock = 0, info = PortTas_SlotInfo(k, &clock);
+                        char text[48];
+                        if (info == 1) {
+                            snprintf(text, sizeof(text), "%s%2d  state at %d:%02d", k == cur ? "> " : "  ", k + 1, clock / 60, clock % 60);
+                        } else if (info == 2) { // (part 183: a file this version cannot load)
+                            snprintf(text, sizeof(text), "%s%2d  other version", k == cur ? "> " : "  ", k + 1);
+                        } else {
+                            snprintf(text, sizeof(text), "%s%2d  empty", k == cur ? "> " : "  ", k + 1);
+                        }
+                        ImGui::TableNextColumn();
+                        if (k == cur) {
+                            ImGui::TextColored(gold, "%s", text);
+                        } else {
+                            ImGui::TextUnformatted(text);
+                        }
                     }
                 }
+                ImGui::EndTable();
             }
-            ImGui::EndTable();
-        }
 
-        ImGui::SeparatorText("Speed");
-        {
-            int speed = PortTas_Speed();
-            ImGui::SetNextItemWidth(U(200.0f));
-            if (ImGui::SliderInt("Speed", &speed, 10, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
-                PortTas_SpeedSet(speed, 0);
-            }
-            if (ImGui::IsItemDeactivatedAfterEdit()) {
-                PortTas_SpeedSet(speed, 1); // (written to the settings file when the slider is let go)
-            }
-            static const int kPresets[] = {100, 50, 25, 10};
-            for (int i = 0; i < 4; i++) {
-                char label[16];
-                snprintf(label, sizeof(label), "%d%%", kPresets[i]);
-                if (i > 0) {
-                    ImGui::SameLine();
+            ImGui::SeparatorText("Speed");
+            {
+                int speed = PortTas_Speed();
+                ImGui::SetNextItemWidth(U(200.0f));
+                if (ImGui::SliderInt("Speed", &speed, 10, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+                    PortTas_SpeedSet(speed, 0);
                 }
-                if (ImGui::SmallButton(label)) {
-                    PortTas_SpeedSet(kPresets[i], 1);
+                if (ImGui::IsItemDeactivatedAfterEdit()) {
+                    PortTas_SpeedSet(speed, 1); // (written to the settings file when the slider is let go)
+                }
+                static const int kPresets[] = {100, 50, 25, 10};
+                for (int i = 0; i < 4; i++) {
+                    char label[16];
+                    snprintf(label, sizeof(label), "%d%%", kPresets[i]);
+                    if (i > 0) {
+                        ImGui::SameLine();
+                    }
+                    if (ImGui::SmallButton(label)) {
+                        PortTas_SpeedSet(kPresets[i], 1);
+                    }
+                }
+                if (on) {
+                    ImGui::TextDisabled("Pace now: %d%% (Game speed %d%% x %d%%)", Port_GameSpeed() * PortTas_SpeedPercent() / 100, Port_GameSpeed(),
+                                        PortTas_SpeedPercent());
+                } else {
+                    ImGui::TextDisabled("Used while Lab tools are on.");
                 }
             }
-            if (on) {
-                ImGui::TextDisabled("Pace now: %d%% (Game speed %d%% x %d%%)", Port_GameSpeed() * PortTas_SpeedPercent() / 100, Port_GameSpeed(),
-                                    PortTas_SpeedPercent());
-            } else {
-                ImGui::TextDisabled("Used while Lab tools are on.");
-            }
+            ImGui::EndTabItem();
         }
+        // (part 183) Open movie: the files of saves/lab_movies (gs/tas.c PortTas_Movie*); the one chosen plays in the replay
+        // viewer from Data Center > Replay (src/menu/menu_za_d.c), at once when that list is up.
+        if (tabs && ImGui::BeginTabItem("Open movie")) {
+            static int sel = -1;
+            char name[160], line[200], want[160];
+            movies = true;
+            if (!moviesWas) {
+                sTasScan = true; // (the folder read again each time the tab is shown)
+            }
+            if (sTasScan) {
+                sTasScan = false;
+                PortTas_MovieScan();
+                sel = -1;
+            }
+            int count = PortTas_MovieCount();
+            if (count == 0) {
+                ImGui::TextDisabled("No movie yet: each Tag Team fight played with Lab tools on is kept in saves/lab_movies.");
+            } else {
+                if (ImGui::BeginChild("lab_movies", ImVec2(U(440.0f), U(170.0f)), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoNav)) {
+                    for (int i = 0; i < count; i++) {
+                        int st = PortTas_MovieInfo(i, name, (int)sizeof(name), line, (int)sizeof(line));
+                        ImGui::PushID(i);
+                        if (st != 1) {
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                        }
+                        if (ImGui::Selectable(name, sel == i)) {
+                            sel = i;
+                        }
+                        ImGui::TextDisabled("    %s", line);
+                        if (st != 1) {
+                            ImGui::PopStyleColor();
+                        }
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndChild();
+            }
+            if (sel >= count) {
+                sel = -1;
+            }
+            ImGui::BeginDisabled(sel < 0);
+            if (ImGui::Button("Play")) {
+                PortTas_MovieChoose(sel);
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Refresh")) {
+                sTasScan = true;
+            }
+            if (PortTas_MoviePending(want, (int)sizeof(want))) {
+                ImGui::TextColored(gold, "Chosen: %s", want);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Cancel")) {
+                    PortTas_MovieCancel();
+                }
+                ImGui::TextDisabled("It plays when Data Center > Replay is open.");
+            } else if (Bt3TtRec_DcPlayList()) {
+                ImGui::TextDisabled("Play: it plays now, in the replay viewer.");
+            } else {
+                ImGui::TextDisabled("Play: it plays from Data Center > Replay, in the replay viewer.");
+            }
+            ImGui::EndTabItem();
+        }
+        if (tabs) {
+            ImGui::EndTabBar();
+        }
+        moviesWas = movies;
         // (a "Macros" section goes here later)
     }
     ImGui::End();

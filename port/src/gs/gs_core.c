@@ -244,6 +244,12 @@ size_t Gs_SlotKeep(void **kept) {
     return sizeof(GsSlotKept) + GsVu1_StateSize();
 }
 
+/* (part 183, TAS S3) The bytes of a slot's copy (what Gs_SlotKeep returns): a slot read from a file is made this size. */
+size_t Gs_SlotSize(void) {
+    extern size_t GsVu1_StateSize(void);
+    return sizeof(GsSlotKept) + GsVu1_StateSize();
+}
+
 void Gs_SlotBack(void *kept) {
     extern void GsVu1_StateCopy(void *buf, int restore);
     GsSlotKept *k = kept;

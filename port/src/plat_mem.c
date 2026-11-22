@@ -578,6 +578,30 @@ int Port_StateExtra(void **p, size_t *n, int max) {
 #endif
     return k;
 }
+/* (part 183, TAS S3: gs/state.c Port_TasSnapFit) Before a saved state read from a file is put back: the region's first
+   `used` bytes can be written (Windows commits the region's pages as it grows: a state of another program run may reach
+   further than this run has). sLowNext itself comes back with the state. */
+void Port_LowReady(size_t used) {
+#if PORT_LOW_REGION && defined(_WIN32)
+    uint8_t *end;
+    while (__sync_lock_test_and_set(&sLowLock, 1)) {
+    }
+    end = sLowArena != NULL && used <= LOW_ARENA_SIZE ? sLowArena + used : NULL;
+    if (end != NULL && end > sLowCommitted) {
+        size_t grow = ((size_t)(end - sLowCommitted) + 0xFFFFF) & ~(size_t)0xFFFFF;
+        if ((size_t)(sLowArena + LOW_ARENA_SIZE - sLowCommitted) < grow) {
+            grow = (size_t)(sLowArena + LOW_ARENA_SIZE - sLowCommitted);
+        }
+        if (VirtualAlloc(sLowCommitted, grow, MEM_COMMIT, PAGE_READWRITE) != NULL) {
+            sLowCommitted += grow;
+        }
+    }
+    __sync_lock_release(&sLowLock);
+#else
+    (void)used;
+#endif
+}
+
 uint8_t *Port_GameStackTop(void) {
 #if PORT_LOW_REGION
     return sGameStackTop;

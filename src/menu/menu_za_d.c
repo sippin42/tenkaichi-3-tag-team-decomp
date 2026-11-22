@@ -592,6 +592,22 @@ void ReplayMenu_Input(void) {
         return;
     }
 #ifdef PORT
+    if (!sPortTtLock && !(ZAPROG->replayFlags & ZAPROG_REPLAY_SAVE)) {
+        /* (part 183) a Lab movie chosen in the Lab panel (gs/ui.cpp "Open movie"): played as a Tag Team slot is */
+        extern int Bt3TtRec_LabMovieTake(void);
+        s32 take = Bt3TtRec_LabMovieTake();
+        if (take > 0) {
+            ReplayMenu_ConfirmPlate();
+            Snd_PlaySe(1, 1);
+            gReplayMenu->unkEC = 0;
+            gReplayMenu->result = REPLAY_RESULT_PLAY;
+            gReplayMenu->flags |= REPLAY_LEAVE;
+            return;
+        }
+        if (take < 0) {
+            Snd_PlaySe(1, 7);
+        }
+    }
     if (!sPortTtLock && (gPad[0].gamePressed & (PADG_L1 | PADG_R1))) {
         /* (part 154) L1 / R1: the other page (each page keeps its slot) */
         if (sPortTtPage) {

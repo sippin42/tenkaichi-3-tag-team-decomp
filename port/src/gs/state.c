@@ -239,7 +239,30 @@ typedef struct Snapshot {
 #endif
     long padPos;
     volatile int loaded;
+    uint64_t guard; /* (part 183) read from a file: the stack guard the saving program's frames hold (Linux), 0 none */
 } Snapshot;
+
+/* (part 183) The stack protector's guard of this thread (x86-64 Linux, glibc: %fs:0x28; the Windows build has no stack
+   protector). A snapshot read from a file brings back the stack frames of another program run, which hold that run's
+   guard: the game's thread takes it over when the snapshot is put back, or the first of those functions to return ends
+   the program ("stack smashing detected"). */
+#if defined(__x86_64__) && defined(__linux__)
+static uint64_t guard_get(void) {
+    uint64_t v;
+    __asm__ volatile("movq %%fs:0x28, %0" : "=r"(v));
+    return v;
+}
+static void guard_set(uint64_t v) {
+    __asm__ volatile("movq %0, %%fs:0x28" : : "r"(v) : "memory");
+}
+#else
+static uint64_t guard_get(void) {
+    return 0;
+}
+static void guard_set(uint64_t v) {
+    (void)v;
+}
+#endif
 
 static void part_save(Snapshot *s, uint8_t *at, size_t n) {
     int k = s->parts++;
@@ -256,6 +279,8 @@ static void part_save(Snapshot *s, uint8_t *at, size_t n) {
 /* Returns 0 after saving, 1 when it returns the second time (the state was restored). */
 static int sSaveSmall; /* state_save leaves out the regions the page tracking covers (the roll ring keeps those) */
 static int tracked_part(const uint8_t *p);
+
+static volatile int sResumed; /* (part 183, Linux) set by the loader just before it continues at the save */
 
 static int __attribute__((noinline)) state_save(Snapshot *s) {
     void *xp[8];
@@ -292,8 +317,15 @@ static int __attribute__((noinline)) state_save(Snapshot *s) {
     }
     return 0;
 #else
+    /* (part 183) told by a variable of this program, not by the snapshot: after a snapshot read from a file the frame
+       holds the saving run's pointer to its own snapshot */
+    sResumed = 0;
     getcontext(&s->ctx);
-    return s->loaded;
+    if (sResumed) {
+        sResumed = 0;
+        return 1;
+    }
+    return 0;
 #endif
 }
 
@@ -310,6 +342,10 @@ static void loader(void) {
     }
     Port_PadPlaySeek(s->padPos);
     s->loaded = 1;
+    sResumed = 1;
+    if (s->guard != 0 && s->guard != guard_get()) { /* (part 183: a snapshot of another program run) */
+        guard_set(s->guard);
+    }
 #ifdef __APPLE__
     _longjmp(s->jb, 1);
 #elif defined(_WIN32)
@@ -787,6 +823,105 @@ int Port_TasSnapPart(void *snap, int k, const void **p, size_t *n) {
     *p = s->part[k].copy;
     *n = s->part[k].n;
     return 1;
+}
+
+/* (part 183, TAS S3: a slot written to a file and read back, gs/tas.c) What a snapshot is besides its parts' bytes: the
+   parts' addresses and sizes (Port_TasSnapPart gives the bytes) and the registers' record with the pad playback's place.
+   The game's pointers are absolute 32-bit addresses, so a snapshot read from a file is only put back where every part
+   lies at the same address as in the program that wrote it: Port_TasSnapFit checks that against this program and makes
+   room for the bytes, which the caller then reads into Port_TasSnapPartBuf. */
+#if defined(__APPLE__) || defined(_WIN32)
+#define SNAP_REC(s) (&(s)->jb)
+#else
+#define SNAP_REC(s) (&(s)->ctx)
+#endif
+#define SNAP_REC_SIZE sizeof(*SNAP_REC((Snapshot *)0))
+/* the record: the registers, the pad playback's place, the stack guard of the thread that saved */
+size_t Port_TasSnapCtxSize(void) {
+    return SNAP_REC_SIZE + sizeof(long) + sizeof(uint64_t);
+}
+void Port_TasSnapCtx(void *snap, void *out) {
+    Snapshot *s = snap;
+    uint64_t guard = s->guard != 0 ? s->guard : guard_get(); /* (the game's thread: the guard its saved frames hold) */
+    memcpy(out, SNAP_REC(s), SNAP_REC_SIZE);
+    memcpy((uint8_t *)out + SNAP_REC_SIZE, &s->padPos, sizeof(long));
+    memcpy((uint8_t *)out + SNAP_REC_SIZE + sizeof(long), &guard, sizeof(guard));
+}
+uint64_t Port_TasSnapAt(void *snap, int k) {
+    Snapshot *s = snap;
+    return k >= 0 && k < s->parts ? (uint64_t)(uintptr_t)s->part[k].at : 0;
+}
+/* parts = the file's count, at / n its addresses and sizes. 1: they fit this program (the snapshot is then ready for the
+   bytes); 0: not, with the reason in why. The last part is the game thread's stack: it must end where this program's
+   ends. The part of the port's block region (Port_StateExtra's last) may be of another size: it starts at the same place
+   and its pages are made ready here (Windows commits them as the region grows). */
+int Port_TasSnapFit(void *snap, int parts, const uint64_t *at, const uint64_t *n, const void *ctx, char *why, int size) {
+    extern void Port_LowReady(size_t used); /* plat_mem.c */
+    extern uint32_t Port_LowRegionSize(void);
+    Snapshot *s = snap;
+    void *xp[8];
+    size_t xn[8];
+    int i, extra;
+    if (sRegions < 0) {
+        regions_init();
+    }
+    extra = Port_StateExtra(xp, xn, 8);
+    if (parts != sRegions + extra + 1 || parts > MAX_PARTS) {
+        snprintf(why, (size_t)size, "%d parts, this program has %d", parts, sRegions + extra + 1);
+        return 0;
+    }
+    for (i = 0; i < parts - 1; i++) {
+        uint64_t here = i < sRegions ? (uint64_t)(uintptr_t)sRegion[i].p : (uint64_t)(uintptr_t)xp[i - sRegions];
+        uint64_t hereN = i < sRegions ? (uint64_t)sRegion[i].n : (uint64_t)xn[i - sRegions];
+        int lowData = i >= sRegions && i == sRegions + extra - 1 && extra >= 4; /* (the region's used blocks) */
+        if (at[i] != here || (!lowData && n[i] != hereN)) {
+            snprintf(why, (size_t)size, "part %d (%s) at %llx size %llx, here at %llx size %llx", i,
+                     i < sRegions ? sRegion[i].what : "port memory", (unsigned long long)at[i], (unsigned long long)n[i],
+                     (unsigned long long)here, (unsigned long long)hereN);
+            return 0;
+        }
+        if (lowData && n[i] > (uint64_t)Port_LowRegionSize()) {
+            snprintf(why, (size_t)size, "port memory of %llx bytes", (unsigned long long)n[i]);
+            return 0;
+        }
+    }
+    if (Port_GameStackTop() == NULL || at[parts - 1] + n[parts - 1] != (uint64_t)(uintptr_t)Port_GameStackTop() || n[parts - 1] > (1u << 24)) {
+        snprintf(why, (size_t)size, "the game's stack ends at %llx, here at %llx", (unsigned long long)(at[parts - 1] + n[parts - 1]),
+                 (unsigned long long)(uintptr_t)Port_GameStackTop());
+        return 0;
+    }
+    for (i = 0; i < parts; i++) {
+        if (s->part[i].cap < n[i]) {
+            free(s->part[i].copy);
+            s->part[i].copy = malloc((size_t)n[i] + 4096);
+            s->part[i].cap = s->part[i].copy != NULL ? (size_t)n[i] + 4096 : 0;
+            if (s->part[i].copy == NULL) {
+                s->parts = 0;
+                snprintf(why, (size_t)size, "no memory");
+                return 0;
+            }
+        }
+        s->part[i].at = (uint8_t *)(uintptr_t)at[i];
+        s->part[i].n = (size_t)n[i];
+    }
+    s->parts = parts;
+    if (extra >= 4) {
+        Port_LowReady((size_t)n[sRegions + extra - 1]);
+    }
+    memcpy(SNAP_REC(s), ctx, SNAP_REC_SIZE);
+    memcpy(&s->padPos, (const uint8_t *)ctx + SNAP_REC_SIZE, sizeof(long));
+    memcpy(&s->guard, (const uint8_t *)ctx + SNAP_REC_SIZE + sizeof(long), sizeof(s->guard));
+#if !defined(__APPLE__) && !defined(_WIN32)
+    /* the record points into itself for the floating-point registers: here, not where the writing program had it */
+    s->ctx.uc_mcontext.fpregs = &s->ctx.__fpregs_mem;
+    s->ctx.uc_link = NULL;
+#endif
+    s->loaded = 0;
+    return 1;
+}
+void *Port_TasSnapPartBuf(void *snap, int k) {
+    Snapshot *s = snap;
+    return k >= 0 && k < s->parts ? s->part[k].copy : NULL;
 }
 
 static volatile int sSyncForget; /* (part 174) a TAS slot was loaded: the sync test's stretch in progress is dropped */
