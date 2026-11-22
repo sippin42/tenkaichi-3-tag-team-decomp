@@ -85,7 +85,7 @@ extern int gPortChatTyping;    /* a line of the online chat is being typed: the 
 int Ui_Init(SDL_Window *window, SDL_GPUDevice *device, void *gl_context, const char *gpu_name); /* device: the SDL GPU back end; NULL and a GL context: the OpenGL one */
 void Ui_DrawGL(void); /* the OpenGL back end: draws this frame's window with the context current */
 int Ui_Event(const SDL_Event *ev); /* 1 = the window used the event */
-int Ui_TasEvent(const SDL_Event *ev); /* (part 175) before PortInput_Hotkey: Alt+F1 and the TAS panel's own events; 1 = used */
+int Ui_TasEvent(const SDL_Event *ev); /* (part 175) before PortInput_Hotkey: Ctrl+Shift+F1 (part 178; was Alt+F1) and the TAS panel's own events; 1 = used */
 int GsDraw_FrameSkip(void);       /* gs_draw.c */
 void GsDraw_FrameSkipSet(int on);
 void GsGpu_Vsync(int on); /* gs_gpu.c */

@@ -148,8 +148,11 @@ int PortInput_Hotkey(const SDL_Event *ev) {
         return 0;
     }
     if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
-        if (ev->key.scancode == SDL_SCANCODE_F1 && (ev->key.mod & SDL_KMOD_ALT) != 0) {
-            return 0; /* (part 175: Alt+F1 is gs/ui.cpp's, Ui_TasEvent; offline it opens another panel, online nothing) */
+        if (ev->key.scancode == SDL_SCANCODE_F1 &&
+            ((ev->key.mod & SDL_KMOD_ALT) != 0 || ((ev->key.mod & SDL_KMOD_CTRL) != 0 && (ev->key.mod & SDL_KMOD_SHIFT) != 0))) {
+            /* (part 178: Ctrl+Shift+F1 is gs/ui.cpp's, Ui_TasEvent; offline it opens another panel, online nothing.
+               Alt+F1, its key in part 175, stays a key that opens nothing.) */
+            return 0;
         }
         return sOverlayKey > 0 && (int)ev->key.scancode == sOverlayKey;
     }

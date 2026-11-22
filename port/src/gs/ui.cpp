@@ -121,7 +121,7 @@ extern "C" int PortTas_Text(char *text, int size); // (part 174: the TAS tools' 
 extern "C" int PortTas_NetEver(void), PortTas_Option(void), PortTas_Speed(void), PortTas_SpeedPercent(void), PortTas_CurrentSlot(void);
 extern "C" void PortTas_OptionSet(int on), PortTas_SpeedSet(int percent, int write);
 extern "C" int PortTas_SlotInfo(int k, int *clock);
-static bool sTasOpen, sTasFocus; // (part 175) the TAS panel (Alt+F1) is up; it was just opened (on top of the settings window)
+static bool sTasOpen, sTasFocus; // (part 175) the TAS panel (Ctrl+Shift+F1) is up; it was just opened (on top of the settings window)
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -1210,11 +1210,12 @@ static int chat_event(const SDL_Event *ev) {
            ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP || ev->type == SDL_EVENT_MOUSE_WHEEL;
 }
 
-// (part 175) The TAS panel: Alt+F1 opens and closes it anywhere offline (menus, the character select, a fight, the
-// game's pause; over the settings window too). Online -- a session, a match, a lobby, or once a session ran in this
-// program -- Alt+F1 does nothing at all. The panel takes the mouse only: keyboard and controller stay the game's (F5 /
-// F6 / F7 work with it up). Esc closes it (when the settings window is not up). Called before PortInput_Hotkey, which
-// leaves Alt+F1 alone.
+// (part 175) The TAS panel: Ctrl+Shift+F1 (part 178; it was Alt+F1, which the NVIDIA overlay takes for itself on the
+// user's PC) opens and closes it anywhere offline (menus, the character select, a fight, the game's pause; over the
+// settings window too). Online -- a session, a match, a lobby, or once a session ran in this program -- Ctrl+Shift+F1
+// does nothing at all. The panel takes the mouse only: keyboard and controller stay the game's (F5 / F6 / F7 work with
+// it up). Esc closes it (when the settings window is not up). Called before PortInput_Hotkey, which leaves
+// Ctrl+Shift+F1 (and Alt+F1) alone.
 static bool tas_offline(void) {
     return !PortTas_NetEver() && !Port_NetActive() && !Lobby_Active();
 }
@@ -1223,7 +1224,8 @@ int Ui_TasEvent(const SDL_Event *ev) {
     if (!sReady) {
         return 0;
     }
-    if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == SDL_SCANCODE_F1 && (ev->key.mod & SDL_KMOD_ALT) != 0) {
+    if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == SDL_SCANCODE_F1 && (ev->key.mod & SDL_KMOD_CTRL) != 0 &&
+        (ev->key.mod & SDL_KMOD_SHIFT) != 0) {
         if (gPortInputCapture || sQuit || !tas_offline()) {
             return 0; // (a binding being taken gets it as before; online: nothing)
         }
@@ -3015,7 +3017,7 @@ static void chat_draw(void) {
 
 // Builds this frame's picture of the overlay (the settings or the online window, the line over the picture).
 // false: there is nothing to draw. The same for both back ends; each then draws ImGui's data its own way.
-// (part 175) The TAS panel (Alt+F1, Ui_TasEvent): the option, its keys, the slots and the TAS speed. Its own small
+// (part 175) The TAS panel (Ctrl+Shift+F1 since part 178, Ui_TasEvent): the option, its keys, the slots and the TAS speed. Its own small
 // window at the top right, mouse only (no keyboard / controller navigation: those stay the game's while it is up).
 static void tas_panel(void) {
     ImGuiIO &io = ImGui::GetIO();
@@ -3046,7 +3048,7 @@ static void tas_panel(void) {
                 {"F7", "load the current slot"},
                 {"F6", "next slot"},
                 {"Shift+F6", "previous slot"},
-                {"Alt+F1", "this panel (Esc closes it too)"},
+                {"Ctrl+Shift+F1", "this panel (Esc closes it too)"},
             };
             for (const auto &k : kKeys) {
                 ImGui::TableNextRow();

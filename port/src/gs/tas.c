@@ -8,7 +8,7 @@
  *   F5          save the current slot (overwritten without asking)
  *   F7          load the current slot
  *   F6 / Shift+F6   next / previous slot (1..10)
- *   Alt+F1      (part 175) the TAS panel (gs/ui.cpp): the option, the keys, the slots, the TAS speed; offline only
+ *   Ctrl+Shift+F1  (part 175; Alt+F1 until part 178) the TAS panel (gs/ui.cpp): the option, the keys, the slots, the TAS speed; offline only
  *   setting lab_speed=10..100 / BT3_TAS_SPEED   (part 175) the TAS speed, percent of the player's own game speed, in
  *               force only while the option is on and never online (PortTas_SpeedPercent; default 100)
  *

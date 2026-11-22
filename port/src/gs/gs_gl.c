@@ -806,7 +806,7 @@ static void frame_end(void) {
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_QUIT) { exit(0); }
         { extern void PortA11y_Event(const SDL_Event *ev); PortA11y_Event(&ev); } /* a11y.c: the repeat key and button */
-        if (Ui_TasEvent(&ev)) { continue; } /* (part 175) Alt+F1 and the TAS panel (offline only) */
+        if (Ui_TasEvent(&ev)) { continue; } /* (part 175) Ctrl+Shift+F1 (part 178; was Alt+F1) and the TAS panel (offline only) */
         if (PortInput_Hotkey(&ev)) { Ui_Toggle(); continue; }
         if (Ui_Event(&ev)) { continue; }
         { extern int PortTas_Event(const SDL_Event *ev); if (PortTas_Event(&ev)) { continue; } } /* (part 174) tas.c: F5 / F6 / F7, TAS tools on */
