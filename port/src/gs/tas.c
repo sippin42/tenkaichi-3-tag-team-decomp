@@ -4,10 +4,13 @@
  * online. Files (S3), the TAS movie (S2: the recorder truncated and re-recording at each load) and the F1 tab with the
  * keys (S4) come later.
  *
- *   setting tas_tools=1 / BT3_TAS=1   the option (off by default; always off online: PortTas_On)
+ *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
  *   F5          save the current slot (overwritten without asking)
  *   F7          load the current slot
  *   F6 / Shift+F6   next / previous slot (1..10)
+ *   Alt+F1      (part 175) the TAS panel (gs/ui.cpp): the option, the keys, the slots, the TAS speed; offline only
+ *   setting lab_speed=10..100 / BT3_TAS_SPEED   (part 175) the TAS speed, percent of the player's own game speed, in
+ *               force only while the option is on and never online (PortTas_SpeedPercent; default 100)
  *
  * A slot holds what the recon's 2.1 lists for the in-memory case:
  *   - the game's whole state (gs/state.c Port_TasSnap*: variables with PORT_STATE, heap, scratchpad, the port's block
@@ -31,6 +34,7 @@
  *                    e.g. s1@600,l1@900,s2@1400,l2@1700,l1@2100
  *   BT3_TAS_VERBOSE=1   a line at every change of the fight's sequence state (iteration, blank, state, clock)
  *   BT3_TAS_MEASURE=1   after each save: the slot's state compressed with deflate level 1 (miniz), size and time
+ *   BT3_TAS_TEST_NET=1  (part 175) as if an online session had run in this program: no slots, no panel, speed 100%
  *
  * Nothing here is the game's state (a gs_ file): these variables are not saved, rolled back or brought back by a load.
  */
@@ -106,7 +110,7 @@ static void say(const char *text) {
     SDL_strlcpy(sText, text, sizeof(sText));
     sTextUntil = SDL_GetTicks() + 2500;
     SDL_UnlockMutex(sTextLock);
-    fprintf(stderr, "bt3: tas: %s\n", text);
+    fprintf(stderr, "bt3: lab: %s\n", text);
 }
 
 /* The line to show now (gs/ui.cpp, the window's thread); 0 when there is none. */
@@ -125,9 +129,22 @@ int PortTas_Text(char *out, int size) {
 }
 
 /* ---- the option ---- */
-static void init(void) {
-    const char *e = getenv("BT3_TAS"), *t = getenv("BT3_TAS_TEST");
-    sOn = e != NULL && e[0] != '\0' ? atoi(e) != 0 : Port_Setting("tas_tools", 0) != 0;
+static SDL_SpinLock sInitLock; /* (part 175: the game's, the window's and the sound's threads all ask PortTas_On) */
+static volatile int sSpeed = 100; /* (part 175) the TAS speed, percent 10..100 (setting lab_speed; BT3_TAS_SPEED wins) */
+
+/* (part 175, the user: no "TAS" where a player can look) The settings file's names are lab_tools / lab_speed; part
+   174's tas_tools is renamed to lab_tools in place the first time (plat_settings.c Port_SettingMove). */
+static void init_once(void) {
+    extern int Port_SettingMove(const char *from, const char *to);
+    extern void Port_SettingsWrite(void);
+    const char *e = getenv("BT3_TAS"), *t = getenv("BT3_TAS_TEST"), *sp = getenv("BT3_TAS_SPEED");
+    int v = sp != NULL && sp[0] != '\0' ? atoi(sp) : Port_Setting("lab_speed", 100);
+    if (e == NULL) { e = getenv("BT3_LAB"); } /* (the same switch under a neutral name) */
+    if (Port_SettingMove("tas_tools", "lab_tools")) {
+        Port_SettingsWrite();
+    }
+    sSpeed = v < 10 ? 10 : v > 100 ? 100 : v;
+    sOn = e != NULL && e[0] != '\0' ? atoi(e) != 0 : Port_Setting("lab_tools", 0) != 0;
     sVerbose = getenv("BT3_TAS_VERBOSE") != NULL;
     sMeasure = getenv("BT3_TAS_MEASURE") != NULL;
     while (sOn && t != NULL && *t != '\0' && sTests < TAS_TEST_MAX) {
@@ -140,7 +157,7 @@ static void init(void) {
             sTest[sTests].at = at;
             sTests++;
         } else {
-            fprintf(stderr, "bt3: tas: BT3_TAS_TEST: cannot read \"%s\"\n", t);
+            fprintf(stderr, "bt3: lab: BT3_TAS_TEST: cannot read \"%s\"\n", t);
             break;
         }
         t += n;
@@ -149,8 +166,30 @@ static void init(void) {
         }
     }
     if (sOn) {
-        fprintf(stderr, "bt3: tas: TAS tools on (F5 save, F7 load, F6 / Shift+F6 slot; never online)%s\n", sTests ? ", test schedule set" : "");
+        fprintf(stderr, "bt3: lab: Lab tools on (F5 save, F7 load, F6 / Shift+F6 slot; never online)%s; speed %d%%\n",
+                sTests ? ", test schedule set" : "", sSpeed);
     }
+}
+
+static void init(void) {
+    SDL_LockSpinlock(&sInitLock);
+    if (sOn < 0) {
+        init_once();
+    }
+    SDL_UnlockSpinlock(&sInitLock);
+}
+
+/* (part 175) 1 once an online session or match has been on in this program (it stays 1): the slots are then
+   dropped, and the TAS panel (gs/ui.cpp) and the TAS speed do nothing. Any thread. */
+int PortTas_NetEver(void) {
+    static int test = -1; /* (testing: BT3_TAS_TEST_NET=1 = as if an online session had run before) */
+    if (test < 0) {
+        test = getenv("BT3_TAS_TEST_NET") != NULL;
+    }
+    if (!sNetSeen && (test || Port_NetActive() || Port_NetSession())) {
+        sNetSeen = 1;
+    }
+    return sNetSeen;
 }
 
 /* 1 when the TAS tools are on: the option, and no online session or match now. */
@@ -158,7 +197,7 @@ int PortTas_On(void) {
     if (sOn < 0) {
         init();
     }
-    if (!sOn) {
+    if (sOn <= 0) {
         return 0;
     }
     if (Port_NetActive() || Port_NetSession()) {
@@ -166,6 +205,78 @@ int PortTas_On(void) {
         return 0;
     }
     return 1;
+}
+
+/* ---- (part 175) the TAS panel's side (gs/ui.cpp, the window's thread) ---- */
+int PortTas_Option(void) { /* the option as set (online it is still forced off: PortTas_On) */
+    if (sOn < 0) {
+        init();
+    }
+    return sOn > 0;
+}
+
+void PortTas_OptionSet(int on) {
+    extern void Port_SettingSave(const char *name, int value);
+    extern void Port_SettingsWrite(void);
+    if (sOn < 0) {
+        init();
+    }
+    on = on != 0;
+    if (on == sOn) {
+        return;
+    }
+    sReq = 0; /* (a key pressed before it was turned off is not carried out when it is turned on again) */
+    sOn = on;
+    Port_SettingSave("lab_tools", on);
+    Port_SettingsWrite();
+    fprintf(stderr, "bt3: lab: Lab tools %s\n", on ? "on" : "off");
+}
+
+int PortTas_Speed(void) { /* the TAS speed as set, 10..100 */
+    if (sOn < 0) {
+        init();
+    }
+    return sSpeed;
+}
+
+void PortTas_SpeedSet(int percent, int write) {
+    extern void Port_SettingSave(const char *name, int value);
+    extern void Port_SettingsWrite(void);
+    if (sOn < 0) {
+        init();
+    }
+    percent = percent < 10 ? 10 : percent > 100 ? 100 : percent;
+    if (percent != sSpeed) {
+        sSpeed = percent;
+        Port_SettingSave("lab_speed", percent);
+    }
+    if (write) {
+        Port_SettingsWrite();
+    }
+}
+
+/* The TAS speed in force, percent (plat_stub.c Port_SpeedMilli: a multiplier on the player's own game speed): the
+   setting while the TAS tools are on, 100 otherwise; always 100 online or once an online session ran in this program
+   (online the pace is the match's alone). Like the game speed it is only the vertical blanks' pace and the pitch of
+   what is heard: every tick is computed as at any speed (with the tools on, the streams are counted in blanks). */
+int PortTas_SpeedPercent(void) {
+    if (!PortTas_On() || PortTas_NetEver()) {
+        return 100;
+    }
+    return sSpeed;
+}
+
+/* A slot as the panel shows it: 1 = it holds a state (its fight clock in *clock, seconds), 0 = empty. */
+int PortTas_SlotInfo(int k, int *clock) {
+    if (k < 0 || k >= TAS_SLOTS || !sSlots[k].used || sNetSeen) {
+        return 0;
+    }
+    *clock = sSlots[k].clock;
+    return 1;
+}
+
+int PortTas_CurrentSlot(void) {
+    return sSlot;
 }
 
 /* ---- keys (the window's thread: gs_gpu.c / gs_gl.c, after the settings window had its turn) ---- */
@@ -188,7 +299,11 @@ int PortTas_Event(const SDL_Event *ev) {
         return 1;
     }
     if (key == SDLK_F5 || key == SDLK_F7) {
-        if (sLiveAt == 0 || SDL_GetTicks() - sLiveAt > 500) {
+        /* (part 175: "during a fight" = a battle iteration in the last half second, or in the last 4 blanks when the
+           TAS speed makes them longer: at 10% of the game's pace an iteration takes 334 ms, at 5% 667 ms) */
+        extern unsigned long long Port_BlankNs(void); /* plat_stub.c */
+        Uint64 live = 4ull * Port_BlankNs() / 1000000ull;
+        if (sLiveAt == 0 || SDL_GetTicks() - sLiveAt > (live > 500 ? live : 500)) {
             say("States are saved and loaded only during a Tag Team fight");
             return 1;
         }
@@ -222,7 +337,7 @@ static void measure(TasSlot *s, size_t gsBytes) {
     {
         size_t img = 0;
         tdefl_compress_mem_to_output(s->gs, gsBytes, count_out, &img, 1 | TDEFL_GREEDY_PARSING_FLAG);
-        fprintf(stderr, "bt3: tas: measure: slot %d deflate level 1: state %.2f MB -> %.2f MB, picture %.2f MB -> %.2f MB, %.0f ms\n",
+        fprintf(stderr, "bt3: lab: measure: slot %d deflate level 1: state %.2f MB -> %.2f MB, picture %.2f MB -> %.2f MB, %.0f ms\n",
                 (int)(s - sSlots) + 1, (double)raw / 1048576.0, (double)packed / 1048576.0, (double)gsBytes / 1048576.0,
                 (double)img / 1048576.0, ms_since(t));
     }
@@ -257,7 +372,7 @@ static void do_save(int k) {
     }
     t2 = SDL_GetTicksNS();
     Port_TasSnapSizes(s->snap, sz);
-    fprintf(stderr, "bt3: tas: slot %d saved at iteration %u (blank %u, fight clock %d:%02d, sequence state %d): state %.2f MB "
+    fprintf(stderr, "bt3: lab: slot %d saved at iteration %u (blank %u, fight clock %d:%02d, sequence state %d): state %.2f MB "
                     "(variables %.2f, heap %.2f, scratchpad %.3f, port memory %.2f, stack %.3f) + picture %.2f MB + effects memory "
                     "%.2f MB new; %.2f ms (picture and sound %.2f, state %.2f)\n",
             k + 1, sIter, gPortVBlanks, s->clock / 60, s->clock % 60, BtlSeq_GetState(),
@@ -295,18 +410,18 @@ static void after_load(void) {
     PortSe_SlotBack(s->se);
     Bt3TtRec_TasLoaded();
     sLastSeq = -1;
-    fprintf(stderr, "bt3: tas: slot %d loaded at iteration %u: back to iteration %u (blank %u, fight clock %d:%02d); %.2f ms (state %.2f, "
+    fprintf(stderr, "bt3: lab: slot %d loaded at iteration %u: back to iteration %u (blank %u, fight clock %d:%02d); %.2f ms (state %.2f, "
                     "picture and sound %.2f)\n",
             k + 1, sLoadIter, s->iter, s->blank, s->clock / 60, s->clock % 60, ms_since(sLoadT0), (double)(t1 - sLoadT0) / 1e6,
             ms_since(t1));
-    snprintf(text, sizeof(text), "State loaded from slot %d   (this battle's replay recording is off: TAS movies come later)", k + 1);
+    snprintf(text, sizeof(text), "State loaded from slot %d   (this battle's replay recording is off)", k + 1);
     say(text);
 }
 
 static void act(int what, int k) {
     char text[128];
     if (Bt3TtRec_TasReplay()) {
-        say("No TAS saving or loading while a replay plays");
+        say("No saving or loading of states while a replay plays");
         return;
     }
     if (what == 1) {
@@ -386,7 +501,7 @@ void Port_TasBlankTest(void) {
         sBlankLoading = -1;
         if (Port_TasSnapSave(s->snap) == 0) {
             Port_TasSnapSizes(s->snap, sz);
-            fprintf(stderr, "bt3: tas: blank test: slot %d saved at live blank %u (game blank %u): state %.2f MB (variables %.2f, heap %.2f, "
+            fprintf(stderr, "bt3: lab: blank test: slot %d saved at live blank %u (game blank %u): state %.2f MB (variables %.2f, heap %.2f, "
                             "port memory %.2f, stack %.3f) + picture %.2f MB; %.2f ms\n",
                     k + 1, sLiveBlanks, gPortVBlanks, (double)(sz[0] + sz[1] + sz[2] + sz[3] + sz[4]) / 1048576.0, (double)sz[0] / 1048576.0,
                     (double)sz[1] / 1048576.0, (double)sz[3] / 1048576.0, (double)sz[4] / 1048576.0, (double)gsBytes / 1048576.0, ms_since(t0));
@@ -406,14 +521,14 @@ void Port_TasBlankTest(void) {
             Port_AdxResyncAt(s->adx);
             PortSe_SlotBack(s->se);
             Bt3TtRec_TasLoaded();
-            fprintf(stderr, "bt3: tas: blank test: slot %d loaded at live blank %u: back to game blank %u; %.2f ms\n", k + 1, sLiveBlanks,
+            fprintf(stderr, "bt3: lab: blank test: slot %d loaded at live blank %u: back to game blank %u; %.2f ms\n", k + 1, sLiveBlanks,
                     s->blank, ms_since(sBlankT0));
         }
         return;
     }
     if (what == 2) {
         if (!sSlots[k].used) {
-            fprintf(stderr, "bt3: tas: blank test: slot %d is empty\n", k + 1);
+            fprintf(stderr, "bt3: lab: blank test: slot %d is empty\n", k + 1);
             return;
         }
         sBlankLoading = k;
@@ -435,12 +550,12 @@ void Port_TasLoopTop(void) {
         sKeyBattle = Bt3TtRec_BattleNo();
         sKey = Bt3TtRec_ConfigKey();
         if (sVerbose) {
-            fprintf(stderr, "bt3: tas: battle %d set-up %08X\n", sKeyBattle, sKey);
+            fprintf(stderr, "bt3: lab: battle %d set-up %08X\n", sKeyBattle, sKey);
         }
     }
     seq = BtlSeq_GetState();
     if (sVerbose && seq != sLastSeq) {
-        fprintf(stderr, "bt3: tas: iteration %u blank %u sequence state %d clock %d\n", sIter, gPortVBlanks, seq, BtlSeq_PortClockSeconds());
+        fprintf(stderr, "bt3: lab: iteration %u blank %u sequence state %d clock %d\n", sIter, gPortVBlanks, seq, BtlSeq_PortClockSeconds());
     }
     sLastSeq = seq;
     for (i = 0; i < sTests && what == 0; i++) { /* (testing: one action per iteration, in the schedule's order) */

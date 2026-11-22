@@ -117,6 +117,11 @@ extern "C" const char *Bt3TagTeam_RevivePromptView(int v, int *warn); extern "C"
 extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's countdown)
 extern "C" int Bt3TtRec_ViewerText(char *text, int size, int *oosTick); // (part 151: the replay viewer's line, bt3_ttrec.c)
 extern "C" int PortTas_Text(char *text, int size); // (part 174: the TAS tools' line, gs/tas.c)
+// (part 175) the TAS panel's side of gs/tas.c
+extern "C" int PortTas_NetEver(void), PortTas_Option(void), PortTas_Speed(void), PortTas_SpeedPercent(void), PortTas_CurrentSlot(void);
+extern "C" void PortTas_OptionSet(int on), PortTas_SpeedSet(int percent, int write);
+extern "C" int PortTas_SlotInfo(int k, int *clock);
+static bool sTasOpen, sTasFocus; // (part 175) the TAS panel (Alt+F1) is up; it was just opened (on top of the settings window)
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -1203,6 +1208,47 @@ static int chat_event(const SDL_Event *ev) {
     }
     return ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_INPUT ||
            ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP || ev->type == SDL_EVENT_MOUSE_WHEEL;
+}
+
+// (part 175) The TAS panel: Alt+F1 opens and closes it anywhere offline (menus, the character select, a fight, the
+// game's pause; over the settings window too). Online -- a session, a match, a lobby, or once a session ran in this
+// program -- Alt+F1 does nothing at all. The panel takes the mouse only: keyboard and controller stay the game's (F5 /
+// F6 / F7 work with it up). Esc closes it (when the settings window is not up). Called before PortInput_Hotkey, which
+// leaves Alt+F1 alone.
+static bool tas_offline(void) {
+    return !PortTas_NetEver() && !Port_NetActive() && !Lobby_Active();
+}
+
+int Ui_TasEvent(const SDL_Event *ev) {
+    if (!sReady) {
+        return 0;
+    }
+    if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == SDL_SCANCODE_F1 && (ev->key.mod & SDL_KMOD_ALT) != 0) {
+        if (gPortInputCapture || sQuit || !tas_offline()) {
+            return 0; // (a binding being taken gets it as before; online: nothing)
+        }
+        if (!ev->key.repeat) {
+            sTasOpen = !sTasOpen;
+            sTasFocus = sTasOpen;
+        }
+        return 1;
+    }
+    if (!sTasOpen || sOpen || sQuit) {
+        return 0; // (with the settings window up, Ui_Event gives the mouse to both windows)
+    }
+    if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat && ev->key.scancode == SDL_SCANCODE_ESCAPE) {
+        sTasOpen = false;
+        return 1;
+    }
+    if (ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP || ev->type == SDL_EVENT_MOUSE_WHEEL ||
+        ev->type == SDL_EVENT_MOUSE_MOTION) {
+        ImGui_ImplSDL3_ProcessEvent(ev);
+        return 1;
+    }
+    if (ev->type == SDL_EVENT_WINDOW_MOUSE_LEAVE || ev->type == SDL_EVENT_WINDOW_FOCUS_LOST || ev->type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        ImGui_ImplSDL3_ProcessEvent(ev); // (the panel's idea of where the mouse is)
+    }
+    return 0;
 }
 
 int Ui_Event(const SDL_Event *ev) {
@@ -2969,6 +3015,112 @@ static void chat_draw(void) {
 
 // Builds this frame's picture of the overlay (the settings or the online window, the line over the picture).
 // false: there is nothing to draw. The same for both back ends; each then draws ImGui's data its own way.
+// (part 175) The TAS panel (Alt+F1, Ui_TasEvent): the option, its keys, the slots and the TAS speed. Its own small
+// window at the top right, mouse only (no keyboard / controller navigation: those stay the game's while it is up).
+static void tas_panel(void) {
+    ImGuiIO &io = ImGui::GetIO();
+    const ImVec4 gold(1.0f, 0.85f, 0.3f, 1.0f);
+    bool open = true;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - U(12.0f), U(12.0f)), ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
+    if (sTasFocus) {
+        sTasFocus = false;
+        ImGui::SetNextWindowFocus(); // (on top of the settings window when that is up)
+    }
+    if (ImGui::Begin("Lab##lab", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav |
+                                                   ImGuiWindowFlags_NoSavedSettings)) {
+        bool on = PortTas_Option() != 0;
+        if (ImGui::Checkbox("Lab tools", &on)) {
+            PortTas_OptionSet(on);
+        }
+        ImGui::SameLine();
+        if (on) {
+            ImGui::TextColored(gold, "on");
+        } else {
+            ImGui::TextDisabled("off: F5 / F6 / F7 do nothing");
+        }
+
+        ImGui::SeparatorText("Keys");
+        if (ImGui::BeginTable("lab_keys", 2, ImGuiTableFlags_SizingFixedFit)) {
+            static const char *const kKeys[][2] = {
+                {"F5", "save to the current slot (overwrites it)"},
+                {"F7", "load the current slot"},
+                {"F6", "next slot"},
+                {"Shift+F6", "previous slot"},
+                {"Alt+F1", "this panel (Esc closes it too)"},
+            };
+            for (const auto &k : kKeys) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextColored(gold, "%s", k[0]);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(k[1]);
+            }
+            ImGui::EndTable();
+        }
+
+        ImGui::SeparatorText("Slots");
+        ImGui::TextDisabled("Saved and loaded only during a Tag Team fight.");
+        if (ImGui::BeginTable("lab_slots", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadInnerX)) {
+            ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
+            ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
+            int cur = PortTas_CurrentSlot();
+            for (int row = 0; row < 5; row++) {
+                ImGui::TableNextRow();
+                for (int col = 0; col < 2; col++) {
+                    int k = col * 5 + row, clock = 0;
+                    char text[48];
+                    if (PortTas_SlotInfo(k, &clock)) {
+                        snprintf(text, sizeof(text), "%s%2d  state at %d:%02d", k == cur ? "> " : "  ", k + 1, clock / 60, clock % 60);
+                    } else {
+                        snprintf(text, sizeof(text), "%s%2d  empty", k == cur ? "> " : "  ", k + 1);
+                    }
+                    ImGui::TableNextColumn();
+                    if (k == cur) {
+                        ImGui::TextColored(gold, "%s", text);
+                    } else {
+                        ImGui::TextUnformatted(text);
+                    }
+                }
+            }
+            ImGui::EndTable();
+        }
+
+        ImGui::SeparatorText("Speed");
+        {
+            int speed = PortTas_Speed();
+            ImGui::SetNextItemWidth(U(200.0f));
+            if (ImGui::SliderInt("Speed", &speed, 10, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+                PortTas_SpeedSet(speed, 0);
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                PortTas_SpeedSet(speed, 1); // (written to the settings file when the slider is let go)
+            }
+            static const int kPresets[] = {100, 50, 25, 10};
+            for (int i = 0; i < 4; i++) {
+                char label[16];
+                snprintf(label, sizeof(label), "%d%%", kPresets[i]);
+                if (i > 0) {
+                    ImGui::SameLine();
+                }
+                if (ImGui::SmallButton(label)) {
+                    PortTas_SpeedSet(kPresets[i], 1);
+                }
+            }
+            if (on) {
+                ImGui::TextDisabled("Pace now: %d%% (Game speed %d%% x %d%%)", Port_GameSpeed() * PortTas_SpeedPercent() / 100, Port_GameSpeed(),
+                                    PortTas_SpeedPercent());
+            } else {
+                ImGui::TextDisabled("Used while Lab tools are on.");
+            }
+        }
+        // (a "Macros" section goes here later)
+    }
+    ImGui::End();
+    if (!open) {
+        sTasOpen = false;
+    }
+}
+
 static bool frame_build(void) {
     PortInput_TboClipboard();
     { // a keypad of Tenkaichi Budokai Online takes text: the system's text input is on for it (letters as typed)
@@ -3038,6 +3190,11 @@ static bool frame_build(void) {
     bool ttrec = sReady && (Bt3TtRec_DcOn() || Bt3TtRec_ViewerOn()); // (part 154: the replay list's / the viewer's lines)
     char tasLine[8];
     bool tas = sReady && PortTas_Text(tasLine, (int)sizeof(tasLine)); // (part 174: the TAS tools' line, gs/tas.c)
+    PortTas_NetEver(); // (part 175: noted once an online session or match is on, for good)
+    if (sTasOpen && !tas_offline()) { // (part 175: online the TAS panel is gone)
+        sTasOpen = false;
+    }
+    tas = tas || (sTasOpen && !sQuit);
     meter_count();
     sBuilt = false;
     bool upd = updLine[0] != '\0';
@@ -3078,7 +3235,7 @@ static bool frame_build(void) {
     // The mouse pointer is hidden over the game's picture and shown with a window of this file that takes the mouse:
     // the settings, the online windows, the question before the game closes, a chat line being typed (setting
     // hide_pointer, on unless 0). The SDL back end hides it for this cursor at the next frame.
-    if (!sOpen && !sQuit && !sChat && Port_Setting("hide_pointer", 1) != 0) {
+    if (!sOpen && !sQuit && !sChat && !sTasOpen && Port_Setting("hide_pointer", 1) != 0) { // (part 175: the TAS panel takes the mouse)
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
     }
     if (bars) {
@@ -3093,6 +3250,9 @@ static bool frame_build(void) {
         }
     }
     UiA11y_End(); // (what the window's focus is on, said; the windows after this one are not read)
+    if (sTasOpen && !sQuit) {
+        tas_panel(); // (part 175)
+    }
     if (sQuit && PortQuit_Failed()) {
         build_quit();
     }

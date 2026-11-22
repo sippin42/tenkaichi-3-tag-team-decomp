@@ -98,18 +98,19 @@ PORT_HOST unsigned gPortLiveBlanks = 0;
 
 PORT_HOST static unsigned long long sPaceNext = 0; /* when the coming vertical blank is due */
 #define next sPaceNext
+static unsigned long long pace_far(void); /* (below, with the blank's length) */
 /* How long until the coming vertical blank, in microseconds (0: it is due or past, or there is no grid yet). For
    what wants to do something before it without making it late (gs/gs_draw.c: in-between pictures). */
 int Port_VBlankUsLeft(void) {
     unsigned long long t = now_ns();
-    return sPaceNext > t && sPaceNext - t < 100000000ull ? (int)((sPaceNext - t) / 1000ull) : 0;
+    return sPaceNext > t && sPaceNext - t < pace_far() ? (int)((sPaceNext - t) / 1000ull) : 0;
 }
 
 /* How far behind its grid the game is, in microseconds: the coming vertical blank was due that long ago (0: it
    is not due yet, or there is no grid). For gs/gs_draw.c, which leaves pictures out when the machine is behind. */
 int Port_PaceBehindUs(void) {
     unsigned long long t = now_ns();
-    return sPaceNext != 0 && t > sPaceNext && t - sPaceNext < 100000000ull ? (int)((t - sPaceNext) / 1000ull) : 0;
+    return sPaceNext != 0 && t > sPaceNext && t - sPaceNext < pace_far() ? (int)((t - sPaceNext) / 1000ull) : 0;
 }
 
 /* The game's pace, 1000 = its own. Online it is the match's and nothing else (gs/net.c: 1000 or 1200, the same on
@@ -138,7 +139,10 @@ void Port_GameSpeedSet(int percent) {
 }
 int Port_SpeedMilli(void) {
     extern int Bt3TtRec_ViewerFast(void); /* (part 151: the Tag Team replay viewer's 2x, the blanks' pace only) */
-    return Port_NetSession() || Port_NetActive() ? Port_NetSpeedMilli() : Port_GameSpeed() * 10 * (Bt3TtRec_ViewerFast() ? 2 : 1);
+    extern int PortTas_SpeedPercent(void); /* (part 175) gs/tas.c: 100, or the TAS speed (10..100) while the TAS tools
+                                              are on; never online (this branch is offline only anyway) */
+    return Port_NetSession() || Port_NetActive() ? Port_NetSpeedMilli()
+                                                 : Port_GameSpeed() * 10 * (Bt3TtRec_ViewerFast() ? 2 : 1) * PortTas_SpeedPercent() / 100;
 }
 /* BT3_LAG_LOG=1: when things happen in a tick, in microseconds since the start: V a vertical blank (after its wait),
    R a pad read, E the window's events taken (which is when a controller's state is renewed), S a picture handed to
@@ -196,6 +200,15 @@ static int pace_no_catchup(void) {
 #define BLANK_NS (16683350ull * 1000ull / (unsigned long long)Port_SpeedMilli())
 unsigned long long Port_BlankNs(void) { return BLANK_NS; }
 
+/* How far from now the grid's next blank may be (ahead or behind) and still be the grid: a tenth of a second, or two
+   blanks where a blank is longer than 50 ms (part 175: the TAS speed, 10% of a game speed of 50% at least = blanks of
+   up to 334 ms). Before, a blank of more than 100 ms was never waited for: each was taken for "far behind" and the
+   grid started again from now. At a pace of 34% or more this is the tenth of a second, as it always was. */
+static unsigned long long pace_far(void) {
+    unsigned long long two = 2ull * BLANK_NS;
+    return two > 100000000ull ? two : 100000000ull;
+}
+
 /* The last vertical blank was waited for (the game had time to spare), not reached late: then the pad read waits
    for the render thread to have drawn the last list (Gs_RenderListWait), as the game without the thread does. */
 PORT_HOST static int sPaceSlack;
@@ -222,7 +235,7 @@ static void win_no_throttling(void) {
 
 static void vblank_wait(void) {
     struct timespec ts;
-    unsigned long long t = now_ns(), after;
+    unsigned long long t = now_ns(), after, farNs = pace_far(); /* (part 175: 0.1 s, or two blanks when they are long) */
 
     if (gPortPaceShiftNs != 0) {
         if (next != 0) {
@@ -231,7 +244,7 @@ static void vblank_wait(void) {
         gPortPaceShiftNs = 0;
     }
 
-    if (next != 0 && t >= next && t - next < 100000000ull && t - next >= BLANK_NS && pace_no_catchup()) {
+    if (next != 0 && t >= next && t - next < farNs && t - next >= BLANK_NS && pace_no_catchup()) {
         /* (BT3_PACE_REGRID: a whole blank behind -- the last frame took longer than its two blanks -- the grid is
            started again from now instead of the next frame running at once to catch up: a slow frame is one longer
            picture, and the fight's pace dips for it instead.) */
@@ -239,7 +252,7 @@ static void vblank_wait(void) {
         next = t + BLANK_NS;
         sPaceReset++;
         sPaceSlack = 0;
-    } else if (next != 0 && t >= next && t - next < 100000000ull) {
+    } else if (next != 0 && t >= next && t - next < farNs) {
         /* Late, but not hopelessly: this blank has passed already, so do not wait, and keep the grid. A fight
            frame waits for two blanks; when its work takes longer than one period (16.7 ms) but less than two, the
            first wait is skipped here and the second one ends on time, so the frame still lasts 33.4 ms. (Starting
@@ -249,7 +262,7 @@ static void vblank_wait(void) {
         next += BLANK_NS;
         sPaceLate++;
         sPaceSlack = 0;
-    } else if (next > t && next - t < 100000000ull) {
+    } else if (next > t && next - t < farNs) {
 #ifdef _WIN32
         /* Windows 10 (1803) and later have a timer good to a fraction of a millisecond: waited on to within 0.4 ms of
            the moment, then the rest is spent spinning (the processor's pause between looks). Before, Sleep went to

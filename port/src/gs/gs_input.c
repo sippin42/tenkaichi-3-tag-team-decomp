@@ -148,6 +148,9 @@ int PortInput_Hotkey(const SDL_Event *ev) {
         return 0;
     }
     if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
+        if (ev->key.scancode == SDL_SCANCODE_F1 && (ev->key.mod & SDL_KMOD_ALT) != 0) {
+            return 0; /* (part 175: Alt+F1 is gs/ui.cpp's, Ui_TasEvent; offline it opens another panel, online nothing) */
+        }
         return sOverlayKey > 0 && (int)ev->key.scancode == sOverlayKey;
     }
     if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {

@@ -1110,6 +1110,9 @@ static void vk_frame_end(void) {
             exit(0);
         }
         { extern void PortA11y_Event(const SDL_Event *ev); PortA11y_Event(&ev); } /* a11y.c: the repeat key and button */
+        if (Ui_TasEvent(&ev)) { /* (part 175) Alt+F1 and the TAS panel (offline only) */
+            continue;
+        }
         if (PortInput_Hotkey(&ev)) { /* F1, START + SELECT, or what the settings window's list says */
             Ui_Toggle();
             continue;

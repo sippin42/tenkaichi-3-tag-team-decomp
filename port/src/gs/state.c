@@ -830,7 +830,7 @@ void Port_SyncTest(unsigned vblank) {
         sSyncForget = 0;
         c->phase = 0;
         c->step = 0;
-        fprintf(stderr, "sync: blank %u: a TAS state was loaded, the stretch in progress is not compared; a new one starts\n", vblank);
+        fprintf(stderr, "sync: blank %u: a saved state was loaded, the stretch in progress is not compared; a new one starts\n", vblank);
     }
     if (c->phase == 1) {
         /* first pass: note what each blank of the stretch ended with; after the last, go back to its start */

@@ -1283,7 +1283,7 @@ void Bt3TtRec_BattleEnd(void) {
     }
     sCanSave = sRec[0].haveHeader && sRec[0].count > 0 && sRec0Battle == sBattleNo && !sTasNoRec;
     if (sTasNoRec) {
-        printf("bt3: ttrec: the battle is left: recording again from the next fight (a TAS state had been loaded in this one)%c", 10);
+        printf("bt3: ttrec: the battle is left: recording again from the next fight (a saved state had been loaded in this one)%c", 10);
     }
     sTasNoRec = 0;
     sBattleNo++;
@@ -1391,8 +1391,8 @@ void Bt3TtRec_TasLoaded(void) {
         sTickRec = 0;
     }
     if (!sTasNoRec || dropped) {
-        printf("bt3: ttrec: a TAS state was loaded: this battle's Tag Team recording is dropped (%d ticks; not saved, not "
-               "offered by View / Save Replay Data) and nothing is recorded until the battle is left (the TAS movie comes in S2)%c",
+        printf("bt3: ttrec: a saved state was loaded: this battle's Tag Team recording is dropped (%d ticks; not saved, not "
+               "offered by View / Save Replay Data) and nothing is recorded until the battle is left)%c",
                dropped, 10);
     }
     sTasNoRec = 1;

@@ -89,6 +89,37 @@ void Port_SettingSave(const char *name, int value) {
     pthread_mutex_unlock(&sLock);
 }
 
+/* (part 175) A setting renamed: `from` becomes `to` in its place in the file (dropped if `to` is there already).
+   1 = there was a `from`. Port_SettingsWrite puts the change into the file. */
+int Port_SettingMove(const char *from, const char *to) {
+    int i, j, found = 0, have = 0;
+
+    pthread_once(&sOnce, load);
+    pthread_mutex_lock(&sLock);
+    for (i = 0; i < sCount; i++) {
+        have = have || strcmp(sSet[i].name, to) == 0;
+    }
+    for (i = 0; i < sCount; i++) {
+        if (strcmp(sSet[i].name, from) != 0) {
+            continue;
+        }
+        found = 1;
+        sDirty = 1;
+        if (!have) {
+            snprintf(sSet[i].name, sizeof(sSet[0].name), "%s", to);
+            have = 1;
+        } else {
+            for (j = i; j + 1 < sCount; j++) {
+                sSet[j] = sSet[j + 1];
+            }
+            sCount--;
+            i--;
+        }
+    }
+    pthread_mutex_unlock(&sLock);
+    return found;
+}
+
 /* A saved text setting copied into out (size bytes), or `def` when the file does not have it. */
 void Port_SettingText(const char *name, const char *def, char *out, int size) {
     int i;
