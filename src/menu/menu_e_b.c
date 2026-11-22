@@ -658,10 +658,28 @@ static struct {
 #define TS_PAR_FORM 1
 #define TS_PAR_COLOR 2
 #define TS_PAR_DONE 3
+#define TS_PAR_END 4 /* (part 191, session of 4 copies only) Select Color done, the cursor on this player's own END */
 #define TS_PAR_M(q) (gTeamSel->side[(q) & 1]->member[(q) >> 1])
+/* (part 191) THE PER-PLAYER VIEW of the online select, in a session of 4 copies (gs/net.c BT3_NET_PEERS=4; ONLINE_4COPIES_RECON.md
+   "parte 191"). `net` set: my slot is Port_NetMe() (not BT3_SEL_V1_ME); each slot has one more step, its own END: grid ->
+   form reel -> Select Color -> END (the game's own team panel, "mc_menu_plate", of the slot's side) -> confirmed. The
+   teammate rule (the same person twice in a team refused, the leader first in one frame) is checked at the END press, the
+   confirmation. Cancel: confirmed -> END -> Select Color -> ... What each copy DRAWS is its own player's selector only:
+   his side's reel with only his cursor, his Select Color, his END and team panel (his pick, and his partner's once that one
+   is confirmed); the rival side's reel, panel and team panel are not drawn (the user: the rival team's roster bar is
+   hidden); the 4 quadrants and their "Ready" for everybody. The others' button sounds are asked for as on their copies,
+   with no volume (gPortSeSilent, as the online pause menu). Presentation (movies' clips, the side's cur / chara / mask /
+   flags, focus, chipSt, panel, endShown, teamTex) differs between the copies by design; nothing of the shared state (st,
+   pend, formPick, the members) is written from it, and the state hash covers only the shared state (END included). Without
+   the session nothing of this runs: the local test (BT3_SEL_PAR alone) is part 189's. */
+extern int Port_NetMeshCopies(void), Port_NetMe(void); /* port/src/gs/net.c */
+extern s32 gPortSeSilent;                              /* src/sys/snd.c */
 static struct {
     s32 on;
-    s32 me;                       /* -1: the 4 slots local (testing); else the local player's slot (BT3_SEL_V1_ME) */
+    s32 net;                      /* (part 191) a session of 4 copies: the per-player view, the END step */
+    s32 endShown;                 /* (part 191) my side's team panel: 0 out (the reel in), 1 in with the END cursor, 2 END done */
+    s32 me;                       /* -1: the 4 slots local (testing); else the local player's slot (BT3_SEL_V1_ME; part 191: in a
+                                     session of 4 copies Port_NetMe()) */
     s32 st[TS_V1_QUADS];          /* TS_PAR_ */
     s32 pend[TS_V1_QUADS];        /* the character picked on the grid / form reel (Select Color, confirmed) */
     s32 formPick[TS_V1_QUADS];    /* ... from the form reel */
@@ -686,6 +704,7 @@ static s32 TeamSel_PortParCursor(s32 q) {
     case TS_PAR_FORM:
         return m->form >= 0 && m->form < c->formCount ? c->form[m->form] : c->id;
     case TS_PAR_COLOR:
+    case TS_PAR_END:
         return sTsPar.pend[q];
     default:
         return m->chara;
@@ -806,6 +825,9 @@ static void TeamSel_PortV1Init(void) {
     }
     sTsV1.on = 1;
     sTsV1.me = TeamSel_PortV1Env("BT3_SEL_V1_ME", 0) & 3;
+    if (Port_NetMeshCopies() == 4) { /* (part 191) a session of 4 copies: my slot is the session's */
+        sTsV1.me = Port_NetMe() & 3;
+    }
     sTsV1.slot = TS_V1_QUADS - 1;
     {   /* (part 182, the user) the online select has no custom characters: the grid's last rows without a character (the
            custom characters' row, its "computer" cell, after the locked ones) are not there, so the cursor wraps from the
@@ -847,6 +869,10 @@ static void TeamSel_PortV1Init(void) {
         s32 s, k;
         sTsPar.on = 1;
         sTsPar.me = getenv("BT3_SEL_V1_ME") != NULL ? sTsV1.me : -1;
+        if (Port_NetMeshCopies() == 4) { /* (part 191) the per-player view and the END step */
+            sTsPar.net = 1;
+            sTsPar.me = sTsV1.me;
+        }
         sTsPar.trace = TeamSel_PortV1Env("BT3_TRACE_SELPAR", 0);
         for (s = 0; s < TEAMSEL_SIDES; s++) {
             sTsPar.shownKey[s] = gTeamSel->side[s]->member[0].row; /* (TeamSel_Init's reels: the leaders' rows) */
@@ -854,7 +880,12 @@ static void TeamSel_PortV1Init(void) {
                 sTsPar.chipSt[s][k] = -1;
             }
         }
-        printf("bt3: selpar: on: 4 parallel picks, slot q = controller q + 1 (my slot %d)%c", (int)sTsPar.me, 10);
+        if (sTsPar.net) {
+            printf("bt3: selpar: on: 4 parallel picks in a session of 4 copies: my slot %d (my controller 1), its own END; "
+                   "the rival roster hidden%c", (int)sTsPar.me, 10);
+        } else {
+            printf("bt3: selpar: on: 4 parallel picks, slot q = controller q + 1 (my slot %d)%c", (int)sTsPar.me, 10);
+        }
     }
     {
         char *t = getenv("BT3_SEL_V1_TEST"); /* every[,start[,frames]]: the 4 quadrants show 4 new characters every
@@ -2377,7 +2408,10 @@ void TeamSel_Draw(void) {
     for (i = 0; i < TEAMSEL_FLASH_NUM; i++) {
         Port_MenuMovie(i == 3 || i == 4 ? i | 0x100 : i); /* (its movies as the one-on-one select's: 1, 3 and 5 the first
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
-        Flash_Draw(&gTeamSel->flash[i]);
+        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (sTsPar.me & 1))) { /* (part 191: online the rival side's team
+                                                                                 panel, roster and Select Color are hidden) */
+            Flash_Draw(&gTeamSel->flash[i]);
+        }
         if (i == 0 && sTsV1.on) {
             if (!(gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask == 0) {
                 /* (part 177: over the portraits and the leaders' bars, under the rosters; part 182, the user: not while
@@ -2612,12 +2646,68 @@ static void TeamSel_PortParColor(s32 s, s32 member, char *label) {
     gTeamSel->side[s]->cur = cur;
 }
 
+/* (part 191, session of 4 copies) The chips of side s's team panel (the game's team movie, its member plates over the END
+   plate): member i = slot s + 2 i: his confirmed character; mine also at my END; else empty (the game's empty plate). */
+static void TeamSel_PortParTeamTex(s32 s) {
+    static const s32 kSlot[2] = {1, 4}; /* (TeamSel_SetTeamTex's places of members 0 and 1) */
+    s32 i;
+
+    for (i = 0; i < 2; i++) {
+        s32 q = s + 2 * i, c = -1;
+        if (sTsPar.st[q] == TS_PAR_DONE) {
+            c = TS_PAR_M(q).chara;
+        } else if (q == sTsPar.me && sTsPar.st[q] == TS_PAR_END) {
+            c = sTsPar.pend[q];
+        }
+        gTeamSel->teamTex[s][kSlot[i]] = c >= 0 && c < TS_RANDOM ? ((MTexRes *)MPACK_AT(gTeamSel->chipPack, c + 1))->tex : NULL;
+    }
+}
+
+/* (part 191, session of 4 copies) My side's END: from Select Color on (END, confirmed) the reel goes out and the team panel
+   comes in with the cursor on its END plate ("fl_on_start"; "fl_ok" once confirmed), as the game's after a member's
+   Select Color; back to Select Color the panel goes out and the reel comes back. endShown 3: both out (the stage). */
+static void TeamSel_PortParEndView(s32 s, s32 q) {
+    static char *const kPlate[3] = {"fl_off_start", "fl_on_start", "fl_ok"};
+    MFlash *team = &gTeamSel->flash[1 + s];
+    MFlashRef ref;
+    s32 want = sTsPar.st[q] == TS_PAR_END ? 1 : (sTsPar.st[q] == TS_PAR_DONE ? 2 : 0), k;
+
+    TeamSel_PortParTeamTex(s);
+    if (want == sTsPar.endShown) {
+        return;
+    }
+    if (want != 0 && (sTsPar.endShown == 0 || sTsPar.endShown == 3)) {
+        if (sTsPar.endShown == 0) {
+            Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
+        }
+        Flash_GotoLabel(team, "fl_in", 1);
+    } else if (want == 0) {
+        if (sTsPar.endShown != 3) {
+            Flash_GotoLabel(team, "fl_out", 1);
+        }
+        Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_in", 1);
+        for (k = 0; k < TS_COLS; k++) {
+            sTsPar.chipSt[s][k] = -1; /* (relit by the chips below) */
+        }
+    }
+    Flash_FindLabel(team, NULL, "mc_menu_plate", &ref);
+    Flash_ClipGotoLabel(team, &ref, kPlate[want]);
+    if (sTsPar.trace) {
+        printf("bt3: selpar: frame %d my END view %d -> %d%c", (int)sTsPar.frame, (int)sTsPar.endShown, (int)want, 10);
+    }
+    sTsPar.endShown = want;
+}
+
 /* Side s's movies follow its focus member: the reel's chips (its row, or its cell's forms: the game's reel animations),
-   the lit chips of both members on that view, the Select Color panel of the focus member. */
+   the lit chips of both members on that view, the Select Color panel of the focus member. (part 191) In a session of 4
+   copies only my side's, with only my cursor, and my END. */
 static void TeamSel_PortParSync(s32 s) {
     TeamSelSide *side = gTeamSel->side[s];
     s32 m = sTsPar.focus[s], q, mode, key, k, o, want[TS_COLS];
 
+    if (sTsPar.net && (sTsPar.me & 1) != s) {
+        return; /* (part 191) the rival side's reel, panel and team panel are not drawn: nothing to follow */
+    }
     if (sTsPar.me >= 0 && (sTsPar.me & 1) == s) {
         m = sTsPar.me >> 1; /* (online: my side's reel is always mine) */
     } else if (sTsPar.st[s + 2 * m] == TS_PAR_DONE && sTsPar.st[s + 2 * (m ^ 1)] != TS_PAR_DONE) {
@@ -2657,12 +2747,15 @@ static void TeamSel_PortParSync(s32 s) {
         sTsPar.shownKey[s] = key;
     }
     side->chara = TeamSel_PortParCursor(q);
+    if (sTsPar.net) {
+        TeamSel_PortParEndView(s, q); /* (part 191) */
+    }
     for (k = 0; k < TS_COLS; k++) {
         want[k] = 0;
     }
     for (o = 0; o < 2; o++) { /* (both members' cursors, when on the view shown) */
         s32 qo = s + 2 * o, mo, ko, idx;
-        if (sTsPar.st[qo] == TS_PAR_DONE) {
+        if (sTsPar.st[qo] == TS_PAR_DONE || (sTsPar.net && qo != sTsPar.me)) { /* (part 191: online only mine) */
             continue;
         }
         TeamSel_PortParView(qo, &mo, &ko);
@@ -2721,7 +2814,8 @@ static void TeamSel_PortParSlot(s32 q) {
     if (!(rep & 0xF) && !(prs & 0x600)) {
         return;
     }
-    if (sTsPar.focus[s] != m) { /* (the side's reel shows this player's view before his move: its chips, its panel) */
+    if (!sTsPar.net && sTsPar.focus[s] != m) { /* (the side's reel shows this player's view before his move: its chips, its
+                                                  panel; part 191: online the reel is always mine) */
         sTsPar.focus[s] = m;
         TeamSel_PortParSync(s);
     }
@@ -2811,6 +2905,17 @@ static void TeamSel_PortParSlot(s32 q) {
                 TeamSel_PortParTrace(q, "refused (the teammate has him)");
                 break;
             }
+            if (sTsPar.net) { /* (part 191) on to this player's own END: the confirmation is there */
+                sTsPar.st[q] = TS_PAR_END;
+                if (sTsPar.panel[s] == m + 1) {
+                    Flash_GotoLabel(&gTeamSel->flash[5 + s], "fl_color_ok", 1);
+                    TeamSel_PortParColor(s, m, "fl_ok");
+                    sTsPar.panel[s] = 0;
+                }
+                Snd_PlaySe(1, 1);
+                TeamSel_PortParTrace(q, "on to END");
+                break;
+            }
             mem->chara = sTsPar.pend[q];
             mem->plate = 0; /* (always the plain set: no Z Items) */
             memset(&mem->items, 0, sizeof(TsItemSet));
@@ -2828,10 +2933,30 @@ static void TeamSel_PortParSlot(s32 q) {
             TeamSel_PortParTrace(q, "back from Select Color");
         }
         break;
+    case TS_PAR_END: /* (part 191, session of 4 copies) */
+        if (prs & 0x200) {
+            if (!TeamSel_PortParFree(s, m, sTsPar.pend[q])) { /* (the teammate confirmed him meanwhile: the first to confirm
+                                                                  keeps him; in one frame the leader, handled first) */
+                Snd_PlaySe(1, 7);
+                TeamSel_PortParTrace(q, "refused at END (the teammate has him)");
+                break;
+            }
+            mem->chara = sTsPar.pend[q];
+            mem->plate = 0; /* (always the plain set: no Z Items) */
+            memset(&mem->items, 0, sizeof(TsItemSet));
+            sTsPar.st[q] = TS_PAR_DONE;
+            Snd_PlaySe(1, 1);
+            TeamSel_PortParTrace(q, "confirmed (END)");
+        } else if (prs & 0x400) {
+            sTsPar.st[q] = TS_PAR_COLOR;
+            Snd_PlaySe(1, 2);
+            TeamSel_PortParTrace(q, "back from END");
+        }
+        break;
     case TS_PAR_DONE:
         if (prs & 0x400) {
             mem->chara = -1;
-            sTsPar.st[q] = TS_PAR_COLOR;
+            sTsPar.st[q] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to the END) */
             Snd_PlaySe(1, 2);
             TeamSel_PortParTrace(q, "confirmation undone");
         }
@@ -2846,7 +2971,12 @@ static void TeamSel_PortParInput(void) {
 
     sTsPar.frame++;
     for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 silent = gPortSeSilent;
+        if (sTsPar.net && q != sTsPar.me) {
+            gPortSeSilent = 1; /* (part 191: the others' sounds asked for as on their copies, with no volume) */
+        }
         TeamSel_PortParSlot(q);
+        gPortSeSilent = silent;
     }
     for (s = 0; s < TEAMSEL_SIDES; s++) {
         TeamSel_PortParSync(s);
@@ -2864,6 +2994,16 @@ static void TeamSel_PortParInput(void) {
         gTeamSel->side[s]->state = TEAMSEL_ST_DONE;
         for (k = 0; k < TS_COLS; k++) {
             TeamSel_PortParChip(s, k, 0);
+        }
+        if (sTsPar.net && s == (sTsPar.me & 1)) { /* (part 191: my reel is out already; my team panel goes) */
+            if (sTsPar.endShown != 0 && sTsPar.endShown != 3) {
+                Flash_GotoLabel(&gTeamSel->flash[1 + s], "fl_out", 1);
+            }
+            if (sTsPar.endShown == 0) {
+                Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
+            }
+            sTsPar.endShown = 3;
+            continue;
         }
         Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
     }
@@ -2886,13 +3026,15 @@ static void TeamSel_PortParStageBack(void) {
         gTeamSel->side[s]->memberCount = 0;
         gTeamSel->side[s]->cur = sTsPar.focus[s];
         gTeamSel->side[s]->state = TEAMSEL_ST_GRID;
-        Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_in", 1);
+        if (!sTsPar.net || s != (sTsPar.me & 1)) { /* (part 191: my side's comes back with my END view, the next sync) */
+            Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_in", 1);
+        }
         for (k = 0; k < TS_COLS; k++) {
             sTsPar.chipSt[s][k] = -1; /* (relit by the next sync) */
         }
     }
     TS_PAR_M(0).chara = -1;
-    sTsPar.st[0] = TS_PAR_COLOR;
+    sTsPar.st[0] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to slot 0's END) */
     TeamSel_PortParTrace(0, "back from the stage: confirmation undone");
 }
 #endif
