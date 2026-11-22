@@ -3458,6 +3458,8 @@ static bool frame_build(void) {
                     snprintf(oosText, sizeof(oosText), "OUT OF SYNC  (from tick %d)", oos);
                     t = oosText;
                     col = IM_COL32(255, 70, 60, 255);
+                } else if (text[0] == '\0') {
+                    continue; // (part 187: SELECT hid the line)
                 }
                 ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, t);
                 float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;

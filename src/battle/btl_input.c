@@ -815,6 +815,12 @@ s32 BtlInput_PortNewlyHeld(BtlInputChr *chr) {
             return 0;
         }
         now = BtlInput_RemapButtons(BtlChar_GetPad(chr)->held, raw->mask);
+        {   /* (part 187) the replay viewer: no local pad (BtlInput_Sample) */
+            extern int Bt3TtRec_ViewerOn(void);
+            if (Bt3TtRec_ViewerOn()) {
+                now = 0;
+            }
+        }
     }
     now |= BtlInput_PortTestBtn(chr);
     return (now & ~chr->input.rec.buttons) != 0;
@@ -836,6 +842,17 @@ s32 BtlInput_PortPhudCombo(void) {
     s32 padOf[4] = {-1, -1, -1, -1}; /* (part 144: the result is a mask of the fighters whose pad pressed the pair) */
     s32 f, k, hit = 0;
 
+    {   /* (part 187) the Tag Team replay viewer: the players' pads are not read (BtlInput_Sample); only the viewer's own
+           buttons are (bt3_ttrec.c). This toggle's drawing uses the generators, which a playback no longer forces once its
+           recording ended: a press here changed the rest of a cut replay (window test, part 187). */
+        extern int Bt3TtRec_ViewerOn(void);
+        if (Bt3TtRec_ViewerOn()) {
+            for (k = 0; k < PORT_PAD_COUNT; k++) {
+                sWas[k] = 0;
+            }
+            return 0;
+        }
+    }
     for (f = 0; f < BtlChar_GetCount() && f < 4; f++) {
         BtlInputChr *c = (BtlInputChr *)BtlChar_Get(f);
         u32 held;
@@ -892,6 +909,21 @@ void BtlInput_Sample(BtlInputChr *chr) {
             in->rawHeld = 0;
             in->rawStickX = 0x7F;
             in->rawStickY = 0x7F;
+        }
+    }
+    {
+        /* (part 187, the user: "estoy pudiendo controlar a los personajes dentro de la replay") In the Tag Team replay
+           viewer (port/src/bt3_ttrec.c: a "View Replay Data", a Data Center replay, an "Open movie") no fighter takes a
+           local pad: while a recorded tick is played each fighter's record is the recording's anyway, but from the
+           recording's end on (a cut Lab movie, the 480 s cap), or once a playback stopped at a difference or was
+           refused, the fighters went back to their live input -- the players' slots to the local controllers / keyboard.
+           Their pads stand as left alone now (the CPUs' AI goes on as before). The viewer's own buttons (L1 / R1, R2,
+           SELECT, START) are read from the pads directly, not from here. */
+        extern int Bt3TtRec_ViewerOn(void);
+        if (Bt3TtRec_ViewerOn()) {
+            in->rawHeld = 0;
+            in->rawStickX = BTL_STICK_CENTER;
+            in->rawStickY = BTL_STICK_CENTER;
         }
     }
 #endif

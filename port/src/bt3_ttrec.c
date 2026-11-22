@@ -239,6 +239,7 @@ static int sPlayN;        /* (part 154) the bytes of the recording in sPlay */
 static int sPlayFromDc;   /* (part 154) it was chosen in the Data Center's Tag Team page */
 static int sPlayAgain;    /* (part 166) "Fight Again" was picked in the viewer: 1 picked, 2 the battle restarted (viewer off) */
 static int sViewF, sViewFast, sViewClock, sViewInit, sViewEvery, sViewFrames; /* (the viewer, below) */
+static int sViewHide;     /* (part 187) SELECT hid the viewer's line (for the rest of the run: not reset by a new replay) */
 static int sBattleNo, sRec0Battle = -1, sCanSave; /* (part 154) battles left; the one sRec[0] was recorded in; it may be saved */
 static int sDcOn;         /* (part 154) the Data Center's replay list is up (its overlay, gs/ui.cpp) */
 static int sTasNoRec;     /* (part 174) a TAS state was loaded in this battle: nothing is recorded until it is left */
@@ -589,6 +590,10 @@ void Bt3TtRec_ViewerKeys(void) {
     if (Pad_IsPressed(0, 0x200)) { /* PAD_R2: 2x / 1x (part 153, the user: R2, not SELECT) */
         sViewFast = !sViewFast;
     }
+    if (Pad_IsPressed(0, 0x1)) { /* PAD_SELECT: the line below hidden / shown (part 187, the user: a button to hide the replay's
+                                    controls line, SELECT; kept for the rest of the run) */
+        sViewHide = !sViewHide;
+    }
 }
 /* The line the viewer shows (gs/ui.cpp, the window's thread: plain numbers only). 0 when there is no viewer. */
 int Bt3TtRec_ViewerText(char *text, int size, int *oosTick) {
@@ -597,8 +602,12 @@ int Bt3TtRec_ViewerText(char *text, int size, int *oosTick) {
     if (!Bt3TtRec_ViewerOn() || sDcOn || !sViewInit) {
         return 0;
     }
-    snprintf(text, (size_t)size, "REPLAY   Fighter %d (team %c)   %d:%02d%s   L1 / R1: fighter   START: pause   R2: 2x", sViewF,
-             (sViewF & 1) ? 'B' : 'A', s / 60, s % 60, sViewFast ? "   2x" : "");
+    if (sViewHide) { /* (part 187) SELECT hid the line: nothing of it (the red "OUT OF SYNC" line still shows) */
+        text[0] = 0;
+    } else {
+        snprintf(text, (size_t)size, "REPLAY   Fighter %d (team %c)   %d:%02d%s   L1 / R1: fighter   START: pause   R2: 2x   SELECT: hide",
+                 sViewF, (sViewF & 1) ? 'B' : 'A', s / 60, s % 60, sViewFast ? "   2x" : "");
+    }
     *oosTick = sPlayOos;
     return 1;
 }
