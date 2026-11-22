@@ -616,6 +616,9 @@ extern void Font_PrintAt(s32 x, s32 y, u16 *str);
 static struct {
     s32 on;                     /* this select shows Vista 1 */
     s32 view;                   /* 0 Vista 1 (Vista 2's part adds SELECT and the saved last view) */
+    s32 me;                     /* the quadrant (slot) of this player: online each player moves only his own slot's cursor, the
+                                   four picks in parallel (ONLINE_DECISIONS.md); BT3_SEL_V1_ME=0..3 (testing, default 0). Drawn
+                                   like the others (the user: no dimming in Vista 1); the online select logic will use it */
     s32 want[TS_V1_QUADS];      /* character each quadrant must show (-1 none) */
     s32 have[TS_V1_QUADS];      /* character its buffers hold (TS_V1_NONE nothing) */
     s32 alpha[TS_V1_QUADS];     /* fade in, 0..0x80 */
@@ -657,7 +660,9 @@ static void TeamSel_PortV1TestFight(void) {
 }
 
 /* The character quadrant q (side q & 1, member q >> 1) shows: the one under the side's cursor while that member is being
-   chosen, else the member chosen, else none. */
+   chosen, else the member chosen, else none. The only place that ties the quadrants to the game's select (one cursor a
+   side, leader then partner): the loader, the portraits and the bars follow each quadrant's own character, so an online
+   select with four independent cursors (each player his own slot, in parallel) only changes this function. */
 static s32 TeamSel_PortV1WantOf(s32 q) {
     TeamSelSide *side = gTeamSel->side[q & 1];
     s32 m = q >> 1;
@@ -722,6 +727,7 @@ static void TeamSel_PortV1Init(void) {
         }
     }
     sTsV1.on = 1;
+    sTsV1.me = TeamSel_PortV1Env("BT3_SEL_V1_ME", 0) & 3;
     sTsV1.slot = TS_V1_QUADS - 1;
     {
         char *t = getenv("BT3_SEL_V1_TEST"); /* every[,start[,frames]]: the 4 quadrants show 4 new characters every
@@ -743,9 +749,9 @@ static void TeamSel_PortV1Init(void) {
         }
     }
     if (sTsV1.trace) {
-        printf("bt3: selv1: on: heap free %d largest %d before; 2 more portrait pairs (%d bytes) from the %s: heap free %d "
+        printf("bt3: selv1: on (my quadrant %d): heap free %d largest %d before; 2 more portrait pairs (%d bytes) from the %s: heap free %d "
                "largest %u after; port region %u KB%c",
-               (int)free0, (int)large0, (int)need, heap ? "game heap" : "port region", (int)Heap_GetFreeSize(),
+               (int)sTsV1.me, (int)free0, (int)large0, (int)need, heap ? "game heap" : "port region", (int)Heap_GetFreeSize(),
                (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);
     }
 }
