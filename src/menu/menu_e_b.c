@@ -637,6 +637,73 @@ static struct {
     MTextBox nameBox[TS_V1_QUADS], formBox[TS_V1_QUADS]; /* each quadrant's name / form line on the game's bars */
 } sTsV1;
 
+/* (part 181) THE FOUR PARALLEL PICKS of the online select (SELECT_SCREEN_RECON.md "ESTADO SELECCION PARALELA parte 181";
+   the user's rule: each player has only his own selector and slot, nobody waits for anybody). BT3_SEL_PAR=1 (testing,
+   off by default; it also turns Vista 1 on) in the Tag Team 2 vs 2 team select: slot q (= quadrant q: side q & 1, member
+   q >> 1; 0 / 1 the leaders of team A / B, 2 / 3 their partners) has its own state and is driven only by its owner's pad
+   (testing: pad q, i.e. controller q + 1; online the local player's slot by his pad, the 3 others from the network:
+   TeamSel_PortParPad). Each slot: character grid -> form reel (if the cell has forms) -> Select Color -> confirmed
+   ("Ready"); no Normal / Custom plates and no Z Items (always the plain set), no Random / custom characters (refused:
+   Random would need a draw shared by the 4 PCs). The same person twice in a team is refused at every confirm (the
+   game's buzzer; the teammate's confirmed character dimmed on the reel): the first to confirm keeps it, and in one
+   frame the leader is handled first (the user: the leader wins). Cancel undoes only that slot's last step (confirmed ->
+   Select Color -> form reel -> grid; on the grid it does nothing). When the 4 are confirmed: the stage and the music, as
+   the game (pad 0; its cancel undoes slot 0's confirmation). The state the network would carry is only `st`, `pend`,
+   `formPick` and each slot's TsMember (col, row, form, color, chara): made from the pads alone (no clock, no random).
+   Each side's reel / Select Color panel (one per side in the game's movies) shows one member's view, `focus`: the last
+   of the two to press (testing, everybody local) or, with BT3_SEL_V1_ME set, the local player's on his side; both
+   members' cursors are lit on the reel while they are on the row shown. Presentation only (not synchronised). */
+#define TS_PAR_GRID 0
+#define TS_PAR_FORM 1
+#define TS_PAR_COLOR 2
+#define TS_PAR_DONE 3
+#define TS_PAR_M(q) (gTeamSel->side[(q) & 1]->member[(q) >> 1])
+static struct {
+    s32 on;
+    s32 me;                       /* -1: the 4 slots local (testing); else the local player's slot (BT3_SEL_V1_ME) */
+    s32 st[TS_V1_QUADS];          /* TS_PAR_ */
+    s32 pend[TS_V1_QUADS];        /* the character picked on the grid / form reel (Select Color, confirmed) */
+    s32 formPick[TS_V1_QUADS];    /* ... from the form reel */
+    s32 colors[TS_V1_QUADS];      /* costumes the pick has */
+    s32 focus[TEAMSEL_SIDES];     /* the member whose view the side's reel and panel show */
+    s32 shownMode[TEAMSEL_SIDES]; /* what the reel shows: 0 a grid row (shownKey), 1 the forms of a cell (shownKey) */
+    s32 shownKey[TEAMSEL_SIDES];
+    s32 chipSt[TEAMSEL_SIDES][TS_COLS]; /* each chip's clip: 0 off, 1 cursor, 2 picked; -1 not known */
+    s32 panel[TEAMSEL_SIDES];     /* the side's Select Color panel is open for member panel - 1 (0 closed) */
+    s32 trace, frame;             /* BT3_TRACE_SELPAR */
+} sTsPar;
+
+/* The character under slot q's cursor (its pick from Select Color on). */
+static s32 TeamSel_PortParCursor(s32 q) {
+    TsMember *m = &TS_PAR_M(q);
+    TsCell *c = &gTeamSel->cells[q & 1][m->row * TS_COLS + m->col];
+
+    switch (sTsPar.st[q]) {
+    case TS_PAR_GRID:
+        return c->id;
+    case TS_PAR_FORM:
+        return m->form >= 0 && m->form < c->formCount ? c->form[m->form] : c->id;
+    case TS_PAR_COLOR:
+        return sTsPar.pend[q];
+    default:
+        return m->chara;
+    }
+}
+
+/* May member `member` of side `side` confirm `chara`? Not Random / custom; not the same person as the teammate's
+   confirmed character. Also the reel's dimming (TeamSel_Draw). */
+static s32 TeamSel_PortParFree(s32 side, s32 member, s32 chara) {
+    s32 o = side + 2 * ((member & 1) ^ 1); /* (member: the side's cur, 0 or 1 in this select) */
+
+    if (chara == TS_RANDOM || chara == TS_CUSTOM) {
+        return 0;
+    }
+    if (chara < 0 || chara > TS_RANDOM) {
+        return 1;
+    }
+    return !(sTsPar.st[o] == TS_PAR_DONE && ChrTbl_IsRelated(chara, TS_PAR_M(o).chara));
+}
+
 static s32 TeamSel_PortV1Env(const char *name, s32 def) {
     char *e = getenv(name);
     return e != NULL ? atoi(e) : def;
@@ -675,6 +742,10 @@ static s32 TeamSel_PortV1WantOf(s32 q) {
         }
         return (sTsV1.testStart + k * TS_V1_QUADS + q) % 161;
     }
+    if (sTsPar.on) { /* (part 181) four cursors: each quadrant its own slot's */
+        s32 c = TeamSel_PortParCursor(q);
+        return c >= 0 ? c : -1;
+    }
     if (side->cur == m && side->state != TEAMSEL_ST_DONE) {
         return side->chara >= 0 ? side->chara : -1;
     }
@@ -689,8 +760,10 @@ static void TeamSel_PortV1Init(void) {
     s32 q, need = 2 * (TS_V1_PAIR_FILE + TS_V1_PAIR_RES), free0, large0, heap;
 
     memset(&sTsV1, 0, sizeof(sTsV1));
+    memset(&sTsPar, 0, sizeof(sTsPar));
     sTsV1.trace = TeamSel_PortV1Env("BT3_TRACE_SELV1", 0);
-    if (TeamSel_PortV1Env("BT3_SEL_V1", 0) == 0 || !PortTt_TeamActive() || PortTt_TeamFfa() ||
+    if ((TeamSel_PortV1Env("BT3_SEL_V1", 0) == 0 && TeamSel_PortV1Env("BT3_SEL_PAR", 0) == 0) || !PortTt_TeamActive() ||
+        PortTt_TeamFfa() ||
         PortTt_TeamMaxEver(0) > 2 || PortTt_TeamMaxEver(1) > 2) {
         return; /* (2 vs 2 only: the online select's) */
     }
@@ -730,6 +803,19 @@ static void TeamSel_PortV1Init(void) {
     sTsV1.on = 1;
     sTsV1.me = TeamSel_PortV1Env("BT3_SEL_V1_ME", 0) & 3;
     sTsV1.slot = TS_V1_QUADS - 1;
+    if (TeamSel_PortV1Env("BT3_SEL_PAR", 0) != 0) { /* (part 181) the four parallel picks */
+        s32 s, k;
+        sTsPar.on = 1;
+        sTsPar.me = getenv("BT3_SEL_V1_ME") != NULL ? sTsV1.me : -1;
+        sTsPar.trace = TeamSel_PortV1Env("BT3_TRACE_SELPAR", 0);
+        for (s = 0; s < TEAMSEL_SIDES; s++) {
+            sTsPar.shownKey[s] = gTeamSel->side[s]->member[0].row; /* (TeamSel_Init's reels: the leaders' rows) */
+            for (k = 0; k < TS_COLS; k++) {
+                sTsPar.chipSt[s][k] = -1;
+            }
+        }
+        printf("bt3: selpar: on: 4 parallel picks, slot q = controller q + 1 (my slot %d)%c", (int)sTsPar.me, 10);
+    }
     {
         char *t = getenv("BT3_SEL_V1_TEST"); /* every[,start[,frames]]: the 4 quadrants show 4 new characters every
                                                 `every` frames from `start`, for `frames` frames (then they stay) */
@@ -778,6 +864,7 @@ static void TeamSel_PortV1Term(void) {
                (unsigned)Heap_GetLargestFree(), Port_LowTopKB(), 10);
     }
     memset(&sTsV1, 0, sizeof(sTsV1));
+    memset(&sTsPar, 0, sizeof(sTsPar));
 }
 
 /* TeamSel_Run, in place of TeamSel_UpdateFaceLoad: the loader of the 4 portraits. One quadrant at a time, in turn,
@@ -1171,6 +1258,25 @@ static void TeamSel_PortV1PartnerPass(void) {
         for (k = 0; k < 4; k++) {
             Flash_FindLabel(flash, NULL, (char *)kTsV1Clip[side][k], &ref);
             Flash_ClipSetOffset(flash, &ref, 0, 0);
+        }
+    }
+}
+
+/* (part 181) TeamSel_Draw, right after the partners' bars (movie 0's layer, under the Select Color panels): "Ready" in
+   the inner bottom corner of each confirmed quadrant, in the duel menu's letters (port_ttmenu.c, as its "Press to
+   join"). */
+extern void PortTt_SelParText(f32 x, f32 mid, const char *s, f32 k, f32 alpha);
+static void TeamSel_PortParDraw(void) {
+    s32 q;
+
+    if ((gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask != 0) {
+        return;
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 m = q >> 1;
+        f32 yt = (f32)(TS_V1_TOP + m * TS_V1_QH + m * TS_V1_LINE_B);
+        if (sTsPar.st[q] == TS_PAR_DONE) {
+            PortTt_SelParText((q & 1) ? 256.0f + 64.0f : 256.0f - 64.0f, yt + (f32)TS_V1_QH - 24.0f, "Ready", 0.8f, 1.0f);
         }
     }
 }
@@ -1998,6 +2104,17 @@ void TeamSel_Draw(void) {
                 Flash_ClipSetFlags(flash, &ref, 2, 0);
             }
         }
+#ifdef PORT
+        if (sTsPar.on) { /* (part 181) no Normal / Custom in this select: its window never shows (its Select Color opens
+                            from it: "fl_color_in" slides it away) */
+            static const char *const kCustom[] = {"mc_custom_window", "mc_custom_text_off", "mc_custom_plate_1",
+                                                  "mc_custom_plate_2", "mc_custom_plate_3", "mc_custom_plate_4"};
+            for (j = 0; j < 6; j++) {
+                Flash_FindLabel(flash, NULL, (char *)kCustom[j], &ref);
+                Flash_ClipSetFlags(flash, &ref, 2, 0);
+            }
+        }
+#endif
     }
     for (i = 0; i < TEAMSEL_SIDES; i++) {
         u32 n;
@@ -2034,7 +2151,11 @@ void TeamSel_Draw(void) {
                 Flash_FindLabel(flash, NULL, j ? "mc_yajirusi_down" : "mc_yajirusi_up", &ref);
                 if (gTeamSel->side[i]->flags & TEAMSEL_SIDE_FORM) {
                     Flash_ClipSetFlags(flash, &ref, 2, 0);
+#ifdef PORT
+                } else if (i == 1 && gTeamSel->players != 1 && !sTsPar.on) { /* (part 181: each side its own players) */
+#else
                 } else if (i == 1 && gTeamSel->players != 1) {
+#endif
                     if (gTeamSel->side[0]->state != 8) {
                         Flash_ClipSetFlags(flash, &ref, 2, 0);
                     } else {
@@ -2093,6 +2214,11 @@ void TeamSel_Draw(void) {
             } else {
                 sprintf(name2, "mc_chara_%03d", j);
                 Flash_FindLabel(flash, name, name2, &ref);
+#ifdef PORT
+                if (sTsPar.on) { /* (part 181) dimmed: the teammate's confirmed character, Random, custom */
+                    Flash_ClipSetColor(flash, &ref, TeamSel_PortParFree(i, gTeamSel->side[i]->cur, chara) ? 1.0f : 0.4f);
+                } else
+#endif
                 if (chara < TS_RANDOM) {
                     Flash_ClipSetColor(flash, &ref, TeamSel_IsCharaFree(i, chara) ? 1.0f : 0.4f);
                 } else {
@@ -2174,6 +2300,9 @@ void TeamSel_Draw(void) {
                0's layer as the leaders', under the later movies' Custom Select / Select Color panels (the user: the
                names and their bars go behind those) */
             TeamSel_PortV1PartnerPass();
+            if (sTsPar.on) {
+                TeamSel_PortParDraw(); /* (part 181: "Ready" on the confirmed quadrants) */
+            }
         }
     }
     Port_MenuMovie(0);
@@ -2299,6 +2428,355 @@ static Pad *TeamSel_PortPad(s32 i) {
 #define CUR_CUSTOM_CELL                                                                                                 \
     (gTeamSel->custom[i + gTeamSel->base][CUR_MEMBER.customCol + CUR_MEMBER.customRow * TS_COLS])
 
+#ifdef PORT
+/* ---- (part 181) the four parallel picks (BT3_SEL_PAR; the notes are over sTsPar) ---- */
+
+/* The pad that drives slot q. Testing: pad q (controller q + 1: 1 / 2 the leaders of team A / B, 3 / 4 their partners,
+   as the Tag Team fights number them). Online it will be: the local player's slot his pad, the other 3 slots the
+   buttons the network brings (nothing else here changes). */
+static Pad *TeamSel_PortParPad(s32 q) {
+    return PAD_AT(q);
+}
+
+/* (BT3_TRACE_SELPAR=1, testing) an event of slot q, with a hash of the state the network would carry (made only from the
+   pads: two runs with the same presses print the same hashes). */
+static void TeamSel_PortParTrace(s32 q, const char *what) {
+    u32 h = 2166136261u;
+    s32 k, v[8];
+
+    if (!sTsPar.trace) {
+        return;
+    }
+    for (k = 0; k < TS_V1_QUADS; k++) {
+        s32 n;
+        TsMember *m = &TS_PAR_M(k);
+        v[0] = sTsPar.st[k];
+        v[1] = sTsPar.pend[k];
+        v[2] = sTsPar.formPick[k];
+        v[3] = m->col;
+        v[4] = m->row;
+        v[5] = m->form;
+        v[6] = m->color;
+        v[7] = m->chara;
+        for (n = 0; n < 8; n++) {
+            h = (h ^ (u32)v[n]) * 16777619u;
+        }
+    }
+    printf("bt3: selpar: frame %d slot %d %s: state %d cursor %d pick %d | states %d %d %d %d | hash %08x%c", (int)sTsPar.frame,
+           (int)q, what, (int)sTsPar.st[q], (int)TeamSel_PortParCursor(q), (int)TS_PAR_M(q).chara, (int)sTsPar.st[0],
+           (int)sTsPar.st[1], (int)sTsPar.st[2], (int)sTsPar.st[3], (unsigned)h, 10);
+}
+
+/* What slot q's view of its side's reel is: a grid row, or the forms of the cell it chose. */
+static void TeamSel_PortParView(s32 q, s32 *mode, s32 *key) {
+    TsMember *m = &TS_PAR_M(q);
+
+    if (sTsPar.st[q] == TS_PAR_FORM || (sTsPar.st[q] >= TS_PAR_COLOR && sTsPar.formPick[q])) {
+        *mode = 1;
+        *key = m->row * TS_COLS + m->col;
+    } else {
+        *mode = 0;
+        *key = m->row;
+    }
+}
+
+/* Chip k of side s's reel to clip state `want` (0 off, 1 the cursor, 2 picked: the game's fl_off_start / fl_on_start /
+   fl_ok), only when it changes. */
+static void TeamSel_PortParChip(s32 s, s32 k, s32 want) {
+    static char *const kLabel[3] = {"fl_off_start", "fl_on_start", "fl_ok"};
+    MFlash *f = &gTeamSel->flash[3 + s];
+    MFlashRef ref;
+    char name[24];
+
+    if (sTsPar.chipSt[s][k] == want) {
+        return;
+    }
+    sTsPar.chipSt[s][k] = want;
+    sprintf(name, "mc_chara_chip_%03d", k);
+    Flash_FindLabel(f, NULL, name, &ref);
+    Flash_ClipGotoLabel(f, &ref, kLabel[want]);
+}
+
+/* Member `member`'s costume plate of side s's Select Color panel to a label (TeamSel_ClipGoto reads the side's cur). */
+static void TeamSel_PortParColor(s32 s, s32 member, char *label) {
+    s32 cur = gTeamSel->side[s]->cur;
+
+    gTeamSel->side[s]->cur = member;
+    TeamSel_ClipGoto(5 + s, s, TEAMSEL_CLIP_COLOR_PLATE, label);
+    gTeamSel->side[s]->cur = cur;
+}
+
+/* Side s's movies follow its focus member: the reel's chips (its row, or its cell's forms: the game's reel animations),
+   the lit chips of both members on that view, the Select Color panel of the focus member. */
+static void TeamSel_PortParSync(s32 s) {
+    TeamSelSide *side = gTeamSel->side[s];
+    s32 m = sTsPar.focus[s], q, mode, key, k, o, want[TS_COLS];
+
+    if (sTsPar.me >= 0 && (sTsPar.me & 1) == s) {
+        m = sTsPar.me >> 1; /* (online: my side's reel is always mine) */
+    } else if (sTsPar.st[s + 2 * m] == TS_PAR_DONE && sTsPar.st[s + 2 * (m ^ 1)] != TS_PAR_DONE) {
+        m ^= 1; /* (a confirmed member leaves the reel to the one still choosing) */
+    }
+    sTsPar.focus[s] = m;
+    q = s + 2 * m;
+    side->cur = m;
+    TeamSel_PortParView(q, &mode, &key);
+    if (mode != sTsPar.shownMode[s] || key != sTsPar.shownKey[s]) {
+        for (k = 0; k < TS_COLS; k++) {
+            TeamSel_PortParChip(s, k, 0);
+        }
+        if (mode != sTsPar.shownMode[s] || mode == 1) {
+            Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_form", 1);
+        } else {
+            Flash_GotoLabel(&gTeamSel->flash[3 + s], key < sTsPar.shownKey[s] ? "fl_reel_down" : "fl_reel_up", 1);
+        }
+        side->mask = 1;
+        if (mode) {
+            side->flags |= TEAMSEL_SIDE_FORM;
+            TeamSel_SetGridFormChips(s);
+        } else {
+            side->flags &= ~TEAMSEL_SIDE_FORM;
+            TeamSel_SetChips(s);
+        }
+        sTsPar.shownMode[s] = mode;
+        sTsPar.shownKey[s] = key;
+    }
+    side->chara = TeamSel_PortParCursor(q);
+    for (k = 0; k < TS_COLS; k++) {
+        want[k] = 0;
+    }
+    for (o = 0; o < 2; o++) { /* (both members' cursors, when on the view shown) */
+        s32 qo = s + 2 * o, mo, ko, idx;
+        if (sTsPar.st[qo] == TS_PAR_DONE) {
+            continue;
+        }
+        TeamSel_PortParView(qo, &mo, &ko);
+        if (mo != mode || ko != key) {
+            continue;
+        }
+        idx = mode ? TS_PAR_M(qo).form : TS_PAR_M(qo).col;
+        if (idx < 0 || idx >= TS_COLS) {
+            continue;
+        }
+        if (sTsPar.st[qo] <= TS_PAR_FORM) {
+            want[idx] = 1;
+        } else if (want[idx] == 0) {
+            want[idx] = 2;
+        }
+    }
+    for (k = 0; k < TS_COLS; k++) {
+        TeamSel_PortParChip(s, k, want[k]);
+    }
+    if (sTsPar.st[q] == TS_PAR_COLOR) { /* (the focus member's Select Color) */
+        gTeamSel->colorCount[s] = sTsPar.colors[q];
+        if (sTsPar.panel[s] == 0) {
+            Flash_GotoLabel(&gTeamSel->flash[5 + s], "fl_color_in", 1);
+            TeamSel_PortParColor(s, m, "fl_on_start");
+        } else if (sTsPar.panel[s] != m + 1) {
+            TeamSel_PortParColor(s, sTsPar.panel[s] - 1, "fl_off_start");
+            TeamSel_PortParColor(s, m, "fl_on_start");
+        }
+        sTsPar.panel[s] = m + 1;
+    } else if (sTsPar.panel[s] != 0) {
+        TeamSel_PortParColor(s, sTsPar.panel[s] - 1, "fl_off_start");
+        /* (closes it; "fl_color_cansel" would go back to the Custom Select plates) */
+        Flash_GotoLabel(&gTeamSel->flash[5 + s], "fl_color_ok", 1);
+        sTsPar.panel[s] = 0;
+    }
+}
+
+/* Slot q picked `chara` (from the form reel or not): on to its Select Color. */
+static void TeamSel_PortParPick(s32 q, s32 chara, s32 fromForm) {
+    sTsPar.pend[q] = chara;
+    sTsPar.formPick[q] = fromForm;
+    sTsPar.colors[q] = ChrTbl_WrapCostume(chara, &TS_PAR_M(q).color);
+    sTsPar.st[q] = TS_PAR_COLOR;
+    Snd_PlaySe(1, 1);
+    TeamSel_PortParTrace(q, "picked");
+}
+
+/* One slot's buttons (its own pad only). */
+static void TeamSel_PortParSlot(s32 q) {
+    Pad *pad = TeamSel_PortParPad(q);
+    s32 s = q & 1, m = q >> 1, k;
+    TsMember *mem = &TS_PAR_M(q);
+    TsCell *cell;
+    u32 rep = pad->gameRepeat, prs = pad->gamePressed;
+
+    if (!(rep & 0xF) && !(prs & 0x600)) {
+        return;
+    }
+    if (sTsPar.focus[s] != m) { /* (the side's reel shows this player's view before his move: its chips, its panel) */
+        sTsPar.focus[s] = m;
+        TeamSel_PortParSync(s);
+    }
+    cell = &gTeamSel->cells[s][mem->row * TS_COLS + mem->col];
+    switch (sTsPar.st[q]) {
+    case TS_PAR_GRID:
+        if (rep & 1) {
+            ChrGrid_MoveLeft(gTeamSel->cells[s], &mem->col, mem->row);
+            Snd_PlaySe(2, 0);
+        } else if (rep & 2) {
+            ChrGrid_MoveRight(gTeamSel->cells[s], &mem->col, mem->row);
+            Snd_PlaySe(2, 0);
+        } else if (rep & 8) {
+            if (gTeamSel->rows[s] >= 2) {
+                ChrGrid_MoveUp(gTeamSel->cells[s], &mem->col, &mem->row, gTeamSel->rows[s]);
+                Snd_PlaySe(2, 2);
+            }
+        } else if (rep & 4) {
+            if (gTeamSel->rows[s] >= 2) {
+                ChrGrid_MoveDown(gTeamSel->cells[s], &mem->col, &mem->row, gTeamSel->rows[s]);
+                Snd_PlaySe(2, 1);
+            }
+        } else if (prs & 0x200) {
+            if (cell->id == TS_RANDOM || cell->id == TS_CUSTOM) {
+                Snd_PlaySe(1, 7);
+                TeamSel_PortParTrace(q, "refused (Random / custom: not in this select)");
+            } else if (cell->formCount != 0) {
+                if (!(mem->form < cell->formCount) || mem->form < 0) {
+                    mem->form = 0;
+                }
+                sTsPar.st[q] = TS_PAR_FORM;
+                Snd_PlaySe(2, 0x29);
+                TeamSel_PortParTrace(q, "forms");
+            } else if (TeamSel_PortParFree(s, m, cell->id)) {
+                TeamSel_PortParPick(q, cell->id, 0);
+            } else {
+                Snd_PlaySe(1, 7);
+                TeamSel_PortParTrace(q, "refused (the teammate has him)");
+            }
+        }
+        break;
+    case TS_PAR_FORM: {
+        s32 forms[TS_COLS];
+        for (k = 0; k < TS_COLS; k++) { /* (the reel's chips of this cell, as TeamSel_SetGridFormChips makes them) */
+            forms[k] = k < cell->formCount ? cell->form[k] : TS_EMPTY;
+        }
+        if (rep & 1) {
+            ChrGrid_PrevForm(forms, &mem->form);
+            Snd_PlaySe(2, 0);
+        } else if (rep & 2) {
+            ChrGrid_NextForm(forms, &mem->form);
+            Snd_PlaySe(2, 0);
+        } else if (prs & 0x200) {
+            if (TeamSel_PortParFree(s, m, TeamSel_PortParCursor(q))) {
+                TeamSel_PortParPick(q, TeamSel_PortParCursor(q), 1);
+            } else {
+                Snd_PlaySe(1, 7);
+                TeamSel_PortParTrace(q, "refused (the teammate has him)");
+            }
+        } else if (prs & 0x400) {
+            sTsPar.st[q] = TS_PAR_GRID;
+            Snd_PlaySe(2, 0x29);
+            TeamSel_PortParTrace(q, "back to the grid");
+        }
+        break;
+    }
+    case TS_PAR_COLOR:
+        if (rep & 3) {
+            if (sTsPar.panel[s] == m + 1) {
+                TeamSel_PortParColor(s, m, "fl_off_start");
+            }
+            mem->color += (rep & 1) ? -1 : 1;
+            if (mem->color < 0) {
+                mem->color = sTsPar.colors[q] - 1;
+            } else if (!(mem->color < sTsPar.colors[q])) {
+                mem->color = 0;
+            }
+            if (sTsPar.panel[s] == m + 1) {
+                TeamSel_PortParColor(s, m, "fl_on_start");
+            }
+            Snd_PlaySe(1, 0);
+        } else if (prs & 0x200) {
+            if (!TeamSel_PortParFree(s, m, sTsPar.pend[q])) { /* (the teammate confirmed him meanwhile) */
+                Snd_PlaySe(1, 7);
+                TeamSel_PortParTrace(q, "refused (the teammate has him)");
+                break;
+            }
+            mem->chara = sTsPar.pend[q];
+            mem->plate = 0; /* (always the plain set: no Z Items) */
+            memset(&mem->items, 0, sizeof(TsItemSet));
+            sTsPar.st[q] = TS_PAR_DONE;
+            if (sTsPar.panel[s] == m + 1) {
+                Flash_GotoLabel(&gTeamSel->flash[5 + s], "fl_color_ok", 1);
+                TeamSel_PortParColor(s, m, "fl_ok");
+                sTsPar.panel[s] = 0;
+            }
+            Snd_PlaySe(1, 1);
+            TeamSel_PortParTrace(q, "confirmed");
+        } else if (prs & 0x400) {
+            sTsPar.st[q] = sTsPar.formPick[q] ? TS_PAR_FORM : TS_PAR_GRID;
+            Snd_PlaySe(1, 2);
+            TeamSel_PortParTrace(q, "back from Select Color");
+        }
+        break;
+    case TS_PAR_DONE:
+        if (prs & 0x400) {
+            mem->chara = -1;
+            sTsPar.st[q] = TS_PAR_COLOR;
+            Snd_PlaySe(1, 2);
+            TeamSel_PortParTrace(q, "confirmation undone");
+        }
+        break;
+    }
+}
+
+/* TeamSel_Input while the teams are chosen: the 4 slots in turn (the leaders first: in one frame the leader wins), each
+   side's movies after, and with the 4 confirmed on to the stage (the game's step: pad 0 chooses it). */
+static void TeamSel_PortParInput(void) {
+    s32 q, s, k;
+
+    sTsPar.frame++;
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        TeamSel_PortParSlot(q);
+    }
+    for (s = 0; s < TEAMSEL_SIDES; s++) {
+        TeamSel_PortParSync(s);
+    }
+    for (q = 0; q < TS_V1_QUADS && sTsPar.st[q] == TS_PAR_DONE; q++) {
+    }
+    if (q < TS_V1_QUADS) {
+        return;
+    }
+    for (s = 0; s < TEAMSEL_SIDES; s++) {
+        gTeamSel->side[s]->memberCount = 2;
+        gTeamSel->side[s]->state = TEAMSEL_ST_DONE;
+        for (k = 0; k < TS_COLS; k++) {
+            TeamSel_PortParChip(s, k, 0);
+        }
+        Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
+    }
+    Flash_GotoLabel(&gTeamSel->flash[0], "fl_map", 1);
+    IconWin_Open();
+    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+    gTeamSel->flags |= TEAMSEL_STAGE;
+    gTeamSel->faceMask = 1;
+    gTeamSel->stage->state = TEAMSEL_STAGE_GRID;
+    printf("bt3: selpar: frame %d: all 4 confirmed (%d %d / %d %d, costumes %d %d / %d %d): on to the stage%c",
+           (int)sTsPar.frame, (int)TS_PAR_M(0).chara, (int)TS_PAR_M(2).chara, (int)TS_PAR_M(1).chara, (int)TS_PAR_M(3).chara,
+           (int)TS_PAR_M(0).color, (int)TS_PAR_M(2).color, (int)TS_PAR_M(1).color, (int)TS_PAR_M(3).color, 10);
+}
+
+/* The stage's cancel (pad 0): back to the teams; slot 0's confirmation undone (pad 0's own), the others stay. */
+static void TeamSel_PortParStageBack(void) {
+    s32 s, k;
+
+    for (s = 0; s < TEAMSEL_SIDES; s++) {
+        gTeamSel->side[s]->memberCount = 0;
+        gTeamSel->side[s]->cur = sTsPar.focus[s];
+        gTeamSel->side[s]->state = TEAMSEL_ST_GRID;
+        Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_in", 1);
+        for (k = 0; k < TS_COLS; k++) {
+            sTsPar.chipSt[s][k] = -1; /* (relit by the next sync) */
+        }
+    }
+    TS_PAR_M(0).chara = -1;
+    sTsPar.st[0] = TS_PAR_COLOR;
+    TeamSel_PortParTrace(0, "back from the stage: confirmation undone");
+}
+#endif
+
 /*
  * The pad handler, once per frame while no fade runs and the screen is not frozen. Does nothing until the
  * background movie accepts input. While TEAMSEL_STAGE is set pad 0 chooses the stage and the music; before
@@ -2352,6 +2830,10 @@ f32 TeamSel_Input(s32 *result) {
                 printf("%c", 10);
             }
         }
+    }
+    if (sTsPar.on && !(gTeamSel->flags & TEAMSEL_STAGE)) {
+        TeamSel_PortParInput(); /* (part 181: the four parallel picks, BT3_SEL_PAR) */
+        return;
     }
 #endif
 
@@ -2433,6 +2915,11 @@ f32 TeamSel_Input(s32 *result) {
                 Flash_GotoLabel(&gTeamSel->flash[0], "fl_map_cansel", 1);
                 IconWin_Close();
                 TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
+#ifdef PORT
+                if (sTsPar.on) {
+                    TeamSel_PortParStageBack(); /* (part 181) */
+                } else
+#endif
                 if (gTeamSel->players != TEAMSEL_PLAYERS_TWO) {
                     Flash_GotoLabel(&gTeamSel->flash[2], "fl_fast_in", 1);
                     TeamSel_ClipGoto(2, 1, TEAMSEL_CLIP_TEAM, "fl_on_start");

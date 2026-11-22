@@ -1167,6 +1167,15 @@ void PortTt_TeamOverlay(void) {
     }
 }
 
+/* (part 181) a line of the online select's parallel picks (menu_e_b.c, BT3_SEL_PAR, testing: "Ready" over a confirmed
+   quadrant), centred on x, in the duel menu's letters as the notices above (the chosen labels' colours) */
+void PortTt_SelParText(f32 x, f32 mid, const char *s, f32 k, f32 alpha) {
+    Ps_PageIdentity();
+    Ps_Align(1);
+    PortTt_Text(x, mid, s, k, 0.0f, 1, alpha);
+    Ps_Align(0);
+}
+
 /* TeamSel_Run, the battle written: each side's leader human (control 0, its pad) or CPU (control 2), split screen (the
    views by who is human: bt3_tagteam.c), and the match setup's slots for the fight (Bt3Match_SetRuntime): a side of one
    member has no fighter in its slot 2 / 3. count: the team select's sides' members; memChara / memCostume: each side's
