@@ -619,6 +619,9 @@ void Port_HeapRegion(uint8_t **base, uint32_t *size) {
 #if PORT_LOW_REGION
 static void low_region_take(void);
 #endif
+#if PORT_LOW_REGION && !defined(__APPLE__)
+static void view_region_take(void); /* (part 193, testing: BT3_VIEW4; below) */
+#endif
 __attribute__((constructor)) static void Port_MapMemory(void) {
 #ifdef _WIN32
     /* The program only works at the address it was linked for (the game's pointers are 4 bytes and absolute). It
@@ -661,6 +664,11 @@ __attribute__((constructor)) static void Port_MapMemory(void) {
     map(0x10000000u, 0x10000, "the hardware registers");
     map(0x12000000u, 0x2000, "the GS registers");
     map(0x70000000u, 0x4000, "the scratchpad");
+#if defined(__x86_64__) && defined(_WIN32)
+    if (getenv("BT3_VIEW4") != NULL) { /* (testing: the 4-model viewer's region, taken now: later no room is left below 2 GB) */
+        view_region_take();
+    }
+#endif
     gPortStage = "memory ready, before the program's main";
 }
 
@@ -799,4 +807,213 @@ void Port_LowFree(void *addr) {
 #else
     free(addr);
 #endif
+}
+
+/* ------------------------------------------------------------------------- (part 193, testing: BT3_VIEW4)
+   A second block region for memory that only SHOWS something: the model buffers of the 4-model viewer prototype
+   (src/menu/menu_h_b.c, Port_View4*). Unlike Port_LowAlloc's region it is NOT part of the game's state: its
+   variables are PORT_HOST and Port_StateExtra does not list it, so a saved state, its checksum (BT3_HASH) and a
+   rollback neither cover nor restore it. Only with BT3_VIEW4: a run without it never takes the region and nothing
+   changes. Below 4 GB (the game keeps the addresses in 4 bytes); handed out in order, freed blocks reused by size,
+   everything back to empty when the last block is freed. 0 = none (the 32-bit and macOS builds, or no room): the
+   caller then uses the game heap.
+   Windows: taken at the program's start (Port_MapMemory), as the low region is: measured, once the renderer runs no
+   free range of even 16 MB is left below 2 GB (the largest 3 MB). */
+#if PORT_LOW_REGION && !defined(__APPLE__)
+#define VIEW_ARENA_SIZE 0x4000000u /* 64 MB of address space; pages are only used as blocks are */
+PORT_HOST static uint8_t *sViewArena = NULL, *sViewNext = NULL, *sViewHigh = NULL;
+PORT_HOST static uint32_t sViewSize = VIEW_ARENA_SIZE; /* (Windows: maybe less, see view_region_take) */
+PORT_HOST static int sViewTried = 0;
+#ifdef _WIN32
+PORT_HOST static uint8_t *sViewCommitted = NULL;
+#endif
+PORT_HOST static struct { uint32_t size; void *head; } sViewList[32];
+PORT_HOST static int sViewSizes = 0, sViewLive = 0;
+
+static void view_region_take(void) {
+    if (sViewTried) {
+        return;
+    }
+    sViewTried = 1;
+#ifdef _WIN32
+    for (sViewSize = VIEW_ARENA_SIZE; sViewArena == NULL && sViewSize >= 0x1000000u; sViewSize >>= 1) {
+        sViewArena = low_reserve(sViewSize); /* (the largest that fits, down to 16 MB) */
+    }
+    if (sViewArena != NULL) {
+        sViewSize <<= 1;
+    }
+    sViewCommitted = sViewArena;
+#else
+    sViewArena = mmap(NULL, VIEW_ARENA_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_32BIT, -1, 0);
+    if (sViewArena == MAP_FAILED) {
+        sViewArena = NULL;
+    }
+#endif
+    if (sViewArena == NULL) {
+        fprintf(stderr, "bt3: view region: no room below 4 GB (the game heap is used instead)\n");
+        return;
+    }
+    fprintf(stderr, "bt3: view region: %u MB at %p (testing; not the game's state)\n", (unsigned)(sViewSize >> 20), (void *)sViewArena);
+    sViewNext = sViewHigh = sViewArena;
+}
+#endif
+
+unsigned Port_ViewAlloc(int size) {
+#if PORT_LOW_REGION && !defined(__APPLE__)
+    uint32_t total = ((uint32_t)size + 16 + 4095) & ~4095u;
+    uint64_t *p = NULL;
+    int i;
+
+    if (size <= 0) {
+        return 0;
+    }
+    view_region_take();
+    if (sViewArena == NULL) {
+        return 0;
+    }
+    for (i = 0; i < sViewSizes; i++) {
+        if (sViewList[i].size == total && sViewList[i].head != NULL) {
+            p = sViewList[i].head;
+            sViewList[i].head = *(void **)p;
+            break;
+        }
+    }
+    if (p == NULL) {
+        if ((size_t)(sViewArena + sViewSize - sViewNext) < total) {
+            return 0;
+        }
+        p = (uint64_t *)sViewNext;
+        sViewNext += total;
+#ifdef _WIN32
+        if (sViewNext > sViewCommitted) {
+            size_t grow = ((size_t)(sViewNext - sViewCommitted) + 0xFFFFF) & ~(size_t)0xFFFFF;
+            if ((size_t)(sViewArena + sViewSize - sViewCommitted) < grow) {
+                grow = (size_t)(sViewArena + sViewSize - sViewCommitted);
+            }
+            if (VirtualAlloc(sViewCommitted, grow, MEM_COMMIT, PAGE_READWRITE) == NULL) {
+                sViewNext -= total;
+                return 0;
+            }
+            sViewCommitted += grow;
+        }
+#endif
+        if (sViewNext > sViewHigh) {
+            sViewHigh = sViewNext;
+        }
+    }
+    p[0] = total;
+    sViewLive++;
+    return Port_Addr(p + 2);
+#else
+    (void)size;
+    return 0;
+#endif
+}
+
+/* 1 if `addr` was a block of that region (it is given back), else 0. */
+int Port_ViewFree(unsigned addr) {
+#if PORT_LOW_REGION && !defined(__APPLE__)
+    uint64_t *p;
+    int i;
+
+    if (sViewArena == NULL || addr < Port_Addr(sViewArena) || addr - Port_Addr(sViewArena) >= sViewSize) {
+        return 0;
+    }
+    p = (uint64_t *)Port_Ptr(addr) - 2;
+    if (--sViewLive <= 0) { /* the last one: the region is empty again */
+        sViewLive = 0;
+        sViewSizes = 0;
+        sViewNext = sViewArena;
+        return 1;
+    }
+    for (i = 0; i < sViewSizes && sViewList[i].size != (uint32_t)p[0]; i++) {
+    }
+    if (i == sViewSizes && sViewSizes < 32) {
+        sViewList[sViewSizes].size = (uint32_t)p[0];
+        sViewList[sViewSizes].head = NULL;
+        sViewSizes++;
+    }
+    if (i < sViewSizes) {
+        *(void **)p = sViewList[i].head;
+        sViewList[i].head = p;
+    }
+    return 1;
+#else
+    (void)addr;
+    return 0;
+#endif
+}
+
+/* The region's use in KB: [0] how far it reaches now, [1] the most it ever reached; and the live block count. */
+int Port_ViewStats(unsigned *nowKB, unsigned *highKB) {
+#if PORT_LOW_REGION && !defined(__APPLE__)
+    *nowKB = sViewArena != NULL ? (unsigned)((size_t)(sViewNext - sViewArena) >> 10) : 0;
+    *highKB = sViewArena != NULL ? (unsigned)((size_t)(sViewHigh - sViewArena) >> 10) : 0;
+    return sViewLive;
+#else
+    *nowKB = *highKB = 0;
+    return 0;
+#endif
+}
+
+/* A clock in microseconds (testing: how long a step took; wraps after ~71 minutes, take differences only). */
+#ifndef _WIN32
+#include <time.h>
+#endif
+unsigned Port_ViewUs(void) {
+#ifdef _WIN32
+    PORT_HOST static LARGE_INTEGER freq; /* (not the game's state) */
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0) {
+        QueryPerformanceFrequency(&freq);
+    }
+    QueryPerformanceCounter(&now);
+    return (unsigned)((unsigned long long)now.QuadPart * 1000000ull / (unsigned long long)freq.QuadPart);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned)((unsigned long long)ts.tv_sec * 1000000ull + (unsigned long long)ts.tv_nsec / 1000u);
+#endif
+}
+
+/* The viewer's variables (testing), read here: the game's own files keep pointers in 4 bytes, and the environment's
+   strings lie above 4 GB. Port_ViewEnv: the number (def if unset); Port_ViewEnvList: "a,b,c" into out[0..max-1],
+   how many; Port_ViewEnvTest: BT3_VIEW4_TEST's kind (0 all, 1 burst, 2 cycles, 3 pool, -1 none) and its numbers. */
+int Port_ViewEnv(const char *name, int def) {
+    const char *e = getenv(name);
+    return e != NULL && *e != '\0' ? atoi(e) : def;
+}
+
+int Port_ViewEnvList(const char *name, int *out, int max) {
+    const char *e = getenv(name);
+    int n = 0;
+    while (e != NULL && *e != '\0' && n < max) {
+        out[n++] = atoi(e);
+        while (*e != '\0' && *e != ',') {
+            e++;
+        }
+        if (*e == ',') {
+            e++;
+        }
+    }
+    return n;
+}
+
+int Port_ViewEnvTest(int *args, int max) {
+    const char *e = getenv("BT3_VIEW4_TEST");
+    int kind, k = 0;
+    if (e == NULL || *e == '\0') {
+        return -1;
+    }
+    kind = e[0] == 'a' ? 0 : e[0] == 'b' ? 1 : e[0] == 'c' ? 2 : e[0] == 'p' ? 3 : -1;
+    while (*e != '\0' && k < max) {
+        while (*e != '\0' && *e != ',') {
+            e++;
+        }
+        if (*e == ',') {
+            e++;
+            args[k++] = atoi(e);
+        }
+    }
+    return kind;
 }

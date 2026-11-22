@@ -176,10 +176,17 @@ void CharRef_Init(s32 section) {
 
 #ifdef PORT
 extern void Port_MenuScene3D(int on); /* port/src/headless.c */
+s32 Port_View4On(void); /* (part 193, testing: BT3_VIEW4, the 4-model viewer prototype at the end of this file) */
+s32 Port_View4Run(s32 section);
 #endif
 
 /* Runs the screen until its fade out is over and the picture loader is idle; returns 0. */
 s32 CharRef_Run(s32 section) {
+#ifdef PORT
+    if (Port_View4On()) {
+        return Port_View4Run(section);
+    }
+#endif
     CharRef_Init(section);
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
@@ -934,3 +941,834 @@ void CharRef_Term(void) {
         gCharRef = NULL;
     }
 }
+
+#ifdef PORT
+/* ===================================================================================================================
+ * (part 193, TESTING ONLY: BT3_VIEW4=1) Prototype of the online select's "View 2": a viewer of 4 character models in
+ * one fixed scene (team A on the left, team B on the right; leader in front, partner further back), the game's 2D
+ * windows drawn over it, two of the four dimmed. NO select: it only MEASURES (load time per model, pools, memory,
+ * cost per frame, state). With BT3_VIEW4 unset nothing here runs: CharRef_Run is the game's.
+ *
+ * Opened as the character reference (progress mode 60; BT3_MENU_MODE=60 starts there): CharRef_Init is the game's (its
+ * windows, and ChrView_Init: the battle object / stage / scene modules a model needs, as the model viewer has them),
+ * then this loop runs instead of the screen's. The models are loaded with the viewer's own steps (ChrView_StepLoad),
+ * one slot of the four at a time: the model file read into a buffer, BtlObj_Create(3), the model's resting animation
+ * 7, hidden 3 frames, then shown in place of the slot's old one. Buffers from the port's presentation region
+ * (plat_mem.c Port_ViewAlloc, NOT part of the game's state); BT3_VIEW4_HEAP=1 takes them from the game heap instead
+ * (to measure how many fit there). Every variable of this viewer is PORT_HOST (presentation, not the game's state);
+ * the dimming is applied to the objects' colour of the view only between building the draw list and drawing, and
+ * put back right after.
+ *
+ * Variables (all testing):
+ *   BT3_VIEW4_CHARS=a,b,c,d   character ids of slots 0..3 (0 leader A, 1 leader B, 2 partner A, 3 partner B)
+ *   BT3_VIEW4_COS=a,b,c,d     costumes (0..3)            BT3_VIEW4_N=n      slots (4; up to 16 for the pool test:
+ *                             measured, a 9th model empties the 512 model nodes and crashes in BtlObjMdl_Init)
+ *   BT3_VIEW4_ME=q            my slot: me and the rival in my role in colour, the other two dimmed (0)
+ *   BT3_VIEW4_DIM=0|1|2       none | half (default; BT3_VIEW4_DIMK=percent, 50) | the game's black silhouette
+ *   BT3_VIEW4_PANEL=0|1|2     no 2D | the game's message and icon windows (default) | + the screen's movie
+ *   BT3_VIEW4_STAGE=0|1       the viewer's backdrop (file 0x197) drawn (default 1)   BT3_VIEW4_WIDE3D=1  the frame as a fight's
+ *   BT3_VIEW4_STEPS=n         loader steps per frame (8)  BT3_VIEW4_HIDE=n  frames hidden after creating (3)
+ *   BT3_VIEW4_LAYOUT=lx,lz,px,pz,turn,camDist,camY,pitch   (x100; see kV4Layout)
+ *   BT3_VIEW4_TEST=all[,from,to] | burst,frames | cycles,n | pool   scripted measurements; the program then exits
+ *   BT3_VIEW4_STATS=n         a stats line every n frames (0 = only the scripted ones)   BT3_VIEW4_TRACE=0  no load lines
+ *   BT3_VIEW4_EXIT=0          after a scripted test, back to the main menu instead of exiting
+ *   BT3_VIEW4_YAW=deg         the models turned from the start (what the right stick does)
+ * Keys (controller 1 / keyboard): left / right = character of the chosen slot, up / down = choose the slot, L1 / R1 =
+ * costume, X = dim mode, square = 2D panel, circle = backdrop, right stick = turn the models, triangle = leave.
+ * =================================================================================================================== */
+#define V4_HOST __attribute__((section(".porthst")))
+#define V4_MAX 16
+#define V4_CHARAS 161
+#define V4_MODEL_SIZE 0xCE000 /* CHRVIEW_MODEL_SIZE: the largest model file is 841,984 bytes */
+#define V4_OBJ_POS(o) ((f32 *)((o) + 0x950))
+#define V4_OBJ_ROT(o) ((f32 *)((o) + 0x960))
+#define V4_OBJ_SCALE(o) (*(f32 *)((o) + 0xA20))
+#define V4_OBJ_FLAGS(o) (*(u32 *)((o) + 0xA40))
+#define V4_OBJ_COLOR(o) ((f32 *)((o) + 0xA70)) /* state.views[0].color (BtlObjState at 0xA40, views at + 0x10) */
+
+extern int printf(const char *, ...);
+extern int Port_ViewEnv(const char *name, int def); /* port/src/plat_mem.c */
+extern int Port_ViewEnvList(const char *name, int *out, int max);
+extern int Port_ViewEnvTest(int *args, int max);
+extern void Port_HeapCheck(const char *where); /* src/sys/heap.c: with BT3_HEAP_CHECK the heap is walked, damage reported */
+extern void exit(int);
+extern unsigned Port_ViewAlloc(int size); /* port/src/plat_mem.c */
+extern int Port_ViewFree(unsigned addr);
+extern int Port_ViewStats(unsigned *nowKB, unsigned *highKB);
+extern unsigned Port_ViewUs(void);
+
+extern void BtlRes_LoadSingle(s32 fromHeap, void *slot, s32 model);
+extern s32 BtlObj_Create(s32 type, void *res, s32 active);
+extern u8 *BtlObj_Get(s32 id);
+extern s32 BtlObj_Destroy(s32 id);
+extern s32 BtlObj_GetCount(void);
+extern void BtlObjAnim_PlayModel(u8 *obj, s32 anim, s32 mode);
+extern void BtlObj_SetPartVisible(u8 *obj, u32 part, s32 on);
+extern void BtlObj_SetColorMode(u8 *obj, s32 bit, s32 on);
+extern void BtlObjXf_Update(u8 *obj);
+extern s32 BtlObjPoolE0_GetFreeCount(void);
+extern s32 BtlObjPool70_GetFreeCount(void);
+extern s32 BtlObjPool3_GetFreeCount(void);
+extern void BtlObj_UpdateAll(void);
+extern void BtlObj_UpdateVisibility(s32 view);
+extern void BtlObj_FinishVisibility(s32 split);
+extern void BtlStage_Update(void);
+extern void BtlScene_Update(void);
+extern void BtlScene_Draw(s32 first);
+extern void StgAmb_Init(void);
+extern void StgAmb_Term(void);
+extern void StgFx_DrawPreNoCheck(void);
+extern void Gfx_MarkPass(s32 pass);
+extern void Gfx_AddDefaultEnv(void);
+extern s32 Ot_Draw(void);
+extern void StgModel_Cull(void *view);
+extern void StgModel_Draw(void *view);
+extern void BtlObjDraw_Draw(void);
+extern void OrbitCam_Reset(void);
+extern void OrbitCam_Update(s32 usePad);
+extern void OrbitCam_SetTarget(f32 x, f32 y, f32 z);
+extern void OrbitCam_SetAngles(f32 pitch, f32 yaw, f32 roll);
+extern void OrbitCam_SetDist(f32 dist);
+extern void OrbitCam_SetDistRange(f32 min, f32 max);
+extern void OrbitCam_SetPitchLimit(f32 limit);
+extern void OrbitCam_SetFloorClamp(s32 clamp);
+extern void *ChrView_GetCharaInfo(u32 chara);
+extern s32 File_UpdateRequests(void);
+extern void *gBtlCamView;
+extern s32 *gBtlStage; /* [2]: bit 0 = not ready (the backdrop is neither updated nor drawn) */
+extern s32 Heap_GetFreeSize(void);
+extern u32 Heap_GetLargestFree(void);
+extern void *Heap_GetStart(s32 heap);
+extern void *Heap_NextBlock(void *block);
+
+/* a model resource slot record (BtlResSlot: three files + flags + number); only file 0 is used, as in ChrView */
+typedef struct V4Res {
+    void *buf;
+    s32 size;
+    s32 id;
+    void *orig;
+    u32 rest[10];
+} V4Res;
+
+typedef struct V4Slot {
+    s32 want, wantCos;   /* what this slot should show */
+    s32 shown, shownCos; /* what it shows (-1 none) */
+    s32 obj;             /* its object, -1 none */
+    u32 buf;             /* its model buffer */
+    V4Res res;
+    s32 failed;          /* the last load could not be made (no memory / no object) */
+} V4Slot;
+
+typedef struct V4 {
+    s32 n, me, dim, dimk, panel, stage, wide3d, steps, hide, heap, stats, trace;
+    s32 lay[8];
+    f32 yaw; /* the models' turn (right stick) */
+    s32 cur; /* the slot the keys change */
+    V4Slot slot[V4_MAX];
+    /* the loader: one model at a time */
+    s32 lq, lst, lcount, lchara, lcos, lobj, lrr, lf0;
+    u32 lbuf, lt0, lread, lcreate;
+    s32 lnodes, lfaces, lshadows; /* what the new model took of the pools */
+    V4Res lres;
+    s32 frame, leave;
+    /* measurements */
+    s32 loads, stale, fails, minE0, min70, min3, maxObj;
+    u32 frameLoadUs, maxLoadUs, over16, drawUs, drawMax, drawSum, drawN, frameUs, frameT0;
+} V4;
+
+static V4 sV4 V4_HOST;
+static s32 sV4Env V4_HOST = -1;
+static u32 sV4Rand V4_HOST = 12345;
+static s32 sV4Test[4] V4_HOST;
+static s32 sV4TestKind V4_HOST = -1; /* 0 all, 1 burst, 2 cycles, 3 pool */
+static s32 sV4TestStep V4_HOST, sV4TestWait V4_HOST;
+/* all: per character, the frames and microseconds of its load */
+static s32 sV4AllFrames[V4_CHARAS] V4_HOST, sV4AllBytes[V4_CHARAS] V4_HOST;
+static u32 sV4AllUs[V4_CHARAS] V4_HOST, sV4AllRead[V4_CHARAS] V4_HOST, sV4AllCreate[V4_CHARAS] V4_HOST;
+static s32 sV4AllDone[V4_CHARAS] V4_HOST;
+
+/* (the variables are read by the port: the environment's strings lie above 4 GB, this file's pointers are 4 bytes) */
+#define V4_Env(name, def) Port_ViewEnv(name, def)
+#define V4_List(name, out, max) Port_ViewEnvList(name, out, max)
+
+s32 Port_View4On(void) {
+    if (sV4Env < 0) {
+        sV4Env = V4_Env("BT3_VIEW4", 0) != 0;
+    }
+    return sV4Env;
+}
+
+/* default places, x100: leader x, leader z, partner x, partner z, inward turn (degrees), camera distance, camera
+   height (the game's y grows downwards), camera pitch (degrees). The camera looks down -z from +z, +x on the left of
+   the screen: team A at +x. */
+static const s32 kV4Layout[8] = { 1100, 0, 2300, -1300, 1500, 4800, -1000, 300 };
+
+static s32 V4_IsDimmed(s32 q) {
+    s32 role;
+    if (sV4.dim == 0 || q >= 4) {
+        return 0;
+    }
+    role = sV4.me >= 2; /* my role: 0 leader, 1 partner; the other role is dimmed on both teams */
+    return (q >= 2) != role;
+}
+
+/* The heap's block layout (address, size, used of every block): equal before and after = the same heap. */
+static u32 V4_HeapLayoutHash(s32 *blocks) {
+    u32 h = 2166136261u;
+    s32 i, n = 0;
+    for (i = 0; i < 2; i++) {
+        u8 *b;
+        for (b = (u8 *)Heap_GetStart(i); b != NULL; b = (u8 *)Heap_NextBlock(b)) {
+            u32 w[3];
+            s32 k;
+            w[0] = (u32)b;
+            w[1] = *(u32 *)(b + 0x10);
+            w[2] = *(u32 *)(b + 0x04);
+            for (k = 0; k < 12; k++) {
+                h = (h ^ ((u8 *)w)[k]) * 16777619u;
+            }
+            n++;
+        }
+    }
+    *blocks = n;
+    return h;
+}
+
+static void V4_HeapLine(const char *what) {
+    s32 blocks;
+    u32 h = V4_HeapLayoutHash(&blocks);
+    unsigned now, high;
+    s32 live = Port_ViewStats(&now, &high);
+
+    Port_HeapCheck("view4");
+    printf("bt3: view4: heap %s: free %d largest %u blocks %d layout %08X; port view region %u KB (most %u KB, %d blocks)\n",
+           what, (int)Heap_GetFreeSize(), (unsigned)Heap_GetLargestFree(), (int)blocks, (unsigned)h, now, high, (int)live);
+}
+
+static u32 V4_AllocBuf(void) {
+    u32 a = 0;
+    if (!sV4.heap) {
+        a = Port_ViewAlloc(V4_MODEL_SIZE);
+    }
+    return a != 0 ? a : (u32)Heap_Alloc(V4_MODEL_SIZE, 0x40, 0, 2 /* HEAP_ANY */); /* (BT3_VIEW4_HEAP, or no such region) */
+}
+
+static void V4_FreeBuf(u32 a) {
+    if (a != 0 && !Port_ViewFree(a)) {
+        Heap_Free((void *)a);
+    }
+}
+
+static void V4_Place(s32 q, u8 *obj, s32 chara) {
+    f32 *pos = V4_OBJ_POS(obj);
+    f32 *rot = V4_OBJ_ROT(obj);
+    s32 side = q & 1; /* 0 team A (left), 1 team B (right) */
+    s32 back = (q & 2) != 0;
+    f32 x, z, turn, scale = 1.0f;
+    u8 *info = (u8 *)ChrView_GetCharaInfo(chara);
+
+    if (q < 4) {
+        x = (back ? sV4.lay[2] : sV4.lay[0]) / 100.0f;
+        z = (back ? sV4.lay[3] : sV4.lay[1]) / 100.0f;
+    } else { /* (pool test: more models in rows further back) */
+        x = ((q - 4) % 6) * 9.0f - 22.5f;
+        z = -28.0f - ((q - 4) / 6) * 10.0f;
+        side = 2;
+    }
+    turn = sV4.lay[4] / 100.0f * 3.14159265f / 180.0f;
+    if (side == 1) { /* (this camera has +x on the screen's left: team A at +x, B at -x) */
+        x = -x;
+    } else if (side == 0) {
+        turn = -turn;
+    } else {
+        turn = 0.0f;
+    }
+    if (info != NULL) { /* the character table's camera distance (18..38 for most, 61..87 for the 14 giants): giants
+                           brought down to a large character's size */
+        f32 dist = *(f32 *)(info + 0x34);
+        if (dist > 40.0f) {
+            scale = 28.0f / dist;
+        }
+    }
+    pos[0] = x;
+    pos[1] = 0.0f;
+    pos[2] = z;
+    pos[3] = 1.0f;
+    rot[0] = 0.0f;
+    rot[1] = turn + sV4.yaw;
+    rot[2] = 0.0f;
+    V4_OBJ_SCALE(obj) = scale;
+    BtlObjXf_Update(obj);
+}
+
+static void V4_Camera(void) {
+    OrbitCam_Reset();
+    OrbitCam_SetFloorClamp(0);
+    OrbitCam_SetTarget(0.0f, sV4.lay[6] / 100.0f, 0.0f);
+    OrbitCam_SetAngles(sV4.lay[7] / 100.0f * 3.14159265f / 180.0f, 3.14159265f, 0.0f);
+    OrbitCam_SetPitchLimit(1.5f);
+    OrbitCam_SetDistRange(1.0f, 1000.0f);
+    OrbitCam_SetDist(sV4.lay[5] / 100.0f);
+}
+
+/* One frame of the loader: up to `steps` steps (choosing, reading, creating); the hidden frames count once a frame. */
+static void V4_Load(void) {
+    s32 step;
+    u32 t0 = Port_ViewUs(), t;
+
+    for (step = 0; step < sV4.steps; step++) {
+        V4Slot *s;
+        if (sV4.lst == 0) { /* the next slot that shows something else than it should, round robin */
+            s32 k;
+            sV4.lq = -1;
+            for (k = 0; k < sV4.n; k++) {
+                s32 q = (sV4.lrr + k) % sV4.n;
+                s = &sV4.slot[q];
+                if (s->want >= 0 && !s->failed && (s->want != s->shown || s->wantCos != s->shownCos)) {
+                    sV4.lq = q;
+                    sV4.lrr = q + 1;
+                    break;
+                }
+            }
+            if (sV4.lq < 0) {
+                break;
+            }
+            sV4.lst = 1;
+        }
+        s = &sV4.slot[sV4.lq];
+        if (sV4.lst == 1) {
+            sV4.lchara = s->want;
+            sV4.lcos = s->wantCos;
+            sV4.lf0 = sV4.frame;
+            sV4.lt0 = Port_ViewUs();
+            sV4.lread = sV4.lcreate = 0;
+            sV4.lbuf = V4_AllocBuf();
+            if (sV4.lbuf == 0) {
+                printf("bt3: view4: slot %d: no memory for a model buffer (chara %d)\n", (int)sV4.lq, (int)sV4.lchara);
+                s->failed = 1;
+                sV4.fails++;
+                sV4.lst = 0;
+                continue;
+            }
+            memset(&sV4.lres, 0, sizeof(sV4.lres));
+            sV4.lres.buf = (void *)sV4.lbuf;
+            sV4.lres.id = -1;
+            t = Port_ViewUs();
+            BtlRes_LoadSingle(0, &sV4.lres, sV4.lchara * 10 + sV4.lcos + 0x590);
+            sV4.lread += Port_ViewUs() - t;
+            sV4.lst = 2;
+            continue;
+        }
+        if (sV4.lst == 2) {
+            s32 ready;
+            t = Port_ViewUs();
+            ready = File_UpdateRequests();
+            sV4.lread += Port_ViewUs() - t;
+            if (ready == 0) {
+                continue;
+            }
+            if (s->want != sV4.lchara || s->wantCos != sV4.lcos) { /* changed meanwhile: thrown away, the new one next */
+                V4_FreeBuf(sV4.lbuf);
+                sV4.stale++;
+                sV4.lst = 0;
+                continue;
+            }
+            t = Port_ViewUs();
+            sV4.lnodes = BtlObjPoolE0_GetFreeCount();
+            sV4.lfaces = BtlObjPool70_GetFreeCount();
+            sV4.lshadows = BtlObjPool3_GetFreeCount();
+            sV4.lobj = BtlObj_Create(3, &sV4.lres, 1);
+            if (sV4.lobj < 0) {
+                printf("bt3: view4: slot %d: no object left (chara %d; %d objects in use)\n", (int)sV4.lq, (int)sV4.lchara,
+                       (int)BtlObj_GetCount());
+                V4_FreeBuf(sV4.lbuf);
+                s->failed = 1;
+                sV4.fails++;
+                sV4.lst = 0;
+                continue;
+            }
+            {
+                u8 *o = BtlObj_Get(sV4.lobj);
+                BtlObjAnim_PlayModel(o, 7, 2);
+                V4_OBJ_FLAGS(o) &= ~0x02000000;
+                BtlObj_SetPartVisible(o, 0, 0);
+                V4_Place(sV4.lq, o, sV4.lchara);
+            }
+            sV4.lcreate = Port_ViewUs() - t;
+            sV4.lnodes -= BtlObjPoolE0_GetFreeCount();
+            sV4.lfaces -= BtlObjPool70_GetFreeCount();
+            sV4.lshadows -= BtlObjPool3_GetFreeCount();
+            sV4.lcount = 0;
+            sV4.lst = 3;
+        }
+        break; /* the hidden frames start with the next frame */
+    }
+    if (sV4.lst == 3 && sV4.lf0 != sV4.frame && sV4.lcount++ >= sV4.hide - 1) {
+        V4Slot *s = &sV4.slot[sV4.lq];
+        u8 *o = BtlObj_Get(sV4.lobj);
+        s32 c = sV4.lchara;
+        BtlObj_SetPartVisible(o, 0, 1);
+        if (s->obj >= 0) {
+            BtlObj_Destroy(s->obj);
+            V4_FreeBuf(s->buf);
+        }
+        if (sV4.loads == 0) {
+            StgAmb_Init(); /* (as ChrView does once a model is shown: the backdrop's ambient light) */
+        }
+        s->obj = sV4.lobj;
+        s->buf = sV4.lbuf;
+        s->res = sV4.lres;
+        s->shown = c;
+        s->shownCos = sV4.lcos;
+        sV4.loads++;
+        if (sV4TestKind == 0 && c >= 0 && c < V4_CHARAS) {
+            sV4AllFrames[c] = sV4.frame - sV4.lf0;
+            sV4AllUs[c] = sV4.lread + sV4.lcreate;
+            sV4AllRead[c] = sV4.lread;
+            sV4AllCreate[c] = sV4.lcreate;
+            sV4AllBytes[c] = sV4.lres.size;
+            sV4AllDone[c] = 1;
+        }
+        if (sV4.trace) {
+            printf("bt3: view4: load slot %d chara %d cos %d file %d bytes %d: shown after %d frames, read %u us, create %u us; "
+                   "took nodes %d faces %d shadows %d; objs %d, free nodes %d faces %d shadows %d; table distance x100 %d\n",
+                   (int)sV4.lq, (int)c, (int)sV4.lcos,
+                   (int)(c * 10 + sV4.lcos + 0x590), (int)sV4.lres.size, (int)(sV4.frame - sV4.lf0), sV4.lread, sV4.lcreate,
+                   (int)sV4.lnodes, (int)sV4.lfaces, (int)sV4.lshadows,
+                   (int)BtlObj_GetCount(), (int)BtlObjPoolE0_GetFreeCount(), (int)BtlObjPool70_GetFreeCount(),
+                   (int)BtlObjPool3_GetFreeCount(), (int)(*(f32 *)((u8 *)ChrView_GetCharaInfo(c) + 0x34) * 100.0f));
+        }
+        sV4.lst = 0;
+    }
+    sV4.frameLoadUs = Port_ViewUs() - t0;
+}
+
+/* The 3D scene: the viewer's frame (ChrView_Update) with a fixed camera, the slots' objects and the dimming. */
+static void V4_Draw3D(void) {
+    f32 saved[V4_MAX][4];
+    s32 q, k;
+    u32 t0 = Port_ViewUs();
+
+    OrbitCam_Update(0);
+    if (sV4.stage) {
+        gBtlStage[2] &= ~1;
+    } else {
+        gBtlStage[2] |= 1;
+    }
+    for (q = 0; q < sV4.n; q++) { /* places (and the right stick's turn) before the poses are computed */
+        if (sV4.slot[q].obj >= 0) {
+            V4_Place(q, BtlObj_Get(sV4.slot[q].obj), sV4.slot[q].shown);
+            if (sV4.dim == 2 && V4_IsDimmed(q)) {
+                BtlObj_SetColorMode(BtlObj_Get(sV4.slot[q].obj), 3, 1);
+            }
+        }
+    }
+    if (sV4.lst == 3) {
+        V4_Place(sV4.lq, BtlObj_Get(sV4.lobj), sV4.lchara);
+    }
+    BtlObj_UpdateAll();
+    BtlObj_UpdateVisibility(0);
+    BtlObj_FinishVisibility(0);
+    for (q = 0; q < sV4.n; q++) { /* half brightness: the view's light colour, for this drawing only */
+        if (sV4.slot[q].obj >= 0 && sV4.dim == 1 && V4_IsDimmed(q)) {
+            f32 *c = V4_OBJ_COLOR(BtlObj_Get(sV4.slot[q].obj));
+            for (k = 0; k < 4; k++) {
+                saved[q][k] = c[k];
+            }
+            for (k = 0; k < 3; k++) {
+                c[k] = c[k] * sV4.dimk / 100.0f;
+            }
+        }
+    }
+    BtlStage_Update();
+    BtlScene_Update();
+    Gfx_MarkPass(1);
+    if (sV4.stage) {
+        StgModel_Cull(gBtlCamView);
+        StgModel_Draw(gBtlCamView);
+    }
+    Gfx_MarkPass(3);
+    StgFx_DrawPreNoCheck();
+    Gfx_MarkPass(2);
+    BtlObjDraw_Draw();
+    Gfx_MarkPass(0);
+    Gfx_MarkPass(4);
+    Gfx_AddDefaultEnv();
+    BtlScene_Draw(1);
+    Ot_Draw();
+    Gfx_MarkPass(0);
+    for (q = 0; q < sV4.n; q++) { /* put back what only the drawing was to see */
+        if (sV4.slot[q].obj >= 0 && V4_IsDimmed(q)) {
+            if (sV4.dim == 1) {
+                f32 *c = V4_OBJ_COLOR(BtlObj_Get(sV4.slot[q].obj));
+                for (k = 0; k < 4; k++) {
+                    c[k] = saved[q][k];
+                }
+            } else if (sV4.dim == 2) {
+                BtlObj_SetColorMode(BtlObj_Get(sV4.slot[q].obj), 3, 0);
+            }
+        }
+    }
+    sV4.drawUs = Port_ViewUs() - t0;
+}
+
+static void V4_Stats(const char *what) {
+    printf("bt3: view4: stats %s: frame %d, loads %d, thrown %d, failed %d, objs %d (most %d), free: nodes %d (least %d) "
+           "faces %d (least %d) shadows %d (least %d); loader most %u us in a frame, frames over 16.7 ms %u; 3D frame avg %u us "
+           "most %u us; whole frame avg %u us\n",
+           what, (int)sV4.frame, (int)sV4.loads, (int)sV4.stale, (int)sV4.fails, (int)BtlObj_GetCount(), (int)sV4.maxObj,
+           (int)BtlObjPoolE0_GetFreeCount(), (int)sV4.minE0, (int)BtlObjPool70_GetFreeCount(), (int)sV4.min70,
+           (int)BtlObjPool3_GetFreeCount(), (int)sV4.min3, sV4.maxLoadUs, sV4.over16,
+           sV4.drawN ? sV4.drawSum / sV4.drawN : 0, sV4.drawMax, sV4.drawN ? sV4.frameUs / sV4.drawN : 0);
+    V4_HeapLine(what);
+}
+
+static s32 V4_AllShown(void) {
+    s32 q;
+    for (q = 0; q < sV4.n; q++) {
+        V4Slot *s = &sV4.slot[q];
+        if (s->want >= 0 && !s->failed && (s->want != s->shown || s->wantCos != s->shownCos)) {
+            return 0;
+        }
+    }
+    return sV4.lst == 0;
+}
+
+static s32 V4_Rand(s32 n) {
+    sV4Rand = sV4Rand * 1103515245u + 12345u;
+    return (s32)((sV4Rand >> 16) % (u32)n);
+}
+
+/* Scripted measurements (BT3_VIEW4_TEST): returns 1 when the screen is to be left. */
+static s32 V4_Script(void) {
+    s32 q;
+    if (sV4TestKind == 0) { /* all: each character once, in turn on the 4 slots, each waited for */
+        if (V4_AllShown() && sV4TestWait++ >= 2) {
+            sV4TestWait = 0;
+            if (sV4TestStep > sV4Test[2]) {
+                return 1;
+            }
+            sV4.slot[sV4TestStep % 4].want = sV4TestStep;
+            sV4.slot[sV4TestStep % 4].wantCos = 0;
+            sV4TestStep++;
+        }
+    } else if (sV4TestKind == 1) { /* burst: the 4 "cursors" move all the time for n frames, then everything shown */
+        static const s32 kEvery[4] = { 7, 11, 13, 17 };
+        if (sV4.frame < sV4Test[1]) {
+            for (q = 0; q < 4 && q < sV4.n; q++) {
+                if (sV4.frame % kEvery[q] == 0) {
+                    sV4.slot[q].want = V4_Rand(V4_CHARAS);
+                    sV4.slot[q].wantCos = V4_Rand(4) == 0 ? 1 : 0;
+                }
+            }
+        } else if (V4_AllShown() && sV4TestWait++ >= 10) {
+            return 1;
+        }
+    } else if (sV4TestKind >= 2) { /* cycles / pool: everything shown, 10 frames, then the screen is left */
+        if (V4_AllShown() && sV4TestWait++ >= 10) {
+            sV4TestWait = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void V4_Keys(void) {
+    Pad *p = &gPad[0];
+    V4Slot *s = &sV4.slot[sV4.cur];
+    f32 x = p->gameRight[0];
+
+    if (x > 0.15f || x < -0.15f) {
+        sV4.yaw += x * 0.06f;
+        if (sV4.yaw > 3.14159265f) {
+            sV4.yaw -= 6.2831853f;
+        } else if (sV4.yaw < -3.14159265f) {
+            sV4.yaw += 6.2831853f;
+        }
+    }
+    if (p->gameRepeat & PADG_RIGHT) {
+        s->want = (s->want + 1) % V4_CHARAS;
+        s->failed = 0;
+    } else if (p->gameRepeat & PADG_LEFT) {
+        s->want = (s->want + V4_CHARAS - 1) % V4_CHARAS;
+        s->failed = 0;
+    } else if (p->gamePressed & PADG_DOWN) {
+        sV4.cur = (sV4.cur + 1) % sV4.n;
+        printf("bt3: view4: keys change slot %d\n", (int)sV4.cur);
+    } else if (p->gamePressed & PADG_UP) {
+        sV4.cur = (sV4.cur + sV4.n - 1) % sV4.n;
+        printf("bt3: view4: keys change slot %d\n", (int)sV4.cur);
+    } else if (p->gamePressed & PADG_R1) {
+        s->wantCos = (s->wantCos + 1) % 4;
+        s->failed = 0;
+    } else if (p->gamePressed & PADG_L1) {
+        s->wantCos = (s->wantCos + 3) % 4;
+        s->failed = 0;
+    } else if (p->gamePressed & PADG_CROSS) {
+        sV4.dim = (sV4.dim + 1) % 3;
+        printf("bt3: view4: dim mode %d\n", (int)sV4.dim);
+    } else if (p->gamePressed & PADG_SQUARE) {
+        sV4.panel = (sV4.panel + 1) % 3;
+        printf("bt3: view4: 2D panel %d\n", (int)sV4.panel);
+    } else if (p->gamePressed & PADG_CIRCLE) {
+        sV4.stage = !sV4.stage;
+        printf("bt3: view4: backdrop %d\n", (int)sV4.stage);
+    } else if (p->gamePressed & PADG_TRIANGLE) {
+        sV4.leave = 1;
+    }
+}
+
+static void V4_Begin(s32 cycle) {
+    s32 chars[V4_MAX], cos[V4_MAX], nc, ncos, q;
+    static const s32 kDefault[4] = { 0, 77, 42, 133 };
+
+    sV4.n = V4_Env("BT3_VIEW4_N", 4);
+    sV4.n = sV4.n < 1 ? 1 : sV4.n > V4_MAX ? V4_MAX : sV4.n;
+    sV4.me = V4_Env("BT3_VIEW4_ME", 0) & 3;
+    sV4.dim = V4_Env("BT3_VIEW4_DIM", 1);
+    sV4.dimk = V4_Env("BT3_VIEW4_DIMK", 50);
+    sV4.panel = V4_Env("BT3_VIEW4_PANEL", 1);
+    sV4.stage = V4_Env("BT3_VIEW4_STAGE", 1);
+    sV4.wide3d = V4_Env("BT3_VIEW4_WIDE3D", 0);
+    sV4.steps = V4_Env("BT3_VIEW4_STEPS", 8);
+    sV4.hide = V4_Env("BT3_VIEW4_HIDE", 3);
+    sV4.heap = V4_Env("BT3_VIEW4_HEAP", 0);
+    sV4.stats = V4_Env("BT3_VIEW4_STATS", 0);
+    sV4.trace = V4_Env("BT3_VIEW4_TRACE", 1);
+    for (q = 0; q < 8; q++) {
+        sV4.lay[q] = kV4Layout[q];
+    }
+    V4_List("BT3_VIEW4_LAYOUT", sV4.lay, 8);
+    nc = V4_List("BT3_VIEW4_CHARS", chars, V4_MAX);
+    ncos = V4_List("BT3_VIEW4_COS", cos, V4_MAX);
+    for (q = 0; q < V4_MAX; q++) {
+        V4Slot *s = &sV4.slot[q];
+        memset(s, 0, sizeof(*s));
+        s->want = q >= sV4.n ? -1 : q < nc ? chars[q] : q < 4 ? kDefault[q] : (q * 37) % V4_CHARAS;
+        if (s->want >= 0 && sV4TestKind == 2) { /* cycles: other characters every time */
+            s->want = (s->want + cycle * 7) % V4_CHARAS;
+        }
+        if (s->want >= V4_CHARAS) {
+            s->want = 0;
+        }
+        s->wantCos = q < ncos ? cos[q] & 3 : 0;
+        s->shown = s->shownCos = -1;
+        s->obj = -1;
+    }
+    if (sV4TestKind == 0) {
+        for (q = 0; q < V4_MAX; q++) {
+            sV4.slot[q].want = -1;
+        }
+        sV4TestStep = sV4Test[1];
+    }
+    sV4.lst = 0;
+    sV4.lrr = 0;
+    sV4.yaw = V4_Env("BT3_VIEW4_YAW", 0) * 3.14159265f / 180.0f; /* (testing: the turn the right stick gives, in degrees) */
+    sV4.cur = 0;
+    sV4.frame = 0;
+    sV4.leave = 0;
+    sV4.loads = sV4.stale = sV4.fails = 0;
+    sV4.minE0 = sV4.min70 = sV4.min3 = 9999;
+    sV4.maxObj = 0;
+    sV4.drawSum = sV4.drawN = sV4.drawMax = sV4.frameUs = 0;
+    sV4.maxLoadUs = sV4.over16 = 0;
+    sV4.frameT0 = 0;
+    sV4TestWait = 0;
+    V4_Camera();
+}
+
+/* Everything the viewer made, given back (the objects and their buffers; a load in progress included). */
+static void V4_End(void) {
+    s32 q;
+    if (sV4.lst == 2) {
+        while (File_UpdateRequests() == 0) { /* (the read finishes: its buffer is then given back) */
+        }
+        V4_FreeBuf(sV4.lbuf);
+    } else if (sV4.lst == 3) {
+        BtlObj_Destroy(sV4.lobj);
+        V4_FreeBuf(sV4.lbuf);
+    }
+    sV4.lst = 0;
+    for (q = 0; q < V4_MAX; q++) {
+        V4Slot *s = &sV4.slot[q];
+        if (s->obj >= 0) {
+            BtlObj_Destroy(s->obj);
+            V4_FreeBuf(s->buf);
+            s->obj = -1;
+        }
+    }
+    StgAmb_Term();
+}
+
+static s32 V4_CmpU32(u32 *a, s32 n, s32 k) { /* the k-th smallest of a[0..n-1] (n small: a selection) */
+    u32 tmp[V4_CHARAS];
+    s32 i, j;
+    for (i = 0; i < n; i++) {
+        tmp[i] = a[i];
+    }
+    for (i = 0; i <= k; i++) {
+        for (j = i + 1; j < n; j++) {
+            if (tmp[j] < tmp[i]) {
+                u32 t = tmp[i];
+                tmp[i] = tmp[j];
+                tmp[j] = t;
+            }
+        }
+    }
+    return (s32)tmp[k];
+}
+
+static void V4_AllSummary(void) {
+    u32 us[V4_CHARAS], fr[V4_CHARAS], rd[V4_CHARAS], cr[V4_CHARAS];
+    s32 c, n = 0, over = 0, maxc = -1;
+    for (c = 0; c < V4_CHARAS; c++) {
+        if (sV4AllDone[c]) {
+            us[n] = sV4AllUs[c];
+            fr[n] = (u32)sV4AllFrames[c];
+            rd[n] = sV4AllRead[c];
+            cr[n] = sV4AllCreate[c];
+            if (sV4AllUs[c] > 200000u) {
+                over++;
+            }
+            if (maxc < 0 || sV4AllUs[c] > sV4AllUs[maxc]) {
+                maxc = c;
+            }
+            n++;
+        }
+    }
+    if (n == 0) {
+        return;
+    }
+    printf("bt3: view4: all: %d characters; load (read + create) median %d us, max %d us (chara %d, %d bytes); read median %d "
+           "max %d; create median %d max %d; frames until shown median %d max %d; over 200 ms: %d\n",
+           (int)n, V4_CmpU32(us, n, n / 2), V4_CmpU32(us, n, n - 1), (int)maxc, (int)sV4AllBytes[maxc], V4_CmpU32(rd, n, n / 2),
+           V4_CmpU32(rd, n, n - 1), V4_CmpU32(cr, n, n / 2), V4_CmpU32(cr, n, n - 1), V4_CmpU32(fr, n, n / 2),
+           V4_CmpU32(fr, n, n - 1), (int)over);
+}
+
+/* The screen: CharRef_Init (the game's: windows, and the model viewer's modules), this loop, CharRef_Term. With
+   BT3_VIEW4_TEST=cycles,n it is entered and left n times. */
+s32 Port_View4Run(s32 section) {
+    s32 cycles = 1, cycle, args[3], k;
+
+    args[0] = args[1] = args[2] = -1;
+    sV4TestKind = Port_ViewEnvTest(args, 3);
+    if (sV4TestKind >= 0) {
+        sV4Test[1] = sV4TestKind == 0 ? 0 : sV4TestKind == 1 ? 2700 : 1;
+        sV4Test[2] = V4_CHARAS - 1;
+        for (k = 0; k < 2; k++) {
+            if (args[k] >= 0) {
+                sV4Test[k + 1] = args[k];
+            }
+        }
+        if (sV4TestKind == 2) {
+            cycles = sV4Test[1] > 0 ? sV4Test[1] : 1;
+        }
+    }
+    V4_HeapLine("before the screen");
+    for (cycle = 0; cycle < cycles; cycle++) {
+        CharRef_Init(section);
+        if (cycle == 0) {
+            s32 with, without;
+            V4_HeapLine("screen open (CharRef + model viewer modules), no model");
+            /* what the model viewer's modules alone take (ChrView_Init: its 2 model buffers, the battle object work,
+               the backdrop file, the scene...): measured by ending and starting them again */
+            with = Heap_GetFreeSize();
+            ChrView_Term();
+            without = Heap_GetFreeSize();
+            ChrView_Init();
+            printf("bt3: view4: heap: the model viewer's modules (ChrView_Init) take %d bytes (%d of them its 2 unused model "
+                   "buffers); free again %d\n", (int)(without - with), (int)(2 * V4_MODEL_SIZE), (int)Heap_GetFreeSize());
+        }
+        V4_Begin(cycle);
+        ColorFade_StartIn(0, 0, 0, 0x14);
+        while (1) {
+            u32 t0 = Port_ViewUs();
+            Gfx_BeginFrame();
+            Pad_Update();
+            Snd_Update();
+            ColorFade_Update();
+            Port_MenuScene3D(sV4.wide3d);
+            V4_Keys();
+            if (sV4TestKind >= 0 && V4_Script()) {
+                sV4.leave = 1;
+            }
+            V4_Load();
+            V4_Draw3D();
+            if (sV4.panel >= 1) { /* the game's own 2D over the 3D: its message and icon windows (and its movie) */
+                Port_MenuPage(17);
+                if (sV4.panel >= 2) {
+                    Flash_Advance(&gCharRef->flash[0]);
+                    Flash_Draw(&gCharRef->flash[0]);
+                }
+                IconWin_Draw();
+                MsgWin_Draw(0, 0, 0);
+                Port_MenuPage(0);
+            }
+            ColorFade_Draw();
+            File_Stub264D90();
+            Gfx_EndFrame(1);
+            Dma_Flush();
+            /* measurements */
+            if (sV4.frameLoadUs > sV4.maxLoadUs) {
+                sV4.maxLoadUs = sV4.frameLoadUs;
+            }
+            if (sV4.frameLoadUs > 16700u) {
+                sV4.over16++;
+            }
+            sV4.drawSum += sV4.drawUs;
+            sV4.drawN++;
+            if (sV4.drawUs > sV4.drawMax) {
+                sV4.drawMax = sV4.drawUs;
+            }
+            sV4.frameUs += Port_ViewUs() - t0;
+            if (BtlObj_GetCount() > sV4.maxObj) {
+                sV4.maxObj = BtlObj_GetCount();
+            }
+            if (BtlObjPoolE0_GetFreeCount() < sV4.minE0) {
+                sV4.minE0 = BtlObjPoolE0_GetFreeCount();
+            }
+            if (BtlObjPool70_GetFreeCount() < sV4.min70) {
+                sV4.min70 = BtlObjPool70_GetFreeCount();
+            }
+            if (BtlObjPool3_GetFreeCount() < sV4.min3) {
+                sV4.min3 = BtlObjPool3_GetFreeCount();
+            }
+            sV4.frame++;
+            if (sV4.stats > 0 && sV4.frame % sV4.stats == 0) {
+                V4_Stats("periodic");
+                sV4.drawSum = sV4.drawN = sV4.drawMax = sV4.frameUs = 0;
+            }
+            if (sV4.leave) {
+                break;
+            }
+        }
+        if (sV4TestKind != 2 || cycle == 0 || cycle == cycles - 1) {
+            V4_Stats(sV4TestKind == 2 ? (cycle == 0 ? "cycle 1, all shown" : "last cycle, all shown") : "end, all shown");
+        }
+        V4_End();
+        Port_MenuScene3D(0);
+        Dma_ResetBuffers();
+        CharRef_Term();
+        if (sV4TestKind == 2) {
+            char what[48];
+            sprintf(what, "after leaving %d", (int)(cycle + 1));
+            if (cycle < 3 || cycle == cycles - 1 || (cycle + 1) % 25 == 0) {
+                V4_HeapLine(what);
+            }
+        } else {
+            V4_HeapLine("after leaving the screen");
+        }
+    }
+    if (sV4TestKind == 0) {
+        V4_AllSummary();
+    }
+    if (sV4TestKind >= 0) {
+        printf("bt3: view4: test done\n");
+        if (V4_Env("BT3_VIEW4_EXIT", 1)) { /* (0: back to the main menu instead, as the triangle does) */
+            exit(0);
+        }
+    }
+    return 0;
+}
+#endif
