@@ -984,6 +984,10 @@ void CharRef_Term(void) {
  *   BT3_VIEW4_EXIT=0          after a scripted test, back to the main menu instead of exiting
  *   BT3_VIEW4_YAW=deg         MY model turned from the start (what the right stick does; part 201: only mine, drawing only)
  *   BT3_VIEW4_TAUNT=0         (part 201) no taunt on a new model (to measure the load without it; default 1)
+ *   BT3_VIEW4_MAP=s           (testing, the backdrop investigation) a fight stage instead of the viewer's backdrop
+ *                             (file 0x197): stage id s (0..34, e.g. 16 Outer Space), its file 0x171 + s read whole by the
+ *                             port into the port's view region (not the heap, not the game's file queue) and started
+ *                             as the stage (StgModel_InitStage); the viewer's own backdrop is put back before it ends
  * Keys (controller 1 / keyboard): left / right = character of the chosen slot, up / down = choose the slot, L1 / R1 =
  * costume, X = dim mode, square = 2D panel, circle = backdrop, right stick = turn MY model (part 201), triangle = leave.
  * (part 201) Every new model (a character change, the four on entering) plays its taunt once (battle motion 0x185 of its
@@ -2012,6 +2016,59 @@ static void V4_AllSummary(void) {
            V4_CmpU32(fr, n, n - 1), (int)over);
 }
 
+/* (testing: BT3_VIEW4_MAP) A fight stage as the backdrop. The stage file pointer is BattleRes.stage (gCommonRes + 0x24,
+   stg_d_b.c StgAnimRes); ChrView_Term frees what it points to, so the viewer's own is put back before CharRef_Term and
+   the stage's buffer given back after it. */
+extern long Port_GameFileSize(int id);
+extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
+extern void BtlStage_Term(void);
+extern void StgModel_InitStage(void);
+static u32 sV4Map V4_HOST, sV4MapOrig V4_HOST;
+
+static void V4_MapLoad(void) {
+    s32 id = V4_Env("BT3_VIEW4_MAP", -1), fid, size;
+    u32 t0 = Port_ViewUs(), buf;
+    u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
+
+    sV4Map = 0;
+    if (id < 0 || id >= 35) {
+        return;
+    }
+    fid = 0x171 + id;
+    size = (s32)Port_GameFileSize(fid);
+    buf = size > 0 ? Port_ViewAlloc(size) : 0;
+    if (buf == 0 || Port_GameFileReadAt(fid, 0, (void *)buf, size) != size) {
+        printf("bt3: view4: map %d: file %d not loaded (%d bytes)\n", (int)id, (int)fid, (int)size);
+        if (buf != 0) {
+            Port_ViewFree(buf);
+        }
+        return;
+    }
+    {
+        u32 t1 = Port_ViewUs();
+        BtlStage_Term();
+        sV4MapOrig = *res;
+        *res = buf;
+        StgModel_InitStage();
+        sV4Map = buf;
+        printf("bt3: view4: map %d: file %d, %d bytes, read %u us, started %u us; heap free %d\n", (int)id, (int)fid,
+               (int)size, t1 - t0, Port_ViewUs() - t1, (int)Heap_GetFreeSize());
+    }
+}
+
+static void V4_MapPutBack(void) {
+    if (sV4Map != 0) {
+        *(u32 *)((u8 *)gCommonRes + 0x24) = sV4MapOrig;
+    }
+}
+
+static void V4_MapFree(void) {
+    if (sV4Map != 0) {
+        Port_ViewFree(sV4Map);
+        sV4Map = 0;
+    }
+}
+
 /* The screen: CharRef_Init (the game's: windows, and the model viewer's modules), this loop, CharRef_Term. With
    BT3_VIEW4_TEST=cycles,n it is entered and left n times. */
 s32 Port_View4Run(s32 section) {
@@ -2046,6 +2103,7 @@ s32 Port_View4Run(s32 section) {
             printf("bt3: view4: heap: the model viewer's modules (ChrView_Init) take %d bytes (%d of them its 2 unused model "
                    "buffers); free again %d\n", (int)(without - with), (int)(2 * V4_MODEL_SIZE), (int)Heap_GetFreeSize());
         }
+        V4_MapLoad();
         V4_Begin(cycle);
         ColorFade_StartIn(0, 0, 0, 0x14);
         while (1) {
@@ -2115,7 +2173,9 @@ s32 Port_View4Run(s32 section) {
         V4_End();
         Port_MenuScene3D(0);
         Dma_ResetBuffers();
+        V4_MapPutBack();
         CharRef_Term();
+        V4_MapFree();
         if (sV4TestKind == 2) {
             char what[48];
             sprintf(what, "after leaving %d", (int)(cycle + 1));
