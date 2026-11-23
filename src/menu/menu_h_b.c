@@ -1231,8 +1231,13 @@ static void V4_FreeBuf(u32 a) {
    giants had in the viewer (Janemba 20.1, the median of the 5 non-ape giants: 17.7 .. 23.2), so it is also the line
    from which a character counts as large (Raditz 19.9 stays as he was; Super Trunks 20.6 shrinks a little). The Great
    Apes (kV4Apes) keep part 193's x 28 / distance (shown 20.7 .. 23.2 high: a little over the common height). Per
-   character exceptions (scale x1000) in kV4ScaleFix, empty. Drawing of the viewer only: the fight never reads it. */
-#define V4_SIZE_COMMON 2010 /* game units x100 */
+   character exceptions (scale x1000) in kV4ScaleFix, empty. Drawing of the viewer only: the fight never reads it.
+   (part 212) The user: "broly está quedando muy pequeño comparado a otros personajes": the common height goes up to a
+   middle point, over 20.1 and under Broly LSSJ's own 30.2 (his own size bumps into his partner): V4_SIZE_COMMON is that
+   one value. Same rule: a character over it is drawn that high, the others keep scale 1 (so 20.1 .. 25.0 high ones are
+   now drawn as they are). A Great Ape is drawn at least the common height (the larger of part 193's x 28 / distance and
+   the common rule), so it is never shorter than a large one. Testing: BT3_VIEW4_COMMON=<x100> tries another value. */
+#define V4_SIZE_COMMON 2500 /* game units x100 */
 static const s16 kV4Height[V4_CHARAS] = {
      1422,  1531,  1712,  1483,  1677,  1667,  1976,  1086,  1268,  1218, /*   0.. */
      1637,  1086,  5053,  1151,  1362,  1404,  1569,  1706,  1472,  1529, /*  10.. */
@@ -1260,6 +1265,7 @@ static const struct {
 };
 
 static s32 sV4NoScale V4_HOST; /* (testing, BT3_VIEW4_NOSCALE=1: every model at scale 1, to compare the lighting) */
+static s32 sV4Common V4_HOST;  /* the common height in use (x100): V4_SIZE_COMMON, or BT3_VIEW4_COMMON (testing) */
 static s32 sV4Drawing V4_HOST;   /* the viewer's BtlObjDraw_Draw is running (Port_ObjLightGain) */
 static s32 sV4NoLightFix V4_HOST; /* (testing, BT3_VIEW4_NOLIGHTFIX=1: the light as before part 208, to compare) */
 
@@ -1296,6 +1302,8 @@ void Port_ObjLightGain(void *obj, void *lightMtx) {
 }
 static f32 V4_Scale(s32 chara, u8 *info) {
     u32 k;
+    f32 common = 1.0f;
+    s32 line;
     if (sV4NoScale) {
         return 1.0f;
     }
@@ -1304,16 +1312,18 @@ static f32 V4_Scale(s32 chara, u8 *info) {
             return kV4ScaleFix[k].scale / 1000.0f;
         }
     }
+    line = sV4Common > 0 ? sV4Common : V4_SIZE_COMMON;
+    if (chara >= 0 && chara < V4_CHARAS && kV4Height[chara] > line) {
+        common = (f32)line / (f32)kV4Height[chara];
+    }
     for (k = 0; k < sizeof(kV4Apes) / sizeof(kV4Apes[0]); k++) {
         if (kV4Apes[k] == chara) {
             f32 dist = info != NULL ? *(f32 *)(info + 0x34) : 0.0f;
-            return dist > 40.0f ? 28.0f / dist : 1.0f;
+            f32 ape = dist > 40.0f ? 28.0f / dist : 1.0f;
+            return ape > common ? ape : common;
         }
     }
-    if (chara >= 0 && chara < V4_CHARAS && kV4Height[chara] > V4_SIZE_COMMON) {
-        return (f32)V4_SIZE_COMMON / (f32)kV4Height[chara];
-    }
-    return 1.0f;
+    return common;
 }
 
 /* A slot's place on the floor: in front or behind, team A at +x (the screen's left), B at -x. */
@@ -2388,6 +2398,8 @@ static void V4_Begin(s32 cycle) {
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
     sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
     sV4NoScale = V4_Env("BT3_VIEW4_NOSCALE", 0);
+    sV4Common = V4_Env("BT3_VIEW4_COMMON", V4_SIZE_COMMON);
+    sV4Common = sV4Common < 100 ? V4_SIZE_COMMON : sV4Common;
     sV4NoLightFix = V4_Env("BT3_VIEW4_NOLIGHTFIX", 0);
     sV4.pitch = V4_Env("BT3_VIEW4_PITCH", V4_PITCH_AIM);
     sV4.dim = V4_Env("BT3_VIEW4_DIM", 1);
