@@ -38,6 +38,13 @@ extern void Mtx_Copy(Mtx44 *dst, Mtx44 *src);
 extern void Mtx_Mul(Mtx44 *dst, Mtx44 *a, Mtx44 *b);
 extern void Mtx_InverseRT(Mtx44 *dst, Mtx44 *src);
 extern void Mtx_MakeNormalLight(Mtx44 *dst, Vec4 *l0, Vec4 *l1, Vec4 *l2);
+#ifdef PORT
+/* (part 208) src/menu/menu_h_b.c: the View 2 prototype (BT3_VIEW4) draws some models smaller (their object scale); the
+   normals then come out of the node matrices that much shorter and the toon light flattens. For those objects only,
+   while that screen draws, the light matrix is made larger by 1 / scale; for every other object, every other screen
+   and every fight, it returns at once and changes nothing. */
+extern void Port_ObjLightGain(void *obj, void *light);
+#endif
 extern void Vu0_InitAxisRegs(void);
 extern void Vu0Screen_StoreMtx(Mtx44 *dst);
 extern void Vu0Clip_StoreMtx(Mtx44 *dst);
@@ -80,6 +87,9 @@ void ObjSeam_Transform(ObjDrawObj *obj, ObjDrawView *view) {
         sec = (ObjSeamSec *)((u8 *)obj->mdl.model + obj->mdl.model->seamOfs);
         vtx = (ObjSeamVtx *)((u8 *)obj->mdl.model + sec->vtxOfs);
         Mtx_MakeNormalLight(&work.light, &view->lightDir, &D_002EC2C0, &D_002EC2C0);
+#ifdef PORT
+        Port_ObjLightGain(obj, &work.light); /* (part 208: the View 2 prototype's scaled models) */
+#endif
         work.k.w = 0.5f;
         for (i = 0; i < sec->vtxCount; i++) {
             ObjDrawPart *part = BtlObj_FindBound(obj, vtx[i].node);
@@ -548,6 +558,9 @@ void ObjDraw_DrawParts(ObjDrawObj *obj, ObjDrawView *view, s32 mode, u64 tex0, u
                         Vec4_Copy(&pkt->ofsA, &part->ofsA);
                         Vec4_Copy(&pkt->ofsB, &part->ofsB);
                         Mtx_MakeNormalLight(&pkt->light, &view->lightDir, &D_002EC2C0, &D_002EC2C0);
+#ifdef PORT
+                        Port_ObjLightGain(obj, &pkt->light); /* (part 208: the View 2 prototype's scaled models) */
+#endif
                         Vec4_Copy(&pkt->color, &view->color);
                         Vec4_Copy(&pkt->k, &D_002C3440);
                         Vu0Screen_StoreMtx(&pkt->screen);
@@ -614,6 +627,9 @@ void ObjDraw_DrawParts(ObjDrawObj *obj, ObjDrawView *view, s32 mode, u64 tex0, u
         Vec4_Copy(&pkt->ofsA, &headPart->ofsA);
         Vec4_Copy(&pkt->ofsB, &headPart->ofsB);
         Mtx_MakeNormalLight(&pkt->light, &view->lightDir, &D_002EC2C0, &D_002EC2C0);
+#ifdef PORT
+        Port_ObjLightGain(obj, &pkt->light); /* (part 208: the View 2 prototype's scaled models) */
+#endif
         Vec4_Copy(&pkt->color, &view->color);
         Vec4_Copy(&pkt->k, &D_002C3440);
         Vu0Screen_StoreMtx(&pkt->screen);

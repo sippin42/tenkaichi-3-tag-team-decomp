@@ -1220,6 +1220,102 @@ static void V4_FreeBuf(u32 a) {
     }
 }
 
+/* (part 208) The viewer's size of each character: one rule instead of "only the giants are made smaller" (part 193:
+   x 28 / the character table's camera distance for the 14 with a distance over 40, which left Janemba smaller than
+   Broly LSSJ and the large ones bumping into each other). The user: the large ones and the giants "que se vean iguales
+   en todo caso, pero ajustado al tamaño que tienen hoy los gigantes", the normal ones unchanged, the Great Apes as they
+   were. So: a character whose real height (kV4Height: its model's bounds in its resting pose, unscaled, game units
+   x100, measured with BT3_VIEW4_TEST=all BT3_VIEW4_TAUNT=0, printed as "size chara") is over V4_SIZE_COMMON is drawn
+   exactly V4_SIZE_COMMON high (scale = V4_SIZE_COMMON / height); the others keep scale 1. Monotone: a taller character is
+   never drawn smaller than a shorter one (all over the line tie at the common height). V4_SIZE_COMMON is the height the
+   giants had in the viewer (Janemba 20.1, the median of the 5 non-ape giants: 17.7 .. 23.2), so it is also the line
+   from which a character counts as large (Raditz 19.9 stays as he was; Super Trunks 20.6 shrinks a little). The Great
+   Apes (kV4Apes) keep part 193's x 28 / distance (shown 20.7 .. 23.2 high: a little over the common height). Per
+   character exceptions (scale x1000) in kV4ScaleFix, empty. Drawing of the viewer only: the fight never reads it. */
+#define V4_SIZE_COMMON 2010 /* game units x100 */
+static const s16 kV4Height[V4_CHARAS] = {
+     1422,  1531,  1712,  1483,  1677,  1667,  1976,  1086,  1268,  1218, /*   0.. */
+     1637,  1086,  5053,  1151,  1362,  1404,  1569,  1706,  1472,  1529, /*  10.. */
+     1800,  1573,  1695,  1706,  1542,  1239,  1701,  1884,   959,  1638, /*  20.. */
+     5159,  1617,  1626,  1698,  1608,  1630,  1643,  1647,  1674,  1532, /*  30.. */
+     1551,  1540,  1628,  2058,  1093,  1179,  1051,  1306,  1500,  1488, /*  40.. */
+     1316,  1961,  1965,  2025,  1886,  1949,  1519,  1589,  1689,  1760, /*  50.. */
+     1336,  2253,  1771,  1168,  1548,  1651,  1091,  1648,  1344,  1530, /*  60.. */
+     2544,  1880,  5174,  1787,  4924,  1493,  4842,  1993,  5047,   976, /*  70.. */
+     1993,  4994,  1818,  1835,  1956,  1521,  1703,  2177,  2540,  1510, /*  80.. */
+     1101,  1224,  2490,  2427,  1540,  1521,  1553,  2456,  1756,  1696, /*  90.. */
+     2547,  1430,  1597,  1571,  1762,  1919,  2170,  2195,  2266,   952, /* 100.. */
+     1037,  2053,  1958,  2356,  2275,  2228,  2315,  1488,  1057,  2423, /* 110.. */
+     6364,  1858,  4994,  2125,  5854,  1860,  1801,  2688,  1802,  2001, /* 120.. */
+     2708,  2344,  2346,  3019,  1672,  2592,  2494,  5316,  2252,  5499, /* 130.. */
+     1531,  1822,  1970,  5432,  2550,  2066,  2814,  2908,  1693,  1717, /* 140.. */
+     1565,  1733,  1237,  4386,  1702,  1905,  1116,  1395,  1756,  1392, /* 150.. */
+     1485, /* 160.. */
+};
+static const s16 kV4Apes[] = { 12, 30, 72, 74, 76, 78, 81, 122, 143 };
+static const struct {
+    s16 chara, scale; /* scale x1000 */
+} kV4ScaleFix[] = {
+    { -1, 0 }, /* (none yet: e.g. { 133, 700 } would draw Broly LSSJ at 0.7) */
+};
+
+static s32 sV4NoScale V4_HOST; /* (testing, BT3_VIEW4_NOSCALE=1: every model at scale 1, to compare the lighting) */
+static s32 sV4Drawing V4_HOST;   /* the viewer's BtlObjDraw_Draw is running (Port_ObjLightGain) */
+static s32 sV4NoLightFix V4_HOST; /* (testing, BT3_VIEW4_NOLIGHTFIX=1: the light as before part 208, to compare) */
+
+/* (part 208) Called by the model drawing (gfxm_d_c.c) for each lit part: a model of this viewer drawn at scale s != 1
+   has its normals s long (they come out of its scaled node matrices) and the game's toon light (light matrix x normal)
+   lost its contrast (the giants since part 193 and the large ones with this part looked flat and washed out); its light
+   matrix is multiplied by 1 / s so the light is the same as at scale 1. Only while this viewer draws and only for its
+   own objects: anything else returns at once. Drawing only (the packet), nothing of the state. */
+void Port_ObjLightGain(void *obj, void *lightMtx) {
+    f32 *light = (f32 *)lightMtx; /* (a Mtx44: 4 rows of 4) */
+    s32 q, i, j;
+    f32 sc, g;
+    if (!sV4Drawing || sV4NoLightFix || obj == NULL) {
+        return;
+    }
+    for (q = 0; q < sV4.n; q++) {
+        if (sV4.slot[q].obj >= 0 && (void *)BtlObj_Get(sV4.slot[q].obj) == obj) {
+            break;
+        }
+    }
+    if (q == sV4.n && !(sV4.lst == 3 && (void *)BtlObj_Get(sV4.lobj) == obj)) {
+        return;
+    }
+    sc = V4_OBJ_SCALE((u8 *)obj);
+    if (sc <= 0.0f || (sc > 0.999f && sc < 1.001f)) {
+        return;
+    }
+    g = 1.0f / sc;
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            light[i * 4 + j] *= g;
+        }
+    }
+}
+static f32 V4_Scale(s32 chara, u8 *info) {
+    u32 k;
+    if (sV4NoScale) {
+        return 1.0f;
+    }
+    for (k = 0; k < sizeof(kV4ScaleFix) / sizeof(kV4ScaleFix[0]); k++) {
+        if (kV4ScaleFix[k].chara == chara) {
+            return kV4ScaleFix[k].scale / 1000.0f;
+        }
+    }
+    for (k = 0; k < sizeof(kV4Apes) / sizeof(kV4Apes[0]); k++) {
+        if (kV4Apes[k] == chara) {
+            f32 dist = info != NULL ? *(f32 *)(info + 0x34) : 0.0f;
+            return dist > 40.0f ? 28.0f / dist : 1.0f;
+        }
+    }
+    if (chara >= 0 && chara < V4_CHARAS && kV4Height[chara] > V4_SIZE_COMMON) {
+        return (f32)V4_SIZE_COMMON / (f32)kV4Height[chara];
+    }
+    return 1.0f;
+}
+
 /* A slot's place on the floor: in front or behind, team A at +x (the screen's left), B at -x. */
 static void V4_PlaceXZ(s32 q, s32 back, f32 *x, f32 *z) {
     *x = (back ? sV4.lay[2] : sV4.lay[0]) / 100.0f;
@@ -1256,13 +1352,7 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
     } else {
         turn = 0.0f;
     }
-    if (info != NULL) { /* the character table's camera distance (18..38 for most, 61..87 for the 14 giants): giants
-                           brought down to a large character's size */
-        f32 dist = *(f32 *)(info + 0x34);
-        if (dist > 40.0f) {
-            scale = 28.0f / dist;
-        }
-    }
+    scale = V4_Scale(chara, info);
     pos[0] = x;
     pos[1] = 0.0f;
     pos[2] = z;
@@ -2108,7 +2198,9 @@ static void V4_Draw3D(void) {
     }
     Gfx_MarkPass(2);
     V4_Present();
+    sV4Drawing = 1; /* (part 208: Port_ObjLightGain) */
     BtlObjDraw_Draw();
+    sV4Drawing = 0;
     V4_Unshift();
     Gfx_MarkPass(0);
     Gfx_MarkPass(4);
@@ -2172,15 +2264,42 @@ static s32 V4_Rand(s32 n) {
     return (s32)((sV4Rand >> 16) % (u32)n);
 }
 
+/* (part 208, testing) The size of a slot's model: its bounds (BtlObjState.box, + 0x154 of the draw state in the port's
+   object: the console's + 0xB4 moved by its 2 more views), unscaled by the model's viewer scale, in game units x100:
+   height (y), width (x) and depth (z). Printed by BT3_VIEW4_TEST=all for each character once shown (BT3_VIEW4_ALLWAIT
+   frames, 2; BT3_VIEW4_TAUNT=0 to measure the resting pose). */
+static s32 sV4AllWait V4_HOST = 2;
+static void V4_SizeLine(s32 q) {
+    u8 *o;
+    f32 *box, sc;
+    if (q < 0 || q >= sV4.n || sV4.slot[q].obj < 0) {
+        return;
+    }
+    o = BtlObj_Get(sV4.slot[q].obj);
+    box = (f32 *)(o + 0xA40 + 0x154);
+    sc = V4_OBJ_SCALE(o);
+    if (sc <= 0.0f) {
+        sc = 1.0f;
+    }
+    printf("bt3: view4: size chara %d: height x100 %d width x100 %d depth x100 %d (viewer scale x1000 %d, table distance x100 %d)\n",
+           (int)sV4.slot[q].shown, (int)((box[4] - box[1]) / sc * 100.0f), (int)((box[3] - box[0]) / sc * 100.0f),
+           (int)((box[5] - box[2]) / sc * 100.0f), (int)(sc * 1000.0f),
+           (int)(*(f32 *)((u8 *)ChrView_GetCharaInfo(sV4.slot[q].shown) + 0x34) * 100.0f));
+}
+
 /* Scripted measurements (BT3_VIEW4_TEST): returns 1 when the screen is to be left. */
 static s32 V4_Script(void) {
     s32 q;
     if (sV4TestKind == 0) { /* all: each character once, in turn on the 4 slots, each waited for */
-        if (V4_AllShown() && sV4TestWait++ >= 2) {
+        if (V4_AllShown() && sV4TestWait++ >= sV4AllWait) {
             sV4TestWait = 0;
             if (sV4TestStep > sV4Test[2]) {
+                for (q = 0; q < 4; q++) {
+                    V4_SizeLine(q);
+                }
                 return 1;
             }
+            V4_SizeLine(sV4TestStep % 4);
             sV4.slot[sV4TestStep % 4].want = sV4TestStep;
             sV4.slot[sV4TestStep % 4].wantCos = 0;
             sV4TestStep++;
@@ -2267,6 +2386,9 @@ static void V4_Begin(s32 cycle) {
     sV4.me = V4_Env("BT3_VIEW4_ME", 0) & 3;
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
+    sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
+    sV4NoScale = V4_Env("BT3_VIEW4_NOSCALE", 0);
+    sV4NoLightFix = V4_Env("BT3_VIEW4_NOLIGHTFIX", 0);
     sV4.pitch = V4_Env("BT3_VIEW4_PITCH", V4_PITCH_AIM);
     sV4.dim = V4_Env("BT3_VIEW4_DIM", 1);
     sV4.dimk = V4_Env("BT3_VIEW4_DIMK", 50);
