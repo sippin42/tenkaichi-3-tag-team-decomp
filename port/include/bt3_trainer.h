@@ -96,6 +96,10 @@ int Bt3Trainer_PageOn(void);
 int Bt3Trainer_PageHidden(void);
 int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons);
 const char *Bt3Trainer_PageTech(void);
+/* (part 220, the user's feedback) the page is silent (gs/snd_adx.c, gs/snd_se.c: gain 0) and its lead-in shows no picture
+   after the page's first one (gs/gs_draw.c frame skip). Any thread. */
+int PortTrainer_Quiet(void);
+int PortTrainer_HideFrame(void);
 int PortTrainer_Shown(void);                /* a trainer line may be up (gs/ui.cpp draws a frame for it) */
 
 #ifdef __cplusplus

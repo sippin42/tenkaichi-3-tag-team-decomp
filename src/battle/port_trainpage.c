@@ -587,7 +587,11 @@ void PortTrainPage_Frame(s32 split, s32 bx, s32 by, s32 bw, s32 bh) {
     /* the fight in the box (narrowed as the 2D pieces will be: the page is a 4:3 page in the middle) */
     BtlCam_PortBoxDraw(split, nx0, by, nx1 - nx0, bh);
     Port_GsMarker(0x13); /* (2D outside the HUD from here: narrowed about the middle, gs_draw.c) */
-    if (sTpBg != NULL) {
+    if (sTpBg != NULL && hidden) {
+        /* (the loop has not started: the painting behind the box too, no black; the renderer shows only the page's first
+           such picture, gs_draw.c / bt3_trainer.c PortTrainer_HideFrame) */
+        TpBg_Draw(wf > 1.0f ? wf : 1.0f, 0.0f, 448.0f, 0.0f, 448.0f);
+    } else if (sTpBg != NULL) {
         TpBg_Draw(wf > 1.0f ? wf : 1.0f, (f32)nx0, (f32)by, (f32)nx1, (f32)(by + bh));
     } else {
         Gfx_AddDefaultEnv();
@@ -596,7 +600,7 @@ void PortTrainPage_Frame(s32 split, s32 bx, s32 by, s32 bw, s32 bh) {
         BtlCam_PortBoxFill(0, 0, nx0, 448);
         BtlCam_PortBoxFill(nx1, 0, 512, 448);
     }
-    if (hidden) {
+    if (hidden && sTpBg == NULL) {
         Gfx_AddDefaultEnv();
         BtlCam_PortBoxFill(bx, by, bx + bw, by + bh); /* (the loop has not started: the box stays empty) */
     }

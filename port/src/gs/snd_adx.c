@@ -422,6 +422,11 @@ extern void PortMa_SetVolume(void *handle, float gain); /* gs/snd_ma.c: the mini
 static float player_gain(Player *p) {
     int ch = (int)(p - sPlayers); /* (the game makes its six players in the order of include/sys/adx.h) */
     int percent = ch == 0 ? gPortMusicPercent : ch == 1 ? gPortStagePercent : ch == 4 || ch == 5 ? gPortVoicePercent : gPortSePercent;
+    extern int PortTrainer_Quiet(void); /* (part 220) a training technique's page is silent (bt3_trainer.c) */
+
+    if (PortTrainer_Quiet()) {
+        return 0.0f;
+    }
 
     return p->vol <= -960 ? 0.0f : (float)pow(10.0, (double)p->vol / 200.0) * (float)percent / 100.0f * PortA11y_StreamGain(p);
 }

@@ -1363,6 +1363,37 @@ int Bt3Trainer_PageHidden(void) {
     return Bt3Trainer_PageOn() && !sSnapTaken;
 }
 
+/* (part 220, the user after the first page: "tampoco hace falta audio en el loop como tal, porque estar escuchando en loop
+   el entrenamiento es insufrible") The technique's page is silent: gs/snd_adx.c (music, the announcer's and the
+   fighters' voices, the stage's sound) and gs/snd_se.c (the effect banks) give every sound a gain of 0 while this is 1.
+   The game asks for its sounds as always (nothing of the game changes): only what reaches the speakers. Any thread; from
+   the environment (testing gate, as the box; B2 sets it from the menu) so that what starts before the fight's first
+   iteration (its music) is silent too; a scenario that was refused gives its sound back to what starts after. */
+int PortTrainer_Quiet(void) {
+    static int q = -1;
+    if (q < 0) {
+        const char *b = getenv("BT3_TRAINER_BOX"), *f = getenv("BT3_TRAINER_SCENARIO"), *m = getenv("BT3_TRAINER_MODE");
+        q = b != NULL && b[0] != '\0' && f != NULL && f[0] != '\0' && (m == NULL || strcmp(m, "watch") == 0);
+    }
+    return q && sChecked >= 0 && !Port_NetActive() && !Port_NetSession();
+}
+
+/* (part 220, the user: "al inicio se escucha como la pantalla se pone en negro y simplemente lo pone muy rapido") gs_draw.c's
+   frame skip: while the page waits for the clip's loop (its lead-in, the fight's intro and "Ready? Fight") no picture is
+   recorded or shown after the page's first one, so nothing of the lead-in is seen and it runs as fast as the game can
+   compute it; the first picture after the loop start is shown again. Presentation only (the renderer's own skip). */
+int PortTrainer_HideFrame(void) {
+    static int shown;
+    if (!(sMode == SC_WATCH && sBoxParsed && sBoxOk && !sSnapTaken)) {
+        return 0;
+    }
+    if (!shown) {
+        shown = 1; /* (the page's first picture: the painting and the texts, the box with the painting behind) */
+        return 0;
+    }
+    return 1;
+}
+
 int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons) {
     unsigned char *x;
     if ((sMode != SC_WATCH && sMode != SC_TRY) || t < 0 || t >= sH.ticks || f < 0 || f >= sH.fighters || buttons == NULL) {

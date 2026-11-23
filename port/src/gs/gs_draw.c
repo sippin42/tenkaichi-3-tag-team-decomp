@@ -5349,6 +5349,12 @@ static void skip_decide(void) {
         skip = sSkipRun == 0;
     }
 
+    {   /* (part 220) a training technique's page waiting for its clip's loop: no picture (bt3_trainer.c PortTrainer_HideFrame) */
+        extern int PortTrainer_HideFrame(void);
+        if (PortTrainer_HideFrame()) {
+            skip = 1;
+        }
+    }
     (void)gPortNetWindowClose;
     sSkipRun = skip ? sSkipRun + 1 : 0;
     sSkipped += (unsigned)skip;

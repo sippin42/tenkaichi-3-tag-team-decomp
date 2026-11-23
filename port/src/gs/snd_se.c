@@ -54,7 +54,8 @@ static float se_gain(void) {
 /* The settings overlay's volumes (snd_adx.c), by bank slot (4..7: the fighters' banks, Tag Team 2nd fighters' 6 / 7);
    they take effect with the next sound. */
 extern int gPortSePercent, gPortVoicePercent, gPortStagePercent;
-#define SE_GAIN(slot) (se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) >= 4 ? gPortVoicePercent : gPortSePercent) / 100.0f)
+extern int PortTrainer_Quiet(void); /* (part 220) a training technique's page is silent (bt3_trainer.c): gain 0 */
+#define SE_GAIN(slot) (PortTrainer_Quiet() ? 0.0f : se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) >= 4 ? gPortVoicePercent : gPortSePercent) / 100.0f)
 
 typedef struct Bank {
     int set;
