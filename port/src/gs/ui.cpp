@@ -119,6 +119,7 @@ extern "C" int Bt3TagTeam_FusionTimerView(int v); // (part 97: the fusion's coun
 extern "C" int Bt3TtRec_ViewerText(char *text, int size, int *oosTick); // (part 151: the replay viewer's line, bt3_ttrec.c)
 extern "C" int PortTas_Text(char *text, int size); // (part 174: the TAS tools' line, gs/tas.c)
 extern "C" int PortTrainer_Text(char *out, int size); // (part 206, testing: BT3_TRAINER, port/src/bt3_trainer.c)
+extern "C" int PortTrainer_Status(char *out, int size); // (part 213, testing: the scenario runner's line, bt3_trainer.c)
 // (part 175) the TAS panel's side of gs/tas.c
 extern "C" int PortTas_NetEver(void), PortTas_Option(void), PortTas_Speed(void), PortTas_SpeedPercent(void), PortTas_CurrentSlot(void);
 extern "C" void PortTas_OptionSet(int on), PortTas_SpeedSet(int percent, int write);
@@ -4180,6 +4181,23 @@ static bool frame_build(void) {
             dl->AddRectFilled(ImVec2(x - size * 0.4f, y - size * 0.15f), ImVec2(x + ext.x + size * 0.4f, y + ext.y + size * 0.15f),
                               IM_COL32(0, 0, 0, 160), size * 0.2f);
             dl->AddText(font, size, ImVec2(x, y), IM_COL32(140, 230, 255, 255), text);
+        }
+    }
+    { // (part 213, testing: BT3_TRAINER_SCENARIO / BT3_TRAINER_DEV) the scenario runner's line (port/src/bt3_trainer.c
+      // PortTrainer_Status): mode, cycle, clip tick, the clip's buttons of fighter 0; a testing tool (T3 draws the
+      // player's own screen in the game's style); nothing without a scenario
+        char text[192];
+        if (PortTrainer_Status(text, (int)sizeof(text)) && gUiPresentW > 0 && gUiPresentH > 0) {
+            ImDrawList *dl = ImGui::GetForegroundDrawList();
+            ImFont *font = ImGui::GetFont();
+            float size = (float)gUiPresentH * 0.026f;
+            size = size < 13.0f ? 13.0f : size;
+            ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+            float x = (float)gUiPresentX + ((float)gUiPresentW - ext.x) * 0.5f;
+            float y = (float)gUiPresentY + (float)gUiPresentH * 0.86f;
+            dl->AddRectFilled(ImVec2(x - size * 0.4f, y - size * 0.15f), ImVec2(x + ext.x + size * 0.4f, y + ext.y + size * 0.15f),
+                              IM_COL32(0, 0, 0, 160), size * 0.2f);
+            dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 255, 255, 255), text);
         }
     }
     { // (part 154) the Data Center's replay list (port/src/bt3_ttrec.c Bt3TtRec_DcText): on the Tag Team page its title and

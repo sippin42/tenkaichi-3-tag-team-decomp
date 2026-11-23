@@ -464,6 +464,7 @@ void Battle_Loop(void) {
 #ifdef PORT
         { extern void Port_ProfMark(int slot); Port_ProfMark(0); } /* (BT3_G0_PROF: where a battle tick's time goes) */
         { extern void Port_TasLoopTop(void); Port_TasLoopTop(); } /* (part 174: TAS savestates S1, gs/tas.c; nothing with the option off) */
+        { extern void Bt3Trainer_LoopTop(void); Bt3Trainer_LoopTop(); } /* (part 213: the training scenario runner, bt3_trainer.c; nothing without a scenario) */
         { extern void Bt3TtRec_LoopTop(void); Bt3TtRec_LoopTop(); } /* (part 149: the Tag Team replay recorder, BT3_TTREC) */
 #endif
         Job_Run();

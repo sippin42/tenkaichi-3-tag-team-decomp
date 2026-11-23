@@ -1,6 +1,12 @@
 #include "common.h"
 #include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 #include "battle/btl_char_action.h"
+#ifdef PORT
+#include "bt3_trainer.h" /* (part 213: a training scenario's rules, Bt3Trainer_Rule; the game's own test without one) */
+#define BT3T_TRAIN(bit, orig) Bt3Trainer_Rule((bit), (orig))
+#else
+#define BT3T_TRAIN(bit, orig) (orig)
+#endif
 
 /*
  * Fighter action state machine, core part: 0x1E0290..0x1E3158.
@@ -1214,7 +1220,7 @@ void BtlAct_UpdateGauges(BtlActChr *chr) {
             if (!BtlMember_HasKi(chr, BtlParam_GetKiRegenLimit(chr))) {
                 BtlMember_AddKi(chr, BtlParam_GetKiRegenRate(chr));
             }
-            if (Battle_GetMode() == 5 || Battle_GetMode() == 6) {
+            if (BT3T_TRAIN(BT3T_RULE_KI, Battle_GetMode() == 5 || Battle_GetMode() == 6)) {
                 BtlMember_AddKi(chr, 1000);
             }
             if (tick) {
@@ -1236,7 +1242,7 @@ void BtlAct_UpdateGauges(BtlActChr *chr) {
     }
     if (mflags & 0x20000) {
         BtlMember_AddBlast(chr, BtlParam_GetBlastGainRate(chr));
-        if (Battle_GetMode() == 5 || Battle_GetMode() == 6) {
+        if (BT3T_TRAIN(BT3T_RULE_BLAST, Battle_GetMode() == 5 || Battle_GetMode() == 6)) {
             BtlMember_AddBlast(chr, 0xD05);
         }
     }
@@ -1254,14 +1260,14 @@ void BtlAct_UpdateGauges(BtlActChr *chr) {
     }
     if (BattleSide_GetUnk200(chr->player)) {
         chr->unk99C += (s32)(100000.0f / (BtlParam_GetGauge99CTime(chr) * 30.0f));
-        if (Battle_GetMode() == 5 || Battle_GetMode() == 6) {
+        if (BT3T_TRAIN(BT3T_RULE_GAUGE, Battle_GetMode() == 5 || Battle_GetMode() == 6)) {
             chr->unk99C += 0x457;
         }
         if (chr->unk99C > 100000) {
             chr->unk99C = 100000;
         }
     }
-    if (Battle_GetMode() == 5 || Battle_GetMode() == 6) {
+    if (BT3T_TRAIN(BT3T_RULE_HEALTH, Battle_GetMode() == 5 || Battle_GetMode() == 6)) {
         if (!BtlChar_TestFlag(chr, 0x95)) {
             BtlMember_AddHealth(chr, 200);
         }

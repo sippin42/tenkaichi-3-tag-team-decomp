@@ -645,6 +645,13 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
     }
     if (active) {
 #ifdef PORT
+        {   /* (part 213) a training scenario (port/src/bt3_trainer.c, BT3_TRAINER_SCENARIO): this fighter's record from
+               the scenario's clip (WATCH: every fighter; TRY: all but the trainee); nothing without a scenario */
+            extern s32 Bt3Trainer_Input(s32 f, u32 *buttons, u8 *stick);
+            if (Bt3Trainer_Input(*(s32 *)((u8 *)chr + 8), &buttons, stick)) {
+                commands = BtlInput_BuildCommands(chr, buttons, prevButtons);
+            }
+        }
         {   /* (part 150) a Tag Team recording played back (BT3_TTREC_PLAY): this fighter's own recorded record (the first
                sample of the tick, or the fresh one after a freeze), whatever the pad or the AI gave */
             extern s32 Bt3TtRec_PlayInput(s32 f, u32 *buttons, u8 *stick);
@@ -664,6 +671,10 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
                uses it, for every fighter (players on any pad, the CPUs' AI output). Reads only. */
             extern void Bt3TtRec_Input(s32 f, u32 buttons, u8 *stick, s32 cpu);
             Bt3TtRec_Input(*(s32 *)((u8 *)chr + 8), buttons, stick, chr->injectOn);
+        }
+        {   /* (part 213) the training scenario runner's clip recording (BT3_TRAINER_MODE=rec / BT3_TRAINER_DEV=1); reads only */
+            extern void Bt3Trainer_RecInput(s32 f, u32 buttons, u8 *stick);
+            Bt3Trainer_RecInput(*(s32 *)((u8 *)chr + 8), buttons, stick);
         }
 #endif
     } else {

@@ -1715,7 +1715,20 @@ void Bt3TtRec_TestLogConfig(int fight) {
    battle's recording: the fight being recorded is dropped (never written, never offered by "View / Save Replay Data"), the
    fight recorded before it in this battle too (a Fight Again's earlier fight: the timeline it records is not the one
    played now), and nothing is recorded again until the battle is left. A replay played back is never touched. */
+static void TtRec_DropBattle(int quiet);
 void Bt3TtRec_TasLoaded(void) {
+    TtRec_DropBattle(0);
+}
+/* (part 213) The training scenario runner (bt3_trainer.c) put its own snapshot back (a cycle's restart): the same as a
+   TAS state loaded without a copy of the recorder, without the line (a scenario's fight is never a replay). */
+void Bt3TtRec_TrainerLoaded(void) {
+    TtRec_DropBattle(1);
+}
+/* (part 213) The fighters' checksum of the recorder's ticks (TtRec_Checksum), for the scenario runner's clips. */
+uint32_t Bt3TtRec_TickChecksum(void) {
+    return TtRec_Checksum();
+}
+static void TtRec_DropBattle(int quiet) {
     int dropped = 0;
     if (sCur != 0 && sCur->active && !sCur->playback) {
         dropped = sCur->count;
@@ -1731,7 +1744,7 @@ void Bt3TtRec_TasLoaded(void) {
         sTick = 0;
         sTickRec = 0;
     }
-    if (!sTasNoRec || dropped) {
+    if (!quiet && (!sTasNoRec || dropped)) {
         printf("bt3: ttrec: a saved state was loaded: this battle's Tag Team recording is dropped (%d ticks; not saved, not "
                "offered by View / Save Replay Data) and nothing is recorded until the battle is left)%c",
                dropped, 10);

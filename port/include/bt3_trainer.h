@@ -44,6 +44,41 @@ void Bt3Trainer_Select(const char *id);
 /* The last attempt's line for the screen (any thread); 0 when there is none to show. */
 int PortTrainer_Text(char *out, int size);
 
+/* ---- Part T2 (part 213): the scenario runner (TRAINING_MENU_RECON.md section 6 T2 and "T2 / parte 213") ----
+ * A scenario = a clip file of our own (never disc data): the rules and start conditions it was recorded with, the T1
+ * validator id, the generators and fight frame at its tick 0 (the fight's first Fight tick) and per tick the input
+ * record of every fighter (the bt3_ttrec.c layout, 16 bytes) and the fighters' checksum. Testing gate for now (T3 adds
+ * the menu): BT3_TRAINER_SCENARIO=<file>, BT3_TRAINER_MODE=watch|try|rec, BT3_TRAINER_DEV=1 (F8 marks a clip's loop
+ * start / end in any fight), BT3_TRAINER_REC=<start>:<end> (the same marks without a key, headless),
+ * BT3_TRAINER_RULES / BT3_TRAINER_START (only when recording), BT3_TRAINER_SLOW=<percent> (WATCH),
+ * BT3_TRAINER_CYCLES=<n> (tests: exit after cycle n; BT3_STOP_BLANKS cannot end a looping scenario). Unset: every hook
+ * returns at once (or returns the game's own value). */
+enum {
+    BT3T_RULE_KI = 1,        /* +1000 ki a tick (btl_char_action.c) */
+    BT3T_RULE_BLAST = 2,     /* +0xD05 blast a tick */
+    BT3T_RULE_GAUGE = 4,     /* +0x457 on gauge +0x99C a tick */
+    BT3T_RULE_HEALTH = 8,    /* +200 health a tick */
+    BT3T_RULE_NOKO = 16,     /* damage never takes the last point of health (btl_char_member.c) */
+    BT3T_RULE_SUPERLOCK = 32, /* techniques with flag 0x2000 ignore their lock (btl_act_j.c) */
+    BT3T_RULES_TRAINING = 63 /* battle modes 5 / 6: all of them */
+};
+/* The game's training rule `bit`: `orig` (its own test, battle mode 5 or 6) unless a scenario sets the rules. */
+int Bt3Trainer_Rule(int bit, int orig);
+/* Top of each battle iteration (src/battle/battle.c, after Port_TasLoopTop). May not return (a cycle's restart). */
+void Bt3Trainer_LoopTop(void);
+/* btl_input.c, an active fighter's record, before the Tag Team replay's: 1 = buttons / stick are the clip's. */
+int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick);
+/* btl_input.c, beside Bt3TtRec_Input: the record as the fight uses it (clip recording). */
+void Bt3Trainer_RecInput(int f, unsigned int buttons, unsigned char *stick);
+/* Queries for T3 and the button viewer (read only, any time; 0 = nothing). */
+int Bt3Trainer_ClipInput(int f, unsigned int *buttons, unsigned char *stick); /* the clip's record of f at this tick */
+int Bt3Trainer_LastVerdict(int *kind, int *n, int *press, int *contact, int *len); /* the verdict count; kind: 0 OK, 1 EARLY, 2 LATE, 3 LOCKOUT, 4 FREEZE */
+int Bt3Trainer_ScenarioInfo(int *mode, int *cycle, int *tick, int *loopStart, int *ticks); /* 1 playing; mode 1 watch, 2 try */
+void Bt3Trainer_SetSlow(int percent); /* WATCH's slow motion (10..100; 100 = off): the blanks' pace only */
+int PortTrainer_SpeedPercent(void);   /* plat_stub.c Port_SpeedMilli */
+int PortTrainer_DevKey(void);         /* the window's F8 (gs_gl.c / gs_gpu.c): 1 = taken (BT3_TRAINER_DEV=1) */
+int PortTrainer_Status(char *out, int size); /* the scenario's testing line (gs/ui.cpp) */
+
 #ifdef __cplusplus
 }
 #endif

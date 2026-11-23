@@ -1120,6 +1120,12 @@ static void vk_frame_end(void) {
         if (Ui_Event(&ev)) { /* the settings window is open and used it (Esc closes it) */
             continue;
         }
+        if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F8) {
+            extern int PortTrainer_DevKey(void); /* (part 213) bt3_trainer.c: a clip's loop start / end mark, only with BT3_TRAINER_DEV=1 */
+            if (PortTrainer_DevKey()) {
+                continue;
+            }
+        }
         {
             extern int PortTas_Event(const SDL_Event *ev); /* (part 174) tas.c: F5 save / F6 slot / F7 load, TAS tools on */
             if (PortTas_Event(&ev)) {

@@ -1,5 +1,11 @@
 #include "common.h"
 #include "battle/btl_char_member.h"
+#ifdef PORT
+#include "bt3_trainer.h" /* (part 213: a training scenario's rules, Bt3Trainer_Rule; the game's own test without one) */
+#define BT3T_TRAIN(bit, orig) Bt3Trainer_Rule((bit), (orig))
+#else
+#define BT3T_TRAIN(bit, orig) (orig)
+#endif
 
 /*
  * Team members, parameters and gauges of a fighter: 0x1CDCA8..0x1CF578.
@@ -457,7 +463,7 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
             amount = amount - r + 10;
         }
     }
-    if (Battle_GetMode() == 5 || Battle_GetMode() == 6) {
+    if (BT3T_TRAIN(BT3T_RULE_NOKO, Battle_GetMode() == 5 || Battle_GetMode() == 6)) {
         health = g->health;
         if (amount > health - 1) {
             amount = health - 1;

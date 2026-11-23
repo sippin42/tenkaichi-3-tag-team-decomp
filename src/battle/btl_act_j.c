@@ -1,5 +1,8 @@
 #include "common.h"
 #include "battle/btl_act_j.h"
+#ifdef PORT
+#include "bt3_trainer.h" /* (part 213: a training scenario's rules, Bt3Trainer_Rule; the game's own test without one) */
+#endif
 
 /*
  * End of the fighter action decision code: 0x203168..0x204E78.
@@ -723,12 +726,18 @@ s32 BtlAct_CanUseTechnique(BtlActJChr *chr, s32 slot) {
         return 0;
     }
     if (BtlSuper_GetFlags(chr, slot) & 0x2000) {
+#ifdef PORT
+        if (Bt3Trainer_Rule(BT3T_RULE_SUPERLOCK, Battle_GetMode() == 5 || Battle_GetMode() == 6)) {
+            return 1;
+        }
+#else
         if (Battle_GetMode() == 5) {
             return 1;
         }
         if (Battle_GetMode() == 6) {
             return 1;
         }
+#endif
         check = 1;
         if (Battle_GetMode() == 1) {
             check = !BtlChar_TestFlag(chr, 0x11F);

@@ -809,6 +809,10 @@ static void frame_end(void) {
         if (Ui_TasEvent(&ev)) { continue; } /* (part 175) Ctrl+Shift+F1 (part 178; was Alt+F1) and the TAS panel (offline only) */
         if (PortInput_Hotkey(&ev)) { Ui_Toggle(); continue; }
         if (Ui_Event(&ev)) { continue; }
+        if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F8) { /* (part 213) bt3_trainer.c: a clip's loop start / end mark, only with BT3_TRAINER_DEV=1 */
+            extern int PortTrainer_DevKey(void);
+            if (PortTrainer_DevKey()) { continue; }
+        }
         { extern int PortTas_Event(const SDL_Event *ev); if (PortTas_Event(&ev)) { continue; } } /* (part 174) tas.c: F5 / F6 / F7, TAS tools on */
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE) { if (!ev.key.repeat && !Ui_QuitAsk()) { exit(0); } /* (asks first) */ }
         if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.key == SDLK_F9) { /* in-between pictures on / off */

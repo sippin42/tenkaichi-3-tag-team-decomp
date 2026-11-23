@@ -129,6 +129,11 @@ static int sFrozenAt = -1000;     /* the last tick fighter 0 was seen frozen */
 static char sScreen[2][192];
 static volatile int sGen;
 
+/* (part 213) the last verdict, for the scenario runner (TRY's restart) and T3 (Bt3Trainer_LastVerdict) */
+static volatile int sVerdictSeq;
+static int sVerdict[5]; /* kind (0 OK, 1 EARLY, 2 LATE, 3 LOCKOUT, 4 FREEZE), n, press, contact, window */
+static int sc_tech(void); /* the playing / recording scenario's validator (-1 none), below */
+
 static int fid(void *chr) {
     return *(int *)((char *)chr + 8);
 }
@@ -164,6 +169,12 @@ static void verdict(int what, int n, int press, int contact, int len) {
     snprintf(v, sizeof v, T(what), n);
     snprintf(text, sizeof text, T(TX_LINE), kTech[sTech].id, v, press, contact, len);
     line(text);
+    sVerdict[0] = what - TX_OK;
+    sVerdict[1] = n;
+    sVerdict[2] = press;
+    sVerdict[3] = contact;
+    sVerdict[4] = len;
+    sVerdictSeq++;
 }
 
 /* The gate: BT3_TRAINER names a technique, not a replay pass, not online, a 1 vs 1 fight. Also notices a new fight. */
@@ -184,6 +195,10 @@ static int on(void) {
                 snprintf(text, sizeof text, T(TX_UNKNOWN), e);
                 printf("bt3: %s%c", text, 10);
             }
+        }
+        if (!sOn && sc_tech() >= 0) { /* (part 213) a scenario names its own validator */
+            sTech = sc_tech();
+            sOn = 1;
         }
         reset_fight();
     }
@@ -380,5 +395,879 @@ int PortTrainer_Text(char *out, int size) {
         return 0;
     }
     snprintf(out, (size_t)size, "%s", sScreen[g & 1]);
+    return 1;
+}
+
+/* =====================================================================================================================
+ * Part T2 (part 213): the scenario runner (TRAINING_MENU_RECON.md section 6 "T2" and "T2 / parte 213").
+ *
+ * A scenario is one clip file of our own (e.g. trainer/<id>.clip; never disc data), recorded from a fight of this port:
+ *   header   magic "BT3CLIP", version, the fighters and ticks it holds, the tick its loop starts at (the ticks before it
+ *            are the lead-in: played once to set the scene), the fight's set-up key (bt3_ttrec.c Bt3TtRec_ConfigKey: the
+ *            battle setup, the 6-slot match setup, the settings and environment lines a replay keeps, New mechanics among
+ *            them), the F1 > Tech rules (Bt3Gameplay_CurrentRules), the training rules it was recorded under
+ *            (BT3T_RULE_*), New mechanics (always off: a clip recorded with them is refused), the T1 validator id, the
+ *            start conditions put at the loop's start (health percent, ki, blast per fighter, -1 = as it is), the build
+ *            that recorded it (shown only), and the generators and fight frame at tick 0;
+ *   ticks    per tick: the fighters' checksum at the tick's top (bt3_ttrec.c's), the fight frame, and per fighter the
+ *            16-byte record of bt3_ttrec.c (buttons, stick, flags 1 = taken / 8 = fresh sample, target, fresh buttons,
+ *            fresh stick).
+ * Tick 0 = the fight's first Fight tick (sequence state 3, roster started, not paused); a tick = such an iteration
+ * (paused ones and the Ready state do not count). A clip plays only in a fight set up as the one it was recorded in
+ * (the key and the rules must be equal; else REFUSED and the fight runs as without it).
+ *
+ * Modes. WATCH: every fighter takes the clip's record (lead-in and loop), and at the clip's end the trainer's snapshot of
+ * the loop's start is put back: the loop repeats exactly (each tick's checksum is compared with the clip's; the first
+ * difference of a cycle is reported). TRY: the lead-in from the clip, then fighter 0 (the trainee) from the pad and the
+ * others (the dummy) from the clip; the T1 validator judges fighter 0 and RESTART_TICKS (~1 s, user decision 5) after its
+ * first verdict of the cycle (or after the clip's end when none came) the snapshot is put back. Past the clip's end a
+ * clip fighter gets a neutral record (no buttons, stick centred). REC: nothing is injected; every tick is kept in memory
+ * from tick 0 and the loop start / end marks (F8 with BT3_TRAINER_DEV=1, or BT3_TRAINER_REC=<start>:<end> in clip
+ * ticks) write the file at the end mark.
+ *
+ * Rules (user decisions 6 / 7): a scenario plays with the training rules it was recorded under (the game's battle modes
+ * 5 / 6: infinite ki and blast, health refilled, no KO; a scenario may turn some off and set gauges at its start:
+ * BT3_TRAINER_RULES=training,-ki,... / BT3_TRAINER_START=hp0=30,ki1=0,... when recording); New mechanics always off.
+ *
+ * The snapshot: one private slot (gs/state.c Port_TasSnap*, with the picture and sound kept as a TAS slot keeps them;
+ * never one of the 10 TAS slots, no TAS or recorder line), taken and put back only here, at the top of a battle
+ * iteration, never while frames are re-run (gPortResim) and never online. Port_TasSnapLoad does not return: the save
+ * returns a second time. A restart drops the battle's Tag Team recording quietly (Bt3TtRec_TrainerLoaded) and tells
+ * the SYNCTEST its stretch is not to be compared (Port_SyncTestForget, as a TAS load).
+ *
+ * Game state: the clip tick and the per-tick samples (bt3_trainer_state.c, PORT_STATE). The clip, the mode, the rules
+ * and the snapshot are set before the fight and never change during it (like the settings); the cycle count, the
+ * verdicts and the restart tick only decide WHEN the snapshot is put back, which is never done while frames are re-run.
+ * ================================================================================================================== */
+#include <stdlib.h>
+#include <stdint.h>
+
+typedef struct {
+    int tick, isTick, sampled[6];
+} Bt3TrainerState; /* (bt3_trainer_state.c) */
+extern Bt3TrainerState gBt3TrainerState;
+
+extern int BtlSeq_GetState(void);
+extern int BtlChars_PortRecInfo(void);
+extern int Battle_GetMode(void);
+extern unsigned Bt3TtRec_ConfigKey(void);
+extern uint32_t Bt3TtRec_TickChecksum(void);
+extern void Bt3TtRec_TrainerLoaded(void);
+extern const char *Bt3TtRec_BuildId(void);
+struct Bt3GameplayRulesT2 { uint32_t revision, flags; };
+extern struct Bt3GameplayRulesT2 Bt3Gameplay_CurrentRules(void);
+extern void BtlMember_PortGauges(void *chr, int *out);
+extern void BtlMember_PortFuse(void *chr, int healthMax, int health, int ki);
+extern void BtlMember_AddBlast(void *chr, int amount);
+extern void *Port_TasSnapNew(void);
+extern int Port_TasSnapSave(void *snap);
+extern void Port_TasSnapLoad(void *snap);
+extern void Port_TasSnapSizes(void *snap, size_t out[5]);
+extern void Port_SyncTestForget(void);
+extern size_t Gs_SlotKeep(void **kept);
+extern void Gs_SlotBack(void *kept);
+extern int Port_AdxPosSize(void);
+extern void Port_AdxPosKeep(void *buf);
+extern void Port_AdxResyncAt(const void *buf);
+extern size_t PortSe_SlotKeep(void **kept);
+extern void PortSe_SlotBack(void *kept);
+extern uint64_t SDL_GetTicksNS(void);
+extern unsigned long long gPortRandNext;
+extern uint32_t gPortVu0R;
+extern uint32_t gRandState[624];
+extern int32_t gRandIndex;
+
+#define CLIP_MAGIC "BT3CLIP"
+#define CLIP_VERSION 1
+#define CLIP_HEAD 256
+#define CLIP_GENS (16 + 624 * 4)
+#define CLIP_FIGHTERS 6
+#define CLIP_REC 16
+#define CLIP_MAX_TICKS (30 * 60 * 10) /* 10 minutes of fight */
+#define RESTART_TICKS 30              /* TRY: the restart ~1 s after the verdict (user decision 5) */
+
+enum { SC_OFF = 0, SC_WATCH = 1, SC_TRY = 2, SC_REC = 3 };
+
+typedef struct {
+    int fighters, ticks, loopStart;
+    uint32_t key, rulesRev, rulesFlags, trainRules, newMech;
+    int tech;                 /* index in kTech, -1 none */
+    int startFrame;
+    int hp[CLIP_FIGHTERS], ki[CLIP_FIGHTERS], blast[CLIP_FIGHTERS];
+    char build[64];
+    unsigned char gens[CLIP_GENS];
+} ClipHead;
+
+static int sScInit;            /* the environment was read */
+static int sMode;              /* SC_* (0: nothing at all) */
+static int sRulesSet;          /* the training rules are the scenario's (sRules), not the game's own test */
+static unsigned sRules;
+static ClipHead sH;
+static unsigned char *sTicks;  /* play: the clip's ticks; rec: the ticks recorded */
+static int sRecCap;
+static char sPath[600];
+static int sChecked;           /* the fight's set-up was checked (1) or refused (-1), at the battle's first iteration */
+static int sDev;               /* BT3_TRAINER_DEV=1 */
+static volatile int sDevMarks; /* F8 presses not taken yet */
+static int sRecMarkAt[2] = {-1, -1}; /* BT3_TRAINER_REC=<start>:<end> */
+static int sRecStart = -1;     /* rec: the loop start mark (clip tick) */
+static int sRecDone;           /* rec: written */
+static int sSlow = 100;        /* WATCH's slow motion, percent */
+/* the snapshot and the cycles (not game state) */
+static void *sSnap, *sSnapGs, *sSnapSe, *sSnapAdx;
+static int sSnapTaken;
+static int sCycle;             /* cycles started (1 = the first, from the snapshot's save) */
+static int sCycleSeq;          /* sVerdictSeq when the cycle started */
+static int sVerdictTick = -1;  /* TRY: the clip tick its first verdict was seen at */
+static int sOosAt = -1;        /* WATCH: the cycle's first tick whose checksum differed from the clip's */
+static int sOk;                /* WATCH: ticks of the cycle whose checksum matched */
+static uint64_t sLoadT0;
+static volatile int sShowTick, sShowCycle; /* (the testing line: any thread) */
+
+static uint32_t rd32(const unsigned char *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+static void wr32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)v;
+    p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16);
+    p[3] = (unsigned char)(v >> 24);
+}
+static int tick_size(void) {
+    return 8 + sH.fighters * CLIP_REC;
+}
+static unsigned char *tick_at(int t) {
+    return sTicks + (size_t)t * (size_t)tick_size();
+}
+static const char *mode_name(void) {
+    return sMode == SC_WATCH ? "watch" : sMode == SC_TRY ? "try" : "rec";
+}
+static void sc_say(const char *text) {
+    printf("bt3: trainer: %s%c", text, 10);
+}
+
+/* BT3_TRAINER_RULES: "training" (all, the default), "none", then "-ki" / "-blast" / "-gauge" / "-health" / "-noko" /
+   "-superlock" take one off, "+<name>" puts one on. */
+static unsigned parse_rules(const char *e) {
+    static const struct { const char *name; unsigned bit; } kNames[] = {
+        {"ki", BT3T_RULE_KI}, {"blast", BT3T_RULE_BLAST}, {"gauge", BT3T_RULE_GAUGE}, {"health", BT3T_RULE_HEALTH},
+        {"noko", BT3T_RULE_NOKO}, {"superlock", BT3T_RULE_SUPERLOCK}};
+    unsigned r = BT3T_RULES_TRAINING;
+    char tok[32];
+    while (e != NULL && *e != '\0') {
+        int n = 0, k;
+        while (*e == ',' || *e == ' ') {
+            e++;
+        }
+        while (e[n] != '\0' && e[n] != ',' && n < (int)sizeof(tok) - 1) {
+            tok[n] = e[n];
+            n++;
+        }
+        tok[n] = '\0';
+        e += n;
+        if (n == 0) {
+            break;
+        }
+        if (strcmp(tok, "training") == 0) {
+            r = BT3T_RULES_TRAINING;
+        } else if (strcmp(tok, "none") == 0) {
+            r = 0;
+        } else {
+            for (k = 0; k < (int)(sizeof(kNames) / sizeof(kNames[0])); k++) {
+                if (strcmp(tok + 1, kNames[k].name) == 0) {
+                    r = tok[0] == '-' ? r & ~kNames[k].bit : r | kNames[k].bit;
+                }
+            }
+        }
+    }
+    return r;
+}
+
+/* BT3_TRAINER_START: hp<f>=<percent of its maximum>, ki<f>=<ki points>, blast<f>=<blast points> (1 ki bar = 20000, 1
+   blast stock = 100000), comma separated: put at the loop's start tick. */
+static void parse_start(const char *e) {
+    int f;
+    for (f = 0; f < CLIP_FIGHTERS; f++) {
+        sH.hp[f] = sH.ki[f] = sH.blast[f] = -1;
+    }
+    while (e != NULL && *e != '\0') {
+        char what[8];
+        int v, n = 0;
+        while (*e == ',' || *e == ' ') {
+            e++;
+        }
+        if (*e == '\0') {
+            break;
+        }
+        if (sscanf(e, "%7[a-z]%d=%d%n", what, &f, &v, &n) != 3 || f < 0 || f >= CLIP_FIGHTERS) {
+            printf("bt3: trainer: BT3_TRAINER_START: cannot read \"%s\"%c", e, 10);
+            break;
+        }
+        if (strcmp(what, "hp") == 0) {
+            sH.hp[f] = v;
+        } else if (strcmp(what, "ki") == 0) {
+            sH.ki[f] = v;
+        } else if (strcmp(what, "blast") == 0) {
+            sH.blast[f] = v;
+        }
+        e += n;
+    }
+}
+
+static int clip_read(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    unsigned char h[CLIP_HEAD];
+    long size;
+    int f, need;
+    char text[700];
+    if (fp == NULL) {
+        snprintf(text, sizeof text, "scenario \"%s\": cannot open it: nothing is played", path);
+        sc_say(text);
+        return 0;
+    }
+    fseek(fp, 0, SEEK_END);
+    size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (fread(h, 1, CLIP_HEAD, fp) != CLIP_HEAD || memcmp(h, CLIP_MAGIC, 8) != 0 || rd32(h + 8) != CLIP_VERSION ||
+        rd32(h + 12) != CLIP_HEAD + CLIP_GENS) {
+        fclose(fp);
+        snprintf(text, sizeof text, "scenario \"%s\": not a clip of this format (version %d): nothing is played", path, CLIP_VERSION);
+        sc_say(text);
+        return 0;
+    }
+    sH.fighters = (int)rd32(h + 16);
+    sH.ticks = (int)rd32(h + 20);
+    sH.loopStart = (int)rd32(h + 24);
+    sH.key = rd32(h + 28);
+    sH.rulesRev = rd32(h + 32);
+    sH.rulesFlags = rd32(h + 36);
+    sH.trainRules = rd32(h + 40);
+    sH.newMech = rd32(h + 44);
+    sH.tech = (int)rd32(h + 48);
+    sH.startFrame = (int)rd32(h + 52);
+    for (f = 0; f < CLIP_FIGHTERS; f++) {
+        sH.hp[f] = (int)rd32(h + 56 + f * 4);
+        sH.ki[f] = (int)rd32(h + 80 + f * 4);
+        sH.blast[f] = (int)rd32(h + 104 + f * 4);
+    }
+    memcpy(sH.build, h + 128, 63);
+    sH.build[63] = '\0';
+    if (sH.fighters < 2 || sH.fighters > CLIP_FIGHTERS || sH.ticks < 1 || sH.ticks > CLIP_MAX_TICKS || sH.loopStart < 0 ||
+        sH.loopStart >= sH.ticks || sH.tech < -1 || sH.tech >= BT3T_COUNT) {
+        fclose(fp);
+        snprintf(text, sizeof text, "scenario \"%s\": damaged header: nothing is played", path);
+        sc_say(text);
+        return 0;
+    }
+    need = CLIP_HEAD + CLIP_GENS + sH.ticks * tick_size();
+    sTicks = (unsigned char *)malloc((size_t)sH.ticks * (size_t)tick_size());
+    if (size != need || sTicks == NULL || fread(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
+        fread(sTicks, (size_t)tick_size(), (size_t)sH.ticks, fp) != (size_t)sH.ticks) {
+        fclose(fp);
+        snprintf(text, sizeof text, "scenario \"%s\": %ld bytes, its header says %d: nothing is played", path, size, need);
+        sc_say(text);
+        return 0;
+    }
+    fclose(fp);
+    return 1;
+}
+
+static void sc_init(void) {
+    const char *file, *mode, *e;
+    char text[760];
+    int i;
+    if (sScInit) {
+        return;
+    }
+    sScInit = 1;
+    file = getenv("BT3_TRAINER_SCENARIO");
+    mode = getenv("BT3_TRAINER_MODE");
+    sDev = getenv("BT3_TRAINER_DEV") != NULL && atoi(getenv("BT3_TRAINER_DEV")) == 1;
+    e = getenv("BT3_TRAINER_REC");
+    if (e != NULL && sscanf(e, "%d:%d", &sRecMarkAt[0], &sRecMarkAt[1]) != 2) {
+        sRecMarkAt[0] = sRecMarkAt[1] = -1;
+    }
+    if (getenv("BT3_TRAINER_SLOW") != NULL) {
+        Bt3Trainer_SetSlow(atoi(getenv("BT3_TRAINER_SLOW")));
+    }
+    if (Port_NetActive() || Port_NetSession()) {
+        return; /* (never online) */
+    }
+    if ((mode != NULL && strcmp(mode, "rec") == 0) || ((file == NULL || file[0] == '\0') && (sDev || sRecMarkAt[1] > 0))) {
+        sMode = SC_REC;
+        if (file != NULL) {
+            snprintf(sPath, sizeof sPath, "%s", file);
+        }
+        sRulesSet = getenv("BT3_TRAINER_RULES") != NULL;
+        sRules = sRulesSet ? parse_rules(getenv("BT3_TRAINER_RULES")) : 0;
+        parse_start(getenv("BT3_TRAINER_START"));
+        sH.tech = -1;
+        for (i = 0; getenv("BT3_TRAINER") != NULL && i < BT3T_COUNT; i++) {
+            if (strcmp(getenv("BT3_TRAINER"), kTech[i].id) == 0) {
+                sH.tech = i;
+            }
+        }
+        snprintf(text, sizeof text, "recording clips (%s%s): from the first Fight tick; loop start / end %s",
+                 sRulesSet ? "rules from BT3_TRAINER_RULES" : "the fight's own rules", getenv("BT3_TRAINER_START") ? ", BT3_TRAINER_START" : "",
+                 sRecMarkAt[1] > 0 ? "from BT3_TRAINER_REC" : "with F8");
+        sc_say(text);
+        return;
+    }
+    if (file == NULL || file[0] == '\0') {
+        return;
+    }
+    if (mode != NULL && strcmp(mode, "watch") != 0 && strcmp(mode, "try") != 0) {
+        snprintf(text, sizeof text, "BT3_TRAINER_MODE=%s: watch, try or rec: nothing is played", mode);
+        sc_say(text);
+        return;
+    }
+    snprintf(sPath, sizeof sPath, "%s", file);
+    if (!clip_read(file)) {
+        return;
+    }
+    sMode = mode != NULL && strcmp(mode, "try") == 0 ? SC_TRY : SC_WATCH;
+    sRules = sH.trainRules; /* (sRulesSet only once the fight's set-up is checked) */
+    snprintf(text, sizeof text, "scenario \"%s\" (%s): %d fighters, %d ticks, loop from tick %d, validator %s, rules 0x%02X, "
+                                "recorded by %s",
+             file, mode_name(), sH.fighters, sH.ticks, sH.loopStart, sH.tech >= 0 ? kTech[sH.tech].id : "none", sH.trainRules, sH.build);
+    sc_say(text);
+}
+
+static int sc_tech(void) {
+    sc_init();
+    return (sMode == SC_WATCH || sMode == SC_TRY) && sChecked >= 0 ? sH.tech : -1;
+}
+
+int Bt3Trainer_Rule(int bit, int orig) {
+    if (!sScInit) {
+        sc_init();
+    }
+    if (!sRulesSet) {
+        return orig;
+    }
+    return (sRules & (unsigned)bit) != 0;
+}
+
+/* The fight's set-up against the clip's (play), or noted (rec): at the battle's first iteration. */
+static void sc_check(void) {
+    struct Bt3GameplayRulesT2 gr = Bt3Gameplay_CurrentRules();
+    unsigned key = Bt3TtRec_ConfigKey();
+    char text[200];
+    if (sMode == SC_REC) {
+        sH.key = key;
+        sH.rulesRev = gr.revision;
+        sH.rulesFlags = gr.flags;
+        sH.newMech = (uint32_t)Bt3NewMech_On();
+        sH.trainRules = sRulesSet ? sRules : (Battle_GetMode() == 5 || Battle_GetMode() == 6) ? BT3T_RULES_TRAINING : 0;
+        sChecked = 1;
+        if (sH.newMech) {
+            sc_say("note: New mechanics are on: a clip recorded now will be refused (the training keeps them off)");
+        }
+        return;
+    }
+    if (Bt3NewMech_On() || sH.newMech) {
+        snprintf(text, sizeof text, "scenario REFUSED: New mechanics are on (%s): the training keeps them off; the fight runs without the scenario",
+                 sH.newMech ? "in the clip" : "in this fight");
+    } else if (key != sH.key) {
+        snprintf(text, sizeof text, "scenario REFUSED: this fight is set up otherwise (key %08X, the clip's %08X: characters, stage, "
+                                    "match slots, settings); the fight runs without the scenario", key, sH.key);
+    } else if (gr.revision != sH.rulesRev || gr.flags != sH.rulesFlags) {
+        snprintf(text, sizeof text, "scenario REFUSED: other F1 > Tech rules (%u / %08X, the clip's %u / %08X); the fight runs without it",
+                 gr.revision, gr.flags, sH.rulesRev, sH.rulesFlags);
+    } else {
+        sChecked = 1;
+        sRulesSet = 1;
+        return;
+    }
+    sc_say(text);
+    sChecked = -1;
+    sMode = SC_OFF;
+}
+
+/* The start conditions at the loop's start tick (game state written: deterministic, the same tick on every run). */
+static void sc_start_conditions(void) {
+    int f, n = BtlChar_GetCount(), g[6];
+    for (f = 0; f < n && f < CLIP_FIGHTERS; f++) {
+        void *chr;
+        if (sH.hp[f] < 0 && sH.ki[f] < 0 && sH.blast[f] < 0) {
+            continue;
+        }
+        chr = BtlChar_Get(f);
+        BtlMember_PortGauges(chr, g);
+        if (sH.hp[f] >= 0 || sH.ki[f] >= 0) {
+            int hp = sH.hp[f] >= 0 ? g[1] * sH.hp[f] / 100 : g[0];
+            BtlMember_PortFuse(chr, 0, hp > 0 ? hp : 1, sH.ki[f] >= 0 ? sH.ki[f] : g[2]);
+        }
+        if (sH.blast[f] >= 0) {
+            BtlMember_AddBlast(chr, (sH.blast[f] < g[5] ? sH.blast[f] : g[5]) - g[4]);
+        }
+    }
+}
+
+static void gens_take(unsigned char *p) {
+    int k;
+    wr32(p, (uint32_t)gPortRandNext);
+    wr32(p + 4, (uint32_t)(gPortRandNext >> 32));
+    wr32(p + 8, gPortVu0R);
+    wr32(p + 12, (uint32_t)gRandIndex);
+    for (k = 0; k < 624; k++) {
+        wr32(p + 16 + k * 4, gRandState[k]);
+    }
+}
+static void gens_put(const unsigned char *p) {
+    int k;
+    gPortRandNext = (unsigned long long)rd32(p) | (unsigned long long)rd32(p + 4) << 32;
+    gPortVu0R = rd32(p + 8);
+    gRandIndex = (int32_t)rd32(p + 12);
+    for (k = 0; k < 624; k++) {
+        gRandState[k] = rd32(p + 16 + k * 4);
+    }
+}
+
+/* ---- the snapshot ---- */
+static int snap_save(void) {
+    size_t sz[5], gsBytes;
+    uint64_t t0 = SDL_GetTicksNS();
+    char text[200];
+    if (sSnap == NULL) {
+        sSnap = Port_TasSnapNew();
+        sSnapAdx = malloc((size_t)Port_AdxPosSize());
+    }
+    if (sSnap == NULL || sSnapAdx == NULL) {
+        sc_say("no memory for the scenario's snapshot: it plays once, without its loop");
+        sMode = SC_OFF;
+        return 0;
+    }
+    gsBytes = Gs_SlotKeep(&sSnapGs);
+    Port_AdxPosKeep(sSnapAdx);
+    PortSe_SlotKeep(&sSnapSe);
+    sSnapTaken = 1;
+    if (Port_TasSnapSave(sSnap) != 0) {
+        return 1; /* (here again: the snapshot was put back) */
+    }
+    Port_TasSnapSizes(sSnap, sz);
+    /* (whole numbers only: no 64-bit to floating conversion, which the Windows build would take from a stub) */
+    snprintf(text, sizeof text, "loop start kept at clip tick %d (fight frame %d): state %u KB + picture %u KB; %u us", gBt3TrainerState.tick,
+             BtlChar_GetFrame(), (unsigned)((sz[0] + sz[1] + sz[2] + sz[3] + sz[4]) >> 10), (unsigned)(gsBytes >> 10),
+             (unsigned)((SDL_GetTicksNS() - t0) / 1000u));
+    sc_say(text);
+    return 0;
+}
+
+static void cycle_begin(void) {
+    sCycle++;
+    sCycleSeq = sVerdictSeq;
+    sVerdictTick = -1;
+    sOosAt = -1;
+    sOk = 0;
+    sShowCycle = sCycle;
+}
+
+static void after_load(void) {
+    char text[160];
+    gPortResim = 0;
+    Port_SyncTestForget();
+    Gs_SlotBack(sSnapGs);
+    Port_AdxResyncAt(sSnapAdx);
+    PortSe_SlotBack(sSnapSe);
+    Bt3TtRec_TrainerLoaded();
+    cycle_begin();
+    snprintf(text, sizeof text, "%s cycle %d starts at clip tick %d (fight frame %d); restore %u us", mode_name(), sCycle,
+             gBt3TrainerState.tick, BtlChar_GetFrame(), (unsigned)((SDL_GetTicksNS() - sLoadT0) / 1000u));
+    sc_say(text);
+}
+
+static void cycle_end(int t) {
+    char text[220];
+    if (sMode == SC_WATCH) {
+        snprintf(text, sizeof text, "watch cycle %d ends at clip tick %d (fight frame %d): checksums %d / %d equal to the clip's", sCycle, t,
+                 BtlChar_GetFrame(), sOk, t - sH.loopStart);
+        if (sOosAt >= 0) {
+            snprintf(text + strlen(text), sizeof text - strlen(text), ", OUT OF SYNC from tick %d", sOosAt);
+        }
+    } else if (sVerdictTick >= 0) {
+        static const char *const kKind[] = {"OK", "EARLY", "LATE", "LOCKOUT", "FREEZE"};
+        snprintf(text, sizeof text, "try cycle %d ends at clip tick %d: verdict %s at tick %d (%d verdicts)", sCycle, t,
+                 sVerdict[0] >= 0 && sVerdict[0] < 5 ? kKind[sVerdict[0]] : "?", sVerdictTick, sVerdictSeq - sCycleSeq);
+    } else {
+        snprintf(text, sizeof text, "try cycle %d ends at clip tick %d: no attempt (no verdict)", sCycle, t);
+    }
+    sc_say(text);
+    {   /* BT3_TRAINER_CYCLES=n (testing): the program ends after cycle n (BT3_STOP_BLANKS cannot end a scenario: the blank
+           counter is game state and each restart brings it back) */
+        static int stop = -1;
+        if (stop < 0) {
+            stop = getenv("BT3_TRAINER_CYCLES") != NULL ? atoi(getenv("BT3_TRAINER_CYCLES")) : 0;
+        }
+        if (stop > 0 && sCycle >= stop) {
+            fflush(stderr);
+            printf("stop: trainer cycle %d done (BT3_TRAINER_CYCLES=%d), exiting%c", sCycle, stop, 10);
+            fflush(stdout);
+            exit(0);
+        }
+    }
+}
+
+/* ---- recording ---- */
+static void rec_write(int end) {
+    unsigned char h[CLIP_HEAD];
+    char path[700], text[800];
+    FILE *fp;
+    int f;
+    if (end <= sRecStart || sRecStart < 0) {
+        sc_say("clip not written: its end mark is not after its loop start");
+        return;
+    }
+    if (sPath[0] != '\0') {
+        snprintf(path, sizeof path, "%s", sPath);
+    } else {
+        static int n;
+        const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
+        snprintf(path, sizeof path, "%s/trainer_clip_%02d.clip", root, ++n);
+    }
+    memset(h, 0, sizeof h);
+    memcpy(h, CLIP_MAGIC, 8);
+    wr32(h + 8, CLIP_VERSION);
+    wr32(h + 12, CLIP_HEAD + CLIP_GENS);
+    wr32(h + 16, (uint32_t)sH.fighters);
+    wr32(h + 20, (uint32_t)end);
+    wr32(h + 24, (uint32_t)sRecStart);
+    wr32(h + 28, sH.key);
+    wr32(h + 32, sH.rulesRev);
+    wr32(h + 36, sH.rulesFlags);
+    wr32(h + 40, sH.trainRules);
+    wr32(h + 44, sH.newMech);
+    wr32(h + 48, (uint32_t)sH.tech);
+    wr32(h + 52, (uint32_t)sH.startFrame);
+    for (f = 0; f < CLIP_FIGHTERS; f++) {
+        wr32(h + 56 + f * 4, (uint32_t)sH.hp[f]);
+        wr32(h + 80 + f * 4, (uint32_t)sH.ki[f]);
+        wr32(h + 104 + f * 4, (uint32_t)sH.blast[f]);
+    }
+    snprintf((char *)h + 128, 64, "%s", Bt3TtRec_BuildId());
+    if (sH.tech >= 0) {
+        snprintf((char *)h + 192, 16, "%s", kTech[sH.tech].id);
+    }
+    fp = fopen(path, "wb");
+    if (fp == NULL || fwrite(h, 1, CLIP_HEAD, fp) != CLIP_HEAD || fwrite(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
+        fwrite(sTicks, (size_t)tick_size(), (size_t)end, fp) != (size_t)end) {
+        snprintf(text, sizeof text, "clip NOT written to \"%s\" (cannot write it)", path);
+        if (fp != NULL) {
+            fclose(fp);
+        }
+        sc_say(text);
+        return;
+    }
+    fclose(fp);
+    sRecDone = 1;
+    snprintf(text, sizeof text, "clip written to \"%s\": %d ticks, loop %d .. %d, %d fighters, validator %s, rules 0x%02X, key %08X",
+             path, end, sRecStart, end, sH.fighters, sH.tech >= 0 ? kTech[sH.tech].id : "none", sH.trainRules, sH.key);
+    sc_say(text);
+}
+
+/* The recording's marks at this tick's top: 1 = the loop starts here (its start conditions are put now). The marks are
+   applied at the same tick by the run and by every later playback, so what they do is part of the clip. */
+static int rec_marks(int t) {
+    int start = 0;
+    if (sRecDone || gPortResim) {
+        return 0;
+    }
+    if (sRecMarkAt[1] > 0) {
+        if (t == sRecMarkAt[0]) {
+            start = 1;
+        } else if (t == sRecMarkAt[1] && sRecStart >= 0) {
+            rec_write(t);
+        }
+    } else if (sDevMarks > 0) {
+        sDevMarks--;
+        if (sRecStart < 0) {
+            start = 1;
+        } else {
+            rec_write(t);
+            if (!sRecDone) {
+                sRecStart = -1; /* (not written: F8 starts again) */
+            }
+        }
+    }
+    if (start) {
+        char text[96];
+        sRecStart = t;
+        snprintf(text, sizeof text, "clip loop start marked at clip tick %d (fight frame %d)", t, BtlChar_GetFrame());
+        sc_say(text);
+    }
+    return start;
+}
+
+/* ---- the battle iteration's top ---- */
+void Bt3Trainer_LoopTop(void) {
+    Bt3TrainerState *s = &gBt3TrainerState;
+    int info, st, t, f;
+    if (!sScInit) {
+        sc_init();
+    }
+    if (sMode == SC_OFF) {
+        return;
+    }
+    if (!sChecked) {
+        sc_check();
+        if (sMode == SC_OFF) {
+            return;
+        }
+    }
+    info = BtlChars_PortRecInfo();
+    st = BtlSeq_GetState();
+    if (!(info & 1)) {
+        s->tick = -1; /* (the roster is not started yet: a new fight starts its ticks again) */
+        s->isTick = 0;
+        return;
+    }
+    s->isTick = !(info & 2) && st == 3 && s->tick < CLIP_MAX_TICKS;
+    if (!s->isTick) {
+        return;
+    }
+    for (f = 0; f < CLIP_FIGHTERS; f++) {
+        s->sampled[f] = 0;
+    }
+    if (s->tick < 0) { /* the first Fight tick: the generators the clip starts with */
+        s->tick = 0;
+        if (sMode == SC_REC) {
+            if (!gPortResim) {
+                gens_take(sH.gens);
+                sH.startFrame = BtlChar_GetFrame();
+                sH.fighters = BtlChar_GetCount() < CLIP_FIGHTERS ? BtlChar_GetCount() : CLIP_FIGHTERS;
+            }
+        } else {
+            gens_put(sH.gens);
+            if (!gPortResim && BtlChar_GetFrame() != sH.startFrame) {
+                char text[120];
+                snprintf(text, sizeof text, "note: the first Fight tick is fight frame %d, the clip's %d", BtlChar_GetFrame(), sH.startFrame);
+                sc_say(text);
+            }
+        }
+    } else {
+        s->tick++;
+    }
+    t = s->tick;
+    sShowTick = t;
+    if (sMode == SC_REC) {
+        if (rec_marks(t)) {
+            sc_start_conditions();
+        }
+        if (!gPortResim && !sRecDone && sH.fighters >= 2) {
+            if (t >= sRecCap) {
+                int cap = sRecCap ? sRecCap * 2 : 30 * 60;
+                unsigned char *p = (unsigned char *)realloc(sTicks, (size_t)cap * (size_t)tick_size());
+                if (p == NULL) {
+                    return;
+                }
+                memset(p + (size_t)sRecCap * (size_t)tick_size(), 0, (size_t)(cap - sRecCap) * (size_t)tick_size());
+                sTicks = p;
+                sRecCap = cap;
+            }
+            wr32(tick_at(t), Bt3TtRec_TickChecksum());
+            wr32(tick_at(t) + 4, (uint32_t)BtlChar_GetFrame());
+        }
+        return;
+    }
+    /* play: the restart first (WATCH: the clip's end; TRY: ~1 s after the cycle's first verdict, or after the clip's end) */
+    if (sSnapTaken && !gPortResim && t > sH.loopStart) {
+        int end = sMode == SC_WATCH ? sH.ticks : sVerdictTick >= 0 ? sVerdictTick + RESTART_TICKS : sH.ticks + RESTART_TICKS;
+        if (sMode == SC_TRY && sVerdictTick < 0 && sVerdictSeq != sCycleSeq) {
+            sVerdictTick = t; /* (the cycle's first verdict, given during the last tick) */
+            end = t + RESTART_TICKS;
+        }
+        if (t >= end) {
+            cycle_end(t);
+            sLoadT0 = SDL_GetTicksNS();
+            Port_TasSnapLoad(sSnap); /* (does not return: snap_save returns a second time) */
+        }
+    }
+    if (t == sH.loopStart) {
+        sc_start_conditions();
+        if (!sSnapTaken && !gPortResim) {
+            if (snap_save()) {
+                after_load();
+            } else if (sMode != SC_OFF) {
+                cycle_begin();
+            }
+        }
+    }
+    if (sMode == SC_WATCH && !gPortResim && sSnapTaken && t >= sH.loopStart && t < sH.ticks) {
+        uint32_t want = rd32(tick_at(t)), now = Bt3TtRec_TickChecksum();
+        if (now == want) {
+            sOk++;
+        } else if (sOosAt < 0) {
+            char text[200];
+            sOosAt = t;
+            snprintf(text, sizeof text, "watch cycle %d: OUT OF SYNC at clip tick %d (fight frame %d, the clip's %d): checksum %08X, the clip's %08X",
+                     sCycle, t, BtlChar_GetFrame(), (int)rd32(tick_at(t) + 4), now, want);
+            sc_say(text);
+        }
+    }
+}
+
+/* ---- btl_input.c ---- */
+int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
+    Bt3TrainerState *s = &gBt3TrainerState;
+    unsigned char *x;
+    int phase;
+    if (sMode != SC_WATCH && sMode != SC_TRY) {
+        return 0;
+    }
+    if (!s->isTick || s->tick < 0 || f < 0 || f >= CLIP_FIGHTERS) {
+        return 0;
+    }
+    if (sMode == SC_TRY && f == 0 && s->tick >= sH.loopStart) {
+        return 0; /* (the trainee: the pad) */
+    }
+    phase = s->sampled[f]++;
+    if (s->tick >= sH.ticks || f >= sH.fighters) {
+        *buttons = 0; /* (past the clip: a neutral record) */
+        stick[0] = stick[1] = 0x7F;
+        return 1;
+    }
+    x = tick_at(s->tick) + 8 + f * CLIP_REC;
+    if (phase == 0 || !(x[6] & 8)) {
+        *buttons = rd32(x);
+        stick[0] = x[4];
+        stick[1] = x[5];
+    } else {
+        *buttons = rd32(x + 8);
+        stick[0] = x[12];
+        stick[1] = x[13];
+    }
+    return 1;
+}
+
+void Bt3Trainer_RecInput(int f, unsigned int buttons, unsigned char *stick) {
+    Bt3TrainerState *s = &gBt3TrainerState;
+    unsigned char *x;
+    int phase;
+    if (sMode != SC_REC || !s->isTick || s->tick < 0 || f < 0 || f >= CLIP_FIGHTERS) {
+        return;
+    }
+    phase = s->sampled[f]++;
+    if (gPortResim || sRecDone || s->tick >= sRecCap || f >= sH.fighters) {
+        return;
+    }
+    x = tick_at(s->tick) + 8 + f * CLIP_REC;
+    if (phase == 0) {
+        wr32(x, buttons);
+        x[4] = stick[0];
+        x[5] = stick[1];
+        x[6] |= 1;
+    } else {
+        wr32(x + 8, buttons);
+        x[12] = stick[0];
+        x[13] = stick[1];
+        x[6] |= 8;
+    }
+    x[7] = 0xFF;
+}
+
+/* ---- queries (T3, the button viewer) ---- */
+int Bt3Trainer_ClipInput(int f, unsigned int *buttons, unsigned char *stick) {
+    int t = gBt3TrainerState.tick;
+    unsigned char *x;
+    if ((sMode != SC_WATCH && sMode != SC_TRY) || t < 0 || t >= sH.ticks || f < 0 || f >= sH.fighters) {
+        return 0;
+    }
+    x = tick_at(t) + 8 + f * CLIP_REC;
+    if (buttons != NULL) {
+        *buttons = rd32(x);
+    }
+    if (stick != NULL) {
+        stick[0] = x[4];
+        stick[1] = x[5];
+    }
+    return 1;
+}
+
+int Bt3Trainer_LastVerdict(int *kind, int *n, int *press, int *contact, int *len) {
+    int seq = sVerdictSeq;
+    if (seq == 0) {
+        return 0;
+    }
+    if (kind != NULL) {
+        *kind = sVerdict[0];
+    }
+    if (n != NULL) {
+        *n = sVerdict[1];
+    }
+    if (press != NULL) {
+        *press = sVerdict[2];
+    }
+    if (contact != NULL) {
+        *contact = sVerdict[3];
+    }
+    if (len != NULL) {
+        *len = sVerdict[4];
+    }
+    return seq;
+}
+
+int Bt3Trainer_ScenarioInfo(int *mode, int *cycle, int *tick, int *loopStart, int *ticks) {
+    if (sMode != SC_WATCH && sMode != SC_TRY) {
+        return 0;
+    }
+    if (mode != NULL) {
+        *mode = sMode;
+    }
+    if (cycle != NULL) {
+        *cycle = sShowCycle;
+    }
+    if (tick != NULL) {
+        *tick = sShowTick;
+    }
+    if (loopStart != NULL) {
+        *loopStart = sH.loopStart;
+    }
+    if (ticks != NULL) {
+        *ticks = sH.ticks;
+    }
+    return 1;
+}
+
+void Bt3Trainer_SetSlow(int percent) {
+    sSlow = percent < 10 ? 10 : percent > 100 ? 100 : percent;
+}
+
+/* WATCH's slow motion: the blanks' pace only (presentation; every step of the game is computed as always). */
+int PortTrainer_SpeedPercent(void) {
+    return sMode == SC_WATCH ? sSlow : 100;
+}
+
+int PortTrainer_DevKey(void) {
+    if (!sScInit || !sDev || sMode != SC_REC) {
+        return 0;
+    }
+    sDevMarks++;
+    return 1;
+}
+
+int PortTrainer_Status(char *out, int size) {
+    static const struct { unsigned mask; const char *name; } kBtn[] = {
+        {0x10, "Up"}, {0x20, "Down"}, {0x40, "Left"}, {0x80, "Right"}, {0x08, "Square"}, {0x02, "Cross"}, {0x04, "Triangle"},
+        {0x01, "Circle"}, {0x4000, "L1"}, {0x200, "L2"}, {0x800, "R1"}, {0x1000, "R2"}};
+    unsigned int b = 0;
+    unsigned char st[2] = {0x7F, 0x7F};
+    int n, k;
+    if (size <= 0 || (sMode != SC_WATCH && sMode != SC_TRY && sMode != SC_REC)) {
+        return 0;
+    }
+    if (sMode == SC_REC) {
+        snprintf(out, (size_t)size, "TRAINER REC   tick %d   %s", sShowTick,
+                 sRecDone ? "clip written" : sRecStart >= 0 ? "loop start marked" : "waiting for the loop start mark");
+        return 1;
+    }
+    n = snprintf(out, (size_t)size, "TRAINER %s   cycle %d   tick %d / %d%s   clip f0:", sMode == SC_WATCH ? "WATCH" : "TRY", sShowCycle,
+                 sShowTick, sH.ticks, sMode == SC_WATCH && sSlow < 100 ? "   slow" : "");
+    if (n > 0 && n < size && Bt3Trainer_ClipInput(0, &b, st)) {
+        for (k = 0; k < (int)(sizeof(kBtn) / sizeof(kBtn[0])) && n < size - 12; k++) {
+            if (b & kBtn[k].mask) {
+                n += snprintf(out + n, (size_t)(size - n), " %s", kBtn[k].name);
+            }
+        }
+    }
     return 1;
 }

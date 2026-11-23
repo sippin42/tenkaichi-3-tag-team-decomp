@@ -19,7 +19,10 @@ PORT_STATE = {"headless", "mathf_pc", "plat_file", "plat_libm", "plat_mc", "plat
               "vu0_a", "vu0_b", "gs_marker", "bt3_tagteam", "bt3_newmech",
               # F1 > Tech (part 169): the fight's active rules (bt3_gameplay_rules.c, `match`) and Z Counter 2's ghosts,
               # counters and saved VU0 (bt3_zcounter2.c, `state`, 672 KB); both are read and written during the fight
-              "bt3_gameplay_rules", "bt3_zcounter2"}
+              "bt3_gameplay_rules", "bt3_zcounter2",
+              # training menu T2 (part 213): the scenario runner's clip tick and samples (bt3_trainer_state.c only; the
+              # validator and the rest of bt3_trainer.c are not game state)
+              "bt3_trainer_state"}
 WRITABLE = (".data", ".bss", ".sdata", ".sbss", ".ldata", ".lbss", ".tbss", ".tdata")
 
 def is_game(obj):

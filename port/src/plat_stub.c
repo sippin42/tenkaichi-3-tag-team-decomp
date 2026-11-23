@@ -141,8 +141,11 @@ int Port_SpeedMilli(void) {
     extern int Bt3TtRec_ViewerFast(void); /* (part 151: the Tag Team replay viewer's 2x, the blanks' pace only) */
     extern int PortTas_SpeedPercent(void); /* (part 175) gs/tas.c: 100, or the TAS speed (10..100) while the TAS tools
                                               are on; never online (this branch is offline only anyway) */
+    extern int PortTrainer_SpeedPercent(void); /* (part 213) bt3_trainer.c: 100, or a training scenario's slow motion in
+                                                  WATCH (BT3_TRAINER_SLOW); offline only */
     return Port_NetSession() || Port_NetActive() ? Port_NetSpeedMilli()
-                                                 : Port_GameSpeed() * 10 * (Bt3TtRec_ViewerFast() ? 2 : 1) * PortTas_SpeedPercent() / 100;
+                                                 : Port_GameSpeed() * 10 * (Bt3TtRec_ViewerFast() ? 2 : 1) * PortTas_SpeedPercent() / 100 *
+                                                       PortTrainer_SpeedPercent() / 100;
 }
 /* BT3_LAG_LOG=1: when things happen in a tick, in microseconds since the start: V a vertical blank (after its wait),
    R a pad read, E the window's events taken (which is when a controller's state is renewed), S a picture handed to
