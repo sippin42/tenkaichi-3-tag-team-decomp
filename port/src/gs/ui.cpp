@@ -138,6 +138,17 @@ static int sTasCapture = -1;     // (part 200) the Lab action whose key is being
 static char sTasKeyMsg[200];     // (part 200) the Keys tab's last line (taken / refused / cancelled)
 static bool sTasKeyBad;          // (its colour: refused)
 static bool sTasRenaming;        // (part 200) Open movie's Rename takes a name (the keyboard is the panel's)
+// (part 202) the Macros tab (gs/tas.c "Macros"): a combined button
+extern "C" int PortTas_MacroCount(void), PortTas_MacroGet(int i, int *on, int *trig, int *buttons, int *keep), PortTas_MacroInUse(int i);
+extern "C" void PortTas_MacroSet(int i, int field, int v), PortTas_MacrosClear(void);
+extern "C" int PortTas_MacroSetTrigger(int i, int v, char *why, int size), PortTas_MacroPadValue(int src), PortTas_MacroBlock(char *why, int size);
+extern "C" void PortTas_MacroTrigName(int v, char *out, int size), PortTas_MacroButtonsName(int mask, char *out, int size);
+extern "C" const char *PortTas_MacroButtonLabel(int k);
+extern "C" int PortTas_MacroButtonBit(int k);
+static int sMacroCapture = -1;   // (part 202) the macro whose trigger is being taken ("click, press the key or the button"), -1 none
+static int sMacroEdit = 0;       // (part 202) the macro whose buttons are shown for editing
+static char sMacroMsg[200];      // (part 202) the tab's last line
+static bool sMacroBad;
 extern "C" int PortTas_MovieScan(void), PortTas_MovieCount(void), PortTas_MovieInfo(int i, char *name, int nsize, char *line, int lsize);
 extern "C" int PortTas_MovieChoose(int i), PortTas_MoviePending(char *name, int size), Bt3TtRec_DcPlayList(void);
 extern "C" void PortTas_MovieCancel(void);
@@ -1250,14 +1261,40 @@ static bool tas_offline(void) {
 static bool sTasRenameEsc; // (Esc while a name is typed: the panel closes the Rename window)
 static void tas_capture_end(void) {
     sTasCapture = -1;
-    gPortLabTyping = sTasRenaming ? 1 : 0;
+    gPortLabTyping = sTasRenaming || sMacroCapture >= 0 ? 1 : 0;
     PortInput_SwallowKeys();
 }
 
 static void tas_rename_end(void) {
     sTasRenaming = false;
-    gPortLabTyping = sTasCapture >= 0 ? 1 : 0;
+    gPortLabTyping = sTasCapture >= 0 || sMacroCapture >= 0 ? 1 : 0;
     PortInput_SwallowKeys();
+}
+
+// (part 202) the Macros tab's "click, press the key or the controller button" ends: keyboard and controllers are the game's
+// again once what is held now is let go (the key or the button taken: not the game's).
+static void macro_capture_end(void) {
+    sMacroCapture = -1;
+    gPortLabTyping = sTasRenaming || sTasCapture >= 0 ? 1 : 0;
+    gPortLabPadCapture = 0;
+    PortInput_SwallowKeys();
+    PortInput_Swallow();
+}
+
+static void macro_capture_begin(int i) {
+    if (sTasCapture >= 0) {
+        tas_capture_end();
+    }
+    sMacroCapture = i;
+    gPortLabTyping = 1;
+    gPortLabPadCapture = 1;
+    snprintf(sMacroMsg, sizeof(sMacroMsg), "Macro %d: press a key, or a button of controller 1's controller (Esc cancels)", i + 1);
+    sMacroBad = false;
+}
+
+static void macro_capture_take(int v) {
+    sMacroBad = !PortTas_MacroSetTrigger(sMacroCapture, v, sMacroMsg, (int)sizeof(sMacroMsg));
+    macro_capture_end();
 }
 
 static bool tas_modifier(int sc) {
@@ -1274,6 +1311,43 @@ int Ui_TasEvent(const SDL_Event *ev) {
     }
     if (sTasRenaming && (!sTasOpen || sOpen || sQuit)) {
         tas_rename_end();
+    }
+    if (sMacroCapture >= 0 && (!sTasOpen || sOpen || sQuit || !tas_offline())) { // (part 202) the panel went away meanwhile
+        macro_capture_end();
+    }
+    if (sMacroCapture >= 0) { // (part 202) the next key (no modifier kept) or controller 1's next button / trigger is the trigger
+        if (ev->type == SDL_EVENT_KEY_DOWN) {
+            int sc = (int)ev->key.scancode;
+            if (!ev->key.repeat && sc == SDL_SCANCODE_ESCAPE) {
+                snprintf(sMacroMsg, sizeof(sMacroMsg), "Cancelled: macro %d keeps its trigger", sMacroCapture + 1);
+                sMacroBad = false;
+                macro_capture_end();
+            } else if (!ev->key.repeat && !tas_modifier(sc)) {
+                macro_capture_take(sc);
+            }
+            return 1;
+        }
+        if (ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_INPUT || ev->type == SDL_EVENT_TEXT_EDITING) {
+            return 1;
+        }
+        if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || (ev->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && ev->gaxis.value > 20000 &&
+                                                          (ev->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || ev->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))) {
+            SDL_JoystickID mine = PortInput_PlayerPadId(0), which = ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? ev->gbutton.which : ev->gaxis.which;
+            if (mine == 0) {
+                snprintf(sMacroMsg, sizeof(sMacroMsg), "Controller 1 has no controller now (F1 > Controls): use a key, or Esc");
+                sMacroBad = true;
+            } else if (which != mine) {
+                snprintf(sMacroMsg, sizeof(sMacroMsg), "That is not controller 1's controller: press one of its buttons, a key, or Esc");
+                sMacroBad = true;
+            } else {
+                macro_capture_take(PortTas_MacroPadValue(ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? (int)ev->gbutton.button
+                                                         : ev->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? PORT_PAD_LT : PORT_PAD_RT));
+            }
+            return 1;
+        }
+        if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+            return 1;
+        }
     }
     if (sTasCapture >= 0) { // (part 200) the next key (with the modifiers held) becomes the action's; Esc cancels; before
                             // anything else sees it (F1, Ctrl+Shift+F1, Esc are refused as taken, not acted on)
@@ -3365,6 +3439,163 @@ static void tas_panel(void) {
         if (!keysShown && sTasCapture >= 0) { // (another tab chosen while a key was being taken)
             tas_capture_end();
         }
+        // (part 202) Macros: a combined button. Each macro: a trigger (a key, or a button / trigger of controller 1's
+        // controller: click, press it), two or more of the game's buttons (boxes), on / off, and "Also keeps its function"
+        // (a controller trigger is swallowed while it acts unless that is on). While its trigger is held the game reads the
+        // buttons pressed together on controller 1 (gs/tas.c macro_apply). Kept as lab_macro_* in the settings file.
+        bool macrosShown = false;
+        if (tabs && ImGui::BeginTabItem("Macros")) {
+            const ImVec4 red(1.0f, 0.3f, 0.25f, 1.0f);
+            char why[120];
+            int block = PortTas_MacroBlock(why, (int)sizeof(why));
+            macrosShown = true;
+            ImGui::TextDisabled("While the trigger is held, controller 1 presses all the macro's buttons together.");
+            if (block == 0) {
+                ImGui::TextColored(gold, "Macros work now (Lab tools on, offline).");
+            } else if (block == 5) {
+                ImGui::TextColored(gold, "Waiting for a key or a button...");
+            } else {
+                ImGui::TextColored(red, "%s: macros do nothing.", why);
+            }
+            if (sMacroEdit < 0 || sMacroEdit >= PortTas_MacroCount()) {
+                sMacroEdit = 0;
+            }
+            if (ImGui::BeginTable("lab_macros", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+                ImGui::TableSetupColumn("Macro", ImGuiTableColumnFlags_WidthFixed, U(70.0f));
+                ImGui::TableSetupColumn("On", ImGuiTableColumnFlags_WidthFixed, U(30.0f));
+                ImGui::TableSetupColumn("Trigger (click, press)", ImGuiTableColumnFlags_WidthFixed, U(196.0f));
+                ImGui::TableSetupColumn("Buttons", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
+                ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthFixed, U(70.0f));
+                ImGui::TableHeadersRow();
+                for (int i = 0; i < PortTas_MacroCount(); i++) {
+                    int mon = 0, trig = 0, btns = 0, keep = 0;
+                    int ready = PortTas_MacroGet(i, &mon, &trig, &btns, &keep);
+                    char label[48], tn[64], bn[160];
+                    ImGui::PushID(i);
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    snprintf(label, sizeof(label), "%sMacro %d", i == sMacroEdit ? "> " : "  ", i + 1);
+                    if (i == sMacroEdit) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, gold);
+                    }
+                    ImGui::AlignTextToFramePadding();
+                    if (ImGui::Selectable(label, i == sMacroEdit, ImGuiSelectableFlags_AllowOverlap)) {
+                        sMacroEdit = i;
+                    }
+                    if (i == sMacroEdit) {
+                        ImGui::PopStyleColor();
+                    }
+                    ImGui::TableNextColumn();
+                    bool b = mon != 0;
+                    if (ImGui::Checkbox("##on", &b)) {
+                        PortTas_MacroSet(i, 0, b ? 1 : 0);
+                        sMacroEdit = i;
+                    }
+                    ImGui::TableNextColumn();
+                    if (sMacroCapture == i) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, gold);
+                        bool click = ImGui::Button("Press a key or button...", ImVec2(U(188.0f), 0.0f));
+                        ImGui::PopStyleColor();
+                        if (click) { // (clicked again: cancelled)
+                            snprintf(sMacroMsg, sizeof(sMacroMsg), "Cancelled: macro %d keeps its trigger", i + 1);
+                            sMacroBad = false;
+                            macro_capture_end();
+                        }
+                    } else {
+                        PortTas_MacroTrigName(trig, tn, (int)sizeof(tn));
+                        snprintf(label, sizeof(label), "%s##trig", tn);
+                        if (ImGui::Button(label, ImVec2(U(188.0f), 0.0f))) {
+                            macro_capture_begin(i);
+                            sMacroEdit = i;
+                        }
+                    }
+                    ImGui::TableNextColumn();
+                    PortTas_MacroButtonsName(btns, bn, (int)sizeof(bn));
+                    ImGui::AlignTextToFramePadding();
+                    if (btns == 0) {
+                        ImGui::TextDisabled("none (edit below)");
+                    } else {
+                        ImGui::TextWrapped("%s", bn);
+                    }
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    if (PortTas_MacroInUse(i)) {
+                        ImGui::TextColored(gold, "IN USE");
+                    } else if (!mon) {
+                        ImGui::TextDisabled("off");
+                    } else if (!ready) {
+                        ImGui::TextColored(red, "incomplete");
+                    } else {
+                        ImGui::TextDisabled("ready");
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
+            { // the buttons of the macro chosen in the list (a click on "Macro N")
+                int mon = 0, trig = 0, btns = 0, keep = 0, i = sMacroEdit;
+                PortTas_MacroGet(i, &mon, &trig, &btns, &keep);
+                char head[64];
+                snprintf(head, sizeof(head), "Macro %d: buttons (two or more)", i + 1);
+                ImGui::SeparatorText(head);
+                static const char *const kRows[4] = {"D-pad", "Face", "Left", "Right / other"};
+                if (ImGui::BeginTable("lab_macro_btns", 5, ImGuiTableFlags_SizingFixedFit)) {
+                    ImGui::TableSetupColumn("r", ImGuiTableColumnFlags_WidthFixed, U(96.0f));
+                    for (int c = 0; c < 4; c++) {
+                        ImGui::TableSetupColumn("c", ImGuiTableColumnFlags_WidthFixed, U(92.0f));
+                    }
+                    for (int r = 0; r < 4; r++) {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextDisabled("%s", kRows[r]);
+                        for (int c = 0; c < 4; c++) {
+                            int k = r * 4 + c, bit = PortTas_MacroButtonBit(k);
+                            bool v = (btns & bit) != 0;
+                            char cl[32];
+                            ImGui::TableNextColumn();
+                            snprintf(cl, sizeof(cl), "%s##mb%d_%d", PortTas_MacroButtonLabel(k), i, k);
+                            if (ImGui::Checkbox(cl, &v)) {
+                                PortTas_MacroSet(i, 2, v ? (btns | bit) : (btns & ~bit));
+                                btns = v ? (btns | bit) : (btns & ~bit);
+                            }
+                        }
+                    }
+                    ImGui::EndTable();
+                }
+                bool k = keep != 0, pad = trig >= PortTas_MacroPadValue(0);
+                ImGui::BeginDisabled(!pad);
+                if (ImGui::Checkbox("Also keeps its function", &k)) {
+                    PortTas_MacroSet(i, 3, k ? 1 : 0);
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::TextDisabled(pad ? (k ? "(the trigger's own button reaches the game too)" : "(the trigger's own button does not reach the game)")
+                                        : "(a key trigger only adds the buttons)");
+            }
+            if (ImGui::Button("Restore defaults##macros")) {
+                if (sMacroCapture >= 0) {
+                    macro_capture_end();
+                }
+                PortTas_MacrosClear();
+                snprintf(sMacroMsg, sizeof(sMacroMsg), "No macros (cleared)");
+                sMacroBad = false;
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("clears the four macros");
+            if (sMacroMsg[0] != '\0') {
+                if (sMacroBad) {
+                    ImGui::TextColored(red, "Refused: %s", sMacroMsg);
+                } else {
+                    ImGui::TextColored(gold, "%s", sMacroMsg);
+                }
+            }
+            ImGui::TextDisabled("Only with Lab tools on, offline; never online, while a Lab movie or a replay plays.");
+            ImGui::EndTabItem();
+        }
+        if (!macrosShown && sMacroCapture >= 0) { // (another tab chosen while a trigger was being taken)
+            macro_capture_end();
+        }
         // (part 183) Open movie: the files of saves/lab_movies (gs/tas.c PortTas_Movie*); the one chosen plays in the replay
         // viewer from Data Center > Replay (src/menu/menu_za_d.c), at once when that list is up.
         if (tabs && ImGui::BeginTabItem("Open movie")) {
@@ -3638,6 +3869,9 @@ static bool frame_build(void) {
     }
     if ((!sTasOpen || sQuit) && sTasRenaming) {
         tas_rename_end();
+    }
+    if ((!sTasOpen || sQuit) && sMacroCapture >= 0) { // (part 202: no trigger taken once the panel is gone)
+        macro_capture_end();
     }
     tas = tas || (sTasOpen && !sQuit);
     meter_count();

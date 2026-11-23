@@ -36,6 +36,9 @@
  * clock, date; select / save / load from the list), the keys below are configurable in the panel (settings lab_key_*,
  * defaults when absent), three more keys set the Lab speed (-10 / +10 points, back to 100%), and Open movie deletes and
  * renames movies of saves/lab_movies.
+ * Part 202 (section 17): the Lab panel's Macros: up to 4 "combined buttons" (a key or a controller-1 button held = two or
+ * more of the game's buttons pressed together on controller 1), applied offline in PortTas_PadHook before a recording
+ * keeps the read; never online, never with the tools off (see "Macros" below; settings lab_macro_*).
  *
  *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
  *   F5          save the current slot (overwritten without asking)          (part 200: these seven are lab_key_*, kLabKeys)
@@ -310,6 +313,9 @@ static int pad_key(int p, int sc) {
     return -1;
 }
 
+static int macro_of_key(int sc); /* (part 202) the macro whose trigger is key sc, -1 none */
+static void macros_load(void), macros_test(void);
+
 /* 1 = key v cannot be Lab action a's: why (the panel's red line) says who has it. */
 int PortTas_KeyTaken(int a, int v, char *why, int size) {
     int sc = v % LAB_KEY_MODS, mods = v / LAB_KEY_MODS, b, p;
@@ -317,6 +323,10 @@ int PortTas_KeyTaken(int a, int v, char *why, int size) {
     PortTas_KeyName(v, name, (int)sizeof(name));
     if (!key_ok(v)) {
         snprintf(why, (size_t)size, "Not a key that can be used");
+        return 1;
+    }
+    if (a >= 0 && (b = macro_of_key(sc)) >= 0) { /* (part 202: a macro's trigger is held for the macro, any modifier) */
+        snprintf(why, (size_t)size, "%s is the trigger of Lab macro %d (Macros tab)", SDL_GetScancodeName((SDL_Scancode)sc), b + 1);
         return 1;
     }
     for (b = 0; b < LAB_KEYS; b++) {
@@ -501,6 +511,8 @@ static void init_once(void) {
                 names[0], names[1], names[2], names[3], names[4], names[5], names[6], sTests ? ", test schedule set" : "", sSpeed);
     }
     keys_test_bind(); /* (part 200, testing: BT3_LAB_TEST_BIND) */
+    macros_load();    /* (part 202) */
+    macros_test();    /* (part 202, testing: BT3_LAB_TEST_MACRO) */
 }
 
 static void init(void) {
@@ -2536,6 +2548,480 @@ static void test_play(void) {
     play_start(path);
 }
 
+/* ---- (part 202) Macros: a "combined button" (TAS_SAVESTATES_RECON.md section 17, "Macros / parte 202") ----
+   The Lab panel's tab Macros: up to LAB_MACROS macros, each a TRIGGER (a key of the keyboard, or a button / trigger of
+   controller 1's controller) and two or more of the game's pad buttons (the d-pad, Square / Triangle / Circle / Cross,
+   L1 / L2 / L3, R1 / R2 / R3, START, SELECT). While the trigger is held, every read of controller port 1 (socket 0) the
+   game makes gets the macro's buttons pressed too (OR with what the player presses): in plat_stub.c scePad2Read, offline,
+   through PortTas_PadHook, BEFORE a Lab recording keeps the read; the Tag Team recorder takes the fighters' input from
+   what the game read. So a Lab movie and a Tag Team replay hold the final buttons and play back the same without the
+   macro. A controller trigger is swallowed while its macro acts (the game's buttons it stands for in F1 > Controls are
+   taken off that read; the macro's own buttons are then added, so a macro may name the trigger's button itself), unless
+   the macro's "Also keeps its function" is on. A key trigger has no function in the game (a controller's key is refused
+   as a trigger), so it only adds. Not a sequence, not a turbo: the same buttons on every read while it is held.
+   Doubly kept away from online play (the only part of the input the deterministic simulation cannot tell from a
+   person's): (1) online the game's reads never come here (scePad2Read takes the session's input instead); (2) here
+   nothing is applied unless the Lab tools are on (PortTas_On) and no session, match, lobby or session of 4 copies is on
+   or has been on in this program (macro_block). Also nothing while a Lab movie plays (play_busy: the reads are the
+   movie's), while a replay plays (the Tag Team viewer / Data Center, or the game's own), while the Lab panel takes a key
+   or a button, or while the settings window / a binding / the chat / a keypad of Tenkaichi Budokai Online has the
+   input. With the Lab tools off nothing at all is read or changed (macro_apply returns first).
+   Settings (written only when the player changes one, plat_settings.c): lab_macro_<n>_on (0 / 1), lab_macro_<n>_trigger
+   (an SDL scancode, or LAB_MACRO_PAD + a controller source: an SDL_GamepadButton, PORT_PAD_LT / PORT_PAD_RT; 0 none),
+   lab_macro_<n>_buttons (the game's pad bits, include/sys/pad.h's low 16), lab_macro_<n>_keep (0 / 1), n = 1..4.
+   Testing: BT3_LAB_TEST_MACRO (macros_test, below), BT3_LAB_TEST_KEYS holds (key_test). */
+#define LAB_MACROS 4
+#define LAB_MACRO_PAD 10000
+static volatile int sMacroOn[LAB_MACROS], sMacroTrig[LAB_MACROS], sMacroBtn[LAB_MACROS], sMacroKeep[LAB_MACROS];
+static volatile int sMacroUsed[LAB_MACROS];  /* the macro acted at the game's last read of port 1 (the panel's "in use") */
+static volatile int sMacroReady;             /* macros on with a trigger and two buttons or more */
+static int sMacroSeen[LAB_MACROS];           /* (logs) 0 idle, 1 acting, 2 held but blocked */
+static int sMacroLog = -1;                   /* (logs) BT3_TAS_VERBOSE or a test hook */
+static unsigned long sMacroReads[LAB_MACROS];
+static const struct { const char *name, *label; unsigned bit; } kMacroButtons[16] = {
+    {"up", "Up", 0x0010}, {"down", "Down", 0x0040}, {"left", "Left", 0x0080}, {"right", "Right", 0x0020},
+    {"square", "Square", 0x8000}, {"triangle", "Triangle", 0x1000}, {"circle", "Circle", 0x2000}, {"cross", "Cross", 0x4000},
+    {"l1", "L1", 0x0400}, {"l2", "L2", 0x0100}, {"l3", "L3", 0x0002}, {"start", "Start", 0x0008},
+    {"r1", "R1", 0x0800}, {"r2", "R2", 0x0200}, {"r3", "R3", 0x0004}, {"select", "Select", 0x0001},
+};
+static const char *const kMacroField[4] = {"on", "trigger", "buttons", "keep"};
+extern int gPortOverlayOpen, gPortInputCapture, gPortChatTyping, gPortTboTyping, gPortLabTyping, gPortLabPadCapture;
+extern int Port_NetMeshCopies(void), Lobby_Active(void);
+extern long Port_PadPlayPos(void);
+static int test_held(int v); /* (key_test's holds) */
+
+static int bits16(unsigned v) {
+    int n = 0;
+    for (v &= 0xFFFFu; v != 0; v &= v - 1) {
+        n++;
+    }
+    return n;
+}
+
+static int macro_trig_ok(int v) {
+    return (v > SDL_SCANCODE_UNKNOWN && v < SDL_SCANCODE_COUNT) || (v >= LAB_MACRO_PAD && PortInput_PadHeldBit(v - LAB_MACRO_PAD) != 0);
+}
+
+static int macro_ready(int i) {
+    return sMacroOn[i] && macro_trig_ok(sMacroTrig[i]) && bits16((unsigned)sMacroBtn[i]) >= 2;
+}
+
+static void macros_count(void) {
+    int i, n = 0;
+    for (i = 0; i < LAB_MACROS; i++) {
+        n += macro_ready(i);
+    }
+    sMacroReady = n;
+}
+
+static int macro_of_key(int sc) {
+    int i;
+    for (i = 0; i < LAB_MACROS; i++) {
+        if (sc > SDL_SCANCODE_UNKNOWN && sMacroTrig[i] == sc) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void macro_name(int i, int f, char *out, size_t size) {
+    snprintf(out, size, "lab_macro_%d_%s", i + 1, kMacroField[f]);
+}
+
+static void macros_load(void) {
+    char name[32];
+    int i, v;
+    for (i = 0; i < LAB_MACROS; i++) {
+        macro_name(i, 0, name, sizeof(name));
+        sMacroOn[i] = Port_Setting(name, 0) != 0;
+        macro_name(i, 1, name, sizeof(name));
+        v = Port_Setting(name, 0);
+        sMacroTrig[i] = macro_trig_ok(v) ? v : 0;
+        macro_name(i, 2, name, sizeof(name));
+        sMacroBtn[i] = Port_Setting(name, 0) & 0xFFFF;
+        macro_name(i, 3, name, sizeof(name));
+        sMacroKeep[i] = Port_Setting(name, 0) != 0;
+    }
+    macros_count();
+    if (sOn > 0 && sMacroReady > 0) {
+        fprintf(stderr, "bt3: lab: %d macro%s set (Macros tab)\n", sMacroReady, sMacroReady == 1 ? "" : "s");
+    }
+}
+
+/* A controller source's name, as F1 > Controls shows it (ui.cpp pad_source_name) */
+static const char *pad_src_name(int src) {
+    static const char *const names[] = {"A / Cross", "B / Circle", "X / Square", "Y / Triangle", "Back / Select", "Guide", "Start",
+                                        "Left stick click", "Right stick click", "Left shoulder", "Right shoulder", "D-pad up",
+                                        "D-pad down", "D-pad left", "D-pad right", "Misc 1", "Right paddle 1", "Left paddle 1",
+                                        "Right paddle 2", "Left paddle 2", "Touchpad"};
+    if (src == PORT_PAD_LT) {
+        return "Left trigger";
+    }
+    if (src == PORT_PAD_RT) {
+        return "Right trigger";
+    }
+    return src >= 0 && src < (int)(sizeof(names) / sizeof(names[0])) ? names[src] : "a button";
+}
+
+/* A trigger's name for the panel ("Key Q", "Controller 1: Left shoulder"; "none"). Any thread. */
+void PortTas_MacroTrigName(int v, char *out, int size) {
+    if (!macro_trig_ok(v)) {
+        SDL_strlcpy(out, "none", (size_t)size);
+    } else if (v >= LAB_MACRO_PAD) {
+        snprintf(out, (size_t)size, "Controller 1: %s", pad_src_name(v - LAB_MACRO_PAD));
+    } else {
+        const char *n = SDL_GetScancodeName((SDL_Scancode)v);
+        snprintf(out, (size_t)size, "Key %s", n != NULL && n[0] != '\0' ? n : "?");
+    }
+}
+
+/* A macro's buttons for the panel ("Up + Square"; "none"). */
+void PortTas_MacroButtonsName(int mask, char *out, int size) {
+    int k, n = 0;
+    out[0] = '\0';
+    for (k = 0; k < 16; k++) {
+        if (mask & (int)kMacroButtons[k].bit) {
+            n += snprintf(out + n, n < size ? (size_t)(size - n) : 0, "%s%s", n ? " + " : "", kMacroButtons[k].label);
+        }
+    }
+    if (out[0] == '\0') {
+        SDL_strlcpy(out, "none", (size_t)size);
+    }
+}
+
+int PortTas_MacroCount(void) { return LAB_MACROS; }
+const char *PortTas_MacroButtonLabel(int k) { return k >= 0 && k < 16 ? kMacroButtons[k].label : ""; }
+int PortTas_MacroButtonBit(int k) { return k >= 0 && k < 16 ? (int)kMacroButtons[k].bit : 0; }
+
+/* Macro i as set: 1 = it acts when its trigger is held (on, a trigger, two buttons or more). Any thread. */
+int PortTas_MacroGet(int i, int *on, int *trig, int *buttons, int *keep) {
+    if (sOn < 0) {
+        init();
+    }
+    if (i < 0 || i >= LAB_MACROS) {
+        return 0;
+    }
+    *on = sMacroOn[i];
+    *trig = sMacroTrig[i];
+    *buttons = sMacroBtn[i];
+    *keep = sMacroKeep[i];
+    return macro_ready(i);
+}
+
+/* 1 = macro i acted at the game's last read of controller 1 (the panel's "in use"). */
+int PortTas_MacroInUse(int i) {
+    return i >= 0 && i < LAB_MACROS && sMacroUsed[i];
+}
+
+static void macro_write(int i, int f, int v) {
+    extern void Port_SettingSave(const char *name, int value);
+    extern void Port_SettingsWrite(void);
+    char name[32];
+    macro_name(i, f, name, sizeof(name));
+    Port_SettingSave(name, v);
+    Port_SettingsWrite();
+    fprintf(stderr, "bt3: lab: macro %d: %s=%d\n", i + 1, name, v);
+}
+
+/* (the window's thread, or init) on / buttons / keep of macro i (written to the settings file). */
+static void macro_set(int i, int f, int v) {
+    if (i < 0 || i >= LAB_MACROS || f == 1) {
+        return;
+    }
+    if (f == 0) {
+        sMacroOn[i] = v = v != 0;
+    } else if (f == 2) {
+        sMacroBtn[i] = v &= 0xFFFF;
+    } else {
+        sMacroKeep[i] = v = v != 0;
+    }
+    macros_count();
+    macro_write(i, f, v);
+}
+
+void PortTas_MacroSet(int i, int field, int v) {
+    if (sOn < 0) {
+        init();
+    }
+    macro_set(i, field, v);
+}
+
+/* 1 = trigger v cannot be macro i's: why says who has it. */
+static int macro_trig_taken(int i, int v, char *why, int size) {
+    int b, src;
+    char name[64];
+    PortTas_MacroTrigName(v, name, (int)sizeof(name));
+    if (!macro_trig_ok(v)) {
+        snprintf(why, (size_t)size, "Not a key or a button that can be used");
+        return 1;
+    }
+    for (b = 0; b < LAB_MACROS; b++) {
+        if (b != i && sMacroTrig[b] == v) {
+            snprintf(why, (size_t)size, "%s is already the trigger of macro %d", name, b + 1);
+            return 1;
+        }
+    }
+    if (v >= LAB_MACRO_PAD) {
+        src = v - LAB_MACRO_PAD;
+        if (src == *PortInput_OverlayPad()) {
+            snprintf(why, (size_t)size, "%s opens the settings window (F1 > Controls)", name);
+            return 1;
+        }
+        return 0;
+    }
+    for (b = 0; b < LAB_KEYS; b++) { /* (a Lab key, with any modifier: the trigger is held with any) */
+        if (sLabKey[b] % LAB_KEY_MODS == v) {
+            snprintf(why, (size_t)size, "%s is the Lab's \"%s\" (Keys tab)", name, kLabKeys[b].label);
+            return 1;
+        }
+    }
+    /* the keys the port keeps, and the controllers' keys (a key trigger only adds: a controller's key would reach the
+       game as well) */
+    return PortTas_KeyTaken(-1, v, why, size);
+}
+
+/* (the window's thread, or init) v becomes macro i's trigger: 1 done (setting written), 0 refused (why). */
+static int macro_trig_set(int i, int v, char *why, int size) {
+    char name[64];
+    if (i < 0 || i >= LAB_MACROS || macro_trig_taken(i, v, why, size)) {
+        return 0;
+    }
+    sMacroTrig[i] = v;
+    macros_count();
+    macro_write(i, 1, v);
+    PortTas_MacroTrigName(v, name, (int)sizeof(name));
+    snprintf(why, (size_t)size, "Macro %d: trigger %s", i + 1, name);
+    return 1;
+}
+
+int PortTas_MacroSetTrigger(int i, int v, char *why, int size) {
+    if (sOn < 0) {
+        init();
+    }
+    return macro_trig_set(i, v, why, size);
+}
+
+/* The panel's controller button for a trigger: LAB_MACRO_PAD + source. */
+int PortTas_MacroPadValue(int src) {
+    return LAB_MACRO_PAD + src;
+}
+
+/* Restore defaults: no macro (the 16 settings written as 0). */
+static void macros_clear(void) {
+    extern void Port_SettingSave(const char *name, int value);
+    extern void Port_SettingsWrite(void);
+    char name[32];
+    int i, f;
+    for (i = 0; i < LAB_MACROS; i++) {
+        sMacroOn[i] = sMacroTrig[i] = sMacroBtn[i] = sMacroKeep[i] = 0;
+        for (f = 0; f < 4; f++) {
+            macro_name(i, f, name, sizeof(name));
+            Port_SettingSave(name, 0);
+        }
+    }
+    macros_count();
+    Port_SettingsWrite();
+    fprintf(stderr, "bt3: lab: the macros are cleared\n");
+}
+
+void PortTas_MacrosClear(void) {
+    if (sOn < 0) {
+        init();
+    }
+    macros_clear();
+}
+
+/* Why the macros do nothing now (0: they act). Any thread. 1 Lab tools off, 2 online (now or earlier in this program),
+   3 a Lab movie plays, 4 a replay plays, 5 the Lab panel takes a key / button, 6 the settings window, a binding, the
+   chat or a keypad has the input. */
+static int macro_block(void) {
+    if (PortTas_NetEver() || Port_NetActive() || Port_NetSession() || Port_NetMeshCopies() || Lobby_Active()) {
+        sNetSeen = 1;
+        return 2;
+    }
+    if (!PortTas_On()) {
+        return 1;
+    }
+    if (play_busy()) {
+        return 3;
+    }
+    if (Bt3TtRec_TasReplay()) {
+        return 4;
+    }
+    if (gPortLabTyping || gPortLabPadCapture) {
+        return 5;
+    }
+    if (gPortOverlayOpen || gPortInputCapture || gPortChatTyping || gPortTboTyping) {
+        return 6;
+    }
+    return 0;
+}
+
+static const char *macro_block_text(int b) {
+    static const char *const kText[7] = {"", "Lab tools are off", "Not online", "Not while a Lab movie plays", "Not while a replay plays",
+                                         "Not while the panel waits for a key or button", "Not while the settings window or a typed line has the input"};
+    return b >= 0 && b < 7 ? kText[b] : "";
+}
+
+int PortTas_MacroBlock(char *why, int size) {
+    int b;
+    if (sOn < 0) {
+        init();
+    }
+    b = macro_block();
+    SDL_strlcpy(why, macro_block_text(b), (size_t)size);
+    return b;
+}
+
+/* (the game's thread) 1 = trigger v is held now: a key (the keyboard's state, any modifier), a controller source (what
+   controller 1's controller had held at this read: gs_input.c), or a test hook's hold. */
+static int macro_held(int v) {
+    if (v >= LAB_MACRO_PAD) {
+        return (PortInput_PadHeld(0) & PortInput_PadHeldBit(v - LAB_MACRO_PAD)) != 0 || test_held(v);
+    }
+    {
+        int n = 0;
+        const bool *ks = SDL_GetKeyboardState(&n);
+        return (ks != NULL && v < n && ks[v]) || test_held(v);
+    }
+}
+
+/* (the game's thread) controller port 1's read, offline, not a movie's: the macros whose trigger is held. */
+static void macro_apply(unsigned char *data) {
+    unsigned clear = 0, add = 0, cur;
+    int i, block = -1;
+    if (sOn < 0) {
+        init();
+    }
+    if (sOn <= 0 || sMacroReady == 0) { /* (Lab tools off, or no macro: nothing read, nothing changed) */
+        for (i = 0; i < LAB_MACROS; i++) {
+            sMacroUsed[i] = 0;
+        }
+        return;
+    }
+    if (sMacroLog < 0) {
+        sMacroLog = sVerbose || getenv("BT3_LAB_TEST_MACRO") != NULL || getenv("BT3_LAB_TEST_KEYS") != NULL;
+    }
+    for (i = 0; i < LAB_MACROS; i++) {
+        int st = 0;
+        if (macro_ready(i) && macro_held(sMacroTrig[i])) {
+            if (block < 0) {
+                block = macro_block();
+            }
+            st = block == 0 ? 1 : 2;
+        }
+        if (st == 1) {
+            add |= (unsigned)sMacroBtn[i];
+            if (sMacroTrig[i] >= LAB_MACRO_PAD && !sMacroKeep[i]) {
+                clear |= PortInput_PadBits(0, sMacroTrig[i] - LAB_MACRO_PAD);
+            }
+            sMacroReads[i]++;
+        }
+        sMacroUsed[i] = st == 1;
+        if (st != sMacroSeen[i] && sMacroLog) {
+            char tn[64], bn[160];
+            PortTas_MacroTrigName(sMacroTrig[i], tn, (int)sizeof(tn));
+            PortTas_MacroButtonsName(sMacroBtn[i], bn, (int)sizeof(bn));
+            if (st == 1) {
+                sMacroReads[i] = 1;
+                fprintf(stderr, "bt3: lab: macro %d (%s -> %s) acts from game blank %u (pad file at %ld)\n", i + 1, tn, bn, gPortVBlanks, Port_PadPlayPos());
+            } else if (st == 2) {
+                fprintf(stderr, "bt3: lab: macro %d (%s -> %s): trigger held at game blank %u, not applied: %s\n", i + 1, tn, bn, gPortVBlanks,
+                        macro_block_text(block));
+            } else if (sMacroSeen[i] == 1) {
+                fprintf(stderr, "bt3: lab: macro %d stops at game blank %u (pad file at %ld) after %lu reads of controller 1\n", i + 1, gPortVBlanks,
+                        Port_PadPlayPos(), sMacroReads[i]);
+            } else {
+                fprintf(stderr, "bt3: lab: macro %d: trigger let go at game blank %u\n", i + 1, gPortVBlanks);
+            }
+        }
+        sMacroSeen[i] = st;
+    }
+    if (add != 0 || clear != 0) {
+        cur = ~((unsigned)data[0] | (unsigned)data[1] << 8) & 0xFFFFu; /* (active low: 1 = held here) */
+        cur = (cur & ~clear) | add;
+        data[0] = (unsigned char)(~cur & 0xFF);
+        data[1] = (unsigned char)(~(cur >> 8) & 0xFF);
+    }
+}
+
+/* (testing) BT3_LAB_TEST_MACRO=<trigger>:<buttons>[:keep][:off];...  macro 1, 2, ... set as the panel does (written to
+   the settings file), at the start: trigger = a scancode (or k<scancode>), or p<controller source> (an SDL_GamepadButton
+   number, 100 / 101 the triggers); buttons = names joined by '+': up down left right square triangle circle cross l1 l2
+   l3 r1 r2 r3 start select. Each result in the log. Unset: nothing. */
+static void macros_test(void) {
+    const char *t = getenv("BT3_LAB_TEST_MACRO");
+    int i = 0;
+    while (t != NULL && *t != '\0' && i < LAB_MACROS) {
+        char item[200], why[200], bn[160];
+        const char *e = strchr(t, ';');
+        size_t len = e != NULL ? (size_t)(e - t) : strlen(t);
+        char *p, *tok;
+        int v = 0, mask = 0, keep = 0, on = 1, bad = 0, k;
+        if (len >= sizeof(item)) {
+            len = sizeof(item) - 1;
+        }
+        memcpy(item, t, len);
+        item[len] = '\0';
+        t = e != NULL ? e + 1 : t + strlen(t);
+        p = item;
+        if (*p == 'p') {
+            v = LAB_MACRO_PAD + atoi(p + 1);
+        } else {
+            v = atoi(*p == 'k' ? p + 1 : p);
+        }
+        p = strchr(p, ':');
+        if (p == NULL) {
+            fprintf(stderr, "bt3: lab: BT3_LAB_TEST_MACRO: cannot read \"%s\"\n", item);
+            continue;
+        }
+        p++;
+        while (*p != '\0') { /* (the buttons, then the flags: words ended by '+', ':' or the end) */
+            char word[16];
+            size_t w = strcspn(p, "+:");
+            tok = p;
+            p += w;
+            if (w < sizeof(word)) {
+                memcpy(word, tok, w);
+                word[w] = '\0';
+                if (strcmp(word, "keep") == 0) {
+                    keep = 1;
+                } else if (strcmp(word, "off") == 0) {
+                    on = 0;
+                } else {
+                    for (k = 0; k < 16 && strcmp(kMacroButtons[k].name, word) != 0; k++) {
+                    }
+                    if (k == 16) {
+                        bad = 1;
+                    } else {
+                        mask |= (int)kMacroButtons[k].bit;
+                    }
+                }
+            } else {
+                bad = 1;
+            }
+            if (*p != '\0') {
+                p++;
+            }
+        }
+        if (bad) {
+            fprintf(stderr, "bt3: lab: BT3_LAB_TEST_MACRO: a button name not known in macro %d\n", i + 1);
+        }
+        if (!macro_trig_set(i, v, why, (int)sizeof(why))) {
+            fprintf(stderr, "bt3: lab: macro test: macro %d trigger %d refused: %s\n", i + 1, v, why);
+        } else {
+            fprintf(stderr, "bt3: lab: macro test: macro %d trigger accepted: %s\n", i + 1, why);
+        }
+        macro_set(i, 2, mask);
+        macro_set(i, 3, keep);
+        macro_set(i, 0, on);
+        PortTas_MacroButtonsName(mask, bn, (int)sizeof(bn));
+        fprintf(stderr, "bt3: lab: macro test: macro %d = %s, %s, keep %d, %s\n", i + 1, bn, macro_ready(i) ? "ready" : "NOT ready (needs a trigger and 2 buttons)",
+                keep, on ? "on" : "off");
+        i++;
+    }
+}
+
 /* plat_stub.c scePad2Read, offline, after the read (the game's thread): a recording keeps it, a movie played replaces it */
 void PortTas_PadHook(int socket, unsigned char *data) {
     if (sFeedOn) {
@@ -2545,9 +3031,13 @@ void PortTas_PadHook(int socket, unsigned char *data) {
                 sPlayHide = !sPlayHide;
             }
             sPlaySelect = sel;
+            macro_apply(data); /* (part 202) judged only: play_busy() blocks every macro, and the movie's read replaces this one */
         }
         feed_read(socket, data);
         return;
+    }
+    if (socket == 0) { /* (part 202) the macros, before a recording keeps the read: what the game gets is what is kept */
+        macro_apply(data);
     }
     if (sRecOn && !gPortResim) {
         int ok = 1;
@@ -3237,7 +3727,9 @@ int PortTas_MovieOpBusy(void) {
                     load) that key is "pressed" (s Shift, c Ctrl, a Alt held): PortTas_Event, as the window's thread does
    BT3_LAB_TEST_MOVIE_OP=<del|ren>:<file name>[:<new name>]@<n>,...   Open movie's Delete / Rename of that movie at blank n
    Unset: nothing. */
-static struct { int kind, sc, mods; unsigned at; char name[160], to[120]; } sKeyTest[TAS_TEST_MAX];
+/* (part 202) <scancode>[s][c][a]@<n>+<len>: that key is also HELD for len live blanks from n (a macro's trigger: the
+   keyboard's state, macro_held); p<controller source>@<n>+<len>: controller 1's button / trigger held so (no event). */
+static struct { int kind, sc, mods; unsigned at, len; char name[160], to[120]; } sKeyTest[TAS_TEST_MAX];
 static int sKeyTests = -1;
 static unsigned sKeyTestBlank;
 static void key_test(void) {
@@ -3247,14 +3739,25 @@ static void key_test(void) {
         sKeyTests = 0;
         while (t != NULL && *t != '\0' && sKeyTests < TAS_TEST_MAX) {
             char m[8] = "";
-            int sc, n = 0;
-            unsigned at;
-            if (sscanf(t, " %d%7[sca]@%u%n", &sc, m, &at, &n) != 3 && (m[0] = '\0', sscanf(t, " %d@%u%n", &sc, &at, &n)) != 2) {
+            int sc, n = 0, pad = 0, n2 = 0;
+            unsigned at, len = 0;
+            while (*t == ' ') {
+                t++;
+            }
+            if (*t == 'p') { /* (part 202) */
+                pad = 1;
+                t++;
+            }
+            if (sscanf(t, "%d%7[sca]@%u%n", &sc, m, &at, &n) != 3 && (m[0] = '\0', sscanf(t, "%d@%u%n", &sc, &at, &n)) != 2) {
                 fprintf(stderr, "bt3: lab: BT3_LAB_TEST_KEYS: cannot read \"%s\"\n", t);
                 break;
             }
-            sKeyTest[sKeyTests].kind = 0;
-            sKeyTest[sKeyTests].sc = sc;
+            if (t[n] == '+' && sscanf(t + n, "+%u%n", &len, &n2) == 1) { /* (part 202) a hold */
+                n += n2;
+            }
+            sKeyTest[sKeyTests].kind = pad ? 4 : 0;
+            sKeyTest[sKeyTests].sc = pad ? LAB_MACRO_PAD + sc : sc;
+            sKeyTest[sKeyTests].len = len;
             sKeyTest[sKeyTests].mods = (strchr(m, 's') ? 1 : 0) | (strchr(m, 'c') ? 2 : 0) | (strchr(m, 'a') ? 4 : 0);
             sKeyTest[sKeyTests++].at = at;
             t += n;
@@ -3287,7 +3790,14 @@ static void key_test(void) {
     }
     sKeyTestBlank++;
     for (i = 0; i < sKeyTests; i++) {
-        if (sKeyTest[i].at != sKeyTestBlank) {
+        if (sKeyTest[i].len > 0 && (sKeyTest[i].at == sKeyTestBlank || sKeyTest[i].at + sKeyTest[i].len == sKeyTestBlank)) { /* (part 202) */
+            char tn[64];
+            PortTas_MacroTrigName(sKeyTest[i].sc, tn, (int)sizeof(tn));
+            int b = macro_block();
+            fprintf(stderr, "bt3: lab: key test: live blank %u (game blank %u): %s %s (macros now: %s)\n", sKeyTestBlank, gPortVBlanks, tn,
+                    sKeyTest[i].at == sKeyTestBlank ? "held" : "let go", b == 0 ? "they act" : macro_block_text(b));
+        }
+        if (sKeyTest[i].at != sKeyTestBlank || sKeyTest[i].kind == 4) {
             continue;
         }
         if (sKeyTest[i].kind == 0) {
@@ -3340,6 +3850,18 @@ static void key_test(void) {
                     sKeyTest[i].name, sKeyTest[i].kind == 2 ? " -> " : "", sKeyTest[i].to, ok ? "done" : "refused", why);
         }
     }
+}
+
+/* (part 202, testing) 1 = a hold of BT3_LAB_TEST_KEYS has trigger v down at this live blank (a key: its scancode, any
+   modifiers; a controller source: LAB_MACRO_PAD + it). */
+static int test_held(int v) {
+    int i;
+    for (i = 0; i < sKeyTests; i++) {
+        if (sKeyTest[i].len > 0 && sKeyTest[i].sc == v && sKeyTestBlank >= sKeyTest[i].at && sKeyTestBlank < sKeyTest[i].at + sKeyTest[i].len) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* The replay list's side (the game's thread, bt3_ttrec.c Bt3TtRec_LabMovieTake): the chosen movie's path, taken (1), or

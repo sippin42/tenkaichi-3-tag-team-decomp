@@ -80,6 +80,11 @@ void PortInput_Save(void);
 extern int gPortOverlayOpen;   /* the settings window is open: neither keyboard nor controller reaches the game */
 extern int gPortInputCapture;  /* it is waiting for a key or button to bind: nothing reaches the game */
 extern int gPortChatTyping;    /* a line of the online chat is being typed: the keyboard does not reach the game */
+extern int gPortLabPadCapture; /* (part 202) the Lab panel takes a controller button (a macro's trigger): no controller reaches the game */
+uint64_t PortInput_PadHeld(int player);              /* (part 202) the controller sources held at the game's last read (PortInput_PadHeldBit) */
+uint64_t PortInput_PadHeldBit(int src);              /* its bit for a controller source (button, PORT_PAD_LT / RT); 0 none */
+unsigned PortInput_PadBits(int player, int src);     /* the game's pad bits that source gives the player (F1 > Controls) */
+SDL_JoystickID PortInput_PlayerPadId(int player);    /* the controller the player plays with (0 none) */
 
 /* ui.cpp */
 int Ui_Init(SDL_Window *window, SDL_GPUDevice *device, void *gl_context, const char *gpu_name); /* device: the SDL GPU back end; NULL and a GL context: the OpenGL one */

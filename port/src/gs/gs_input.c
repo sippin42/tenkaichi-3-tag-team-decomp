@@ -23,6 +23,7 @@
 
 int gPortOverlayOpen, gPortInputCapture, gPortChatTyping;
 int gPortLabTyping; /* (part 200) the Lab panel takes a key (a key binding) or a movie's new name: no key is the game's meanwhile */
+int gPortLabPadCapture; /* (part 202) the Lab panel takes a controller button (a macro's trigger): no controller is the game's meanwhile */
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 extern void Port_SettingSave(const char *name, int value), Port_SettingsWrite(void);
 
@@ -1240,11 +1241,49 @@ static void press_age(int socket, unsigned btn) {
     prev[socket] = btn;
 }
 
+/* (part 202, the Lab panel's macros: gs/tas.c) What each player's controller had held at the game's last read of that
+   port, taken in the same read as the buttons the game got: bit src for a controller button (SDL_GamepadButton), bit 62
+   the left trigger, bit 63 the right one (past PORT_TRIGGER_AT, as the game's L2 / R2). 0 when no controller was read
+   for the game (none, the settings window, a binding taken, the buttons being swallowed). Never the game's state. */
+static uint64_t sPadHeld[PLAYERS];
+#define PAD_HELD_LT 62
+#define PAD_HELD_RT 63
+uint64_t PortInput_PadHeld(int player) {
+    return player >= 0 && player < PLAYERS ? __atomic_load_n(&sPadHeld[player], __ATOMIC_RELAXED) : 0;
+}
+/* The bit of PortInput_PadHeld for controller source src (a button, PORT_PAD_LT / RT); 0 none. */
+uint64_t PortInput_PadHeldBit(int src) {
+    return src == PORT_PAD_LT ? 1ull << PAD_HELD_LT : src == PORT_PAD_RT ? 1ull << PAD_HELD_RT
+           : src >= 0 && src < SDL_GAMEPAD_BUTTON_COUNT && src < PAD_HELD_LT ? 1ull << src : 0;
+}
+/* The game's pad bits (B_*: include/sys/pad.h's 16 buttons) controller source src gives player p with its F1 > Controls
+   binding (0: none). */
+unsigned PortInput_PadBits(int player, int src) {
+    unsigned bits = 0;
+    int a;
+    pthread_once(&sLoadOnce, load);
+    for (a = 0; player >= 0 && player < PLAYERS && src >= 0 && a < PORT_PAD_BUTTONS; a++) {
+        if (sPadBtn[player][a] == src) {
+            bits |= kActions[a].bit;
+        }
+    }
+    return bits;
+}
+/* The controller player p plays with now (its SDL id; 0 none or not read yet). Any thread (read only). */
+SDL_JoystickID PortInput_PlayerPadId(int player) {
+    pthread_once(&sLoadOnce, load);
+    if (player < 0 || player >= PLAYERS || sPadSlot[player] < 0 || sStickySlot[player] != sPadSlot[player]) {
+        return 0;
+    }
+    return sSticky[player];
+}
+
 int Port_PadRead(int socket, unsigned char *data) {
     unsigned btn = 0;
     unsigned char rx = 0x80, ry = 0x80, lx = 0x80, ly = 0x80;
     SDL_Gamepad *g;
     int a;
+    uint64_t held = 0;
 
     if (!GsGpu_Enabled() || socket < 0 || socket >= PLAYERS) {
         return 0;
@@ -1270,13 +1309,30 @@ int Port_PadRead(int socket, unsigned char *data) {
         sSwallow = held;
     }
     /* (the settings window is worked with the controller too while it is open: nothing of it for the game) */
-    g = gPortInputCapture || gPortOverlayOpen || sSwallow ? NULL : pad_of(socket);
+    /* (part 202: and while the Lab panel takes a controller button for a macro) */
+    g = gPortInputCapture || gPortOverlayOpen || sSwallow || gPortLabPadCapture ? NULL : pad_of(socket);
+    if (g != NULL) {
+        int b;
+        for (b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < PAD_HELD_LT; b++) { /* (part 202) the macros' triggers (gs/tas.c) */
+            if (SDL_GetGamepadButton(g, (SDL_GamepadButton)b)) {
+                held |= 1ull << b;
+            }
+        }
+        if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > PORT_TRIGGER_AT) {
+            held |= 1ull << PAD_HELD_LT;
+        }
+        if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > PORT_TRIGGER_AT) {
+            held |= 1ull << PAD_HELD_RT;
+        }
+    }
+    __atomic_store_n(&sPadHeld[socket], held, __ATOMIC_RELAXED);
     if (g != NULL) {
         for (a = 0; a < PORT_PAD_BUTTONS; a++) {
+            /* (part 202: from the same reading as the macros' triggers, so that a trigger and the buttons it stands
+               for are never seen apart; a source past that reading's bits is read as before) */
             int src = sPadBtn[socket][a];
-            if (src == PORT_PAD_LT ? SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > PORT_TRIGGER_AT :
-                src == PORT_PAD_RT ? SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > PORT_TRIGGER_AT :
-                src >= 0 && SDL_GetGamepadButton(g, (SDL_GamepadButton)src)) {
+            uint64_t bit = PortInput_PadHeldBit(src);
+            if (bit != 0 ? (held & bit) != 0 : src >= 0 && src != PORT_PAD_LT && src != PORT_PAD_RT && SDL_GetGamepadButton(g, (SDL_GamepadButton)src)) {
                 btn |= kActions[a].bit;
             }
         }
