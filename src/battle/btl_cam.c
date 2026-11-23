@@ -727,6 +727,12 @@ static void BtlCam_PortSpectatorFraming(s32 v, s32 objId, Vec4 *pos, Vec4 *rot) 
         return; /* (not a spectator: its own fighter's camera, framed for it) */
     }
     viewQuad = Bt3TagTeam_ViewLayout(v) >= 3; /* (TT_LAYOUT_QUAD0: a quadrant; else a half or the whole screen) */
+    {   /* (part 221: in a session of 4 copies a view is only ever seen on the whole screen, bt3_tagteam.c ObjInQuadrant) */
+        extern int Port_NetOwnFighter(void);
+        if (Port_NetOwnFighter() >= 0) {
+            viewQuad = 0;
+        }
+    }
     camQuad = Bt3TagTeam_ObjInQuadrant(objId) != 0;
     if (viewQuad == camQuad) {
         return;
@@ -1520,6 +1526,75 @@ s32 BtlCam_UpdateOverride(void) {
    the full screen changes: per fighter its camera priority, whether it is frozen, its sequence partner and whether its
    change waits behind another; per view its priority; the priority view, the view drawn, whether one view has the
    screen, the demo camera and its owner. Reading only. */
+/* BT3_TRACE_OWNCAM=<n> (testing, part 221): every n fight frames, the camera of this player's own view: the view (the
+   own fighter's in a session of 4 copies, else view 0), its eye and angles, the fighter it shows, the eye's distance to
+   that fighter's base and height above it (hundredths), its screen distance and split flag, whether one view has the
+   screen and whether the view shows a cinematic's camera. Reading only. */
+static void BtlCam_PortTraceOwnCam(s32 singleView) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    extern int fflush(void *f);
+    extern s32 BtlChar_GetFrame(void);
+    extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+    extern f32 Vec3_Length(Vec4 *v);
+    extern int Port_NetOwnFighter(void), Bt3TagTeam_FighterView(int f), Bt3TagTeam_ViewFighter(int view);
+    extern int atoi(const char *s);
+    static s32 every = -1, fight = -1;
+    s32 v, w;
+    BtlCamView *cv;
+    Vec4 base, rel;
+
+    if (every < 0) {
+        every = getenv("BT3_TRACE_OWNCAM") != NULL ? atoi(getenv("BT3_TRACE_OWNCAM")) : 0;
+        fight = getenv("BT3_TRACE_FIGHT4") != NULL;
+    }
+    if (fight && gBtlCam != NULL && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+        /* (BT3_TRACE_FIGHT4=1, testing: each fight frame the four fighters' health, position bits and action, the
+           values that must be the same on every copy of a session whatever each copy draws) */
+        extern s32 BtlCharApi_GetHp(s32 objId);
+        extern void BtlCharApi_GetPos(s32 objId, Vec4 *out);
+        extern void *BtlChar_Get(s32 i);
+        extern s32 BtlAct_GetCurrent(void *chr);
+        extern u32 gPortMtDraws; /* (sys/rand.c: the twister's draws) */
+        extern unsigned long long gPortRandNext; /* (port/src/plat_sys.c: the C library's generator) */
+        extern u32 gPortVu0R; /* (VU0 R) */
+        static s32 lastFrame = -1;
+        s32 f;
+        if (BtlChar_GetFrame() != lastFrame) {
+            lastFrame = BtlChar_GetFrame();
+            printf("bt3: fight4: frame %d mt %u rand %08x vu0 %08x", (int)lastFrame, (unsigned)gPortMtDraws, (unsigned)gPortRandNext, (unsigned)gPortVu0R);
+            for (f = 0; f < 4; f++) {
+                s32 o = Bt3TagTeam_GetRealObjId(f);
+                Vec4 q;
+                u32 b[3];
+                BtlCharApi_GetPos(o, &q);
+                memcpy(b, &q, 12);
+                printf(" | %d %08x %08x %08x %x", (int)BtlCharApi_GetHp(o), b[0], b[1], b[2], (int)BtlAct_GetCurrent(BtlChar_Get(f)));
+            }
+            printf("%c", 10);
+        }
+    }
+    if (every <= 0 || gBtlCam == NULL || BtlChar_GetFrame() % every != 0) {
+        return;
+    }
+    v = Port_NetOwnFighter() >= 0 ? Bt3TagTeam_FighterView(Port_NetOwnFighter()) : 0;
+    if (v < 0 || v > 3) {
+        v = 0;
+    }
+    cv = &gBtlCam->views[v];
+    w = Bt3TagTeam_Enabled() ? Bt3TagTeam_ViewFighter(v) : v;
+    BtlCharApi_GetBasePos(Bt3TagTeam_Enabled() ? Bt3TagTeam_GetRealObjId(w) : w, &base);
+    rel.x = cv->pos.x - base.x;
+    rel.y = cv->pos.y - base.y;
+    rel.z = cv->pos.z - base.z;
+    rel.w = 0.0f;
+    printf("bt3: owncam: fight frame %d view %d fighter %d single %d demo %d eye %d %d %d rot %d %d subject %d %d %d dist %d dy %d screen %d split %d%c",
+           (int)BtlChar_GetFrame(), (int)v, (int)w, (int)singleView, (int)BtlCam_PortViewShowsDemo(v), (int)(cv->pos.x * 100.0f),
+           (int)(cv->pos.y * 100.0f), (int)(cv->pos.z * 100.0f), (int)(cv->rot.x * 1000.0f), (int)(cv->rot.y * 1000.0f),
+           (int)(base.x * 100.0f), (int)(base.y * 100.0f), (int)(base.z * 100.0f), (int)(Vec3_Length(&rel) * 100.0f),
+           (int)(rel.y * 100.0f), (int)(cv->view.screenDist * 100.0f), (int)cv->split, 10);
+    fflush((void *)0);
+}
 void BtlCam_PortTracePrecine(s32 singleView) {
     extern char *getenv(const char *);
     extern int printf(const char *, ...);
@@ -1540,6 +1615,7 @@ void BtlCam_PortTracePrecine(s32 singleView) {
     s32 f, n = 0, of = -1;
     void *owner;
 
+    BtlCam_PortTraceOwnCam(singleView); /* (part 221, BT3_TRACE_OWNCAM) */
     if (on < 0) {
         on = getenv("BT3_TRACE_PRECINE") != NULL;
     }

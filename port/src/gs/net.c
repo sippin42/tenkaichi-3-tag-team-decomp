@@ -2550,6 +2550,10 @@ static void mesh_start(void) {
     if (sDelay < 0) { sDelay = 0; }
     if (sDelay > 30) { sDelay = 30; }
     sRollMax = 0;
+    /* (part 221) the match's speed: the online standard (NET_SPEED_STANDARD, 114 %, what a quick match of 2 copies runs
+       at), slot 0's word like the other rules (the others take it from its greeting). The rules word was left at the
+       game's defaults, without a speed, so the session ran at 100 %. BT3_NET_SPEED=<100..200> (testing) another. */
+    Port_NetSpeedSet(getenv("BT3_NET_SPEED") != NULL ? atoi(getenv("BT3_NET_SPEED")) : NET_SPEED_STANDARD);
     if (getenv("BT3_NET_SCRIPT") != NULL) {
         sScript = fopen(getenv("BT3_NET_SCRIPT"), "rb");
     }
@@ -3374,7 +3378,26 @@ int Port_NetView(void) {
     if (forced >= 0) {
         return forced & 1;
     }
-    return Port_NetActive() ? (sMode == 3 ? (sSpecView == 2 ? -1 : sSpecView) : sMode == MESH_MODE ? (sMe & 1) : sMe) : -1;
+    if (Port_NetActive() && sMode == MESH_MODE) {
+        /* (part 221) a session of 4 copies: its Tag Team fight of 4 keeps the game's own four views on every copy (the
+           full-screen choice is the same on all four: the AI reads it, BtlScene_IsSingleView), and each copy draws its
+           player's own one full screen as drawing only (battle.c Battle_Loop, btl_cam.c BtlCam_PortViewerDraw, with
+           Port_NetOwnFighter). Before, view `slot & 1` was forced full screen here: the partners' copies showed their
+           leader's view, the views stayed framed for quadrants (1.85 x farther), and a connected sequence of the
+           player's fighter fell back to the four quadrants. */
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+            return -1;
+        }
+        return sMe & 1;
+    }
+    return Port_NetActive() ? (sMode == 3 ? (sSpecView == 2 ? -1 : sSpecView) : sMe) : -1;
+}
+
+/* (part 221) In a session of 4 copies: the fighter this copy's player is (his slot 0..3 = the Tag Team's fighter
+   numbering), whose own view alone this copy draws, full screen; -1 everywhere else (offline, 2 copies, spectator). */
+int Port_NetOwnFighter(void) {
+    return Port_NetActive() && sMode == MESH_MODE ? sMe : -1;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------

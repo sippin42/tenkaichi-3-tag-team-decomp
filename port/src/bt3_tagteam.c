@@ -1561,9 +1561,16 @@ void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
    set for quadrants (btl_char_cam.c, btl_char_cam_cut.c). 0 for a fighter seen in a half or full screen (the console's
    own framing). A fighter without a view (a hidden CPU): as the shown views (its cuts appear in them): 1 when one of them
    is a quadrant. */
+/* (part 221) In a session of 4 copies every copy shows one view, its player's, on the whole screen (battle.c): no
+   camera is framed for a quadrant there -- each is framed as the console's full screen, as the one human's view of
+   an offline fight against the CPU. The same answer on every copy (the cameras are the fight's). */
 int Bt3TagTeam_ObjInQuadrant(int objId) {
+    extern int Port_NetOwnFighter(void);
     int f = Bt3TagTeam_FighterOfObj(objId), v;
     int fv = Bt3TagTeam_FighterView(f); /* (part 145: the view fighter f owns; f for 0..3 without the owner table) */
+    if (Port_NetOwnFighter() >= 0) {
+        return 0;
+    }
     if (f >= 0 && f < TT_FIGHTER_MAX && fv >= 0 && Bt3TagTeam_ViewShown(fv)) {
         return Bt3TagTeam_ViewLayout(fv) >= TT_LAYOUT_QUAD0;
     }

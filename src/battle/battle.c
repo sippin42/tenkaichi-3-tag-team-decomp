@@ -445,6 +445,53 @@ s32 Battle_DrawSplit(void) {
     return 0;
 }
 
+#ifdef PORT
+/* (part 221) The generators the drawing draws from: the C library's (port/src/plat_sys.c gPortRandNext), VU0 R
+   (gPortVu0R) and the twister (sys/rand.c). They are the game's state, and a frame's drawing takes numbers from them --
+   the models' blink and look (bobj_a.c, found in part 215), the effects -- as many as what it draws: in a session of 4
+   copies each copy draws its own player's view (below), so each took a different count and the next numbers the fight
+   drew (a CPU's choices) were different on each copy (measured: the C library's generator apart from fight frame 182,
+   a CPU fighter's position from frame 2937, and the copies' check of the fight from blank 10496). In a session the
+   drawing draws from generators of its own, swapped in around it and out again: the game's are never moved by what a
+   copy draws. Nothing changes anywhere else (offline, 2 copies). */
+extern unsigned long long gPortRandNext;
+extern u32 gPortVu0R;
+extern u32 gRandState[624];
+extern s32 gRandIndex;
+extern u32 gPortMtDraws;
+#define BATTLE_PORT_HOST __attribute__((section(".porthst")))
+static unsigned long long sPortDrawRand BATTLE_PORT_HOST = 0x221221221ull;
+static u32 sPortDrawVu0 BATTLE_PORT_HOST = 0x3F800221u;
+static u32 sPortDrawMt[624] BATTLE_PORT_HOST;
+static s32 sPortDrawMtIdx BATTLE_PORT_HOST = 625; /* (625: seeded on its first use, as the game's) */
+static unsigned long long sPortGameRand BATTLE_PORT_HOST;
+static u32 sPortGameVu0 BATTLE_PORT_HOST, sPortGameMt[624] BATTLE_PORT_HOST, sPortGameMtDraws BATTLE_PORT_HOST;
+static s32 sPortGameMtIdx BATTLE_PORT_HOST;
+static void Battle_PortDrawRng(s32 in) {
+    if (in) {
+        sPortGameRand = gPortRandNext;
+        sPortGameVu0 = gPortVu0R;
+        memcpy(sPortGameMt, gRandState, sizeof(sPortGameMt));
+        sPortGameMtIdx = gRandIndex;
+        sPortGameMtDraws = gPortMtDraws;
+        gPortRandNext = sPortDrawRand;
+        gPortVu0R = sPortDrawVu0;
+        memcpy(gRandState, sPortDrawMt, sizeof(sPortDrawMt));
+        gRandIndex = sPortDrawMtIdx;
+    } else {
+        sPortDrawRand = gPortRandNext;
+        sPortDrawVu0 = gPortVu0R;
+        memcpy(sPortDrawMt, gRandState, sizeof(sPortDrawMt));
+        sPortDrawMtIdx = gRandIndex;
+        gPortRandNext = sPortGameRand;
+        gPortVu0R = sPortGameVu0;
+        memcpy(gRandState, sPortGameMt, sizeof(sPortGameMt));
+        gRandIndex = sPortGameMtIdx;
+        gPortMtDraws = sPortGameMtDraws;
+    }
+}
+#endif
+
 /* Runs battle frames until the sequence reports the end; restarts the match when BATTLE_FLAG_RESTART is raised. */
 void Battle_Loop(void) {
     s32 draw;
@@ -455,6 +502,8 @@ void Battle_Loop(void) {
     extern int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
     extern void PortTrainPage_Frame(s32 split, s32 bx, s32 by, s32 bw, s32 bh);
     int box[4];
+    extern int Port_NetOwnFighter(void); /* (part 221) gs/net.c */
+    s32 portRng = 0;
     draw = 0;
     done = 0;
 #endif
@@ -498,6 +547,12 @@ void Battle_Loop(void) {
         { extern void Port_ProfMark(int slot); Port_ProfMark(4); }
 #endif
 #ifdef PORT
+        portRng = Port_NetOwnFighter() >= 0; /* (part 221: the drawing's own generators in a session, above) */
+        if (portRng) {
+            Battle_PortDrawRng(1);
+        }
+#endif
+#ifdef PORT
         if (Bt3Trainer_Box(&box[0], &box[1], &box[2], &box[3])) {
             /* (part 219) a training scenario in WATCH drawn small in a box, and (part 220) the technique's page around
                it, drawing only (btl_cam.c, port_trainpage.c) */
@@ -505,6 +560,10 @@ void Battle_Loop(void) {
         } else if (Bt3TtRec_ViewerOn() && Battle_IsSplitScreen() && draw) {
             /* (part 151) a recording played back: one full-screen view of the followed fighter, drawing only (btl_cam.c) */
             BtlCam_PortViewerDraw(Bt3TtRec_ViewerFighter());
+        } else if (Port_NetOwnFighter() >= 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && draw) {
+            /* (part 221) a session of 4 copies: this player's own view alone, full screen, the same way (drawing only;
+               the fight keeps its four views on every copy: gs/net.c Port_NetView) */
+            BtlCam_PortViewerDraw(Port_NetOwnFighter());
         } else
 #endif
         if (Battle_IsSplitScreen() && draw) {
@@ -512,6 +571,11 @@ void Battle_Loop(void) {
         } else {
             Battle_Draw();
         }
+#ifdef PORT
+        if (portRng) {
+            Battle_PortDrawRng(0);
+        }
+#endif
 #ifdef PORT
         { extern void Port_ProfMark(int slot); Port_ProfMark(5); }
 #endif
