@@ -753,11 +753,12 @@ void BtlBodyHit_Update(void) {
            copy of an online match). Before, only the two teams' first objects were tested: fighters 2/3 went
            through everyone. */
         s32 i, j, n = BtlChar_GetCount();
+        extern s32 gBtlCollPortSkip; /* (part 198: fighters of a running sequence while another pair's freezes, btl_char_mgr.c) */
         for (i = 0; i < n; i++) {
             for (j = 0; j < n; j++) {
                 extern int Bt3TagTeam_Absent(int f); /* (match setup: an absent fighter is in no test) */
                 if (Bt3TagTeam_Foes(i, j) && !Bt3TagTeam_IsShielded(j, i) && !Bt3TagTeam_IsShielded(i, j) && !Bt3TagTeam_Absent(i) &&
-                    !Bt3TagTeam_Absent(j)) {
+                    !Bt3TagTeam_Absent(j) && !(i < 32 && ((gBtlCollPortSkip >> i) & 1)) && !(j < 32 && ((gBtlCollPortSkip >> j) & 1))) {
                     BtlBodyHit_Test(BtlObj_Get(BtlChar_GetObjId(i)), BtlObj_Get(BtlChar_GetObjId(j)));
                 }
             }

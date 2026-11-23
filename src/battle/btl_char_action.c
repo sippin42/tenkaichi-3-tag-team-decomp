@@ -987,6 +987,33 @@ void BtlAct_CheckForced(BtlActChr *chr) {
             }
         }
     }
+    {   /* BT3_TEST_WARP_AT=<c>,<d>,<from>,<to>[,<dx>] (testing, part 198; the staging of P196_AGARRE_AJENO.md): on every fight
+           frame in [from, to) fighter c is set dx units (default 60) along +x from fighter d (e.g. next to an enemy in its
+           combo while another pair's connected sequence runs) */
+        extern s32 BtlChar_GetFrame(void);
+        extern void BtlCharApi_GetBasePos(s32 objId, Vec4 *out);
+        extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
+        extern int sscanf(const char *s, const char *fmt, ...);
+        static s32 wc = -2, wd, wf, wt, wx;
+        if (wc == -2) {
+            const char *p = getenv("BT3_TEST_WARP_AT");
+            int a, b, c2, d2, x2 = 60, got;
+            wc = -1;
+            if (p != NULL && (got = sscanf(p, "%d,%d,%d,%d,%d", &a, &b, &c2, &d2, &x2)) >= 4) {
+                wc = a;
+                wd = b;
+                wf = c2;
+                wt = d2;
+                wx = got >= 5 ? x2 : 60;
+            }
+        }
+        if (wc >= 0 && *(s32 *)((u8 *)chr + 8) == wc && BtlChar_GetFrame() >= wf && BtlChar_GetFrame() < wt) {
+            Vec4 v;
+            BtlCharApi_GetBasePos(Bt3TagTeam_GetRealObjId(wd), &v);
+            v.x += (f32)wx;
+            { extern void BtlChar_PortWarp(void *c, Vec4 *pos); BtlChar_PortWarp(chr, &v); }
+        }
+    }
     {   /* BT3_TEST_RING=<fighter> (testing, part 164): in the last BT3_TEST_RING_HOLD frames (default 40) of every
            BT3_TEST_RING_EVERY-th (default 400), every other fighter stands on a ring BT3_TEST_RING_R units (default 70) around
            that one, spread by its order; fighters in BT3_TEST_RING_FAR (a bit mask of fighters) stand at BT3_TEST_RING_FARR

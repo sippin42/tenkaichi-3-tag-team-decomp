@@ -51,7 +51,10 @@ extern s32 BtlChar_GetCount(void);
 #ifdef PORT
 /* (match setup, BT3_MATCH: a fighter absent from the fight (bt3_tagteam.c Bt3TagTeam_Absent) takes part in no test) */
 extern int Bt3TagTeam_Absent(int f);
-#define HIT_ABSENT(i) Bt3TagTeam_Absent(i)
+/* (part 198: also a fighter of a running connected sequence while another pair's sequence freezes, btl_char_mgr.c
+   BtlChars_PortForeignSeqSkip; 0 on every other frame) */
+extern s32 gBtlCollPortSkip;
+#define HIT_ABSENT(i) (Bt3TagTeam_Absent(i) || ((i) >= 0 && (i) < 32 && ((gBtlCollPortSkip >> (i)) & 1)))
 #else
 #define HIT_ABSENT(i) 0
 #endif

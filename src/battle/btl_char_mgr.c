@@ -1039,11 +1039,110 @@ void BtlChars_ClearObjFlag2(void) {
     }
 }
 
+#ifdef PORT
+/* (part 198) Fighters left out of this frame's fighter-against-fighter step while another pair's connected sequence
+   runs, one bit per fighter (btl_char_hit.c HIT_ABSENT, eft_det_a.c BtlBodyHit_Update). Set and cleared inside
+   BtlChars_UpdateCollision only: always 0 between frames, never part of the saved state. */
+s32 gBtlCollPortSkip = 0;
+
+/* (part 198, P196_AGARRE_AJENO.md) Tag Team: the fighters a frozen connected sequence leaves out of the step, or 0 for
+   the original rule (no step at all while somebody is frozen). Non-zero only when every frozen fighter is frozen by a
+   connected sequence (Bt3TagTeam_SeqMask != 0: not a pre-cinematic, not a plain hit-stop) and two enemies outside every
+   connected sequence are left to fight: then the result is the members of every running sequence (the frozen pair and
+   its sequence's fighter that runs the cinematic, and the fighters of a second sequence too: they kept the original
+   rule, no step during their sequence). An absent fighter (match setup) is in no test anyway and not looked at.
+   BT3_NO_FOREIGNGRAB_HIT=1 (testing): always 0, the old rule. BT3_TRACE_FGHIT=1 (testing): a line per frame where it
+   is (or, with BT3_NO_FOREIGNGRAB_HIT, would be) non-zero. */
+static s32 BtlChars_PortForeignSeqSkip(void) {
+    static s32 off = -1, trace;
+    s32 i, j, n = BtlChar_GetCount() < TT_FIGHTER_MAX ? BtlChar_GetCount() : TT_FIGHTER_MAX;
+    s32 frozen = 0, seq = 0;
+
+    if (off < 0) {
+        off = getenv("BT3_NO_FOREIGNGRAB_HIT") != NULL && atoi(getenv("BT3_NO_FOREIGNGRAB_HIT")) != 0;
+        trace = getenv("BT3_TRACE_FGHIT") != NULL;
+    }
+    if ((off && !trace) || !Bt3TagTeam_Enabled() || BtlChar_GetCount() > TT_FIGHTER_MAX) {
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        if (Bt3TagTeam_Absent(i)) {
+            continue;
+        }
+        if (BtlChar_IsFrozen(BtlChar_Get(i))) {
+            if (Bt3TagTeam_SeqMask(i) == 0) {
+                return 0; /* (a pre-cinematic, a hit-stop: everyone else stopped, the original rule) */
+            }
+            frozen |= 1 << i;
+        }
+        seq |= Bt3TagTeam_SeqMask(i);
+    }
+    if (frozen == 0) {
+        return 0;
+    }
+    if (trace) {   /* (two connected sequences at once: each one's members) */
+        s32 first = 0;
+        for (i = 0; i < n; i++) {
+            s32 m = Bt3TagTeam_Absent(i) ? 0 : Bt3TagTeam_SeqMask(i);
+            if (m != 0 && first == 0) {
+                first = m;
+            } else if (m != 0 && m != first) {
+                extern int printf(const char *, ...);
+                extern s32 BtlChar_GetFrame(void);
+                printf("bt3: fghit: fight frame %d: two connected sequences 0x%x and 0x%x, frozen 0x%x%c", (int)BtlChar_GetFrame(),
+                       (unsigned)first, (unsigned)m, (unsigned)frozen, 10);
+                break;
+            }
+        }
+    }
+    for (i = 0; i < n; i++) {
+        if ((seq >> i) & 1 || Bt3TagTeam_Absent(i) || Bt3TagTeam_IsOut(i)) {
+            continue;
+        }
+        for (j = i + 1; j < n; j++) {
+            if (!((seq >> j) & 1) && !Bt3TagTeam_Absent(j) && !Bt3TagTeam_IsOut(j) && Bt3TagTeam_Foes(i, j)) {
+                if (trace) {
+                    extern int printf(const char *, ...);
+                    extern s32 BtlChar_GetFrame(void);
+                    printf("bt3: fghit: fight frame %d: frozen 0x%x, fighters 0x%x of connected sequences left out, %s%c",
+                           (int)BtlChar_GetFrame(), (unsigned)frozen, (unsigned)seq,
+                           off ? "no step (BT3_NO_FOREIGNGRAB_HIT, the old rule)" : "the step runs for the others", 10);
+                }
+                return off ? 0 : seq;
+            }
+        }
+    }
+    return 0;
+}
+#endif
+
 /* Runs the fighter-against-fighter pass, or the per-fighter fallback while somebody is frozen. */
 void BtlChars_UpdateCollision(void) {
     s32 i;
     s32 nobodyFrozen = 1;
 
+#ifdef PORT
+    {   /* (part 198, P196_AGARRE_AJENO.md: in Tag Team a connected sequence (a rush / throw / technique that connected)
+           stops only its own fighters, the others fight on (sub-step 6b), but the original rule below ran no step at all
+           while anybody was frozen: the others' blows touched with no damage, measured 5 frames in a 3 vs 3 and 44 frames
+           of a 2 vs 2 COM fight. Now the step runs for the others, with every fighter of a running sequence left out as
+           an absent fighter is: those keep exactly the original frozen frame (no target, no test), and they are shielded
+           from the others anyway (Bt3TagTeam_IsShielded). No hit-stop of its own for such a blow (the user's choice).) */
+        s32 skip = BtlChars_PortForeignSeqSkip();
+        if (skip != 0) {
+            for (i = 0; i < BtlChar_GetCount(); i++) {
+                if ((skip >> i) & 1) {
+                    BtlColl_UpdateFrozen(BtlChar_Get(i)); /* (as the frozen frame: also when a clash / rush ends the step early) */
+                }
+            }
+            gBtlCollPortSkip = skip;
+            BtlBodyHit_Update();
+            BtlColl_Update();
+            gBtlCollPortSkip = 0;
+            return;
+        }
+    }
+#endif
     for (i = 0; i < BtlChar_GetCount(); i++) {
         if (BtlChar_IsFrozen(BtlChar_Get(i))) {
             nobodyFrozen = 0;
