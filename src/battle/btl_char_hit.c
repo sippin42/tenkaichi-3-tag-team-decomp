@@ -8,6 +8,7 @@
 #include "bt3_newmech.h"
 extern s32 BtlChar_GetFrame(void);
 #endif
+#include "bt3_trainer.h" /* (part 206, testing: BT3_TRAINER; read-only observer calls) */
 #endif
 
 /* Fighter hit resolution, 0x1C7B30-0x1CA6D0. The frame flow and the structures are in battle/btl_char_hit.h.
@@ -725,6 +726,11 @@ s32 BtlHit_CheckDodge(HitChr *atk, HitChr *def) {
                 paid = BtlMember_HasKi(def, 20000) != 0;
             }
         }
+#ifdef PORT
+        if ((flags & 1) && BtlHit_GetHitNo(atk) == 0) { /* (part 206: a blow the melee vanish could take; read only) */
+            Bt3Trainer_Contact(BT3T_VANISH, atk, def, done, half);
+        }
+#endif
         if (!done) {
             if (def->dodges > 0) {
                 def->dodges--;
@@ -877,14 +883,23 @@ s32 BtlHit_CheckGuard(HitChr *atk, HitChr *def, s32 *full) {
         def->unkD88 = 0;
         BtlHit_ApplyGuard(atk, def, 8);
         *full = 0;
+        Bt3Trainer_Contact(BT3T_ZC, atk, def, 1, 0); /* (part 206: read only) */
         return 1;
     }
 #endif
     if (BtlChar_GetObj(atk)->hitNo == 0 && (BtlAnim_GetFlags(BtlAnim_GetId(def)) & 0x31) && def->unk1070 > 0) {
         BtlHit_ApplyGuard(atk, def, 8);
         *full = 0;
+#ifdef PORT
+        Bt3Trainer_Contact(BT3T_ZC, atk, def, 1, 0); /* (part 206: the counter Z, guard result 8; read only) */
+#endif
         return 1;
     }
+#ifdef PORT
+    if (BtlChar_GetObj(atk)->hitNo == 0 && (BtlAnim_GetFlags(BtlAnim_GetId(def)) & 0x31)) {
+        Bt3Trainer_Contact(BT3T_ZC, atk, def, 0, 0); /* (part 206: a blow the counter Z could take, window closed) */
+    }
+#endif
     if (guard != 6) {
         if (BtlHit_IsFromBehind(atk, def)) {
             return 0;
@@ -993,8 +1008,16 @@ s32 BtlHit_CheckThrowBreak(HitChr *atk, HitChr *def) {
         BtlCharSnd_PlayCommon(def, 0x44);
         BtlChar_PlayVoice(atk, 0);
         BtlChar_PlayVoice(def, 0x11);
+#ifdef PORT
+        Bt3Trainer_Contact(BT3T_THROW, atk, def, 1, 0); /* (part 206: the throw break; read only) */
+#endif
         return 1;
     }
+#ifdef PORT
+    if ((st & 0x31) && !(st & 0x800) && !BtlHit_IsFromBehind(atk, def)) {
+        Bt3Trainer_Contact(BT3T_THROW, atk, def, 0, 0); /* (part 206: a throw the break could stop, window closed) */
+    }
+#endif
     return 0;
 }
 
@@ -1161,6 +1184,9 @@ s32 BtlHit_CheckRush(void) {
                     BtlCharSnd_PlayCommon(b, 0x44);
                     BtlChar_PlayVoice(a, 0);
                     BtlChar_PlayVoice(b, 0x11);
+#ifdef PORT
+                    Bt3Trainer_Contact(BT3T_RUSH, a, b, 1, 0); /* (part 206: the rush technique broken; read only) */
+#endif
                     continue;
                 }
             } else {
@@ -1175,10 +1201,19 @@ s32 BtlHit_CheckRush(void) {
                     if (BtlMember_HasAbility(b, 0x22)) {
                         BtlMember_AddBlast(b, 100000);
                     }
+#ifdef PORT
+                    Bt3Trainer_Contact(BT3T_RUSH, a, b, 1, 0); /* (part 206: the rush dodged; read only) */
+#endif
                     continue;
                 }
             }
         }
+#ifdef PORT
+        if (BtlChar_IsFree(b) && (BtlChar_TestFlag(a, 0xA5) ? (st & 0x31) && !BtlHit_IsFromBehind(a, b)
+                                                     : (st & 0xB1) && !BtlChar_TestFlag(b, 0x5A))) {
+            Bt3Trainer_Contact(BT3T_RUSH, a, b, 0, 0); /* (part 206: a rush the dodge could take, window closed) */
+        }
+#endif
         if (BtlChar_IsFree(b) && !BtlChar_TestFlag(b, 0x5A)) {
             s32 n0 = 0;
             s32 n1 = 0;

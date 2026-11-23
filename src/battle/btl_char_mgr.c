@@ -1412,6 +1412,12 @@ void BtlChar_RaiseEvents(BtlMgrChr *chr) {
     if (BtlChar_IsFlagRaised(chr, 0xA4)) {
         BtlChar_SetFrameBits(chr, 0x1000000);
     }
+#ifdef PORT
+    {   /* (part 206, testing: BT3_TRAINER, port/src/bt3_trainer.c) the tick's look at the fighters; changes nothing */
+        extern void Bt3Trainer_Tick(void *chr);
+        Bt3Trainer_Tick(chr);
+    }
+#endif
 }
 
 /* When any fighter raised flag 0xF9, resets every fighter for the next round and the 0x2000 effect tasks. */

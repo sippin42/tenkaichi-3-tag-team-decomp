@@ -1740,4 +1740,10 @@ void BtlMove_UpdateDefenseTimers(BtlMoveChr *chr) {
     if (BtlChar_TestFlag(chr, 0x80) && BtlMember_HasAbility(chr, 0x38)) {
         chr->unk106C = 1;
     }
+#ifdef PORT
+    {   /* (part 206, testing: BT3_TRAINER, port/src/bt3_trainer.c) reads the windows just set; changes nothing */
+        extern void Bt3Trainer_Windows(void *chr, int circle, int vanishLen);
+        Bt3Trainer_Windows(chr, on, hp < 0.3f ? 2 : hp < 0.7f ? 3 : 4);
+    }
+#endif
 }

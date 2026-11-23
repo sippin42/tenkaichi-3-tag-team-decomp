@@ -2,6 +2,7 @@
 #include "battle/btl_char_coll.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
+#include "bt3_trainer.h" /* (part 206, testing: BT3_TRAINER; read-only observer calls) */
 /* Phase 1, sub-step 6b: a throw or a rush super that connects pairs its two fighters as each other's target (the PS2
    Tag Team mod's patches 29 / 34): the victim's side of the cinematic takes its rival's animations and scene from
    its own opponent, so with a victim whose opponent was someone else (fighter 3 hit by fighter 0) it did not play its
@@ -1229,8 +1230,16 @@ s32 BtlColl_TryDodge(s32 objId, BtlCollHit *hit) {
             break;
         }
     }
+#ifdef PORT
+    if (free) {
+        Bt3Trainer_Contact(BT3T_SUPER, atk, chr, 1, 0); /* (part 206: dodged through the window; read only) */
+    }
+#endif
         return 1;
     }
+#ifdef PORT
+    Bt3Trainer_Contact(BT3T_SUPER, atk, chr, 0, 0); /* (part 206: a power the dodge could take, window closed) */
+#endif
     }
     return 0;
 }
@@ -1282,6 +1291,11 @@ s32 BtlColl_TryDeflect(s32 objId, BtlCollHit *hit) {
             }
         }
     }
+#ifdef PORT
+    if (BtlChar_TestFlag(chr, 0x41) && !(BtlParam_GetFlags(chr) & 2)) {
+        Bt3Trainer_Contact(BT3T_DEFLECT, NULL, chr, perfect, 0); /* (part 206: a ki blast the perfect deflect could take) */
+    }
+#endif
     if (!perfect) {
         switch (hit->atk->kind) {
         case 0:
