@@ -982,14 +982,31 @@ void CharRef_Term(void) {
  *   BT3_VIEW4_TEST=all[,from,to] | burst,frames | cycles,n | pool   scripted measurements; the program then exits
  *   BT3_VIEW4_STATS=n         a stats line every n frames (0 = only the scripted ones)   BT3_VIEW4_TRACE=0  no load lines
  *   BT3_VIEW4_EXIT=0          after a scripted test, back to the main menu instead of exiting
- *   BT3_VIEW4_YAW=deg         the models turned from the start (what the right stick does)
+ *   BT3_VIEW4_YAW=deg         MY model turned from the start (what the right stick does; part 201: only mine, drawing only)
+ *   BT3_VIEW4_TAUNT=0         (part 201) no taunt on a new model (to measure the load without it; default 1)
  * Keys (controller 1 / keyboard): left / right = character of the chosen slot, up / down = choose the slot, L1 / R1 =
- * costume, X = dim mode, square = 2D panel, circle = backdrop, right stick = turn the models, triangle = leave.
+ * costume, X = dim mode, square = 2D panel, circle = backdrop, right stick = turn MY model (part 201), triangle = leave.
+ * (part 201) Every new model (a character change, the four on entering) plays its taunt once (battle motion 0x185 of its
+ * first animation file: only that motion, read by the port and decoded into the port's region, V4_LoadTaunt),
+ * then its resting animation in a loop again, blended in over 0.2 s.
  * =================================================================================================================== */
 #define V4_HOST __attribute__((section(".porthst")))
 #define V4_MAX 16
 #define V4_CHARAS 161
 #define V4_MODEL_SIZE 0xCE000 /* CHRVIEW_MODEL_SIZE: the largest model file is 841,984 bytes */
+/* (part 201) the taunt: battle motion 0x185 (action 0x43, btl_act_c.c), entry 0x186 of the character's first battle
+   animation file 0x598 + id x 10 (BtlObj_BindTables: anims[i] = entry i + 1), byte-pair packed (Bpe_Decode); decoded
+   into a buffer of the fighters' decode size (BOBJ_WORK_LAYER_SIZE) */
+#define V4_TAUNT 0x185
+/* the object's animation player (BobjObj.anim): 0xB40 in the console's object, 0xA0 further on in the port's (its
+   draw state grew by two views, bobj_a.h); its fields: layer[0].data + 0, .length + 4, .id + 8, .cursor + 0xA,
+   manual + 0x130, mode + 0x134, frame + 0x138, prevFrame + 0x13C, step + 0x140 */
+#define V4_AP (0xB40 + 0xA0)
+#define V4_TAUNT_SIZE 0xC000
+extern long Port_GameFileSize(int id);
+extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes); /* plat_file.c */
+extern void *Bpe_Decode(void *src, void *dst, s32 *rawSize);
+extern void BtlObjAnim_StartBlend(u8 *obj, f32 seconds);
 #define V4_OBJ_POS(o) ((f32 *)((o) + 0x950))
 #define V4_OBJ_ROT(o) ((f32 *)((o) + 0x960))
 #define V4_OBJ_SCALE(o) (*(f32 *)((o) + 0xA20))
@@ -1070,10 +1087,14 @@ typedef struct V4Slot {
     u32 buf;             /* its model buffer */
     V4Res res;
     s32 failed;          /* the last load could not be made (no memory / no object) */
+    u32 taunt;           /* (part 201) its taunt, decoded (port view region), 0 none */
+    s32 tauntOn;         /* the taunt is playing: at its end the resting animation again */
+    s32 tauntF0;         /* the viewer frame it started */
 } V4Slot;
 
 typedef struct V4 {
     s32 n, me, dim, dimk, panel, stage, wide3d, steps, hide, heap, stats, trace;
+    s32 taunt;       /* (part 201) the taunt on a new model (BT3_VIEW4_TAUNT=0: not, to measure) */
     s32 camY, pitch; /* (part 194) the camera's height over the floor, its pitch down in degrees (V4_PITCH_AIM: aimed) */
     s32 lay[8];
     f32 yaw; /* the models' turn (right stick) */
@@ -1082,6 +1103,8 @@ typedef struct V4 {
     /* the loader: one model at a time */
     s32 lq, lst, lcount, lchara, lcos, lobj, lrr, lf0;
     u32 lbuf, lt0, lread, lcreate;
+    u32 ltaunt, ltauntUs; /* (part 201) the decoded taunt of the model being loaded, the time to read and decode it */
+    s32 lanimBytes, ltauntPacked, ltauntBytes, ltauntTried;
     s32 lnodes, lfaces, lshadows; /* what the new model took of the pools */
     V4Res lres;
     s32 frame, leave;
@@ -1194,7 +1217,7 @@ static void V4_PlaceXZ(s32 q, s32 back, f32 *x, f32 *z) {
 
 /* (part 194) The objects stand where they stood in part 193 whoever looks (leaders in front, partners behind: the
    game's state, the same for every "me"); where the order by who looks puts another one in front, the two of my team
-   are moved for the drawing only (V4_Shift). */
+   are moved for the drawing only (V4_Present). */
 static void V4_Place(s32 q, u8 *obj, s32 chara) {
     f32 *pos = V4_OBJ_POS(obj);
     f32 *rot = V4_OBJ_ROT(obj);
@@ -1231,7 +1254,7 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
     pos[2] = z;
     pos[3] = 1.0f;
     rot[0] = 0.0f;
-    rot[1] = turn + sV4.yaw;
+    rot[1] = turn; /* (part 201: the right stick's turn is drawing only, V4_Present) */
     rot[2] = 0.0f;
     V4_OBJ_SCALE(obj) = scale;
     BtlObjXf_Update(obj);
@@ -1239,52 +1262,123 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
 
 /* (part 194) Drawing only: the objects whose place by who looks is not their place in the state (on my team when I
    am the partner: me to the front, my leader to the back) are moved along the floor between building the draw list
-   and drawing, every node's world matrix (and its parent's), the object's matrix and root position; the exact bytes
-   are kept here and written back right after the drawing (as the dimming's colour), so the state is the same for
-   every "me". The move is a translation only: the turn of a place depends on its side, never on front / back. */
+   and drawing; the exact bytes are kept here and written back right after the drawing (as the dimming's colour), so
+   the state is the same for every "me". (part 201) The right stick's turn is drawing only too, and only MY character
+   turns: every node's world matrix and its parent's, the object's matrix, inverse and root position multiplied by
+   Q = a turn about the vertical through the object's place and the move to its drawn place (V4_TurnMove). */
 #define V4_SHIFT_MAX 400
 extern void *BtlObj_GetNode(void *obj, s32 node);
 static struct {
     f32 *at;
-    f32 v[4];
+    f32 v[16];
+    s32 n;
 } sV4Shift[V4_SHIFT_MAX] V4_HOST;
 static s32 sV4ShiftN V4_HOST;
+static u8 sV4XfSave[4][0xF0] V4_HOST; /* the object transforms (BtlObj + 0x950) changed for the drawing */
+static u8 *sV4XfObj[4] V4_HOST;
+static s32 sV4XfN V4_HOST;
 
-static void V4_ShiftRow(f32 *row, f32 dx, f32 dz) {
+static s32 V4_Keep(f32 *at, s32 n) {
     s32 k;
     if (sV4ShiftN >= V4_SHIFT_MAX) {
-        return;
+        return 0;
     }
-    sV4Shift[sV4ShiftN].at = row;
-    for (k = 0; k < 4; k++) {
-        sV4Shift[sV4ShiftN].v[k] = row[k];
+    sV4Shift[sV4ShiftN].at = at;
+    sV4Shift[sV4ShiftN].n = n;
+    for (k = 0; k < n; k++) {
+        sV4Shift[sV4ShiftN].v[k] = at[k];
     }
     sV4ShiftN++;
-    row[0] += dx;
-    row[2] += dz;
+    return 1;
 }
 
-static void V4_Shift(void) {
+/* m = m x q (row vectors, 4 x 4); rows = 1 for a point (x, y, z, 1) */
+static void V4_MulInPlace(f32 *m, const f32 *q, s32 rows) {
+    s32 i, j, k;
+    for (i = 0; i < rows; i++) {
+        f32 r[4];
+        for (j = 0; j < 4; j++) {
+            f32 a = 0.0f;
+            for (k = 0; k < 4; k++) {
+                a += m[i * 4 + k] * q[k * 4 + j];
+            }
+            r[j] = a;
+        }
+        for (j = 0; j < 4; j++) {
+            m[i * 4 + j] = r[j];
+        }
+    }
+}
+
+/* q = T(-from) x Ry(yaw) x T(to), row vectors (p' = p x q): a turn about the vertical through `from`, then moved to `to` */
+static void V4_TurnMove(f32 *q, const f32 *from, f32 yaw, const f32 *to) {
+    f32 c = cosf(yaw), sn = sinf(yaw);
+    s32 k;
+    for (k = 0; k < 16; k++) {
+        q[k] = 0.0f;
+    }
+    q[0] = c;
+    q[2] = -sn;
+    q[5] = 1.0f;
+    q[8] = sn;
+    q[10] = c;
+    q[12] = -(from[0] * c + from[2] * sn) + to[0];
+    q[13] = to[1] - from[1];
+    q[14] = -(-from[0] * sn + from[2] * c) + to[2];
+    q[15] = 1.0f;
+}
+
+/* No game function is called here (part 201: BtlObjXf_Update would have left its VU0 scratch registers, which are
+   part of the game's state, different for every "me"): plain C on the object's matrices, all written back after. */
+static void V4_Present(void) {
     s32 q;
     sV4ShiftN = 0;
+    sV4XfN = 0;
     for (q = 0; q < 4 && q < sV4.n; q++) {
         u8 *o, *bone;
-        f32 x0, z0, x1, z1, dx, dz;
-        if (sV4.slot[q].obj < 0 || V4_IsBack(q) == ((q & 2) != 0)) {
+        f32 x0, z0, x1, z1, from[3], to[3], qm[16], qi[16], yaw;
+        s32 moved, turned;
+        if (sV4.slot[q].obj < 0) {
+            continue;
+        }
+        moved = V4_IsBack(q) != ((q & 2) != 0);
+        turned = q == sV4.me && sV4.yaw != 0.0f;
+        if ((!moved && !turned) || sV4XfN >= 4) {
             continue;
         }
         o = BtlObj_Get(sV4.slot[q].obj);
         V4_PlaceXZ(q, (q & 2) != 0, &x0, &z0);
         V4_PlaceXZ(q, V4_IsBack(q), &x1, &z1);
-        dx = x1 - x0;
-        dz = z1 - z0;
-        V4_ShiftRow((f32 *)(o + 0x9D0), dx, dz); /* xf.mtx row 3 */
-        V4_ShiftRow((f32 *)(o + 0x970), dx, dz); /* xf.rootPos */
+        yaw = turned ? sV4.yaw : 0.0f;
+        from[0] = ((f32 *)(o + 0x9A0))[12]; /* the object's place, as its matrix has it */
+        from[1] = ((f32 *)(o + 0x9A0))[13];
+        from[2] = ((f32 *)(o + 0x9A0))[14];
+        to[0] = from[0] + (x1 - x0);
+        to[1] = from[1];
+        to[2] = from[2] + (z1 - z0);
+        V4_TurnMove(qm, from, yaw, to);
+        V4_TurnMove(qi, to, -yaw, from);
+        sV4XfObj[sV4XfN] = o;
+        memcpy(sV4XfSave[sV4XfN], o + 0x950, 0xF0); /* the transform, written back after the drawing */
+        sV4XfN++;
+        V4_MulInPlace((f32 *)(o + 0x9A0), qm, 4); /* xf.mtx = mtx x q */
+        {   /* xf.inv = q^-1 x inv */
+            f32 t[16];
+            memcpy(t, qi, sizeof(t));
+            V4_MulInPlace(t, (f32 *)(o + 0x9E0), 4);
+            memcpy(o + 0x9E0, t, sizeof(t));
+        }
+        ((f32 *)(o + 0x970))[3] = 1.0f; /* xf.rootPos */
+        V4_MulInPlace((f32 *)(o + 0x970), qm, 1);
         for (bone = *(u8 **)(o + 0x44); bone != NULL;) { /* the skeleton records, as BtlObjPose_CalcMatrices walks them */
             u8 *part = (u8 *)BtlObj_GetNode(o, *(u16 *)(bone + 0x0A));
             if (part != NULL) {
-                V4_ShiftRow((f32 *)(part + 0x40), dx, dz); /* mtx row 3 */
-                V4_ShiftRow((f32 *)(part + 0x80), dx, dz); /* parent row 3 */
+                if (V4_Keep((f32 *)(part + 0x10), 16)) { /* mtx */
+                    V4_MulInPlace((f32 *)(part + 0x10), qm, 4);
+                }
+                if (V4_Keep((f32 *)(part + 0x50), 16)) { /* parent */
+                    V4_MulInPlace((f32 *)(part + 0x50), qm, 4);
+                }
             }
             if (*(u16 *)(bone + 0x06) != 0) {
                 break;
@@ -1297,11 +1391,15 @@ static void V4_Shift(void) {
 static void V4_Unshift(void) {
     s32 i, k;
     for (i = sV4ShiftN - 1; i >= 0; i--) {
-        for (k = 0; k < 4; k++) {
+        for (k = 0; k < sV4Shift[i].n; k++) {
             sV4Shift[i].at[k] = sV4Shift[i].v[k];
         }
     }
     sV4ShiftN = 0;
+    for (i = sV4XfN - 1; i >= 0; i--) {
+        memcpy(sV4XfObj[i] + 0x950, sV4XfSave[i], 0xF0);
+    }
+    sV4XfN = 0;
 }
 
 /* (part 194) The camera raised: x 0, at the layout's distance along the floor (camDist x cos pitch = 47.9 by default)
@@ -1342,6 +1440,60 @@ static void V4_Camera(void) {
            (int)sV4.me);
 }
 
+/* (part 201) The taunt of a character, without reading its whole animation file (1 MB: +2-3 ms a model, measured) nor
+   the game's file queue: two words of the file's offset table (entries 0x186 / 0x187), then only the packed motion,
+   read by the port straight from the file into a buffer of the port; decoded into a buffer of the port's region
+   (V4_TAUNT_SIZE). None when the character has no such file or entry, or the motion is larger than the buffer. */
+static u8 sV4Pack[V4_TAUNT_SIZE] V4_HOST;
+
+static void V4_LoadTaunt(s32 chara) {
+    s32 id = chara * 10 + 0x598;
+    u32 off[2], t0 = Port_ViewUs();
+    s32 packed, raw;
+
+    sV4.ltaunt = 0;
+    sV4.ltauntPacked = sV4.ltauntBytes = 0;
+    if (!sV4.taunt) {
+        sV4.ltauntUs = 0;
+        return;
+    }
+    sV4.lanimBytes = (s32)Port_GameFileSize(id);
+    if (sV4.lanimBytes <= 0 ||
+        Port_GameFileReadAt(id, (V4_TAUNT + 1) * 4, off, 8) != 8 || off[1] == off[0]) {
+        sV4.ltauntUs = Port_ViewUs() - t0;
+        return;
+    }
+    packed = (s32)(off[1] - (off[0] >> 2 << 2));
+    sV4.ltauntPacked = packed;
+    if (packed <= 8 || packed > V4_TAUNT_SIZE || Port_GameFileReadAt(id, off[0] >> 2 << 2, sV4Pack, packed) != packed) {
+        sV4.ltauntUs = Port_ViewUs() - t0;
+        return;
+    }
+    raw = *(s32 *)sV4Pack;
+    if (raw > 0 && raw <= V4_TAUNT_SIZE && *(s32 *)(sV4Pack + 4) <= packed - 8) {
+        sV4.ltaunt = Port_ViewAlloc(V4_TAUNT_SIZE);
+        if (sV4.ltaunt != 0) {
+            Bpe_Decode(sV4Pack, (void *)sV4.ltaunt, &raw);
+            sV4.ltauntBytes = raw;
+        }
+    } else {
+        sV4.ltauntBytes = -raw; /* (larger than the buffer: no taunt, reported) */
+    }
+    sV4.ltauntUs = Port_ViewUs() - t0;
+}
+
+/* (part 201) Starts a decoded motion on the object's layer 0 once, as BtlObjAnim_PlayModel does for the model's own. */
+static void V4_PlayTaunt(u8 *o, u32 data) {
+    *(u32 *)(o + V4_AP + 0x000) = data;                  /* anim.layer[0].data */
+    *(f32 *)(o + V4_AP + 0x004) = (f32)((u16 *)data)[1]; /* .length = data->length */
+    *(u16 *)(o + V4_AP + 0x008) = V4_TAUNT;              /* .id */
+    memset(o + V4_AP + 0x00A, 0, 0x98 - 0x0A);           /* .cursor[] */
+    *(u32 *)(o + V4_AP + 0x134) = 1;                     /* anim.mode = BOBJ_PLAY_ONCE */
+    *(f32 *)(o + V4_AP + 0x138) = 0.0f;                  /* anim.frame */
+    *(f32 *)(o + V4_AP + 0x13C) = 0.0f;                  /* anim.prevFrame */
+    /* (anim.step stays the viewer's: 1 a blank = a fight's speed, 2 a fight frame of 2 blanks) */
+}
+
 /* One frame of the loader: up to `steps` steps (choosing, reading, creating); the hidden frames count once a frame. */
 static void V4_Load(void) {
     s32 step;
@@ -1373,6 +1525,9 @@ static void V4_Load(void) {
             sV4.lf0 = sV4.frame;
             sV4.lt0 = Port_ViewUs();
             sV4.lread = sV4.lcreate = 0;
+            sV4.ltaunt = sV4.ltauntUs = 0; /* (part 201) the taunt: read in the first hidden frame */
+            sV4.ltauntTried = 0;
+            sV4.lanimBytes = sV4.ltauntPacked = sV4.ltauntBytes = 0;
             sV4.lbuf = V4_AllocBuf();
             if (sV4.lbuf == 0) {
                 printf("bt3: view4: slot %d: no memory for a model buffer (chara %d)\n", (int)sV4.lq, (int)sV4.lchara);
@@ -1434,6 +1589,12 @@ static void V4_Load(void) {
         }
         break; /* the hidden frames start with the next frame */
     }
+    if (sV4.lst == 3 && sV4.lf0 != sV4.frame && !sV4.ltauntTried) {
+        /* (part 201) the new model's taunt, in the first of its hidden frames: not in the frame (and the time) of the
+           model's own read and creation */
+        V4_LoadTaunt(sV4.lchara);
+        sV4.ltauntTried = 1;
+    }
     if (sV4.lst == 3 && sV4.lf0 != sV4.frame && sV4.lcount++ >= sV4.hide - 1) {
         V4Slot *s = &sV4.slot[sV4.lq];
         u8 *o = BtlObj_Get(sV4.lobj);
@@ -1442,6 +1603,15 @@ static void V4_Load(void) {
         if (s->obj >= 0) {
             BtlObj_Destroy(s->obj);
             V4_FreeBuf(s->buf);
+        }
+        V4_FreeBuf(s->taunt);
+        s->taunt = sV4.ltaunt;
+        sV4.ltaunt = 0;
+        s->tauntOn = 0;
+        if (s->taunt != 0) { /* (part 201) the new character's taunt, once; then its resting animation again */
+            V4_PlayTaunt(o, s->taunt);
+            s->tauntOn = 1;
+            s->tauntF0 = sV4.frame;
         }
         if (sV4.loads == 0) {
             StgAmb_Init(); /* (as ChrView does once a model is shown: the backdrop's ambient light) */
@@ -1462,13 +1632,15 @@ static void V4_Load(void) {
         }
         if (sV4.trace) {
             printf("bt3: view4: load slot %d chara %d cos %d file %d bytes %d: shown after %d frames, read %u us, create %u us; "
-                   "took nodes %d faces %d shadows %d; objs %d, free nodes %d faces %d shadows %d; table distance x100 %d; object %d at %08X\n",
+                   "took nodes %d faces %d shadows %d; objs %d, free nodes %d faces %d shadows %d; table distance x100 %d; object %d at %08X; "
+                   "animation file %d bytes, taunt %d packed / %d bytes (%d frames), read and decoded in %u us\n",
                    (int)sV4.lq, (int)c, (int)sV4.lcos,
                    (int)(c * 10 + sV4.lcos + 0x590), (int)sV4.lres.size, (int)(sV4.frame - sV4.lf0), sV4.lread, sV4.lcreate,
                    (int)sV4.lnodes, (int)sV4.lfaces, (int)sV4.lshadows,
                    (int)BtlObj_GetCount(), (int)BtlObjPoolE0_GetFreeCount(), (int)BtlObjPool70_GetFreeCount(),
                    (int)BtlObjPool3_GetFreeCount(), (int)(*(f32 *)((u8 *)ChrView_GetCharaInfo(c) + 0x34) * 100.0f),
-                   (int)sV4.lobj, (unsigned)(u32)o);
+                   (int)sV4.lobj, (unsigned)(u32)o, (int)sV4.lanimBytes, (int)sV4.ltauntPacked,
+                   (int)sV4.ltauntBytes, s->taunt != 0 ? (int)((u16 *)s->taunt)[1] : 0, sV4.ltauntUs);
         }
         sV4.lst = 0;
     }
@@ -1492,9 +1664,21 @@ static void V4_Draw3D(void) {
     } else {
         gBtlStage[2] |= 1;
     }
-    for (q = 0; q < sV4.n; q++) { /* places (and the right stick's turn) before the poses are computed */
-        if (sV4.slot[q].obj >= 0) {
-            V4_Place(q, BtlObj_Get(sV4.slot[q].obj), sV4.slot[q].shown);
+    for (q = 0; q < sV4.n; q++) { /* places before the poses are computed */
+        V4Slot *s = &sV4.slot[q];
+        if (s->obj >= 0) {
+            u8 *o = BtlObj_Get(s->obj);
+            V4_Place(q, o, s->shown);
+            if (s->tauntOn && *(u32 *)(o + V4_AP + 0x134) == 0) { /* (part 201) the taunt is over (BOBJ_PLAY_NONE): resting again */
+                if (sV4.trace) {
+                    printf("bt3: view4: slot %d chara %d: taunt over after %d frames (length %d, step x100 %d)\n",
+                           (int)q, (int)s->shown, (int)(sV4.frame - s->tauntF0), (int)*(f32 *)(o + V4_AP + 0x004),
+                           (int)(*(f32 *)(o + V4_AP + 0x140) * 100.0f));
+                }
+                BtlObjAnim_StartBlend(o, 0.2f);
+                BtlObjAnim_PlayModel(o, 7, 2);
+                s->tauntOn = 0;
+            }
         }
     }
     if (sV4.lst == 3) {
@@ -1535,7 +1719,7 @@ static void V4_Draw3D(void) {
     Gfx_MarkPass(3);
     StgFx_DrawPreNoCheck();
     Gfx_MarkPass(2);
-    V4_Shift();
+    V4_Present();
     BtlObjDraw_Draw();
     V4_Unshift();
     Gfx_MarkPass(0);
@@ -1569,6 +1753,17 @@ static void V4_Stats(const char *what) {
            (int)BtlObjPoolE0_GetFreeCount(), (int)sV4.minE0, (int)BtlObjPool70_GetFreeCount(), (int)sV4.min70,
            (int)BtlObjPool3_GetFreeCount(), (int)sV4.min3, sV4.maxLoadUs, sV4.over16,
            sV4.drawN ? sV4.drawSum / sV4.drawN : 0, sV4.drawMax, sV4.drawN ? sV4.frameUs / sV4.drawN : 0);
+    {   /* (part 201) the slots' animations: id, frame / length, mode, step */
+        s32 q;
+        for (q = 0; q < 4 && q < sV4.n; q++) {
+            if (sV4.slot[q].obj >= 0) {
+                u8 *o = BtlObj_Get(sV4.slot[q].obj);
+                printf("bt3: view4: anim slot %d: id %d frame x100 %d of %d, mode %d, step x100 %d, taunt %d, manual %d\n", (int)q,
+                       (int)*(u16 *)(o + V4_AP + 0x008), (int)(*(f32 *)(o + V4_AP + 0x138) * 100.0f), (int)*(f32 *)(o + V4_AP + 0x004),
+                       (int)*(u32 *)(o + V4_AP + 0x134), (int)(*(f32 *)(o + V4_AP + 0x140) * 100.0f), (int)sV4.slot[q].tauntOn, (int)*(s32 *)(o + V4_AP + 0x130));
+            }
+        }
+    }
     V4_HeapLine(what);
 }
 
@@ -1675,6 +1870,7 @@ static void V4_Begin(s32 cycle) {
     sV4.n = sV4.n < 1 ? 1 : sV4.n > V4_MAX ? V4_MAX : sV4.n;
     sV4.me = V4_Env("BT3_VIEW4_ME", 0) & 3;
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
+    sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
     sV4.pitch = V4_Env("BT3_VIEW4_PITCH", V4_PITCH_AIM);
     sV4.dim = V4_Env("BT3_VIEW4_DIM", 1);
     sV4.dimk = V4_Env("BT3_VIEW4_DIMK", 50);
@@ -1738,6 +1934,8 @@ static void V4_End(void) {
     } else if (sV4.lst == 3) {
         BtlObj_Destroy(sV4.lobj);
         V4_FreeBuf(sV4.lbuf);
+        V4_FreeBuf(sV4.ltaunt);
+        sV4.ltaunt = 0;
     }
     sV4.lst = 0;
     for (q = 0; q < V4_MAX; q++) {
@@ -1747,6 +1945,9 @@ static void V4_End(void) {
             V4_FreeBuf(s->buf);
             s->obj = -1;
         }
+        V4_FreeBuf(s->taunt);
+        s->taunt = 0;
+        s->tauntOn = 0;
     }
     StgAmb_Term();
 }
