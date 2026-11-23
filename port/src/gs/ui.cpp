@@ -159,6 +159,23 @@ extern "C" int PortTas_MovieIsLab(int i), PortTas_MoviePlay(int i); // (part 195
 extern "C" int PortTas_PlayInfo(int *blanks, int *total, int *rerec, int *oos, char *name, int size);
 extern "C" int PortTas_PlayLine(char *text, int size, int *oos);
 extern "C" void PortTas_PlayStop(void);
+// (part 209, TAS_SAVESTATES_RECON.md "Parte 209") While a Lab movie plays, the settings of this window that can change
+// what the game computes or reads are read-only (greyed) and say "Not while a Lab movie plays": the rules (Tech, Quick
+// saving, Unlock everything, the main menu's Dragon Net Battle entry), the controls (bindings, controller, deadzones,
+// Reset to defaults, the clash option, the Tag Team test controllers), the aspect ratio (the fight's camera) and the
+// online window. The picture, the sound, the interface and the pace stay free. Always 0 with the Lab tools off / online.
+extern "C" int PortTas_SettingsLocked(void);
+extern "C" void PortTas_Say(const char *text); // (the Lab's yellow line, as F5 / F7 say it)
+static bool sLabLock; // ... read once per frame where the windows are built
+static void lab_lock_line(void) { // the window's line while it is so (red, as the Lab panel's refusals)
+    if (sLabLock) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+        ImGui::TextWrapped("Not while a Lab movie plays: the settings that change the game are greyed until it ends "
+                           "(Lab panel: Stop). Picture, sound and speed can still be changed.");
+        ImGui::PopStyleColor();
+        ImGui::Separator();
+    }
+}
 extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the Data Center's replay list, its Tag Team page)
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
@@ -924,6 +941,9 @@ static void build_net(void) {
             Port_SettingsWrite();
         }
         ImGui::Spacing();
+        sLabLock = PortTas_SettingsLocked() != 0; // (part 209: no session starts while a Lab movie plays)
+        lab_lock_line();
+        ImGui::BeginDisabled(sLabLock);
         if (ImGui::BeginTabBar("net")) {
             // BT3_UI_NET_TAB=host|quick|join (testing, with BT3_UI_OPEN=9): the online screen opens on that tab
             static const char *firstTab = getenv("BT3_UI_NET_TAB");
@@ -1084,6 +1104,7 @@ static void build_net(void) {
                 const char *said = MenuTranslation_PortText(PORT_TEXT_LOBBY_JOINED);
                 Port_UiNotice(said != NULL ? said : "You are in the lobby. Its screen opens from the main menu (Tenkaichi Budokai Online).");
                 set_open(false);
+                ImGui::EndDisabled(); // (part 209)
                 ImGui::End();
                 return;
             }
@@ -1156,6 +1177,7 @@ static void build_net(void) {
                     const char *said = MenuTranslation_PortText(PORT_TEXT_LOBBY_JOINED);
                     Port_UiNotice(said != NULL ? said : "You are in the lobby. Its screen opens from the main menu (Tenkaichi Budokai Online).");
                     set_open(false);
+                    ImGui::EndDisabled(); // (part 209)
                     ImGui::End();
                     return;
                 }
@@ -1166,6 +1188,7 @@ static void build_net(void) {
                 }
             }
         }
+        ImGui::EndDisabled(); // (part 209)
         ImGui::Spacing();
         ImGui::TextDisabled("In a match both players get the same roster, with everything unlocked, and your own save is");
         ImGui::TextDisabled("left alone. When the match ends everyone is back on the lobby's page.");
@@ -1184,6 +1207,10 @@ void Ui_Toggle(void) {
 }
 
 static void bind(int value) {
+    if (sCapAction < PORT_ACTIONS && PortTas_SettingsLocked()) { // (part 209: a player's binding, while a Lab movie plays)
+        PortTas_Say("Not while a Lab movie plays");
+        return;
+    }
     if (sCapAction == PORT_ACTIONS) { // the row "Open this window"
         if (sCapKind == 1) {
             *PortInput_OverlayKey() = value > 0 ? value : SDL_SCANCODE_F1; // (cleared = F1 again: a keyboard always has a way in)
@@ -1420,7 +1447,8 @@ int Ui_Event(const SDL_Event *ev) {
         ImGui_ImplSDL3_ProcessEvent(ev);
         return 0;
     }
-    if (!sOpen && !sQuit && !sChat && PortInput_TboEvent(ev)) { // typed on a keypad of Tenkaichi Budokai Online
+    // (part 209: not while a Lab movie plays: the keypad is the game's screen, which the movie's reads work)
+    if (!sOpen && !sQuit && !sChat && !PortTas_SettingsLocked() && PortInput_TboEvent(ev)) { // typed on a keypad of Tenkaichi Budokai Online
         return 1;
     }
     if (sQuit && PortQuit_Active()) { // game dialog: keyboard and controller operate its native Yes / No plates
@@ -1550,12 +1578,14 @@ static void video_tab(PortVideo &v) {
     for (int i = 1; i < (int)(sizeof(aspects) / sizeof(aspects[0])); i++) {
         if (abs(aspects[i].milli - v.aspectMilli) < abs(aspects[best].milli - v.aspectMilli)) { best = i; }
     }
+    ImGui::BeginDisabled(sLabLock); // (part 209: the fight's camera and effects are the game's state)
     if (ImGui::BeginCombo("Aspect ratio", aspects[best].name)) {
         for (int i = 0; i < (int)(sizeof(aspects) / sizeof(aspects[0])); i++) {
             if (ImGui::Selectable(aspects[i].name, i == best)) { v.aspectMilli = aspects[i].milli; }
         }
         ImGui::EndCombo();
     }
+    ImGui::EndDisabled();
     ImGui::SetItemTooltip("Wider than 4:3 shows more of the fight to the sides. Menus are stretched.");
     if (ImGui::BeginCombo("2D filtering", v.smooth2d ? "Smooth" : "Sharp (console)")) {
         if (ImGui::Selectable("Sharp (console)", !v.smooth2d)) { v.smooth2d = 0; }
@@ -2014,10 +2044,12 @@ static void misc_tab(void) {
     ImGui::SetItemTooltip("The pointer is hidden over the game and shown in this window, the online windows, the\n"
                           "question before the game closes and while a chat line is typed.");
     bool quickSave = Port_Setting("save_quick", 1) != 0;
+    ImGui::BeginDisabled(sLabLock); // (part 209: the game's memory card pages or not)
     if (ImGui::Checkbox("Quick saving", &quickSave)) {
         Port_SettingSave("save_quick", quickSave);
         Port_SettingsWrite();
     }
+    ImGui::EndDisabled();
     ImGui::SetItemTooltip("Save and load without the memory card pages: no question, no waiting, a small card in the\n"
                           "corner while it saves, and the save loaded at start without a page. Load in the options\n"
                           "still asks first, then loads at once. A missing card, a full card or a failed save is\n"
@@ -2068,17 +2100,19 @@ static void online_tab(void) {
     if (ImGui::CollapsingHeader("Advanced")) {
         ImGui::TextWrapped("Dragon Net Battle is the first online window of this port. Tenkaichi Budokai Online (the main "
                            "menu) does everything it does: lobbies by code or by address, and quick matches.");
-        ImGui::BeginDisabled(Port_NetActive() != 0);
+        ImGui::BeginDisabled(Port_NetActive() != 0 || sLabLock); // (part 209: no session while a Lab movie plays)
         if (ImGui::Button("Open Dragon Net Battle")) {
             gPortNetMenuRequest = 1; // (opened in place of this window at the next frame: frame_build)
             set_open(false);
         }
         ImGui::EndDisabled();
         bool listed = Port_Setting("net_dnb_menu", 0) != 0;
+        ImGui::BeginDisabled(sLabLock); // (part 209: an entry more in the game's main menu)
         if (ImGui::Checkbox("List Dragon Net Battle in the main menu", &listed)) {
             Port_SettingSave("net_dnb_menu", listed ? 1 : 0);
             Port_SettingsWrite();
         }
+        ImGui::EndDisabled();
         ImGui::SetItemTooltip("Shows the entry beside Tenkaichi Budokai Online the next time the main menu is opened.");
     }
 }
@@ -2226,6 +2260,7 @@ static void tech_tab(void) {
                        "play, so they are off by default. They apply from the next fight, offline only: online matches and "
                        "replays always use the game's original rules.");
     ImGui::Spacing();
+    ImGui::BeginDisabled(sLabLock); // (part 209: the next fight's rules)
     bool z = Port_Setting("tech_zcounter2", 0) != 0;
     if (ImGui::Checkbox("Z Counter fix", &z)) {
         Port_SettingSave("tech_zcounter2", z);
@@ -2244,6 +2279,7 @@ static void tech_tab(void) {
                           "stop the dash one frame before the next smash blast is ready, breaking the chain. With this,\n"
                           "that one stop waits one frame, only when the next smash blast is exactly one frame away.\n"
                           "Ki costs, timing (six frames) and priorities stay the original ones.");
+    ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("From the community's \"BT3 PS2 Port Gameplay Source\" v0.3.1 (Z Counter 2 v0.9.0, Bombardment v2.2).");
@@ -2281,9 +2317,11 @@ static void cheats_tab(void) {
     ImGui::TextWrapped("It also empties your records list, and it becomes permanent the next time the game saves. "
                        "Use it after your save has been loaded (from the main menu on).");
     ImGui::Spacing();
+    ImGui::BeginDisabled(sLabLock); // (part 209: it changes the save in memory)
     if (ImGui::Button("Unlock everything...")) {
         ImGui::OpenPopup("Unlock everything?");
     }
+    ImGui::EndDisabled();
     if (gPortUnlockDone) {
         ImGui::SameLine();
         ImGui::TextUnformatted("Done.");
@@ -2291,10 +2329,12 @@ static void cheats_tab(void) {
     if (ImGui::BeginPopupModal("Unlock everything?", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("Your records list will be emptied. This cannot be undone once the game saves.");
         ImGui::Spacing();
+        ImGui::BeginDisabled(sLabLock); // (part 209: a movie started while the question was up)
         if (ImGui::Button("Unlock", ImVec2(U(140.0f), 0.0f))) {
             gPortUnlockAll = 1;
             ImGui::CloseCurrentPopup();
         }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(U(140.0f), 0.0f))) {
             ImGui::CloseCurrentPopup();
@@ -2361,10 +2401,12 @@ static void sticks_panel(int player) {
         }
         ImGui::SetNextItemWidth(U(100.0f));
         snprintf(label, sizeof(label), "Deadzone##%d", s);
+        ImGui::BeginDisabled(sLabLock); // (part 209)
         ImGui::SliderInt(label, &dead[s], -1, PORT_DEADZONE_MAX, dead[s] < 0 ? "Original" : "%d%%", ImGuiSliderFlags_AlwaysClamp);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
             PortInput_Save();
         }
+        ImGui::EndDisabled();
         ImGui::SetItemTooltip("How far the stick has to be moved before the game is told anything (the shaded middle).\n"
                               "Original: the game's own, 39%% for left / right and for up / down separately, a square.\n"
                               "0%% to 90%%: a round one of that size instead; from its edge the value grows evenly\n"
@@ -2435,6 +2477,7 @@ static void controls_tab(void) {
     } else {
         snprintf(label, sizeof(label), "Controller %d (not connected)", *slot + 1);
     }
+    ImGui::BeginDisabled(sLabLock); // (part 209: the controller and Reset to defaults)
     ImGui::SetNextItemWidth(U(300.0f));
     if (ImGui::BeginCombo("Controller", label)) {
         if (ImGui::Selectable("None", *slot < 0)) { *slot = -1; PortInput_Save(); }
@@ -2454,6 +2497,7 @@ static void controls_tab(void) {
         PortInput_ResetDefaults(player);
         PortInput_Save();
     }
+    ImGui::EndDisabled();
     if (ImGui::CollapsingHeader("Sticks, triggers and vibration", ImGuiTreeNodeFlags_DefaultOpen)) {
         sticks_panel(player);
     }
@@ -2468,6 +2512,7 @@ static void controls_tab(void) {
         // (part 122: players 3 / 4's controllers too)
         static const char *const kPad[6] = {"As the game sets it", "Controller 1", "Controller 2", "Controller 3", "Controller 4", "CPU"};
         static const int kVal[6] = {-1, 0, 1, 2, 3, 9};
+        ImGui::BeginDisabled(sLabLock); // (part 209: read at a fight's start)
         for (int f = 0; f < 4; f++) {
             int v = Port_Setting(kKey[f], -1);
             int cur = v >= 0 && v <= 3 ? v + 1 : v == 9 ? 5 : 0;
@@ -2482,6 +2527,7 @@ static void controls_tab(void) {
                 ImGui::EndCombo();
             }
         }
+        ImGui::EndDisabled();
         ImGui::TextDisabled("A testing tool: fighters on the same controller move with it, all at once. \"As the game sets it\":");
         ImGui::TextDisabled("fighters 1 / 2 as chosen in the menus, 3 / 4 CPU. Takes effect when the next fight starts.");
     }
@@ -2530,6 +2576,7 @@ static void controls_tab(void) {
             ImGui::TableNextColumn();
             ImGui::TextDisabled("-");
         }
+        ImGui::BeginDisabled(sLabLock); // (part 209: the players' bindings; the two rows above are the program's)
         for (int a = 0; a < PORT_ACTIONS; a++) {
             bool waitKey = sCapKind == 1 && sCapPlayer == player && sCapAction == a;
             bool waitPad = sCapKind == 2 && sCapPlayer == player && sCapAction == a;
@@ -2558,6 +2605,7 @@ static void controls_tab(void) {
                 ImGui::TextDisabled(a < 20 ? "Left stick" : "Right stick");
             }
         }
+        ImGui::EndDisabled();
         ImGui::EndTable();
     }
 }
@@ -2570,6 +2618,11 @@ static void build(void) {
     GsGpu_GetSettings(&v);
     was = v;
     if (sCapKind == 2 && SDL_GetTicks() > sCapUntil) { // nothing was pressed: the binding stays
+        sCapKind = 0;
+        gPortInputCapture = 0;
+    }
+    sLabLock = PortTas_SettingsLocked() != 0; // (part 209)
+    if (sLabLock && sCapKind != 0 && sCapAction < PORT_ACTIONS) { // (a player's binding waited for when the movie started: kept)
         sCapKind = 0;
         gPortInputCapture = 0;
     }
@@ -2628,6 +2681,7 @@ static void build(void) {
             ImGui::Separator();
         }
         update_panel();
+        lab_lock_line(); // (part 209)
         // the tabs in a region of their own, above a last line that is always there
         ImGui::BeginChild("body", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y), ImGuiChildFlags_NavFlattened);
         if (ImGui::BeginTabBar("tabs")) {
@@ -2636,6 +2690,7 @@ static void build(void) {
             if (tab("Audio", 2)) { audio_tab(v); ImGui::EndTabItem(); }
             if (tab("UI", 3)) { ui_tab(v); ImGui::EndTabItem(); }
             if (tab("Controls", 4)) {
+                ImGui::BeginDisabled(sLabLock); // (part 209: the clash option, read by the game's clash prompt)
                 bool cs = Port_ClashSquare() != 0;
                 if (ImGui::Checkbox("Clashes: Square counts as a direction", &cs)) {
                     Port_ClashSquareSet(cs);
@@ -2662,6 +2717,7 @@ static void build(void) {
                                           "stick four directions a turn; Square is one button. 1 is a single d-pad tap.\n"
                                           "Never more than one a frame, which is the most the game counts from any pad.");
                 }
+                ImGui::EndDisabled();
                 ImGui::Separator();
                 controls_tab();
                 ImGui::EndTabItem();

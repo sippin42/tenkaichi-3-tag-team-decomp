@@ -2211,6 +2211,31 @@ static int play_busy(void) {
     return sFeedOn || sFeedPending || sPlayReq == 1;
 }
 
+/* (part 209: TAS_SAVESTATES_RECON.md "Parte 209") 1 while a Lab movie plays (or is about to): the settings window's
+   settings that can change what the game computes or reads are read-only then (gs/ui.cpp), and every other way to
+   change them says "Not while a Lab movie plays". A movie only plays with the Lab tools on and offline, so with the
+   Lab tools off, or online, this is always 0 and nothing changes. Any thread. */
+int PortTas_SettingsLocked(void) {
+    return play_busy();
+}
+
+/* (part 209) The settings that can change the game's simulation or what it reads (the classification of the doc's
+   table, for the test hook below; gs/ui.cpp greys the same ones). Presentation (picture, sound, interface, the pace)
+   is not in it. "unlock" = Cheats > Unlock everything. */
+int PortTas_SettingIsSim(const char *n) {
+    static const char *const kNames[] = {"tech_zcounter2", "tech_bombardment", "save_quick", "net_dnb_menu", "clash_square",
+                                         "clash_square_x", "aspect_milli", "unlock"};
+    size_t k;
+    for (k = 0; k < sizeof(kNames) / sizeof(kNames[0]); k++) {
+        if (strcmp(n, kNames[k]) == 0) {
+            return 1;
+        }
+    }
+    /* the Tag Team test controllers; the four players' bindings, controller, deadzones (F1 > Controls) */
+    return strncmp(n, "test_pad_actor", 14) == 0 || strncmp(n, "key_p", 5) == 0 || strncmp(n, "pad_p", 5) == 0 ||
+           strncmp(n, "padslot_p", 9) == 0 || strncmp(n, "deadzone_p", 10) == 0;
+}
+
 static void feed_oos(void) {
     if (sFeedOosAt < 0) {
         sFeedOosAt = (int)sFeedBlank;
@@ -3729,9 +3754,49 @@ int PortTas_MovieOpBusy(void) {
    Unset: nothing. */
 /* (part 202) <scancode>[s][c][a]@<n>+<len>: that key is also HELD for len live blanks from n (a macro's trigger: the
    keyboard's state, macro_held); p<controller source>@<n>+<len>: controller 1's button / trigger held so (no event). */
+/* (part 209) BT3_LAB_TEST_SETTING=<name>=<value>[!]@<n>,...   at live blank n that setting is changed as the settings
+   window changes it (the live value where the window sets one: clash_square, clash_square_x, game_speed, aspect_milli,
+   the four volumes, interp; unlock=1 = Cheats > Unlock everything; any other name: stored, as the window's
+   Port_SettingSave), unless it is a simulation setting (PortTas_SettingIsSim) and a Lab movie plays: refused, "Not while
+   a Lab movie plays", as the window refuses it. "!" forces it through even then: what happened before part 209 (the
+   baseline of the tests). */
 static struct { int kind, sc, mods; unsigned at, len; char name[160], to[120]; } sKeyTest[TAS_TEST_MAX];
 static int sKeyTests = -1;
 static unsigned sKeyTestBlank;
+static void setting_test_apply(const char *n, int v) {
+    extern void Port_SettingSave(const char *name, int value), Port_SettingsWrite(void);
+    extern void Port_ClashSquareSet(int on), Port_ClashSquareXSet(int quarters), Port_GameSpeedSet(int percent);
+    extern void Port_SetAspectMilli(int milli);
+    extern volatile int gPortUnlockAll;
+    extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePercent, gsInterp;
+    if (strcmp(n, "unlock") == 0) {
+        gPortUnlockAll = v != 0;
+        return;
+    }
+    if (strcmp(n, "clash_square") == 0) {
+        Port_ClashSquareSet(v);
+    } else if (strcmp(n, "clash_square_x") == 0) {
+        Port_ClashSquareXSet(v);
+    } else if (strcmp(n, "game_speed") == 0) {
+        Port_GameSpeedSet(v);
+    } else {
+        if (strcmp(n, "aspect_milli") == 0) {
+            Port_SetAspectMilli(v);
+        } else if (strcmp(n, "music") == 0) {
+            gPortMusicPercent = v;
+        } else if (strcmp(n, "effects") == 0) {
+            gPortSePercent = v;
+        } else if (strcmp(n, "voices") == 0) {
+            gPortVoicePercent = v;
+        } else if (strcmp(n, "stage_sounds") == 0) {
+            gPortStagePercent = v;
+        } else if (strcmp(n, "interp") == 0) {
+            gsInterp = v;
+        }
+        Port_SettingSave(n, v);
+    }
+    Port_SettingsWrite();
+}
 static void key_test(void) {
     int i;
     if (sKeyTests < 0) {
@@ -3784,6 +3849,26 @@ static void key_test(void) {
                 t++;
             }
         }
+        t = getenv("BT3_LAB_TEST_SETTING"); /* (part 209) */
+        while (t != NULL && *t != '\0' && sKeyTests < TAS_TEST_MAX) {
+            char name[40], force[2] = "";
+            int value, n = 0;
+            unsigned at;
+            if (sscanf(t, " %39[a-z0-9_]=%d%1[!]@%u%n", name, &value, force, &at, &n) != 4 &&
+                (force[0] = '\0', sscanf(t, " %39[a-z0-9_]=%d@%u%n", name, &value, &at, &n)) != 3) {
+                fprintf(stderr, "bt3: lab: BT3_LAB_TEST_SETTING: cannot read \"%s\"\n", t);
+                break;
+            }
+            sKeyTest[sKeyTests].kind = 5;
+            SDL_strlcpy(sKeyTest[sKeyTests].name, name, sizeof(sKeyTest[0].name));
+            sKeyTest[sKeyTests].sc = value;
+            sKeyTest[sKeyTests].mods = force[0] == '!';
+            sKeyTest[sKeyTests++].at = at;
+            t += n;
+            while (*t == ',' || *t == ' ') {
+                t++;
+            }
+        }
     }
     if (sKeyTests == 0) {
         return;
@@ -3798,6 +3883,18 @@ static void key_test(void) {
                     sKeyTest[i].at == sKeyTestBlank ? "held" : "let go", b == 0 ? "they act" : macro_block_text(b));
         }
         if (sKeyTest[i].at != sKeyTestBlank || sKeyTest[i].kind == 4) {
+            continue;
+        }
+        if (sKeyTest[i].kind == 5) { /* (part 209) a setting changed as the settings window would */
+            int sim = PortTas_SettingIsSim(sKeyTest[i].name), refused = sim && PortTas_SettingsLocked() && !sKeyTest[i].mods;
+            if (refused) {
+                say("Not while a Lab movie plays");
+            } else {
+                setting_test_apply(sKeyTest[i].name, sKeyTest[i].sc);
+            }
+            fprintf(stderr, "bt3: lab: setting test: live blank %u (game blank %u): %s=%d (%s%s, a movie %s): %s\n", sKeyTestBlank, gPortVBlanks,
+                    sKeyTest[i].name, sKeyTest[i].sc, sim ? "simulation" : "presentation", sKeyTest[i].mods ? ", forced" : "",
+                    PortTas_SettingsLocked() ? "plays" : "does not play", refused ? "refused" : "changed");
             continue;
         }
         if (sKeyTest[i].kind == 0) {
