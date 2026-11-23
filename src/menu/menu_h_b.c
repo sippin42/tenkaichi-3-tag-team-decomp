@@ -1137,6 +1137,27 @@ static s32 sV4TestStep V4_HOST, sV4TestWait V4_HOST;
 static s32 sV4AllFrames[V4_CHARAS] V4_HOST, sV4AllBytes[V4_CHARAS] V4_HOST;
 static u32 sV4AllUs[V4_CHARAS] V4_HOST, sV4AllRead[V4_CHARAS] V4_HOST, sV4AllCreate[V4_CHARAS] V4_HOST;
 static s32 sV4AllDone[V4_CHARAS] V4_HOST;
+/* (part 215) 1 while the viewer runs as the online select's View 2 (Port_View4Sel*, at the end of this file), not as the
+   prototype's own screen */
+static s32 sV4Sel V4_HOST;
+
+/* (part 215) A model's LOOK: what the viewer shows of a character is (character, look), and the loader only ever
+   compares and passes these two numbers. Looks 0 .. V4_LOOK_DISC - 1 are the disc's four costumes (the select's
+   costumes 1-4: file 0x590 + character x 10 + look). A special skin given out later (online rewards) is a look number
+   from V4_LOOK_DISC on: it will be read here (V4_LookFile: the costume it is made from; V4_LookApply: its changes put
+   into the model just read, before the object is built from it: SELECT_SCREEN_RECON.md section 4, the same anchor the
+   fight's model load will use), the loader and the select unchanged. None exists yet: such a look shows its base
+   costume (costume 1) as it is. */
+#define V4_LOOK_DISC 4
+static s32 V4_LookFile(s32 chara, s32 look) {
+    return chara * 10 + (look >= 0 && look < V4_LOOK_DISC ? look : 0) + 0x590;
+}
+static void V4_LookApply(s32 chara, s32 look, u8 *model, s32 size) {
+    (void)chara;
+    (void)look;
+    (void)model;
+    (void)size; /* (no special skin yet) */
+}
 
 /* (the variables are read by the port: the environment's strings lie above 4 GB, this file's pointers are 4 bytes) */
 #define V4_Env(name, def) Port_ViewEnv(name, def)
@@ -1906,6 +1927,9 @@ static void V4_Camera(void) {
     sV4CamTY = tY; /* (part 207: kept for the stage's camera, V4_StageCam) */
     sV4CamPitch = -down;
     sV4CamDist = floorDist / c;
+    if (sV4Sel && !sV4.trace) {
+        return; /* (part 215: the select's View 2 says it with BT3_TRACE_SELV2 only) */
+    }
     printf("bt3: view4: camera height %d, along the floor x10 %d, looking down x10 %d degrees at a point of height x10 %d; "
            "me %d\n", (int)sV4.camY, (int)(floorDist * 10.0f), (int)(down * 1800.0f / 3.14159265f), (int)(-tY * 10.0f),
            (int)sV4.me);
@@ -2011,7 +2035,28 @@ static void V4_Load(void) {
             sV4.lres.buf = (void *)sV4.lbuf;
             sV4.lres.id = -1;
             t = Port_ViewUs();
-            BtlRes_LoadSingle(0, &sV4.lres, sV4.lchara * 10 + sV4.lcos + 0x590);
+            if (sV4Sel) {
+                /* (part 215) in the select the model is read by the port straight into its buffer (as the taunt and the
+                   stages are), not through the game's file queue: the queue, its request history and the select's own
+                   loads in it are the game's state, the same on the 4 copies whatever each one shows */
+                s32 fid = V4_LookFile(sV4.lchara, sV4.lcos);
+                s32 size = (s32)Port_GameFileSize(fid);
+                if (size <= 0 || size > V4_MODEL_SIZE || Port_GameFileReadAt(fid, 0, (void *)sV4.lbuf, size) != size) {
+                    printf("bt3: view4: slot %d: model file %d (chara %d look %d) not read (%d bytes)\n", (int)sV4.lq,
+                           (int)fid, (int)sV4.lchara, (int)sV4.lcos, (int)size);
+                    V4_FreeBuf(sV4.lbuf);
+                    s->failed = 1;
+                    sV4.fails++;
+                    sV4.lst = 0;
+                    continue;
+                }
+                memset((u8 *)sV4.lbuf + size, 0, ((size + 0x7FF) & ~0x7FF) - size); /* (the file's last sector, as read) */
+                V4_LookApply(sV4.lchara, sV4.lcos, (u8 *)sV4.lbuf, size);
+                sV4.lres.size = size;
+                sV4.lres.id = fid;
+            } else {
+                BtlRes_LoadSingle(0, &sV4.lres, V4_LookFile(sV4.lchara, sV4.lcos));
+            }
             sV4.lread += Port_ViewUs() - t;
             sV4.lst = 2;
             continue;
@@ -2019,7 +2064,7 @@ static void V4_Load(void) {
         if (sV4.lst == 2) {
             s32 ready;
             t = Port_ViewUs();
-            ready = File_UpdateRequests();
+            ready = sV4Sel ? 1 : File_UpdateRequests();
             sV4.lread += Port_ViewUs() - t;
             if (ready == 0) {
                 continue;
@@ -2084,8 +2129,10 @@ static void V4_Load(void) {
             s->tauntOn = 1;
             s->tauntF0 = sV4.frame;
         }
-        if (sV4.loads == 0) {
-            StgAmb_Init(); /* (as ChrView does once a model is shown: the backdrop's ambient light) */
+        if (sV4.loads == 0 && !sV4Sel) {
+            /* (as ChrView does once a model is shown. part 215: it is the stage's ambient SOUND (StgAmb_Start: a loop on
+               the second music player, MapBgm), not a light: not started in the select, whose music plays on) */
+            StgAmb_Init();
         }
         s->obj = sV4.lobj;
         s->buf = sV4.lbuf;
@@ -2458,7 +2505,8 @@ static void V4_Begin(s32 cycle) {
 static void V4_End(void) {
     s32 q;
     if (sV4.lst == 2) {
-        while (File_UpdateRequests() == 0) { /* (the read finishes: its buffer is then given back) */
+        while (!sV4Sel && File_UpdateRequests() == 0) { /* (the read finishes: its buffer is then given back; part 215: the
+                                                           select's reads are the port's, already done) */
         }
         V4_FreeBuf(sV4.lbuf);
     } else if (sV4.lst == 3) {
@@ -2664,5 +2712,283 @@ s32 Port_View4Run(s32 section) {
         }
     }
     return 0;
+}
+
+/* ===================================================================================================================
+ * (part 215) THE ONLINE SELECT'S VIEW 2: this viewer, as approved in the prototype above (the camera, the order by who
+ * looks, my model turned with the right stick, the taunt on loading then the resting animation, the common size, the
+ * light, the viewer's own backdrop 0x197 = the table's entry 0, a clean screen), run inside the team select
+ * (src/menu/menu_e_b.c, TeamSel_PortV2*: who asks for which model, when, and SELECT). Everything it needs and makes is
+ * kept OUT of the game's memory, so the 4 copies of a session keep the same game state whichever view each one shows:
+ *   - the battle object / stage / scene modules (what ChrView_Init sets up for Character Reference: the object work,
+ *     the orbit camera, the stage's effects, the ordering table, the scene) are started and ended here with every game
+ *     heap request sent to the port's view region (src/sys/heap.c gPortHeapToView; Heap_Free gives such a block back to
+ *     the region): the game heap is never touched;
+ *   - the backdrop file, the models and the taunts are read by the port (Port_GameFileReadAt) into that region: neither
+ *     the game's file queue nor its jobs are used (ChrView_Init's job, blocking load, file cancel, ADX stop and screen
+ *     fade are left out: they would stop the select's loads, its music or its fade);
+ *   - the stage's ambient sound is not started (StgAmb_Init, see V4_Load);
+ *   - what is written into the game's own variables (the common resource's stage pointer, the battle work's pause bit,
+ *     the modules' pointers) is put back as it was when View 2 ends; the modules' other variables are those a fight's
+ *     set-up starts again (measured: SELECT_SCREEN_RECON.md "Parte 215").
+ * Port_View4SelBegin / End: start / end it (between two frames); Port_View4SelWant: what quadrant q (0 leader A, 1 leader
+ * B, 2 partner A, 3 partner B) should show: a character and a look (V4_LookFile); Port_View4SelFrame: the frame's loader
+ * step and my model's turn; Port_View4SelDraw: the 3D scene (first thing of the select's frame, before its 2D).
+ * =================================================================================================================== */
+extern s32 gPortHeapToView; /* src/sys/heap.c */
+extern u8 *Port_V4BattleWork(void) __asm__("Battle_GetWork");
+extern void BtlObj_Init(s32 prealloc);
+extern void BtlObj_Term(void);
+extern void BtlObj_SetUnk44FC4(f32 value);
+extern void OrbitCam_Init(void);
+extern void OrbitCam_Term(void);
+extern void StgFx_Init(void);
+extern void StgFx_Term(void);
+extern void Ot_Init(void);
+extern void Ot_Term(void);
+extern void BtlScene_Init(s32 layerMask);
+extern void BtlScene_Term(void);
+extern int gPortMenuMode;          /* port/src/headless.c */
+extern int Port_IsWide(void);      /* port/src/plat_stub.c */
+extern int Port_Menus43(void);
+/* (the modules' pointers, by their symbols: their own types are in the battle headers, not included here) */
+extern void *sV4gObjWork __asm__("gBtlObjWork");
+extern void *sV4gOt __asm__("gOt");
+extern void *sV4gScene __asm__("gBtlScene");
+extern void *sV4gStgFx __asm__("gStgFx");
+extern void *sV4gOrbitCam __asm__("gOrbitCam");
+
+static u32 sV4SelStage V4_HOST;    /* the backdrop file in the region */
+static u32 sV4SelResWas V4_HOST;   /* the common resource's stage pointer before */
+static u64 sV4SelPauseWas V4_HOST; /* the battle work's pause bit before */
+static void *sV4SelWas[6] V4_HOST; /* the modules' pointers before */
+static s32 sV4SelStretch V4_HOST;  /* (testing, BT3_SEL_V2_STRETCH=1: the 3D drawn as the prototype draws it in widescreen) */
+
+/* 1 = started. `me` = this copy's slot (my model in front of my team, turned by my right stick; my partner dimmed). */
+static s32 V4_SelBegin(s32 me, s32 trace) {
+    u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
+    s32 size = (s32)Port_GameFileSize(0x197), q;
+    u64 *flags = (u64 *)(Port_V4BattleWork() + 0x19F0);
+
+    if (sV4Sel) {
+        return 1;
+    }
+    sV4SelStage = size > 0 ? Port_ViewAlloc((size + 0x7FF) & ~0x7FF) : 0;
+    if (sV4SelStage == 0 || Port_GameFileReadAt(0x197, 0, (void *)sV4SelStage, size) != size) {
+        printf("bt3: selv2: the viewer's backdrop (file 0x197, %d bytes) could not be read into the port's view region: View 2 "
+               "not shown\n", (int)size);
+        if (sV4SelStage != 0) {
+            Port_ViewFree(sV4SelStage);
+        }
+        sV4SelStage = 0;
+        return 0;
+    }
+    memset((u8 *)sV4SelStage + size, 0, ((size + 0x7FF) & ~0x7FF) - size);
+    if (trace) {
+        V4_HeapLine("select View 2 starting");
+    }
+    sV4SelResWas = *res;
+    sV4SelPauseWas = *flags & 0x100;
+    sV4SelWas[0] = sV4gObjWork;
+    sV4SelWas[1] = sV4gOt;
+    sV4SelWas[2] = sV4gScene;
+    sV4SelWas[3] = sV4gStgFx;
+    sV4SelWas[4] = sV4gOrbitCam;
+    sV4SelWas[5] = (void *)gBtlStage;
+    *flags &= ~(u64)0x100; /* (as ChrView_Init) */
+    gPortHeapToView = 1;
+    BtlObj_Init(0);
+    BtlObj_SetUnk44FC4(1.0f);
+    OrbitCam_Init();
+    *res = sV4SelStage;
+    StgModel_InitStage();
+    StgAmb_Term(); /* (as ChrView_Init: no ambient handler of an earlier stage) */
+    StgFx_Init();
+    Ot_Init();
+    BtlScene_Init(8);
+    gPortHeapToView = 0;
+
+    sV4Sel = 1;
+    memset(&sV4, 0, sizeof(sV4));
+    sV4.n = 4;
+    sV4.me = me & 3;
+    sV4.camY = 20;
+    sV4.taunt = 1;
+    sV4.pitch = V4_PITCH_AIM;
+    sV4.dim = 1;
+    sV4.dimk = 50;
+    sV4.stage = 1;
+    sV4.steps = 8;
+    sV4.hide = 3;
+    sV4.trace = trace >= 2;
+    for (q = 0; q < 8; q++) {
+        sV4.lay[q] = kV4Layout[q];
+    }
+    for (q = 0; q < V4_MAX; q++) {
+        sV4.slot[q].want = -1;
+        sV4.slot[q].shown = sV4.slot[q].shownCos = -1;
+        sV4.slot[q].obj = -1;
+    }
+    sV4.minE0 = sV4.min70 = sV4.min3 = 9999;
+    sV4Common = V4_SIZE_COMMON;
+    sV4NoScale = 0;
+    sV4NoLightFix = 0;
+    sV4TestKind = -1;
+    sV4MapIdx = 0; /* (the table's entry 0: the viewer's own backdrop, as the prototype starts) */
+    sV4PlaceTestOn = 0;
+    sV4SelStretch = V4_Env("BT3_SEL_V2_STRETCH", 0);
+    V4_Camera();
+    if (trace) {
+        V4_HeapLine("select View 2 started (no model yet)");
+    }
+    return 1;
+}
+
+/* Everything back: the objects, the buffers, the modules, the backdrop; the game's variables as they were. */
+static void V4_SelEnd(s32 trace) {
+    u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
+    u64 *flags = (u64 *)(Port_V4BattleWork() + 0x19F0);
+
+    if (!sV4Sel) {
+        return;
+    }
+    if (trace) {
+        V4_Stats("select View 2 ending");
+    }
+    V4_End();
+    BtlObj_Term();
+    OrbitCam_Term();
+    StgFx_Term();
+    BtlStage_Term();
+    BtlScene_Term();
+    Ot_Term();
+    *res = sV4SelResWas;
+    *flags = (*flags & ~(u64)0x100) | sV4SelPauseWas;
+    sV4gObjWork = sV4SelWas[0];
+    sV4gOt = sV4SelWas[1];
+    sV4gScene = sV4SelWas[2];
+    sV4gStgFx = sV4SelWas[3];
+    sV4gOrbitCam = sV4SelWas[4];
+    gBtlStage = (s32 *)sV4SelWas[5];
+    Port_ViewFree(sV4SelStage);
+    sV4SelStage = 0;
+    sV4Sel = 0;
+    if (trace) {
+        V4_HeapLine("select View 2 ended");
+    }
+}
+
+/* Quadrant q should show `chara` (0..160) in `look`; another character or look than it shows is loaded (the old one
+   stays on screen until the new one is ready). */
+void Port_View4SelWant(s32 q, s32 chara, s32 look) {
+    V4Slot *s;
+    if (!sV4Sel || q < 0 || q >= 4 || chara < 0 || chara >= V4_CHARAS) {
+        return;
+    }
+    s = &sV4.slot[q];
+    if (s->want != chara || s->wantCos != look) {
+        s->want = chara;
+        s->wantCos = look;
+        s->failed = 0;
+    }
+}
+
+/* The frame's loader step; `turn` = my right stick's x (-1..1): my model turns (drawing only, as the prototype). */
+static void V4_SelFrame(f32 turn) {
+    if (!sV4Sel) {
+        return;
+    }
+    if (turn > 0.15f || turn < -0.15f) {
+        sV4.yaw += turn * 0.06f;
+        if (sV4.yaw > 3.14159265f) {
+            sV4.yaw -= 6.2831853f;
+        } else if (sV4.yaw < -3.14159265f) {
+            sV4.yaw += 6.2831853f;
+        }
+    }
+    gPortHeapToView = 1; /* (nothing of the loader asks the heap: measured; should anything, it goes to the region) */
+    V4_Load();
+    gPortHeapToView = 0;
+    sV4.frame++; /* (the hidden frames count by it: here, so a frame whose scene is not drawn still counts) */
+    if (sV4.frameLoadUs > sV4.maxLoadUs) {
+        sV4.maxLoadUs = sV4.frameLoadUs;
+    }
+    if (sV4.frameLoadUs > 16700u) {
+        sV4.over16++;
+    }
+}
+
+/* The 3D scene. In a widescreen picture the menus' pages are stretched to its width and the game projects 3D for 4:3
+   there (Port_WideFactor is 1 in the menus): the prototype's models came out a third too wide. Here the projection is
+   the fight's (the picture's real shape) while the scene is built and drawn: gPortMenuMode is 0 for these calls only
+   (the renderer reads it when it draws, after the frame: the select's 2D is unchanged). "Menus in 4:3" (black at the
+   sides): the page keeps its shape, so the 4:3 projection stays. */
+static void V4_SelDraw(void) {
+    s32 was = gPortMenuMode;
+    if (!sV4Sel) {
+        return;
+    }
+    if (!sV4SelStretch && Port_IsWide() && !Port_Menus43()) {
+        gPortMenuMode = 0;
+    }
+    gPortHeapToView = 1;
+    V4_Draw3D();
+    gPortHeapToView = 0;
+    gPortMenuMode = was;
+    sV4.drawSum += sV4.drawUs;
+    sV4.drawN++;
+    if (sV4.drawUs > sV4.drawMax) {
+        sV4.drawMax = sV4.drawUs;
+    }
+}
+
+/* The C library generator (port/src/plat_sys.c rand(): gPortRandNext, the game's state): the models draw from it (the
+   eyes' blink and look, bobj_a.c), so a copy showing View 2 drew more numbers than one showing View 1 and the fight
+   after the select went another way (measured: the fight's own values differed from its first blank). View 2 runs with
+   a generator of its own, swapped in around every one of its calls and out again: the game's is never moved. */
+extern unsigned long long gPortRandNext;
+static unsigned long long sV4SelRand V4_HOST = 0x2150215ull;
+#define V4_RAND_IN()                                                                                                    \
+    unsigned long long gameRand = gPortRandNext;                                                                        \
+    gPortRandNext = sV4SelRand
+#define V4_RAND_OUT()                                                                                                   \
+    sV4SelRand = gPortRandNext;                                                                                         \
+    gPortRandNext = gameRand
+
+s32 Port_View4SelBegin(s32 me, s32 trace) {
+    s32 r;
+    V4_RAND_IN();
+    r = V4_SelBegin(me, trace);
+    V4_RAND_OUT();
+    return r;
+}
+
+void Port_View4SelEnd(s32 trace) {
+    V4_RAND_IN();
+    V4_SelEnd(trace);
+    V4_RAND_OUT();
+}
+
+void Port_View4SelFrame(f32 turn) {
+    V4_RAND_IN();
+    V4_SelFrame(turn);
+    V4_RAND_OUT();
+}
+
+void Port_View4SelDraw(void) {
+    V4_RAND_IN();
+    V4_SelDraw();
+    V4_RAND_OUT();
+}
+
+/* (testing) What quadrant q shows: its character (-1 none) and look; the loads so far. */
+s32 Port_View4SelShown(s32 q, s32 *look, s32 *loads) {
+    if (look != NULL) {
+        *look = sV4Sel && q >= 0 && q < 4 ? sV4.slot[q].shownCos : -1;
+    }
+    if (loads != NULL) {
+        *loads = sV4.loads;
+    }
+    return sV4Sel && q >= 0 && q < 4 ? sV4.slot[q].shown : -1;
 }
 #endif

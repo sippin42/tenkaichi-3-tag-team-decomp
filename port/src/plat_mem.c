@@ -665,7 +665,9 @@ __attribute__((constructor)) static void Port_MapMemory(void) {
     map(0x12000000u, 0x2000, "the GS registers");
     map(0x70000000u, 0x4000, "the scratchpad");
 #if defined(__x86_64__) && defined(_WIN32)
-    if (getenv("BT3_VIEW4") != NULL) { /* (testing: the 4-model viewer's region, taken now: later no room is left below 2 GB) */
+    /* (testing: the 4-model viewer's region, taken now: later no room is left below 2 GB. Part 215: also for the online
+       select's View 2, which only exists in the parallel picks / a session of 4 copies: BT3_SEL_PAR, BT3_NET_PEERS) */
+    if (getenv("BT3_VIEW4") != NULL || getenv("BT3_SEL_PAR") != NULL || getenv("BT3_NET_PEERS") != NULL) {
         view_region_take();
     }
 #endif
@@ -813,8 +815,9 @@ void Port_LowFree(void *addr) {
    A second block region for memory that only SHOWS something: the model buffers of the 4-model viewer prototype
    (src/menu/menu_h_b.c, Port_View4*). Unlike Port_LowAlloc's region it is NOT part of the game's state: its
    variables are PORT_HOST and Port_StateExtra does not list it, so a saved state, its checksum (BT3_HASH) and a
-   rollback neither cover nor restore it. Only with BT3_VIEW4: a run without it never takes the region and nothing
-   changes. Below 4 GB (the game keeps the addresses in 4 bytes); handed out in order, freed blocks reused by size,
+   rollback neither cover nor restore it. Only with BT3_VIEW4 (part 215: or the online select's View 2, which also puts
+   its battle modules' heap requests here: src/sys/heap.c gPortHeapToView): a run without them never takes the region
+   and nothing changes. (part 215) Blocks are 64-byte aligned (the header 64 bytes before), as the heap's. Below 4 GB (the game keeps the addresses in 4 bytes); handed out in order, freed blocks reused by size,
    everything back to empty when the last block is freed. 0 = none (the 32-bit and macOS builds, or no room): the
    caller then uses the game heap.
    Windows: taken at the program's start (Port_MapMemory), as the low region is: measured, once the renderer runs no
@@ -860,7 +863,7 @@ static void view_region_take(void) {
 
 unsigned Port_ViewAlloc(int size) {
 #if PORT_LOW_REGION && !defined(__APPLE__)
-    uint32_t total = ((uint32_t)size + 16 + 4095) & ~4095u;
+    uint32_t total = ((uint32_t)size + 64 + 4095) & ~4095u; /* (part 215: the block at 64 bytes in: 64-byte aligned, as the heap gives) */
     uint64_t *p = NULL;
     int i;
 
@@ -903,7 +906,7 @@ unsigned Port_ViewAlloc(int size) {
     }
     p[0] = total;
     sViewLive++;
-    return Port_Addr(p + 2);
+    return Port_Addr(p + 8);
 #else
     (void)size;
     return 0;
@@ -919,7 +922,7 @@ int Port_ViewFree(unsigned addr) {
     if (sViewArena == NULL || addr < Port_Addr(sViewArena) || addr - Port_Addr(sViewArena) >= sViewSize) {
         return 0;
     }
-    p = (uint64_t *)Port_Ptr(addr) - 2;
+    p = (uint64_t *)Port_Ptr(addr) - 8;
     if (--sViewLive <= 0) { /* the last one: the region is empty again */
         sViewLive = 0;
         sViewSizes = 0;

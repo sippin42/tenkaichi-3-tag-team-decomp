@@ -280,7 +280,24 @@ void Port_HeapCheck(const char *where) {
 }
 #endif
 
+#ifdef PORT
+/* (part 215) Set only while the online select's View 2 starts, runs or ends its battle modules (src/menu/menu_h_b.c
+   Port_View4Sel*): every request then goes to the port's view region (port/src/plat_mem.c Port_ViewAlloc: outside the
+   game's state, 64-byte aligned) instead of the heap, so the heap of a copy that shows View 2 stays the same as that of
+   one that does not. Heap_Free gives such a block back to the region. 0 at every other moment (not the game's state). */
+s32 gPortHeapToView __attribute__((section(".porthst")));
+#endif
+
 void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
+#ifdef PORT
+    if (gPortHeapToView && align <= 0x40) {
+        extern unsigned Port_ViewAlloc(int size);
+        u32 a = Port_ViewAlloc(size);
+        if (a != 0) {
+            return (void *)a;
+        }
+    }
+#endif
     HeapBlock *block = Heap_AllocBlock(size, align, fromTail, heap);
     void *data = NULL;
 
@@ -302,7 +319,11 @@ void Heap_Free(void *ptr) {
     {
         /* PC build: a block that is not the heap's (a large stage buffer, battle_load.c) goes back to the port */
         extern int Port_GameBigFree(unsigned addr);
+        extern int Port_ViewFree(unsigned addr);
         if (Port_GameBigFree((u32)ptr)) {
+            return;
+        }
+        if (Port_ViewFree((u32)ptr)) { /* (part 215: a block of the view region, gPortHeapToView above) */
             return;
         }
     }

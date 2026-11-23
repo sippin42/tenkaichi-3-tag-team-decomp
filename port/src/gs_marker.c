@@ -641,7 +641,11 @@ int Port_MenuMessageX(int side) {
    alike pieces, whose text then moved ahead of it uncut. Clips of the movie itself only; what they hold goes with
    them. */
 #define MOVE_CLIPS 128
-static struct { char name[48]; int screen, x, lastDraw, moved; } sMoveClip[MOVE_CLIPS];
+/* (part 215) PORT_HOST: only how the picture is drawn, not the game's state. In the game's memory it differed between
+   two copies that drew a menu differently (the online select's per-player view: a hidden rival roster, part 191; View 2
+   without movie 0, part 215) and stayed so through the fight that followed (measured: the only difference left there). */
+#include "port_host.h"
+static PORT_HOST struct { char name[48]; int screen, x, lastDraw, moved; } sMoveClip[MOVE_CLIPS];
 int Port_MenuClipMoving(const char *name, int x, int top) {
     int i, freeSlot = -1, oldest = 0;
     if (sMenuScreen == 0 || !top) {

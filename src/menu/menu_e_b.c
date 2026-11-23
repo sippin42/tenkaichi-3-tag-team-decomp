@@ -694,6 +694,43 @@ static struct {
     s32 trace, frame;             /* BT3_TRACE_SELPAR */
 } sTsPar;
 
+/* (part 215) VIEW 2 IN THE SELECT (SELECT_SCREEN_RECON.md "Parte 215"; the user, 2026-11-23: "ahora sí con meterlo al
+   selector real"). Only where the parallel picks run (the online select: a session of 4 copies, or BT3_SEL_PAR's local
+   test); the Tag Team menu's own select and every other select are untouched. SELECT (this player's own pad: his slot
+   `sTsV1.me`, online Port_NetMe()) switches HIS screen between View 1 (the 4 portraits) and View 2 (the 4 models of the
+   prototype approved in parts 193..212, src/menu/menu_h_b.c Port_View4Sel*); the select opens on the view used last
+   (setting "sel_view", 1 the first time). Each quadrant shows the model of its slot's cursor (its pick from Select Color
+   on) in the costume chosen there; a new character or costume is loaded once that cursor has stayed on it for
+   TS_V2_SETTLE frames (~0.2 s; until then the quadrant keeps the model it had; on entering View 2 at once). View 2 is
+   only up while the characters are chosen: at the stage / music (the 4 confirmed) and after, everything is given back
+   and the screen is View 1's; a cancel from the stage brings it back. Its 2D: the select's own pieces of this player
+   (his roster, his Select Color, his END and team panel), not View 1's quadrant pieces (portraits, name and form bars,
+   divider, "Ready") nor movie 0 (the screen's frame): the prototype's clean screen. NOTHING of it is the game's state:
+   these variables are PORT_HOST, the viewer keeps everything in the port's view region, and the shared select state
+   (sTsPar's st / pend / formPick, the members) is never written from here; the selection hash and the session's
+   checks do not see the view, "me" or the models. */
+#define TS_HOST __attribute__((section(".porthst")))
+#define TS_V2_SETTLE 12
+static struct {
+    s32 avail;                 /* this select offers View 2 (the parallel picks) */
+    s32 view;                  /* this player's view: 1 the portraits, 2 the models */
+    s32 up;                    /* the viewer runs (Port_View4SelBegin done) */
+    s32 req;                   /* asked at the next frame's start: 1 start it, -1 end it */
+    s32 failed;                /* it could not start: View 1 is drawn */
+    s32 tgt[TS_V1_QUADS];      /* each quadrant's cursor: character and look, and the frame it got there */
+    s32 tgtLook[TS_V1_QUADS];
+    s32 since[TS_V1_QUADS];
+    s32 asked[TS_V1_QUADS];    /* the viewer was asked for this quadrant since it started */
+    s32 frame, trace;          /* BT3_TRACE_SELV2 = 1 starts / ends with the heap and region, 2 + every load */
+    s32 testEvery, testStart, testFrames, testLook; /* BT3_SEL_V2_TEST (testing) */
+    s32 starts, loadsWas;
+} sTsV2 TS_HOST;
+static void TeamSel_PortV2Init(void);
+static void TeamSel_PortV2Between(void);
+static void TeamSel_PortV2Frame(void);
+static s32 TeamSel_PortV2Shown(void);
+static void TeamSel_PortV2End(void);
+
 /* The character under slot q's cursor (its pick from Select Color on). */
 static s32 TeamSel_PortParCursor(s32 q) {
     TsMember *m = &TS_PAR_M(q);
@@ -785,6 +822,8 @@ static void TeamSel_PortV1Init(void) {
 
     memset(&sTsV1, 0, sizeof(sTsV1));
     memset(&sTsPar, 0, sizeof(sTsPar));
+    TeamSel_PortV2End(); /* (part 215: nothing of an earlier select's View 2 can be up here; to be sure) */
+    memset(&sTsV2, 0, sizeof(sTsV2));
     sTsV1.trace = TeamSel_PortV1Env("BT3_TRACE_SELV1", 0);
     if ((TeamSel_PortV1Env("BT3_SEL_V1", 0) == 0 && TeamSel_PortV1Env("BT3_SEL_PAR", 0) == 0) || !PortTt_TeamActive() ||
         PortTt_TeamFfa() ||
@@ -887,6 +926,7 @@ static void TeamSel_PortV1Init(void) {
         } else {
             printf("bt3: selpar: on: 4 parallel picks, slot q = controller q + 1 (my slot %d)%c", (int)sTsPar.me, 10);
         }
+        TeamSel_PortV2Init(); /* (part 215: View 2, SELECT) */
     }
     {
         char *t = getenv("BT3_SEL_V1_TEST"); /* every[,start[,frames]]: the 4 quadrants show 4 new characters every
@@ -919,6 +959,8 @@ static void TeamSel_PortV1Init(void) {
 static void TeamSel_PortV1Term(void) {
     s32 q;
 
+    TeamSel_PortV2End(); /* (part 215: View 2's viewer given back, if it is still up) */
+    memset(&sTsV2, 0, sizeof(sTsV2));
     if (!sTsV1.on) {
         return;
     }
@@ -1956,6 +1998,17 @@ void TeamSel_Draw(void) {
     MFlash *flash;
     s32 chara;
     s32 cost;
+#ifdef PORT
+    /* (part 215) this player's View 2: the 4 models first (their own backdrop); then of the 2D only the select's pieces of
+       this player. Everything else below is still worked out as for View 1 (the movies' clips, the alphas: the same
+       game memory on every copy), only not drawn. */
+    s32 v2 = TeamSel_PortV2Shown();
+    extern void Port_View4SelDraw(void);
+
+    if (v2) {
+        Port_View4SelDraw();
+    }
+#endif
 
     for (i = 0; i < 2; i++) {
         if (gTeamSel->flags & TEAMSEL_STAGE_READY) {
@@ -1986,14 +2039,16 @@ void TeamSel_Draw(void) {
         Port_MenuPage(3); /* widescreen menus: the versus character select's page (port/src/gs_marker.c), as the one-on-one
                              one: its backdrop and the stage pictures filling the width, each player's side at its edge */
         Port_MenuFill(1);
-        Sprite_DrawPicture(gTeamSel->bg[i], 0, 0, gTeamSel->bgAlpha[i]);
+        if (!v2) { /* (part 215: View 2's backdrop is its stage) */
+            Sprite_DrawPicture(gTeamSel->bg[i], 0, 0, gTeamSel->bgAlpha[i]);
+        }
         Port_MenuFill(0);
 #else
         Sprite_DrawPicture(gTeamSel->bg[i], 0, 0, gTeamSel->bgAlpha[i]);
 #endif
     }
 #ifdef PORT
-    if (sTsV1.on) {
+    if (sTsV1.on && !v2) {
         TeamSel_PortV1DrawPortraits(); /* (part 177: under the movies) */
     }
 #endif
@@ -2454,11 +2509,12 @@ void TeamSel_Draw(void) {
     for (i = 0; i < TEAMSEL_FLASH_NUM; i++) {
         Port_MenuMovie(i == 3 || i == 4 ? i | 0x100 : i); /* (its movies as the one-on-one select's: 1, 3 and 5 the first
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
-        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (sTsPar.me & 1))) { /* (part 191: online the rival side's team
-                                                                                 panel, roster and Select Color are hidden) */
+        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (sTsPar.me & 1)) && !(v2 && i == 0)) {
+            /* (part 191: online the rival side's team panel, roster and Select Color are hidden; part 215: in View 2 the
+               screen's frame, movie 0, is not drawn either) */
             Flash_Draw(&gTeamSel->flash[i]);
         }
-        if (i == 0 && sTsV1.on) {
+        if (i == 0 && sTsV1.on && !v2) {
             if (!(gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask == 0) {
                 /* (part 177: over the portraits and the leaders' bars, under the rosters; part 182, the user: not while
                    the stage and the music are chosen, when the portraits are hidden; back with them for the "VS") */
@@ -2604,6 +2660,142 @@ static Pad *TeamSel_PortPad(s32 i) {
    buttons the network brings (nothing else here changes). */
 static Pad *TeamSel_PortParPad(s32 q) {
     return PAD_AT(q);
+}
+
+/* ---- (part 215) View 2 in the select (the notes are over sTsV2) ---- */
+extern s32 Port_View4SelBegin(s32 me, s32 trace);
+extern void Port_View4SelEnd(s32 trace);
+extern void Port_View4SelWant(s32 q, s32 chara, s32 look);
+extern void Port_View4SelFrame(f32 turn);
+extern s32 Port_View4SelShown(s32 q, s32 *look, s32 *loads);
+static s32 TeamSel_PortParCursor(s32 q);
+
+/* TeamSel_PortV1Init, with the parallel picks: View 2 offered; the view this player used last (BT3_SEL_VIEW=1|2,
+   testing, wins over the setting). BT3_SEL_V2_TEST=every[,start[,frames[,look]]] (testing): the 4 quadrants ask for 4 new
+   characters every `every` frames from `start` (as BT3_SEL_V1_TEST), in look `look` (0). */
+static void TeamSel_PortV2Init(void) {
+    extern int Port_ViewEnvList(const char *name, int *out, int max); /* port/src/plat_mem.c (the environment's strings
+                                                                         lie above 4 GB: read by the port) */
+    s32 v = TeamSel_PortV1Env("BT3_SEL_VIEW", 0);
+    s32 n[4] = {0, 0, 0, 0};
+
+    memset(&sTsV2, 0, sizeof(sTsV2));
+    sTsV2.avail = 1;
+    sTsV2.trace = TeamSel_PortV1Env("BT3_TRACE_SELV2", 0);
+    sTsV2.view = v == 1 || v == 2 ? v : (Port_Setting("sel_view", 1) == 2 ? 2 : 1);
+    if (Port_ViewEnvList("BT3_SEL_V2_TEST", n, 4) > 0) {
+        sTsV2.testEvery = n[0];
+        sTsV2.testStart = n[1];
+        sTsV2.testFrames = n[2];
+        sTsV2.testLook = n[3];
+    }
+    printf("bt3: selv2: View 2 offered (SELECT switches); this player (slot %d) starts on View %d%c", (int)sTsV1.me,
+           (int)sTsV2.view, 10);
+}
+
+/* The characters are being chosen (not the stage / music, not leaving): the only time View 2 is up. */
+static s32 TeamSel_PortV2Phase(void) {
+    return gTeamSel != NULL && !(gTeamSel->flags & (TEAMSEL_STAGE | TEAMSEL_LEAVING));
+}
+
+static s32 TeamSel_PortV2Shown(void) {
+    return sTsV2.up && TeamSel_PortV2Phase();
+}
+
+static void TeamSel_PortV2End(void) {
+    if (sTsV2.up) {
+        Port_View4SelEnd(sTsV2.trace);
+        sTsV2.up = 0;
+        if (sTsV2.trace) {
+            printf("bt3: selv2: viewer ended (frame %d)%c", (int)sTsV2.frame, 10);
+        }
+    }
+}
+
+/* TeamSel_Run, at a frame's start (before Gfx_BeginFrame): what the last frame asked. */
+static void TeamSel_PortV2Between(void) {
+    s32 q;
+
+    if (sTsV2.req > 0 && !sTsV2.up && !sTsV2.failed) {
+        if (Port_View4SelBegin(sTsV1.me, sTsV2.trace)) {
+            sTsV2.up = 1;
+            sTsV2.starts++;
+            for (q = 0; q < TS_V1_QUADS; q++) {
+                sTsV2.tgt[q] = -1;
+                sTsV2.asked[q] = 0;
+            }
+            if (sTsV2.trace) {
+                printf("bt3: selv2: viewer started (frame %d, start %d)%c", (int)sTsV2.frame, (int)sTsV2.starts, 10);
+            }
+        } else {
+            sTsV2.failed = 1; /* (View 1 is drawn) */
+        }
+    } else if (sTsV2.req < 0) {
+        TeamSel_PortV2End();
+    }
+    sTsV2.req = 0;
+}
+
+/* TeamSel_Run, after TeamSel_Update: this player's SELECT, then what each quadrant asks for and the loader. */
+static void TeamSel_PortV2Frame(void) {
+    Pad *pad = TeamSel_PortParPad(sTsV1.me);
+    s32 want, q;
+
+    sTsV2.frame++;
+    if (pad->gamePressed & PADG_SELECT) {
+        sTsV2.view = sTsV2.view == 2 ? 1 : 2;
+        sTsV2.failed = 0;
+        Port_SettingSave("sel_view", sTsV2.view); /* (this player's, not the game's state; not a tt_ key: kept online too) */
+        Port_SettingsWrite();
+        printf("bt3: selv2: SELECT: View %d (frame %d)%c", (int)sTsV2.view, (int)sTsV2.frame, 10);
+    }
+    want = sTsV2.view == 2 && TeamSel_PortV2Phase();
+    if (want != sTsV2.up) {
+        sTsV2.req = want ? 1 : -1;
+    }
+    if (!sTsV2.up) {
+        return;
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 chara, look;
+        if (sTsV2.testEvery > 0) {
+            s32 k = sTsV2.frame / sTsV2.testEvery;
+            if (sTsV2.testFrames > 0 && sTsV2.frame >= sTsV2.testFrames) {
+                k = (sTsV2.testFrames - 1) / sTsV2.testEvery;
+            }
+            chara = (sTsV2.testStart + k * TS_V1_QUADS + q) % 161;
+            look = sTsV2.testLook;
+        } else {
+            chara = TeamSel_PortParCursor(q);
+            look = sTsPar.st[q] >= TS_PAR_COLOR ? TS_PAR_M(q).color : 0; /* (the costume from Select Color on) */
+        }
+        if (chara < 0 || chara >= 161) {
+            continue; /* (Random, custom, a locked or empty cell: the quadrant keeps what it shows) */
+        }
+        if (chara != sTsV2.tgt[q] || look != sTsV2.tgtLook[q]) {
+            sTsV2.tgt[q] = chara;
+            sTsV2.tgtLook[q] = look;
+            sTsV2.since[q] = sTsV2.frame;
+        }
+        if (!sTsV2.asked[q] || sTsV2.frame - sTsV2.since[q] >= TS_V2_SETTLE || sTsV2.testEvery > 0) {
+            Port_View4SelWant(q, chara, look);
+            sTsV2.asked[q] = 1;
+        }
+    }
+    Port_View4SelFrame(pad->gameRight[0]);
+    if (sTsV2.trace >= 2) {
+        s32 loads;
+        Port_View4SelShown(0, NULL, &loads);
+        if (loads != sTsV2.loadsWas) {
+            s32 lk[4], c[4];
+            sTsV2.loadsWas = loads;
+            for (q = 0; q < 4; q++) {
+                c[q] = Port_View4SelShown(q, &lk[q], NULL);
+            }
+            printf("bt3: selv2: frame %d shown: %d/%d %d/%d %d/%d %d/%d (loads %d)%c", (int)sTsV2.frame, (int)c[0], (int)lk[0],
+                   (int)c[1], (int)lk[1], (int)c[2], (int)lk[2], (int)c[3], (int)lk[3], (int)loads, 10);
+        }
+    }
 }
 
 /* A hash (FNV-1a) of the state the network carries: each slot's st, pend, formPick and TsMember (col, row, form, color,
@@ -3951,6 +4143,11 @@ s32 TeamSel_Run(s32 section) {
     TeamSel_Init(section);
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
+#ifdef PORT
+        if (sTsV2.avail) {
+            TeamSel_PortV2Between(); /* (part 215: View 2's viewer started / ended between two frames) */
+        }
+#endif
         Gfx_BeginFrame();
 #ifdef PORT
         if (sTsV1.on) {
@@ -3967,6 +4164,11 @@ s32 TeamSel_Run(s32 section) {
         ColorFade_Update();
         if (!(gProgress->flags & MPROG_FREEZE)) {
             TeamSel_Update();
+#ifdef PORT
+            if (sTsV2.avail) {
+                TeamSel_PortV2Frame(); /* (part 215: SELECT, the models each quadrant asks for, the loader) */
+            }
+#endif
         }
         TeamSel_Draw();
         Font_FlushAll();
