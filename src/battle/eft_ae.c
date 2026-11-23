@@ -1627,12 +1627,21 @@ BtlTask *BtlTask_GetParent(BtlTask *task) {
     return task->list->parent;
 }
 
+#ifdef PORT
+/* (part 199) the next free block, going down from 0x4000, for a CLUT that does not fit the CLUT window
+   (EftVram_PortClutBlock). Game state. */
+static s32 sEftClutSpillTop = 0x4000;
+#endif
+
 /* Allocates the effect VRAM list (from BtlScene_Init). */
 void EftVram_Init(void) {
     gEftVram = Heap_Alloc(sizeof(EftAeVram), 0x20, 0, 2);
     memset(gEftVram, 0, sizeof(EftAeVram));
     gEftVram->imageNext = 0x2B00;
     gEftVram->clutNext = 0x2A00;
+#ifdef PORT
+    sEftClutSpillTop = 0x4000; /* (part 199, see EftVram_PortClutBlock) */
+#endif
 }
 
 /* Frees it. */
@@ -1733,14 +1742,55 @@ static void EftVram_PortRefuse(const char *why, u32 i, EftAeVramEntry *e, EftVra
     printf("%s%c", line, 10);
     Port_CheckLog(line);
 }
+
+/* (part 199, "effect VRAM ... too many effect textures this frame", measured in part 197) the CLUT window 0x2A00..0x2AFF
+   holds 64 CLUTs of 256 colours a frame: enough for up to 4 fighters, not for 6 (3 vs 3: a beam struggle queues up
+   to ~380 CLUT blocks; 1 vs 5: ~270). Past it the original gave the CLUT the next blocks anyway (0x2B00.. = the
+   effects' images: on the PS2 another texture broken) and part 110's guard did not upload it, so the effect was drawn
+   with a CBP over other textures' pixels (opaque blotches, noise squares and a checkerboard during a beam struggle).
+   Now a CLUT that does not fit the window takes blocks from the TOP of the effects' image area (5376 blocks; the most
+   images measured in a frame is 1454): this cursor goes down from 0x4000, back to 0x4000 in EftVram_Reset, and
+   EftVram_UploadAll uploads those CLUTs and refuses an image that reaches it. The window's own cursor does not move
+   for a spilled CLUT (a later smaller one can still fit there). A CLUT spills only into the free space above the
+   images queued so far (never over them); otherwise the old rule (not uploaded). Runs ONLY where the old code went
+   past the window: a frame that fits is queued byte for byte as before. Game state (a static of this file: the
+   allocator runs in the game's update, so rollback / SYNCTEST save and restore it). BT3_NO_VRAMCLUTFIX=1 (testing):
+   the old rule. */
+
+/* The CBP for a CLUT of `blocks` blocks: the window's cursor when it fits (advanced), else spilled under the top of
+   the image area (that cursor lowered), else the window's cursor as the original (advanced past it, refused at the
+   upload). */
+static s32 EftVram_PortClutBlock(s32 blocks) {
+    s32 block = gEftVram->clutNext;
+    if (blocks > 0 && block + blocks > 0x2B00 && sEftClutSpillTop - blocks >= gEftVram->imageNext &&
+        sEftClutSpillTop - blocks >= 0x2B00 && getenv("BT3_NO_VRAMCLUTFIX") == NULL) {
+        sEftClutSpillTop -= blocks;
+        return sEftClutSpillTop;
+    }
+    gEftVram->clutNext += blocks;
+    return block;
+}
 #endif
 
 u64 EftVram_AddTex(EftAeTex *tex, s32 tcc, s32 tfx) {
 #ifdef PORT
     EftAeVramEntry *e = EftVram_PortEntry(tex);
+    u64 tex0;
+    s32 clutBlock;
+
+    e->tex = tex;
+    e->imageBlock = gEftVram->imageNext;
+    e->flags = 3;
+    gEftVram->count++;
+    tex->tex0 &= 0xFFF80003FFFFC000;
+    clutBlock = EftVram_PortClutBlock(tex->image->clutBlocks);
+    e->clutBlock = clutBlock;
+    tex0 = ((tex->tex0 | ((u64)tcc << 34)) | (((u64)tfx << 35) | (u32)gEftVram->imageNext)) |
+           ((u64)(u32)clutBlock << 37);
+    gEftVram->imageNext += tex->image->imageBlocks;
+    return tex0;
 #else
     EftAeVramEntry *e = &gEftVram->entry[gEftVram->count];
-#endif
     u64 tex0;
 
     e->tex = tex;
@@ -1754,6 +1804,7 @@ u64 EftVram_AddTex(EftAeTex *tex, s32 tcc, s32 tfx) {
     gEftVram->imageNext += tex->image->imageBlocks;
     gEftVram->clutNext += tex->image->clutBlocks;
     return tex0;
+#endif
 }
 
 /* The same for the image only (the CLUT field stays cleared). */
@@ -1787,11 +1838,18 @@ u64 EftVram_AddClut(EftAeTex *tex) {
 
     e->tex = tex;
     e->imageBlock = 0;
+#ifdef PORT
+    e->flags = 2;
+    gEftVram->count++;
+    e->clutBlock = EftVram_PortClutBlock(tex->image->clutBlocks); /* (part 199) */
+    block = (u32)e->clutBlock;
+#else
     e->clutBlock = gEftVram->clutNext;
     e->flags = 2;
     gEftVram->count++;
     block = (u32)gEftVram->clutNext;
     gEftVram->clutNext += tex->image->clutBlocks;
+#endif
     return block;
 }
 
@@ -1851,6 +1909,22 @@ void EftTexSet_Keep16(EftAeTexSet16 *set, s32 tcc, s32 tfx) {
 /* Uploads every texture queued this frame (from BtlScene_Draw, once per frame). */
 void EftVram_UploadAll(void) {
     u32 i;
+#ifdef PORT
+    if (sEftClutSpillTop < 0x4000 && getenv("BT3_TRACE_EVRAM") != NULL) {
+        /* (part 199, testing) one line per frame that spilled CLUTs (not a "bt3: " line: not in the traces compared) */
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        u32 n = 0;
+        for (i = 0; i < gEftVram->count; i++) {
+            if ((gEftVram->entry[i].flags & 2) && gEftVram->entry[i].clutBlock >= sEftClutSpillTop) {
+                n++;
+            }
+        }
+        printf("evram: fight frame %d: %u CLUTs above the CLUT window (blocks 0x%X..0x3FFF), %u entries, images up to 0x%X%c",
+               (int)BtlChar_GetFrame(), (unsigned)n, (unsigned)sEftClutSpillTop, (unsigned)gEftVram->count,
+               (unsigned)gEftVram->imageNext, 10);
+    }
+#endif
 
     for (i = 0; i < gEftVram->count; i++) {
         EftAeVramEntry *e = &gEftVram->entry[i];
@@ -1880,11 +1954,14 @@ void EftVram_UploadAll(void) {
                 EftVram_PortRefuse("impossible sizes", i, e, sn);
                 continue;
             }
-            if (imageBlock >= 0 && sn->imageSize != 0 && (imageBlock < 0x2B00 || imageBlock + sn->imageBlocks > 0x4000)) {
+            /* (part 199) an image may not reach the CLUTs spilled under the top of the image area (sEftClutSpillTop,
+               0x4000 when none spilled: the old test); a CLUT may lie there */
+            if (imageBlock >= 0 && sn->imageSize != 0 && (imageBlock < 0x2B00 || imageBlock + sn->imageBlocks > sEftClutSpillTop)) {
                 EftVram_PortRefuse("image outside the effects' VRAM (too many effect textures this frame)", i, e, sn);
                 imageBlock = -1;
             }
-            if (clutBlock >= 0 && sn->clutSize != 0 && (clutBlock < 0x2A00 || clutBlock + sn->clutBlocks > 0x2B00)) {
+            if (clutBlock >= 0 && sn->clutSize != 0 && (clutBlock < 0x2A00 || clutBlock + sn->clutBlocks > 0x2B00) &&
+                !(clutBlock >= sEftClutSpillTop && clutBlock + sn->clutBlocks <= 0x4000)) {
                 EftVram_PortRefuse("CLUT outside the effects' VRAM (too many effect textures this frame)", i, e, sn);
                 clutBlock = -1;
             }
@@ -1906,6 +1983,9 @@ void EftVram_UploadAll(void) {
 
 /* Empties the list and rewinds the cursors (from BtlScene_Draw, after the upload). */
 void EftVram_Reset(void) {
+#ifdef PORT
+    sEftClutSpillTop = 0x4000; /* (part 199) */
+#endif
     gEftVram->imageNext = 0x2B00;
     gEftVram->clutNext = 0x2A00;
     gEftVram->count = 0;
