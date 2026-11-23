@@ -1679,6 +1679,19 @@ static void V4_Draw3D(void) {
                 BtlObjAnim_PlayModel(o, 7, 2);
                 s->tauntOn = 0;
             }
+            {   /* (part 201b) the blend into the resting animation runs out: only the fighters' code lowers anim.blend
+                   (BtlAnim_Advance and its kin, btl_char_status_anim.c), nothing does it for the viewer's objects, so
+                   it stayed at 1 and BtlObjAnim_SamplePose kept showing the taunt's last pose (the stored "from"
+                   pose) while the resting animation ran underneath: the model stood still. Lowered here by its
+                   step, as BtlAnim_Advance does, once a frame before the pose is sampled. */
+                f32 *blend = (f32 *)(o + V4_AP + 0x144);
+                if (*blend > 0.0f) {
+                    *blend -= *(f32 *)(o + V4_AP + 0x148); /* anim.blendStep */
+                    if (*blend < 0.0f) {
+                        *blend = 0.0f;
+                    }
+                }
+            }
         }
     }
     if (sV4.lst == 3) {
@@ -1758,9 +1771,10 @@ static void V4_Stats(const char *what) {
         for (q = 0; q < 4 && q < sV4.n; q++) {
             if (sV4.slot[q].obj >= 0) {
                 u8 *o = BtlObj_Get(sV4.slot[q].obj);
-                printf("bt3: view4: anim slot %d: id %d frame x100 %d of %d, mode %d, step x100 %d, taunt %d, manual %d\n", (int)q,
+                printf("bt3: view4: anim slot %d: id %d frame x100 %d of %d, mode %d, step x100 %d, taunt %d, manual %d, blend x100 %d\n", (int)q,
                        (int)*(u16 *)(o + V4_AP + 0x008), (int)(*(f32 *)(o + V4_AP + 0x138) * 100.0f), (int)*(f32 *)(o + V4_AP + 0x004),
-                       (int)*(u32 *)(o + V4_AP + 0x134), (int)(*(f32 *)(o + V4_AP + 0x140) * 100.0f), (int)sV4.slot[q].tauntOn, (int)*(s32 *)(o + V4_AP + 0x130));
+                       (int)*(u32 *)(o + V4_AP + 0x134), (int)(*(f32 *)(o + V4_AP + 0x140) * 100.0f), (int)sV4.slot[q].tauntOn, (int)*(s32 *)(o + V4_AP + 0x130),
+                       (int)(*(f32 *)(o + V4_AP + 0x144) * 100.0f));
             }
         }
     }
