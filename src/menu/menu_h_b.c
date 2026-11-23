@@ -948,6 +948,10 @@ void CharRef_Term(void) {
  * one fixed scene (team A on the left, team B on the right; leader in front, partner further back), the game's 2D
  * windows drawn over it, two of the four dimmed. NO select: it only MEASURES (load time per model, pools, memory,
  * cost per frame, state). With BT3_VIEW4 unset nothing here runs: CharRef_Run is the game's.
+ * (part 194, the user's look at it) The camera higher up and looking down at the four (its point kept; BT3_VIEW4_CAMY /
+ * BT3_VIEW4_PITCH); the order by who looks ("me"): on MY team MY character in front and my partner behind, even when I
+ * am the partner; on the rival team its leader in front and its partner behind; team A always on the left, team B on
+ * the right; only MY partner dimmed (the rivals both in colour).
  *
  * Opened as the character reference (progress mode 60; BT3_MENU_MODE=60 starts there): CharRef_Init is the game's (its
  * windows, and ChrView_Init: the battle object / stage / scene modules a model needs, as the model viewer has them),
@@ -963,12 +967,18 @@ void CharRef_Term(void) {
  *   BT3_VIEW4_CHARS=a,b,c,d   character ids of slots 0..3 (0 leader A, 1 leader B, 2 partner A, 3 partner B)
  *   BT3_VIEW4_COS=a,b,c,d     costumes (0..3)            BT3_VIEW4_N=n      slots (4; up to 16 for the pool test:
  *                             measured, a 9th model empties the 512 model nodes and crashes in BtlObjMdl_Init)
- *   BT3_VIEW4_ME=q            my slot: me and the rival in my role in colour, the other two dimmed (0)
+ *   BT3_VIEW4_ME=q            my slot (0); online: Port_NetMe(). Me in front of my team, my partner behind and the only
+ *                             one dimmed; the rival leader in front, the rival partner behind, both in colour
+ *   BT3_VIEW4_CAMY=h          the camera's height over the floor (game units; default 20): it goes up vertically,
+ *                             its distance along the floor kept (the layout's camDist x cos pitch: 47.9)
+ *   BT3_VIEW4_PITCH=deg       how far down it looks (default: aimed at the layout's point, 0 / 10 high / 0: 11.8 deg); another
+ *                             value keeps the camera where it is and moves the point along its view
  *   BT3_VIEW4_DIM=0|1|2       none | half (default; BT3_VIEW4_DIMK=percent, 50) | the game's black silhouette
  *   BT3_VIEW4_PANEL=0|1|2     no 2D | the game's message and icon windows (default) | + the screen's movie
  *   BT3_VIEW4_STAGE=0|1       the viewer's backdrop (file 0x197) drawn (default 1)   BT3_VIEW4_WIDE3D=1  the frame as a fight's
  *   BT3_VIEW4_STEPS=n         loader steps per frame (8)  BT3_VIEW4_HIDE=n  frames hidden after creating (3)
- *   BT3_VIEW4_LAYOUT=lx,lz,px,pz,turn,camDist,camY,pitch   (x100; see kV4Layout)
+ *   BT3_VIEW4_LAYOUT=lx,lz,px,pz,turn,camDist,camY,pitch   (x100; see kV4Layout; camY / pitch = the point looked at
+ *                             and the pitch the camera's floor distance comes from)
  *   BT3_VIEW4_TEST=all[,from,to] | burst,frames | cycles,n | pool   scripted measurements; the program then exits
  *   BT3_VIEW4_STATS=n         a stats line every n frames (0 = only the scripted ones)   BT3_VIEW4_TRACE=0  no load lines
  *   BT3_VIEW4_EXIT=0          after a scripted test, back to the main menu instead of exiting
@@ -1032,6 +1042,9 @@ extern void OrbitCam_SetDist(f32 dist);
 extern void OrbitCam_SetDistRange(f32 min, f32 max);
 extern void OrbitCam_SetPitchLimit(f32 limit);
 extern void OrbitCam_SetFloorClamp(s32 clamp);
+extern f32 atan2f(f32 y, f32 x);
+extern f32 sinf(f32 x);
+extern f32 cosf(f32 x);
 extern void *ChrView_GetCharaInfo(u32 chara);
 extern s32 File_UpdateRequests(void);
 extern void *gBtlCamView;
@@ -1061,6 +1074,7 @@ typedef struct V4Slot {
 
 typedef struct V4 {
     s32 n, me, dim, dimk, panel, stage, wide3d, steps, hide, heap, stats, trace;
+    s32 camY, pitch; /* (part 194) the camera's height over the floor, its pitch down in degrees (V4_PITCH_AIM: aimed) */
     s32 lay[8];
     f32 yaw; /* the models' turn (right stick) */
     s32 cur; /* the slot the keys change */
@@ -1103,13 +1117,23 @@ s32 Port_View4On(void) {
    the screen: team A at +x. */
 static const s32 kV4Layout[8] = { 1100, 0, 2300, -1300, 1500, 4800, -1000, 300 };
 
+#define V4_PITCH_AIM -1000 /* BT3_VIEW4_PITCH unset: the camera aims at the layout's point */
+
+/* (part 194) Who stands behind, by who looks: on my team (me & 1: 0 A, 1 B) my partner, even when I am the partner
+   (slot 2 / 3); on the rival team its partner (slots 2 / 3). The side never changes: A left, B right. */
+static s32 V4_IsBack(s32 q) {
+    if ((q & 1) == (sV4.me & 1)) {
+        return q != sV4.me;
+    }
+    return (q & 2) != 0;
+}
+
+/* (part 194) Only my partner is dimmed (the one behind on my team); me and both rivals in colour. */
 static s32 V4_IsDimmed(s32 q) {
-    s32 role;
     if (sV4.dim == 0 || q >= 4) {
         return 0;
     }
-    role = sV4.me >= 2; /* my role: 0 leader, 1 partner; the other role is dimmed on both teams */
-    return (q >= 2) != role;
+    return q == (sV4.me ^ 2);
 }
 
 /* The heap's block layout (address, size, used of every block): equal before and after = the same heap. */
@@ -1159,6 +1183,18 @@ static void V4_FreeBuf(u32 a) {
     }
 }
 
+/* A slot's place on the floor: in front or behind, team A at +x (the screen's left), B at -x. */
+static void V4_PlaceXZ(s32 q, s32 back, f32 *x, f32 *z) {
+    *x = (back ? sV4.lay[2] : sV4.lay[0]) / 100.0f;
+    *z = (back ? sV4.lay[3] : sV4.lay[1]) / 100.0f;
+    if (q & 1) {
+        *x = -*x;
+    }
+}
+
+/* (part 194) The objects stand where they stood in part 193 whoever looks (leaders in front, partners behind: the
+   game's state, the same for every "me"); where the order by who looks puts another one in front, the two of my team
+   are moved for the drawing only (V4_Shift). */
 static void V4_Place(s32 q, u8 *obj, s32 chara) {
     f32 *pos = V4_OBJ_POS(obj);
     f32 *rot = V4_OBJ_ROT(obj);
@@ -1168,8 +1204,8 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
     u8 *info = (u8 *)ChrView_GetCharaInfo(chara);
 
     if (q < 4) {
-        x = (back ? sV4.lay[2] : sV4.lay[0]) / 100.0f;
-        z = (back ? sV4.lay[3] : sV4.lay[1]) / 100.0f;
+        V4_PlaceXZ(q, back, &x, &z);
+        x = side ? -x : x; /* (made positive again: the sign is set below with the turn) */
     } else { /* (pool test: more models in rows further back) */
         x = ((q - 4) % 6) * 9.0f - 22.5f;
         z = -28.0f - ((q - 4) / 6) * 10.0f;
@@ -1201,14 +1237,109 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
     BtlObjXf_Update(obj);
 }
 
+/* (part 194) Drawing only: the objects whose place by who looks is not their place in the state (on my team when I
+   am the partner: me to the front, my leader to the back) are moved along the floor between building the draw list
+   and drawing, every node's world matrix (and its parent's), the object's matrix and root position; the exact bytes
+   are kept here and written back right after the drawing (as the dimming's colour), so the state is the same for
+   every "me". The move is a translation only: the turn of a place depends on its side, never on front / back. */
+#define V4_SHIFT_MAX 400
+extern void *BtlObj_GetNode(void *obj, s32 node);
+static struct {
+    f32 *at;
+    f32 v[4];
+} sV4Shift[V4_SHIFT_MAX] V4_HOST;
+static s32 sV4ShiftN V4_HOST;
+
+static void V4_ShiftRow(f32 *row, f32 dx, f32 dz) {
+    s32 k;
+    if (sV4ShiftN >= V4_SHIFT_MAX) {
+        return;
+    }
+    sV4Shift[sV4ShiftN].at = row;
+    for (k = 0; k < 4; k++) {
+        sV4Shift[sV4ShiftN].v[k] = row[k];
+    }
+    sV4ShiftN++;
+    row[0] += dx;
+    row[2] += dz;
+}
+
+static void V4_Shift(void) {
+    s32 q;
+    sV4ShiftN = 0;
+    for (q = 0; q < 4 && q < sV4.n; q++) {
+        u8 *o, *bone;
+        f32 x0, z0, x1, z1, dx, dz;
+        if (sV4.slot[q].obj < 0 || V4_IsBack(q) == ((q & 2) != 0)) {
+            continue;
+        }
+        o = BtlObj_Get(sV4.slot[q].obj);
+        V4_PlaceXZ(q, (q & 2) != 0, &x0, &z0);
+        V4_PlaceXZ(q, V4_IsBack(q), &x1, &z1);
+        dx = x1 - x0;
+        dz = z1 - z0;
+        V4_ShiftRow((f32 *)(o + 0x9D0), dx, dz); /* xf.mtx row 3 */
+        V4_ShiftRow((f32 *)(o + 0x970), dx, dz); /* xf.rootPos */
+        for (bone = *(u8 **)(o + 0x44); bone != NULL;) { /* the skeleton records, as BtlObjPose_CalcMatrices walks them */
+            u8 *part = (u8 *)BtlObj_GetNode(o, *(u16 *)(bone + 0x0A));
+            if (part != NULL) {
+                V4_ShiftRow((f32 *)(part + 0x40), dx, dz); /* mtx row 3 */
+                V4_ShiftRow((f32 *)(part + 0x80), dx, dz); /* parent row 3 */
+            }
+            if (*(u16 *)(bone + 0x06) != 0) {
+                break;
+            }
+            bone += *(s32 *)bone;
+        }
+    }
+}
+
+static void V4_Unshift(void) {
+    s32 i, k;
+    for (i = sV4ShiftN - 1; i >= 0; i--) {
+        for (k = 0; k < 4; k++) {
+            sV4Shift[i].at[k] = sV4Shift[i].v[k];
+        }
+    }
+    sV4ShiftN = 0;
+}
+
+/* (part 194) The camera raised: x 0, at the layout's distance along the floor (camDist x cos pitch = 47.9 by default)
+   in front (+z), camY over the floor (the game's y grows downwards: y = -camY), looking down by `pitch` degrees, by
+   default exactly at the layout's point (0, camY of the layout, 0). The orbit camera's eye = target - dist x (cos p sin
+   yaw, -sin p, cos p cos yaw) with yaw pi: a camera above its point has a negative p. */
 static void V4_Camera(void) {
+    f32 p0 = sV4.lay[7] / 100.0f * 3.14159265f / 180.0f;
+    f32 floorDist = sV4.lay[5] / 100.0f * cosf(p0);
+    f32 eyeY = 0.0f - sV4.camY;
+    f32 tY = sV4.lay[6] / 100.0f;
+    f32 down, c;
+
+    if (floorDist < 1.0f) {
+        floorDist = 1.0f;
+    }
+    if (sV4.pitch == V4_PITCH_AIM) {
+        down = atan2f(tY - eyeY, floorDist);
+    } else {
+        down = sV4.pitch * 3.14159265f / 180.0f;
+        if (down > 1.4f) {
+            down = 1.4f;
+        } else if (down < -1.4f) {
+            down = -1.4f;
+        }
+        tY = eyeY + floorDist * sinf(down) / cosf(down); /* the point on its view above / below the layout's point */
+    }
+    c = cosf(down);
     OrbitCam_Reset();
     OrbitCam_SetFloorClamp(0);
-    OrbitCam_SetTarget(0.0f, sV4.lay[6] / 100.0f, 0.0f);
-    OrbitCam_SetAngles(sV4.lay[7] / 100.0f * 3.14159265f / 180.0f, 3.14159265f, 0.0f);
+    OrbitCam_SetTarget(0.0f, tY, 0.0f);
+    OrbitCam_SetAngles(-down, 3.14159265f, 0.0f);
     OrbitCam_SetPitchLimit(1.5f);
     OrbitCam_SetDistRange(1.0f, 1000.0f);
-    OrbitCam_SetDist(sV4.lay[5] / 100.0f);
+    OrbitCam_SetDist(floorDist / c);
+    printf("bt3: view4: camera height %d, along the floor x10 %d, looking down x10 %d degrees at a point of height x10 %d; "
+           "me %d\n", (int)sV4.camY, (int)(floorDist * 10.0f), (int)(down * 1800.0f / 3.14159265f), (int)(-tY * 10.0f),
+           (int)sV4.me);
 }
 
 /* One frame of the loader: up to `steps` steps (choosing, reading, creating); the hidden frames count once a frame. */
@@ -1331,17 +1462,23 @@ static void V4_Load(void) {
         }
         if (sV4.trace) {
             printf("bt3: view4: load slot %d chara %d cos %d file %d bytes %d: shown after %d frames, read %u us, create %u us; "
-                   "took nodes %d faces %d shadows %d; objs %d, free nodes %d faces %d shadows %d; table distance x100 %d\n",
+                   "took nodes %d faces %d shadows %d; objs %d, free nodes %d faces %d shadows %d; table distance x100 %d; object %d at %08X\n",
                    (int)sV4.lq, (int)c, (int)sV4.lcos,
                    (int)(c * 10 + sV4.lcos + 0x590), (int)sV4.lres.size, (int)(sV4.frame - sV4.lf0), sV4.lread, sV4.lcreate,
                    (int)sV4.lnodes, (int)sV4.lfaces, (int)sV4.lshadows,
                    (int)BtlObj_GetCount(), (int)BtlObjPoolE0_GetFreeCount(), (int)BtlObjPool70_GetFreeCount(),
-                   (int)BtlObjPool3_GetFreeCount(), (int)(*(f32 *)((u8 *)ChrView_GetCharaInfo(c) + 0x34) * 100.0f));
+                   (int)BtlObjPool3_GetFreeCount(), (int)(*(f32 *)((u8 *)ChrView_GetCharaInfo(c) + 0x34) * 100.0f),
+                   (int)sV4.lobj, (unsigned)(u32)o);
         }
         sV4.lst = 0;
     }
     sV4.frameLoadUs = Port_ViewUs() - t0;
 }
+
+#define V4_STATE_SIZE 0x198 /* the object's draw state (BtlObjState at + 0xA40, with the port's 4 views) */
+extern void BtlObj_UpdateView(void *obj);
+static u8 sV4Black[V4_STATE_SIZE] V4_HOST;
+static u8 *sV4BlackObj V4_HOST;
 
 /* The 3D scene: the viewer's frame (ChrView_Update) with a fixed camera, the slots' objects and the dimming. */
 static void V4_Draw3D(void) {
@@ -1358,9 +1495,6 @@ static void V4_Draw3D(void) {
     for (q = 0; q < sV4.n; q++) { /* places (and the right stick's turn) before the poses are computed */
         if (sV4.slot[q].obj >= 0) {
             V4_Place(q, BtlObj_Get(sV4.slot[q].obj), sV4.slot[q].shown);
-            if (sV4.dim == 2 && V4_IsDimmed(q)) {
-                BtlObj_SetColorMode(BtlObj_Get(sV4.slot[q].obj), 3, 1);
-            }
         }
     }
     if (sV4.lst == 3) {
@@ -1370,6 +1504,17 @@ static void V4_Draw3D(void) {
     BtlObj_UpdateVisibility(0);
     BtlObj_FinishVisibility(0);
     for (q = 0; q < sV4.n; q++) { /* half brightness: the view's light colour, for this drawing only */
+        if (sV4.slot[q].obj >= 0 && sV4.dim == 2 && V4_IsDimmed(q)) {
+            /* (part 194) the game's black silhouette, for this drawing only: the object's whole draw state kept
+               (the game's "off" is not the exact undo of its "on": part 193 put it before the update, and the
+               state of the frame then differed from the other modes'), the colour mode set and the view's record
+               rebuilt with it, all written back after the drawing */
+            u8 *o = BtlObj_Get(sV4.slot[q].obj);
+            memcpy(sV4Black, o + 0xA40, V4_STATE_SIZE);
+            sV4BlackObj = o;
+            BtlObj_SetColorMode(o, 3, 1);
+            BtlObj_UpdateView(o);
+        }
         if (sV4.slot[q].obj >= 0 && sV4.dim == 1 && V4_IsDimmed(q)) {
             f32 *c = V4_OBJ_COLOR(BtlObj_Get(sV4.slot[q].obj));
             for (k = 0; k < 4; k++) {
@@ -1390,7 +1535,9 @@ static void V4_Draw3D(void) {
     Gfx_MarkPass(3);
     StgFx_DrawPreNoCheck();
     Gfx_MarkPass(2);
+    V4_Shift();
     BtlObjDraw_Draw();
+    V4_Unshift();
     Gfx_MarkPass(0);
     Gfx_MarkPass(4);
     Gfx_AddDefaultEnv();
@@ -1404,10 +1551,12 @@ static void V4_Draw3D(void) {
                 for (k = 0; k < 4; k++) {
                     c[k] = saved[q][k];
                 }
-            } else if (sV4.dim == 2) {
-                BtlObj_SetColorMode(BtlObj_Get(sV4.slot[q].obj), 3, 0);
             }
         }
+    }
+    if (sV4BlackObj != NULL) {
+        memcpy(sV4BlackObj + 0xA40, sV4Black, V4_STATE_SIZE);
+        sV4BlackObj = NULL;
     }
     sV4.drawUs = Port_ViewUs() - t0;
 }
@@ -1525,6 +1674,8 @@ static void V4_Begin(s32 cycle) {
     sV4.n = V4_Env("BT3_VIEW4_N", 4);
     sV4.n = sV4.n < 1 ? 1 : sV4.n > V4_MAX ? V4_MAX : sV4.n;
     sV4.me = V4_Env("BT3_VIEW4_ME", 0) & 3;
+    sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
+    sV4.pitch = V4_Env("BT3_VIEW4_PITCH", V4_PITCH_AIM);
     sV4.dim = V4_Env("BT3_VIEW4_DIM", 1);
     sV4.dimk = V4_Env("BT3_VIEW4_DIMK", 50);
     sV4.panel = V4_Env("BT3_VIEW4_PANEL", 1);
