@@ -78,6 +78,7 @@ void Bt3Trainer_SetSlow(int percent); /* WATCH's slow motion (10..100; 100 = off
 int PortTrainer_SpeedPercent(void);   /* plat_stub.c Port_SpeedMilli */
 int PortTrainer_DevKey(void);         /* the window's F8 (gs_gl.c / gs_gpu.c): 1 = taken (BT3_TRAINER_DEV=1) */
 int PortTrainer_Status(char *out, int size); /* the scenario's testing line (gs/ui.cpp) */
+int PortTrainer_Shown(void);                 /* a trainer line may be up (gs/ui.cpp draws a frame for it) */
 
 #ifdef __cplusplus
 }

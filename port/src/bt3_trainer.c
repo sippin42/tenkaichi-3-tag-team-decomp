@@ -409,7 +409,10 @@ int PortTrainer_Text(char *out, int size) {
  *            (BT3T_RULE_*), New mechanics (always off: a clip recorded with them is refused), the T1 validator id, the
  *            start conditions put at the loop's start (health percent, ki, blast per fighter, -1 = as it is), the build
  *            that recorded it (shown only), and the generators and fight frame at tick 0;
- *   ticks    per tick: the fighters' checksum at the tick's top (bt3_ttrec.c's), the fight frame, and per fighter the
+ *   ticks    per tick: the fighters' checksum at the tick's top (bt3_ttrec.c's), the fight frame, the generators at the
+ *            tick's top (libc rand, VU0 R, the twister's draws since tick 0: put back at every tick of a playback, as the
+ *            Tag Team replays do, because drawing draws from the twister: a window and no window draw differently), and
+ *            per fighter the
  *            16-byte record of bt3_ttrec.c (buttons, stick, flags 1 = taken / 8 = fresh sample, target, fresh buttons,
  *            fresh stick).
  * Tick 0 = the fight's first Fight tick (sequence state 3, roster started, not paused); a tick = such an iteration
@@ -444,7 +447,12 @@ int PortTrainer_Text(char *out, int size) {
 
 typedef struct {
     int tick, isTick, sampled[6];
-} Bt3TrainerState; /* (bt3_trainer_state.c) */
+    unsigned int mt[624];
+    int mtIdx;
+    unsigned int mtDraws, mtBase;
+} Bt3TrainerState; /* (bt3_trainer_state.c: the same layout) */
+extern uint32_t gPortMtDraws; /* (sys/rand.c: the twister's draws since the start) */
+extern uint32_t Rand_Next(void);
 extern Bt3TrainerState gBt3TrainerState;
 
 extern int BtlSeq_GetState(void);
@@ -478,7 +486,8 @@ extern uint32_t gRandState[624];
 extern int32_t gRandIndex;
 
 #define CLIP_MAGIC "BT3CLIP"
-#define CLIP_VERSION 1
+#define CLIP_VERSION 2 /* (2: the generators per tick) */
+#define CLIP_TICKHEAD 24 /* checksum, fight frame, libc rand (8), VU0 R, the twister's draws since tick 0 */
 #define CLIP_HEAD 256
 #define CLIP_GENS (16 + 624 * 4)
 #define CLIP_FIGHTERS 6
@@ -534,7 +543,7 @@ static void wr32(unsigned char *p, uint32_t v) {
     p[3] = (unsigned char)(v >> 24);
 }
 static int tick_size(void) {
-    return 8 + sH.fighters * CLIP_REC;
+    return CLIP_TICKHEAD + sH.fighters * CLIP_REC;
 }
 static unsigned char *tick_at(int t) {
     return sTicks + (size_t)t * (size_t)tick_size();
@@ -1030,6 +1039,7 @@ void Bt3Trainer_LoopTop(void) {
     }
     if (s->tick < 0) { /* the first Fight tick: the generators the clip starts with */
         s->tick = 0;
+        s->mtBase = gPortMtDraws;
         if (sMode == SC_REC) {
             if (!gPortResim) {
                 gens_take(sH.gens);
@@ -1038,6 +1048,9 @@ void Bt3Trainer_LoopTop(void) {
             }
         } else {
             gens_put(sH.gens);
+            memcpy(s->mt, gRandState, sizeof(s->mt)); /* (the shadow twister starts from the clip's) */
+            s->mtIdx = gRandIndex;
+            s->mtDraws = 0;
             if (!gPortResim && BtlChar_GetFrame() != sH.startFrame) {
                 char text[120];
                 snprintf(text, sizeof text, "note: the first Fight tick is fight frame %d, the clip's %d", BtlChar_GetFrame(), sH.startFrame);
@@ -1066,8 +1079,30 @@ void Bt3Trainer_LoopTop(void) {
             }
             wr32(tick_at(t), Bt3TtRec_TickChecksum());
             wr32(tick_at(t) + 4, (uint32_t)BtlChar_GetFrame());
+            wr32(tick_at(t) + 8, (uint32_t)gPortRandNext);
+            wr32(tick_at(t) + 12, (uint32_t)(gPortRandNext >> 32));
+            wr32(tick_at(t) + 16, gPortVu0R);
+            wr32(tick_at(t) + 20, gPortMtDraws - s->mtBase);
         }
         return;
+    }
+    /* play: the clip's generators at this tick's top (as bt3_ttrec.c's playback: libc rand and VU0 R as recorded, the
+       twister brought from the clip's tick 0 to the recorded number of draws), so what this run's pictures drew from
+       them cannot move the fight's numbers (a clip recorded without a window plays the same in one, and the reverse) */
+    if (t < sH.ticks) {
+        const unsigned char *g = tick_at(t);
+        uint32_t want = rd32(g + 20);
+        gPortRandNext = (unsigned long long)rd32(g + 8) | (unsigned long long)rd32(g + 12) << 32;
+        gPortVu0R = rd32(g + 16);
+        memcpy(gRandState, s->mt, sizeof(s->mt));
+        gRandIndex = s->mtIdx;
+        while (s->mtDraws < want) { /* (fewer draws than this run already made, TRY: left as it is) */
+            Rand_Next();
+            s->mtDraws++;
+        }
+        memcpy(s->mt, gRandState, sizeof(s->mt));
+        s->mtIdx = gRandIndex;
+        gPortMtDraws = s->mtBase + s->mtDraws;
     }
     /* play: the restart first (WATCH: the clip's end; TRY: ~1 s after the cycle's first verdict, or after the clip's end) */
     if (sSnapTaken && !gPortResim && t > sH.loopStart) {
@@ -1126,7 +1161,7 @@ int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
         stick[0] = stick[1] = 0x7F;
         return 1;
     }
-    x = tick_at(s->tick) + 8 + f * CLIP_REC;
+    x = tick_at(s->tick) + CLIP_TICKHEAD + f * CLIP_REC;
     if (phase == 0 || !(x[6] & 8)) {
         *buttons = rd32(x);
         stick[0] = x[4];
@@ -1150,7 +1185,7 @@ void Bt3Trainer_RecInput(int f, unsigned int buttons, unsigned char *stick) {
     if (gPortResim || sRecDone || s->tick >= sRecCap || f >= sH.fighters) {
         return;
     }
-    x = tick_at(s->tick) + 8 + f * CLIP_REC;
+    x = tick_at(s->tick) + CLIP_TICKHEAD + f * CLIP_REC;
     if (phase == 0) {
         wr32(x, buttons);
         x[4] = stick[0];
@@ -1172,7 +1207,7 @@ int Bt3Trainer_ClipInput(int f, unsigned int *buttons, unsigned char *stick) {
     if ((sMode != SC_WATCH && sMode != SC_TRY) || t < 0 || t >= sH.ticks || f < 0 || f >= sH.fighters) {
         return 0;
     }
-    x = tick_at(t) + 8 + f * CLIP_REC;
+    x = tick_at(t) + CLIP_TICKHEAD + f * CLIP_REC;
     if (buttons != NULL) {
         *buttons = rd32(x);
     }
@@ -1235,6 +1270,11 @@ void Bt3Trainer_SetSlow(int percent) {
 /* WATCH's slow motion: the blanks' pace only (presentation; every step of the game is computed as always). */
 int PortTrainer_SpeedPercent(void) {
     return sMode == SC_WATCH ? sSlow : 100;
+}
+
+/* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */
+int PortTrainer_Shown(void) {
+    return sMode != SC_OFF || (sOn == 1 && sGen != 0);
 }
 
 int PortTrainer_DevKey(void) {

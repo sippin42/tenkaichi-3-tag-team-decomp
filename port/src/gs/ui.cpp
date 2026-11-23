@@ -120,6 +120,7 @@ extern "C" int Bt3TtRec_ViewerText(char *text, int size, int *oosTick); // (part
 extern "C" int PortTas_Text(char *text, int size); // (part 174: the TAS tools' line, gs/tas.c)
 extern "C" int PortTrainer_Text(char *out, int size); // (part 206, testing: BT3_TRAINER, port/src/bt3_trainer.c)
 extern "C" int PortTrainer_Status(char *out, int size); // (part 213, testing: the scenario runner's line, bt3_trainer.c)
+extern "C" int PortTrainer_Shown(void); // (part 213: either trainer line may be up)
 // (part 175) the TAS panel's side of gs/tas.c
 extern "C" int PortTas_NetEver(void), PortTas_Option(void), PortTas_Speed(void), PortTas_SpeedPercent(void), PortTas_CurrentSlot(void);
 extern "C" void PortTas_OptionSet(int on), PortTas_SpeedSet(int percent, int write);
@@ -3913,6 +3914,9 @@ static bool frame_build(void) {
     bool ttrec = sReady && (Bt3TtRec_DcOn() || Bt3TtRec_ViewerOn()); // (part 154: the replay list's / the viewer's lines)
     char tasLine[8];
     bool tas = sReady && PortTas_Text(tasLine, (int)sizeof(tasLine)); // (part 174: the TAS tools' line, gs/tas.c)
+    // (part 213) the trainer's testing lines (BT3_TRAINER / a scenario) are a reason to draw a frame too: alone they were
+    // never shown (part 206's line only appeared together with another overlay)
+    bool trainer = sReady && PortTrainer_Shown();
     {
         char playLine[8];
         int playOos = -1;
@@ -3936,7 +3940,7 @@ static bool frame_build(void) {
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
