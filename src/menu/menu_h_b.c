@@ -1594,7 +1594,7 @@ static void V4_MapStep(void) {
         *res = sV4MapLdBuf;
         StgModel_InitStage();
         StgAmb_Term();
-        if (sV4.loads > 0) {
+        if (sV4.loads > 0 && !sV4Sel) { /* (part 218: in the select no ambient stage sound, see V4_Load) */
             StgAmb_Init(); /* (as when the first model was shown: the stage's ambient light) */
         }
         if (sV4MapBuf != 0) {
@@ -1614,6 +1614,7 @@ static void V4_MapStep(void) {
         if (t > sV4MapSwapMax) {
             sV4MapSwapMax = t;
         }
+        if (!sV4Sel || sV4.trace)
         printf("bt3: view4: map list %d (file %d, %d bytes): read in %d frames, %u us; swapped in %u us; heap free %d\n",
                (int)sV4MapIdx, (int)V4_MapFile(sV4MapIdx), (int)sV4MapLdSize, (int)(sV4.frame - sV4MapLdF0), sV4MapLdUs, t,
                (int)Heap_GetFreeSize());
@@ -2835,6 +2836,13 @@ static s32 V4_SelBegin(s32 me, s32 trace) {
     sV4NoLightFix = 0;
     sV4TestKind = -1;
     sV4MapIdx = 0; /* (the table's entry 0: the viewer's own backdrop, as the prototype starts) */
+    sV4MapBuf = 0; /* (part 218: the stage list of the prototype, as Port_View4SelMap uses it; no notice line) */
+    sV4MapOrigSet = 0;
+    sV4MapLd = -1;
+    sV4MapNote = 0;
+    sV4MapSwaps = sV4MapOver16 = sV4MapFails = 0;
+    sV4MapMaxUs = sV4MapSwapMax = 0;
+    sV4MapTest[0] = sV4MapTest[1] = 0;
     sV4PlaceTestOn = 0;
     sV4SelStretch = V4_Env("BT3_SEL_V2_STRETCH", 0);
     V4_Camera();
@@ -2870,6 +2878,7 @@ static void V4_SelEnd(s32 trace) {
     sV4gStgFx = sV4SelWas[3];
     sV4gOrbitCam = sV4SelWas[4];
     gBtlStage = (s32 *)sV4SelWas[5];
+    V4_MapFree(); /* (part 218: a stage of the map select, and one being read) */
     Port_ViewFree(sV4SelStage);
     sV4SelStage = 0;
     sV4Sel = 0;
@@ -2893,6 +2902,18 @@ void Port_View4SelWant(s32 q, s32 chara, s32 look) {
     }
 }
 
+/* (part 218) The stage behind the four: `stage` = a fight stage id of the disc (0..34), anything else the viewer's own
+   backdrop (the prototype's list entry 0). Read by the port in pieces of 1 MB a frame into the view region, then swapped
+   in (V4_MapStep, the prototype's L2 / R2 loader, with its per-stage place table kV4MapPlace); while one is read the
+   old one stays, and the newest wish is taken once that read is over. */
+void Port_View4SelMap(s32 stage) {
+    s32 idx = stage >= 0 && stage < 35 ? stage + 1 : 0;
+    if (!sV4Sel || idx == sV4MapIdx || sV4MapLd >= 0) {
+        return;
+    }
+    V4_MapRequest(idx);
+}
+
 /* The frame's loader step; `turn` = my right stick's x (-1..1): my model turns (drawing only, as the prototype). */
 static void V4_SelFrame(f32 turn) {
     if (!sV4Sel) {
@@ -2908,6 +2929,7 @@ static void V4_SelFrame(f32 turn) {
     }
     gPortHeapToView = 1; /* (nothing of the loader asks the heap: measured; should anything, it goes to the region) */
     V4_Load();
+    V4_MapStep(); /* (part 218: the map select's stage, a piece a frame, then swapped in) */
     gPortHeapToView = 0;
     sV4.frame++; /* (the hidden frames count by it: here, so a frame whose scene is not drawn still counts) */
     if (sV4.frameLoadUs > sV4.maxLoadUs) {

@@ -1096,6 +1096,12 @@ void Port_FlashDumpClips(Flash *flash, s32 what) {
 }
 #endif
 
+#ifdef PORT
+/* (part 218) Set only while the online select's View 2 draws the final "VS" (src/menu/menu_e_b.c): the team select's
+   dividing lines (shapes of its movie 0's own timeline, not clips: tall and narrow) are left out, the "VS" lettering
+   and the rest drawn. Drawing only, never the game's state (0 at every other moment). */
+s32 gPortFlashNoLines __attribute__((section(".porthst")));
+#endif
 void FlashDraw_Quad(FlashTex *tex, FlashQuad *q) {
     u64 tex0;
     u64 *p;
@@ -1103,6 +1109,21 @@ void FlashDraw_Quad(FlashTex *tex, FlashQuad *q) {
     if (q->rgba[3] == 0) {
         return;
     }
+#ifdef PORT
+    if (gPortFlashNoLines) {
+        f32 x0 = q->pt[0][0], x1 = q->pt[0][0], y0 = q->pt[0][1], y1 = q->pt[0][1];
+        s32 i;
+        for (i = 1; i < 4; i++) {
+            x0 = q->pt[i][0] < x0 ? q->pt[i][0] : x0;
+            x1 = q->pt[i][0] > x1 ? q->pt[i][0] : x1;
+            y0 = q->pt[i][1] < y0 ? q->pt[i][1] : y0;
+            y1 = q->pt[i][1] > y1 ? q->pt[i][1] : y1;
+        }
+        if (x1 - x0 <= 40.0f && y1 - y0 >= 300.0f) { /* (measured: the lines are 32 x 511 textured quads) */
+            return; /* (a dividing line) */
+        }
+    }
+#endif
 #ifdef PORT
     if (gPortFlashMeasure) { /* widescreen menus: where the clip being measured lies (FlashSlot_Draw) */
         s32 i;

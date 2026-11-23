@@ -729,6 +729,7 @@ static void TeamSel_PortV2Init(void);
 static void TeamSel_PortV2Between(void);
 static void TeamSel_PortV2Frame(void);
 static s32 TeamSel_PortV2Shown(void);
+static s32 TeamSel_PortV2Chars(void);
 static void TeamSel_PortV2End(void);
 
 /* The character under slot q's cursor (its pick from Select Color on). */
@@ -2509,10 +2510,19 @@ void TeamSel_Draw(void) {
     for (i = 0; i < TEAMSEL_FLASH_NUM; i++) {
         Port_MenuMovie(i == 3 || i == 4 ? i | 0x100 : i); /* (its movies as the one-on-one select's: 1, 3 and 5 the first
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
-        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (sTsPar.me & 1)) && !(v2 && i == 0)) {
+        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (sTsPar.me & 1)) && !(v2 && i == 0 && TeamSel_PortV2Chars())) {
             /* (part 191: online the rival side's team panel, roster and Select Color are hidden; part 215: in View 2 the
                screen's frame, movie 0, is not drawn either) */
+            s32 vs = v2 && i == 0 && (gTeamSel->flags & TEAMSEL_LEAVING); /* (part 218: View 2's "VS", its lettering only) */
+            if (vs) {
+                extern s32 gPortFlashNoLines; /* src/sys/gfxm_c.c: the dividing lines (shapes, not clips) left out */
+                gPortFlashNoLines = 1;
+            }
             Flash_Draw(&gTeamSel->flash[i]);
+            if (vs) {
+                extern s32 gPortFlashNoLines;
+                gPortFlashNoLines = 0;
+            }
         }
         if (i == 0 && sTsV1.on && !v2) {
             if (!(gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask == 0) {
@@ -2539,7 +2549,14 @@ void TeamSel_Draw(void) {
     }
 #endif
     Font_FlushAll();
+#ifdef PORT
+    if (!(v2 && (gTeamSel->flags & TEAMSEL_LEAVING))) { /* (part 218: View 2's "VS": only its lettering, not the title
+                                                          window of the map select going away) */
+        IconWin_Draw();
+    }
+#else
     IconWin_Draw();
+#endif
     ItemPanel_Draw(0);
     ItemPanel_Draw(1);
     ItemHelp_Draw(gTeamSel->help);
@@ -2693,8 +2710,14 @@ static void TeamSel_PortV2Init(void) {
            (int)sTsV2.view, 10);
 }
 
-/* The characters are being chosen (not the stage / music, not leaving): the only time View 2 is up. */
+/* (part 218) View 2 is up for the whole select: the characters, the stage and music (its stage behind the four follows
+   the map cursor) and the final "VS" (the stage chosen); it ends with the screen (TeamSel_Term). */
 static s32 TeamSel_PortV2Phase(void) {
+    return gTeamSel != NULL;
+}
+
+/* (part 218) The characters are being chosen (not the stage / music, not leaving). */
+static s32 TeamSel_PortV2Chars(void) {
     return gTeamSel != NULL && !(gTeamSel->flags & (TEAMSEL_STAGE | TEAMSEL_LEAVING));
 }
 
@@ -2780,6 +2803,16 @@ static void TeamSel_PortV2Frame(void) {
         if (!sTsV2.asked[q] || sTsV2.frame - sTsV2.since[q] >= TS_V2_SETTLE || sTsV2.testEvery > 0) {
             Port_View4SelWant(q, chara, look);
             sTsV2.asked[q] = 1;
+        }
+    }
+    {   /* (part 218) the stage behind the four: the map cursor's from the stage select on (Random and the stages added from
+           outside the disc: the viewer's own backdrop); while the characters are chosen, the viewer's own backdrop */
+        extern void Port_View4SelMap(s32 stage);
+        s32 id = gTeamSel->stage->stage;
+        if (TeamSel_PortV2Chars()) {
+            Port_View4SelMap(-1);
+        } else if (id < STGGRID_ID_LOCKED) { /* (a locked or empty cell: the stage shown stays) */
+            Port_View4SelMap(id);
         }
     }
     Port_View4SelFrame(pad->gameRight[0]);
