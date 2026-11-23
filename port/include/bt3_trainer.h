@@ -60,8 +60,12 @@ enum {
     BT3T_RULE_HEALTH = 8,    /* +200 health a tick */
     BT3T_RULE_NOKO = 16,     /* damage never takes the last point of health (btl_char_member.c) */
     BT3T_RULE_SUPERLOCK = 32, /* techniques with flag 0x2000 ignore their lock (btl_act_j.c) */
-    BT3T_RULES_TRAINING = 63 /* battle modes 5 / 6: all of them */
+    BT3T_RULES_TRAINING = 63, /* battle modes 5 / 6: all of them */
+    BT3T_RULE_NOTAUNT = 64   /* (part 220) no idle taunt (action 0x43 of the neutral state, btl_act_d.c): every clip
+                                recorded from now on has it unless BT3_TRAINER_RULES says -notaunt / none */
 };
+/* (part 220) 1 = the idle taunt is not requested (a scenario whose clip has BT3T_RULE_NOTAUNT, or a recording with it). */
+int Bt3Trainer_NoTaunt(void *chr); /* (BT3_TRACE_TAUNT=1, testing: a line when an idle taunt is asked or not) */
 /* The game's training rule `bit`: `orig` (its own test, battle mode 5 or 6) unless a scenario sets the rules. */
 int Bt3Trainer_Rule(int bit, int orig);
 /* Top of each battle iteration (src/battle/battle.c, after Port_TasLoopTop). May not return (a cycle's restart). */
@@ -83,7 +87,16 @@ int PortTrainer_Status(char *out, int size); /* the scenario's testing line (gs/
 int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
 void Bt3Trainer_BoxSetDrawing(int on);
 int Bt3Trainer_BoxDrawing(void);
-int PortTrainer_Shown(void);                 /* a trainer line may be up (gs/ui.cpp draws a frame for it) */
+/* Part B1 (part 220): the technique's page around the box (src/battle/port_trainpage.c). PageOn = the box is shown (the
+   page with it: no pause, battle.c / hud_e_d.c); PageHidden = the page is on but the clip's loop has not started yet (its
+   lead-in, the fight's intro and "Ready? Fight": the box is drawn empty and the blanks run fast, PortTrainer_SpeedPercent);
+   ClipInputAt = the record the clip gives fighter f at clip tick t (the fresh sample when the tick has one);
+   PageTech = the technique whose texts the page shows (BT3_TRAINER_PAGE, else the clip's validator id; NULL none). */
+int Bt3Trainer_PageOn(void);
+int Bt3Trainer_PageHidden(void);
+int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons);
+const char *Bt3Trainer_PageTech(void);
+int PortTrainer_Shown(void);                /* a trainer line may be up (gs/ui.cpp draws a frame for it) */
 
 #ifdef __cplusplus
 }

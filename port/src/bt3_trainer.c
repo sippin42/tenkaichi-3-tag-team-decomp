@@ -494,6 +494,8 @@ extern int32_t gRandIndex;
 #define CLIP_REC 16
 #define CLIP_MAX_TICKS (30 * 60 * 10) /* 10 minutes of fight */
 #define RESTART_TICKS 30              /* TRY: the restart ~1 s after the verdict (user decision 5) */
+#define PAGE_FAST 1600                /* (part 220) the technique page's hidden lead-in: blanks at 16 x the pace (as fast
+                                         as the machine draws them; the pace only, every step computed as always) */
 
 enum { SC_OFF = 0, SC_WATCH = 1, SC_TRY = 2, SC_REC = 3 };
 
@@ -522,6 +524,7 @@ static int sRecMarkAt[2] = {-1, -1}; /* BT3_TRAINER_REC=<start>:<end> */
 static int sRecStart = -1;     /* rec: the loop start mark (clip tick) */
 static int sRecDone;           /* rec: written */
 static int sSlow = 100;        /* WATCH's slow motion, percent */
+static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing; /* (part 219 B0: the box; part 220: read by the pace too) */
 /* the snapshot and the cycles (not game state) */
 static void *sSnap, *sSnapGs, *sSnapSe, *sSnapAdx;
 static int sSnapTaken;
@@ -560,8 +563,8 @@ static void sc_say(const char *text) {
 static unsigned parse_rules(const char *e) {
     static const struct { const char *name; unsigned bit; } kNames[] = {
         {"ki", BT3T_RULE_KI}, {"blast", BT3T_RULE_BLAST}, {"gauge", BT3T_RULE_GAUGE}, {"health", BT3T_RULE_HEALTH},
-        {"noko", BT3T_RULE_NOKO}, {"superlock", BT3T_RULE_SUPERLOCK}};
-    unsigned r = BT3T_RULES_TRAINING;
+        {"noko", BT3T_RULE_NOKO}, {"superlock", BT3T_RULE_SUPERLOCK}, {"notaunt", BT3T_RULE_NOTAUNT}};
+    unsigned r = BT3T_RULES_TRAINING | BT3T_RULE_NOTAUNT; /* (part 220: no idle taunt in a clip unless -notaunt) */
     char tok[32];
     while (e != NULL && *e != '\0') {
         int n = 0, k;
@@ -578,7 +581,7 @@ static unsigned parse_rules(const char *e) {
             break;
         }
         if (strcmp(tok, "training") == 0) {
-            r = BT3T_RULES_TRAINING;
+            r = BT3T_RULES_TRAINING | BT3T_RULE_NOTAUNT;
         } else if (strcmp(tok, "none") == 0) {
             r = 0;
         } else {
@@ -757,6 +760,34 @@ int Bt3Trainer_Rule(int bit, int orig) {
     return (sRules & (unsigned)bit) != 0;
 }
 
+/* (part 220, the user: "los personajes tengan desactivado el taunt dentro de este loop") The neutral state's idle taunt
+   (btl_act_d.c, action 0x43 after 90 idle frames) is not requested in a scenario whose clip was recorded with
+   BT3T_RULE_NOTAUNT, nor while recording one (every recording has it unless BT3_TRAINER_RULES takes it off). Decided
+   before the fight from the clip / the environment, the same on every run: deterministic. 0 without a scenario. */
+int Bt3Trainer_NoTaunt(void *chr) {
+    static int trace = -1, lastFrame[CLIP_FIGHTERS] = {-9, -9, -9, -9, -9, -9};
+    int no, f = chr != NULL ? *(int *)((char *)chr + 8) : -1, frame = BtlChar_GetFrame();
+    if (!sScInit) {
+        sc_init();
+    }
+    if (sMode == SC_REC) {
+        no = sRulesSet ? (sRules & BT3T_RULE_NOTAUNT) != 0 : 1;
+    } else {
+        no = (sMode == SC_WATCH || sMode == SC_TRY) && sRulesSet && (sRules & BT3T_RULE_NOTAUNT) != 0;
+    }
+    if (trace < 0) {
+        trace = getenv("BT3_TRACE_TAUNT") != NULL;
+    }
+    if (trace && !gPortResim && f >= 0 && f < CLIP_FIGHTERS) { /* (testing: once per run of idle frames over 90) */
+        if (frame != lastFrame[f] + 1) {
+            printf("bt3: trainer: fighter %d's idle taunt %s at fight frame %d (clip tick %d)%c", f, no ? "NOT asked (no-taunt rule)" : "asked",
+                   frame, gBt3TrainerState.tick, 10);
+        }
+        lastFrame[f] = frame;
+    }
+    return no;
+}
+
 /* The fight's set-up against the clip's (play), or noted (rec): at the battle's first iteration. */
 static void sc_check(void) {
     struct Bt3GameplayRulesT2 gr = Bt3Gameplay_CurrentRules();
@@ -767,7 +798,7 @@ static void sc_check(void) {
         sH.rulesRev = gr.revision;
         sH.rulesFlags = gr.flags;
         sH.newMech = (uint32_t)Bt3NewMech_On();
-        sH.trainRules = sRulesSet ? sRules : (Battle_GetMode() == 5 || Battle_GetMode() == 6) ? BT3T_RULES_TRAINING : 0;
+        sH.trainRules = sRulesSet ? sRules : ((Battle_GetMode() == 5 || Battle_GetMode() == 6) ? BT3T_RULES_TRAINING : 0) | BT3T_RULE_NOTAUNT;
         sChecked = 1;
         if (sH.newMech) {
             sc_say("note: New mechanics are on: a clip recorded now will be refused (the training keeps them off)");
@@ -1269,6 +1300,9 @@ void Bt3Trainer_SetSlow(int percent) {
 
 /* WATCH's slow motion: the blanks' pace only (presentation; every step of the game is computed as always). */
 int PortTrainer_SpeedPercent(void) {
+    if (sMode == SC_WATCH && sBoxParsed && sBoxOk && !sSnapTaken) { /* (= Bt3Trainer_PageHidden, read without parsing: any thread) */
+        return PAGE_FAST; /* (part 220: the page's hidden lead-in runs fast: the loop shows sooner) */
+    }
     return sMode == SC_WATCH ? sSlow : 100;
 }
 
@@ -1276,7 +1310,7 @@ int PortTrainer_SpeedPercent(void) {
    BT3_TRAINER_BOX=x,y,w,h (testing; B2 will set it from the menu): while a scenario plays in WATCH the fight's picture is
    drawn into that rectangle of the 512 x 448 picture (src/battle/btl_cam.c BtlCam_PortBoxDraw), without the HUD, with
    black around it. Drawing only: these variables are not game state (this file is not in PORT_STATE). */
-static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing;
+/* (sBoxParsed, sBoxOk, sBox, sBoxDrawing: declared above, beside sSlow) */
 
 int Bt3Trainer_Box(int *x, int *y, int *w, int *h) {
     int mode = 0;
@@ -1313,6 +1347,39 @@ void Bt3Trainer_BoxSetDrawing(int on) {
 /* src/battle/hud_0.c: 1 while the box is drawn (the HUD is left out) */
 int Bt3Trainer_BoxDrawing(void) {
     return sBoxDrawing;
+}
+
+/* ---- Part B1 (part 220, TRAINING_DEMO_BOX_RECON.md section 5 row B1): the technique's page around the box ----
+   The page is on exactly when the box is (a scenario in WATCH with BT3_TRAINER_BOX: decided before the fight, the same
+   on every run). While it is on the pause does not open (src/battle/hud_e_d.c BtlPause_CheckOpen); until the clip's loop
+   starts (the snapshot of its first tick is taken) the page is "hidden": the fight's intro, "Ready? Fight" and the clip's
+   lead-in run under an empty box, at PAGE_FAST (presentation: the blanks' pace). Nothing here is game state. */
+int Bt3Trainer_PageOn(void) {
+    int x, y, w, h;
+    return Bt3Trainer_Box(&x, &y, &w, &h);
+}
+
+int Bt3Trainer_PageHidden(void) {
+    return Bt3Trainer_PageOn() && !sSnapTaken;
+}
+
+int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons) {
+    unsigned char *x;
+    if ((sMode != SC_WATCH && sMode != SC_TRY) || t < 0 || t >= sH.ticks || f < 0 || f >= sH.fighters || buttons == NULL) {
+        return 0;
+    }
+    x = tick_at(t) + CLIP_TICKHEAD + f * CLIP_REC;
+    *buttons = (x[6] & 8) ? rd32(x + 8) : rd32(x); /* (the fresh sample is the one the game used after a freeze) */
+    return 1;
+}
+
+/* BT3_TRAINER_PAGE=<technique id of the menu's table> (testing; B2: the menu's technique), else the clip's validator. */
+const char *Bt3Trainer_PageTech(void) {
+    const char *e = getenv("BT3_TRAINER_PAGE");
+    if (e != NULL && e[0] != '\0') {
+        return e;
+    }
+    return (sMode == SC_WATCH || sMode == SC_TRY) && sH.tech >= 0 && sH.tech < BT3T_COUNT ? kTech[sH.tech].id : NULL;
 }
 
 /* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */

@@ -441,6 +441,12 @@ s32 BtlAct_NeutralHandler(BtlActDChr *chr, s32 phase) {
                 if (((BtlActDMember *)BtlMember_GetActive(chr))->unkA0 <= 0) {
                     if (!BtlChar_TestFlag(chr, 0xB1)) {
                         if (++(*timer) > 90) {
+#ifdef PORT
+                            /* (part 220) a training scenario's clip without the idle taunt (port/src/bt3_trainer.c
+                               Bt3Trainer_NoTaunt; 0 without a scenario): the timer still counts, the taunt is not asked */
+                            extern int Bt3Trainer_NoTaunt(void *chr);
+                            if (!Bt3Trainer_NoTaunt(chr))
+#endif
                             BtlAct_Request(chr, 0x43);
                         }
                     }

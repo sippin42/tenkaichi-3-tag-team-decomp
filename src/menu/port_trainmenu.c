@@ -69,6 +69,14 @@ enum {
     TRN_TX_SAY_SUPER,
     TRN_TX_NAME_DEFLECT,
     TRN_TX_SAY_DEFLECT,
+    /* (part 220, the technique's page: the note "with New mechanics", user decision 7: the ranked rules; the training
+       keeps them off) */
+    TRN_TX_NM_VANISH,
+    TRN_TX_NM_THROW,
+    TRN_TX_NM_ZC,
+    TRN_TX_NM_RUSH,
+    TRN_TX_NM_SUPER,
+    TRN_TX_NM_DEFLECT,
     TRN_TX_COUNT
 };
 
@@ -105,6 +113,12 @@ static const struct {
     {TRN_TX_SAY_SUPER, "say_dodge_super", "Circle as a super attack reaches you.|The window is 2 frames.", NULL},
     {TRN_TX_NAME_DEFLECT, "name_deflect", "Perfect deflect", NULL},
     {TRN_TX_SAY_DEFLECT, "say_deflect", "Guard + Left / Right as a ki blast hits.|The window is 5 frames.", NULL},
+    {TRN_TX_NM_VANISH, "nm_vanish_melee", "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar.", NULL},
+    {TRN_TX_NM_THROW, "nm_throw_break", "With New mechanics (ranked): no change.", NULL},
+    {TRN_TX_NM_ZC, "nm_counter_z", "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows.", NULL},
+    {TRN_TX_NM_RUSH, "nm_rush_dodge", "With New mechanics (ranked): no change.", NULL},
+    {TRN_TX_NM_SUPER, "nm_dodge_super", "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0).", NULL},
+    {TRN_TX_NM_DEFLECT, "nm_deflect", "With New mechanics (ranked): no change.", NULL},
 };
 
 static s32 sTrnLang = -1; /* 0 English, 1 Spanish */
@@ -135,19 +149,20 @@ typedef struct TrnTech {
     s32 folder;
     s32 name;
     s32 say;
+    s32 nm; /* (part 220) the note "with New mechanics" of the technique's page (decision 7) */
     u8 chara[2];
     u8 stage;
     const char *validator;
 } TrnTech;
 
 static const TrnTech kTrnTech[] = {
-    /* id              folder name                  say                  chara (trainee, dummy)  stage  validator */
-    {"vanish_melee", 0, TRN_TX_NAME_VANISH, TRN_TX_SAY_VANISH, {0, 31}, 0, "vanish_melee"},   /* Goku (Early) vs Vegeta, Wasteland - Noon */
-    {"throw_break", 0, TRN_TX_NAME_THROW, TRN_TX_SAY_THROW, {0, 31}, 0, "throw_break"},
-    {"counter_z", 1, TRN_TX_NAME_ZC, TRN_TX_SAY_ZC, {0, 31}, 0, "counter_z"},
-    {"rush_dodge", 1, TRN_TX_NAME_RUSH, TRN_TX_SAY_RUSH, {0, 31}, 0, "rush_dodge"},
-    {"dodge_super", 2, TRN_TX_NAME_SUPER, TRN_TX_SAY_SUPER, {0, 1}, 0, "dodge_super"},     /* the dummy: Goku (Med), a Kamehameha */
-    {"deflect", 2, TRN_TX_NAME_DEFLECT, TRN_TX_SAY_DEFLECT, {0, 31}, 0, "deflect"},        /* (Goku (Early) can open the deflect window) */
+    /* id              folder name                  say                  nm (part 220)     chara (trainee, dummy)  stage  validator */
+    {"vanish_melee", 0, TRN_TX_NAME_VANISH, TRN_TX_SAY_VANISH, TRN_TX_NM_VANISH, {0, 31}, 0, "vanish_melee"},   /* Goku (Early) vs Vegeta, Wasteland - Noon */
+    {"throw_break", 0, TRN_TX_NAME_THROW, TRN_TX_SAY_THROW, TRN_TX_NM_THROW, {0, 31}, 0, "throw_break"},
+    {"counter_z", 1, TRN_TX_NAME_ZC, TRN_TX_SAY_ZC, TRN_TX_NM_ZC, {0, 31}, 0, "counter_z"},
+    {"rush_dodge", 1, TRN_TX_NAME_RUSH, TRN_TX_SAY_RUSH, TRN_TX_NM_RUSH, {0, 31}, 0, "rush_dodge"},
+    {"dodge_super", 2, TRN_TX_NAME_SUPER, TRN_TX_SAY_SUPER, TRN_TX_NM_SUPER, {0, 1}, 0, "dodge_super"},     /* the dummy: Goku (Med), a Kamehameha */
+    {"deflect", 2, TRN_TX_NAME_DEFLECT, TRN_TX_SAY_DEFLECT, TRN_TX_NM_DEFLECT, {0, 31}, 0, "deflect"},        /* (Goku (Early) can open the deflect window) */
 };
 #define TRN_TECHS ((s32)(sizeof(kTrnTech) / sizeof(kTrnTech[0])))
 
@@ -610,5 +625,38 @@ s32 PortTrn_BattleTechnique(const char **id, s32 *page, const char **validator) 
         *validator = kTrnTech[sTrnBattle].validator;
     }
     return sTrnBattle;
+}
+
+/* (part 220, the technique's page, src/battle/port_trainpage.c) The texts of the technique with internal id `id`, in
+   language `lang` (0 English, 1 Spanish: its column, or the English line while it is empty): its name, its short text
+   ('|' = a new line) and its note "with New mechanics". Returns its table row, -1 when there is no such technique. Reads
+   the tables only: nothing is written (it is called while a fight is drawn). */
+s32 PortTrn_TechTexts(const char *id, s32 lang, const char **name, const char **say, const char **nm) {
+    s32 t, k;
+    const s32 *ids;
+
+    for (t = 0; id != NULL && t < TRN_TECHS; t++) {
+        const char *a = kTrnTech[t].id;
+        for (k = 0; a[k] != 0 && a[k] == id[k]; k++) {
+        }
+        if (a[k] == 0 && id[k] == 0) {
+            s32 want[3];
+            const char **out[3];
+            want[0] = kTrnTech[t].name;
+            want[1] = kTrnTech[t].say;
+            want[2] = kTrnTech[t].nm;
+            out[0] = name;
+            out[1] = say;
+            out[2] = nm;
+            ids = want;
+            for (k = 0; k < 3; k++) {
+                if (out[k] != NULL) {
+                    *out[k] = lang == 1 && kTrnText[ids[k]].es != NULL ? kTrnText[ids[k]].es : kTrnText[ids[k]].en;
+                }
+            }
+            return t;
+        }
+    }
+    return -1;
 }
 #endif

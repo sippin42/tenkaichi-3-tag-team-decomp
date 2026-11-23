@@ -143,6 +143,13 @@ s32 BtlPause_CheckOpen(void) {
     s32 i;
 
 #ifdef PORT
+    {   /* (part 220) a training technique's page (a scenario drawn small in its box, port/src/bt3_trainer.c): the pause
+           does not open on it, neither by START nor by a pad pulled out (decided before the fight: deterministic) */
+        extern int Bt3Trainer_PageOn(void);
+        if (Bt3Trainer_PageOn()) {
+            return 0;
+        }
+    }
     if ((i = BtlPause_PortStart()) >= 0) { /* (parts 122 / 123: a human not on its side's own port: its side's menu) */
         work->pad = BtlPause_PortSideOf(i);
         sPortPauseBy = i;

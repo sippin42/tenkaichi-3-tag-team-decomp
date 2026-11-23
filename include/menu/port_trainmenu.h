@@ -22,5 +22,9 @@ void PortTrn_AfterBattle(void);
    (-1: this fight is not a technique's); `id` its internal id, `page` 1 = "page mode" asked (the technique's screen,
    part B1), `validator` the T1 validator id. Set before the fight, cleared when the menus start again. ---- */
 s32 PortTrn_BattleTechnique(const char **id, s32 *page, const char **validator);
+
+/* ---- (part 220, the technique's page) the texts of technique `id` (its internal id) in language `lang` (0 English,
+   1 Spanish): name, short text ('|' = new line), note "with New mechanics"; its row, -1 none. Reads only. ---- */
+s32 PortTrn_TechTexts(const char *id, s32 lang, const char **name, const char **say, const char **nm);
 #endif
 #endif

@@ -666,8 +666,9 @@ __attribute__((constructor)) static void Port_MapMemory(void) {
     map(0x70000000u, 0x4000, "the scratchpad");
 #if defined(__x86_64__) && defined(_WIN32)
     /* (testing: the 4-model viewer's region, taken now: later no room is left below 2 GB. Part 215: also for the online
-       select's View 2, which only exists in the parallel picks / a session of 4 copies: BT3_SEL_PAR, BT3_NET_PEERS) */
-    if (getenv("BT3_VIEW4") != NULL || getenv("BT3_SEL_PAR") != NULL || getenv("BT3_NET_PEERS") != NULL) {
+       select's View 2, which only exists in the parallel picks / a session of 4 copies: BT3_SEL_PAR, BT3_NET_PEERS. Part
+       220: the training technique's page, which keeps Ultimate Training's painting there: BT3_TRAINER_BOX) */
+    if (getenv("BT3_VIEW4") != NULL || getenv("BT3_SEL_PAR") != NULL || getenv("BT3_NET_PEERS") != NULL || getenv("BT3_TRAINER_BOX") != NULL) {
         view_region_take();
     }
 #endif

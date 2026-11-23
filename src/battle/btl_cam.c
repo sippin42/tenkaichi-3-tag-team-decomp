@@ -1155,7 +1155,7 @@ void BtlCam_PortViewerDraw(s32 f) {
 extern s32 Battle_Draw(void);
 extern void Gfx_AddDefaultEnv(void);
 extern void Bt3Trainer_BoxSetDrawing(int on);
-static void BtlCam_PortBoxFill(s32 x0, s32 y0, s32 x1, s32 y1) { /* (x1 / y1 not included; one sprite, opaque black) */
+void BtlCam_PortBoxFill(s32 x0, s32 y0, s32 x1, s32 y1) { /* (x1 / y1 not included; one sprite, opaque black) */
     u64 *p;
 
     if (x1 <= x0 || y1 <= y0) {
@@ -1230,10 +1230,8 @@ void BtlCam_PortBoxDraw(s32 split, s32 bx, s32 by, s32 bw, s32 bh) {
     Bt3Trainer_BoxSetDrawing(0);
     *vw = saved;
     Gfx_AddDefaultEnv();
-    BtlCam_PortBoxFill(0, 0, 512, by);                 /* (full width: never narrowed on a wide screen, gs_draw.c) */
-    BtlCam_PortBoxFill(0, by + bh, 512, 448);
-    BtlCam_PortBoxFill(0, 0, bx, 448);                 /* (full height: the same) */
-    BtlCam_PortBoxFill(bx + bw, 0, 512, 448);
+    /* (part 220: the rest of the picture is the technique's page, src/battle/port_trainpage.c PortTrainPage_Frame;
+       BtlCam_PortBoxFill is what part 219 covered it with, black, and what the page falls back to) */
 }
 #endif
 
