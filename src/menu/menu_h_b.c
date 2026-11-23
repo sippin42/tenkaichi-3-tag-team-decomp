@@ -994,6 +994,9 @@ void CharRef_Term(void) {
  *                             (BtlStage_Term + StgModel_InitStage) in one frame; no other change while one loads
  *   BT3_VIEW4_MAPTEST=n,f     (testing) the list passed n times, a change every f frames (1 = as fast as it loads),
  *                             then the program exits (BT3_VIEW4_EXIT=0: back to the main menu)
+ *   BT3_VIEW4_PLACE=d,y,x,z   (testing, part 207) a kV4MapPlace line (down, yaw, dx, dz; x100) tried on every stage
+ *                             but the viewer's backdrop, to measure a stage's values; part 207: the L2 / R2 list leaves
+ *                             out the stages the Tag Team menu does not offer (4, 27): 34 entries
  * Keys (controller 1 / keyboard): left / right = character of the chosen slot, up / down = choose the slot, L1 / R1 =
  * costume, X = dim mode, square = 2D panel (part 205: hidden at the start), circle = backdrop, right stick = turn MY model
  * (part 201), L2 / R2 = previous / next stage of the list (part 205), SELECT = its line on / off, triangle = leave.
@@ -1283,6 +1286,11 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
    ChrView_Term frees what the pointer points to: the viewer's own heap block is put back before CharRef_Term, the
    region's buffers are given back after it. */
 #define V4_MAPS 36
+/* (part 207) the measured values (see kV4MapPlace) */
+#define V4_CELL_RING_DOWN 1500 /* measured: the ring top 14-15 units above the floor the four stand on */
+#define V4_HTC_DOWN 400   /* measured: the plaza 3-4 units above the origin */
+#define V4_HTC_DX 0
+#define V4_HTC_DZ -20000 /* turned 180 and moved 200 units back: the house (its golden dome) behind the four */
 #define V4_MAP_BUF 0x6CB800  /* BTL_STAGE_BUF_SIZE */
 #define V4_MAP_PIECE 0x100000
 extern long Port_GameFileSize(int id);
@@ -1301,53 +1309,60 @@ static const char *const kV4MapNames[35] = {
     "Desert - Evening", "Desert - Night", "Mountain Road - Evening", "Planet - Evening",
 };
 
-/* (part 205) Where the four stand on each stage, x100 game units, 0 = as on the viewer's backdrop. To fix a stage that
-   fails, change its line: floor = the height of its floor where the four stand (up is +; the models are drawn that
-   much higher), dx / dz = the four moved along the floor (+x = the screen's left, +z = towards the camera), camY /
-   pitch = added to the camera's height (game units x100) and pitch (degrees x100). floor / dx / dz are drawing only
-   (V4_Present, as the turn: the same state for every stage); camY / pitch move the camera, which is the game's state
-   (OrbitCam in the heap): give them only to stages every copy shows the same way. */
+/* (part 205, part 207) How each stage is drawn behind the four, one line per entry of the table (0 the viewer's own
+   backdrop, 1..35 the stages 0..34); all 0 = as the stage is. To fix a stage, change its line:
+     down  = the stage drawn that much lower (game units x100; for a stage whose floor where the four stand is above
+             their feet, e.g. the Cell Games ring),
+     yaw   = the stage drawn turned about the vertical through the four's middle (degrees x100),
+     dx/dz = then moved along the floor (game units x100; +x = the screen's left, +z = towards the camera, so -dz =
+             further back behind the four),
+     camY / pitch = added to the camera's height (x100) and pitch (degrees x100) for the four too.
+   down / yaw / dx / dz are drawing only: the stage is drawn from a camera moved by the inverse (V4_StageCam: the orbit
+   camera's point and turn set for the stage's drawing and put back right after it, before the models are drawn), the
+   stage's data and the models are not moved; camY / pitch move the real camera (game state: the same for every "me").
+   The stages the Tag Team menu does not offer (port_ttmenu.c gPortTtStageNotOffered: 4, 27) keep a line but are left
+   out of the L2 / R2 list. */
 typedef struct V4MapPlace {
-    s16 floor, dx, dz, camY, pitch;
+    s32 down, yaw, dx, dz, camY, pitch;
 } V4MapPlace;
 static const V4MapPlace kV4MapPlace[V4_MAPS] = {
-    /* list  floor   dx   dz camY pitch */
-    /*  0 viewer's backdrop          */ { 0, 0, 0, 0, 0 },
-    /*  1 stage  0 Wasteland - Noon  */ { 0, 0, 0, 0, 0 },
-    /*  2 stage  1 Rocky Area - Noon */ { 0, 0, 0, 0, 0 },
-    /*  3 stage  2 Planet Namek      */ { 0, 0, 0, 0, 0 },
-    /*  4 stage  3 Dying Namek       */ { 0, 0, 0, 0, 0 },
-    /*  5 stage  4 World Tournament  */ { 0, 0, 0, 0, 0 },
-    /*  6 stage  5 Kami's Lookout    */ { 0, 0, 0, 0, 0 },
-    /*  7 stage  6 Cell Games Arena  */ { 0, 0, 0, 0, 0 },
-    /*  8 stage  7 Supreme Kai       */ { 0, 0, 0, 0, 0 },
-    /*  9 stage  8 Time Chamber      */ { 0, 0, 0, 0, 0 },
-    /* 10 stage  9 City Ruins - Noon */ { 0, 0, 0, 0, 0 },
-    /* 11 stage 10 Mountain Road     */ { 0, 0, 0, 0, 0 },
-    /* 12 stage 11 Islands           */ { 0, 0, 0, 0, 0 },
-    /* 13 stage 12 Kame House        */ { 0, 0, 0, 0, 0 },
-    /* 14 stage 13 Planet - Night    */ { 0, 0, 0, 0, 0 },
-    /* 15 stage 14 Glacier           */ { 0, 0, 0, 0, 0 },
-    /* 16 stage 15 Ruined Earth      */ { 0, 0, 0, 0, 0 },
-    /* 17 stage 16 Outer Space       */ { 0, 0, 0, 0, 0 },
-    /* 18 stage 17 Penguin Village   */ { 0, 0, 0, 0, 0 },
-    /* 19 stage 18 Hell              */ { 0, 0, 0, 0, 0 },
-    /* 20 stage 19 Desert - Noon     */ { 0, 0, 0, 0, 0 },
-    /* 21 stage 20 King's Castle     */ { 0, 0, 0, 0, 0 },
-    /* 22 stage 21 Muscle Tower      */ { 0, 0, 0, 0, 0 },
-    /* 23 stage 22 Mount Paozu       */ { 0, 0, 0, 0, 0 },
-    /* 24 stage 23 Wasteland - Even. */ { 0, 0, 0, 0, 0 },
-    /* 25 stage 24 Wasteland - Night */ { 0, 0, 0, 0, 0 },
-    /* 26 stage 25 Rocky Area - Even.*/ { 0, 0, 0, 0, 0 },
-    /* 27 stage 26 Rocky Area - Night*/ { 0, 0, 0, 0, 0 },
-    /* 28 stage 27 World Tourn. Even.*/ { 0, 0, 0, 0, 0 },
-    /* 29 stage 28 Cell Game - Noon  */ { 0, 0, 0, 0, 0 },
-    /* 30 stage 29 City Ruins - Even.*/ { 0, 0, 0, 0, 0 },
-    /* 31 stage 30 City Ruins - Night*/ { 0, 0, 0, 0, 0 },
-    /* 32 stage 31 Desert - Evening  */ { 0, 0, 0, 0, 0 },
-    /* 33 stage 32 Desert - Night    */ { 0, 0, 0, 0, 0 },
-    /* 34 stage 33 Mountain Rd. Even.*/ { 0, 0, 0, 0, 0 },
-    /* 35 stage 34 Planet - Evening  */ { 0, 0, 0, 0, 0 },
+    /* table entry                     down    yaw     dx     dz  camY pitch */
+    /*  0 viewer's backdrop        */ { 0, 0, 0, 0, 0, 0 },
+    /*  1 stage  0 Wasteland - Noon  */ { 0, 0, 0, 0, 0, 0 },
+    /*  2 stage  1 Rocky Area - Noon */ { 0, 0, 0, 0, 0, 0 },
+    /*  3 stage  2 Planet Namek      */ { 0, 0, 0, 0, 0, 0 },
+    /*  4 stage  3 Dying Namek       */ { 0, 0, 0, 0, 0, 0 },
+    /*  5 stage  4 World Tournament  */ { 0, 0, 0, 0, 0, 0 }, /* (not offered in Tag Team) */
+    /*  6 stage  5 Kami's Lookout    */ { 0, 0, 0, 0, 0, 0 },
+    /*  7 stage  6 Cell Games Arena  */ { V4_CELL_RING_DOWN, 0, 0, 0, 0, 0 }, /* (part 207: the ring at the feet) */
+    /*  8 stage  7 Supreme Kai       */ { 0, 0, 0, 0, 0, 0 },
+    /*  9 stage  8 Time Chamber      */ { V4_HTC_DOWN, 18000, V4_HTC_DX, V4_HTC_DZ, 0, 0 }, /* (part 207: turned, the house behind) */
+    /* 10 stage  9 City Ruins - Noon */ { 0, 0, 0, 0, 0, 0 },
+    /* 11 stage 10 Mountain Road     */ { 0, 0, 0, 0, 0, 0 },
+    /* 12 stage 11 Islands           */ { 0, 0, 0, 0, 0, 0 },
+    /* 13 stage 12 Kame House        */ { 0, 0, 0, 0, 0, 0 },
+    /* 14 stage 13 Planet - Night    */ { 0, 0, 0, 0, 0, 0 },
+    /* 15 stage 14 Glacier           */ { 0, 0, 0, 0, 0, 0 },
+    /* 16 stage 15 Ruined Earth      */ { 0, 0, 0, 0, 0, 0 },
+    /* 17 stage 16 Outer Space       */ { 0, 0, 0, 0, 0, 0 },
+    /* 18 stage 17 Penguin Village   */ { 0, 0, 0, 0, 0, 0 },
+    /* 19 stage 18 Hell              */ { 0, 0, 0, 0, 0, 0 },
+    /* 20 stage 19 Desert - Noon     */ { 0, 0, 0, 0, 0, 0 },
+    /* 21 stage 20 King's Castle     */ { 0, 0, 0, 0, 0, 0 },
+    /* 22 stage 21 Muscle Tower      */ { 0, 0, 0, 0, 0, 0 },
+    /* 23 stage 22 Mount Paozu       */ { 0, 0, 0, 0, 0, 0 },
+    /* 24 stage 23 Wasteland - Even. */ { 0, 0, 0, 0, 0, 0 },
+    /* 25 stage 24 Wasteland - Night */ { 0, 0, 0, 0, 0, 0 },
+    /* 26 stage 25 Rocky Area - Even.*/ { 0, 0, 0, 0, 0, 0 },
+    /* 27 stage 26 Rocky Area - Night*/ { 0, 0, 0, 0, 0, 0 },
+    /* 28 stage 27 World Tourn. Even.*/ { 0, 0, 0, 0, 0, 0 }, /* (not offered in Tag Team) */
+    /* 29 stage 28 Cell Game - Noon  */ { V4_CELL_RING_DOWN, 0, 0, 0, 0, 0 }, /* (part 207: the ring at the feet) */
+    /* 30 stage 29 City Ruins - Even.*/ { 0, 0, 0, 0, 0, 0 },
+    /* 31 stage 30 City Ruins - Night*/ { 0, 0, 0, 0, 0, 0 },
+    /* 32 stage 31 Desert - Evening  */ { 0, 0, 0, 0, 0, 0 },
+    /* 33 stage 32 Desert - Night    */ { 0, 0, 0, 0, 0, 0 },
+    /* 34 stage 33 Mountain Rd. Even.*/ { 0, 0, 0, 0, 0, 0 },
+    /* 35 stage 34 Planet - Evening  */ { 0, 0, 0, 0, 0, 0 },
 };
 
 static s32 sV4MapIdx V4_HOST;          /* the entry shown */
@@ -1368,8 +1383,39 @@ static s32 V4_MapFile(s32 idx) {
     return idx == 0 ? 0x197 : 0x171 + idx - 1;
 }
 
+static V4MapPlace sV4PlaceTest V4_HOST; /* (testing, BT3_VIEW4_PLACE=down,yaw,dx,dz: the line tried on every stage) */
+static s32 sV4PlaceTestOn V4_HOST;
+
 static const V4MapPlace *V4_MapPlace(void) {
+    if (sV4PlaceTestOn && sV4MapIdx != 0) {
+        return &sV4PlaceTest;
+    }
     return &kV4MapPlace[sV4MapIdx >= 0 && sV4MapIdx < V4_MAPS ? sV4MapIdx : 0];
+}
+
+/* (part 207) the L2 / R2 list: the table's entries the Tag Team menu offers (port_ttmenu.c) */
+extern s32 PortTt_StageOffered(s32 id);
+static s32 V4_MapOffered(s32 idx) {
+    return idx == 0 || PortTt_StageOffered(idx - 1);
+}
+
+static s32 V4_MapStepIdx(s32 idx, s32 dir) {
+    s32 k;
+    for (k = 0; k < V4_MAPS; k++) {
+        idx = (idx + dir + V4_MAPS) % V4_MAPS;
+        if (V4_MapOffered(idx)) {
+            break;
+        }
+    }
+    return idx;
+}
+
+static s32 V4_MapCount(s32 upTo) { /* entries offered in 0..upTo */
+    s32 k, n = 0;
+    for (k = 0; k <= upTo && k < V4_MAPS; k++) {
+        n += V4_MapOffered(k);
+    }
+    return n;
 }
 
 /* Asks for an entry of the list: refused while another is being read (no queue: the keys are simply not taken). */
@@ -1472,10 +1518,12 @@ static void V4_MapLine(s32 force) {
     if (!sV4MapNote) {
         line[0] = 0;
     } else if (sV4MapIdx == 0) {
-        sprintf(line, "Map %d/%d: the viewer's backdrop (file 0x197)%s   [L2 / R2]", (int)(sV4MapIdx + 1), V4_MAPS,
+        sprintf(line, "Map %d/%d: the viewer's backdrop (file 0x197)%s   [L2 / R2]", (int)V4_MapCount(sV4MapIdx),
+                (int)V4_MapCount(V4_MAPS - 1),
                 sV4MapLd >= 0 ? "   loading..." : "");
     } else {
-        sprintf(line, "Map %d/%d: stage %d  %s%s   [L2 / R2]", (int)(sV4MapIdx + 1), V4_MAPS, (int)(sV4MapIdx - 1),
+        sprintf(line, "Map %d/%d: stage %d  %s%s   [L2 / R2]", (int)V4_MapCount(sV4MapIdx), (int)V4_MapCount(V4_MAPS - 1),
+                (int)(sV4MapIdx - 1),
                 kV4MapNames[sV4MapIdx - 1], sV4MapLd >= 0 ? "   loading..." : "");
     }
     Port_UiNotice(line);
@@ -1493,6 +1541,16 @@ static void V4_MapBegin(void) {
     sV4MapShown = -2;
     sV4MapTest[0] = sV4MapTest[1] = 0;
     V4_List("BT3_VIEW4_MAPTEST", sV4MapTest, 2);
+    {
+        s32 v[4];
+        v[0] = v[1] = v[2] = v[3] = 0;
+        sV4PlaceTestOn = V4_List("BT3_VIEW4_PLACE", v, 4) > 0;
+        sV4PlaceTest.down = v[0];
+        sV4PlaceTest.yaw = v[1];
+        sV4PlaceTest.dx = v[2];
+        sV4PlaceTest.dz = v[3];
+        sV4PlaceTest.camY = sV4PlaceTest.pitch = 0;
+    }
     if (id >= 0 && id < 35) {
         V4_MapRequest(id + 1);
         while (sV4MapLd >= 0) {
@@ -1510,11 +1568,11 @@ static s32 V4_MapScript(void) {
     if (sV4MapTest[0] <= 0) {
         return 0;
     }
-    if (sV4MapSwaps >= sV4MapTest[0] * V4_MAPS && sV4MapLd < 0) {
+    if (sV4MapSwaps >= sV4MapTest[0] * V4_MapCount(V4_MAPS - 1) && sV4MapLd < 0) {
         return 1;
     }
     if (sV4MapLd < 0 && sV4.frame % every == 0) {
-        V4_MapRequest((sV4MapIdx + 1) % V4_MAPS);
+        V4_MapRequest(V4_MapStepIdx(sV4MapIdx, 1));
     }
     return 0;
 }
@@ -1616,16 +1674,11 @@ static void V4_Present(void) {
         u8 *o, *bone;
         f32 x0, z0, x1, z1, from[3], to[3], qm[16], qi[16], yaw;
         s32 moved, turned;
-        const V4MapPlace *place;
         if (sV4.slot[q].obj < 0) {
             continue;
         }
         moved = V4_IsBack(q) != ((q & 2) != 0);
         turned = q == sV4.me && sV4.yaw != 0.0f;
-        place = V4_MapPlace();
-        if (place->floor != 0 || place->dx != 0 || place->dz != 0) {
-            moved = 1; /* (part 205: the stage's place, drawing only) */
-        }
         if ((!moved && !turned) || sV4XfN >= 4) {
             continue;
         }
@@ -1636,9 +1689,9 @@ static void V4_Present(void) {
         from[0] = ((f32 *)(o + 0x9A0))[12]; /* the object's place, as its matrix has it */
         from[1] = ((f32 *)(o + 0x9A0))[13];
         from[2] = ((f32 *)(o + 0x9A0))[14];
-        to[0] = from[0] + (x1 - x0) + place->dx / 100.0f;
-        to[1] = from[1] - place->floor / 100.0f; /* (the game's y grows downwards) */
-        to[2] = from[2] + (z1 - z0) + place->dz / 100.0f;
+        to[0] = from[0] + (x1 - x0);
+        to[1] = from[1];
+        to[2] = from[2] + (z1 - z0);
         V4_TurnMove(qm, from, yaw, to);
         V4_TurnMove(qi, to, -yaw, from);
         sV4XfObj[sV4XfN] = o;
@@ -1689,6 +1742,37 @@ static void V4_Unshift(void) {
    in front (+z), camY over the floor (the game's y grows downwards: y = -camY), looking down by `pitch` degrees, by
    default exactly at the layout's point (0, camY of the layout, 0). The orbit camera's eye = target - dist x (cos p sin
    yaw, -sin p, cos p cos yaw) with yaw pi: a camera above its point has a negative p. */
+static f32 sV4CamTY V4_HOST, sV4CamPitch V4_HOST, sV4CamDist V4_HOST;
+
+/* (part 207) The stage drawn lowered / turned / moved (kV4MapPlace down / yaw / dx / dz) without moving it: for its
+   drawing the orbit camera looks from where it would be if the stage stood still and the world moved the other way
+   (drawn point = R(yaw) x p + t, so the camera's point and eye are R(-yaw) x (x - t) and its turn yaw less), then the
+   real camera is set again (OrbitCam_Update rebuilds the same view from the same values) before the models are drawn.
+   1 when a stage camera was set. */
+static s32 V4_StageCam(s32 on) {
+    const V4MapPlace *pl = V4_MapPlace();
+    f32 th, c, sn, vx, vy, vz;
+    if (pl->down == 0 && pl->yaw == 0 && pl->dx == 0 && pl->dz == 0) {
+        return 0;
+    }
+    if (on) {
+        th = pl->yaw / 100.0f * 3.14159265f / 180.0f;
+        c = cosf(th);
+        sn = sinf(th);
+        vx = 0.0f - pl->dx / 100.0f;
+        vy = sV4CamTY - pl->down / 100.0f; /* (lowered = +y: the game's y grows downwards) */
+        vz = 0.0f - pl->dz / 100.0f;
+        OrbitCam_SetTarget(vx * c - vz * sn, vy, vx * sn + vz * c);
+        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f - th, 0.0f);
+    } else {
+        OrbitCam_SetTarget(0.0f, sV4CamTY, 0.0f);
+        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f, 0.0f);
+    }
+    OrbitCam_SetDist(sV4CamDist);
+    OrbitCam_Update(0);
+    return 1;
+}
+
 static void V4_Camera(void) {
     f32 p0 = sV4.lay[7] / 100.0f * 3.14159265f / 180.0f;
     f32 floorDist = sV4.lay[5] / 100.0f * cosf(p0);
@@ -1719,6 +1803,9 @@ static void V4_Camera(void) {
     OrbitCam_SetPitchLimit(1.5f);
     OrbitCam_SetDistRange(1.0f, 1000.0f);
     OrbitCam_SetDist(floorDist / c);
+    sV4CamTY = tY; /* (part 207: kept for the stage's camera, V4_StageCam) */
+    sV4CamPitch = -down;
+    sV4CamDist = floorDist / c;
     printf("bt3: view4: camera height %d, along the floor x10 %d, looking down x10 %d degrees at a point of height x10 %d; "
            "me %d\n", (int)sV4.camY, (int)(floorDist * 10.0f), (int)(down * 1800.0f / 3.14159265f), (int)(-tY * 10.0f),
            (int)sV4.me);
@@ -1939,7 +2026,7 @@ static u8 *sV4BlackObj V4_HOST;
 /* The 3D scene: the viewer's frame (ChrView_Update) with a fixed camera, the slots' objects and the dimming. */
 static void V4_Draw3D(void) {
     f32 saved[V4_MAX][4];
-    s32 q, k;
+    s32 q, k, stageCam;
     u32 t0 = Port_ViewUs();
 
     OrbitCam_Update(0);
@@ -2009,12 +2096,16 @@ static void V4_Draw3D(void) {
     BtlStage_Update();
     BtlScene_Update();
     Gfx_MarkPass(1);
+    stageCam = V4_StageCam(1); /* (part 207: the stage's own line, drawing only) */
     if (sV4.stage) {
         StgModel_Cull(gBtlCamView);
         StgModel_Draw(gBtlCamView);
     }
     Gfx_MarkPass(3);
     StgFx_DrawPreNoCheck();
+    if (stageCam) {
+        V4_StageCam(0);
+    }
     Gfx_MarkPass(2);
     V4_Present();
     BtlObjDraw_Draw();
@@ -2156,9 +2247,9 @@ static void V4_Keys(void) {
         sV4.stage = !sV4.stage;
         printf("bt3: view4: backdrop %d\n", (int)sV4.stage);
     } else if (p->gamePressed & PADG_R2) {
-        V4_MapRequest((sV4MapIdx + 1) % V4_MAPS);
+        V4_MapRequest(V4_MapStepIdx(sV4MapIdx, 1));
     } else if (p->gamePressed & PADG_L2) {
-        V4_MapRequest((sV4MapIdx + V4_MAPS - 1) % V4_MAPS);
+        V4_MapRequest(V4_MapStepIdx(sV4MapIdx, -1));
     } else if (p->gamePressed & PADG_SELECT) {
         sV4MapNote = !sV4MapNote;
         sV4MapNoteAt = -9999;
