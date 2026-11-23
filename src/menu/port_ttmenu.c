@@ -933,6 +933,28 @@ s32 PortTt_TeamActive(void) {
     return gPortTtMenu && gPortTtFight >= 0 && gPortTtFight < TT_BRANCHES * TT_ROWS;
 }
 
+/* (part 207) The stages the Tag Team menu does NOT offer: not in its Map / BGM Select (the team select's reel,
+   menu_e_b.c TeamSel: the list is rebuilt without them, so the cursor, the arrows and the picture never land on them),
+   never drawn by its "Random", and not in the View 2 prototype's backdrop list (menu_h_b.c). Only what is chosen INSIDE
+   the Tag Team menu: the duel and the other modes keep every stage, and the testing hooks (BT3_MATCH_STAGE...) still take
+   any id. One line per stage, with why; meant also for the online vote later. */
+const s32 gPortTtStageNotOffered[] = {
+    4,  /* World Tournament Stage - Noon: broken in Tag Team (the user, part 207: "no deben ser seleccionables") */
+    27, /* World Tournament Stage - Evening: the same */
+};
+const s32 gPortTtStageNotOfferedCount = (s32)(sizeof(gPortTtStageNotOffered) / sizeof(gPortTtStageNotOffered[0]));
+
+/* 1 if the Tag Team menu offers stage `id` */
+s32 PortTt_StageOffered(s32 id) {
+    s32 i;
+    for (i = 0; i < gPortTtStageNotOfferedCount; i++) {
+        if (gPortTtStageNotOffered[i] == id) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* (part 163, MV3 of MANY_VS_ONE_RECON.md, the user's decisions Q1 / Q2) MANY VS ONE in 1P VS COM, automatic: once player
    1 has CONFIRMED team A in the team select (side 0 done), team B (the COM) may have min(5, 6 - A's fighters): 1 vs 5,
    1 vs 4, 2 vs 4, and 3 a side as before. Team B's members 3 / 4 play the slots team A leaves free (2, then 4: the layout

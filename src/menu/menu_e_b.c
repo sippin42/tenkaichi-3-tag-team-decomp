@@ -19,6 +19,7 @@ static s32 sPortStageNameHidden;
 static s32 sPortStagesAdded; /* this stage select shows stages from outside the disc */
 static s32 sPortSongsAdded;  /* ... and its music list songs from outside the disc */
 static s32 sPortStageRows = TS_STAGE_COLS; /* rows of the stage reel: the game's 6, more with stages added */
+static s32 *sPortTsFullIds; /* (part 207) the list before the Tag Team menu's stages not offered were taken out */
 /* The picture behind the reel: a disc stage's own (0x39D + id); an added stage borrows one (its id past 0x23
    would fall on the loading screens' files), as in the duel's select. */
 #define TS_STAGE_PICTURE(id) (TS_STAGE_FILE + ((id) < 0x24 ? (id) : (id) - 0x24))
@@ -1582,6 +1583,44 @@ void TeamSel_Init(s32 section) {
     }
     gTeamSel->stageIds = (s32 *)(MPACK_AT(gTeamSel->res, 39) + 0x10);
     gTeamSel->stageCount = TS_PACK_WORD(gTeamSel->res, 39);
+#ifdef PORT
+    sPortTsFullIds = NULL;
+    if (PortTt_TeamActive()) {
+        /* (part 207) the Tag Team menu's select without the stages it does not offer (port_ttmenu.c
+           gPortTtStageNotOffered: World Tournament Stage - Noon / Evening). Taken out BEFORE the save's unlocks (which
+           turn a locked stage's id into STGGRID_ID_LOCKED: after them a locked 4 / 27 could no longer be told apart and
+           would stay as a locked cell): the list is copied without them, in the same order (its "Random" stays the
+           last entry, which the draw leaves out), the cells after the last are empty (STGGRID_ID_EMPTY: the reel shows
+           nothing there and the cursor never stops there), then the unlocks apply to the copy as to the game's list.
+           A saved tt_stage that is one of them is not found: the select opens on "Random" (below). The full list, with
+           its unlocks, is kept for the duel's remembered cell (checked below in the full list, as before). */
+        extern s32 PortTt_StageOffered(s32 id);
+        static s32 sTtIds[96], sTtFull[96];
+        s32 n = gTeamSel->stageCount, k, m = 0, nf = n;
+        for (k = 0; k < 96; k++) {
+            sTtFull[k] = k < n ? gTeamSel->stageIds[k] : STGGRID_ID_EMPTY;
+        }
+        StgGrid_ApplyUnlocks(&nf, sTtFull);
+        sPortTsFullIds = sTtFull;
+        for (k = 0; k < n && k < 96; k++) {
+            if (gTeamSel->stageIds[k] >= TS_STAGE_RANDOM || PortTt_StageOffered(gTeamSel->stageIds[k])) {
+                sTtIds[m++] = gTeamSel->stageIds[k];
+            }
+        }
+        for (k = m; k < 96; k++) {
+            sTtIds[k] = STGGRID_ID_EMPTY;
+        }
+        gTeamSel->stageIds = sTtIds;
+        gTeamSel->stageCount = m;
+        if (getenv("BT3_TRACE_TTSTAGES") != NULL) { /* (testing) the list the Tag Team menu's select offers */
+            printf("bt3: ttstages: %d entries (of %d), before the unlocks:", (int)m, (int)n);
+            for (k = 0; k < m; k++) {
+                printf(" %d", (int)sTtIds[k]);
+            }
+            printf("%c", 10);
+        }
+    }
+#endif
     StgGrid_ApplyUnlocks(&gTeamSel->stageCount, gTeamSel->stageIds);
 #ifdef PORT
     {
@@ -1747,7 +1786,14 @@ void TeamSel_Init(s32 section) {
             }
         }
     }
+#ifdef PORT
+    /* (part 207) the duel's remembered cell is a cell of the full list: checked there, not in the Tag Team menu's
+       shorter one (else entering the Tag Team menu would reset the duel's remembered stage) */
+    if (!StgGrid_IsSelectable(PortTt_TeamActive() && sPortTsFullIds != NULL ? sPortTsFullIds : gTeamSel->stageIds,
+                              gTsProgress->stageCell)) {
+#else
     if (!StgGrid_IsSelectable(gTeamSel->stageIds, gTsProgress->stageCell)) {
+#endif
         gTsProgress->stageCell = 0;
         gTeamSel->stage->col = 0;
         gTeamSel->stage->row = 0;
