@@ -89,6 +89,13 @@ void Bt3NewMech_BeginFight(void) {
     } else {
         on = Port_Setting("new_mechanics", 1) != 0;
     }
+    {   /* (part 217) a fight of Ultimate Training's "Advanced techniques" (src/menu/port_trainmenu.c): the original rules,
+           whatever the setting (the user's decision 7 of TRAINING_MENU_RECON.md: New mechanics always off in the training) */
+        extern int PortTrn_BattleTechnique(const char **id, int *page, const char **validator);
+        if (PortTrn_BattleTechnique(0, 0, 0) >= 0) {
+            on = 0;
+        }
+    }
     {   /* (part 94) the revive option: its own setting; never online until the lobby carries it */
         const char *renv = getenv("BT3_REVIVE");
         if (Port_NetSession() || Port_NetActive()) {

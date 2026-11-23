@@ -39,6 +39,8 @@ void Bt3Trainer_Windows(void *chr, int circle, int vanishLen);
 void Bt3Trainer_Contact(int tech, void *atk, void *def, int ok, int shrink);
 /* End of BtlChar_RaiseEvents (every unfrozen fighter, once a tick). */
 void Bt3Trainer_Tick(void *chr);
+/* (part 217) the training menu's technique for the next fight (an id as BT3_TRAINER's); NULL = BT3_TRAINER again. */
+void Bt3Trainer_Select(const char *id);
 /* The last attempt's line for the screen (any thread); 0 when there is none to show. */
 int PortTrainer_Text(char *out, int size);
 

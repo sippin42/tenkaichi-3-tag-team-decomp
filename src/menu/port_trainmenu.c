@@ -1,0 +1,614 @@
+#include "common.h"
+#include "menu/menu_h.h"
+#include "menu/menu_i.h"
+#include "sys/pad.h"
+#include "menu/port_screen.h"
+#include "menu/tbo_art.h"
+#include "menu/port_trainmenu.h"
+
+#ifdef PORT
+/*
+ * PC only, part 217: training menu T3 (TRAINING_MENU_RECON.md section 6 "T3", the user's decisions of 2026-11-22 /
+ * 2026-11-23 and "T3 / parte 217"). The entry to the expanded training menu, in the game's own style (the port's kit
+ * window as TAG TEAM OPTIONS, Menu-font lines, the game's message window for the text; no ImGui, no new pictures):
+ *   - Ultimate Training's top menu (Train_Input level 0, the movie taking input): Square opens "Advanced techniques";
+ *   - three folders, Basic / Intermediate / Advanced (the user: only a way to sort the list, the rules are the same);
+ *     Up / Down move, Cross enters, Triangle goes back / closes; the cursor is remembered per folder;
+ *   - a folder lists its techniques (name + a "cleared" mark, empty until T5 keeps the progress); an empty folder
+ *     shows "Nothing here yet";
+ *   - Cross on a technique sets up a battle mode 6 fight as Train_Leave sets up a lesson's (BattleSetup_SetRule / SetSide
+ *     / SetMember / Finish) with the technique's characters and stage, result 1; the fight runs the T1 validator of the
+ *     technique (Bt3Trainer_Select, port/src/bt3_trainer.c) and the technique + "page mode" are kept for the fight
+ *     (PortTrn_BattleTechnique: parts B0-B3 read them). After the fight the training screen opens again on the list,
+ *     the cursor on the technique (the pause's "character select" leads back here; "main menu" to the main menu).
+ * Nothing here is game state (a menu, before any fight) and nothing is written to the game's save. With Square never
+ * pressed the training screen is the game's. The original lessons are not touched (decision 12).
+ *
+ * Testing only: BT3_TRACE_TRAINMENU=1 prints each step; BT3_TRAINMENU_EMPTY=<folder 0..2> hides that folder's techniques
+ * (to see an empty folder); BT3_TRAINMENU_CLEARED=<bit mask of table rows> shows the "cleared" mark (T5 keeps the real
+ * progress).
+ */
+
+extern char *getenv(const char *);
+extern int atoi(const char *);
+extern int printf(const char *, ...);
+extern void Port_SettingText(const char *name, const char *def, char *out, int size);
+extern void MsgWin_PortDrawString(u16 *str);
+extern void PortA11y_Say(const char *text, int flags);
+extern void Bt3Trainer_Select(const char *id); /* port/src/bt3_trainer.c (part 217) */
+
+/* ============================================================================================ the texts (decision 10)
+   Every visible line, by identifier, one column per language: English now; a Spanish column is added by filling `es`
+   (NULL = the English line), no code changes. The language is the menus' (the menu_lang setting: "es..." = Spanish). */
+enum {
+    TRN_TX_TITLE,
+    TRN_TX_PROMPT,
+    TRN_TX_FOLDER0,
+    TRN_TX_FOLDER1,
+    TRN_TX_FOLDER2,
+    TRN_TX_SAY_FOLDER0,
+    TRN_TX_SAY_FOLDER1,
+    TRN_TX_SAY_FOLDER2,
+    TRN_TX_EMPTY,
+    TRN_TX_SAY_EMPTY,
+    TRN_TX_CLEARED,
+    TRN_TX_ENTER,
+    TRN_TX_START,
+    TRN_TX_BACK,
+    TRN_TX_CLOSE,
+    /* the techniques' names and short texts ('|' = a new line of the message window) */
+    TRN_TX_NAME_VANISH,
+    TRN_TX_SAY_VANISH,
+    TRN_TX_NAME_THROW,
+    TRN_TX_SAY_THROW,
+    TRN_TX_NAME_ZC,
+    TRN_TX_SAY_ZC,
+    TRN_TX_NAME_RUSH,
+    TRN_TX_SAY_RUSH,
+    TRN_TX_NAME_SUPER,
+    TRN_TX_SAY_SUPER,
+    TRN_TX_NAME_DEFLECT,
+    TRN_TX_SAY_DEFLECT,
+    TRN_TX_COUNT
+};
+
+static const struct {
+    s32 id;
+    const char *key;
+    const char *en;
+    const char *es; /* (Spanish: to be filled; NULL = English) */
+} kTrnText[TRN_TX_COUNT] = {
+    {TRN_TX_TITLE, "title", "Advanced techniques", NULL},
+    {TRN_TX_PROMPT, "prompt", "Advanced techniques", NULL},
+    {TRN_TX_FOLDER0, "folder_basic", "Basic", NULL},
+    {TRN_TX_FOLDER1, "folder_intermediate", "Intermediate", NULL},
+    {TRN_TX_FOLDER2, "folder_advanced", "Advanced", NULL},
+    {TRN_TX_SAY_FOLDER0, "say_folder_basic", "Techniques to begin with.", NULL},
+    {TRN_TX_SAY_FOLDER1, "say_folder_intermediate", "For players who know the basics.", NULL},
+    {TRN_TX_SAY_FOLDER2, "say_folder_advanced", "The hardest techniques.", NULL},
+    {TRN_TX_EMPTY, "empty", "Nothing here yet", NULL},
+    {TRN_TX_SAY_EMPTY, "say_empty", "Nothing here yet.|Techniques will be added later.", NULL},
+    {TRN_TX_CLEARED, "cleared", "Cleared", NULL},
+    {TRN_TX_ENTER, "enter", "Enter", NULL},
+    {TRN_TX_START, "start", "Practice", NULL},
+    {TRN_TX_BACK, "back", "Back", NULL},
+    {TRN_TX_CLOSE, "close", "Close", NULL},
+    {TRN_TX_NAME_VANISH, "name_vanish_melee", "Melee vanish", NULL},
+    {TRN_TX_SAY_VANISH, "say_vanish_melee", "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health.", NULL},
+    {TRN_TX_NAME_THROW, "name_throw_break", "Throw break", NULL},
+    {TRN_TX_SAY_THROW, "say_throw_break", "Circle right as you are grabbed.|The window is 5 frames.", NULL},
+    {TRN_TX_NAME_ZC, "name_counter_z", "Counter Z", NULL},
+    {TRN_TX_SAY_ZC, "say_counter_z", "Up + Square just before a blow lands.|The window is 1 frame.", NULL},
+    {TRN_TX_NAME_RUSH, "name_rush_dodge", "Rush dodge", NULL},
+    {TRN_TX_SAY_RUSH, "say_rush_dodge", "Circle as a rushing attack reaches you.|The window is 2 frames.", NULL},
+    {TRN_TX_NAME_SUPER, "name_dodge_super", "Super dodge", NULL},
+    {TRN_TX_SAY_SUPER, "say_dodge_super", "Circle as a super attack reaches you.|The window is 2 frames.", NULL},
+    {TRN_TX_NAME_DEFLECT, "name_deflect", "Perfect deflect", NULL},
+    {TRN_TX_SAY_DEFLECT, "say_deflect", "Guard + Left / Right as a ki blast hits.|The window is 5 frames.", NULL},
+};
+
+static s32 sTrnLang = -1; /* 0 English, 1 Spanish */
+
+static const char *TrnT(s32 id) {
+    if (sTrnLang < 0) {
+        char lang[16];
+        Port_SettingText("menu_lang", "", lang, sizeof(lang));
+        sTrnLang = lang[0] == 'e' && lang[1] == 's';
+    }
+    if (id < 0 || id >= TRN_TX_COUNT) {
+        return "";
+    }
+    return sTrnLang == 1 && kTrnText[id].es != NULL ? kTrnText[id].es : kTrnText[id].en;
+}
+
+/* ============================================================================================ the techniques
+   THE TABLE (the only place): T4 / T5 add rows. Columns: internal id, folder (0 Basic, 1 Intermediate, 2 Advanced),
+   name and short text (text ids above), the fight's characters (side 0 = the trainee, the pad; side 1 = the dummy, the
+   CPU; ids of the character table) and stage, the T1 validator id (bt3_trainer.c: counter_z, vanish_melee, dodge_super,
+   throw_break, rush_dodge, deflect).
+   PROVISIONAL: the six techniques the T1 validator supports, spread over the three folders for now; the final list,
+   folders and characters are for the user and the community to review before T4 (decision 9). */
+#define TRN_FOLDERS 3
+
+typedef struct TrnTech {
+    const char *id;
+    s32 folder;
+    s32 name;
+    s32 say;
+    u8 chara[2];
+    u8 stage;
+    const char *validator;
+} TrnTech;
+
+static const TrnTech kTrnTech[] = {
+    /* id              folder name                  say                  chara (trainee, dummy)  stage  validator */
+    {"vanish_melee", 0, TRN_TX_NAME_VANISH, TRN_TX_SAY_VANISH, {0, 31}, 0, "vanish_melee"},   /* Goku (Early) vs Vegeta, Wasteland - Noon */
+    {"throw_break", 0, TRN_TX_NAME_THROW, TRN_TX_SAY_THROW, {0, 31}, 0, "throw_break"},
+    {"counter_z", 1, TRN_TX_NAME_ZC, TRN_TX_SAY_ZC, {0, 31}, 0, "counter_z"},
+    {"rush_dodge", 1, TRN_TX_NAME_RUSH, TRN_TX_SAY_RUSH, {0, 31}, 0, "rush_dodge"},
+    {"dodge_super", 2, TRN_TX_NAME_SUPER, TRN_TX_SAY_SUPER, {0, 1}, 0, "dodge_super"},     /* the dummy: Goku (Med), a Kamehameha */
+    {"deflect", 2, TRN_TX_NAME_DEFLECT, TRN_TX_SAY_DEFLECT, {0, 31}, 0, "deflect"},        /* (Goku (Early) can open the deflect window) */
+};
+#define TRN_TECHS ((s32)(sizeof(kTrnTech) / sizeof(kTrnTech[0])))
+
+/* The "cleared" mark of a technique: the field is here, the progress itself comes with T5 (the port's settings file,
+   never the game's save: decision 8). Until then nothing is cleared (BT3_TRAINMENU_CLEARED: testing only). */
+static s32 TrnCleared(s32 t) {
+    static s32 mask = -1;
+    if (mask < 0) {
+        mask = getenv("BT3_TRAINMENU_CLEARED") != NULL ? atoi(getenv("BT3_TRAINMENU_CLEARED")) & 0x7FFFFFFF : 0;
+    }
+    return t < 31 && ((mask >> t) & 1);
+}
+
+/* ============================================================================================ state */
+#define TRN_ROWS 8 /* list rows shown at once (a longer list scrolls) */
+
+enum { TRN_CLOSED, TRN_FOLDERS_UP, TRN_LIST_UP };
+
+static s32 sTrnOpen;                 /* TRN_ */
+static s32 sTrnFolder;               /* cursor of the folder list */
+static s32 sTrnCur[TRN_FOLDERS];     /* cursor of each folder's list (remembered) */
+static s32 sTrnTop[TRN_FOLDERS];     /* first row shown */
+static s32 sTrnChosen = -1;          /* the technique left for (table row), -1 none */
+static s32 sTrnBattle = -1;          /* the fight was set up for this technique (until the menus start again) */
+static s32 sTrnPage;                 /* "page mode" asked for that fight (part B1) */
+static s32 sTrnBack;                 /* back from a technique's fight: open the list again */
+static s32 sTrnPortLine;             /* the message window shows our line */
+static s32 sTrnTrace = -1;
+static s32 sTrnEmpty = -2;           /* (testing) folder shown empty */
+static s32 sTrnInputSeen;            /* (testing trace) the movie took input once on this screen */
+
+static s32 TrnTrace(void) {
+    if (sTrnTrace < 0) {
+        sTrnTrace = getenv("BT3_TRACE_TRAINMENU") != NULL;
+    }
+    return sTrnTrace;
+}
+
+/* The techniques of folder f, in table order: their rows in `out` (may be NULL); returns how many. */
+static s32 TrnList(s32 f, s32 *out, s32 max) {
+    s32 n = 0;
+    s32 t;
+
+    if (sTrnEmpty == -2) {
+        sTrnEmpty = getenv("BT3_TRAINMENU_EMPTY") != NULL ? atoi(getenv("BT3_TRAINMENU_EMPTY")) : -1;
+    }
+    if (f == sTrnEmpty) {
+        return 0;
+    }
+    for (t = 0; t < TRN_TECHS; t++) {
+        if (kTrnTech[t].folder == f) {
+            if (out != NULL && n < max) {
+                out[n] = t;
+            }
+            n++;
+        }
+    }
+    return n;
+}
+
+static s32 TrnCurTech(void) {
+    s32 rows[64];
+    s32 n = TrnList(sTrnFolder, rows, 64);
+    s32 c = sTrnCur[sTrnFolder];
+
+    return n > 0 && c >= 0 && c < n && c < 64 ? rows[c] : -1;
+}
+
+static void TrnKeepVisible(s32 f) {
+    if (sTrnCur[f] < sTrnTop[f]) {
+        sTrnTop[f] = sTrnCur[f];
+    } else if (sTrnCur[f] >= sTrnTop[f] + TRN_ROWS) {
+        sTrnTop[f] = sTrnCur[f] - TRN_ROWS + 1;
+    }
+    if (sTrnTop[f] < 0) {
+        sTrnTop[f] = 0;
+    }
+}
+
+static void TrnSayNow(void) { /* the screen reader: what the cursor is on */
+    if (sTrnOpen == TRN_FOLDERS_UP) {
+        PortA11y_Say(TrnT(TRN_TX_FOLDER0 + sTrnFolder), 1);
+    } else if (sTrnOpen == TRN_LIST_UP) {
+        s32 t = TrnCurTech();
+        PortA11y_Say(t >= 0 ? TrnT(kTrnTech[t].name) : TrnT(TRN_TX_EMPTY), 1);
+    }
+}
+
+/* The game's guide stops talking while the window is up (its lines are not ours). */
+static void TrnHush(void) {
+    if (gTrain->voiceLine >= 0) {
+        Voice_StopWithLip();
+        gTrain->voiceLine = -1;
+    }
+}
+
+/* ============================================================================================ the screen's hooks */
+/* Train_Update, its first call (the screen was just built, the top menu set up). */
+void PortTrn_Started(void) {
+    s32 back = sTrnBack;
+
+    sTrnBack = 0;
+    sTrnChosen = -1;
+    sTrnPortLine = 0;
+    sTrnOpen = TRN_CLOSED;
+    sTrnInputSeen = 0;
+    if (TrnTrace()) { /* (testing: when, and the game heap's use: entering / leaving many times must not grow it) */
+        extern unsigned gPortVBlanks;
+        extern long Port_PadPlayPos(void);
+        extern s32 Heap_GetUsedSize(void), Heap_GetFreeSize(void);
+        extern void Port_HeapCheck(const char *where);
+        Port_HeapCheck("training screen start");
+        printf("bt3: trainmenu: training screen started (level %d, blank %u, pad frame %ld, heap used %d free %d)%c",
+               (int)gTrain->level, gPortVBlanks, (Port_PadPlayPos() - 16) / 72, (int)Heap_GetUsedSize(),
+               (int)Heap_GetFreeSize(), 10);
+    }
+    if (back && gTrain->level == TRAIN_LV_TOP) {
+        sTrnOpen = TRN_LIST_UP;
+        if (TrnTrace()) {
+            printf("bt3: trainmenu: back from the fight: folder %d, technique %d%c", (int)sTrnFolder, (int)TrnCurTech(), 10);
+        }
+    }
+}
+
+/* Train_Input, once the movie takes input and the screen is not being left. */
+s32 PortTrn_Input(void) {
+    Pad *pad = &gPad[0];
+
+    if (!sTrnInputSeen && TrnTrace()) {
+        extern unsigned gPortVBlanks; extern long Port_PadPlayPos(void);
+        sTrnInputSeen = 1;
+        printf("bt3: trainmenu: the screen takes input (level %d, blank %u, pad frame %ld)%c", (int)gTrain->level, gPortVBlanks, (Port_PadPlayPos() - 16) / 72, 10);
+    }
+    if (sTrnOpen == TRN_CLOSED) {
+        if (gTrain->level != TRAIN_LV_TOP || !(pad->gamePressed & PADG_SQUARE)) {
+            return 0;
+        }
+        sTrnOpen = TRN_FOLDERS_UP;
+        TrnHush();
+        Snd_PlaySe(1, 1);
+        gTrain->idle = 0;
+        if (TrnTrace()) {
+            printf("bt3: trainmenu: opened (folder %d)%c", (int)sTrnFolder, 10);
+        }
+        PortA11y_Say(TrnT(TRN_TX_TITLE), 1);
+        PortA11y_Say(TrnT(TRN_TX_FOLDER0 + sTrnFolder), 0);
+        return 1;
+    }
+    TrnHush();
+    gTrain->idle = 0;
+    if (sTrnOpen == TRN_FOLDERS_UP) {
+        if (Ps_Move(&sTrnFolder, TRN_FOLDERS)) {
+            TrnSayNow();
+        } else if (pad->gamePressed & PADG_CROSS) {
+            sTrnOpen = TRN_LIST_UP;
+            Snd_PlaySe(1, 1);
+            if (TrnTrace()) {
+                printf("bt3: trainmenu: folder %d entered (%d techniques, cursor %d)%c", (int)sTrnFolder,
+                       (int)TrnList(sTrnFolder, NULL, 0), (int)sTrnCur[sTrnFolder], 10);
+            }
+            TrnSayNow();
+        } else if (pad->gamePressed & PADG_TRIANGLE) {
+            sTrnOpen = TRN_CLOSED;
+            Snd_PlaySe(1, 2);
+            Voice_PlayWithSubtitle(gTrain->subtitlesA, TRAIN_VOICE_BASE_A, gTrain->sel[0] + 2); /* (as the class menu's
+                                                                                                   way back says it) */
+            gTrain->voiceLine = gTrain->sel[0] + 2;
+            if (TrnTrace()) {
+                printf("bt3: trainmenu: closed%c", 10);
+            }
+        }
+        return 1;
+    }
+    /* TRN_LIST_UP */
+    {
+        s32 n = TrnList(sTrnFolder, NULL, 0);
+        s32 t;
+
+        if (n > 0 && Ps_Move(&sTrnCur[sTrnFolder], n)) {
+            TrnKeepVisible(sTrnFolder);
+            TrnSayNow();
+        } else if (pad->gamePressed & PADG_CROSS) {
+            t = TrnCurTech();
+            if (t < 0) {
+                Snd_PlaySe(1, 7); /* (an empty folder: the game's "cannot") */
+                return 1;
+            }
+            sTrnChosen = t;
+            gTrain->result = 1;
+            gTrain->flags |= TRAIN_LEAVING;
+            Flash_GotoLabel(&gTrain->flash[0], "fl_cancel_1", 1); /* (the top menu's way out, as free practice leaves) */
+            Snd_PlaySe(1, 1);
+            if (TrnTrace()) {
+                printf("bt3: trainmenu: technique %d (%s) chosen: to its fight%c", (int)t, kTrnTech[t].id, 10);
+            }
+        } else if (pad->gamePressed & PADG_TRIANGLE) {
+            sTrnOpen = TRN_FOLDERS_UP;
+            Snd_PlaySe(1, 2);
+            if (TrnTrace()) {
+                printf("bt3: trainmenu: back to the folders%c", 10);
+            }
+            TrnSayNow();
+        }
+    }
+    return 1;
+}
+
+/* A line of ours in the message window ('|' a new line), as the Tag Team menu writes its own (port_ttmenu.c). */
+static void TrnSay(const char *s) {
+    static u16 buf[2][192];
+    static s32 cur;
+    static const char *last;
+    s32 n = 1;
+    s32 i;
+
+    if (s != last) {
+        cur = !cur;
+        last = s;
+        buf[cur][0] = 0xFEFF;
+        for (i = 0; s[i] != 0 && n < 190; i++) {
+            buf[cur][n++] = s[i] == '|' ? (u16)10 : (u16)(u8)s[i];
+        }
+        buf[cur][n] = 0;
+    }
+    MsgWin_PortDrawString(buf[cur]);
+    sTrnPortLine = 1;
+}
+
+/* Train_Draw, the message window. */
+s32 PortTrn_Msg(void) {
+    const char *say = NULL;
+
+    if (sTrnOpen == TRN_FOLDERS_UP) {
+        say = TrnT(TRN_TX_SAY_FOLDER0 + sTrnFolder);
+    } else if (sTrnOpen == TRN_LIST_UP) {
+        s32 t = TrnCurTech();
+        say = t >= 0 ? TrnT(kTrnTech[t].say) : TrnT(TRN_TX_SAY_EMPTY);
+    }
+    if (say != NULL) {
+        TrnSay(say);
+        return 1;
+    }
+    if (sTrnPortLine) { /* (the game's text again) */
+        sTrnPortLine = 0;
+        MsgWin_SetText(gTrain->msgText[0]);
+    }
+    return 0;
+}
+
+/* A line in the Menu font as the Tag Team options draw theirs: gold under the cursor (style 1), grey (4), cyan (3), else
+   the menu's white; the plain kit text where the labels cannot be written. */
+static void TrnLine(f32 x, f32 y, const char *s, f32 scale, f32 width, s32 style, s32 a) {
+    u32 top, bottom, line;
+
+    switch (style) {
+    case 1:
+        top = Ps_Rgba(0xFF, 0xEC, 0xB8, a);
+        bottom = Ps_Rgba(0xFF, 0x94, 0x30, a);
+        line = Ps_Rgba(0x5C, 0x24, 0x08, a);
+        break;
+    case 3:
+        top = Ps_Rgba(0xD0, 0xFC, 0xFF, a);
+        bottom = Ps_Rgba(0x70, 0xE0, 0xFF, a);
+        line = Ps_Rgba(0x08, 0x28, 0x50, a);
+        break;
+    case 4:
+        top = Ps_Rgba(0xB0, 0xB0, 0xBC, a);
+        bottom = Ps_Rgba(0x84, 0x84, 0x96, a);
+        line = Ps_Rgba(0x30, 0x30, 0x44, a);
+        break;
+    default:
+        top = Ps_Rgba(0xFF, 0xFF, 0xFF, a);
+        bottom = Ps_Rgba(0xE4, 0xD8, 0xFF, a);
+        line = Ps_Rgba(0x40, 0x14, 0x64, a);
+        break;
+    }
+    Ps_TextEx(x, y, (char *)s, scale, width, top, bottom, line);
+}
+
+static void TrnText(f32 x, f32 mid, const char *s, f32 k, f32 width, s32 style) {
+    s32 kind = style == 1 ? 4 : 3;
+    u32 tint = style == 4 ? 0x333333 : PS_PLAIN;
+
+    if (Ps_LabelXY(x, mid, (char *)s, k, k, width, kind, tint, 0x80) < 0.0f) {
+        TrnLine(x, Ps_TextTop(mid, 0.9f * k), s, 0.9f * k, width, style, 0x80);
+    }
+}
+
+/* A button's picture and its word, from the left at x; returns where the next one starts. */
+static f32 TrnPrompt(f32 x, f32 y, s32 kind, const char *word) {
+    f32 size = 21.0f;
+    f32 bw = Ps_ButtonW(kind, size);
+    f32 w;
+
+    Ps_Icon(Ps_ButtonPic(kind), x + bw * 0.5f, y, size, 0x80);
+    w = Ps_Label(x + bw + 5.0f, y, (char *)word, 0.7f, 0.0f, 3, PS_PLAIN, 0x80);
+    if (w < 0.0f) {
+        TrnLine(x + bw + 5.0f, Ps_TextTop(y, 0.8f), word, 0.8f, 0.0f, 0, 0x80);
+        w = Ps_TextWidth((char *)word, 0.8f);
+    }
+    return x + bw + 5.0f + w + 16.0f;
+}
+
+/* How wide TrnPrompt draws a button and its word (without drawing it), as Ps_Label measures a label. */
+static f32 TrnPromptW(s32 kind, const char *word) {
+    extern int PortTbo_TextId(const char *text, int kind);
+    extern int PortTbo_TextInfo(int id, int what);
+    extern int PortTbo_LabelCap(int kind);
+    s32 id = PortTbo_TextId(word, 3);
+    f32 w = id >= 0 ? (f32)PortTbo_TextInfo(id, 0) * (f32)PortTbo_LabelCap(3) * 0.7f / 1000.0f : Ps_TextWidth((char *)word, 0.8f);
+
+    return Ps_ButtonW(kind, 21.0f) + 5.0f + w;
+}
+
+/* Train_Draw, at its end (after the screen's own page): the window, or the Square prompt on the top menu. */
+void PortTrn_Overlay(void) {
+    s32 i;
+
+    Ps_PageIdentity();
+    Ps_Align(0);
+    if (sTrnOpen == TRN_CLOSED) {
+        if (gTrain->level == TRAIN_LV_TOP && !(gTrain->flags & TRAIN_LEAVING) && (gTrain->flash[0].flags & MFLASH_PAD)) {
+            /* (the message window's lower right, as Battle Settings' Square: its right end at 488, whatever the language) */
+            TrnPrompt(488.0f - TrnPromptW(1, TrnT(TRN_TX_PROMPT)), 418.0f, 1, TrnT(TRN_TX_PROMPT));
+        }
+        return;
+    }
+    Ps_Rect(Ps_Left(), 0.0f, 512.0f - Ps_Left(), 322.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50)); /* (not over the message window: its line is ours) */
+    Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
+    if (sTrnOpen == TRN_FOLDERS_UP) {
+        Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_TITLE), 1.2f, 340.0f, 0x80, 5);
+        for (i = 0; i < TRN_FOLDERS; i++) {
+            TrnText(90.0f, 112.0f + (f32)i * 30.0f, TrnT(TRN_TX_FOLDER0 + i), 0.8f, 330.0f, i == sTrnFolder ? 1 : 0);
+        }
+        {
+            f32 x = TrnPrompt(90.0f, 300.0f, 0, TrnT(TRN_TX_ENTER));
+            TrnPrompt(x, 300.0f, 2, TrnT(TRN_TX_CLOSE));
+        }
+        return;
+    }
+    /* TRN_LIST_UP: the folder's name as the heading, its techniques below */
+    {
+        s32 rows[64];
+        s32 n = TrnList(sTrnFolder, rows, 64);
+        s32 f = sTrnFolder;
+
+        Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_FOLDER0 + f), 1.2f, 340.0f, 0x80, 5);
+        if (n == 0) {
+            TrnText(90.0f, 112.0f, TrnT(TRN_TX_EMPTY), 0.7f, 330.0f, 4);
+        }
+        TrnKeepVisible(f);
+        for (i = 0; i < TRN_ROWS && sTrnTop[f] + i < n && sTrnTop[f] + i < 64; i++) {
+            s32 k = sTrnTop[f] + i;
+            s32 t = rows[k];
+            f32 y = 104.0f + (f32)i * 24.0f;
+
+            TrnText(90.0f, y, TrnT(kTrnTech[t].name), 0.7f, 240.0f, k == sTrnCur[f] ? 1 : 0);
+            if (TrnCleared(t)) {
+                Ps_Align(2);
+                TrnText(426.0f, y, TrnT(TRN_TX_CLEARED), 0.6f, 90.0f, 3);
+                Ps_Align(0);
+            }
+        }
+        if (sTrnTop[f] > 0) { /* (more rows above / below) */
+            Ps_Align(1);
+            TrnText(256.0f, 90.0f, "^", 0.6f, 0.0f, 1);
+            Ps_Align(0);
+        }
+        if (sTrnTop[f] + TRN_ROWS < n) {
+            Ps_Align(1);
+            TrnText(256.0f, 104.0f + (f32)TRN_ROWS * 24.0f - 8.0f, "v", 0.6f, 0.0f, 1);
+            Ps_Align(0);
+        }
+        {
+            f32 x = 90.0f;
+            if (n > 0) {
+                x = TrnPrompt(x, 310.0f, 0, TrnT(TRN_TX_START));
+            }
+            TrnPrompt(x, 310.0f, 2, TrnT(TRN_TX_BACK));
+        }
+    }
+}
+
+/* Train_Leave: a technique was chosen: its battle mode 6 fight, set up as Train_Leave sets up a lesson's. */
+s32 PortTrn_Leave(void) {
+    const TrnTech *tech;
+    u16 items[8];
+    s32 bgm;
+    s32 i;
+
+    if (sTrnChosen < 0 || sTrnChosen >= TRN_TECHS || gTrain->result != 1) {
+        sTrnChosen = -1;
+        return 0;
+    }
+    tech = &kTrnTech[sTrnChosen];
+    memset(items, 0, sizeof(items));
+    bgm = gTrain->tbl.lessons[0].bgm; /* (the music of the first lesson's battle: the training's own) */
+    Battle_ClearWork();
+    BattleSetup_SetRule(0, 6, bgm, 0, 1, tech->stage, 0); /* battle mode 6 (free practice), no time limit */
+    BattleSetup_SetSide(0, 0, 0, 1, 1, 1, 0, NULL);       /* side 0: pad 0 */
+    BattleSetup_SetSide(1, 2, 1, 1, 1, 1, 0, NULL);       /* side 1: the CPU */
+    for (i = 0; i < 2; i++) {
+        BattleSetup_SetMember(i, 0, tech->chara[i], 0, 0, -1, 100.0f, items); /* (CPU level -1 = off: the dummy stands) */
+    }
+    {   /* Always a 1 vs 1, whatever the Tag Team settings say: the fight is the match setup's (bt3_match.c, as the Tag Team
+           menu's fights are) with slot 0 = pad 0, slot 1 = the CPU and no partner slots, so the settings' partners
+           (tagteam_pN_char2) are not added (BattleSetup_Finish) and the T1 validator sees a 1 vs 1; the same fight for
+           every player (part T2's clips are keyed on the fight's set-up). Cleared again after the fight. */
+        extern void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level);
+        static const int ctrl[6] = {0, 9, -1, -1, -1, -1}; /* (pad number, 9 the CPU, -1 none) */
+        static const int none[6] = {-1, -1, -1, -1, -1, -1}; /* (the leaders are the setup's members 0) */
+        static const int costume[6] = {0, 0, 0, 0, 0, 0};
+        Bt3Match_SetRuntime(ctrl, none, costume, 0);
+    }
+    BattleSetup_Finish();
+    sTrnBattle = sTrnChosen;
+    sTrnPage = 1;
+    sTrnChosen = -1;
+    Bt3Trainer_Select(tech->validator);
+    if (TrnTrace()) {
+        printf("bt3: trainmenu: fight set up: technique %s, mode 6, chara %d vs %d, stage %d, bgm %d, validator %s%c", tech->id,
+               (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator, 10);
+    }
+    return 1;
+}
+
+/* Progress_Main, after the game chose the first screen from how the battle ended. */
+void PortTrn_AfterBattle(void) {
+    if (sTrnBattle < 0) {
+        return;
+    }
+    sTrnBattle = -1;
+    sTrnPage = 0;
+    Bt3Trainer_Select(NULL); /* (the validator back to BT3_TRAINER: unset = off) */
+    {
+        extern void Bt3Match_ClearRuntime(void);
+        Bt3Match_ClearRuntime(); /* (the fight's 1 vs 1 match setup, PortTrn_Leave) */
+    }
+    if (gProgress->mode == 45) { /* the pause's "character select": the training screen instead, on the list */
+        gProgress->mode = 44;
+    }
+    sTrnBack = gProgress->mode == 44;
+    if (TrnTrace()) {
+        printf("bt3: trainmenu: the technique's fight is over: to mode %d%s%c", (int)gProgress->mode,
+               sTrnBack ? " (the list again)" : "", 10);
+    }
+}
+
+s32 PortTrn_BattleTechnique(const char **id, s32 *page, const char **validator) {
+    if (sTrnBattle < 0 || sTrnBattle >= TRN_TECHS) {
+        return -1;
+    }
+    if (id != NULL) {
+        *id = kTrnTech[sTrnBattle].id;
+    }
+    if (page != NULL) {
+        *page = sTrnPage;
+    }
+    if (validator != NULL) {
+        *validator = kTrnTech[sTrnBattle].validator;
+    }
+    return sTrnBattle;
+}
+#endif

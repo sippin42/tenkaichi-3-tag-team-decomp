@@ -219,6 +219,26 @@ static int on(void) {
     return 1;
 }
 
+/* (part 217, training menu T3) the technique chosen in Ultimate Training's "Advanced techniques" (src/menu/
+   port_trainmenu.c), set before its fight: validated as BT3_TRAINER=<id> would (an unknown id: nothing). NULL = back to
+   BT3_TRAINER (read again at the next hook; unset = off). Only the gate changes: the validator itself is the same. */
+void Bt3Trainer_Select(const char *id) {
+    int i;
+    if (id == NULL) {
+        sOn = -1;
+        return;
+    }
+    sOn = 0;
+    for (i = 0; i < BT3T_COUNT; i++) {
+        if (strcmp(id, kTech[i].id) == 0) {
+            sTech = i;
+            sOn = 1;
+        }
+    }
+    sFrame = -1;
+    reset_fight();
+}
+
 /* The newest press not used yet in ticks [from, to] (covering: only one whose window still covers tick `to`), or NULL. */
 static Press *last_press(int from, int to, int covering) {
     int i;

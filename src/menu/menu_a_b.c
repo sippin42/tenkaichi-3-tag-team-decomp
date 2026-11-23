@@ -117,6 +117,13 @@ s32 Progress_Main(s32 arg) {
         }
 #endif
     }
+#ifdef PORT
+    {   /* (part 217) after a technique's fight of Ultimate Training's "Advanced techniques" (menu/port_trainmenu.c): back
+           to the training screen's list ("character select" of the pause leads there too) */
+        extern void PortTrn_AfterBattle(void);
+        PortTrn_AfterBattle();
+    }
+#endif
     if (gProgress->mode == 1 || gProgress->mode == 4) {
         if (gMenuArc1 == NULL) {
             gMenuArc1 = File_LoadSync(gProgress->baseFile + 1, NULL, 0);

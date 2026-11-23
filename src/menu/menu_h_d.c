@@ -5,6 +5,7 @@
 #ifdef PORT
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
 extern void Port_MenuFill(int on);
+#include "menu/port_trainmenu.h" /* (part 217) the "Advanced techniques" window (menu/port_trainmenu.c) */
 #endif
 
 Train *gTrain = NULL; /* 0x3B4BA8 */
@@ -800,6 +801,9 @@ void Train_Update(void) {
             MsgWin_SetText(gTrain->msgText[0]);
             gTrain->level = TRAIN_LV_TOP;
         }
+#ifdef PORT
+        PortTrn_Started(); /* (part 217) back from a technique's fight: its list again */
+#endif
     } else if (gTrain->flash[0].flags & MFLASH_PAD) {
         if (!(gTrain->flags & TRAIN_GREETED)) {
             gTrain->flags |= TRAIN_GREETED;
@@ -843,9 +847,14 @@ void Train_Draw(void) {
         Flash_Draw(&gTrain->flash[i]);
     }
     Train_DrawIconWin();
-    MsgWin_Draw(0, 0, gTrain->voiceLine);
 #ifdef PORT
+    if (!PortTrn_Msg()) { /* (part 217) the window's line, else the game's */
+        MsgWin_Draw(0, 0, gTrain->voiceLine);
+    }
     Port_MenuPage(0);
+    PortTrn_Overlay();
+#else
+    MsgWin_Draw(0, 0, gTrain->voiceLine);
 #endif
 }
 
@@ -968,6 +977,11 @@ void Train_Input(void) {
     if (gProgress->flags & MPROG_FREEZE) {
         return;
     }
+#ifdef PORT
+    if (PortTrn_Input()) { /* (part 217) Square on the top menu, and the window while it is up */
+        return;
+    }
+#endif
     switch (gTrain->level) {
     case TRAIN_LV_TOP:
         if (Voice_GetStat(0) == MVOICE_IDLE && gTrain->voiceLine == 0) {
@@ -1254,6 +1268,11 @@ void Train_Leave(void) {
     u8 flags;
     s32 i;
 
+#ifdef PORT
+    if (PortTrn_Leave()) { /* (part 217) a technique's fight, not a lesson's */
+        return;
+    }
+#endif
     if (gTrain->result != 1) {
         return;
     }
