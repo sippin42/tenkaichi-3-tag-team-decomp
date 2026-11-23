@@ -22,6 +22,7 @@
 #include "ui.h"
 
 int gPortOverlayOpen, gPortInputCapture, gPortChatTyping;
+int gPortLabTyping; /* (part 200) the Lab panel takes a key (a key binding) or a movie's new name: no key is the game's meanwhile */
 extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 extern void Port_SettingSave(const char *name, int value), Port_SettingsWrite(void);
 
@@ -1294,7 +1295,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     }
     /* the settings window takes the keyboard while it is open, and the online chat while a line is typed (the
        controller still plays then) */
-    if (!gPortOverlayOpen && !gPortChatTyping && !sKeySwallow && socket < KEY_PLAYERS) { /* (players 3 / 4: no keys) */
+    if (!gPortOverlayOpen && !gPortChatTyping && !gPortLabTyping && !sKeySwallow && socket < KEY_PLAYERS) { /* (players 3 / 4: no keys) */
         const bool *ks = SDL_GetKeyboardState(NULL);
         const int *k = sKeys[socket];
         for (a = 0; a < PORT_PAD_BUTTONS; a++) {

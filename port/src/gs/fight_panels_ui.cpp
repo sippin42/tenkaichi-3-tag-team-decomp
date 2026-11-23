@@ -65,6 +65,11 @@ static const char *chara_name(int chara) {
     return chara >= 0 && chara < (int)(sizeof(kCharaNames) / sizeof(kCharaNames[0])) ? kCharaNames[chara] : NULL;
 }
 
+// (part 200) The same names for gs/tas.c (the Lab panel's list of slots); NULL for an id the table does not have.
+extern "C" const char *Ui_CharaName(int chara) {
+    return chara_name(chara);
+}
+
 // ---------------------------------------------------------------------------------------------------- portrait files
 // A large portrait file: byte-pair packed (the game's sys/bpe.c), a texture file with one 256 x 512 picture of 256
 // colours, its pixels in the GS's 8-bit layout as the game uploads them (a 128 x 256 32-bit rectangle) and its CLUT

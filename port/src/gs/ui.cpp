@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <time.h> // (part 200: the Lab slots' dates)
 #include "imgui.h"
 #include "imgui_internal.h" // ImGuiTabBar: the settings window as wide as its tabs
 #include "imgui_impl_sdl3.h"
@@ -123,6 +124,20 @@ extern "C" void PortTas_OptionSet(int on), PortTas_SpeedSet(int percent, int wri
 extern "C" int PortTas_SlotInfo(int k, int *clock);
 static bool sTasOpen, sTasFocus; // (part 175) the TAS panel (Ctrl+Shift+F1) is up; it was just opened (on top of the settings window)
 static bool sTasScan;            // (part 183) the movies' folder is read again (the panel was just opened)
+// (part 200, S4) the slots' list, the configurable keys, Open movie's Delete / Rename (gs/tas.c)
+extern "C" int PortTas_SlotDetail(int k, int *clock, long long *saved, char *who, int size);
+extern "C" void PortTas_SlotSelect(int k), PortTas_SlotAct(int what);
+extern "C" int PortTas_KeyCount(void), PortTas_KeyGet(int a), PortTas_KeySet(int a, int v, char *why, int size);
+extern "C" int PortTas_KeyTaken(int a, int v, char *why, int size), PortTas_KeyClash(int a, char *why, int size);
+extern "C" const char *PortTas_KeyLabel(int a);
+extern "C" void PortTas_KeyName(int v, char *out, int size), PortTas_KeysDefault(void);
+extern "C" int PortTas_MovieDelete(int i, char *why, int size), PortTas_MovieRename(int i, const char *base, char *why, int size);
+extern "C" int PortTas_MovieOpBusy(void);
+extern "C" int gPortLabTyping; // gs_input.c: no key is the game's while the panel takes one
+static int sTasCapture = -1;     // (part 200) the Lab action whose key is being taken ("click, press the key"), -1 none
+static char sTasKeyMsg[200];     // (part 200) the Keys tab's last line (taken / refused / cancelled)
+static bool sTasKeyBad;          // (its colour: refused)
+static bool sTasRenaming;        // (part 200) Open movie's Rename takes a name (the keyboard is the panel's)
 extern "C" int PortTas_MovieScan(void), PortTas_MovieCount(void), PortTas_MovieInfo(int i, char *name, int nsize, char *line, int lsize);
 extern "C" int PortTas_MovieChoose(int i), PortTas_MoviePending(char *name, int size), Bt3TtRec_DcPlayList(void);
 extern "C" void PortTas_MovieCancel(void);
@@ -1230,9 +1245,64 @@ static bool tas_offline(void) {
     return !PortTas_NetEver() && !Port_NetActive() && !Lobby_Active();
 }
 
+// (part 200) The Keys tab's "click, press the key" and Open movie's Rename end: the keyboard is the game's again once the
+// keys held now are let go (the key taken, Enter that sent the name: not the game's).
+static bool sTasRenameEsc; // (Esc while a name is typed: the panel closes the Rename window)
+static void tas_capture_end(void) {
+    sTasCapture = -1;
+    gPortLabTyping = sTasRenaming ? 1 : 0;
+    PortInput_SwallowKeys();
+}
+
+static void tas_rename_end(void) {
+    sTasRenaming = false;
+    gPortLabTyping = sTasCapture >= 0 ? 1 : 0;
+    PortInput_SwallowKeys();
+}
+
+static bool tas_modifier(int sc) {
+    return sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT || sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL ||
+           sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT || sc == SDL_SCANCODE_LGUI || sc == SDL_SCANCODE_RGUI;
+}
+
 int Ui_TasEvent(const SDL_Event *ev) {
     if (!sReady) {
         return 0;
+    }
+    if (sTasCapture >= 0 && (!sTasOpen || sOpen || sQuit)) { // (part 200: the panel went away while a key was being taken)
+        tas_capture_end();
+    }
+    if (sTasRenaming && (!sTasOpen || sOpen || sQuit)) {
+        tas_rename_end();
+    }
+    if (sTasCapture >= 0) { // (part 200) the next key (with the modifiers held) becomes the action's; Esc cancels; before
+                            // anything else sees it (F1, Ctrl+Shift+F1, Esc are refused as taken, not acted on)
+        if (ev->type == SDL_EVENT_KEY_DOWN) {
+            int sc = (int)ev->key.scancode;
+            if (!ev->key.repeat && sc == SDL_SCANCODE_ESCAPE) {
+                snprintf(sTasKeyMsg, sizeof(sTasKeyMsg), "Cancelled: \"%s\" keeps its key", PortTas_KeyLabel(sTasCapture));
+                sTasKeyBad = false;
+                tas_capture_end();
+            } else if (!ev->key.repeat && !tas_modifier(sc)) {
+                int mods = ((ev->key.mod & SDL_KMOD_SHIFT) ? 1 : 0) | ((ev->key.mod & SDL_KMOD_CTRL) ? 2 : 0) | ((ev->key.mod & SDL_KMOD_ALT) ? 4 : 0);
+                sTasKeyBad = !PortTas_KeySet(sTasCapture, sc + 1024 * mods, sTasKeyMsg, (int)sizeof(sTasKeyMsg));
+                tas_capture_end();
+            }
+            return 1;
+        }
+        if (ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_INPUT || ev->type == SDL_EVENT_TEXT_EDITING) {
+            return 1;
+        }
+    }
+    if (sTasRenaming) { // (part 200) the keyboard types the movie's new name (the panel's text field); Esc closes it
+        if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == SDL_SCANCODE_ESCAPE) {
+            sTasRenameEsc = true;
+            return 1;
+        }
+        if (ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_INPUT || ev->type == SDL_EVENT_TEXT_EDITING) {
+            ImGui_ImplSDL3_ProcessEvent(ev);
+            return 1;
+        }
     }
     if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == SDL_SCANCODE_F1 && (ev->key.mod & SDL_KMOD_CTRL) != 0 &&
         (ev->key.mod & SDL_KMOD_SHIFT) != 0) {
@@ -3097,57 +3167,94 @@ static void tas_panel(void) {
                     ImGui::TextDisabled(playing == 1 ? "Not while a Lab movie plays." : "Records the controllers from here on; kept in saves/lab_movies.");
                 }
             }
-            ImGui::SeparatorText("Keys");
-            if (ImGui::BeginTable("lab_keys", 2, ImGuiTableFlags_SizingFixedFit)) {
-                static const char *const kKeys[][2] = {
-                    {"F5", "save to the current slot (overwrites it)"},
-                    {"F7", "load the current slot"},
-                    {"F6", "next slot"},
-                    {"Shift+F6", "previous slot"},
-                    {"Ctrl+Shift+F1", "this panel (Esc closes it too)"},
-                };
-                for (const auto &k : kKeys) {
+            // (part 200, S4) the 10 slots with their data (fighters, fight clock, date); a click chooses one, Save / Load act on
+            // it (as the keys do: refused while a Lab movie plays). Slots 11 and 12 (a recording's start, the state before a
+            // movie) are the Lab's own and never listed. Tabs of their own (Slots, Speed): the panel fits a 640-high window.
+            ImGui::EndTabItem();
+        }
+        if (tabs && ImGui::BeginTabItem("Slots")) {
+            ImGui::TextDisabled("Saved and loaded anywhere (menus too); kept in saves/lab_states. Click a slot to choose it."); // (part 188)
+            int cur = PortTas_CurrentSlot();
+            ImGui::BeginDisabled(!on);
+            if (ImGui::BeginTable("lab_slots", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+                ImGui::TableSetupColumn("Slot", ImGuiTableColumnFlags_WidthFixed, U(44.0f));
+                ImGui::TableSetupColumn("Fight time", ImGuiTableColumnFlags_WidthFixed, U(96.0f));
+                ImGui::TableSetupColumn("Saved", ImGuiTableColumnFlags_WidthFixed, U(116.0f));
+                ImGui::TableSetupColumn("Fighters", ImGuiTableColumnFlags_WidthFixed, U(300.0f));
+                ImGui::TableHeadersRow();
+                for (int k = 0; k < 10; k++) {
+                    int clock = 0;
+                    long long saved = 0;
+                    char who[200], label[16], when[40] = "";
+                    int info = PortTas_SlotDetail(k, &clock, &saved, who, (int)sizeof(who));
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
-                    ImGui::TextColored(gold, "%s", k[0]);
+                    snprintf(label, sizeof(label), "%s%d##slot%d", k == cur ? "> " : "  ", k + 1, k);
+                    if (k == cur) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, gold);
+                    }
+                    if (ImGui::Selectable(label, k == cur, ImGuiSelectableFlags_SpanAllColumns)) {
+                        PortTas_SlotSelect(k);
+                    }
+                    if (k == cur) {
+                        ImGui::PopStyleColor();
+                    }
                     ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(k[1]);
-                }
-                ImGui::EndTable();
-            }
-
-            ImGui::SeparatorText("Slots");
-            ImGui::TextDisabled("Saved and loaded anywhere (menus too); kept in saves/lab_states."); // (part 188)
-            if (ImGui::BeginTable("lab_slots", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadInnerX)) {
-                ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
-                ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, U(190.0f));
-                int cur = PortTas_CurrentSlot();
-                for (int row = 0; row < 5; row++) {
-                    ImGui::TableNextRow();
-                    for (int col = 0; col < 2; col++) {
-                        int k = col * 5 + row, clock = 0, info = PortTas_SlotInfo(k, &clock);
-                        char text[48];
-                        if (info == 1) {
-                            snprintf(text, sizeof(text), "%s%2d  state at %d:%02d", k == cur ? "> " : "  ", k + 1, clock / 60, clock % 60);
-                        } else if (info == 3) { // (part 188: a state taken outside a Tag Team fight)
-                            snprintf(text, sizeof(text), "%s%2d  state (menus)", k == cur ? "> " : "  ", k + 1);
-                        } else if (info == 2) { // (part 183: a file this version cannot load)
-                            snprintf(text, sizeof(text), "%s%2d  other version", k == cur ? "> " : "  ", k + 1);
-                        } else {
-                            snprintf(text, sizeof(text), "%s%2d  empty", k == cur ? "> " : "  ", k + 1);
+                    if (info == 1) {
+                        ImGui::Text("%d:%02d", clock / 60, clock % 60);
+                    } else if (info == 3) { // (part 188: a state taken outside a Tag Team fight)
+                        ImGui::TextUnformatted("menus");
+                    } else if (info == 2) { // (part 183: a file this version cannot load)
+                        ImGui::TextDisabled("other version");
+                    } else {
+                        ImGui::TextDisabled("empty");
+                    }
+                    ImGui::TableNextColumn();
+                    if (saved > 0) {
+                        time_t t = (time_t)saved;
+                        struct tm *tm = localtime(&t);
+                        if (tm != NULL) {
+                            strftime(when, sizeof(when), "%Y-%m-%d %H:%M", tm);
                         }
-                        ImGui::TableNextColumn();
-                        if (k == cur) {
-                            ImGui::TextColored(gold, "%s", text);
-                        } else {
-                            ImGui::TextUnformatted(text);
-                        }
+                    }
+                    ImGui::TextUnformatted(when);
+                    ImGui::TableNextColumn();
+                    if (who[0] != '\0') {
+                        ImGui::TextWrapped("%s", who);
+                    } else if (info == 3) {
+                        ImGui::TextDisabled("(outside a Tag Team fight)");
+                    } else if (info == 1) {
+                        ImGui::TextDisabled("(not known)");
                     }
                 }
                 ImGui::EndTable();
             }
-
-            ImGui::SeparatorText("Speed");
+            {
+                char save[48], load[48], ks[32], kl[32];
+                PortTas_KeyName(PortTas_KeyGet(0), ks, (int)sizeof(ks));
+                PortTas_KeyName(PortTas_KeyGet(1), kl, (int)sizeof(kl));
+                snprintf(save, sizeof(save), "Save to slot %d", cur + 1);
+                snprintf(load, sizeof(load), "Load slot %d", cur + 1);
+                ImGui::BeginDisabled(playing == 1);
+                if (ImGui::Button(save)) {
+                    PortTas_SlotAct(1);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button(load)) {
+                    PortTas_SlotAct(2);
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (playing == 1) {
+                    ImGui::TextDisabled("Not while a Lab movie plays.");
+                } else {
+                    ImGui::TextDisabled("(keys %s / %s; Keys tab)", ks, kl);
+                }
+            }
+            ImGui::EndDisabled();
+            ImGui::EndTabItem();
+        }
+        if (tabs && ImGui::BeginTabItem("Speed")) {
             {
                 int speed = PortTas_Speed();
                 ImGui::SetNextItemWidth(U(200.0f));
@@ -3174,8 +3281,89 @@ static void tas_panel(void) {
                 } else {
                     ImGui::TextDisabled("Used while Lab tools are on.");
                 }
+                char kd[32], ku[32], kh[32];
+                PortTas_KeyName(PortTas_KeyGet(4), kd, (int)sizeof(kd));
+                PortTas_KeyName(PortTas_KeyGet(5), ku, (int)sizeof(ku));
+                PortTas_KeyName(PortTas_KeyGet(6), kh, (int)sizeof(kh));
+                ImGui::TextDisabled("Keys: %s 10 down, %s 10 up, %s back to 100%% (Keys tab)", kd, ku, kh); // (part 200)
             }
             ImGui::EndTabItem();
+        }
+        // (part 200, S4) the Lab's keys: click one, press the new key (with Shift / Ctrl / Alt if wanted); Esc cancels.
+        // gs/tas.c refuses a key another Lab action, a controller (F1 > Controls) or the port has; kept as lab_key_* in the
+        // settings file. While a key is taken no key reaches the game (gPortLabTyping).
+        bool keysShown = false;
+        if (tabs && ImGui::BeginTabItem("Keys")) {
+            keysShown = true;
+            ImGui::TextDisabled("Click a key, then press the new one (Shift / Ctrl / Alt held count). Esc cancels.");
+            if (ImGui::BeginTable("lab_keys", 3, ImGuiTableFlags_SizingFixedFit)) {
+                ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, U(210.0f));
+                ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, U(150.0f));
+                ImGui::TableSetupColumn("c", ImGuiTableColumnFlags_WidthFixed, U(230.0f));
+                for (int a = 0; a < PortTas_KeyCount(); a++) {
+                    char name[48], btn[80], clash[160];
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextUnformatted(PortTas_KeyLabel(a));
+                    ImGui::TableNextColumn();
+                    if (sTasCapture == a) {
+                        snprintf(btn, sizeof(btn), "Press a key...##key%d", a);
+                        ImGui::PushStyleColor(ImGuiCol_Text, gold);
+                        bool click = ImGui::Button(btn, ImVec2(U(140.0f), 0.0f));
+                        ImGui::PopStyleColor();
+                        if (click) { // (clicked again: cancelled)
+                            snprintf(sTasKeyMsg, sizeof(sTasKeyMsg), "Cancelled: \"%s\" keeps its key", PortTas_KeyLabel(a));
+                            sTasKeyBad = false;
+                            tas_capture_end();
+                        }
+                    } else {
+                        PortTas_KeyName(PortTas_KeyGet(a), name, (int)sizeof(name));
+                        snprintf(btn, sizeof(btn), "%s##key%d", name, a);
+                        if (ImGui::Button(btn, ImVec2(U(140.0f), 0.0f))) {
+                            sTasCapture = a;
+                            gPortLabTyping = 1;
+                            snprintf(sTasKeyMsg, sizeof(sTasKeyMsg), "Press the new key for \"%s\" (Esc cancels)", PortTas_KeyLabel(a));
+                            sTasKeyBad = false;
+                        }
+                    }
+                    ImGui::TableNextColumn();
+                    if (PortTas_KeyClash(a, clash, (int)sizeof(clash))) {
+                        ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.25f, 1.0f), "%s", clash);
+                    }
+                }
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted("This panel (fixed)");
+                ImGui::TableNextColumn();
+                ImGui::TextColored(gold, "Ctrl+Shift+F1");
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("Esc closes it too");
+                ImGui::EndTable();
+            }
+            if (ImGui::Button("Restore defaults")) {
+                if (sTasCapture >= 0) {
+                    tas_capture_end();
+                }
+                PortTas_KeysDefault();
+                snprintf(sTasKeyMsg, sizeof(sTasKeyMsg), "Keys back to their defaults");
+                sTasKeyBad = false;
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("F5 save, F7 load, F6 / Shift+F6 slot, Keypad - / + / * speed");
+            if (sTasKeyMsg[0] != '\0') {
+                if (sTasKeyBad) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.25f, 1.0f), "Refused: %s", sTasKeyMsg);
+                } else {
+                    ImGui::TextColored(gold, "%s", sTasKeyMsg);
+                }
+            }
+            ImGui::TextDisabled(on ? "The keys work with Lab tools on, offline. While a Lab movie plays only the slot and speed keys do."
+                                   : "Lab tools are off: the keys do nothing.");
+            ImGui::EndTabItem();
+        }
+        if (!keysShown && sTasCapture >= 0) { // (another tab chosen while a key was being taken)
+            tas_capture_end();
         }
         // (part 183) Open movie: the files of saves/lab_movies (gs/tas.c PortTas_Movie*); the one chosen plays in the replay
         // viewer from Data Center > Replay (src/menu/menu_za_d.c), at once when that list is up.
@@ -3243,6 +3431,90 @@ static void tas_panel(void) {
             if (ImGui::Button("Refresh")) {
                 sTasScan = true;
             }
+            { // (part 200) Delete (asks first) / Rename the chosen file of saves/lab_movies; not while a Lab movie plays or is recorded
+                static char renameBuf[104], renameExt[8], renameWhy[200];
+                static bool renameFocus;
+                bool busy = PortTas_MovieOpBusy() != 0;
+                ImGui::SameLine();
+                ImGui::BeginDisabled(sel < 0 || busy);
+                if (ImGui::Button("Delete")) {
+                    ImGui::OpenPopup("Delete movie##lab");
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Rename")) {
+                    char nm[160], ln[200];
+                    PortTas_MovieInfo(sel, nm, (int)sizeof(nm), ln, (int)sizeof(ln));
+                    size_t len = strlen(nm);
+                    snprintf(renameExt, sizeof(renameExt), "%s", len > 5 ? nm + len - 5 : "");
+                    if (len > 5) {
+                        nm[len - 5] = '\0';
+                    }
+                    snprintf(renameBuf, sizeof(renameBuf), "%s", nm);
+                    renameWhy[0] = '\0';
+                    renameFocus = true;
+                    sTasRenaming = true;
+                    sTasRenameEsc = false;
+                    gPortLabTyping = 1;
+                    ImGui::GetIO().ClearInputKeys();
+                    ImGui::OpenPopup("Rename movie##lab");
+                }
+                ImGui::EndDisabled();
+                if (busy) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled(PortTas_RecInfo(nullptr, nullptr) ? "(not while recording)" : "(not while a Lab movie plays)");
+                }
+                if (ImGui::BeginPopupModal("Delete movie##lab", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav)) {
+                    char nm[160], ln[200];
+                    bool ok = sel >= 0 && PortTas_MovieInfo(sel, nm, (int)sizeof(nm), ln, (int)sizeof(ln)) != 0;
+                    ImGui::Text("Delete %s?", ok ? nm : "?");
+                    ImGui::TextDisabled("The file is removed from saves/lab_movies for good.");
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.15f, 0.12f, 1.0f));
+                    if (ImGui::Button("Delete##yes") && ok) {
+                        char why[200];
+                        PortTas_MovieDelete(sel, why, (int)sizeof(why));
+                        sTasScan = true;
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    if (ImGui::Button("Cancel##no") || !ok) {
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndPopup();
+                }
+                if (ImGui::BeginPopupModal("Rename movie##lab", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav)) {
+                    bool done = false, go = false;
+                    ImGui::TextUnformatted("New name (in saves/lab_movies):");
+                    if (renameFocus) {
+                        renameFocus = false;
+                        ImGui::SetKeyboardFocusHere();
+                    }
+                    ImGui::SetNextItemWidth(U(300.0f));
+                    go = ImGui::InputText("##rename", renameBuf, sizeof(renameBuf), ImGuiInputTextFlags_EnterReturnsTrue);
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted(renameExt);
+                    if (renameWhy[0] != '\0') {
+                        ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.25f, 1.0f), "%s", renameWhy);
+                    }
+                    go = ImGui::Button("Rename##yes") || go;
+                    ImGui::SameLine();
+                    done = ImGui::Button("Cancel##no") || sTasRenameEsc || !sTasRenaming || sel < 0;
+                    if (go && !done && PortTas_MovieRename(sel, renameBuf, renameWhy, (int)sizeof(renameWhy))) {
+                        sTasScan = true;
+                        done = true;
+                    }
+                    if (done) {
+                        sTasRenameEsc = false;
+                        if (sTasRenaming) {
+                            tas_rename_end();
+                        }
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndPopup();
+                } else if (sTasRenaming) { // (the window went away some other way)
+                    tas_rename_end();
+                }
+            }
             if (playing == 2) {
                 ImGui::TextColored(gold, "Movie ended: %s", playName);
                 if (ImGui::Button("Back")) {
@@ -3287,7 +3559,7 @@ static bool frame_build(void) {
     PortInput_TboClipboard();
     { // a keypad of Tenkaichi Budokai Online takes text: the system's text input is on for it (letters as typed)
         static SDL_Window *on = NULL;
-        SDL_Window *want = gPortTboTyping && !sOpen && !sQuit && !sChat ? SDL_GetKeyboardFocus() : NULL;
+        SDL_Window *want = (gPortTboTyping && !sOpen && !sQuit && !sChat) || (sTasRenaming && sTasOpen) ? SDL_GetKeyboardFocus() : NULL; // (part 200: a movie's new name)
         if (want != on) {
             if (on != NULL) { SDL_StopTextInput(on); }
             if (want != NULL) { SDL_StartTextInput(want); }
@@ -3360,6 +3632,12 @@ static bool frame_build(void) {
     PortTas_NetEver(); // (part 175: noted once an online session or match is on, for good)
     if (sTasOpen && !tas_offline()) { // (part 175: online the TAS panel is gone)
         sTasOpen = false;
+    }
+    if ((!sTasOpen || sQuit) && sTasCapture >= 0) { // (part 200: no key taken, no name typed once the panel is gone)
+        tas_capture_end();
+    }
+    if ((!sTasOpen || sQuit) && sTasRenaming) {
+        tas_rename_end();
     }
     tas = tas || (sTasOpen && !sQuit);
     meter_count();

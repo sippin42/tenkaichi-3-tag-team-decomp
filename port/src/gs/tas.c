@@ -32,10 +32,16 @@
  * OUT OF SYNC line), at its end the controls are the player's again; Stop / Back go to the state of before the movie.
  * See "feeding a movie's reads" below.
  *
+ * Part 200 (S4, TAS_SAVESTATES_RECON.md section 16): the Lab panel lists the 10 slots with their data (fighters, fight
+ * clock, date; select / save / load from the list), the keys below are configurable in the panel (settings lab_key_*,
+ * defaults when absent), three more keys set the Lab speed (-10 / +10 points, back to 100%), and Open movie deletes and
+ * renames movies of saves/lab_movies.
+ *
  *   setting lab_tools=1 (part 174: tas_tools) / BT3_TAS=1 (or BT3_LAB=1)   the option (off by default; always off online: PortTas_On)
- *   F5          save the current slot (overwritten without asking)
+ *   F5          save the current slot (overwritten without asking)          (part 200: these seven are lab_key_*, kLabKeys)
  *   F7          load the current slot
  *   F6 / Shift+F6   next / previous slot (1..10)
+ *   Keypad - / Keypad + / Keypad *   (part 200) Lab speed 10 points down / up (10..100%), back to 100%
  *   Ctrl+Shift+F1  (part 175; Alt+F1 until part 178) the TAS panel (gs/ui.cpp): the option, the keys, the slots, the TAS speed; offline only
  *   setting lab_speed=10..100 / BT3_TAS_SPEED   (part 175) the TAS speed, percent of the player's own game speed, in
  *               force only while the option is on and never online (PortTas_SpeedPercent; default 100)
@@ -81,6 +87,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gs_internal.h"
+#include "ui.h" /* (part 200: the controllers' keys, PORT_ACTIONS) */
 #include "../../third_party/miniz/miniz.h"
 
 #define TAS_SLOTS 10
@@ -162,6 +169,8 @@ typedef struct TasSlot {
     unsigned key;           /* the battle's set-up (Bt3TtRec_ConfigKey) */
     int battle, clock, seq;     /* the battle it was taken in; the fight's clock then (seconds) */
     unsigned iter, blank;    /* the TAS iteration and the game's blank it was taken at */
+    char who[200];           /* (part 200) the fighters, for the panel's list (kind 1 only; "" unknown) */
+    int64_t saved;           /* (part 200) when it was saved (time(); a file's: its header's) */
 } TasSlot;
 
 /* (part 190) one slot more, never shown: a Lab recording's start state (TAS_REC_SLOT; its file
@@ -231,6 +240,223 @@ int PortTas_Text(char *out, int size) {
 static SDL_SpinLock sInitLock; /* (part 175: the game's, the window's and the sound's threads all ask PortTas_On) */
 static volatile int sSpeed = 100; /* (part 175) the TAS speed, percent 10..100 (setting lab_speed; BT3_TAS_SPEED wins) */
 
+/* ---- (part 200, S4) the Lab's keys, configurable in the Lab panel (gs/ui.cpp, tab "Keys") ----
+   Each one is a setting lab_key_<name> = an SDL scancode + LAB_KEY_MODS x the modifiers held with it (1 Shift, 2 Ctrl,
+   4 Alt): e.g. lab_key_prev=1087 = Shift+F6. A setting the file does not have = the default below; nothing is written
+   until the player changes a key (or restores the defaults). A key is matched with exactly its modifiers; a key bound
+   without any also works with modifiers held when no other Lab key is bound to that combination (F5 with Shift held still
+   saves, as before part 200). Refused when bound (PortTas_KeyTaken): a key of another Lab action, a key of controller
+   1 or 2 (they would reach the game too), the settings window's key (F1), Ctrl+Shift+F1 (this panel), Esc, F9, F11,
+   the chat's key (Tab), the accessibility keys (F2 / F3 / F4), Alt+F4. */
+#define LAB_KEY_MODS 1024
+static void init(void);
+enum { LAB_KEY_SAVE, LAB_KEY_LOAD, LAB_KEY_NEXT, LAB_KEY_PREV, LAB_KEY_SLOWER, LAB_KEY_FASTER, LAB_KEY_SPEED100, LAB_KEYS };
+static const struct { const char *setting, *label; int def; } kLabKeys[LAB_KEYS] = {
+    {"lab_key_save", "Save to the current slot", SDL_SCANCODE_F5},
+    {"lab_key_load", "Load the current slot (rewind)", SDL_SCANCODE_F7},
+    {"lab_key_next", "Next slot", SDL_SCANCODE_F6},
+    {"lab_key_prev", "Previous slot", SDL_SCANCODE_F6 + LAB_KEY_MODS * 1},
+    {"lab_key_slower", "Speed 10 points down", SDL_SCANCODE_KP_MINUS},
+    {"lab_key_faster", "Speed 10 points up", SDL_SCANCODE_KP_PLUS},
+    {"lab_key_speed100", "Speed back to 100%", SDL_SCANCODE_KP_MULTIPLY},
+};
+static volatile int sLabKey[LAB_KEYS];
+extern int *PortInput_Keys(int player), *PortInput_OverlayKey(void), *PortInput_ChatKey(void); /* gs_input.c */
+extern const char *PortInput_ActionLabel(int action);
+extern void PortInput_SwallowKeys(void);
+
+static int key_ok(int v) {
+    return v % LAB_KEY_MODS > SDL_SCANCODE_UNKNOWN && v % LAB_KEY_MODS < SDL_SCANCODE_COUNT && v >= 0 && v / LAB_KEY_MODS < 8;
+}
+
+static void keys_load(void) {
+    int a, v;
+    for (a = 0; a < LAB_KEYS; a++) {
+        v = Port_Setting(kLabKeys[a].setting, kLabKeys[a].def);
+        sLabKey[a] = key_ok(v) ? v : kLabKeys[a].def;
+    }
+}
+
+/* A key's name as the panel shows it ("Shift+F6", "Keypad -"; "none"). Any thread. */
+void PortTas_KeyName(int v, char *out, int size) {
+    const char *n;
+    if (!key_ok(v)) {
+        SDL_strlcpy(out, "none", (size_t)size);
+        return;
+    }
+    n = SDL_GetScancodeName((SDL_Scancode)(v % LAB_KEY_MODS));
+    snprintf(out, (size_t)size, "%s%s%s%s", (v / LAB_KEY_MODS) & 2 ? "Ctrl+" : "", (v / LAB_KEY_MODS) & 4 ? "Alt+" : "",
+             (v / LAB_KEY_MODS) & 1 ? "Shift+" : "", n != NULL && n[0] != '\0' ? n : "?");
+}
+
+int PortTas_KeyCount(void) { return LAB_KEYS; }
+const char *PortTas_KeyLabel(int a) { return a >= 0 && a < LAB_KEYS ? kLabKeys[a].label : ""; }
+int PortTas_KeyGet(int a) {
+    if (sOn < 0) {
+        init();
+    }
+    return a >= 0 && a < LAB_KEYS ? sLabKey[a] : 0;
+}
+
+/* (with p = 0 / 1) the controller action of player p bound to scancode sc, -1 none */
+static int pad_key(int p, int sc) {
+    const int *k = PortInput_Keys(p);
+    int a;
+    for (a = 0; a < PORT_ACTIONS; a++) {
+        if (k[a] == sc) {
+            return a;
+        }
+    }
+    return -1;
+}
+
+/* 1 = key v cannot be Lab action a's: why (the panel's red line) says who has it. */
+int PortTas_KeyTaken(int a, int v, char *why, int size) {
+    int sc = v % LAB_KEY_MODS, mods = v / LAB_KEY_MODS, b, p;
+    char name[48];
+    PortTas_KeyName(v, name, (int)sizeof(name));
+    if (!key_ok(v)) {
+        snprintf(why, (size_t)size, "Not a key that can be used");
+        return 1;
+    }
+    for (b = 0; b < LAB_KEYS; b++) {
+        if (b != a && sLabKey[b] == v) {
+            snprintf(why, (size_t)size, "%s is already the Lab's \"%s\"", name, kLabKeys[b].label);
+            return 1;
+        }
+    }
+    if (sc == SDL_SCANCODE_ESCAPE) {
+        snprintf(why, (size_t)size, "Esc is taken (it closes the panel / asks to quit)");
+        return 1;
+    }
+    if (sc == SDL_SCANCODE_F1 && (mods & 3) == 3) {
+        snprintf(why, (size_t)size, "Ctrl+Shift+F1 opens and closes this panel");
+        return 1;
+    }
+    if (sc == *PortInput_OverlayKey() || sc == SDL_SCANCODE_F1) {
+        snprintf(why, (size_t)size, "%s opens the settings window", SDL_GetScancodeName((SDL_Scancode)sc));
+        return 1;
+    }
+    if (sc == SDL_SCANCODE_F9 || sc == SDL_SCANCODE_F11) {
+        snprintf(why, (size_t)size, "%s is taken (%s)", SDL_GetScancodeName((SDL_Scancode)sc),
+                 sc == SDL_SCANCODE_F9 ? "smooth motion on / off" : "full screen");
+        return 1;
+    }
+    if (sc == *PortInput_ChatKey()) {
+        snprintf(why, (size_t)size, "%s opens the online chat", SDL_GetScancodeName((SDL_Scancode)sc));
+        return 1;
+    }
+    if (sc == Port_Setting("a11y_key_repeat", SDL_SCANCODE_F2) || sc == Port_Setting("a11y_key_gauges1", SDL_SCANCODE_F3) ||
+        sc == Port_Setting("a11y_key_gauges2", SDL_SCANCODE_F4)) {
+        snprintf(why, (size_t)size, "%s is an accessibility key", SDL_GetScancodeName((SDL_Scancode)sc));
+        return 1;
+    }
+    if (sc == SDL_SCANCODE_F4 && (mods & 4)) {
+        snprintf(why, (size_t)size, "Alt+F4 closes the window");
+        return 1;
+    }
+    for (p = 0; p < 2; p++) {
+        if ((b = pad_key(p, sc)) >= 0) {
+            snprintf(why, (size_t)size, "%s is controller %d's %s (F1 > Controls): it would reach the game", SDL_GetScancodeName((SDL_Scancode)sc),
+                     p + 1, PortInput_ActionLabel(b));
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* (the window's thread, or init) key v becomes action a's: 1 done (setting written), 0 refused (why). */
+static int key_set(int a, int v, char *why, int size) {
+    extern void Port_SettingSave(const char *name, int value);
+    extern void Port_SettingsWrite(void);
+    char name[48];
+    if (a < 0 || a >= LAB_KEYS || PortTas_KeyTaken(a, v, why, size)) {
+        return 0;
+    }
+    sLabKey[a] = v;
+    Port_SettingSave(kLabKeys[a].setting, v);
+    Port_SettingsWrite();
+    PortTas_KeyName(v, name, (int)sizeof(name));
+    snprintf(why, (size_t)size, "%s: %s", kLabKeys[a].label, name);
+    fprintf(stderr, "bt3: lab: key \"%s\" is now %s (%s=%d)\n", kLabKeys[a].label, name, kLabKeys[a].setting, v);
+    return 1;
+}
+
+int PortTas_KeySet(int a, int v, char *why, int size) {
+    if (sOn < 0) {
+        init();
+    }
+    return key_set(a, v, why, size);
+}
+
+/* All seven keys back to their defaults (written to the settings file). */
+static void keys_default(void) {
+    extern void Port_SettingSave(const char *name, int value);
+    extern void Port_SettingsWrite(void);
+    int a;
+    for (a = 0; a < LAB_KEYS; a++) {
+        sLabKey[a] = kLabKeys[a].def;
+        Port_SettingSave(kLabKeys[a].setting, kLabKeys[a].def);
+    }
+    Port_SettingsWrite();
+    fprintf(stderr, "bt3: lab: the Lab keys are back to their defaults\n");
+}
+
+void PortTas_KeysDefault(void) {
+    if (sOn < 0) {
+        init();
+    }
+    keys_default();
+}
+
+/* 1 = action a's key is also a key of controller 1 / 2 now (bound later in F1 > Controls): it does nothing for the Lab
+   then (the game gets it); why says so (the panel). */
+int PortTas_KeyClash(int a, char *why, int size) {
+    int sc, p, b;
+    if (a < 0 || a >= LAB_KEYS) {
+        return 0;
+    }
+    sc = sLabKey[a] % LAB_KEY_MODS;
+    for (p = 0; p < 2; p++) {
+        if ((b = pad_key(p, sc)) >= 0) {
+            snprintf(why, (size_t)size, "also controller %d's %s: does nothing here", p + 1, PortInput_ActionLabel(b));
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* (testing) BT3_LAB_TEST_BIND=<action>=<value>,...  (action: save load next prev slower faster speed100, or "default"
+   alone; value: a scancode + 1024 x modifiers) as the panel's "click, press the key" does; each result in the log. */
+static void keys_test_bind(void) {
+    static const char *const kNames[LAB_KEYS] = {"save", "load", "next", "prev", "slower", "faster", "speed100"};
+    const char *t = getenv("BT3_LAB_TEST_BIND");
+    while (t != NULL && *t != '\0') {
+        char act[16], why[160];
+        int v = 0, n = 0, a;
+        if (sscanf(t, " %15[a-z0-9]%n", act, &n) == 1 && strcmp(act, "default") == 0) {
+            keys_default();
+        } else if (sscanf(t, " %15[a-z0-9]=%d%n", act, &v, &n) == 2) {
+            for (a = 0; a < LAB_KEYS && strcmp(kNames[a], act) != 0; a++) {
+            }
+            if (a == LAB_KEYS) {
+                fprintf(stderr, "bt3: lab: BT3_LAB_TEST_BIND: no action \"%s\"\n", act);
+            } else if (key_set(a, v, why, (int)sizeof(why))) {
+                fprintf(stderr, "bt3: lab: bind test: %s=%d accepted: %s\n", act, v, why);
+            } else {
+                fprintf(stderr, "bt3: lab: bind test: %s=%d refused: %s\n", act, v, why);
+            }
+        } else {
+            fprintf(stderr, "bt3: lab: BT3_LAB_TEST_BIND: cannot read \"%s\"\n", t);
+            break;
+        }
+        t += n;
+        while (*t == ',' || *t == ' ') {
+            t++;
+        }
+    }
+}
+
 /* (part 175, the user: no "TAS" where a player can look) The settings file's names are lab_tools / lab_speed; part
    174's tas_tools is renamed to lab_tools in place the first time (plat_settings.c Port_SettingMove). */
 static void init_once(void) {
@@ -243,6 +469,7 @@ static void init_once(void) {
         Port_SettingsWrite();
     }
     sSpeed = v < 10 ? 10 : v > 100 ? 100 : v;
+    keys_load(); /* (part 200) */
     sOn = e != NULL && e[0] != '\0' ? atoi(e) != 0 : Port_Setting("lab_tools", 0) != 0;
     sVerbose = getenv("BT3_TAS_VERBOSE") != NULL;
     sMeasure = getenv("BT3_TAS_MEASURE") != NULL;
@@ -265,9 +492,15 @@ static void init_once(void) {
         }
     }
     if (sOn) {
-        fprintf(stderr, "bt3: lab: Lab tools on (F5 save, F7 load, F6 / Shift+F6 slot; never online)%s; speed %d%%\n",
-                sTests ? ", test schedule set" : "", sSpeed);
+        char names[LAB_KEYS][40];
+        int a;
+        for (a = 0; a < LAB_KEYS; a++) {
+            PortTas_KeyName(sLabKey[a], names[a], (int)sizeof(names[a]));
+        }
+        fprintf(stderr, "bt3: lab: Lab tools on (%s save, %s load, %s / %s slot, %s / %s / %s speed; never online)%s; speed %d%%\n",
+                names[0], names[1], names[2], names[3], names[4], names[5], names[6], sTests ? ", test schedule set" : "", sSpeed);
     }
+    keys_test_bind(); /* (part 200, testing: BT3_LAB_TEST_BIND) */
 }
 
 static void init(void) {
@@ -383,45 +616,144 @@ int PortTas_CurrentSlot(void) {
     return sSlot;
 }
 
+/* (part 200) Slot k's data for the panel's list: as PortTas_SlotInfo (0 empty, 1 a state in a Tag Team fight, 2 another
+   version / damaged, 3 a state outside a Tag Team fight), *clock its fight clock, *saved when it was saved (0 unknown),
+   who its fighters ("" when not known: a state outside a Tag Team fight, or not found). Any thread. */
+static int file_peek_who(int k, char *who, int size, int64_t *saved);
+static SDL_SpinLock sFileLock; /* (defined with the files below) */
+int PortTas_SlotDetail(int k, int *clock, long long *saved, char *who, int size) {
+    int info;
+    int64_t when = 0;
+    who[0] = '\0';
+    *clock = 0;
+    *saved = 0;
+    if (k < 0 || k >= TAS_SLOTS || sNetSeen) {
+        return 0;
+    }
+    info = PortTas_SlotInfo(k, clock);
+    if (sSlots[k].used) {
+        SDL_LockSpinlock(&sFileLock);
+        SDL_strlcpy(who, sSlots[k].who, (size_t)size);
+        when = sSlots[k].saved;
+        SDL_UnlockSpinlock(&sFileLock);
+    } else if (info != 0) {
+        file_peek_who(k, who, size, &when);
+    }
+    *saved = (long long)when;
+    return info;
+}
+
 static int play_busy(void); /* (part 195) a Lab movie is being played (or about to be) */
 
-/* ---- keys (the window's thread: gs_gpu.c / gs_gl.c, after the settings window had its turn) ---- */
-int PortTas_Event(const SDL_Event *ev) {
+/* (part 200) The current slot becomes s (F6 / Shift+F6, a click in the panel's list): the line says what it holds. */
+static void slot_choose(int s) {
     char text[96];
-    SDL_Keycode key;
+    int clock = 0, info;
+    sSlot = s;
+    info = PortTas_SlotInfo(s, &clock); /* (part 183: its file too) */
+    if (info == 1) {
+        snprintf(text, sizeof(text), "Slot %d: state at %d:%02d", s + 1, clock / 60, clock % 60);
+    } else if (info == 3) {
+        snprintf(text, sizeof(text), "Slot %d: state outside a Tag Team fight", s + 1);
+    } else if (info == 2) {
+        snprintf(text, sizeof(text), "Slot %d: a state this version cannot load", s + 1);
+    } else {
+        snprintf(text, sizeof(text), "Slot %d: empty", s + 1);
+    }
+    say(text);
+}
+
+/* (part 200) save (1) / load (2) of the current slot: the keys and the panel's buttons. */
+static void slot_ask(int what) {
+    if (play_busy()) { /* (part 195) a load or a save in the middle would throw the movie's feeding out of order */
+        say("Not while a Lab movie plays");
+        return;
+    }
+    /* (part 188: anywhere; the game's thread carries it out at the next battle iteration's top in a Tag Team fight,
+       else at the next blank's top. Part 175's "only during a Tag Team fight" is gone.) */
+    sReqSlot = sSlot;
+    sReq = what;
+}
+
+/* (part 200) The panel's list (the window's thread): a click chooses slot k; its Save / Load buttons. Lab tools on only. */
+void PortTas_SlotSelect(int k) {
+    if (PortTas_On() && k >= 0 && k < TAS_SLOTS) {
+        slot_choose(k);
+    }
+}
+
+void PortTas_SlotAct(int what) {
+    if (PortTas_On() && (what == 1 || what == 2)) {
+        slot_ask(what);
+    }
+}
+
+/* (part 200) Lab speed keys: 10 points down / up within 10..100, or back to 100; the panel's slider shows the same value */
+static void speed_key(int a) {
+    char text[32];
+    int v = a == LAB_KEY_SPEED100 ? 100 : sSpeed + (a == LAB_KEY_FASTER ? 10 : -10);
+    PortTas_SpeedSet(v, 1);
+    snprintf(text, sizeof(text), "Speed %d%%", sSpeed);
+    say(text);
+}
+
+/* ---- keys (the window's thread: gs_gpu.c / gs_gl.c, after the settings window had its turn) ----
+   (part 200) the seven Lab keys of kLabKeys (lab_key_*), matched by scancode and modifiers. Nothing with the Lab tools off. */
+int PortTas_Event(const SDL_Event *ev) {
+    char text[160], name[48];
+    int sc, mods, v, a, b;
     if (ev->type != SDL_EVENT_KEY_DOWN || ev->key.repeat || !PortTas_On()) {
         return 0;
     }
-    key = ev->key.key;
-    if (key == SDLK_F6) {
-        int s = (sSlot + ((ev->key.mod & SDL_KMOD_SHIFT) ? TAS_SLOTS - 1 : 1)) % TAS_SLOTS;
-        int clock = 0, info;
-        sSlot = s;
-        info = PortTas_SlotInfo(s, &clock); /* (part 183: its file too) */
-        if (info == 1) {
-            snprintf(text, sizeof(text), "Slot %d: state at %d:%02d", s + 1, clock / 60, clock % 60);
-        } else if (info == 3) {
-            snprintf(text, sizeof(text), "Slot %d: state outside a Tag Team fight", s + 1);
-        } else if (info == 2) {
-            snprintf(text, sizeof(text), "Slot %d: a state this version cannot load", s + 1);
-        } else {
-            snprintf(text, sizeof(text), "Slot %d: empty", s + 1);
+    sc = (int)ev->key.scancode;
+    mods = ((ev->key.mod & SDL_KMOD_SHIFT) ? 1 : 0) | ((ev->key.mod & SDL_KMOD_CTRL) ? 2 : 0) | ((ev->key.mod & SDL_KMOD_ALT) ? 4 : 0);
+    v = sc + LAB_KEY_MODS * mods;
+    for (a = 0; a < LAB_KEYS && sLabKey[a] != v; a++) {
+    }
+    for (b = 0; a == LAB_KEYS && b < LAB_KEYS; b++) { /* (a key bound without modifiers, pressed with some held) */
+        if (sLabKey[b] == sc) {
+            a = b;
         }
-        say(text);
+    }
+    if (a == LAB_KEYS) {
+        return 0;
+    }
+    if (PortTas_KeyClash(a, text, (int)sizeof(text))) { /* (bound to a controller since: the game's, not the Lab's) */
+        return 0;
+    }
+    if (mods != 0 && ev->key.windowID != 0) {
+        /* (part 200, as part 190's Ctrl+Shift+F1) a modifier held for the key that is a controller's key too (Right Shift =
+           SELECT by default): not the game's until it is let go */
+        static const int kMods[] = {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL, SDL_SCANCODE_LALT, SDL_SCANCODE_RALT};
+        const bool *ks = SDL_GetKeyboardState(NULL);
+        size_t i;
+        for (i = 0; ks != NULL && i < sizeof(kMods) / sizeof(kMods[0]); i++) {
+            if (ks[kMods[i]] && (pad_key(0, kMods[i]) >= 0 || pad_key(1, kMods[i]) >= 0)) {
+                PortInput_SwallowKeys();
+                break;
+            }
+        }
+    }
+    if (sVerbose) {
+        PortTas_KeyName(v, name, (int)sizeof(name));
+        fprintf(stderr, "bt3: lab: key %s: %s\n", name, kLabKeys[a].label);
+    }
+    switch (a) {
+    case LAB_KEY_NEXT:
+    case LAB_KEY_PREV:
+        slot_choose((sSlot + (a == LAB_KEY_PREV ? TAS_SLOTS - 1 : 1)) % TAS_SLOTS);
+        return 1;
+    case LAB_KEY_SAVE:
+    case LAB_KEY_LOAD:
+        slot_ask(a == LAB_KEY_SAVE ? 1 : 2);
+        return 1;
+    default: /* (the speed: also while a Lab movie plays, it is only the pace) */
+        if (PortTas_NetEver()) {
+            return 0;
+        }
+        speed_key(a);
         return 1;
     }
-    if (key == SDLK_F5 || key == SDLK_F7) {
-        if (play_busy()) { /* (part 195) a load or a save in the middle would throw the movie's feeding out of order */
-            say("Not while a Lab movie plays");
-            return 1;
-        }
-        /* (part 188: anywhere; the game's thread carries it out at the next battle iteration's top in a Tag Team fight,
-           else at the next blank's top. Part 175's "only during a Tag Team fight" is gone.) */
-        sReqSlot = sSlot;
-        sReq = key == SDLK_F5 ? 1 : 2;
-        return 1;
-    }
-    return 0;
 }
 
 /* ---- saving, loading ---- */
@@ -509,7 +841,12 @@ typedef struct LabJob {
 
 static SDL_Thread *sWriter;
 static int sWriterSlot = -1;
-static struct { int checked, state, clock; } sFile[TAS_SLOTS + 2]; /* state: 0 none, 1 a state, 2 another build's / damaged */
+static struct {
+    int checked, state, clock; /* state: 0 none, 1 a state, 2 another build's / damaged (3 outside a Tag Team fight) */
+    int64_t saved;             /* (part 200) the header's date (states 1 / 3) */
+    int whoDone;               /* (part 200) who read (file_peek_who) */
+    char who[200];
+} sFile[TAS_SLOTS + 2];
 static SDL_SpinLock sFileLock;
 
 static const char *saves_root(void) {
@@ -734,6 +1071,10 @@ static int file_peek(int k, int *clock) {
             state = fread(&h, sizeof(h), 1, fp) == 1 && memcmp(h.magic, "BT3LABS", 8) == 0 && h.version == LAB_FILE_VERSION &&
                     strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) == 0 ? 1 : 2;
             c = state == 1 ? h.clock : 0;
+            SDL_LockSpinlock(&sFileLock);
+            sFile[k].saved = state == 1 ? h.saved : 0;
+            sFile[k].whoDone = 0;
+            SDL_UnlockSpinlock(&sFileLock);
             if (state == 1 && h.kind == 2) {
                 state = 3; /* (part 188: taken outside a Tag Team fight) */
             }
@@ -748,6 +1089,161 @@ static int file_peek(int k, int *clock) {
     if (clock != NULL) {
         *clock = c;
     }
+    return state;
+}
+
+/* (part 200) The fighters of a battle setup (BattleSetup, include/battle/battle.h; as bt3_ttrec.c Bt3TtRec_ScanSlot reads
+   one: side s at 0xC0 + s x 0x270, its member count, then member m's character at 4 + m x 0x64), "A, B vs C, D"; "" when
+   it does not hold a fight's sides. */
+#define LAB_SETUP_SIZE 0x5A8
+extern void *Battle_GetSetup(void);         /* src/battle/battle_work.c: the setup of the game's battle work (a global) */
+extern const char *Ui_CharaName(int chara); /* gs/fight_panels_ui.cpp: the characters' names in English */
+static void who_from_setup(const unsigned char *setup, char *out, int size) {
+    int s, m, n = 0;
+    out[0] = '\0';
+    for (s = 0; s < 2; s++) {
+        const unsigned char *side = setup + 0xC0 + s * 0x270;
+        int32_t count;
+        memcpy(&count, side, 4);
+        if (count < 1 || count > 5) {
+            out[0] = '\0';
+            return;
+        }
+        if (s == 1 && n < size - 1) {
+            n += snprintf(out + n, (size_t)(size - n), " vs ");
+        }
+        for (m = 0; m < count && n < size - 1; m++) {
+            int32_t chara;
+            const char *name;
+            memcpy(&chara, side + 4 + m * 0x64, 4);
+            name = chara >= 0 && chara < 0xA4 ? Ui_CharaName(chara) : NULL;
+            if (name != NULL) {
+                n += snprintf(out + n, (size_t)(size - n), "%s%s", m > 0 ? ", " : "", name);
+            } else {
+                n += snprintf(out + n, (size_t)(size - n), "%s#%d", m > 0 ? ", " : "", (int)chara);
+            }
+        }
+    }
+}
+
+/* (part 200) Slot s's fighters from its snapshot (a kind 1 slot: a Tag Team fight's iteration), into s->who. */
+static void who_from_snap(TasSlot *s) {
+    char who[sizeof(s->who)];
+    uint64_t addr = (uint64_t)(uintptr_t)Battle_GetSetup();
+    const void *p;
+    size_t n;
+    int i;
+    who[0] = '\0';
+    for (i = 0; s->kind == 1 && s->snap != NULL && Port_TasSnapPart(s->snap, i, &p, &n); i++) {
+        uint64_t at = Port_TasSnapAt(s->snap, i);
+        if (addr >= at && addr + LAB_SETUP_SIZE <= at + n) {
+            who_from_setup((const unsigned char *)Port_TasSnapPartBuf(s->snap, i) + (addr - at), who, (int)sizeof(who));
+            break;
+        }
+    }
+    SDL_LockSpinlock(&sFileLock);
+    SDL_strlcpy(s->who, who, sizeof(s->who));
+    SDL_UnlockSpinlock(&sFileLock);
+}
+
+/* (part 200) A slot file's fighters without reading it whole and without a new file format: the battle setup is a global
+   of the game, at the same address in every run that can load the file (Port_TasSnapFit); its place in the data stream
+   follows from the header's parts table, and only the stream up to it is inflated (the variables come first). "" when
+   not found (a state outside a Tag Team fight, another version, damaged). */
+static void file_who(const char *path, char *out, int size) {
+    FILE *fp = fopen(path, "rb");
+    LabHead h;
+    unsigned char *table = NULL, *in = NULL, *dict = NULL, setup[LAB_SETUP_SIZE];
+    tinfl_decompressor *inf = NULL;
+    uint64_t addr = (uint64_t)(uintptr_t)Battle_GetSetup(), off = 0, total = 0, end;
+    size_t inAvail = 0, inPos = 0, dictOfs = 0;
+    int i, found = 0, eof = 0;
+    out[0] = '\0';
+    if (fp == NULL) {
+        return;
+    }
+    if (fread(&h, sizeof(h), 1, fp) != 1 || memcmp(h.magic, "BT3LABS", 8) != 0 || h.version != LAB_FILE_VERSION ||
+        strncmp(h.build, Bt3TtRec_BuildId(), sizeof(h.build)) != 0 || h.kind != 1 || h.parts < 1 || h.parts > 256 ||
+        (table = malloc((size_t)h.parts * 16)) == NULL || fread(table, 16, h.parts, fp) != h.parts) {
+        goto done;
+    }
+    for (i = 0; i < (int)h.parts; i++) {
+        uint64_t at, n;
+        memcpy(&at, table + i * 16, 8);
+        memcpy(&n, table + i * 16 + 8, 8);
+        if (addr >= at && addr + LAB_SETUP_SIZE <= at + n) {
+            off += addr - at;
+            found = 1;
+            break;
+        }
+        off += n;
+    }
+    if (!found || fseek(fp, (long)h.headSize, SEEK_SET) != 0 || (in = malloc(65536)) == NULL || (dict = malloc(TINFL_LZ_DICT_SIZE)) == NULL ||
+        (inf = malloc(sizeof(tinfl_decompressor))) == NULL) {
+        goto done;
+    }
+    end = off + LAB_SETUP_SIZE;
+    tinfl_init(inf);
+    while (total < end) {
+        size_t inBytes, outBytes = TINFL_LZ_DICT_SIZE - dictOfs, j;
+        tinfl_status st;
+        if (inPos == inAvail && !eof) {
+            inAvail = fread(in, 1, 65536, fp);
+            inPos = 0;
+            eof = inAvail < 65536;
+        }
+        inBytes = inAvail - inPos;
+        st = tinfl_decompress(inf, in + inPos, &inBytes, dict, dict + dictOfs, &outBytes, eof ? 0 : TINFL_FLAG_HAS_MORE_INPUT);
+        inPos += inBytes;
+        if (total + outBytes > off) { /* (the setup's bytes among these) */
+            for (j = 0; j < outBytes; j++) {
+                uint64_t at = total + j;
+                if (at >= off && at < end) {
+                    setup[at - off] = dict[dictOfs + j];
+                }
+            }
+        }
+        total += outBytes;
+        dictOfs = (dictOfs + outBytes) & (TINFL_LZ_DICT_SIZE - 1);
+        if (st <= TINFL_STATUS_DONE || (st == TINFL_STATUS_NEEDS_MORE_INPUT && eof && inPos == inAvail)) {
+            break;
+        }
+    }
+    if (total >= end) {
+        who_from_setup(setup, out, size);
+    }
+done:
+    free(inf);
+    free(dict);
+    free(in);
+    free(table);
+    fclose(fp);
+}
+
+/* (part 200) Slot k's file: its state (file_peek), its date, and its fighters (read once, until the file is written again). */
+static int file_peek_who(int k, char *who, int size, int64_t *saved) {
+    int state = file_peek(k, NULL), done;
+    SDL_LockSpinlock(&sFileLock);
+    done = sFile[k].whoDone;
+    SDL_UnlockSpinlock(&sFileLock);
+    if (!done) {
+        char path[600], w[200];
+        w[0] = '\0';
+        slot_path(k, path, sizeof(path));
+        if (state == 1) {
+            Uint64 t0 = SDL_GetTicksNS();
+            file_who(path, w, (int)sizeof(w));
+            fprintf(stderr, "bt3: lab: slot %d's file: fighters \"%s\" (read in %.1f ms)\n", k + 1, w, (double)(SDL_GetTicksNS() - t0) / 1e6);
+        }
+        SDL_LockSpinlock(&sFileLock);
+        SDL_strlcpy(sFile[k].who, w, sizeof(sFile[k].who));
+        sFile[k].whoDone = 1;
+        SDL_UnlockSpinlock(&sFileLock);
+    }
+    SDL_LockSpinlock(&sFileLock);
+    SDL_strlcpy(who, sFile[k].who, (size_t)size);
+    *saved = sFile[k].saved;
+    SDL_UnlockSpinlock(&sFileLock);
     return state;
 }
 
@@ -968,6 +1464,8 @@ static int slot_import(int k, unsigned char *data, long len, const char *path, c
     s->blank = h.blank;
     s->fromFile = 1;
     s->movId = 0; /* (part 190: a file never belongs to the recording going on) */
+    s->saved = h.saved; /* (part 200) */
+    who_from_snap(s);
     s->used = 1;
     fprintf(stderr, "bt3: lab: slot %d read from %s: %.2f MB in the file, %.2f MB of data, saved at fight clock %d:%02d; %.0f ms\n", k + 1,
             path, (double)len / 1048576.0, (double)h.raw / 1048576.0, h.clock / 60, h.clock % 60, ms_since(t0));
@@ -1215,6 +1713,8 @@ static int do_save(int k, int kind) {
         return 2;
     }
     t2 = SDL_GetTicksNS();
+    s->saved = (int64_t)time(NULL); /* (part 200: the panel's list) */
+    who_from_snap(s);
     Port_TasSnapSizes(s->snap, sz);
     fprintf(stderr, "bt3: lab: slot %d saved %s %u (blank %u, fight clock %d:%02d, sequence state %d): state %.2f MB "
                     "(variables %.2f, heap %.2f, scratchpad %.3f, port memory %.2f, stack %.3f) + picture %.2f MB + effects memory "
@@ -2143,6 +2643,7 @@ int PortTas_PlayLine(char *text, int size, int *oos) {
    out as a key's request is. Unset: nothing. */
 static struct { char act; int slot; unsigned at; int done; } sBlankTest[TAS_TEST_MAX];
 static int sBlankTests = -1;
+static void key_test(void); /* (part 200, testing) */
 static unsigned sLiveBlanks;
 
 void Port_TasBlankTest(void) {
@@ -2172,6 +2673,7 @@ void Port_TasBlankTest(void) {
     if (gPortResim) {
         return;
     }
+    key_test(); /* (part 200, testing: BT3_LAB_TEST_KEYS / BT3_LAB_TEST_MOVIE_OP; nothing unless set) */
     /* (part 190) a Lab recording counts this blank (before any save / load of this blank's top); a movie played (test)
        too; the test hook's blank. All three nothing unless one is on / set. */
     if (sRecOn) {
@@ -2575,6 +3077,269 @@ void PortTas_MovieCancel(void) {
     SDL_LockSpinlock(&sMovieLock);
     sMovieWant[0] = '\0';
     SDL_UnlockSpinlock(&sMovieLock);
+}
+
+/* ---- (part 200, S4) Open movie: delete and rename a movie of saves/lab_movies ----
+   Only a file of that folder, by the name the folder's listing gave (no path in it, not hidden, .bt3m / .bt3r); a new
+   name is a plain file name of that folder too (letters, digits, space, - _ . ( ), not starting or ending with a dot or a
+   space, not a name Windows keeps for devices; the extension stays). Refused while a Lab movie plays or is recorded. */
+static int movie_ext(const char *n, const char **ext) {
+    size_t len = strlen(n);
+    if (len > 5 && (SDL_strcasecmp(n + len - 5, ".bt3m") == 0 || SDL_strcasecmp(n + len - 5, ".bt3r") == 0)) {
+        *ext = n + len - 5;
+        return 1;
+    }
+    return 0;
+}
+
+static int movie_name_ok(const char *n) { /* a listed file's name */
+    const char *ext;
+    return n[0] != '\0' && n[0] != '.' && strpbrk(n, "/\\:") == NULL && strstr(n, "..") == NULL && movie_ext(n, &ext);
+}
+
+static int movie_base_ok(const char *b, char *why, int size) { /* a new name without its extension */
+    static const char *const kDev[] = {"con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+                                       "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
+    size_t len = strlen(b), i;
+    char first[8];
+    if (len == 0 || len > 100) {
+        snprintf(why, (size_t)size, len == 0 ? "Type a name" : "The name is too long (100 characters at most)");
+        return 0;
+    }
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)b[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_' || c == '.' ||
+              c == '(' || c == ')')) {
+            snprintf(why, (size_t)size, "Only letters, digits, spaces and - _ . ( ) in a name");
+            return 0;
+        }
+    }
+    if (b[0] == '.' || b[0] == ' ' || b[len - 1] == '.' || b[len - 1] == ' ' || strstr(b, "..") != NULL) {
+        snprintf(why, (size_t)size, "A name cannot start or end with a dot or a space");
+        return 0;
+    }
+    for (i = 0; i < sizeof(first) - 1 && b[i] != '\0' && b[i] != '.'; i++) {
+        first[i] = (char)SDL_tolower((unsigned char)b[i]);
+    }
+    first[i] = '\0';
+    for (i = 0; i < sizeof(kDev) / sizeof(kDev[0]); i++) {
+        if (strcmp(first, kDev[i]) == 0) {
+            snprintf(why, (size_t)size, "Windows keeps that name for a device");
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int movie_op_busy(char *why, int size) {
+    if (play_busy()) {
+        snprintf(why, (size_t)size, "Not while a Lab movie plays");
+        return 1;
+    }
+    if (sRecOn) {
+        snprintf(why, (size_t)size, "Not while recording");
+        return 1;
+    }
+    return 0;
+}
+
+/* the chosen (not yet played) old movie is forgotten when its file goes */
+static void movie_want_drop(const char *path) {
+    SDL_LockSpinlock(&sMovieLock);
+    if (strcmp(sMovieWant, path) == 0) {
+        sMovieWant[0] = '\0';
+    }
+    SDL_UnlockSpinlock(&sMovieLock);
+}
+
+/* Movie i's file deleted (the panel asked first). 1 done; why: the line to show (said on the screen as well). */
+int PortTas_MovieDelete(int i, char *why, int size) {
+    char path[640];
+    if (sMovies == NULL || i < 0 || i >= sMovieCount) {
+        snprintf(why, (size_t)size, "No such movie");
+        return 0;
+    }
+    if (movie_op_busy(why, size)) {
+        say(why);
+        return 0;
+    }
+    if (!movie_name_ok(sMovies[i].name)) {
+        snprintf(why, (size_t)size, "Not a movie of saves/lab_movies: not deleted");
+        say(why);
+        return 0;
+    }
+    snprintf(path, sizeof(path), "%s/lab_movies/%s", saves_root(), sMovies[i].name);
+    if (remove(path) != 0) {
+        snprintf(why, (size_t)size, "%s could not be deleted", sMovies[i].name);
+        say(why);
+        return 0;
+    }
+    movie_want_drop(sMovies[i].path);
+    fprintf(stderr, "bt3: lab: movie deleted: %s\n", path);
+    snprintf(why, (size_t)size, "Deleted: %s", sMovies[i].name);
+    say(why);
+    return 1;
+}
+
+/* Movie i renamed to base + its extension, in the same folder. 1 done; why: the line. */
+int PortTas_MovieRename(int i, const char *base, char *why, int size) {
+    char from[640], to[640], name[160];
+    const char *ext;
+    FILE *fp;
+    if (sMovies == NULL || i < 0 || i >= sMovieCount) {
+        snprintf(why, (size_t)size, "No such movie");
+        return 0;
+    }
+    if (movie_op_busy(why, size)) {
+        say(why);
+        return 0;
+    }
+    if (!movie_name_ok(sMovies[i].name) || !movie_ext(sMovies[i].name, &ext)) {
+        snprintf(why, (size_t)size, "Not a movie of saves/lab_movies: not renamed");
+        say(why);
+        return 0;
+    }
+    if (!movie_base_ok(base, why, size)) {
+        return 0;
+    }
+    snprintf(name, sizeof(name), "%s%s", base, ext);
+    if (strcmp(name, sMovies[i].name) == 0) {
+        snprintf(why, (size_t)size, "That is its name already");
+        return 0;
+    }
+    snprintf(from, sizeof(from), "%s/lab_movies/%s", saves_root(), sMovies[i].name);
+    snprintf(to, sizeof(to), "%s/lab_movies/%s", saves_root(), name);
+    if ((fp = fopen(to, "rb")) != NULL) {
+        fclose(fp);
+        snprintf(why, (size_t)size, "There is a movie called %s already", name);
+        return 0;
+    }
+    if (rename(from, to) != 0) {
+        snprintf(why, (size_t)size, "%s could not be renamed", sMovies[i].name);
+        say(why);
+        return 0;
+    }
+    movie_want_drop(sMovies[i].path);
+    fprintf(stderr, "bt3: lab: movie renamed: %s -> %s\n", from, to);
+    snprintf(why, (size_t)size, "Renamed: %s -> %s", sMovies[i].name, name);
+    say(why);
+    return 1;
+}
+
+/* (part 200) The panel greys Delete / Rename out while this is 1 (a Lab movie plays or is recorded). */
+int PortTas_MovieOpBusy(void) {
+    char why[64];
+    return movie_op_busy(why, (int)sizeof(why));
+}
+
+/* (part 200, testing; the game's thread, from Port_TasBlankTest, with or without the Lab tools)
+   BT3_LAB_TEST_KEYS=<scancode>[s][c][a]@<n>,...   at live blank n (counted from the first blank, never brought back by a
+                    load) that key is "pressed" (s Shift, c Ctrl, a Alt held): PortTas_Event, as the window's thread does
+   BT3_LAB_TEST_MOVIE_OP=<del|ren>:<file name>[:<new name>]@<n>,...   Open movie's Delete / Rename of that movie at blank n
+   Unset: nothing. */
+static struct { int kind, sc, mods; unsigned at; char name[160], to[120]; } sKeyTest[TAS_TEST_MAX];
+static int sKeyTests = -1;
+static unsigned sKeyTestBlank;
+static void key_test(void) {
+    int i;
+    if (sKeyTests < 0) {
+        const char *t = getenv("BT3_LAB_TEST_KEYS");
+        sKeyTests = 0;
+        while (t != NULL && *t != '\0' && sKeyTests < TAS_TEST_MAX) {
+            char m[8] = "";
+            int sc, n = 0;
+            unsigned at;
+            if (sscanf(t, " %d%7[sca]@%u%n", &sc, m, &at, &n) != 3 && (m[0] = '\0', sscanf(t, " %d@%u%n", &sc, &at, &n)) != 2) {
+                fprintf(stderr, "bt3: lab: BT3_LAB_TEST_KEYS: cannot read \"%s\"\n", t);
+                break;
+            }
+            sKeyTest[sKeyTests].kind = 0;
+            sKeyTest[sKeyTests].sc = sc;
+            sKeyTest[sKeyTests].mods = (strchr(m, 's') ? 1 : 0) | (strchr(m, 'c') ? 2 : 0) | (strchr(m, 'a') ? 4 : 0);
+            sKeyTest[sKeyTests++].at = at;
+            t += n;
+            while (*t == ',' || *t == ' ') {
+                t++;
+            }
+        }
+        t = getenv("BT3_LAB_TEST_MOVIE_OP");
+        while (t != NULL && *t != '\0' && sKeyTests < TAS_TEST_MAX) {
+            char op[4], name[160], to[120] = "";
+            unsigned at;
+            int n = 0;
+            if (sscanf(t, " %3[a-z]:%159[^:@]:%119[^@]@%u%n", op, name, to, &at, &n) != 4 &&
+                (to[0] = '\0', sscanf(t, " %3[a-z]:%159[^:@]@%u%n", op, name, &at, &n)) != 3) {
+                fprintf(stderr, "bt3: lab: BT3_LAB_TEST_MOVIE_OP: cannot read \"%s\"\n", t);
+                break;
+            }
+            sKeyTest[sKeyTests].kind = strcmp(op, "ren") == 0 ? 2 : strcmp(op, "lst") == 0 ? 3 : 1;
+            SDL_strlcpy(sKeyTest[sKeyTests].name, name, sizeof(sKeyTest[0].name));
+            SDL_strlcpy(sKeyTest[sKeyTests].to, to, sizeof(sKeyTest[0].to));
+            sKeyTest[sKeyTests++].at = at;
+            t += n;
+            while (*t == ',' || *t == ' ') {
+                t++;
+            }
+        }
+    }
+    if (sKeyTests == 0) {
+        return;
+    }
+    sKeyTestBlank++;
+    for (i = 0; i < sKeyTests; i++) {
+        if (sKeyTest[i].at != sKeyTestBlank) {
+            continue;
+        }
+        if (sKeyTest[i].kind == 0) {
+            SDL_Event ev;
+            char name[48];
+            int used;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = SDL_EVENT_KEY_DOWN;
+            ev.key.scancode = (SDL_Scancode)sKeyTest[i].sc;
+            ev.key.mod = (SDL_Keymod)(((sKeyTest[i].mods & 1) ? SDL_KMOD_LSHIFT : 0) | ((sKeyTest[i].mods & 2) ? SDL_KMOD_LCTRL : 0) |
+                                      ((sKeyTest[i].mods & 4) ? SDL_KMOD_LALT : 0));
+            used = PortTas_Event(&ev);
+            PortTas_KeyName(sKeyTest[i].sc + LAB_KEY_MODS * sKeyTest[i].mods, name, (int)sizeof(name));
+            fprintf(stderr, "bt3: lab: key test: live blank %u (game blank %u): %s %s; speed %d%%, slot %d\n", sKeyTestBlank, gPortVBlanks,
+                    name, used ? "used by the Lab" : "not the Lab's", PortTas_SpeedPercent(), sSlot + 1);
+        } else if (sKeyTest[i].kind == 3) { /* lst:slots@n: the panel's list of slots, as it would show it now */
+            int k;
+            for (k = 0; k < TAS_SLOTS; k++) {
+                char who[200], when[40] = "";
+                int clock = 0, info;
+                long long saved = 0;
+                time_t tt;
+                struct tm *tm;
+                info = PortTas_SlotDetail(k, &clock, &saved, who, (int)sizeof(who));
+                tt = (time_t)saved;
+                if (saved > 0 && (tm = localtime(&tt)) != NULL) {
+                    strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", tm);
+                }
+                fprintf(stderr, "bt3: lab: slot list test: live blank %u: slot %d: info %d, fight %d:%02d, saved %s, fighters \"%s\"%s\n", sKeyTestBlank,
+                        k + 1, info, clock / 60, clock % 60, when[0] ? when : "-", who, k == sSlot ? " (current)" : "");
+            }
+        } else {
+            char why[200];
+            int k, found = -1, ok = 0;
+            PortTas_MovieScan();
+            for (k = 0; k < sMovieCount; k++) {
+                if (strcmp(sMovies[k].name, sKeyTest[i].name) == 0) {
+                    found = k;
+                }
+            }
+            why[0] = '\0';
+            if (found < 0) {
+                snprintf(why, sizeof(why), "no movie %s in the list", sKeyTest[i].name);
+            } else if (sKeyTest[i].kind == 1) {
+                ok = PortTas_MovieDelete(found, why, (int)sizeof(why));
+            } else {
+                ok = PortTas_MovieRename(found, sKeyTest[i].to, why, (int)sizeof(why));
+            }
+            fprintf(stderr, "bt3: lab: movie op test: live blank %u: %s %s%s%s: %s (%s)\n", sKeyTestBlank, sKeyTest[i].kind == 1 ? "delete" : "rename",
+                    sKeyTest[i].name, sKeyTest[i].kind == 2 ? " -> " : "", sKeyTest[i].to, ok ? "done" : "refused", why);
+        }
+    }
 }
 
 /* The replay list's side (the game's thread, bt3_ttrec.c Bt3TtRec_LabMovieTake): the chosen movie's path, taken (1), or
