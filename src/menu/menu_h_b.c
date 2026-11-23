@@ -974,7 +974,9 @@ void CharRef_Term(void) {
  *   BT3_VIEW4_PITCH=deg       how far down it looks (default: aimed at the layout's point, 0 / 10 high / 0: 11.8 deg); another
  *                             value keeps the camera where it is and moves the point along its view
  *   BT3_VIEW4_DIM=0|1|2       none | half (default; BT3_VIEW4_DIMK=percent, 50) | the game's black silhouette
- *   BT3_VIEW4_PANEL=0|1|2     no 2D | the game's message and icon windows (default) | + the screen's movie
+ *   BT3_VIEW4_PANEL=0|1|2     no 2D (default since part 205: a clean screen) | the game's message and icon windows (the
+ *                             title "Character Reference" with its book, the cloud corners, the message window) | + the
+ *                             screen's movie
  *   BT3_VIEW4_STAGE=0|1       the viewer's backdrop (file 0x197) drawn (default 1)   BT3_VIEW4_WIDE3D=1  the frame as a fight's
  *   BT3_VIEW4_STEPS=n         loader steps per frame (8)  BT3_VIEW4_HIDE=n  frames hidden after creating (3)
  *   BT3_VIEW4_LAYOUT=lx,lz,px,pz,turn,camDist,camY,pitch   (x100; see kV4Layout; camY / pitch = the point looked at
@@ -984,12 +986,17 @@ void CharRef_Term(void) {
  *   BT3_VIEW4_EXIT=0          after a scripted test, back to the main menu instead of exiting
  *   BT3_VIEW4_YAW=deg         MY model turned from the start (what the right stick does; part 201: only mine, drawing only)
  *   BT3_VIEW4_TAUNT=0         (part 201) no taunt on a new model (to measure the load without it; default 1)
- *   BT3_VIEW4_MAP=s           (testing, the backdrop investigation) a fight stage instead of the viewer's backdrop
- *                             (file 0x197): stage id s (0..34, e.g. 16 Outer Space), its file 0x171 + s read whole by the
- *                             port into the port's view region (not the heap, not the game's file queue) and started
- *                             as the stage (StgModel_InitStage); the viewer's own backdrop is put back before it ends
+ *   BT3_VIEW4_MAP=s           (testing) start on fight stage s (0..34, e.g. 16 Outer Space) instead of the viewer's
+ *                             backdrop (file 0x197); part 205: L2 / R2 = the previous / next of the list (0 the viewer's
+ *                             backdrop, 1..35 the stages 0..34), SELECT = the list's line on / off (top of the screen,
+ *                             the port's notice line). A stage file is read by the port in pieces of 1 MB a frame
+ *                             into the port's view region (not the heap, not the game's file queue), then swapped in
+ *                             (BtlStage_Term + StgModel_InitStage) in one frame; no other change while one loads
+ *   BT3_VIEW4_MAPTEST=n,f     (testing) the list passed n times, a change every f frames (1 = as fast as it loads),
+ *                             then the program exits (BT3_VIEW4_EXIT=0: back to the main menu)
  * Keys (controller 1 / keyboard): left / right = character of the chosen slot, up / down = choose the slot, L1 / R1 =
- * costume, X = dim mode, square = 2D panel, circle = backdrop, right stick = turn MY model (part 201), triangle = leave.
+ * costume, X = dim mode, square = 2D panel (part 205: hidden at the start), circle = backdrop, right stick = turn MY model
+ * (part 201), L2 / R2 = previous / next stage of the list (part 205), SELECT = its line on / off, triangle = leave.
  * (part 201) Every new model (a character change, the four on entering) plays its taunt once (battle motion 0x185 of its
  * first animation file: only that motion, read by the port and decoded into the port's region, V4_LoadTaunt),
  * then its resting animation in a loop again, blended in over 0.2 s.
@@ -1264,6 +1271,273 @@ static void V4_Place(s32 q, u8 *obj, s32 chara) {
     BtlObjXf_Update(obj);
 }
 
+/* (part 205) The stages behind the viewer, a list passed with L2 / R2 (testing, BT3_VIEW4_MAP / BT3_VIEW4_MAPTEST). The
+   stage file pointer is BattleRes.stage (gCommonRes + 0x24, stg_d_b.c StgAnimRes). Entry 0 is the viewer's own backdrop
+   (file 0x197, the one with its resting circle), 1..35 the fight stages 0..34 (file 0x171 + id; the disc has 35, the
+   names below are the game's, gs/namefont.c / a11y_game.c kStageNames; the stages added by mods, id >= 0x24, are left
+   out). A new file is read in pieces of V4_MAP_PIECE bytes a frame by the port (Port_GameFileReadAt: not the game's file
+   queue, not the heap) into a buffer of the port's view region of the fight's stage buffer size (BTL_STAGE_BUF_SIZE:
+   every stage the same size for the region's free lists), then swapped in within one frame: BtlStage_Term, the pointer,
+   StgModel_InitStage (BtlStage_Init relocates the file in place: so even the viewer's own backdrop is read again into a
+   new buffer when it comes back, never started twice), the ambient light again (StgAmb), the old buffer given back.
+   ChrView_Term frees what the pointer points to: the viewer's own heap block is put back before CharRef_Term, the
+   region's buffers are given back after it. */
+#define V4_MAPS 36
+#define V4_MAP_BUF 0x6CB800  /* BTL_STAGE_BUF_SIZE */
+#define V4_MAP_PIECE 0x100000
+extern long Port_GameFileSize(int id);
+extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
+extern void BtlStage_Term(void);
+extern void StgModel_InitStage(void);
+extern void Port_UiNotice(const char *text); /* gs/ui.cpp: the line at the top of the picture */
+
+static const char *const kV4MapNames[35] = {
+    "Wasteland - Noon", "Rocky Area - Noon", "Planet Namek", "Dying Namek", "World Tournament Stage - Noon",
+    "Kami's Lookout", "Cell Games Arena - Evening", "Supreme Kai's World", "Hyperbolic Time Chamber",
+    "City Ruins - Noon", "Mountain Road - Noon", "Islands", "Kame House", "Planet - Night", "Glacier",
+    "Ruined Earth", "Outer Space", "Penguin Village", "Hell", "Desert - Noon", "King's Castle", "Muscle Tower",
+    "Mount Paozu", "Wasteland - Evening", "Wasteland - Night", "Rocky Area - Evening", "Rocky Area - Night",
+    "World Tournament Stage - Evening", "Cell Game - Noon", "City Ruins - Evening", "City Ruins - Night",
+    "Desert - Evening", "Desert - Night", "Mountain Road - Evening", "Planet - Evening",
+};
+
+/* (part 205) Where the four stand on each stage, x100 game units, 0 = as on the viewer's backdrop. To fix a stage that
+   fails, change its line: floor = the height of its floor where the four stand (up is +; the models are drawn that
+   much higher), dx / dz = the four moved along the floor (+x = the screen's left, +z = towards the camera), camY /
+   pitch = added to the camera's height (game units x100) and pitch (degrees x100). floor / dx / dz are drawing only
+   (V4_Present, as the turn: the same state for every stage); camY / pitch move the camera, which is the game's state
+   (OrbitCam in the heap): give them only to stages every copy shows the same way. */
+typedef struct V4MapPlace {
+    s16 floor, dx, dz, camY, pitch;
+} V4MapPlace;
+static const V4MapPlace kV4MapPlace[V4_MAPS] = {
+    /* list  floor   dx   dz camY pitch */
+    /*  0 viewer's backdrop          */ { 0, 0, 0, 0, 0 },
+    /*  1 stage  0 Wasteland - Noon  */ { 0, 0, 0, 0, 0 },
+    /*  2 stage  1 Rocky Area - Noon */ { 0, 0, 0, 0, 0 },
+    /*  3 stage  2 Planet Namek      */ { 0, 0, 0, 0, 0 },
+    /*  4 stage  3 Dying Namek       */ { 0, 0, 0, 0, 0 },
+    /*  5 stage  4 World Tournament  */ { 0, 0, 0, 0, 0 },
+    /*  6 stage  5 Kami's Lookout    */ { 0, 0, 0, 0, 0 },
+    /*  7 stage  6 Cell Games Arena  */ { 0, 0, 0, 0, 0 },
+    /*  8 stage  7 Supreme Kai       */ { 0, 0, 0, 0, 0 },
+    /*  9 stage  8 Time Chamber      */ { 0, 0, 0, 0, 0 },
+    /* 10 stage  9 City Ruins - Noon */ { 0, 0, 0, 0, 0 },
+    /* 11 stage 10 Mountain Road     */ { 0, 0, 0, 0, 0 },
+    /* 12 stage 11 Islands           */ { 0, 0, 0, 0, 0 },
+    /* 13 stage 12 Kame House        */ { 0, 0, 0, 0, 0 },
+    /* 14 stage 13 Planet - Night    */ { 0, 0, 0, 0, 0 },
+    /* 15 stage 14 Glacier           */ { 0, 0, 0, 0, 0 },
+    /* 16 stage 15 Ruined Earth      */ { 0, 0, 0, 0, 0 },
+    /* 17 stage 16 Outer Space       */ { 0, 0, 0, 0, 0 },
+    /* 18 stage 17 Penguin Village   */ { 0, 0, 0, 0, 0 },
+    /* 19 stage 18 Hell              */ { 0, 0, 0, 0, 0 },
+    /* 20 stage 19 Desert - Noon     */ { 0, 0, 0, 0, 0 },
+    /* 21 stage 20 King's Castle     */ { 0, 0, 0, 0, 0 },
+    /* 22 stage 21 Muscle Tower      */ { 0, 0, 0, 0, 0 },
+    /* 23 stage 22 Mount Paozu       */ { 0, 0, 0, 0, 0 },
+    /* 24 stage 23 Wasteland - Even. */ { 0, 0, 0, 0, 0 },
+    /* 25 stage 24 Wasteland - Night */ { 0, 0, 0, 0, 0 },
+    /* 26 stage 25 Rocky Area - Even.*/ { 0, 0, 0, 0, 0 },
+    /* 27 stage 26 Rocky Area - Night*/ { 0, 0, 0, 0, 0 },
+    /* 28 stage 27 World Tourn. Even.*/ { 0, 0, 0, 0, 0 },
+    /* 29 stage 28 Cell Game - Noon  */ { 0, 0, 0, 0, 0 },
+    /* 30 stage 29 City Ruins - Even.*/ { 0, 0, 0, 0, 0 },
+    /* 31 stage 30 City Ruins - Night*/ { 0, 0, 0, 0, 0 },
+    /* 32 stage 31 Desert - Evening  */ { 0, 0, 0, 0, 0 },
+    /* 33 stage 32 Desert - Night    */ { 0, 0, 0, 0, 0 },
+    /* 34 stage 33 Mountain Rd. Even.*/ { 0, 0, 0, 0, 0 },
+    /* 35 stage 34 Planet - Evening  */ { 0, 0, 0, 0, 0 },
+};
+
+static s32 sV4MapIdx V4_HOST;          /* the entry shown */
+static u32 sV4MapBuf V4_HOST;          /* its region buffer, 0 = the viewer's own heap block */
+static u32 sV4MapOrig V4_HOST;         /* the viewer's own block (put back before CharRef_Term) */
+static s32 sV4MapOrigSet V4_HOST;
+static s32 sV4MapLd V4_HOST = -1;      /* the entry being read, -1 none */
+static u32 sV4MapLdBuf V4_HOST, sV4MapLdT0 V4_HOST, sV4MapLdUs V4_HOST;
+static s32 sV4MapLdSize V4_HOST, sV4MapLdOff V4_HOST, sV4MapLdF0 V4_HOST;
+static s32 sV4MapNote V4_HOST = 1, sV4MapNoteAt V4_HOST, sV4MapShown V4_HOST = -2;
+static s32 sV4MapSwaps V4_HOST, sV4MapOver16 V4_HOST, sV4MapFails V4_HOST;
+static u32 sV4MapMaxUs V4_HOST, sV4MapSwapMax V4_HOST;
+static s32 sV4MapTest[2] V4_HOST; /* BT3_VIEW4_MAPTEST: passes, frames between changes */
+
+static void V4_Camera(void);
+
+static s32 V4_MapFile(s32 idx) {
+    return idx == 0 ? 0x197 : 0x171 + idx - 1;
+}
+
+static const V4MapPlace *V4_MapPlace(void) {
+    return &kV4MapPlace[sV4MapIdx >= 0 && sV4MapIdx < V4_MAPS ? sV4MapIdx : 0];
+}
+
+/* Asks for an entry of the list: refused while another is being read (no queue: the keys are simply not taken). */
+static void V4_MapRequest(s32 idx) {
+    s32 fid = V4_MapFile(idx), size;
+    if (sV4MapLd >= 0 || idx == sV4MapIdx) {
+        return;
+    }
+    size = (s32)Port_GameFileSize(fid);
+    if (size <= 0 || size > V4_MAP_BUF) {
+        printf("bt3: view4: map list %d: file %d has %d bytes: not loaded\n", (int)idx, (int)fid, (int)size);
+        sV4MapFails++;
+        return;
+    }
+    sV4MapLdBuf = Port_ViewAlloc(V4_MAP_BUF);
+    if (sV4MapLdBuf == 0) {
+        printf("bt3: view4: map list %d: no room in the port's view region\n", (int)idx);
+        sV4MapFails++;
+        return;
+    }
+    sV4MapLd = idx;
+    sV4MapLdSize = size;
+    sV4MapLdOff = 0;
+    sV4MapLdUs = 0;
+    sV4MapLdT0 = Port_ViewUs();
+    sV4MapLdF0 = sV4.frame;
+}
+
+/* One frame of the stage loader: a piece of the file, or (all read) the swap. */
+static void V4_MapStep(void) {
+    u32 t0 = Port_ViewUs(), t;
+    u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
+    if (sV4MapLd < 0) {
+        return;
+    }
+    if (sV4MapLdOff < sV4MapLdSize) {
+        s32 n = sV4MapLdSize - sV4MapLdOff;
+        n = n > V4_MAP_PIECE ? V4_MAP_PIECE : n;
+        if (Port_GameFileReadAt(V4_MapFile(sV4MapLd), sV4MapLdOff, (void *)(sV4MapLdBuf + sV4MapLdOff), n) != n) {
+            printf("bt3: view4: map list %d: read failed at %d\n", (int)sV4MapLd, (int)sV4MapLdOff);
+            Port_ViewFree(sV4MapLdBuf);
+            sV4MapLd = -1;
+            sV4MapFails++;
+            return;
+        }
+        sV4MapLdOff += n;
+        t = Port_ViewUs() - t0;
+        sV4MapLdUs += t;
+    } else {
+        BtlStage_Term();
+        if (!sV4MapOrigSet) {
+            sV4MapOrig = *res;
+            sV4MapOrigSet = 1;
+        }
+        *res = sV4MapLdBuf;
+        StgModel_InitStage();
+        StgAmb_Term();
+        if (sV4.loads > 0) {
+            StgAmb_Init(); /* (as when the first model was shown: the stage's ambient light) */
+        }
+        if (sV4MapBuf != 0) {
+            Port_ViewFree(sV4MapBuf);
+        }
+        sV4MapBuf = sV4MapLdBuf;
+        {
+            const V4MapPlace *was = V4_MapPlace();
+            sV4MapIdx = sV4MapLd;
+            if (was->camY != V4_MapPlace()->camY || was->pitch != V4_MapPlace()->pitch) {
+                V4_Camera(); /* (only a stage whose line moves the camera) */
+            }
+        }
+        sV4MapLd = -1;
+        sV4MapSwaps++;
+        t = Port_ViewUs() - t0;
+        if (t > sV4MapSwapMax) {
+            sV4MapSwapMax = t;
+        }
+        printf("bt3: view4: map list %d (file %d, %d bytes): read in %d frames, %u us; swapped in %u us; heap free %d\n",
+               (int)sV4MapIdx, (int)V4_MapFile(sV4MapIdx), (int)sV4MapLdSize, (int)(sV4.frame - sV4MapLdF0), sV4MapLdUs, t,
+               (int)Heap_GetFreeSize());
+    }
+    if (t > sV4MapMaxUs) {
+        sV4MapMaxUs = t;
+    }
+    if (t > 16700u) {
+        sV4MapOver16++;
+    }
+}
+
+/* The list's line at the top of the picture (the port's notice line: debugging text, not the game's): shown again
+   whenever it changes and every 4 s (the notice fades after 6 s); SELECT hides it. */
+static void V4_MapLine(s32 force) {
+    char line[160];
+    s32 want = sV4MapNote ? sV4MapIdx * 2 + (sV4MapLd >= 0) : -1;
+    if (!force && want == sV4MapShown && sV4.frame - sV4MapNoteAt < 240) {
+        return;
+    }
+    sV4MapShown = want;
+    sV4MapNoteAt = sV4.frame;
+    if (!sV4MapNote) {
+        line[0] = 0;
+    } else if (sV4MapIdx == 0) {
+        sprintf(line, "Map %d/%d: the viewer's backdrop (file 0x197)%s   [L2 / R2]", (int)(sV4MapIdx + 1), V4_MAPS,
+                sV4MapLd >= 0 ? "   loading..." : "");
+    } else {
+        sprintf(line, "Map %d/%d: stage %d  %s%s   [L2 / R2]", (int)(sV4MapIdx + 1), V4_MAPS, (int)(sV4MapIdx - 1),
+                kV4MapNames[sV4MapIdx - 1], sV4MapLd >= 0 ? "   loading..." : "");
+    }
+    Port_UiNotice(line);
+}
+
+/* At the start of the screen: the list on entry 0, or BT3_VIEW4_MAP's stage read at once (before the fade in). */
+static void V4_MapBegin(void) {
+    s32 id = V4_Env("BT3_VIEW4_MAP", -1);
+    sV4MapIdx = 0;
+    sV4MapBuf = 0;
+    sV4MapOrigSet = 0;
+    sV4MapLd = -1;
+    sV4MapSwaps = sV4MapOver16 = sV4MapFails = 0;
+    sV4MapMaxUs = sV4MapSwapMax = 0;
+    sV4MapShown = -2;
+    sV4MapTest[0] = sV4MapTest[1] = 0;
+    V4_List("BT3_VIEW4_MAPTEST", sV4MapTest, 2);
+    if (id >= 0 && id < 35) {
+        V4_MapRequest(id + 1);
+        while (sV4MapLd >= 0) {
+            V4_MapStep();
+        }
+        sV4MapSwaps = 0;
+        sV4MapMaxUs = sV4MapSwapMax = 0;
+        sV4MapOver16 = 0;
+    }
+}
+
+/* BT3_VIEW4_MAPTEST: 1 when the screen is to be left */
+static s32 V4_MapScript(void) {
+    s32 every = sV4MapTest[1] > 0 ? sV4MapTest[1] : 1;
+    if (sV4MapTest[0] <= 0) {
+        return 0;
+    }
+    if (sV4MapSwaps >= sV4MapTest[0] * V4_MAPS && sV4MapLd < 0) {
+        return 1;
+    }
+    if (sV4MapLd < 0 && sV4.frame % every == 0) {
+        V4_MapRequest((sV4MapIdx + 1) % V4_MAPS);
+    }
+    return 0;
+}
+
+static void V4_MapPutBack(void) {
+    if (sV4MapOrigSet) {
+        *(u32 *)((u8 *)gCommonRes + 0x24) = sV4MapOrig;
+    }
+    Port_UiNotice("");
+}
+
+static void V4_MapFree(void) {
+    if (sV4MapLd >= 0) {
+        Port_ViewFree(sV4MapLdBuf);
+        sV4MapLd = -1;
+    }
+    if (sV4MapBuf != 0) {
+        Port_ViewFree(sV4MapBuf);
+        sV4MapBuf = 0;
+    }
+    sV4MapOrigSet = 0;
+}
+
 /* (part 194) Drawing only: the objects whose place by who looks is not their place in the state (on my team when I
    am the partner: me to the front, my leader to the back) are moved along the floor between building the draw list
    and drawing; the exact bytes are kept here and written back right after the drawing (as the dimming's colour), so
@@ -1342,11 +1616,16 @@ static void V4_Present(void) {
         u8 *o, *bone;
         f32 x0, z0, x1, z1, from[3], to[3], qm[16], qi[16], yaw;
         s32 moved, turned;
+        const V4MapPlace *place;
         if (sV4.slot[q].obj < 0) {
             continue;
         }
         moved = V4_IsBack(q) != ((q & 2) != 0);
         turned = q == sV4.me && sV4.yaw != 0.0f;
+        place = V4_MapPlace();
+        if (place->floor != 0 || place->dx != 0 || place->dz != 0) {
+            moved = 1; /* (part 205: the stage's place, drawing only) */
+        }
         if ((!moved && !turned) || sV4XfN >= 4) {
             continue;
         }
@@ -1357,9 +1636,9 @@ static void V4_Present(void) {
         from[0] = ((f32 *)(o + 0x9A0))[12]; /* the object's place, as its matrix has it */
         from[1] = ((f32 *)(o + 0x9A0))[13];
         from[2] = ((f32 *)(o + 0x9A0))[14];
-        to[0] = from[0] + (x1 - x0);
-        to[1] = from[1];
-        to[2] = from[2] + (z1 - z0);
+        to[0] = from[0] + (x1 - x0) + place->dx / 100.0f;
+        to[1] = from[1] - place->floor / 100.0f; /* (the game's y grows downwards) */
+        to[2] = from[2] + (z1 - z0) + place->dz / 100.0f;
         V4_TurnMove(qm, from, yaw, to);
         V4_TurnMove(qi, to, -yaw, from);
         sV4XfObj[sV4XfN] = o;
@@ -1413,7 +1692,7 @@ static void V4_Unshift(void) {
 static void V4_Camera(void) {
     f32 p0 = sV4.lay[7] / 100.0f * 3.14159265f / 180.0f;
     f32 floorDist = sV4.lay[5] / 100.0f * cosf(p0);
-    f32 eyeY = 0.0f - sV4.camY;
+    f32 eyeY = 0.0f - sV4.camY - V4_MapPlace()->camY / 100.0f; /* (part 205: the stage's line, 0 = as before) */
     f32 tY = sV4.lay[6] / 100.0f;
     f32 down, c;
 
@@ -1431,6 +1710,7 @@ static void V4_Camera(void) {
         }
         tY = eyeY + floorDist * sinf(down) / cosf(down); /* the point on its view above / below the layout's point */
     }
+    down += V4_MapPlace()->pitch / 100.0f * 3.14159265f / 180.0f; /* (part 205: the stage's line, 0 = as before) */
     c = cosf(down);
     OrbitCam_Reset();
     OrbitCam_SetFloorClamp(0);
@@ -1875,6 +2155,13 @@ static void V4_Keys(void) {
     } else if (p->gamePressed & PADG_CIRCLE) {
         sV4.stage = !sV4.stage;
         printf("bt3: view4: backdrop %d\n", (int)sV4.stage);
+    } else if (p->gamePressed & PADG_R2) {
+        V4_MapRequest((sV4MapIdx + 1) % V4_MAPS);
+    } else if (p->gamePressed & PADG_L2) {
+        V4_MapRequest((sV4MapIdx + V4_MAPS - 1) % V4_MAPS);
+    } else if (p->gamePressed & PADG_SELECT) {
+        sV4MapNote = !sV4MapNote;
+        sV4MapNoteAt = -9999;
     } else if (p->gamePressed & PADG_TRIANGLE) {
         sV4.leave = 1;
     }
@@ -1892,7 +2179,7 @@ static void V4_Begin(s32 cycle) {
     sV4.pitch = V4_Env("BT3_VIEW4_PITCH", V4_PITCH_AIM);
     sV4.dim = V4_Env("BT3_VIEW4_DIM", 1);
     sV4.dimk = V4_Env("BT3_VIEW4_DIMK", 50);
-    sV4.panel = V4_Env("BT3_VIEW4_PANEL", 1);
+    sV4.panel = V4_Env("BT3_VIEW4_PANEL", 0); /* (part 205: "dejémoslo limpio por ahora") */
     sV4.stage = V4_Env("BT3_VIEW4_STAGE", 1);
     sV4.wide3d = V4_Env("BT3_VIEW4_WIDE3D", 0);
     sV4.steps = V4_Env("BT3_VIEW4_STEPS", 8);
@@ -2016,59 +2303,6 @@ static void V4_AllSummary(void) {
            V4_CmpU32(fr, n, n - 1), (int)over);
 }
 
-/* (testing: BT3_VIEW4_MAP) A fight stage as the backdrop. The stage file pointer is BattleRes.stage (gCommonRes + 0x24,
-   stg_d_b.c StgAnimRes); ChrView_Term frees what it points to, so the viewer's own is put back before CharRef_Term and
-   the stage's buffer given back after it. */
-extern long Port_GameFileSize(int id);
-extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
-extern void BtlStage_Term(void);
-extern void StgModel_InitStage(void);
-static u32 sV4Map V4_HOST, sV4MapOrig V4_HOST;
-
-static void V4_MapLoad(void) {
-    s32 id = V4_Env("BT3_VIEW4_MAP", -1), fid, size;
-    u32 t0 = Port_ViewUs(), buf;
-    u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
-
-    sV4Map = 0;
-    if (id < 0 || id >= 35) {
-        return;
-    }
-    fid = 0x171 + id;
-    size = (s32)Port_GameFileSize(fid);
-    buf = size > 0 ? Port_ViewAlloc(size) : 0;
-    if (buf == 0 || Port_GameFileReadAt(fid, 0, (void *)buf, size) != size) {
-        printf("bt3: view4: map %d: file %d not loaded (%d bytes)\n", (int)id, (int)fid, (int)size);
-        if (buf != 0) {
-            Port_ViewFree(buf);
-        }
-        return;
-    }
-    {
-        u32 t1 = Port_ViewUs();
-        BtlStage_Term();
-        sV4MapOrig = *res;
-        *res = buf;
-        StgModel_InitStage();
-        sV4Map = buf;
-        printf("bt3: view4: map %d: file %d, %d bytes, read %u us, started %u us; heap free %d\n", (int)id, (int)fid,
-               (int)size, t1 - t0, Port_ViewUs() - t1, (int)Heap_GetFreeSize());
-    }
-}
-
-static void V4_MapPutBack(void) {
-    if (sV4Map != 0) {
-        *(u32 *)((u8 *)gCommonRes + 0x24) = sV4MapOrig;
-    }
-}
-
-static void V4_MapFree(void) {
-    if (sV4Map != 0) {
-        Port_ViewFree(sV4Map);
-        sV4Map = 0;
-    }
-}
-
 /* The screen: CharRef_Init (the game's: windows, and the model viewer's modules), this loop, CharRef_Term. With
    BT3_VIEW4_TEST=cycles,n it is entered and left n times. */
 s32 Port_View4Run(s32 section) {
@@ -2103,8 +2337,8 @@ s32 Port_View4Run(s32 section) {
             printf("bt3: view4: heap: the model viewer's modules (ChrView_Init) take %d bytes (%d of them its 2 unused model "
                    "buffers); free again %d\n", (int)(without - with), (int)(2 * V4_MODEL_SIZE), (int)Heap_GetFreeSize());
         }
-        V4_MapLoad();
         V4_Begin(cycle);
+        V4_MapBegin();
         ColorFade_StartIn(0, 0, 0, 0x14);
         while (1) {
             u32 t0 = Port_ViewUs();
@@ -2117,6 +2351,11 @@ s32 Port_View4Run(s32 section) {
             if (sV4TestKind >= 0 && V4_Script()) {
                 sV4.leave = 1;
             }
+            if (V4_MapScript()) {
+                sV4.leave = 1;
+            }
+            V4_MapStep();
+            V4_MapLine(0);
             V4_Load();
             V4_Draw3D();
             if (sV4.panel >= 1) { /* the game's own 2D over the 3D: its message and icon windows (and its movie) */
@@ -2167,6 +2406,10 @@ s32 Port_View4Run(s32 section) {
                 break;
             }
         }
+        if (sV4MapTest[0] > 0 || sV4MapSwaps > 0) {
+            printf("bt3: view4: map list: %d swaps, %d failed; the stage loader's most in a frame %u us (swap most %u us), "
+                   "frames over 16.7 ms %d\n", (int)sV4MapSwaps, (int)sV4MapFails, sV4MapMaxUs, sV4MapSwapMax, (int)sV4MapOver16);
+        }
         if (sV4TestKind != 2 || cycle == 0 || cycle == cycles - 1) {
             V4_Stats(sV4TestKind == 2 ? (cycle == 0 ? "cycle 1, all shown" : "last cycle, all shown") : "end, all shown");
         }
@@ -2189,7 +2432,7 @@ s32 Port_View4Run(s32 section) {
     if (sV4TestKind == 0) {
         V4_AllSummary();
     }
-    if (sV4TestKind >= 0) {
+    if (sV4TestKind >= 0 || sV4MapTest[0] > 0) {
         printf("bt3: view4: test done\n");
         if (V4_Env("BT3_VIEW4_EXIT", 1)) { /* (0: back to the main menu instead, as the triangle does) */
             exit(0);
