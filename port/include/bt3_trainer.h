@@ -78,6 +78,11 @@ void Bt3Trainer_SetSlow(int percent); /* WATCH's slow motion (10..100; 100 = off
 int PortTrainer_SpeedPercent(void);   /* plat_stub.c Port_SpeedMilli */
 int PortTrainer_DevKey(void);         /* the window's F8 (gs_gl.c / gs_gpu.c): 1 = taken (BT3_TRAINER_DEV=1) */
 int PortTrainer_Status(char *out, int size); /* the scenario's testing line (gs/ui.cpp) */
+/* Part B0 (part 219): BT3_TRAINER_BOX=x,y,w,h (the 512 x 448 picture): 1 and the box while a scenario plays in WATCH with it
+   set (drawing only: src/battle/battle.c / btl_cam.c BtlCam_PortBoxDraw); BoxDrawing = 1 while the box is drawn (no HUD). */
+int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
+void Bt3Trainer_BoxSetDrawing(int on);
+int Bt3Trainer_BoxDrawing(void);
 int PortTrainer_Shown(void);                 /* a trainer line may be up (gs/ui.cpp draws a frame for it) */
 
 #ifdef __cplusplus

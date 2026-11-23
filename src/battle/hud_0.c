@@ -75,7 +75,16 @@ void BtlGame_Draw(void) {
         Port_GsMarker(0x70); /* the HUD begins: the picture as it is now is the fight's (a script mod's look pass) */
     }
 #endif
+#ifdef PORT
+    {   /* (part 219: a training scenario drawn small in a box shows no HUD; drawing only, btl_cam.c BtlCam_PortBoxDraw) */
+        extern int Bt3Trainer_BoxDrawing(void);
+        if (!Bt3Trainer_BoxDrawing()) {
+            Hud_Draw();
+        }
+    }
+#else
     Hud_Draw();
+#endif
 #ifdef PORT
     {
         extern void Port_GsMarker(s32 effect);

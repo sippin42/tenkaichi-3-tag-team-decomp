@@ -452,6 +452,9 @@ void Battle_Loop(void) {
 #ifdef PORT
     extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_ViewerFighter(void);
     extern void Bt3TtRec_ViewerKeys(void), BtlCam_PortViewerDraw(s32 f);
+    extern int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
+    extern void BtlCam_PortBoxDraw(s32 split, s32 bx, s32 by, s32 bw, s32 bh);
+    int box[4];
     draw = 0;
     done = 0;
 #endif
@@ -495,7 +498,10 @@ void Battle_Loop(void) {
         { extern void Port_ProfMark(int slot); Port_ProfMark(4); }
 #endif
 #ifdef PORT
-        if (Bt3TtRec_ViewerOn() && Battle_IsSplitScreen() && draw) {
+        if (Bt3Trainer_Box(&box[0], &box[1], &box[2], &box[3])) {
+            /* (part 219) a training scenario in WATCH drawn small in a box, drawing only (btl_cam.c) */
+            BtlCam_PortBoxDraw(Battle_IsSplitScreen() && draw, box[0], box[1], box[2], box[3]);
+        } else if (Bt3TtRec_ViewerOn() && Battle_IsSplitScreen() && draw) {
             /* (part 151) a recording played back: one full-screen view of the followed fighter, drawing only (btl_cam.c) */
             BtlCam_PortViewerDraw(Bt3TtRec_ViewerFighter());
         } else

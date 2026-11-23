@@ -1272,6 +1272,49 @@ int PortTrainer_SpeedPercent(void) {
     return sMode == SC_WATCH ? sSlow : 100;
 }
 
+/* ---- Part B0 (part 219, TRAINING_DEMO_BOX_RECON.md section 5): the scenario drawn small in a box ----
+   BT3_TRAINER_BOX=x,y,w,h (testing; B2 will set it from the menu): while a scenario plays in WATCH the fight's picture is
+   drawn into that rectangle of the 512 x 448 picture (src/battle/btl_cam.c BtlCam_PortBoxDraw), without the HUD, with
+   black around it. Drawing only: these variables are not game state (this file is not in PORT_STATE). */
+static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing;
+
+int Bt3Trainer_Box(int *x, int *y, int *w, int *h) {
+    int mode = 0;
+    if (!sBoxParsed) {
+        const char *e = getenv("BT3_TRAINER_BOX");
+        char text[160];
+        sBoxParsed = 1;
+        if (e != NULL && e[0] != '\0') {
+            if (sscanf(e, "%d,%d,%d,%d", &sBox[0], &sBox[1], &sBox[2], &sBox[3]) == 4 && sBox[0] >= 0 && sBox[1] >= 0 &&
+                sBox[2] >= 32 && sBox[3] >= 32 && sBox[0] + sBox[2] <= 512 && sBox[1] + sBox[3] <= 448) {
+                sBoxOk = 1;
+                snprintf(text, sizeof text, "box: WATCH drawn in x %d..%d y %d..%d of the 512 x 448 picture", sBox[0],
+                         sBox[0] + sBox[2] - 1, sBox[1], sBox[1] + sBox[3] - 1);
+            } else {
+                snprintf(text, sizeof text, "BT3_TRAINER_BOX=%s: x,y,w,h inside the 512 x 448 picture, w and h at least 32: ignored", e);
+            }
+            sc_say(text);
+        }
+    }
+    if (!sBoxOk || !Bt3Trainer_ScenarioInfo(&mode, NULL, NULL, NULL, NULL) || mode != SC_WATCH) {
+        return 0;
+    }
+    *x = sBox[0];
+    *y = sBox[1];
+    *w = sBox[2];
+    *h = sBox[3];
+    return 1;
+}
+
+void Bt3Trainer_BoxSetDrawing(int on) {
+    sBoxDrawing = on;
+}
+
+/* src/battle/hud_0.c: 1 while the box is drawn (the HUD is left out) */
+int Bt3Trainer_BoxDrawing(void) {
+    return sBoxDrawing;
+}
+
 /* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */
 int PortTrainer_Shown(void) {
     return sMode != SC_OFF || (sOn == 1 && sGen != 0);

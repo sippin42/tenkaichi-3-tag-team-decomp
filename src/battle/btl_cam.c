@@ -1140,6 +1140,101 @@ void BtlCam_PortViewerDraw(s32 f) {
     *v0 = sPortViewerSaved;
     BtlCam_SelectView(last);
 }
+
+/* (part 219, the training menu's part B0, TRAINING_DEMO_BOX_RECON.md section 5: a scenario in WATCH drawn small in a box,
+   port/src/bt3_trainer.c Bt3Trainer_Box) Draws the frame into the box x, y, w, h of the 512 x 448 picture, as presentation
+   only, the way the replay viewer lends view 0 above: the view the frame is drawn with (view 0 for a split-screen frame,
+   the current view of a one-view frame: a pre-cinematic's, a demo camera's) gets, for the drawing only, its picture
+   scaled down about the screen's centre and moved to the box's centre (its view-to-screen matrix times a 2D scale +
+   move, so a camera mod's zoom in it stays), its screen distance scaled the same (the effects size their sprites by
+   it) and the box as its scissor; the HUD is left out (hud_0.c BtlGame_Draw); then the view is put back exactly as it
+   was and the rest of the picture is covered by 4 black rectangles (the provisional page). The scale fills the box:
+   the larger of w / 512 and h / 448 (a box of another shape than the picture's cuts the picture's edges). The fight
+   reads none of it: the view is the same before and after, nothing here is game state. */
+#include "sys/dma.h"
+extern s32 Battle_Draw(void);
+extern void Gfx_AddDefaultEnv(void);
+extern void Bt3Trainer_BoxSetDrawing(int on);
+static void BtlCam_PortBoxFill(s32 x0, s32 y0, s32 x1, s32 y1) { /* (x1 / y1 not included; one sprite, opaque black) */
+    u64 *p;
+
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    p = Dma_BeginDirect();
+    p[0] = GIF_TAG(7, 1, 1);
+    p[1] = GIF_REG_AD;
+    p += 2;
+    p[0] = 0x44;
+    p[1] = GS_ALPHA_1;
+    p += 2;
+    p[0] = 0x30000; /* (depth test always passes, as Dma_AddFillRect) */
+    p[1] = GS_TEST_1;
+    p += 2;
+    p[0] = 0;
+    p[1] = GS_FBA_1;
+    p += 2;
+    p[0] = 0x46;
+    p[1] = GS_PRIM;
+    p += 2;
+    p[0] = 0x80000000ULL | (0x3F800000ULL << 32);
+    p[1] = GS_RGBAQ;
+    p += 2;
+    p[0] = GS_SET_XYZ((1792 + x0) << 4, (1824 + y0) << 4, 0);
+    p[1] = GS_REG_XYZ2;
+    p += 2;
+    p[0] = GS_SET_XYZ((1792 + x1) << 4, (1824 + y1) << 4, 0);
+    p[1] = GS_REG_XYZ2;
+    p += 2;
+    Dma_EndDirect(p);
+}
+
+void BtlCam_PortBoxDraw(s32 split, s32 bx, s32 by, s32 bw, s32 bh) {
+    View *vw = split ? &gBtlCam->views[0].view : gBtlCamView;
+    View saved;
+    f32 s = (f32)bw / 512.0f > (f32)bh / 448.0f ? (f32)bw / 512.0f : (f32)bh / 448.0f;
+    f32 tx = 2048.0f * (1.0f - s) + ((f32)bx + (f32)bw * 0.5f - 256.0f);
+    f32 ty = 2048.0f * (1.0f - s) + ((f32)by + (f32)bh * 0.5f - 224.0f);
+    s32 i;
+
+    if (vw == NULL) {
+        if (split) {
+            Battle_DrawSplit();
+        } else {
+            Battle_Draw();
+        }
+        return;
+    }
+    saved = *vw;
+    for (i = 0; i < 4; i++) { /* (rows: x' = s x + tx w, y' = s y + ty w; the matrices are row-vector ones, w in column 3) */
+        Mtx44 *m = &vw->view2screen;
+        m->m[i][0] = m->m[i][0] * s + m->m[i][3] * tx;
+        m->m[i][1] = m->m[i][1] * s + m->m[i][3] * ty;
+    }
+    vw->screenDist *= s;
+    vw->centerX = vw->centerX * s + tx; /* (a centred view: 1792 + the box's centre column) */
+    vw->centerY = vw->centerY * s + ty; /* (1824 + its centre row) */
+    vw->scissorX0 = bx;
+    vw->scissorX1 = bx + bw - 1;
+    vw->scissorY0 = by;
+    vw->scissorY1 = by + bh - 1;
+    Vu0Screen_SetMulMtx(&vw->view2screen, &vw->world2view2);
+    Vu0Screen_StoreMtx(&vw->world2screen);
+    View_Apply(vw, 1);
+    Bt3Trainer_BoxSetDrawing(1);
+    if (split) {
+        Battle_DrawSplit();
+    } else {
+        Battle_Draw();
+    }
+    Bt3Trainer_BoxSetDrawing(0);
+    *vw = saved;
+    Gfx_AddDefaultEnv();
+    BtlCam_PortBoxFill(0, 0, 512, by);                 /* (full width: never narrowed on a wide screen, gs_draw.c) */
+    BtlCam_PortBoxFill(0, by + bh, 512, 448);
+    BtlCam_PortBoxFill(0, 0, bx, 448);                 /* (full height: the same) */
+    BtlCam_PortBoxFill(bx + bw, 0, 512, 448);
+}
 #endif
 
 #ifdef PORT
