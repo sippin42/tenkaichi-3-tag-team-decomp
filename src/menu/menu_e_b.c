@@ -711,6 +711,8 @@ static struct {
    checks do not see the view, "me" or the models. */
 #define TS_HOST __attribute__((section(".porthst")))
 #define TS_V2_SETTLE 12
+#define TS_V2_HINT_RIGHT 504.0f /* (part 224) the SELECT hint's right end and middle, page units (512 x 448) */
+#define TS_V2_HINT_MID 437.0f
 static struct {
     s32 avail;                 /* this select offers View 2 (the parallel picks) */
     s32 view;                  /* this player's view: 1 the portraits, 2 the models */
@@ -2561,6 +2563,14 @@ void TeamSel_Draw(void) {
     ItemPanel_Draw(1);
     ItemHelp_Draw(gTeamSel->help);
 #ifdef PORT
+    if (sTsV2.avail && !(gTeamSel->flags & TEAMSEL_LEAVING)) {
+        /* (part 224) the hint that SELECT switches the view, at the bottom right, wherever the switch works: the characters,
+           the stage and the music (not the final "VS", already left). Under the rosters' and the map's bars, over nothing
+           of this player's (measured with captures). Drawing only. */
+        extern void PortTt_SelViewHint(f32 right, f32 mid, f32 alpha);
+        Port_MenuPage(3);
+        PortTt_SelViewHint(TS_V2_HINT_RIGHT, TS_V2_HINT_MID, 1.0f);
+    }
     Port_MenuPage(0);
 #endif
 }

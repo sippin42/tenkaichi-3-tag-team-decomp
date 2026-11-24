@@ -1198,6 +1198,29 @@ void PortTt_SelParText(f32 x, f32 mid, const char *s, f32 k, f32 alpha) {
     Ps_Align(0);
 }
 
+/* (part 224, the user: "nos falta un indicador abajo a la derecha de la pantalla que indique que con select se puede
+   cambiar la vista") the online select's hint that SELECT switches View 1 / View 2 (menu_e_b.c TeamSel_PortV2Hint): the
+   same lettering as this menu's own prompts and "Ready" (Ps_Label, the game's menu letters), "SELECT" in the chosen
+   rows' gold, "Change view" in white, right-aligned to `right`, its middle at `mid` (page units). The game's font has
+   no SELECT button picture (its icon table: + / ( ) the arrows, the four face buttons, L1-L3, R1-R3; no START or
+   SELECT), so the button is named in letters, as the game names START. Drawing only. */
+void PortTt_SelViewHint(f32 right, f32 mid, f32 alpha) {
+    s32 a = (s32)(alpha * 128.0f);
+    f32 w;
+
+    if (a <= 0) {
+        return;
+    }
+    Ps_PageIdentity();
+    Ps_Align(2);
+    w = Ps_Label(right, mid, "Change view", 0.58f, 0.0f, 3, PS_PLAIN, a > 0x80 ? 0x80 : a);
+    if (w < 0.0f) {
+        w = 0.0f;
+    }
+    Ps_Label(right - w - 8.0f, mid, "SELECT", 0.58f, 0.0f, 4, PS_PLAIN, a > 0x80 ? 0x80 : a);
+    Ps_Align(0);
+}
+
 /* TeamSel_Run, the battle written: each side's leader human (control 0, its pad) or CPU (control 2), split screen (the
    views by who is human: bt3_tagteam.c), and the match setup's slots for the fight (Bt3Match_SetRuntime): a side of one
    member has no fighter in its slot 2 / 3. count: the team select's sides' members; memChara / memCostume: each side's
