@@ -2977,30 +2977,98 @@ static unsigned long long sV4SelRand V4_HOST = 0x2150215ull;
     sV4SelRand = gPortRandNext;                                                                                         \
     gPortRandNext = gameRand
 
+/* (part 231) The game's variables that View 2 writes are View 2's OWN, kept by the port and put in only during its calls
+   (port/src/gs/state.c Port_GameOwn*: the battle modules' pointers gOrbitCam, gBtlStage, gBtlObjWork, gOt, gBtlScene,
+   gStgFx and every other variable their set-up, the loads and the stage swaps write, found by comparing; plus the one
+   word of the game's heap it writes, the common resource's stage pointer). Before, they stayed in the game's variables
+   from View 2's start to its end: in the 4-copy session with rollback (part 225) a rollback put back a blank saved before
+   View 2 started (or before a stage swap of the map select), the module pointers went back to NULL / to a stage freed
+   since, View 2's own memory (PORT_HOST) did not go back, and the next drawing crashed (the user, 2026-11-24: "toqué
+   select 2 veces y se crasheó" = OrbitCam_Update with gOrbitCam NULL; "cuando quise cambiar de fila en el selector de
+   mapa" = BtlStage_GetLightVecB with gBtlStage NULL). Now between View 2's calls the game's variables hold the game's
+   own values only, whatever a rollback puts back. Learning (comparing every byte) on the set-up, the frame's step and
+   the end; the drawing only swaps (what it writes for the picture, e.g. the frame's draw lists, must stay). Order: the
+   game's values are kept before the generator is swapped in, and put back after it is swapped out. */
+extern void Port_GameOwnReset(void);
+extern void Port_GameOwnIn(s32 learn);
+extern void Port_GameOwnOut(s32 learn, const char *what);
+static u32 sV4GResMine V4_HOST;
+static s32 sV4GResOwn V4_HOST;
+static u32 sV4GResGame V4_HOST;
+
+static void V4_GameIn(s32 learn) {
+    Port_GameOwnIn(learn);
+    if (gCommonRes != NULL) {
+        u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
+        sV4GResGame = *res;
+        if (sV4GResOwn) {
+            *res = sV4GResMine;
+        }
+    }
+}
+
+static void V4_GameOut(s32 learn, const char *what) {
+    if (gCommonRes != NULL) {
+        u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
+        if (sV4GResOwn || *res != sV4GResGame) {
+            sV4GResMine = *res;
+            sV4GResOwn = 1;
+            *res = sV4GResGame;
+        }
+    }
+    Port_GameOwnOut(learn, what);
+}
+
+static void V4_GameForget(void) {
+    Port_GameOwnReset();
+    sV4GResOwn = 0;
+}
+
 s32 Port_View4SelBegin(s32 me, s32 trace) {
     s32 r;
-    V4_RAND_IN();
-    r = V4_SelBegin(me, trace);
-    V4_RAND_OUT();
+    V4_GameForget(); /* (nothing of an earlier View 2) */
+    V4_GameIn(1);
+    {
+        V4_RAND_IN();
+        r = V4_SelBegin(me, trace);
+        V4_RAND_OUT();
+    }
+    V4_GameOut(1, "start");
+    if (!r) {
+        V4_GameForget();
+    }
     return r;
 }
 
 void Port_View4SelEnd(s32 trace) {
-    V4_RAND_IN();
-    V4_SelEnd(trace);
-    V4_RAND_OUT();
+    V4_GameIn(1);
+    {
+        V4_RAND_IN();
+        V4_SelEnd(trace);
+        V4_RAND_OUT();
+    }
+    V4_GameOut(1, "end");
+    V4_GameForget(); /* (View 2 is over: the game's values are in, its own are dropped) */
 }
 
 void Port_View4SelFrame(f32 turn) {
-    V4_RAND_IN();
-    V4_SelFrame(turn);
-    V4_RAND_OUT();
+    V4_GameIn(1);
+    {
+        V4_RAND_IN();
+        V4_SelFrame(turn);
+        V4_RAND_OUT();
+    }
+    V4_GameOut(1, "frame");
 }
 
 void Port_View4SelDraw(void) {
-    V4_RAND_IN();
-    V4_SelDraw();
-    V4_RAND_OUT();
+    V4_GameIn(0);
+    {
+        V4_RAND_IN();
+        V4_SelDraw();
+        V4_RAND_OUT();
+    }
+    V4_GameOut(0, "draw");
 }
 
 /* (testing) What quadrant q shows: its character (-1 none) and look; the loads so far. */

@@ -727,6 +727,13 @@ static struct {
     s32 testEvery, testStart, testFrames, testLook; /* BT3_SEL_V2_TEST (testing) */
     s32 starts, loadsWas;
 } sTsV2 TS_HOST;
+/* (part 231) port/src/gs/state.c: this blank is being run again (a rollback of the session with rollback, part 225; the
+   BT3_SYNCTEST / BT3_TEST_ROLLBACK passes), without picture or sound. View 2 is presentation of this copy only and its
+   state is the port's (sTsV2 and the viewer's: not put back by a rollback), so it runs ONLY in a blank's real run: no
+   SELECT read, no start / end, no loader step, no stage swap and no drawing in a blank run again. Before, a blank run again
+   read the same SELECT press a second time and switched the view back (the user's log: "SELECT: View 2 (frame 314)",
+   "View 1 (frame 316)" within one blank), and the viewer's loader stepped twice. */
+extern int gPortResim;
 static void TeamSel_PortV2Init(void);
 static void TeamSel_PortV2Between(void);
 static void TeamSel_PortV2Frame(void);
@@ -2008,7 +2015,7 @@ void TeamSel_Draw(void) {
     s32 v2 = TeamSel_PortV2Shown();
     extern void Port_View4SelDraw(void);
 
-    if (v2) {
+    if (v2 && !gPortResim) { /* (part 231: not in a blank run again, see sTsV2) */
         Port_View4SelDraw();
     }
 #endif
@@ -4187,7 +4194,7 @@ s32 TeamSel_Run(s32 section) {
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
 #ifdef PORT
-        if (sTsV2.avail) {
+        if (sTsV2.avail && !gPortResim) {
             TeamSel_PortV2Between(); /* (part 215: View 2's viewer started / ended between two frames) */
         }
 #endif
@@ -4208,7 +4215,7 @@ s32 TeamSel_Run(s32 section) {
         if (!(gProgress->flags & MPROG_FREEZE)) {
             TeamSel_Update();
 #ifdef PORT
-            if (sTsV2.avail) {
+            if (sTsV2.avail && !gPortResim) {
                 TeamSel_PortV2Frame(); /* (part 215: SELECT, the models each quadrant asks for, the loader) */
             }
 #endif
