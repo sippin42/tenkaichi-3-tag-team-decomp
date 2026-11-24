@@ -1300,7 +1300,8 @@ void Port_RollTest(unsigned vblank) {
     if (resim && vblank >= live) {
         resim = 0; /* caught up: this blank is the present again */
     }
-    if (!resim && vblank >= from + (unsigned)depth && (vblank - from) % (unsigned)every == 0 && sRolls >= depth) {
+    if (!resim && vblank != live && vblank >= from + (unsigned)depth && (vblank - from) % (unsigned)every == 0 &&
+        sRolls >= depth) { /* (vblank != live: the blank that was caught up to goes on for real, it is not undone again) */
         live = vblank;
         resim = 1;
         rolls++;
