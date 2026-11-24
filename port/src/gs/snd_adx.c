@@ -74,7 +74,12 @@ static int by_ticks(void) {
     }
     /* (part 174) with the TAS tools on, always counted in blanks: waiting for a voice line (the intro, the win talk)
        takes the same blanks on every machine and in every new try from a loaded state */
-    return on || Port_NetSession() || PortTas_On();
+    /* (part 225) and in a session of 4 copies (BT3_NET_PEERS=4): there it was the sound device's own progress, so a
+       copy waited for the fight's lead-in voice a blank or two longer or shorter than another (wall clock: Windows,
+       with sound) and the fight began at another blank on each copy (the split p221 found); a rollback's blanks run
+       again would also ask it again at another time */
+    extern int Port_NetMeshCopies(void); /* net.c */
+    return on || Port_NetSession() || PortTas_On() || Port_NetMeshCopies() != 0;
 }
 
 /* The length of an ADX file in vertical blanks (59.94 a second), -1 if it loops, 0 if it cannot be read. */
