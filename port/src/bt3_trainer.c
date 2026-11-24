@@ -379,10 +379,22 @@ void Bt3Trainer_Tick(void *chr) {
     }
 }
 
+/* (part 226, the user: "saquemos los avisos esos de arriba y abajo que están por encima que quedan feos, los que te dicen
+   los ticks y demás") The two testing lines over the picture (this one and PortTrainer_Status) are drawn only with
+   BT3_TRAINER_LINES=1 (testing); their stdout lines are unchanged. */
+static int lines_on(void) {
+    static int on = -1;
+    extern int atoi(const char *);
+    if (on < 0) {
+        on = getenv("BT3_TRAINER_LINES") != NULL && atoi(getenv("BT3_TRAINER_LINES")) == 1;
+    }
+    return on;
+}
+
 int PortTrainer_Text(char *out, int size) {
     static int seen, frames;
     int g;
-    if (sOn != 1 || sGen == 0 || size <= 0) {
+    if (!lines_on() || sOn != 1 || sGen == 0 || size <= 0) {
         return 0;
     }
     g = sGen;
@@ -544,6 +556,10 @@ static const char *sMenuTech;  /* the technique's id of the menu's table (the pa
 static int sWant;              /* a mode asked by the page's buttons (SC_TRY / SC_WATCH), taken at the next tick's top */
 static int sWantExit;          /* the page's Triangle: leave the fight for the technique list, at the next tick's top */
 static int sWantForce;         /* (part 223) sWant restarts the loop even in the same mode (TRY's pause: "Reset standing position") */
+static unsigned int sSwallow;  /* (part 226) pad 0's buttons (the read's bits) held when the practice started: up for the game until let go */
+static int sSwallowArm;        /* (part 226) take the buttons held at the next read as sSwallow (after the pause's restart) */
+static int sUiSePending;       /* (part 226) the page's Cross: its "confirm" sound once the practice's loop is put back */
+extern void PortSe_PlayUi(int id); /* (part 226) gs/snd_se.c: a menu sound of the game's system bank, heard over the page's silence */
 static int sHideShown;         /* PortTrainer_HideFrame: the page's first picture was shown */
 static const int kMenuBox[4] = {264, 28, 232, 203}; /* (B1's tested box: 45 % of the width, top right, question 6 (a)) */
 
@@ -948,6 +964,10 @@ static void after_load(void) {
     PortSe_SlotBack(sSnapSe);
     Bt3TtRec_TrainerLoaded();
     cycle_begin();
+    if (sUiSePending) { /* (part 226) the page's Cross: the "confirm" sound, now that the voices are put back */
+        sUiSePending = 0;
+        PortSe_PlayUi(1);
+    }
     snprintf(text, sizeof text, "%s cycle %d starts at clip tick %d (fight frame %d); restore %u us", mode_name(), sCycle,
              gBt3TrainerState.tick, BtlChar_GetFrame(), (unsigned)((SDL_GetTicksNS() - sLoadT0) / 1000u));
     sc_say(text);
@@ -1519,6 +1539,9 @@ static void sc_reset(void) {
     sShowTick = sShowCycle = 0;
     sWant = 0;
     sWantExit = 0;
+    sSwallow = 0;
+    sSwallowArm = 0;
+    sUiSePending = 0;
     sHideShown = 0;
     sMenuOn = sMenuPage = 0;
     sMenuTech = NULL;
@@ -1592,12 +1615,32 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
         unsigned int now = ~((unsigned int)data[0] | (unsigned int)data[1] << 8) & 0xFFFFu, edge = now & ~prev;
         prev = now;
         if (sMode == SC_WATCH && (edge & RAW_TRIANGLE)) {
+            if (!sWantExit) {
+                PortSe_PlayUi(2); /* (part 226: the game's "back" sound, as the training list's Triangle) */
+            }
             sWantExit = 1;
-        } else if (sMode == SC_WATCH && (edge & RAW_CROSS) && sSnapTaken) {
+        } else if (sMode == SC_WATCH && (edge & RAW_CROSS) && sSnapTaken && sWant != SC_TRY) {
             sWant = SC_TRY;
+            sSwallow = now;  /* (part 226: the Cross that starts the practice, and whatever is held with it, is not the
+                                fight's: kept from fighter 0 until it is let go) */
+            sUiSePending = 1; /* (part 226: the game's "confirm" sound, played once the practice's loop is in place) */
         }
         /* (part 223, the user: "no volvamos con triángulo directamente": in TRY Triangle is the fight's again; the
            pause's two entries lead out, Bt3Trainer_TryPause) */
+        if (sMode == SC_TRY) {
+            if (sSwallowArm) { /* (the pause's "Reset standing position": its confirming press likewise) */
+                sSwallowArm = 0;
+                sSwallow = now;
+            }
+            sSwallow &= now; /* (a button let go is the fight's again) */
+        }
+    }
+    if (sMode == SC_TRY && sSwallow != 0 && socket == 0) {
+        /* (part 226, the user: "esa X no debería tomarla como que estoy moviendo algo, luego de esa X se deben tomar los
+           inputs") the buttons held when the practice (re)started read as up for the game until released: a filter of
+           the menu's own presses on what the game reads, only in the practice (the clip's WATCH does not read the pad) */
+        data[0] |= (unsigned char)(sSwallow & 0xFF);
+        data[1] |= (unsigned char)(sSwallow >> 8);
     }
     if (sMode == SC_WATCH && box_asked()) {
         data[0] = data[1] = 0xFF; /* (an idle controller, as plat_stub.c gives one) */
@@ -1630,14 +1673,26 @@ void Bt3Trainer_TryRestart(void) {
     if (Bt3Trainer_TryPause() && !gPortResim) {
         sWant = SC_TRY;
         sWantForce = 1;
+        sSwallowArm = 1; /* (part 226: the confirming press is not the fight's) */
     }
 }
 
 /* (request 5) The practice's last verdict was OK, `*age` ticks ago (the fight's frames since its contact); 0 when the
    current cycle has no OK. Read only (drawing). */
+int Bt3Trainer_TryVerdict(int *kind, int *age);
 int Bt3Trainer_TryOk(int *age) {
-    if (!Bt3Trainer_TryPause() || sVerdictSeq == sCycleSeq || sVerdict[0] != 0) {
+    int kind = -1;
+    return Bt3Trainer_TryVerdict(&kind, age) && kind == 0;
+}
+
+/* (part 226) The practice cycle's last verdict: 1 with its kind (0 OK, 1 EARLY, 2 LATE, 3 LOCKOUT, 4 FREEZE) and `*age`
+   ticks since its contact; 0 when this cycle has none. Read only (drawing). */
+int Bt3Trainer_TryVerdict(int *kind, int *age) {
+    if (!Bt3Trainer_TryPause() || sVerdictSeq == sCycleSeq) {
         return 0;
+    }
+    if (kind != NULL) {
+        *kind = sVerdict[0];
     }
     if (age != NULL) {
         *age = BtlChar_GetFrame() - sVerdict[3];
@@ -1670,7 +1725,7 @@ int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo) {
 
 /* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */
 int PortTrainer_Shown(void) {
-    return sMode != SC_OFF || (sOn == 1 && sGen != 0);
+    return lines_on() && (sMode != SC_OFF || (sOn == 1 && sGen != 0)); /* (part 226: only with BT3_TRAINER_LINES=1) */
 }
 
 int PortTrainer_DevKey(void) {
@@ -1688,7 +1743,7 @@ int PortTrainer_Status(char *out, int size) {
     unsigned int b = 0;
     unsigned char st[2] = {0x7F, 0x7F};
     int n, k;
-    if (size <= 0 || (sMode != SC_WATCH && sMode != SC_TRY && sMode != SC_REC)) {
+    if (!lines_on() || size <= 0 || (sMode != SC_WATCH && sMode != SC_TRY && sMode != SC_REC)) {
         return 0;
     }
     if (sMode == SC_REC) {

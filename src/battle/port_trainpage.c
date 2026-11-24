@@ -653,6 +653,7 @@ void PortTrainPage_Frame(s32 split, s32 bx, s32 by, s32 bw, s32 bh) {
 
 /* ============================================================================================ the practice (part 223) */
 extern int Bt3Trainer_TryOk(int *age);
+extern int Bt3Trainer_TryVerdict(int *kind, int *age);
 extern int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
 
 #define TP_CUE_LEAD 30  /* the cue shows this many ticks (1 s) before the demo's press */
@@ -668,10 +669,14 @@ extern int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
    - (request 5) bottom right, after an OK of the validator in this cycle, "Success!" for TP_OK_TICKS ticks. */
 void PortTrainPage_TryFrame(void) {
     unsigned int cue = 0;
-    s32 to = 0, age = 0, font, showCue, ok;
+    s32 to = 0, age = 0, kind = -1, font, showCue, ok, miss;
     showCue = Bt3Trainer_TryCue(&cue, &to) && to <= TP_CUE_LEAD && to > -TP_CUE_LIT;
-    ok = Bt3Trainer_TryOk(&age) && age >= 0 && age < TP_OK_TICKS;
-    if (!showCue && !ok) {
+    ok = Bt3Trainer_TryVerdict(&kind, &age) && age >= 0 && age < TP_OK_TICKS;
+    /* (part 226) EARLY, and LOCKOUT (a press while an earlier one still locks the window: also too early), read
+       "Too early"; LATE "Too late"; FREEZE (the trainee could not act) nothing */
+    miss = ok && (kind == 1 || kind == 3) ? 1 : ok && kind == 2 ? 2 : 0;
+    ok = ok && kind == 0;
+    if (!showCue && !ok && !miss) {
         return;
     }
     sTpLines = 0;
@@ -700,16 +705,25 @@ void PortTrainPage_TryFrame(void) {
             Font_PrintAt(28, lit ? 386 : 390, row);
         }
     }
-    if (ok) {
-        const char *s = PortTrn_Text("success");
-        u16 *t = TpStr(s, TP_STR);
+    if (ok || miss) {
+        /* (part 226, the user: "con la fuente del juego (la dejavu sans condensed)" / "cambiemos la fuente del success")
+           "Success!" bottom right and "Too early" / "Too late" at the left above the cue: the game's text printer at the
+           page texts' size, which the port draws with its Dialogue / UI font (fonts.tsv: DejaVu Sans Condensed), plain
+           colours (no gradient); fading out over the last 10 ticks */
+        u16 *t = TpStr(PortTrn_Text(ok ? "success" : miss == 1 ? "too_early" : "too_late"), TP_STR);
+        s32 a = age > TP_OK_TICKS - 10 ? (TP_OK_TICKS - age) * 0x80 / 10 : 0x80;
         Font_SetAlign(0);
-        Font_SetScaleXY(1.1f, 1.1f);
-        Font_SetColorRGBA(0xFF, 0xEC, 0x40, age > TP_OK_TICKS - 10 ? (TP_OK_TICKS - age) * 0x80 / 10 : 0x80);
-        Font_SetColor2RGBA(0xFF, 0x94, 0x30, 0x80);
-        Font_SetShadowColorRGBA(0x5C, 0x24, 0x08, 0x60);
+        Font_SetScaleXY(0.85f, 0.85f);
+        if (ok) {
+            Font_SetColorRGBA(0xFF, 0xF7, 0x0F, a); /* (the pause cursor's yellow) */
+            Font_SetColor2RGBA(0xFF, 0xF7, 0x0F, a);
+        } else {
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, a); /* (the page's white) */
+            Font_SetColor2RGBA(0xFF, 0xFF, 0xFF, a);
+        }
+        Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, a / 2);
         if (t != NULL) {
-            Font_PrintAt(484 - Font_GetWidth(t), 384, t);
+            Font_PrintAt(ok ? 484 - Font_GetWidth(t) : 28, ok ? 388 : 356, t);
         }
     }
     Font_PopStyle();

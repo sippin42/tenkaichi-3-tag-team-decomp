@@ -115,6 +115,7 @@ int PortTrainer_NoNotice(void);
 int Bt3Trainer_TryPause(void);
 void Bt3Trainer_TryRestart(void);
 int Bt3Trainer_TryOk(int *age);
+int Bt3Trainer_TryVerdict(int *kind, int *age); /* (part 226) */
 int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
 void PortTrainer_PadGate(int socket, unsigned char *data);
 

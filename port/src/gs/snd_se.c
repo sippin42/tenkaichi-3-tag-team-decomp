@@ -55,7 +55,8 @@ static float se_gain(void) {
    they take effect with the next sound. */
 extern int gPortSePercent, gPortVoicePercent, gPortStagePercent;
 extern int PortTrainer_Quiet(void); /* (part 220) a training technique's page is silent (bt3_trainer.c): gain 0 */
-#define SE_GAIN(slot) (PortTrainer_Quiet() ? 0.0f : se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) >= 4 ? gPortVoicePercent : gPortSePercent) / 100.0f)
+static int sUiSe; /* (part 226) PortSe_PlayUi: this sound is heard over a training page's silence */
+#define SE_GAIN(slot) (PortTrainer_Quiet() && !sUiSe ? 0.0f : se_gain() * (float)((slot) == 3 ? gPortStagePercent : (slot) >= 4 ? gPortVoicePercent : gPortSePercent) / 100.0f)
 
 typedef struct Bank {
     int set;
@@ -564,6 +565,18 @@ static struct { uint64_t hash; uint8_t *mem; int refs; } sSePool[SE_POOL];
 typedef struct SeSlotKept { Bank banks[SE_BANKS]; uint64_t hash; int pool; } SeSlotKept;
 
 /* Returns the bytes newly copied for it (0 when its memory was kept already). */
+/* (part 226, the user: "agreguemos los sonidos al tocar la X o el triángulo dentro del menú con la repetición y la
+   explicación") Effect `id` of the system bank (bank mask 1: 1 = confirm, 2 = back, as the menus play them), at the
+   game's menu volume, centred, started here and now: the page's own buttons (port/src/bt3_trainer.c). Only what is
+   heard: nothing of the game asks for it or knows of it; heard even while the page is silent. */
+void PortSe_PlayUi(int id) {
+    if (sStream != NULL) { SDL_LockAudioStream(sStream); }
+    sUiSe = 1;
+    play(1, id, 0x40, 64, 0, -1);
+    sUiSe = 0;
+    if (sStream != NULL) { SDL_UnlockAudioStream(sStream); }
+}
+
 size_t PortSe_SlotKeep(void **kept) {
     SeSlotKept *k;
     uint64_t h;

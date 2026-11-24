@@ -88,6 +88,8 @@ enum {
     TRN_TX_PAGE_BACK,
     TRN_TX_PAUSE_BACK,
     TRN_TX_SUCCESS,
+    TRN_TX_EARLY, /* (part 226) */
+    TRN_TX_LATE,
     TRN_TX_COUNT
 };
 
@@ -134,6 +136,8 @@ static const struct {
     {TRN_TX_PAGE_BACK, "page_back", "Back", NULL},
     {TRN_TX_PAUSE_BACK, "pause_back", "Return to Training Menu", NULL},
     {TRN_TX_SUCCESS, "success", "Success!", NULL},
+    {TRN_TX_EARLY, "too_early", "Too early", NULL},
+    {TRN_TX_LATE, "too_late", "Too late", NULL},
 };
 
 static s32 sTrnLang = -1; /* 0 English, 1 Spanish */
@@ -208,6 +212,7 @@ static s32 sTrnPortLine;             /* the message window shows our line */
 static s32 sTrnTrace = -1;
 static s32 sTrnEmpty = -2;           /* (testing) folder shown empty */
 static s32 sTrnInputSeen;            /* (testing trace) the movie took input once on this screen */
+static s32 sTrnHeldBack;           /* (part 226) the buttons held when the list came back are ignored until let go */
 
 static s32 TrnTrace(void) {
     if (sTrnTrace < 0) {
@@ -294,6 +299,7 @@ void PortTrn_Started(void) {
                (int)gTrain->level, gPortVBlanks, (Port_PadPlayPos() - 16) / 72, (int)Heap_GetUsedSize(),
                (int)Heap_GetFreeSize(), 10);
     }
+    sTrnHeldBack = back; /* (part 226) back from a technique's fight: buttons still held from it are not the list's */
     if (back && gTrain->level == TRAIN_LV_TOP) {
         sTrnOpen = TRN_LIST_UP;
         if (TrnTrace()) {
@@ -310,6 +316,12 @@ s32 PortTrn_Input(void) {
         extern unsigned gPortVBlanks; extern long Port_PadPlayPos(void);
         sTrnInputSeen = 1;
         printf("bt3: trainmenu: the screen takes input (level %d, blank %u, pad frame %ld)%c", (int)gTrain->level, gPortVBlanks, (Port_PadPlayPos() - 16) / 72, 10);
+    }
+    if (sTrnHeldBack) { /* (part 226, the user: what was pressed on the page or in the pause must not reach the list) */
+        if (pad->gameHeld & (PADG_CROSS | PADG_TRIANGLE | PADG_START)) {
+            return sTrnOpen != TRN_CLOSED;
+        }
+        sTrnHeldBack = 0;
     }
     if (sTrnOpen == TRN_CLOSED) {
         if (gTrain->level != TRAIN_LV_TOP || !(pad->gamePressed & PADG_SQUARE)) {
