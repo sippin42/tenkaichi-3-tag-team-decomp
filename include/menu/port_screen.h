@@ -32,6 +32,7 @@ void PortLanguage_Run(void); /* first boot: native language choice before partit
 u32 Ps_Rgba(s32 r, s32 g, s32 b, s32 a);
 void Ps_ScreenQuad(f32 x0, f32 y0, f32 x1, f32 y1, f32 x2, f32 y2, f32 x3, f32 y3, u32 c0, u32 c1, u32 c2, u32 c3);
 void Ps_Copy(char *dst, const char *src, s32 max);
+void Ps_CopyRaw(char *dst, const char *src, s32 max); /* (part 230) never translated: clip / setting names, typed or network text */
 void Ps_Cat(char *dst, const char *src, s32 max);
 s32 Ps_Len(const char *s);
 s32 Ps_Move(s32 *cur, s32 count);

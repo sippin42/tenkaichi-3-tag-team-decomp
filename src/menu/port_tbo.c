@@ -4,7 +4,12 @@
 #include "sys/save.h"
 
 #ifdef PORT
+#include "../../port/src/port_host.h"
 /*
+ * (part 230) Every buffer here that holds a line in this PC's language (built for drawing, for the game's box or for
+ * the screen reader) is PORT_HOST: not the game's state, which must be the same whatever language each player has.
+ * What a player typed and what the network sent are copied with Ps_CopyRaw (never translated).
+ *
  * PC only: "Tenkaichi Budokai Online", the main menu's item 11 (menu_a.c). The port's screen mode (port_screen.c)
  * runs this screen. Its own look for online play, after the mockups of online_design: every picture, piece,
  * letter and button is its own (tbo/ui/*.png, drawn by the renderer at full resolution; see "the pictures" below).
@@ -337,10 +342,10 @@ typedef struct TboScreen {
     s32 leaving;
     s32 train;          /* it is left for the Ultimate Training, the search still on */
     s32 note;
-    char noteLine[96];
+    char noteLine[96];   /* (unused since part 230: sTbNoteLine, PORT_HOST; kept so the heap layout stays) */
     s32 say;            /* frames left of a longer line in the hosts' box (why a search failed: Tb_Say) */
     s32 oldTold;        /* the hosts said that this release is below the service's minimum */
-    char sayLine[256];
+    char sayLine[256];   /* (unused since part 230: sTbSayLine) */
     s32 hubCur;
     f32 hubY;           /* where the hub's cursor plate is drawn: it glides */
     /* the rules a new lobby begins with: the last ones its owner set on a lobby's page (kept in the settings) */
@@ -415,8 +420,8 @@ static f32 Tb_Beat(s32 period);
 /* A format with a number in it ("%d FRAME") in the chosen language, for sprintf (the translation file's line keeps
    its %d slots, or it is not used: port/src/gs/menu_translation.c). */
 static char *Tb_Fmt(char *format) {
-    static char buf[4][160];
-    static s32 k;
+    static char buf[4][160] PORT_HOST;
+    static s32 k PORT_HOST;
     extern int Port_TrLine(const char *original, char *out, int size);
 
     k = (k + 1) & 3;
@@ -468,14 +473,19 @@ static f32 Tb_In(s32 delay) {
     return 1.0f - t * t * t;
 }
 
+/* (part 230) the note's and the hosts' long line in this PC's language: PORT_HOST (the screen's noteLine / sayLine,
+   in the game's heap, are no longer used) */
+static char sTbNoteLine[96] PORT_HOST;
+static char sTbSayLine[256] PORT_HOST;
+
 static void Tb_Note(char *line) {
-    Ps_Copy(sTb->noteLine, line, 96);
+    Ps_Copy(sTbNoteLine, line, 96);
     sTb->note = 150;
 }
 
 /* A line too long for a note (the network's reasons, gs/net.c): the hosts say it in their box for ten seconds. */
 static void Tb_Say(const char *line) {
-    Ps_Copy(sTb->sayLine, line, 256);
+    Ps_Copy(sTbSayLine, line, 256);
     sTb->say = line[0] != 0 ? 600 : 0;
 }
 
@@ -630,7 +640,7 @@ static s32 Tb_AddrSplit(char *where, s32 *port) {
             colon = k;
         }
     }
-    Ps_Copy(where, sTb->addr, ADDR_LEN + 1);
+    Ps_CopyRaw(where, sTb->addr, ADDR_LEN + 1);
     *port = ADDR_PORT;
     if (colon >= 0) {
         s32 n = 0;
@@ -776,8 +786,8 @@ static void Tb_WaitUpdate(s32 live) {
 
 /* ---------------------------------------------------------------------------------------------- Train While Waiting */
 static char *Tb_Fighter(s32 chara) {
-    static char name[TB_FIGHTERS][48];
-    static u8 got[TB_FIGHTERS];
+    static char name[TB_FIGHTERS][48] PORT_HOST;
+    static u8 got[TB_FIGHTERS] PORT_HOST;
 
     if (chara < 0 || chara >= TB_FIGHTERS) {
         return "-";
@@ -832,7 +842,7 @@ static void Tb_SparUpdate(s32 live) {
             sTbBgKind = sTb->host;
             sTbBgQueue = sTb->queue;
             sTbBgFrames = sTb->frames - sTb->waitFrom;
-            Ps_Copy(sTbBgCode, sTb->code, CODE_LEN + 1);
+            Ps_CopyRaw(sTbBgCode, sTb->code, CODE_LEN + 1);
             sTb->train = 1;
             sTb->leaving = 1;
             ColorFade_StartOut(0, 0, 0, 0x14);
@@ -1328,7 +1338,7 @@ static void Tb_ProfileUpdate(s32 live) {
     Ps_Move(&sTb->prCur, PR_COUNT);
     if ((pad->gamePressed & PADG_CROSS) && sTb->prCur == PR_NAME) {
         Snd_PlaySe(1, 1);
-        Ps_Copy(sTb->typed, Port_NetNameGet(), 20);
+        Ps_CopyRaw(sTb->typed, Port_NetNameGet(), 20);
         sTb->typedLen = Ps_Len(sTb->typed);
         Tb_SetMode(TB_NAME);
         sTb->keyRow = 0;
@@ -1578,7 +1588,7 @@ static void Tb_CreateValue(char *out, s32 i) {
 }
 
 static void Tb_DrawCreateText(void) {
-    static char value[CR_COUNT][32];
+    static char value[CR_COUNT][32] PORT_HOST;
     char **label = sTbCreateLabel;
     s32 i;
 
@@ -1633,9 +1643,9 @@ static void Tb_DrawAddr(void) {
 }
 
 static void Tb_DrawAddrText(void) {
-    static char line[ADDR_LEN + 2];
+    static char line[ADDR_LEN + 2] PORT_HOST;
 
-    Ps_Copy(line, sTb->addr, ADDR_LEN + 2);
+    Ps_CopyRaw(line, sTb->addr, ADDR_LEN + 2);
     Ps_Cat(line, (sTb->frames / 16) & 1 ? "_" : " ", ADDR_LEN + 2);
     if (sTb->addrLen == 0 && (sTb->frames / 16) & 1) {
         Ps_Text(38.0f, Ps_TextTop(82.0f, 0.5f), "THE OWNER'S ADDRESS:PORT", 0.5f, 290.0f, 4);
@@ -1668,7 +1678,7 @@ static void Tb_Upper(char *out, const char *text, s32 size) {
 }
 
 static void Tb_DrawWaitText(void) {
-    static char line[96], region[64];
+    static char line[96] PORT_HOST, region[64] PORT_HOST;
     s32 secs = (sTb->frames - sTb->waitFrom) / 60;
     if (sTb->host == 2) {
         s32 n = Port_LobbyQueueWaiting(sTb->queue);
@@ -1732,7 +1742,7 @@ static void Tb_DrawBlock(void) {
 }
 
 static void Tb_DrawBlockText(void) {
-    static char parts[96];
+    static char parts[96] PORT_HOST;
     const char *t = Port_DataFingerprintText();
     const char *m = t;
     s32 n;
@@ -1766,12 +1776,12 @@ static void Tb_DrawBlockText(void) {
 
 /* The name's window: over everything else on the screen (drawn last). */
 static void Tb_DrawName(void) {
-    static char line[40];
+    static char line[40] PORT_HOST;
 
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 62.0f, 448.0f, 340.0f, 0x80);
     Ps_Text(84.0f, 70.0f, "TYPE YOUR NAME", 0.6f, 0.0f, 2);
     Ps_Pill(TBO_KIT_BAR, 84.0f, 94.0f, 428.0f, 124.0f, 0x80);
-    Ps_Copy(line, sTb->typed, 40);
+    Ps_CopyRaw(line, sTb->typed, 40);
     Ps_Cat(line, (sTb->frames / 16) & 1 ? "_" : " ", 40);
     Ps_Text(100.0f, 97.0f, line, 0.86f, 310.0f, 1);
     Tb_Keypad(94.0f, 134.0f, NAME_ROWS, sTbNameKeys[sTb->lower], sTbNameBtn, 4, 34.0f);
@@ -1784,7 +1794,7 @@ static void Tb_DrawSpar(void) {
 }
 
 static void Tb_DrawSparText(void) {
-    static char line[64];
+    static char line[64] PORT_HOST;
     s32 secs = (sTb->frames - sTb->waitFrom) / 60;
 
     Ps_Text(26.0f, 76.0f, "SPARRING AT THE TOURNAMENT", 0.6f, 270.0f, 2);
@@ -1809,7 +1819,7 @@ static void Tb_DrawQuick(void) {
 }
 
 static void Tb_DrawQuickText(void) {
-    static char line[128];
+    static char line[128] PORT_HOST;
     s32 q;
 
     Ps_Text(26.0f, 76.0f, "PICK YOUR BATTLE", 0.62f, 0.0f, 2);
@@ -1848,11 +1858,11 @@ static void Tb_DrawProfile(void) {
 }
 
 static void Tb_DrawProfileText(void) {
-    static char value[PR_COUNT][32];
+    static char value[PR_COUNT][32] PORT_HOST;
     static char *label[PR_COUNT] = {"Name"};
     s32 i;
 
-    Ps_Copy(value[PR_NAME], Port_NetNameGet(), 32);
+    Ps_CopyRaw(value[PR_NAME], Port_NetNameGet(), 32);
     Ps_Text(26.0f, 76.0f, "PLAYER CARD", 0.62f, 0.0f, 2);
     for (i = 0; i < PR_COUNT; i++) {
         f32 y = 110.0f + 34.0f * (f32)i;
@@ -2741,7 +2751,7 @@ static void Tb_DrawLobby(void) {
 }
 
 static void Tb_DrawLobbyText(void) {
-    static char line[96];
+    static char line[96] PORT_HOST;
     PortLobbyView *v = &sTbLv;
     s32 i;
     s32 k;
@@ -2859,7 +2869,7 @@ static void Tb_DrawLobbyText(void) {
    and the chat's keypad. */
 #define TB_MSG_NOTE 0.88f /* a window's explanation, smaller than its heading (Ps_Heading 0.9) */
 static void Tb_MsgLines(f32 x, f32 y, f32 width, const char *text, s32 maxLines) {
-    static char part[160];
+    static char part[160] PORT_HOST;
     s32 at = 0;
     s32 lines = 0;
 
@@ -2891,7 +2901,7 @@ static void Tb_MsgLines(f32 x, f32 y, f32 width, const char *text, s32 maxLines)
 
 static void Tb_DrawLobbyWin(void) {
     PortLobbyView *v = &sTbLv;
-    static char line[256];
+    static char line[256] PORT_HOST;
     s32 i;
 
 
@@ -2948,13 +2958,13 @@ static void Tb_DrawLobbyWin(void) {
         Ps_SetShift(0.0f);
     }
     if (sTb->lbChat) { /* the name's keypad, for a line to everyone */
-        static char typed[TB_CHAT_MAX + 2];
+        static char typed[TB_CHAT_MAX + 2] PORT_HOST;
         s32 from = 0;
 
         Ps_Panel(TBO_KIT_WINDOW, 64.0f, 62.0f, 448.0f, 340.0f, 0x80);
         Ps_Text(84.0f, 70.0f, "SAY SOMETHING TO THE LOBBY", 0.6f, 340.0f, 2);
         Ps_Pill(TBO_KIT_BAR, 84.0f, 94.0f, 428.0f, 124.0f, 0x80);
-        Ps_Copy(typed, sTb->chat, TB_CHAT_MAX + 2);
+        Ps_CopyRaw(typed, sTb->chat, TB_CHAT_MAX + 2);
         Ps_Cat(typed, (sTb->frames / 16) & 1 ? "_" : " ", TB_CHAT_MAX + 2);
         while (typed[from] != 0 && Ps_TextWidth(typed + from, 0.66f) > 312.0f) { /* (the end of a long line) */
             from++;
@@ -2968,9 +2978,9 @@ static void Tb_DrawLobbyWin(void) {
    at the bottom, each cut to one line. NULL while nothing has (the hosts' hint then: Tb_Help). In the game's text,
    as Tb_BoxLine makes it; another buffer for another content (the screen reader tells lines apart by that). */
 static u16 *Tb_LobbyBox(void) {
-    static u16 buf[2][TB_BOX_LINE];
-    static unsigned saidTotal = 0xFFFFFFFF;
-    static s32 cur;
+    static u16 buf[2][TB_BOX_LINE] PORT_HOST;
+    static unsigned saidTotal PORT_HOST = 0xFFFFFFFF;
+    static s32 cur PORT_HOST;
     PortLobbyView *v = &sTbLv;
     s32 n = 1;
     s32 room = MsgWin_PortLineRoom(400);
@@ -2990,14 +3000,14 @@ static u16 *Tb_LobbyBox(void) {
     out[0] = 0xFEFF;
     out[1] = 0;
     for (e = v->logCount > 3 ? v->logCount - 3 : 0; e < v->logCount; e++) {
-        static char text[224];
+        static char text[224] PORT_HOST;
         s32 start;
         s32 k;
 
         if (v->logName[e][0] != 0) { /* a line of chat, "Name: what was said" (what a player wrote is not translated) */
             s32 t;
 
-            Ps_Copy(text, v->logName[e], 224);
+            Ps_CopyRaw(text, v->logName[e], 224);
             Ps_Cat(text, ": ", 224);
             t = Ps_Len(text);
             for (k = 0; v->logText[e][k] != 0 && t < 222; k++) {
@@ -3042,7 +3052,7 @@ static u16 *Tb_LobbyBox(void) {
 static void Tb_KeyFocus(char *out, s32 rows, char (*keys)[KEY_COLS + 1], const TbKeyBtn *b, s32 nb);
 /* What the screen reader says the lobby's cursor is on (Tb_Speak). */
 static void Tb_LobbyFocus(char *focus, char *now) {
-    static char part[64];
+    static char part[64] PORT_HOST;
     PortLobbyView *v = &sTbLv;
     s32 i = sTb->lbPlace;
 
@@ -3056,7 +3066,7 @@ static void Tb_LobbyFocus(char *focus, char *now) {
         }
     } else if (sTb->lbChat) {
         Tb_KeyFocus(focus, NAME_ROWS, sTbNameKeys[sTb->lower], sTbNameBtn, 4);
-        Ps_Copy(now, sTb->chat, 40);
+        Ps_CopyRaw(now, sTb->chat, 40);
     } else if (sTb->lbPop == LB_POP_LEAVE) {
         Ps_Copy(focus, v->owner ? "Close the lobby? " : "Leave the lobby? ", 160);
         Ps_Cat(focus, Tb_LobbyPopItem(sTb->lbPopCur), 160);
@@ -3429,7 +3439,7 @@ static void Tb_DrawBracket(void) {
 }
 
 static void Tb_DrawBracketText(void) {
-    static char line[96];
+    static char line[96] PORT_HOST;
     PortLobbyView *v = &sTbLv;
     s32 size = v->tourSize;
     s32 focus = Tb_BrFocusMatch();
@@ -3458,7 +3468,7 @@ static void Tb_DrawBracketText(void) {
         if (e < 0) {
             Ps_Text(half ? x1 - 12.0f : x0 + 12.0f, Ps_TextTop(y, 0.5f), "BYE", 0.5f, 0.0f, 4);
         } else if (v->tourDrop[e] > 0) { /* its game fell silent: the place is held, the time left under the name */
-            static char away[48];
+            static char away[48] PORT_HOST;
 
             sprintf(away, Tb_Fmt("DISCONNECTED %d:%02d"), (int)(v->tourDrop[e] / 60), (int)(v->tourDrop[e] % 60));
             Ps_Text(half ? x1 - 12.0f : x0 + 12.0f, Ps_TextTop(y - 5.0f, 0.44f), v->tourName[e], 0.44f, x1 - x0 - 24.0f, 4);
@@ -3500,7 +3510,7 @@ static void Tb_DrawBracketText(void) {
 
 /* The box's line on the bracket page: the match on or next, and its round; the champion. */
 static char *Tb_BracketHelp(void) {
-    static char line[224];
+    static char line[224] PORT_HOST;
     PortLobbyView *v = &sTbLv;
     s32 m = Tb_BrFocusMatch();
 
@@ -3530,7 +3540,7 @@ static char *Tb_BracketHelp(void) {
     Ps_Cat(line, Tb_Fmt(Tb_BrRoundName(m)), 224);
     Ps_Cat(line, ").", 224);
     if (v->tourOn < 0 && (v->tourDrop[v->tourA[m]] > 0 || v->tourDrop[v->tourB[m]] > 0)) {
-        static char wait[96];
+        static char wait[96] PORT_HOST;
 
         Tb_Subst(wait, 96, "Waiting for %s to come back.", v->tourName[v->tourDrop[v->tourA[m]] > 0 ? v->tourA[m] : v->tourB[m]], NULL, 0);
         Ps_Cat(line, " ", 224);
@@ -3553,7 +3563,7 @@ static void Tb_BracketFocus(char *focus) {
 /* What the hosts say in the box at the foot of the screen (two lines at most). */
 static char *Tb_Help(void) {
     if (sTb->say > 0) { /* (why a search failed: Tb_Say) */
-        return sTb->sayLine;
+        return sTbSayLine;
     }
     switch (sTb->mode) {
     case TB_HUB:
@@ -3646,10 +3656,10 @@ static void Tb_KeyFocus(char *out, s32 rows, char (*keys)[KEY_COLS + 1], const T
 
 /* Once a frame, after the page's update. */
 static void Tb_Speak(void) {
-    static s32 mode = -1;
-    static char said[160];
-    static char typed[40];
-    static s32 noted;
+    static s32 mode PORT_HOST = -1;
+    static char said[160] PORT_HOST;
+    static char typed[40] PORT_HOST;
+    static s32 noted PORT_HOST;
     char focus[160];
     char part[64];
     char now[40];
@@ -3739,7 +3749,7 @@ static void Tb_Speak(void) {
         break;
     }
     if (sTb->mode != mode) {
-        static char line[224];
+        static char line[224] PORT_HOST;
 
         mode = sTb->mode;
         Ps_Copy(line, sTbTitle[mode], 224);
@@ -3749,7 +3759,7 @@ static void Tb_Speak(void) {
         Ps_Copy(said, focus, 160);
         Ps_Copy(typed, now, 40);
     } else { /* what was typed, then where the cursor went (one line: two in one blank, the second cuts the first) */
-        static char line[256];
+        static char line[256] PORT_HOST;
         s32 k;
 
         line[0] = 0;
@@ -3779,11 +3789,11 @@ static void Tb_Speak(void) {
         }
     }
     if (sTb->note > 0 && !noted) { /* a note (copied, a code that did not work ...) */
-        PortA11y_Say(sTb->noteLine, 0);
+        PortA11y_Say(sTbNoteLine, 0);
     }
     {   /* the lobby: what happened (who came, the chat) as it comes */
-        static unsigned heard;
-        static char line[200];
+        static unsigned heard PORT_HOST;
+        static char line[200] PORT_HOST;
 
         if (sTb->mode == TB_LOBBY && sTbLv.state == 2 && sTbLv.logCount > 0 && sTbLv.logTotal != heard) {
             s32 e = sTbLv.logCount - 1;
@@ -3807,10 +3817,11 @@ static void Tb_Speak(void) {
    is the game's movie, over the whole screen). Another buffer for another line (the screen reader tells them apart by
    that). NULL: no line. */
 static u16 *Tb_BoxLine(void) {
-    static u16 buf[2][TB_BOX_LINE];
-    static char said[TB_BOX_LINE];
-    static s32 cur = -1;
+    static u16 buf[2][TB_BOX_LINE] PORT_HOST;
+    static char said[512] PORT_HOST; /* (part 230) the line before its translation: a new buffer only when IT changes */
+    static s32 cur PORT_HOST = -1;
     char *say = Tb_Help();
+    char *src = say;
     u16 *out;
     s32 room;
     s32 n;
@@ -3823,19 +3834,22 @@ static u16 *Tb_BoxLine(void) {
         return NULL;
     }
     {   /* in the chosen language (its file's line for this one), as the rest of the menu */
-        static char tr[512];
+        static char tr[512] PORT_HOST;
         extern int Port_TrLine(const char *original, char *out, int size);
 
         if (Port_TrLine(say, tr, sizeof(tr))) {
             say = tr;
         }
     }
-    for (k = 0; cur >= 0 && say[k] == said[k] && say[k] != 0; k++) {
+    /* (part 230: compared before the translation, all of it: a translation longer than the box's line, cut short in
+       `said`, made a new buffer every frame, and which buffer the game's window points at then depended on the
+       language) */
+    for (k = 0; cur >= 0 && src[k] == said[k] && src[k] != 0; k++) {
     }
-    if (cur >= 0 && say[k] == said[k]) {
+    if (cur >= 0 && src[k] == said[k]) {
         return buf[cur];
     }
-    Ps_Copy(said, say, TB_BOX_LINE);
+    Ps_CopyRaw(said, src, sizeof(said));
     cur = cur == 0 ? 1 : 0;
     out = buf[cur];
     room = MsgWin_PortLineRoom(400);
@@ -4006,7 +4020,7 @@ static void Tb_DrawText(void) {
         s32 a = sTb->note > 16 ? 0x80 : sTb->note * 8;
 
         Ps_Align(1);
-        Ps_TextEx(256.0f, 330.0f, sTb->noteLine, 0.52f, 480.0f, Ps_Rgba(0xFF, 0xF8, 0xB0, a), Ps_Rgba(0xFF, 0xC8, 0x30, a), Ps_Rgba(0x5C, 0x24, 0x08, a));
+        Ps_TextEx(256.0f, 330.0f, sTbNoteLine, 0.52f, 480.0f, Ps_Rgba(0xFF, 0xF8, 0xB0, a), Ps_Rgba(0xFF, 0xC8, 0x30, a), Ps_Rgba(0x5C, 0x24, 0x08, a));
         Ps_Align(0);
     }
 }
@@ -4182,7 +4196,7 @@ s32 PortTbo_Run(void) {
 static s32 sTbSignFrames;
 
 void PortTbo_SparSign(void) {
-    static char line[64];
+    static char line[64] PORT_HOST;
     s32 secs;
 
     if (!gPortTboSpar || !Port_LobbyInBackground()) {
@@ -4219,7 +4233,7 @@ static char *sTbViewName[3] = {"PLAYER 1", "PLAYER 2", "SPLIT SCREEN"};
 /* The line over the match: who plays, the view, and how to change it and open the menu; catching up, and a
    desync, when they are. At the foot of the screen, between the two gauges. */
 static void Tb_SpecLine(void) {
-    static char line[128];
+    static char line[128] PORT_HOST;
     int st[3] = {-1, 0, 0};
     s32 known = Port_NetSpecStatus(st) != 0;
     f32 y = 382.0f;

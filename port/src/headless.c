@@ -523,6 +523,20 @@ void Port_Trace(unsigned vblanks) {
     /* (any fight, whatever started it: the battle sequence exists only while one runs, BtlSeq_Init / _Term) */
     Port_Watchdog(vblanks, gBtlSeq != NULL && gBtlSeq->state >= 2);
 
+    {   /* (part 230, testing) BT3_TEST_LANG_LOAD=1: the translation files are read at the first blank, in this thread,
+           whatever the run: a headless online run (BT3_NET_HOST / JOIN, sessions of 2 or 4) otherwise never reads them
+           (the menu text loads them, from the renderer's first use or, live, in a thread of its own), and the test of
+           two languages in one session needs them on screen. Without the variable nothing happens. */
+        PORT_HOST static int langLoad = -1;
+        if (langLoad < 0) {
+            extern int MenuTranslation_Ensure(void);
+            langLoad = getenv("BT3_TEST_LANG_LOAD") != NULL;
+            if (langLoad) {
+                MenuTranslation_Ensure();
+            }
+        }
+    }
+
     {
         /* gs/state.c: BT3_HASH. With it, during a fight, the fight's own values: both fighters' health and
            position, the battle clock and the C library generator's state. Two players' machines differ in much

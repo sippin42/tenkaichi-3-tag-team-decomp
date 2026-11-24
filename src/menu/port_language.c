@@ -14,10 +14,14 @@ extern void MenuText_BootLanguageChosen(void);
 extern void Ui_LanguageChosen(const char *locale);
 extern void Port_SettingText(const char *name, const char *def, char *out, int size);
 
+#include "../../port/src/port_host.h"
+
+/* (part 230) The languages this PC has and their names: PORT_HOST, not the game's state. They differ between two PCs
+   with other translation files, and the game state (rollback, replays, the online check) must not. */
 #define LANGUAGE_MAX 256
-static MenuTranslationOption sLanguage[LANGUAGE_MAX];
-static char sLanguageDisplay[LANGUAGE_MAX][128];
-static s32 sLanguageArt[3];
+static MenuTranslationOption sLanguage[LANGUAGE_MAX] PORT_HOST;
+static char sLanguageDisplay[LANGUAGE_MAX][128] PORT_HOST;
+static s32 sLanguageArt[3] PORT_HOST;
 
 typedef struct PortLanguageStyle {
     u8 top[3], bottom[3], outline[3], outer[3];

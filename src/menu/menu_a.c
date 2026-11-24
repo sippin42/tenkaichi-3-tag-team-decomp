@@ -11,6 +11,7 @@ extern void Port_NetLeave(void);
 #ifdef PORT
 extern void Port_MenuPage(int screen); /* port/src/gs_marker.c: widescreen menus */
 extern void Port_MenuFill(int on);
+#include "../../port/src/port_host.h"
 #endif
 
 /* The screen's work (overlay .data, 0x3B0E80). */
@@ -135,8 +136,10 @@ static s32 PortMainMenu_TtSay(void) {
     extern void MsgWin_PortDrawString(u16 *str);
     extern void MsgWin_SetText(void *text);
     extern int Port_TrLine(const char *original, char *out, int size);
-    static u16 buf[PORT_TT_SAY][160];
-    static s32 made;
+    /* (part 230) the lines in this PC's language: PORT_HOST, not the game's state (two players with other languages
+       keep the same game state; the window's text pointer is one of these buffers whatever the language) */
+    static u16 buf[PORT_TT_SAY][160] PORT_HOST;
+    static s32 made PORT_HOST;
     s32 k;
     s32 i;
     s32 n;

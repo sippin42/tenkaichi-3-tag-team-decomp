@@ -7,6 +7,7 @@
 extern int Bt3TagTeam_Side(int f), Bt3TagTeam_Member(int f), Bt3TagTeam_FighterAt(int t, int m); /* (part 160: bt3_tagteam.c, the team table) */
 
 #ifdef PORT
+#include "../../port/src/port_host.h"
 /*
  * PC only, part 120: the game's Tag Team menu (TAG_TEAM_MENU_PROPOSAL.md, final version). The main menu's item
  * "Tag Team" (menu_a.c, right after Duel) opens the duel menu (mode 38, menu_g_c.c) with gPortTtMenu set; this file
@@ -400,7 +401,7 @@ static void PortTt_TimeClips(MFlash *flash) {
 
     PortTt_TimeClip(flash, "mc_set_1", "mc_set_1_off", "mc_set_1_on", PortTt_TimeIndex()); /* (as the game: the saved value) */
     for (i = 0; i < TT_TIMES; i++) {
-        Ps_Copy(name, "mc_set_1_1", sizeof(name));
+        Ps_CopyRaw(name, "mc_set_1_1", sizeof(name));
         name[9] = (char)('1' + i);
         PortTt_TimeClip(flash, name, "mc_set_1_off", "mc_set_1_on", i);
     }
@@ -429,7 +430,10 @@ static void PortTt_TitleOver(void *arg, f32 *prop) {
 /* A line of ours in the message window ('|' a new line), written by the game's text box as its own lines are (and
    by the port's text of the message window, as theirs: part 120b). */
 static void PortTt_Say(const char *s) {
-    static u16 buf[2][160];
+    /* (part 230) the buffers hold the line as this PC shows it (its language, once the lines are translated): PORT_HOST,
+       not the game's state, and written again every frame (a rollback puts `cur` back, not them). `cur` / `last` follow
+       the English line only, so the game's state is the same in every language. */
+    static u16 buf[2][160] PORT_HOST;
     static s32 cur;
     static const char *last;
     s32 n = 1;
@@ -438,12 +442,12 @@ static void PortTt_Say(const char *s) {
     if (s != last) { /* (a changed line is another buffer: the screen reader tells lines apart by where they are) */
         cur = !cur;
         last = s;
-        buf[cur][0] = 0xFEFF;
-        for (i = 0; s[i] != 0 && n < 158; i++) {
-            buf[cur][n++] = s[i] == '|' ? (u16)10 : (u16)(u8)s[i];
-        }
-        buf[cur][n] = 0;
     }
+    buf[cur][0] = 0xFEFF;
+    for (i = 0; s[i] != 0 && n < 158; i++) {
+        buf[cur][n++] = s[i] == '|' ? (u16)10 : (u16)(u8)s[i];
+    }
+    buf[cur][n] = 0;
     MsgWin_PortDrawString(buf[cur]);
     sTtPortLine = 1;
 }
@@ -457,7 +461,7 @@ static void PortTt_StartFight(s32 b, s32 r) {
     char name[16];
 
     Port_SettingSave("tt_branch", b);
-    Ps_Copy(name, "tt_mode0", sizeof(name));
+    Ps_CopyRaw(name, "tt_mode0", sizeof(name));
     name[7] = (char)('0' + b);
     Port_SettingSave(name, r);
     Port_SettingsWrite();
@@ -503,7 +507,7 @@ void PortTt_DuelInit(void) {
     if (DM->sel[DUEL_LEVEL_TOP] == 1 && gPad[1].status == 0xFF) { /* (no second controller: the duel menu's own rule) */
         DM->sel[DUEL_LEVEL_TOP] = 0;
     }
-    Ps_Copy(name, "tt_mode0", sizeof(name));
+    Ps_CopyRaw(name, "tt_mode0", sizeof(name));
     name[7] = (char)('0' + DM->sel[DUEL_LEVEL_TOP]);
     b = Port_Setting(name, 0); /* (rows taken away in part 124 come back as the first row) */
     DM->sel[DUEL_LEVEL_TYPE] = b >= 0 && b < TT_ROWS && kTtModes[DM->sel[DUEL_LEVEL_TOP]][b].on ? b : 0;
@@ -556,7 +560,7 @@ void PortTt_DuelBeforeFlash(void) {
     uv.y1 = 1;
     uv.unk10 = 0;
     for (i = 0; i < TT_ROWS; i++) {
-        Ps_Copy(name, "mc_mode_1", sizeof(name));
+        Ps_CopyRaw(name, "mc_mode_1", sizeof(name));
         name[8] = (char)('1' + i);
         /* (every frame: a clip is only found once the movie has placed it) */
         Flash_FindLabel(flash, name, "mc_mode_text_off", &ref);
@@ -567,7 +571,7 @@ void PortTt_DuelBeforeFlash(void) {
         Flash_ClipSetCallbackC(flash, &ref, PortTt_RowOver, (void *)(u32)(i | 0x10));
     }
     for (i = 0; i < TT_ROWS; i++) { /* (part 125) a window's rows past its own (1P VS 2P: the third) are not drawn */
-        Ps_Copy(name, "mc_mode_1", sizeof(name));
+        Ps_CopyRaw(name, "mc_mode_1", sizeof(name));
         name[8] = (char)('1' + i);
         Flash_FindLabel(flash, NULL, name, &ref);
         if (ref.id >= 0 && i >= kTtRowCount[PortTt_Branch()]) {
@@ -575,7 +579,7 @@ void PortTt_DuelBeforeFlash(void) {
         }
     }
     for (i = 0; i < 6; i++) { /* (the chosen Battle Settings row's animation, for TAG TEAM OPTIONS' chosen row) */
-        Ps_Copy(name, "mc_battle_set_text_1", sizeof(name));
+        Ps_CopyRaw(name, "mc_battle_set_text_1", sizeof(name));
         name[19] = (char)('1' + i);
         Flash_FindLabel(flash, name, "mc_battle_set_text_on", &ref);
         Flash_ClipSetCallbackC(flash, &ref, i == DM->sel[DUEL_LEVEL_SETTING] ? (void *)PortTt_SetRowOver : NULL, NULL);
@@ -775,11 +779,11 @@ s32 PortTt_DuelInput(void) {
                 return 1;
             }
             TT_GOTO("fl_ok");
-            Ps_Copy(name, "fl_mode_1", sizeof(name));
+            Ps_CopyRaw(name, "fl_mode_1", sizeof(name));
             name[8] = (char)('1' + DM->sel[DUEL_LEVEL_TOP]);
             Flash_GotoLabel(&DM->flash[0], name, 1);
             DM->level = DUEL_LEVEL_TYPE;
-            Ps_Copy(name, "tt_mode0", sizeof(name));
+            Ps_CopyRaw(name, "tt_mode0", sizeof(name));
             name[7] = (char)('0' + DM->sel[DUEL_LEVEL_TOP]);
             r = Port_Setting(name, 0);
             DM->sel[DUEL_LEVEL_TYPE] = r >= 0 && r < TT_ROWS && kTtModes[DM->sel[DUEL_LEVEL_TOP]][r].on ? r : 0;
@@ -817,7 +821,7 @@ s32 PortTt_DuelInput(void) {
             TT_GOTO("fl_off_start");
             DM->level = DUEL_LEVEL_TOP;
             TT_GOTO("fl_on_start");
-            Ps_Copy(name, "fl_mode_1_cansel", sizeof(name));
+            Ps_CopyRaw(name, "fl_mode_1_cansel", sizeof(name));
             name[8] = (char)('1' + DM->sel[DUEL_LEVEL_TOP]);
             Flash_GotoLabel(&DM->flash[0], name, 1);
             DM->talker = 0;
@@ -1124,7 +1128,7 @@ void PortTt_TeamJoinPoll(void) {
         }
         if (mine >= 0 && sTtJoin[mine] == k) { /* (it had joined: it leaves) */
             sTtJoin[mine] = -1;
-            Ps_Copy(sTtJoinText, "Player 0 left", sizeof(sTtJoinText));
+            Ps_CopyRaw(sTtJoinText, "Player 0 left", sizeof(sTtJoinText));
             sTtJoinText[7] = (char)('1' + k);
             sTtJoinSaidSide = Bt3TagTeam_Side(mine);
             sTtJoinSaid = 150;
@@ -1135,14 +1139,14 @@ void PortTt_TeamJoinPoll(void) {
                                          && PortTt_JoinFits(f)); f++) { /* (part 145: a slot the side shows; part 163: team B's slots) */
             }
             if (f == TT_SLOTS) { /* (part 124) every place it could take is taken (part 139: members 2 never, until E1) */
-                Ps_Copy(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
+                Ps_CopyRaw(sTtJoinText, b == 0 ? "Team full" : "Teams full", sizeof(sTtJoinText));
                 sTtJoinSaidSide = b == 0 ? 0 : 1;
                 sTtJoinSaid = 90;
                 Snd_PlaySe(1, 7);
                 printf("bt3: ttmenu: player %d (controller %d): %s%c", (int)k + 1, (int)k + 1, sTtJoinText, 10); /* (part 145) */
             } else {
                 sTtJoin[f] = k;
-                Ps_Copy(sTtJoinText, "Player 0 joined!", sizeof(sTtJoinText));
+                Ps_CopyRaw(sTtJoinText, "Player 0 joined!", sizeof(sTtJoinText));
                 sTtJoinText[7] = (char)('1' + k);
                 sTtJoinSaidSide = Bt3TagTeam_Side(f);
                 sTtJoinSaid = 150;
@@ -1157,6 +1161,31 @@ void PortTt_TeamJoinPoll(void) {
 /* (part 122) TeamSel_Draw, over the screen: on each side with a COM slot free to join, "START  Press to join" (the
    button's picture and the game's menu letters, as the duel menu's prompts), and the last joined / left notice in its
    place for 2.5 s. Each side's in its own half above the name plates (the slot bars are not covered). */
+/* (part 230) The notice as this PC shows it: sTtJoinText (game state) keeps the English line, "Player <n> ..." with the
+   player's number; the translation is looked up here, at draw time, for the line with 0 in the number's place (the
+   line the file lists), and the number put in place of its first 0. PORT_HOST: not the game's state. */
+static const char *PortTt_JoinShown(void) {
+    extern int Port_TrLine(const char *original, char *out, int size);
+    static char tmpl[40] PORT_HOST;
+    static char shown[160] PORT_HOST;
+    s32 i;
+
+    Ps_CopyRaw(tmpl, sTtJoinText, sizeof(tmpl));
+    if (tmpl[7] >= '1' && tmpl[7] <= '9' && tmpl[0] == 'P') {
+        tmpl[7] = '0';
+        if (Port_TrLine(tmpl, shown, sizeof(shown))) {
+            for (i = 0; shown[i] != 0 && shown[i] != '0'; i++) {
+            }
+            if (shown[i] == '0') {
+                shown[i] = sTtJoinText[7];
+            }
+            return shown;
+        }
+        return sTtJoinText;
+    }
+    return Port_TrLine(sTtJoinText, shown, sizeof(shown)) ? shown : sTtJoinText;
+}
+
 void PortTt_TeamOverlay(void) {
     extern f32 sinf(f32 x);
     s32 b, r, f, side;
@@ -1180,7 +1209,7 @@ void PortTt_TeamOverlay(void) {
         }
         if (sTtJoinSaid > 0 && sTtJoinSaidSide == side) {
             f32 a = sTtJoinSaid > 20 ? 1.0f : (f32)sTtJoinSaid / 20.0f;
-            PortTt_Text(x, 268.0f, sTtJoinText, 0.78f, 0.0f, 1, a);
+            PortTt_Text(x, 268.0f, (char *)PortTt_JoinShown(), 0.78f, 0.0f, 1, a);
         } else if (free) {
             /* (the prompt breathes as the revive prompt does: slowly, never out) */
             f32 a = 0.75f + 0.25f * sinf((f32)gGsFramePort() * 0.08f);

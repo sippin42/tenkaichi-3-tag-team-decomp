@@ -22,6 +22,7 @@ s32 gPortScreen;
    512 x 448 units in the middle of the window. */
 #include "menu/tbo_art.h"
 #include "menu/tbo_sizes.h"
+#include "../../port/src/port_host.h"
 
 extern f32 cosf(f32 x);
 extern f32 sinf(f32 x);
@@ -77,12 +78,24 @@ extern int Port_TrLine(const char *original, char *out, int size); /* port/src/g
 /* (`src` in the chosen language when it is a line of the menus' translation file: the pieces a line is put together
    from, with Ps_Cat; a whole line is translated where it is drawn, port/src/gs/tbo_text.c) */
 void Ps_Copy(char *dst, const char *src, s32 max) {
-    static char tr[512];
+    static char tr[512] PORT_HOST; /* (part 230: this PC's language, not the game's state) */
     s32 i;
 
     if (src != dst && src != tr && Port_TrLine(src, tr, sizeof(tr))) {
         src = tr;
     }
+    for (i = 0; i < max - 1 && src[i] != 0; i++) {
+        dst[i] = src[i];
+    }
+    dst[i] = 0;
+}
+
+/* (part 230) `src` as it is, never translated: names of clips, settings and files, and what a player typed or the
+   network sent (Ps_Copy would swap any of them that equals a line of the translation file, and the menu would then
+   look for another clip or setting, or keep a translated name). */
+void Ps_CopyRaw(char *dst, const char *src, s32 max) {
+    s32 i;
+
     for (i = 0; i < max - 1 && src[i] != 0; i++) {
         dst[i] = src[i];
     }
