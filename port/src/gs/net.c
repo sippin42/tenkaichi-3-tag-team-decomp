@@ -2335,8 +2335,21 @@ static int sMeshCfg, sMeshJitter, sMeshTrace;
 static SyncNote sMSync[MESH_MAX][SYNC_SLOTS]; /* each other copy's check values */
 static unsigned sMeshCompared, sMeshDiffer, sMeshPkts;
 static uint32_t sMeshApartAt;
-static struct { uint64_t due; int to, n; uint8_t data[MESH_HEAD + REDUNDANT * PAD]; } sMQ[MESH_QUEUE];
+static struct { uint64_t due; int to, n; uint8_t data[MESH_HEAD + 4 + REDUNDANT * PAD]; } sMQ[MESH_QUEUE];
 static int sMQn;
+/* (part 225) rollback in a session of 4 (mesh_roll_tick; ONLINE_4COPIES_RECON.md, "Parte 225"). Slot 0's BT3_NET_ROLLBACK
+   (0..30 blanks; unset or 0: lockstep, as before) is the window of all four, told in its greeting as its delay is. Its
+   input packets are T_MESH_RINPUT: T_MESH_INPUT's head and, after it, how many blanks the sender is beyond the input it
+   has from the receiver (for keeping the copies together in time). None of this runs in lockstep. */
+enum { T_MESH_RINPUT = 15, MESH_RHEAD = MESH_HEAD + 4 };
+static uint8_t sMUsed[MESH_MAX][RING][PAD];  /* what each other slot's pad read in each blank (real or guessed) */
+static uint32_t sMChk[MESH_MAX];             /* each other slot: blanks below this were given its real input */
+static int32_t sMTheirAhead[MESH_MAX];       /* each other copy: how far it says it is beyond my input */
+static int sMBalance;                        /* the largest (mine - theirs), smoothed, in 1/16 blank */
+static unsigned sMRolls, sMRollTicks, sMRollDeepest, sMStalls, sMSlowed, sMRollWhy[MESH_MAX];
+static struct { int frame; unsigned sel; unsigned long long dig, f4; } sMTr[RING]; /* each blank's values at its start */
+static uint32_t sMTrOut;                     /* the next blank whose trace line is printed (once it is sure) */
+static int sMeshDig;                         /* BT3_TRACE_NETDIG=1: the check value and the 4 fighters' hash, per sure blank */
 
 /* 4 while this program is a copy of a session of 4 (only the environment is read: safe from any thread). */
 int Port_NetMeshCopies(void) {
@@ -2384,7 +2397,8 @@ static void mesh_send(int to, const void *buf, int n) {
 }
 
 static void mesh_hello(void) {
-    uint32_t h[8] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe, (uint32_t)sDelay, sRules};
+    /* (part 225: bits 8..15 of the heard mask = the rollback window, slot 0's word; 0 in lockstep: the bytes as before) */
+    uint32_t h[8] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay, sRules};
     int k;
     for (k = 0; k < MESH_MAX; k++) {
         if (k != sMe) {
@@ -2413,6 +2427,32 @@ static void mesh_send_inputs(void) {
     for (k = 0; k < MESH_MAX; k++) {
         if (k != sMe) {
             mesh_send(k, pkt, (int)(MESH_HEAD + n * PAD));
+        }
+    }
+}
+
+/* (part 225) The same with rollback (T_MESH_RINPUT): to each other copy also how far this one is beyond its input. */
+static void mesh_send_rinputs(void) {
+    uint8_t pkt[MESH_RHEAD + REDUNDANT * PAD];
+    uint32_t head[6], n = sMHave[sMe] < REDUNDANT ? sMHave[sMe] : REDUNDANT, i;
+    int k;
+
+    head[0] = MAGIC;
+    head[1] = T_MESH_RINPUT;
+    head[2] = (uint32_t)sMe;
+    head[3] = sMHave[sMe] - n;
+    head[4] = n;
+    head[5] = sSyncOutTick;
+    memcpy(pkt, head, sizeof(head));
+    memcpy(pkt + 24, &sSyncOutValue, 8);
+    for (i = 0; i < n; i++) {
+        memcpy(pkt + MESH_RHEAD + i * PAD, sMIn[sMe][(head[3] + i) % RING], PAD);
+    }
+    for (k = 0; k < MESH_MAX; k++) {
+        if (k != sMe) {
+            int32_t ahead = (int32_t)sTick - (int32_t)sMHave[k];
+            memcpy(pkt + MESH_HEAD, &ahead, 4);
+            mesh_send(k, pkt, (int)(MESH_RHEAD + n * PAD));
         }
     }
 }
@@ -2457,13 +2497,18 @@ static int mesh_receive(void) {
             if (j == 0 && sMe != 0 && !sMeshCfg) { /* the host's (slot 0's) choices */
                 sDelay = (int)v[6] < 0 ? 0 : (int)v[6] > 30 ? 30 : (int)v[6];
                 sRules = v[7];
+                sRollMax = Port_RollCan() ? (int)(v[5] >> 8 & 0xFFu) : 0; /* (part 225: its rollback window, 0..30) */
+                if (sRollMax > 30) { sRollMax = 30; }
                 sMeshCfg = 1;
             }
-        } else if (type == T_MESH_INPUT && n >= MESH_HEAD) {
-            uint32_t head[6], i;
+        } else if ((type == T_MESH_INPUT && n >= MESH_HEAD) || (type == T_MESH_RINPUT && n >= MESH_RHEAD)) {
+            uint32_t head[6], i, at = type == T_MESH_RINPUT ? MESH_RHEAD : MESH_HEAD; /* (where its inputs begin) */
             memcpy(head, pkt, sizeof(head));
             if (head[2] != (uint32_t)j) {
                 continue;
+            }
+            if (type == T_MESH_RINPUT) {
+                memcpy(&sMTheirAhead[j], pkt + MESH_HEAD, 4);
             }
             got = 1;
             sMeshPkts++;
@@ -2474,12 +2519,12 @@ static int mesh_receive(void) {
                 o->tick = head[5];
                 memcpy(&o->value, pkt + 24, 8);
             }
-            for (i = 0; i < head[4] && MESH_HEAD + (i + 1) * PAD <= (uint32_t)n; i++) {
+            for (i = 0; i < head[4] && at + (i + 1) * PAD <= (uint32_t)n; i++) {
                 if (head[3] + i >= sMHave[j]) {
                     if (head[3] + i > sMHave[j]) {
                         break; /* a gap: a later packet covers it */
                     }
-                    memcpy(sMIn[j][(head[3] + i) % RING], pkt + MESH_HEAD + i * PAD, PAD);
+                    memcpy(sMIn[j][(head[3] + i) % RING], pkt + at + i * PAD, PAD);
                     sMHave[j] = head[3] + i + 1;
                 }
             }
@@ -2515,6 +2560,10 @@ static void mesh_at_exit(void) {
     }
     fprintf(stderr, "bt3: net4: slot %d: %u checks against the other 3 copies, %u differed%s; %u input packets taken\n", sMe, sMeshCompared,
             sMeshDiffer, sMeshApartAt != 0 ? " (see above)" : "", sMeshPkts);
+    if (sRollMax > 0) {
+        fprintf(stderr, "bt3: net4: slot %d: %u rollbacks (%u blanks run again, %.1f each, deepest %u; caused by slots %u %u %u %u), %u waits at the window, slowed %u ms\n", sMe,
+                sMRolls, sMRollTicks, sMRolls != 0 ? (double)sMRollTicks / sMRolls : 0.0, sMRollDeepest, sMRollWhy[0], sMRollWhy[1], sMRollWhy[2], sMRollWhy[3], sMStalls, sMSlowed);
+    }
 }
 
 /* Connects the 4 copies: greetings to the 3 others until each copy has heard all the others (it says so in its
@@ -2549,7 +2598,16 @@ static void mesh_start(void) {
     sDelay = getenv("BT3_NET_DELAY") != NULL ? atoi(getenv("BT3_NET_DELAY")) : 2;
     if (sDelay < 0) { sDelay = 0; }
     if (sDelay > 30) { sDelay = 30; }
-    sRollMax = 0;
+    /* (part 225) BT3_NET_ROLLBACK=<n> on slot 0: rollback up to n blanks for all four (the others take slot 0's from its
+       greeting; theirs is not read); unset or 0: lockstep, as before. Needs gs/state.c's roll ring (the 64-bit programs). */
+    sRollMax = sMe == 0 && Port_RollCan() && getenv("BT3_NET_ROLLBACK") != NULL ? atoi(getenv("BT3_NET_ROLLBACK")) : 0;
+    if (sRollMax < 0) { sRollMax = 0; }
+    if (sRollMax > 30) { sRollMax = 30; }
+    sChecked = sLive = 0;
+    sResim = sRollBegun = 0;
+    memset(sMTheirAhead, 0, sizeof(sMTheirAhead));
+    sMBalance = 0;
+    sMeshDig = getenv("BT3_TRACE_NETDIG") != NULL && atoi(getenv("BT3_TRACE_NETDIG")) != 0;
     /* (part 221) the match's speed: the online standard (NET_SPEED_STANDARD, 114 %, what a quick match of 2 copies runs
        at), slot 0's word like the other rules (the others take it from its greeting). The rules word was left at the
        game's defaults, without a speed, so the session ran at 100 %. BT3_NET_SPEED=<100..200> (testing) another. */
@@ -2580,8 +2638,8 @@ static void mesh_start(void) {
         fprintf(stderr, "bt3: net4: cannot use 127.0.0.1:%d\n", port + sMe);
         exit(2);
     }
-    if (getenv("BT3_NET_ROLLBACK") != NULL) {
-        fprintf(stderr, "bt3: net4: BT3_NET_ROLLBACK is not for a session of 4 yet: lockstep\n");
+    if (getenv("BT3_NET_ROLLBACK") != NULL && sMe != 0) {
+        fprintf(stderr, "bt3: net4: BT3_NET_ROLLBACK is slot 0's to give: this copy takes its window\n");
     }
     fprintf(stderr, "bt3: net4: slot %d of 4 on 127.0.0.1:%d, waiting for the other 3 copies (ports %d..%d)...\n", sMe, port + sMe, port, port + MESH_MAX - 1);
     t0 = SDL_GetTicksNS();
@@ -2612,6 +2670,11 @@ static void mesh_start(void) {
         }
     }
     atexit(mesh_at_exit);
+    if (sRollMax > 0) {
+        fprintf(stderr, "bt3: net4: the 4 copies are connected (%u ms); slot %d, input delay %d blanks, rollback up to %d blanks (slot 0's)%s\n",
+                (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull), sMe, sDelay, sRollMax, sLoss || sLatencyMs || sMeshJitter ? "; test line: loss / latency / jitter" : "");
+        return;
+    }
     fprintf(stderr, "bt3: net4: the 4 copies are connected (%u ms); slot %d, input delay %d blanks (slot 0's), lockstep%s\n",
             (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull), sMe, sDelay, sLoss || sLatencyMs || sMeshJitter ? "; test line: loss / latency / jitter" : "");
 }
@@ -2676,11 +2739,198 @@ static void mesh_sync_check(uint32_t sure, unsigned tick) {
     }
 }
 
+/* (part 225) The test traces of a session of 4 with rollback: what a blank's start is, noted every time the blank runs
+   (again too), printed only once the blank is sure (every earlier blank ran with the 4 real inputs), so that the four
+   copies' traces can be compared line by line as in lockstep. BT3_TRACE_NETSEL: the select's line, as in lockstep;
+   BT3_TRACE_NETDIG: the check value (Port_NetDigest) and the game's three generators (the C library's, the twister's
+   draws, VU0 R: they part as soon as anything the game simulates does), on every blank, menus and fight. */
+static void mesh_trace_note(unsigned tick) {
+    extern unsigned TeamSel_PortParHash(void); /* src/menu/menu_e_b.c */
+    extern int TeamSel_PortParFrame(void);
+    extern unsigned long long gPortRandNext; /* plat_sys.c */
+    extern uint32_t gPortMtDraws, gPortVu0R; /* sys/rand.c, VU0 R */
+    uint32_t g[4];
+    unsigned i;
+
+    if (!sMeshTrace && !sMeshDig) {
+        return;
+    }
+    sMTr[tick % RING].frame = TeamSel_PortParFrame();
+    sMTr[tick % RING].sel = sMTr[tick % RING].frame >= 0 ? TeamSel_PortParHash() : 0;
+    if (sMeshDig) {
+        unsigned long long h = 0xCBF29CE484222325ull;
+        g[0] = (uint32_t)gPortRandNext;
+        g[1] = (uint32_t)(gPortRandNext >> 32);
+        g[2] = gPortMtDraws;
+        g[3] = gPortVu0R;
+        for (i = 0; i < sizeof(g); i++) {
+            h = (h ^ ((const uint8_t *)g)[i]) * 0x100000001B3ull;
+        }
+        sMTr[tick % RING].dig = Port_NetDigest();
+        sMTr[tick % RING].f4 = h;
+    }
+}
+
+static void mesh_trace_out(uint32_t sure) {
+    for (; sMTrOut < sure; sMTrOut++) {
+        if (sMeshTrace && sMTr[sMTrOut % RING].frame >= 0) {
+            printf("bt3: net4: blank %u selpar frame %d hash %08x\n", (unsigned)sMTrOut, sMTr[sMTrOut % RING].frame, sMTr[sMTrOut % RING].sel);
+        }
+        if (sMeshDig) {
+            printf("bt3: net4: blank %u digest %016llx gens %016llx\n", (unsigned)sMTrOut, sMTr[sMTrOut % RING].dig, sMTr[sMTrOut % RING].f4);
+        }
+    }
+}
+
+/*
+ * (part 225) A blank of a copy of 4 with rollback: roll_tick of the 2 copies for 3 others. Each other slot's pad, in a
+ * blank whose input from it has not arrived, reads as its last known input (sMUsed keeps what each blank was given);
+ * when the real input of any of the 3 differs from what a past blank was given, the game goes back to the earliest such
+ * blank (the earliest of the 3) and runs up to the present again, without picture or sound. It never runs more than
+ * the window (sRollMax) beyond the input of the slowest of the 3: there it waits, as lockstep does (6 s without it: the
+ * session ends). Keeping together in time: each packet says how far its copy is beyond the receiver's input; the copy
+ * furthest ahead of any other (the largest difference, not the average) lets its blanks come a millisecond later.
+ */
+static void mesh_roll_tick(unsigned tick) {
+    uint32_t t, limit, sure, first;
+    uint64_t t0, last;
+    int k, low, why = -1;
+
+    if (!sRollBegun) {
+        sRollBegun = 1;
+        for (k = 0; k < MESH_MAX; k++) {
+            sMChk[k] = tick; /* nothing was given to an earlier blank */
+        }
+        sMTrOut = tick;
+    }
+    sync_note(tick); /* (the game as this blank finds it, whether the blank is new or run again) */
+    mesh_trace_note(tick);
+    if (sResim && tick >= sLive) {
+        extern void PortSe_RunAgainEnds(unsigned first, unsigned live); /* snd_se.c */
+        sResim = 0; /* caught up: this blank is the present again */
+        PortSe_RunAgainEnds(sResimFrom, sLive);
+    }
+    if (!sResim) {
+        extern void PortSe_BlankBegins(unsigned tick); /* snd_se.c: which effects this blank starts */
+        PortSe_BlankBegins(tick);
+        mesh_sample(tick);
+        mesh_send_rinputs();
+        mesh_receive();
+        t0 = last = SDL_GetTicksNS();
+        for (low = -1, k = 0; k < MESH_MAX; k++) { /* the slowest of the 3 */
+            if (k != sMe && (low < 0 || sMHave[k] < sMHave[low])) {
+                low = k;
+            }
+        }
+        if (tick >= sMHave[low] + (uint32_t)sRollMax) {
+            WaitMark w = wait_begin(t0);
+            sMStalls++;
+            sSecWaits++;
+            for (;;) {
+                uint64_t now = SDL_GetTicksNS();
+                for (low = -1, k = 0; k < MESH_MAX; k++) {
+                    if (k != sMe && (low < 0 || sMHave[k] < sMHave[low])) {
+                        low = k;
+                    }
+                }
+                if (tick < sMHave[low] + (uint32_t)sRollMax) {
+                    break;
+                }
+                if (now - last > 4000000ull) {
+                    mesh_send_rinputs(); /* (another copy may be waiting for a packet that was lost) */
+                    last = now;
+                }
+                if (!mesh_receive()) {
+                    SDL_DelayNS(200000);
+                }
+                if (now - t0 > MESH_QUIET_NS) {
+                    fprintf(stderr, "bt3: net4: nothing from slot %d for %u s at blank %u: the session ends\n", low, (unsigned)(MESH_QUIET_NS / 1000000000ull), tick);
+                    exit(2);
+                }
+            }
+            wait_end(w, tick);
+        }
+        {   /* (see sTheirAhead: the same, against each of the 3; the largest difference counts) */
+            int diff = -1000000;
+            for (k = 0; k < MESH_MAX; k++) {
+                if (k != sMe) {
+                    int d = ((int)tick - (int)sMHave[k]) - (int)sMTheirAhead[k];
+                    diff = d > diff ? d : diff;
+                }
+            }
+            sMBalance += (diff * 16 - sMBalance) / 16;
+            if (sMBalance >= 24 && getenv("BT3_NET_NOBALANCE") == NULL) { /* a blank and a half ahead of one or more */
+                gPortPaceShiftNs += 1000000;
+                sMSlowed++;
+            }
+        }
+        sSecWaitMs += (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull);
+        if (++sSecTicks >= 60) { /* a second of blanks: what the meter shows next */
+            sShown[1] = (int)sSecRoll;
+            sShown[2] = sSecRoll != 0 ? (int)(sSecRollTicks * 10 / sSecRoll) : 0;
+            sShown[3] = (int)sSecWaits;
+            sShown[4] = (int)sSecWaitMs;
+            sShown[5] = sSecWaitMaxNs >= 30000000ull ? sSecWaitWhy : 0;
+            sSecRoll = sSecRollTicks = sSecWaits = sSecWaitMs = sSecTicks = 0;
+            sSecWaitMaxNs = 0;
+        }
+        first = tick;
+        for (k = 0; k < MESH_MAX; k++) {
+            if (k == sMe) {
+                continue;
+            }
+            limit = sMHave[k] < tick ? sMHave[k] : tick;
+            for (t = sMChk[k]; t < limit && memcmp(sMUsed[k][t % RING], sMIn[k][t % RING], PAD) == 0; t++) {
+            }
+            sMChk[k] = t;
+            if (t < limit && t < first) { /* blank t was given something else than what slot k really pressed */
+                first = t;
+                why = k;
+            }
+        }
+        if (first < tick) {
+            sLive = tick;
+            sResimFrom = first;
+            sResim = 1;
+            sMRolls++;
+            sMRollTicks += tick - first;
+            sMRollWhy[why]++;
+            if (tick - first > sMRollDeepest) {
+                sMRollDeepest = tick - first;
+            }
+            sSecRoll++;
+            sSecRollTicks += tick - first;
+            gPortResim = 1;
+            Port_RollBack((int)(tick - first)); /* does not return: goes on after blank first's Port_RollSave below */
+        }
+        for (sure = tick, k = 0; k < MESH_MAX; k++) {
+            if (k != sMe && sMChk[k] < sure) {
+                sure = sMChk[k];
+            }
+        }
+        mesh_sync_check(sure, tick); /* (every blank below `sure` was run with the 4 real inputs) */
+        mesh_trace_out(sure);
+    }
+    if (Port_RollSave() != 0) {
+        sTick = tick; /* back at this blank, to run from here again */
+    }
+    gPortResim = sResim;
+    for (k = 0; k < MESH_MAX; k++) {
+        if (k != sMe) {
+            memcpy(sMUsed[k][tick % RING], sMIn[k][(tick < sMHave[k] ? tick : sMHave[k] - 1) % RING], PAD);
+        }
+    }
+}
+
 /* A blank of a copy of 4: its input out, and on only with all 4 inputs of this blank. */
 static void mesh_tick(unsigned tick) {
     uint64_t t0, last;
     int k;
 
+    if (sRollMax > 0) { /* (part 225) */
+        mesh_roll_tick(tick);
+        return;
+    }
     mesh_sample(tick);
     mesh_send_inputs();
     mesh_receive();
@@ -2713,6 +2963,10 @@ static void mesh_tick(unsigned tick) {
         if (frame >= 0) {
             printf("bt3: net4: blank %u selpar frame %d hash %08x\n", tick, frame, TeamSel_PortParHash());
         }
+    }
+    if (sMeshDig) { /* (part 225, BT3_TRACE_NETDIG: the same line as with rollback, to compare the two) */
+        mesh_trace_note(tick);
+        printf("bt3: net4: blank %u digest %016llx gens %016llx\n", tick, sMTr[tick % RING].dig, sMTr[tick % RING].f4);
     }
 }
 
@@ -3343,6 +3597,10 @@ void Port_NetBeginTick(unsigned tick) {
 /* What the game reads for a pad during this blank. */
 void Port_NetInput(int player, unsigned char *data) {
     if (sMode == MESH_MODE) { /* (part 186) the 4 slots' input: this copy's own and the 3 others' */
+        if (sRollMax > 0 && player >= 0 && player < MESH_MAX && player != sMe) {
+            memcpy(data, sMUsed[player][sTick % RING], PAD); /* (part 225) their real input, or the guess (mesh_roll_tick) */
+            return;
+        }
         memcpy(data, player >= 0 && player < MESH_MAX && sTick < sMHave[player] ? sMIn[player][sTick % RING] : kIdle, PAD);
         return;
     }
