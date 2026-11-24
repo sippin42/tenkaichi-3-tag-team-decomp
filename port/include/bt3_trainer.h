@@ -108,6 +108,14 @@ int PortTrainer_Shown(void);                /* a trainer line may be up (gs/ui.c
    loop in TRY at full screen with sound, Triangle = leave the fight for the technique list; in TRY Triangle = back to
    the page (each at the next fight tick's top, Bt3Trainer_LoopTop). */
 int Bt3Trainer_MenuScenario(const char *id);
+/* Part 223: no "Ready" / "Fight!" in a menu technique's fight (hud_d_b.c, drawing); TryPause = its practice runs (the
+   pause's short form, hud_0.c; the practice's drawing, battle.c); TryRestart = the pause's "Reset standing position"
+   (the loop again from its start); TryOk / TryCue = the practice's "Success!" and timing cue (port_trainpage.c). */
+int PortTrainer_NoNotice(void);
+int Bt3Trainer_TryPause(void);
+void Bt3Trainer_TryRestart(void);
+int Bt3Trainer_TryOk(int *age);
+int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
 void PortTrainer_PadGate(int socket, unsigned char *data);
 
 #ifdef __cplusplus

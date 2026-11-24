@@ -105,6 +105,50 @@ s32 BtlGame_IsReplay(void) {
     return gBtlGameReplayActive;
 }
 
+#ifdef PORT
+/* (part 223, the user: "modifiquemos el menú de pausa para que sólo aparezcan pocas opciones como volver a la posición
+   inicial y volver al menú de entrenamiento") The practice (TRY) of a training technique from the menu
+   (port/src/bt3_trainer.c Bt3Trainer_TryPause) pauses with battle mode 6's own menu without its skill list (0x9), CPU
+   level (0xB) and "Return to Main Menu" (0xF): what is left is the game's continue entry, "Reset standing position"
+   (0xC, its yes / no box kept; PauseMenu_Update: the loop again from its start instead of the battle's restart) and
+   "Character Select" (0xD, the same way out as before: the technique list), which reads "Return to Training Menu"
+   (text 0x6FFD, hud_0_b.c). The menu's own two forms are swapped each time it is asked for; the same on every pass
+   (the mode only changes at a restart of the loop). */
+static BtlMenuItem sPortTrnItems[12];
+static BtlMenuItem *sPortMode6Items;
+static s32 sPortMode6Count, sPortTrnCount = -1;
+
+static void PauseMenu_PortTrain(BtlMenu *menu) {
+    extern int Bt3Trainer_TryPause(void);
+    s32 i;
+
+    if (sPortMode6Items == NULL) {
+        sPortMode6Items = menu->items;
+        sPortMode6Count = menu->count;
+    }
+    if (sPortTrnCount < 0) {
+        sPortTrnCount = 0;
+        for (i = 0; i < sPortMode6Count && sPortTrnCount < 12; i++) {
+            BtlMenuItem it = sPortMode6Items[i];
+            if (it.id == 0x9 || it.id == 0xB || it.id == 0xF) {
+                continue;
+            }
+            if (it.id == 0xD) {
+                it.text[0] = it.text[1] = 0x6FFD;
+            }
+            sPortTrnItems[sPortTrnCount++] = it;
+        }
+    }
+    if (Bt3Trainer_TryPause()) {
+        menu->items = sPortTrnItems;
+        menu->count = sPortTrnCount;
+    } else {
+        menu->items = sPortMode6Items;
+        menu->count = sPortMode6Count;
+    }
+}
+#endif
+
 /* Returns the menu tree for the battle: which = 0 the pause menu, 1 the result menu (modes 0 and 1 only). */
 BtlMenu *PauseMenu_GetMenu(s32 which) {
     BtlMenu *menu = NULL;
@@ -149,6 +193,9 @@ BtlMenu *PauseMenu_GetMenu(s32 which) {
             break;
         case 6:
             menu = &gPauseMenuMode6;
+#ifdef PORT
+            PauseMenu_PortTrain(menu); /* (part 223: a training technique's practice has its short form) */
+#endif
             break;
         case 7:
             menu = &gPauseMenuMode7;
@@ -655,6 +702,21 @@ s32 PauseMenu_Update(s32 pad, s32 which) {
         Snd_PlaySe(1, 1);
         switch (item->id) {
         case 0xC:
+#ifdef PORT
+            {   /* (part 223) the practice of a training technique: "Reset standing position" = its loop again from the
+                   start (port/src/bt3_trainer.c, at the next fight tick); the pause closes as Continue closes it */
+                extern int Bt3Trainer_TryPause(void);
+                extern void Bt3Trainer_TryRestart(void);
+                if (Bt3Trainer_TryPause()) {
+                    Bt3Trainer_TryRestart();
+                    BtlMenu_Reset(menu);
+                    Battle_GetWork()->flags &= ~BATTLE_FLAG_PAUSE;
+                    BtlMenu_ClearActive();
+                    Adx_ResumeSeVoice();
+                    return 0;
+                }
+            }
+#endif
             set(BTL_RESULT_ABORT, 0x8000);
             break;
         case 0x13:

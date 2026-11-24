@@ -239,6 +239,10 @@ u16 *BtlMenu_GetItemText(s32 n) {
     extern s32 gPortTboSpar; /* menu/port_tbo.c */
     u16 *s;
 
+    if (n == 0x6FFD) { /* (part 223) the training practice's pause: "Return to Training Menu" (src/menu/port_trainmenu.c) */
+        extern u16 *PortTrn_PauseText(void);
+        return PortTrn_PauseText();
+    }
     if (n >= 0x6FFE) { /* the port's own (port/src/spec_menu.c): a lobby's "Back to the Lobby" (0x6FFE), a spectator's
                           own pause menu (0x6FFF its header, 0x7000 on its items) */
         extern u16 *PortSpecMenu_Text(s32 k);

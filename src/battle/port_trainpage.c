@@ -393,6 +393,38 @@ static u16 *TpCombo(u32 combo) {
     return d;
 }
 
+/* (part 223, the user: "falta algún botón que te especifique 'X Try' o el icono de triángulo y 'Back'") The page's prompt:
+   the game's Cross icon and "Try", the Triangle icon and "Back" (texts from the training menu's table), one line. */
+extern const char *PortTrn_Text(const char *key);
+static s32 TpPut(u16 *d, s32 n, s32 icon, const char *word) {
+    static const u16 kTag[5] = {'<', 'P', 'A', 'D', '='};
+    s32 k;
+    if (sTpIconPick[icon] > 0) {
+        const u16 *name = kTpIcons[icon].names[sTpIconPick[icon] - 1];
+        for (k = 0; k < 5; k++) d[n++] = kTag[k];
+        for (k = 0; k < 2 && name[k] != 0; k++) d[n++] = name[k];
+        d[n++] = '>';
+    } else {
+        for (k = 0; kTpIcons[icon].text[k] != 0 && n < TP_STR - 40; k++) d[n++] = (u8)kTpIcons[icon].text[k];
+    }
+    d[n++] = ' ';
+    for (k = 0; word[k] != 0 && n < TP_STR - 12; k++) d[n++] = (u8)word[k];
+    return n;
+}
+static u16 *TpPrompts(void) {
+    u16 *d;
+    s32 n, k;
+    if (sTpLines >= TP_LINES) {
+        return NULL;
+    }
+    d = sTpLine[sTpLines++];
+    n = TpPut(d, 0, 11, PortTrn_Text("page_try"));   /* (kTpIcons[11] = Cross) */
+    for (k = 0; k < 4; k++) d[n++] = ' ';
+    n = TpPut(d, n, 9, PortTrn_Text("page_back"));   /* (kTpIcons[9] = Triangle) */
+    d[n] = 0;
+    return d;
+}
+
 #define TP_ROWS 6
 typedef struct TpRow { u32 combo; s32 from, len; } TpRow;
 
@@ -509,9 +541,21 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
         Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
         TpWrap(nm, px0 + 14, y + 12, w, 22);
+        if (!hidden) { /* (part 223) the page's buttons, at the window's foot: Cross Try, Triangle Back */
+            u16 *t = TpPrompts();
+            Font_SetScaleXY(0.7f, 0.7f);
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
+            Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
+            Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+            if (t != NULL) {
+                Font_PrintAt(px0 + 14, py1 - 34, t);
+            }
+        }
     }
     Font_PopStyle();
+    gFontIconPortScale = 0.8f; /* (the prompt's icons about the letters' size) */
     Font_Flush(font);
+    gFontIconPortScale = 1.0f;
     /* the button viewer: the rows of fighter 0's buttons in the loop so far */
     if (!hidden && vy1 - vy0 >= 48) {
         TpRow rows[TP_ROWS];
@@ -605,5 +649,72 @@ void PortTrainPage_Frame(s32 split, s32 bx, s32 by, s32 bw, s32 bh) {
         BtlCam_PortBoxFill(bx, by, bx + bw, by + bh); /* (the loop has not started: the box stays empty) */
     }
     TpPage_Draw(bx, by, bw, bh, hidden);
+}
+
+/* ============================================================================================ the practice (part 223) */
+extern int Bt3Trainer_TryOk(int *age);
+extern int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
+
+#define TP_CUE_LEAD 30  /* the cue shows this many ticks (1 s) before the demo's press */
+#define TP_CUE_LIT 4    /* and is lit from the press for this many ticks (the longest window, the melee vanish's 4) */
+#define TP_OK_TICKS 60  /* "Success!" stays 2 s after the contact the OK was given at */
+
+/* battle.c Battle_Loop, after the fight's own picture, while a menu technique's practice runs (Bt3Trainer_TryPause)
+   and the pause menu is not up. Drawing only, in the game's font with its button icons:
+   - (request 6) bottom left, the button(s) the demo presses (its first new press in the loop, read from the clip): shown
+     TP_CUE_LEAD ticks before that tick in white growing brighter, then lit in the pause cursor's yellow, a bit bigger,
+     from that tick for TP_CUE_LIT ticks; it marks the demo's timing (with the trainee where the demo's fighter stands,
+     the blow lands there too);
+   - (request 5) bottom right, after an OK of the validator in this cycle, "Success!" for TP_OK_TICKS ticks. */
+void PortTrainPage_TryFrame(void) {
+    unsigned int cue = 0;
+    s32 to = 0, age = 0, font, showCue, ok;
+    showCue = Bt3Trainer_TryCue(&cue, &to) && to <= TP_CUE_LEAD && to > -TP_CUE_LIT;
+    ok = Bt3Trainer_TryOk(&age) && age >= 0 && age < TP_OK_TICKS;
+    if (!showCue && !ok) {
+        return;
+    }
+    sTpLines = 0;
+    TpIcons_Look();
+    Port_GsMarker(0x13); /* (2D outside the HUD: narrowed about the middle on a wide screen, as the page) */
+    font = Font_GetCmdCount();
+    Font_PushStyle();
+    Font_SetFlags(1);
+    Font_SetClip(0, 0, 0x1FF, 0x1BF);
+    Font_SetShadowMode(2);
+    if (showCue) {
+        u16 *row = TpCombo(cue);
+        s32 lit = to <= 0;
+        Font_SetAlign(0);
+        Font_SetScaleXY(lit ? 1.0f : 0.85f, lit ? 1.0f : 0.85f);
+        if (lit) {
+            Font_SetColorRGBA(0xFF, 0xF7, 0x0F, 0x80);
+            Font_SetShadowColorRGBA(0x1C, 0x20, 0x15, 0x60);
+        } else {
+            s32 a = 0x30 + (TP_CUE_LEAD - to) * 0x40 / TP_CUE_LEAD;
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, a > 0x70 ? 0x70 : a);
+            Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+        }
+        Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
+        if (row != NULL) {
+            Font_PrintAt(28, lit ? 386 : 390, row);
+        }
+    }
+    if (ok) {
+        const char *s = PortTrn_Text("success");
+        u16 *t = TpStr(s, TP_STR);
+        Font_SetAlign(0);
+        Font_SetScaleXY(1.1f, 1.1f);
+        Font_SetColorRGBA(0xFF, 0xEC, 0x40, age > TP_OK_TICKS - 10 ? (TP_OK_TICKS - age) * 0x80 / 10 : 0x80);
+        Font_SetColor2RGBA(0xFF, 0x94, 0x30, 0x80);
+        Font_SetShadowColorRGBA(0x5C, 0x24, 0x08, 0x60);
+        if (t != NULL) {
+            Font_PrintAt(484 - Font_GetWidth(t), 384, t);
+        }
+    }
+    Font_PopStyle();
+    gFontIconPortScale = showCue && to <= 0 ? 1.15f : 1.0f;
+    Font_Flush(font);
+    gFontIconPortScale = 1.0f;
 }
 #endif

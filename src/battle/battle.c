@@ -577,6 +577,13 @@ void Battle_Loop(void) {
         }
 #endif
 #ifdef PORT
+        {   /* (part 223) a menu technique's practice: its timing cue and "Success!" (drawing only, port_trainpage.c) */
+            extern int Bt3Trainer_TryPause(void);
+            extern void PortTrainPage_TryFrame(void);
+            if (Bt3Trainer_TryPause() && !(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE_MENU)) {
+                PortTrainPage_TryFrame();
+            }
+        }
         { extern void Port_ProfMark(int slot); Port_ProfMark(5); }
 #endif
         Gfx_EndFrame(2);

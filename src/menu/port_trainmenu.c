@@ -83,6 +83,11 @@ enum {
     TRN_TX_NM_RUSH,
     TRN_TX_NM_SUPER,
     TRN_TX_NM_DEFLECT,
+    /* (part 223) the technique's page and practice */
+    TRN_TX_PAGE_TRY,
+    TRN_TX_PAGE_BACK,
+    TRN_TX_PAUSE_BACK,
+    TRN_TX_SUCCESS,
     TRN_TX_COUNT
 };
 
@@ -125,6 +130,10 @@ static const struct {
     {TRN_TX_NM_RUSH, "nm_rush_dodge", "With New mechanics (ranked): no change.", NULL},
     {TRN_TX_NM_SUPER, "nm_dodge_super", "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0).", NULL},
     {TRN_TX_NM_DEFLECT, "nm_deflect", "With New mechanics (ranked): no change.", NULL},
+    {TRN_TX_PAGE_TRY, "page_try", "Try", NULL},
+    {TRN_TX_PAGE_BACK, "page_back", "Back", NULL},
+    {TRN_TX_PAUSE_BACK, "pause_back", "Return to Training Menu", NULL},
+    {TRN_TX_SUCCESS, "success", "Success!", NULL},
 };
 
 static s32 sTrnLang = -1; /* 0 English, 1 Spanish */
@@ -496,7 +505,8 @@ void PortTrn_Overlay(void) {
         }
         return;
     }
-    Ps_Rect(Ps_Left(), 0.0f, 512.0f - Ps_Left(), 322.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50)); /* (not over the message window: its line is ours) */
+    /* (part 223, the user: "podemos sacar el fondo oscuro ese con opacidad detrás del recuadro de advance techniques?":
+       no dimming behind the window any more) */
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
     if (sTrnOpen == TRN_FOLDERS_UP) {
         Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_TITLE), 1.2f, 340.0f, 0x80, 5);
@@ -634,6 +644,34 @@ s32 PortTrn_BattleTechnique(const char **id, s32 *page, const char **validator) 
         *validator = kTrnTech[sTrnBattle].validator;
     }
     return sTrnBattle;
+}
+
+/* (part 223) A line of the page / practice by its key ("page_try", "page_back", "success"), in the menus' language. */
+const char *PortTrn_Text(const char *key) {
+    s32 t, k;
+    for (t = 0; key != NULL && t < TRN_TX_COUNT; t++) {
+        const char *a = kTrnText[t].key;
+        for (k = 0; a[k] != 0 && a[k] == key[k]; k++) {
+        }
+        if (a[k] == 0 && key[k] == 0) {
+            return TrnT(t);
+        }
+    }
+    return "";
+}
+
+/* (part 223) The practice's pause entry "Return to Training Menu" (src/battle/hud_0_b.c, text 0x6FFD), as the game's
+   strings are: a 0xFEFF mark, then the letters. */
+u16 *PortTrn_PauseText(void) {
+    static u16 buf[48];
+    const char *s = TrnT(TRN_TX_PAUSE_BACK);
+    s32 i;
+    buf[0] = 0xFEFF;
+    for (i = 0; s[i] != 0 && i < 46; i++) {
+        buf[i + 1] = (u8)s[i];
+    }
+    buf[i + 1] = 0;
+    return buf;
 }
 
 /* (part 220, the technique's page, src/battle/port_trainpage.c) The texts of the technique with internal id `id`, in

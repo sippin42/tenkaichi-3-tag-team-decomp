@@ -170,6 +170,14 @@ void HudNotice_DrawReady(void) {
     HudDNode *node;
     s32 i;
 
+#ifdef PORT
+    {   /* (part 223) nor "Ready" (as "Fight!" below) */
+        extern int PortTrainer_NoNotice(void);
+        if (PortTrainer_NoNotice()) {
+            return;
+        }
+    }
+#endif
     HudGfx_ClearAlpha();
     HudGfx_CallBegin(HudNotice_GsBeginMask);
     Vu0Cur_Push();
@@ -297,6 +305,17 @@ void HudNotice_UpdateReady(void) {
 void HudNotice_DrawFight(void) {
     s32 i;
 
+#ifdef PORT
+    {   /* (part 223, the user: "cuando entro a hacer la práctica se pone en loop cada vez que empieza el loop lo de 'fight!'
+           en la pantalla, quitemos eso") a training technique's fight from the menu draws no "Fight!": the loop's
+           snapshot holds the announcement still running (its update runs with the HUD's drawing, which the page leaves
+           out), so every restart of the practice showed it again. Drawing only (port/src/bt3_trainer.c). */
+        extern int PortTrainer_NoNotice(void);
+        if (PortTrainer_NoNotice()) {
+            return;
+        }
+    }
+#endif
     HudGfx_ClearAlpha();
     HudGfx_CallBegin(HudNotice_GsBeginMask);
     HudSprite_Draw(&gHudNotice->spr[HUD_NOTICE_SPR_BAND], gHudNotice->res, 0);

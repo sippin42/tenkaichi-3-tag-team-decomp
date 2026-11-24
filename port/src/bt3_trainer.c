@@ -543,6 +543,7 @@ static volatile int sMenuPage; /* its page (the box, the texts, silence) while i
 static const char *sMenuTech;  /* the technique's id of the menu's table (the page's texts) */
 static int sWant;              /* a mode asked by the page's buttons (SC_TRY / SC_WATCH), taken at the next tick's top */
 static int sWantExit;          /* the page's Triangle: leave the fight for the technique list, at the next tick's top */
+static int sWantForce;         /* (part 223) sWant restarts the loop even in the same mode (TRY's pause: "Reset standing position") */
 static int sHideShown;         /* PortTrainer_HideFrame: the page's first picture was shown */
 static const int kMenuBox[4] = {264, 28, 232, 203}; /* (B1's tested box: 45 % of the width, top right, question 6 (a)) */
 
@@ -1184,10 +1185,12 @@ void Bt3Trainer_LoopTop(void) {
     if (sWant != 0 && sSnapTaken && !gPortResim && (sMode == SC_WATCH || sMode == SC_TRY)) {
         int to = sWant;
         sWant = 0;
-        if (to != sMode) {
+        if (to != sMode || sWantForce) {
             char text[120];
-            snprintf(text, sizeof text, "page: %s at clip tick %d: the loop starts again in %s", to == SC_TRY ? "Cross" : "Triangle", t,
+            snprintf(text, sizeof text, "page: %s at clip tick %d: the loop starts again in %s",
+                     sWantForce ? "the pause's \"Reset standing position\"" : to == SC_TRY ? "Cross" : "Triangle", t,
                      to == SC_TRY ? "TRY, full screen, with sound" : "WATCH, on the technique's page");
+            sWantForce = 0;
             sc_say(text);
             sMode = to;
             sLoadT0 = SDL_GetTicksNS();
@@ -1592,9 +1595,9 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             sWantExit = 1;
         } else if (sMode == SC_WATCH && (edge & RAW_CROSS) && sSnapTaken) {
             sWant = SC_TRY;
-        } else if (sMode == SC_TRY && (edge & RAW_TRIANGLE) && sSnapTaken) {
-            sWant = SC_WATCH;
         }
+        /* (part 223, the user: "no volvamos con triángulo directamente": in TRY Triangle is the fight's again; the
+           pause's two entries lead out, Bt3Trainer_TryPause) */
     }
     if (sMode == SC_WATCH && box_asked()) {
         data[0] = data[1] = 0xFF; /* (an idle controller, as plat_stub.c gives one) */
@@ -1605,6 +1608,64 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             data[k] = 0;
         }
     }
+}
+
+/* ---- Part 223 (the user's six requests after B2) ---- */
+/* src/battle/hud_d_b.c: a menu technique's fight draws no "Ready" / "Fight!" announcement (drawing only). */
+int PortTrainer_NoNotice(void) {
+    return sMenuOn && (sMode == SC_WATCH || sMode == SC_TRY);
+}
+
+/* src/battle/hud_0.c: 1 while the practice (TRY) of a menu technique runs: its pause has only "Reset standing
+   position" (the loop again from its start, Bt3Trainer_TryRestart) and "Return to Training Menu" (the pause's own
+   "Character Select" path: the technique list). Decided by the mode, which changes only at a restart: the same on
+   every pass. */
+int Bt3Trainer_TryPause(void) {
+    return sMenuOn && sMode == SC_TRY && sSnapTaken;
+}
+
+/* The pause's "Reset standing position" in the practice: the loop starts again from its start at the next fight tick
+   (the pause is closed by the caller). */
+void Bt3Trainer_TryRestart(void) {
+    if (Bt3Trainer_TryPause() && !gPortResim) {
+        sWant = SC_TRY;
+        sWantForce = 1;
+    }
+}
+
+/* (request 5) The practice's last verdict was OK, `*age` ticks ago (the fight's frames since its contact); 0 when the
+   current cycle has no OK. Read only (drawing). */
+int Bt3Trainer_TryOk(int *age) {
+    if (!Bt3Trainer_TryPause() || sVerdictSeq == sCycleSeq || sVerdict[0] != 0) {
+        return 0;
+    }
+    if (age != NULL) {
+        *age = BtlChar_GetFrame() - sVerdict[3];
+    }
+    return 1;
+}
+
+/* (request 6) The cue of a timed technique: the clip's own press of fighter 0 in the loop (the first new press after
+   the loop's start, the demo's button(s)). Returns 1 with its buttons (BTLB_*) and how many ticks from now it comes
+   (negative once past), from the clip only (read only). */
+int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo) {
+    int t = gBt3TrainerState.tick, k;
+    unsigned int prev = 0, b = 0;
+    if (!Bt3Trainer_TryPause() || t < 0 || sH.tech < 0) {
+        return 0;
+    }
+    for (k = sH.loopStart; k < sH.ticks; k++) {
+        if (!Bt3Trainer_ClipInputAt(0, k, &b)) {
+            return 0;
+        }
+        if ((b & ~prev) != 0 && k > sH.loopStart) {
+            *buttons = b;
+            *ticksTo = k - t;
+            return 1;
+        }
+        prev = b;
+    }
+    return 0;
 }
 
 /* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */
