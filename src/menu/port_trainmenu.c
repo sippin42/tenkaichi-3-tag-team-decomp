@@ -7,6 +7,7 @@
 #include "menu/port_trainmenu.h"
 
 #ifdef PORT
+#include "../../port/src/port_host.h"
 /*
  * PC only, part 217: training menu T3 (TRAINING_MENU_RECON.md section 6 "T3", the user's decisions of 2026-11-22 /
  * 2026-11-23 and "T3 / parte 217"). The entry to the expanded training menu, in the game's own style (the port's kit
@@ -146,7 +147,7 @@ static const struct {
    as its English, empty or missing = the English line here. The text is UTF-8 (PortTrn_Utf16 for the game's 16-bit
    strings). The English entries are in port/translations/port/en.json. */
 extern int Port_TrLine(const char *original, char *out, int size); /* port/src/gs/menu_translation.c */
-static char sTrnTr[TRN_TX_COUNT][320];
+static char sTrnTr[TRN_TX_COUNT][320] PORT_HOST; /* (part 230: this PC's language, not the game's state) */
 
 static const char *TrnT(s32 id) {
     char key[64];
@@ -434,9 +435,9 @@ s32 PortTrn_Input(void) {
 
 /* A line of ours in the message window ('|' a new line), as the Tag Team menu writes its own (port_ttmenu.c). */
 static void TrnSay(const char *s) {
-    static u16 buf[2][192];
-    static s32 cur;
-    static const char *last;
+    static u16 buf[2][192] PORT_HOST; /* (part 230: the window's line in this PC's language: PORT_HOST, all three) */
+    static s32 cur PORT_HOST;
+    static const char *last PORT_HOST;
     s32 n = 1;
     s32 i;
 
@@ -718,7 +719,7 @@ const char *PortTrn_Text(const char *key) {
 /* (part 223) The practice's pause entry "Return to Training Menu" (src/battle/hud_0_b.c, text 0x6FFD), as the game's
    strings are: a 0xFEFF mark, then the letters. */
 u16 *PortTrn_PauseText(void) {
-    static u16 buf[48];
+    static u16 buf[48] PORT_HOST; /* (part 230) */
     const char *s = TrnT(TRN_TX_PAUSE_BACK);
     buf[0] = 0xFEFF;
     PortTrn_Utf16(s, -1, buf + 1, 47); /* (part 227: a translation's accents) */
