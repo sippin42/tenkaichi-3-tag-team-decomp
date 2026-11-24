@@ -238,17 +238,15 @@ static void TpBg_Draw(f32 wide, f32 bx0, f32 by0, f32 bx1, f32 by1) {
 static u16 sTpLine[TP_LINES][TP_STR] TP_HOST; /* (the font keeps pointers until its flush: one buffer per line) */
 static s32 sTpLines TP_HOST;
 
-static u16 *TpStr(const char *s, s32 n) { /* the next line buffer with n letters of s (Latin-1 / ASCII) */
+extern s32 PortTrn_Utf16(const char *s, s32 len, u16 *d, s32 max); /* menu/port_trainmenu.c (part 227) */
+
+static u16 *TpStr(const char *s, s32 n) { /* the next line buffer with n bytes of s (UTF-8: part 227, a translation) */
     u16 *d;
-    s32 i;
     if (sTpLines >= TP_LINES) {
         return NULL;
     }
     d = sTpLine[sTpLines++];
-    for (i = 0; i < n && i < TP_STR - 1 && s[i] != 0; i++) {
-        d[i] = (u8)s[i];
-    }
-    d[i] = 0;
+    PortTrn_Utf16(s, n, d, TP_STR);
     return d;
 }
 
@@ -408,7 +406,9 @@ static s32 TpPut(u16 *d, s32 n, s32 icon, const char *word) {
         for (k = 0; kTpIcons[icon].text[k] != 0 && n < TP_STR - 40; k++) d[n++] = (u8)kTpIcons[icon].text[k];
     }
     d[n++] = ' ';
-    for (k = 0; word[k] != 0 && n < TP_STR - 12; k++) d[n++] = (u8)word[k];
+    if (n < TP_STR - 12) {
+        n += PortTrn_Utf16(word, -1, d + n, TP_STR - 12 - n); /* (part 227: a translation's accents) */
+    }
     return n;
 }
 static u16 *TpPrompts(void) {

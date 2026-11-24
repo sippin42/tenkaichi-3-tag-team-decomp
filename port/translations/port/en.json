@@ -78,6 +78,162 @@
     "update/online_off": {
       "original": "An update is being installed: online play is off until the game restarts (F1 > Restart now).",
       "text": "An update is being installed: online play is off until the game restarts (F1 > Restart now)."
+    },
+    "training/title": {
+      "original": "Advanced techniques",
+      "text": "Advanced techniques"
+    },
+    "training/prompt": {
+      "original": "Advanced techniques",
+      "text": "Advanced techniques"
+    },
+    "training/folder_basic": {
+      "original": "Basic",
+      "text": "Basic"
+    },
+    "training/folder_intermediate": {
+      "original": "Intermediate",
+      "text": "Intermediate"
+    },
+    "training/folder_advanced": {
+      "original": "Advanced",
+      "text": "Advanced"
+    },
+    "training/say_folder_basic": {
+      "original": "Techniques to begin with.",
+      "text": "Techniques to begin with."
+    },
+    "training/say_folder_intermediate": {
+      "original": "For players who know the basics.",
+      "text": "For players who know the basics."
+    },
+    "training/say_folder_advanced": {
+      "original": "The hardest techniques.",
+      "text": "The hardest techniques."
+    },
+    "training/empty": {
+      "original": "Nothing here yet",
+      "text": "Nothing here yet"
+    },
+    "training/say_empty": {
+      "original": "Nothing here yet.|Techniques will be added later.",
+      "text": "Nothing here yet.|Techniques will be added later."
+    },
+    "training/cleared": {
+      "original": "Cleared",
+      "text": "Cleared"
+    },
+    "training/enter": {
+      "original": "Enter",
+      "text": "Enter"
+    },
+    "training/start": {
+      "original": "Practice",
+      "text": "Practice"
+    },
+    "training/back": {
+      "original": "Back",
+      "text": "Back"
+    },
+    "training/close": {
+      "original": "Close",
+      "text": "Close"
+    },
+    "training/name_vanish_melee": {
+      "original": "Melee vanish",
+      "text": "Melee vanish"
+    },
+    "training/say_vanish_melee": {
+      "original": "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health.",
+      "text": "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health."
+    },
+    "training/name_throw_break": {
+      "original": "Throw break",
+      "text": "Throw break"
+    },
+    "training/say_throw_break": {
+      "original": "Circle right as you are grabbed.|The window is 5 frames.",
+      "text": "Circle right as you are grabbed.|The window is 5 frames."
+    },
+    "training/name_counter_z": {
+      "original": "Counter Z",
+      "text": "Counter Z"
+    },
+    "training/say_counter_z": {
+      "original": "Up + Square just before a blow lands.|The window is 1 frame.",
+      "text": "Up + Square just before a blow lands.|The window is 1 frame."
+    },
+    "training/name_rush_dodge": {
+      "original": "Rush dodge",
+      "text": "Rush dodge"
+    },
+    "training/say_rush_dodge": {
+      "original": "Circle as a rushing attack reaches you.|The window is 2 frames.",
+      "text": "Circle as a rushing attack reaches you.|The window is 2 frames."
+    },
+    "training/name_dodge_super": {
+      "original": "Super dodge",
+      "text": "Super dodge"
+    },
+    "training/say_dodge_super": {
+      "original": "Circle as a super attack reaches you.|The window is 2 frames.",
+      "text": "Circle as a super attack reaches you.|The window is 2 frames."
+    },
+    "training/name_deflect": {
+      "original": "Perfect deflect",
+      "text": "Perfect deflect"
+    },
+    "training/say_deflect": {
+      "original": "Guard + Left / Right as a ki blast hits.|The window is 5 frames.",
+      "text": "Guard + Left / Right as a ki blast hits.|The window is 5 frames."
+    },
+    "training/nm_vanish_melee": {
+      "original": "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar.",
+      "text": "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar."
+    },
+    "training/nm_throw_break": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/nm_counter_z": {
+      "original": "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows.",
+      "text": "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows."
+    },
+    "training/nm_rush_dodge": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/nm_dodge_super": {
+      "original": "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0).",
+      "text": "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0)."
+    },
+    "training/nm_deflect": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/page_try": {
+      "original": "Try",
+      "text": "Try"
+    },
+    "training/page_back": {
+      "original": "Back",
+      "text": "Back"
+    },
+    "training/pause_back": {
+      "original": "Return to Training Menu",
+      "text": "Return to Training Menu"
+    },
+    "training/success": {
+      "original": "Success!",
+      "text": "Success!"
+    },
+    "training/too_early": {
+      "original": "Too early",
+      "text": "Too early"
+    },
+    "training/too_late": {
+      "original": "Too late",
+      "text": "Too late"
     }
   }
 }

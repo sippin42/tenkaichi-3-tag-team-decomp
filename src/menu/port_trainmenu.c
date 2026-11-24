@@ -95,63 +95,98 @@ enum {
 
 static const struct {
     s32 id;
-    const char *key;
-    const char *en;
-    const char *es; /* (Spanish: to be filled; NULL = English) */
+    const char *key; /* its id in the translation catalogs: "training/<key>" */
+    const char *en;  /* the English line (the catalog's "original") */
 } kTrnText[TRN_TX_COUNT] = {
-    {TRN_TX_TITLE, "title", "Advanced techniques", NULL},
-    {TRN_TX_PROMPT, "prompt", "Advanced techniques", NULL},
-    {TRN_TX_FOLDER0, "folder_basic", "Basic", NULL},
-    {TRN_TX_FOLDER1, "folder_intermediate", "Intermediate", NULL},
-    {TRN_TX_FOLDER2, "folder_advanced", "Advanced", NULL},
-    {TRN_TX_SAY_FOLDER0, "say_folder_basic", "Techniques to begin with.", NULL},
-    {TRN_TX_SAY_FOLDER1, "say_folder_intermediate", "For players who know the basics.", NULL},
-    {TRN_TX_SAY_FOLDER2, "say_folder_advanced", "The hardest techniques.", NULL},
-    {TRN_TX_EMPTY, "empty", "Nothing here yet", NULL},
-    {TRN_TX_SAY_EMPTY, "say_empty", "Nothing here yet.|Techniques will be added later.", NULL},
-    {TRN_TX_CLEARED, "cleared", "Cleared", NULL},
-    {TRN_TX_ENTER, "enter", "Enter", NULL},
-    {TRN_TX_START, "start", "Practice", NULL},
-    {TRN_TX_BACK, "back", "Back", NULL},
-    {TRN_TX_CLOSE, "close", "Close", NULL},
-    {TRN_TX_NAME_VANISH, "name_vanish_melee", "Melee vanish", NULL},
-    {TRN_TX_SAY_VANISH, "say_vanish_melee", "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health.", NULL},
-    {TRN_TX_NAME_THROW, "name_throw_break", "Throw break", NULL},
-    {TRN_TX_SAY_THROW, "say_throw_break", "Circle right as you are grabbed.|The window is 5 frames.", NULL},
-    {TRN_TX_NAME_ZC, "name_counter_z", "Counter Z", NULL},
-    {TRN_TX_SAY_ZC, "say_counter_z", "Up + Square just before a blow lands.|The window is 1 frame.", NULL},
-    {TRN_TX_NAME_RUSH, "name_rush_dodge", "Rush dodge", NULL},
-    {TRN_TX_SAY_RUSH, "say_rush_dodge", "Circle as a rushing attack reaches you.|The window is 2 frames.", NULL},
-    {TRN_TX_NAME_SUPER, "name_dodge_super", "Super dodge", NULL},
-    {TRN_TX_SAY_SUPER, "say_dodge_super", "Circle as a super attack reaches you.|The window is 2 frames.", NULL},
-    {TRN_TX_NAME_DEFLECT, "name_deflect", "Perfect deflect", NULL},
-    {TRN_TX_SAY_DEFLECT, "say_deflect", "Guard + Left / Right as a ki blast hits.|The window is 5 frames.", NULL},
-    {TRN_TX_NM_VANISH, "nm_vanish_melee", "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar.", NULL},
-    {TRN_TX_NM_THROW, "nm_throw_break", "With New mechanics (ranked): no change.", NULL},
-    {TRN_TX_NM_ZC, "nm_counter_z", "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows.", NULL},
-    {TRN_TX_NM_RUSH, "nm_rush_dodge", "With New mechanics (ranked): no change.", NULL},
-    {TRN_TX_NM_SUPER, "nm_dodge_super", "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0).", NULL},
-    {TRN_TX_NM_DEFLECT, "nm_deflect", "With New mechanics (ranked): no change.", NULL},
-    {TRN_TX_PAGE_TRY, "page_try", "Try", NULL},
-    {TRN_TX_PAGE_BACK, "page_back", "Back", NULL},
-    {TRN_TX_PAUSE_BACK, "pause_back", "Return to Training Menu", NULL},
-    {TRN_TX_SUCCESS, "success", "Success!", NULL},
-    {TRN_TX_EARLY, "too_early", "Too early", NULL},
-    {TRN_TX_LATE, "too_late", "Too late", NULL},
+    {TRN_TX_TITLE, "title", "Advanced techniques"},
+    {TRN_TX_PROMPT, "prompt", "Advanced techniques"},
+    {TRN_TX_FOLDER0, "folder_basic", "Basic"},
+    {TRN_TX_FOLDER1, "folder_intermediate", "Intermediate"},
+    {TRN_TX_FOLDER2, "folder_advanced", "Advanced"},
+    {TRN_TX_SAY_FOLDER0, "say_folder_basic", "Techniques to begin with."},
+    {TRN_TX_SAY_FOLDER1, "say_folder_intermediate", "For players who know the basics."},
+    {TRN_TX_SAY_FOLDER2, "say_folder_advanced", "The hardest techniques."},
+    {TRN_TX_EMPTY, "empty", "Nothing here yet"},
+    {TRN_TX_SAY_EMPTY, "say_empty", "Nothing here yet.|Techniques will be added later."},
+    {TRN_TX_CLEARED, "cleared", "Cleared"},
+    {TRN_TX_ENTER, "enter", "Enter"},
+    {TRN_TX_START, "start", "Practice"},
+    {TRN_TX_BACK, "back", "Back"},
+    {TRN_TX_CLOSE, "close", "Close"},
+    {TRN_TX_NAME_VANISH, "name_vanish_melee", "Melee vanish"},
+    {TRN_TX_SAY_VANISH, "say_vanish_melee", "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health."},
+    {TRN_TX_NAME_THROW, "name_throw_break", "Throw break"},
+    {TRN_TX_SAY_THROW, "say_throw_break", "Circle right as you are grabbed.|The window is 5 frames."},
+    {TRN_TX_NAME_ZC, "name_counter_z", "Counter Z"},
+    {TRN_TX_SAY_ZC, "say_counter_z", "Up + Square just before a blow lands.|The window is 1 frame."},
+    {TRN_TX_NAME_RUSH, "name_rush_dodge", "Rush dodge"},
+    {TRN_TX_SAY_RUSH, "say_rush_dodge", "Circle as a rushing attack reaches you.|The window is 2 frames."},
+    {TRN_TX_NAME_SUPER, "name_dodge_super", "Super dodge"},
+    {TRN_TX_SAY_SUPER, "say_dodge_super", "Circle as a super attack reaches you.|The window is 2 frames."},
+    {TRN_TX_NAME_DEFLECT, "name_deflect", "Perfect deflect"},
+    {TRN_TX_SAY_DEFLECT, "say_deflect", "Guard + Left / Right as a ki blast hits.|The window is 5 frames."},
+    {TRN_TX_NM_VANISH, "nm_vanish_melee", "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar."},
+    {TRN_TX_NM_THROW, "nm_throw_break", "With New mechanics (ranked): no change."},
+    {TRN_TX_NM_ZC, "nm_counter_z", "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows."},
+    {TRN_TX_NM_RUSH, "nm_rush_dodge", "With New mechanics (ranked): no change."},
+    {TRN_TX_NM_SUPER, "nm_dodge_super", "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0)."},
+    {TRN_TX_NM_DEFLECT, "nm_deflect", "With New mechanics (ranked): no change."},
+    {TRN_TX_PAGE_TRY, "page_try", "Try"},
+    {TRN_TX_PAGE_BACK, "page_back", "Back"},
+    {TRN_TX_PAUSE_BACK, "pause_back", "Return to Training Menu"},
+    {TRN_TX_SUCCESS, "success", "Success!"},
+    {TRN_TX_EARLY, "too_early", "Too early"},
+    {TRN_TX_LATE, "too_late", "Too late"},
 };
 
-static s32 sTrnLang = -1; /* 0 English, 1 Spanish */
+/* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in
+   the chosen language: the port's own translation catalog (translations/port/<locale>.json, the project's one
+   mechanism: docs/port/translations.md; the language is the menus', the menu_lang setting chosen in the first-run
+   language screen or F1), entry "training/<key>", looked up by that id (port/src/gs/menu_translation.c); an entry left
+   as its English, empty or missing = the English line here. The text is UTF-8 (PortTrn_Utf16 for the game's 16-bit
+   strings). The English entries are in port/translations/port/en.json. */
+extern int Port_TrLine(const char *original, char *out, int size); /* port/src/gs/menu_translation.c */
+static char sTrnTr[TRN_TX_COUNT][320];
 
 static const char *TrnT(s32 id) {
-    if (sTrnLang < 0) {
-        char lang[16];
-        Port_SettingText("menu_lang", "", lang, sizeof(lang));
-        sTrnLang = lang[0] == 'e' && lang[1] == 's';
-    }
+    char key[64];
+    const char *k;
+    s32 n = 0;
+
     if (id < 0 || id >= TRN_TX_COUNT) {
         return "";
     }
-    return sTrnLang == 1 && kTrnText[id].es != NULL ? kTrnText[id].es : kTrnText[id].en;
+    for (k = "training/"; *k != 0; k++) {
+        key[n++] = *k;
+    }
+    for (k = kTrnText[id].key; *k != 0 && n < 63; k++) {
+        key[n++] = *k;
+    }
+    key[n] = 0;
+    if (Port_TrLine(key, sTrnTr[id], sizeof(sTrnTr[id]))) {
+        return sTrnTr[id];
+    }
+    return kTrnText[id].en;
+}
+
+/* (part 227) A UTF-8 line (a translation's accents) into the game's 16-bit letters: 2- and 3-byte sequences decoded,
+   at most `len` bytes (-1: to its end); returns the letters written (d[n] = 0). */
+s32 PortTrn_Utf16(const char *s, s32 len, u16 *d, s32 max) {
+    s32 i, n = 0;
+
+    for (i = 0; (len < 0 || i < len) && s[i] != 0 && n < max - 1; i++) {
+        u32 c = (u8)s[i];
+        if (c >= 0xC0 && c < 0xE0 && s[i + 1] != 0) {
+            c = ((c & 0x1F) << 6) | ((u8)s[i + 1] & 0x3F);
+            i++;
+        } else if (c >= 0xE0 && c < 0xF0 && s[i + 1] != 0 && s[i + 2] != 0) {
+            c = ((c & 0x0F) << 12) | (((u8)s[i + 1] & 0x3F) << 6) | ((u8)s[i + 2] & 0x3F);
+            i += 2;
+        }
+        d[n++] = (u16)c;
+    }
+    d[n] = 0;
+    return n;
 }
 
 /* ============================================================================================ the techniques
@@ -409,10 +444,12 @@ static void TrnSay(const char *s) {
         cur = !cur;
         last = s;
         buf[cur][0] = 0xFEFF;
-        for (i = 0; s[i] != 0 && n < 190; i++) {
-            buf[cur][n++] = s[i] == '|' ? (u16)10 : (u16)(u8)s[i];
+        n += PortTrn_Utf16(s, -1, buf[cur] + 1, 190); /* (part 227: a translation's accents) */
+        for (i = 1; i < n; i++) {
+            if (buf[cur][i] == '|') {
+                buf[cur][i] = 10;
+            }
         }
-        buf[cur][n] = 0;
     }
     MsgWin_PortDrawString(buf[cur]);
     sTrnPortLine = 1;
@@ -522,8 +559,12 @@ void PortTrn_Overlay(void) {
     Ps_Panel(TBO_KIT_WINDOW, 64.0f, 44.0f, 448.0f, 322.0f, 0x80);
     if (sTrnOpen == TRN_FOLDERS_UP) {
         Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_TITLE), 1.2f, 340.0f, 0x80, 5);
-        for (i = 0; i < TRN_FOLDERS; i++) {
-            TrnText(90.0f, 112.0f + (f32)i * 30.0f, TrnT(TRN_TX_FOLDER0 + i), 0.8f, 330.0f, i == sTrnFolder ? 1 : 0);
+        {   /* (part 227: the row's height added up, no integer to float conversion: the compiler made the loop's
+               counter an unsigned 64-bit one, whose conversion the game's code takes from a stub) */
+            f32 y = 112.0f;
+            for (i = 0; i < TRN_FOLDERS; i++, y += 30.0f) {
+                TrnText(90.0f, y, TrnT(TRN_TX_FOLDER0 + i), 0.8f, 330.0f, i == sTrnFolder ? 1 : 0);
+            }
         }
         {
             f32 x = TrnPrompt(90.0f, 300.0f, 0, TrnT(TRN_TX_ENTER));
@@ -536,17 +577,19 @@ void PortTrn_Overlay(void) {
         s32 rows[64];
         s32 n = TrnList(sTrnFolder, rows, 64);
         s32 f = sTrnFolder;
+        f32 y;
 
         Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_FOLDER0 + f), 1.2f, 340.0f, 0x80, 5);
         if (n == 0) {
             TrnText(90.0f, 112.0f, TrnT(TRN_TX_EMPTY), 0.7f, 330.0f, 4);
         }
         TrnKeepVisible(f);
+        y = 104.0f - 24.0f; /* (part 227: added up, as the folders' rows above) */
         for (i = 0; i < TRN_ROWS && sTrnTop[f] + i < n && sTrnTop[f] + i < 64; i++) {
             s32 k = sTrnTop[f] + i;
             s32 t = rows[k];
-            f32 y = 104.0f + (f32)i * 24.0f;
 
+            y += 24.0f;
             TrnText(90.0f, y, TrnT(kTrnTech[t].name), 0.7f, 240.0f, k == sTrnCur[f] ? 1 : 0);
             if (TrnCleared(t)) {
                 Ps_Align(2);
@@ -677,12 +720,8 @@ const char *PortTrn_Text(const char *key) {
 u16 *PortTrn_PauseText(void) {
     static u16 buf[48];
     const char *s = TrnT(TRN_TX_PAUSE_BACK);
-    s32 i;
     buf[0] = 0xFEFF;
-    for (i = 0; s[i] != 0 && i < 46; i++) {
-        buf[i + 1] = (u8)s[i];
-    }
-    buf[i + 1] = 0;
+    PortTrn_Utf16(s, -1, buf + 1, 47); /* (part 227: a translation's accents) */
     return buf;
 }
 
@@ -710,7 +749,7 @@ s32 PortTrn_TechTexts(const char *id, s32 lang, const char **name, const char **
             ids = want;
             for (k = 0; k < 3; k++) {
                 if (out[k] != NULL) {
-                    *out[k] = lang == 1 && kTrnText[ids[k]].es != NULL ? kTrnText[ids[k]].es : kTrnText[ids[k]].en;
+                    *out[k] = TrnT(ids[k]); /* (part 227: the translation catalog; `lang` is no longer read) */
                 }
             }
             return t;

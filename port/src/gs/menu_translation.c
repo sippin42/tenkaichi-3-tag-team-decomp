@@ -338,6 +338,16 @@ static int tr_port_row(TrParser *p, const char *id, TrPortCatalog *catalog) {
         if (tr_take(p, '}')) { closed = 1; break; }
     } while (tr_take(p, ','));
     if (!closed || !original || !text) goto done;
+    if (strncmp(id, "training/", 9) == 0) {
+        /* (part 227) the training menu's lines (src/menu/port_trainmenu.c kTrnText): looked up by their id (two lines
+           with the same English, "Back" for instance, may read differently); a line left as its English, or empty, is
+           not a translation: the menu shows its English */
+        if (text[0] && strcmp(text, original) != 0 && strlen(text) < TR_PORT_TEXT_MAX) {
+            tr_line_add(catalog, id, text);
+        }
+        ok = 1;
+        goto done;
+    }
     if (strncmp(id, "tbo/", 4) == 0) {
         /* (a line left as its English, or empty, is not a translation; one that lost a slot is not used: see
            tr_slots_same) */

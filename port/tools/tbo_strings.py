@@ -177,19 +177,23 @@ def main():
     out = pathlib.Path(a.out or f"translations/port/{a.locale}.json")
 
     old = {}
+    old_id = {}  # (part 227) the training menu's lines are kept by their id: two may share an English line ("Back")
     if out.exists():
         data = json.loads(out.read_text(encoding="utf-8"))
-        for row in data.get("labels", {}).values():
+        for key, row in data.get("labels", {}).items():
             if row.get("text") and row.get("text") != row.get("original"):
                 old[row["original"]] = row["text"]
+                old_id[key] = row["text"]
         a.name = a.name or data.get("name")
 
     labels = {}
     # the port's own lines (quit question, the start of an online match), with their fixed ids
     en = json.loads((ROOT / "port/translations/port/en.json").read_text(encoding="utf-8"))
     for key, row in en["labels"].items():
-        labels[key] = {"original": row["original"], "text": old.get(row["original"], row["original"]),
-                       "note": "shown by the PC port"}
+        training = key.startswith("training/")  # (part 227: Ultimate Training > Square, src/menu/port_trainmenu.c)
+        labels[key] = {"original": row["original"],
+                       "text": old_id.get(key, row["original"]) if training else old.get(row["original"], row["original"]),
+                       "note": "the training menu ('|' = a new line in the message window)" if training else "shown by the PC port"}
     seen = set()
     for path in SOURCES:
         for text, note in collect(path, a.bt4):
