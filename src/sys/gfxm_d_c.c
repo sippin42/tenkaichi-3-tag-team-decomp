@@ -44,6 +44,8 @@ extern void Mtx_MakeNormalLight(Mtx44 *dst, Vec4 *l0, Vec4 *l1, Vec4 *l2);
    while that screen draws, the light matrix is made larger by 1 / scale; for every other object, every other screen
    and every fight, it returns at once and changes nothing. */
 extern void Port_ObjLightGain(void *obj, void *light);
+/* (part 229) port/src/bt3_accessory.c: the accessories prototype (BT3_TEST_ACC), see Port_AccQueuePiece below. */
+extern void Bt3Acc_DrawFor(ObjDrawObj *obj, ObjDrawView *view);
 #endif
 extern void Vu0_InitAxisRegs(void);
 extern void Vu0Screen_StoreMtx(Mtx44 *dst);
@@ -772,7 +774,55 @@ void BtlObjDraw_DrawModel(ObjDrawObj *obj) {
     ObjSeam_Transform(obj, view);
     ObjDraw_DrawParts(obj, view, 0, 0, mask, (view->flags >> 21) & 1);
     ObjSeam_Draw(obj, state, view);
+#ifdef PORT
+    Bt3Acc_DrawFor(obj, view); /* (part 229: the accessories prototype; nothing unless BT3_TEST_ACC is set) */
+#endif
 }
+
+#ifdef PORT
+/* (part 229, accessories F1, ACCESSORIES_BONES_RECON.md section 7) Called by port/src/bt3_accessory.c from the hook
+   above, after the object's own parts: queues ONE more program-0 packet that draws the mesh of the object's part on
+   node `meshNode` rigidly at node `anchorNode`: matrix A = matrix B = the anchor's world matrix x (scale, then the
+   translation (0, dy, 0) in the anchor's own axes), both offsets = the mesh part's own pivot (so the mesh is centred on
+   that point), the same light, view colour, camera and scissor as the owner's parts. The mesh's textures and shading
+   ramp are the owner's, just uploaded. dy and scale in thousandths. Nothing but the packet in this frame's DMA list:
+   the matrix is made here in plain C (no VU0 register is written), no random number, nothing the fight reads.
+   Returns 1 if queued, 0 if the model has no such node / part or the anchor is not shown this frame. */
+s32 Port_AccQueuePiece(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, s32 meshNode, s32 dyMilli, s32 scaleMilli) {
+    ObjDrawNode *anchor = BtlObj_GetNode(obj, anchorNode);
+    ObjDrawPart *part = BtlObj_FindBound(obj, meshNode);
+    ObjDrawPkt *pkt;
+    f32 s = scaleMilli / 1000.0f;
+    f32 dy = dyMilli / 1000.0f;
+    s32 i, j;
+
+    if (anchor == NULL || part == NULL || !anchor->active || !part->enabled || s <= 0.0f) {
+        return 0;
+    }
+    pkt = Vu1Pkt_CallProg0(part->chain);
+    for (j = 0; j < 4; j++) { /* row vectors: v x (S T) x Manchor; rows 0..2 scaled, row 3 = dy x row 1 + row 3 */
+        for (i = 0; i < 3; i++) {
+            pkt->mtxA.m[i][j] = anchor->mtxA.m[i][j] * s;
+        }
+        pkt->mtxA.m[3][j] = anchor->mtxA.m[1][j] * dy + anchor->mtxA.m[3][j];
+    }
+    pkt->mtxB = pkt->mtxA;
+    pkt->ofsA = part->ofsA;
+    pkt->ofsB = part->ofsA;
+    Mtx_MakeNormalLight(&pkt->light, &view->lightDir, &D_002EC2C0, &D_002EC2C0);
+    Port_ObjLightGain(obj, &pkt->light); /* (part 208: the View 2 prototype's scaled models) */
+    for (i = 0; i < 3; i++) {             /* the normals come out s long: the toon light x 1 / s (as part 208) */
+        for (j = 0; j < 3; j++) {
+            pkt->light.m[i][j] /= s;
+        }
+    }
+    pkt->color = view->color;
+    pkt->k = D_002C3440;
+    Vu0Screen_StoreMtx(&pkt->screen);
+    Vu0Clip_StoreMtx(&pkt->clip);
+    return 1;
+}
+#endif
 
 /* Draws the distance-fade layer of one object: its fade texture over the parts that have flag 1. */
 void BtlObjDraw_DrawModelFade(ObjDrawObj *obj) {
