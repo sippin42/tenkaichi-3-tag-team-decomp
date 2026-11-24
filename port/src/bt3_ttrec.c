@@ -1965,8 +1965,24 @@ int Bt3TtRec_BattleNo(void) {
    number: a TAS slot of a fight with another number is not loaded (S1: no overrides yet). The battle setup without the
    loader's per-load words (as TtRec_SetupDiff), the 6 match slots, the team rules and the settings / environment lines of a
    recording's text block. */
+static unsigned TtRec_ConfigKeyEx(int trainer);
 unsigned Bt3TtRec_ConfigKey(void) {
+    return TtRec_ConfigKeyEx(0);
+}
+
+/* (part 222, training menu B2) The key a training clip is recorded and played with (port/src/bt3_trainer.c): the same,
+   without the settings lines that cannot change a training technique's fight: the sound volumes ("effects",
+   "stage_sounds"), the drawing ("frame_skip") and the pace ("game_speed"), and the two the technique's fight sets itself
+   whatever the setting says ("new_mechanics": always off there, the clip checks it on its own; "tagteam": the fight is
+   always the match setup's 1 vs 1, and whether Tag Team is on is still in the key, Bt3TagTeam_Enabled). So a player's
+   volume or speed setting does not refuse the menu's clips. */
+unsigned Bt3TtRec_ConfigKeyTrainer(void) {
+    return TtRec_ConfigKeyEx(1);
+}
+
+static unsigned TtRec_ConfigKeyEx(int trainer) {
     static TtRec t;
+    static const char *const kSkip[] = {"effects=", "stage_sounds=", "frame_skip=", "game_speed=", "new_mechanics=", "tagteam="};
     const unsigned char *s = (const unsigned char *)Battle_GetSetup();
     uint32_t h = 2166136261u;
     int k, f;
@@ -1990,6 +2006,20 @@ unsigned Bt3TtRec_ConfigKey(void) {
     h = fnv(h, (uint32_t)Bt3Match_CpuSetting());
     TtRec_Text(&t);
     for (k = 0; k < t.textLen; k++) {
+        if (trainer && (k == 0 || t.text[k - 1] == '\n')) { /* (a line the trainer's key leaves out: up to its end) */
+            int j, skip = 0;
+            for (j = 0; j < (int)(sizeof(kSkip) / sizeof(kSkip[0])); j++) {
+                if (strncmp(t.text + k, kSkip[j], strlen(kSkip[j])) == 0) {
+                    skip = 1;
+                }
+            }
+            if (skip) {
+                while (k < t.textLen && t.text[k] != '\n') {
+                    k++;
+                }
+                continue;
+            }
+        }
         h = (h ^ (unsigned char)t.text[k]) * 16777619u;
     }
     return h;

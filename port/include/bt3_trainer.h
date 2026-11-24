@@ -101,6 +101,14 @@ const char *Bt3Trainer_PageTech(void);
 int PortTrainer_Quiet(void);
 int PortTrainer_HideFrame(void);
 int PortTrainer_Shown(void);                /* a trainer line may be up (gs/ui.cpp draws a frame for it) */
+/* Part B2 (part 222): the training menu's technique fight (src/menu/port_trainmenu.c). MenuScenario(id) before the fight:
+   the technique's built-in clip (bt3_trainer_clips.c) in WATCH on its page; 1 = it will show, 0 = no clip (or the
+   environment's testing scenario wins); NULL after the fight = off. PadGate(socket, read) from plat_stub.c
+   scePad2Read: the game gets idle controllers under a page; the menu's page reads its buttons there: Cross = the same
+   loop in TRY at full screen with sound, Triangle = leave the fight for the technique list; in TRY Triangle = back to
+   the page (each at the next fight tick's top, Bt3Trainer_LoopTop). */
+int Bt3Trainer_MenuScenario(const char *id);
+void PortTrainer_PadGate(int socket, unsigned char *data);
 
 #ifdef __cplusplus
 }

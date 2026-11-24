@@ -667,10 +667,10 @@ __attribute__((constructor)) static void Port_MapMemory(void) {
 #if defined(__x86_64__) && defined(_WIN32)
     /* (testing: the 4-model viewer's region, taken now: later no room is left below 2 GB. Part 215: also for the online
        select's View 2, which only exists in the parallel picks / a session of 4 copies: BT3_SEL_PAR, BT3_NET_PEERS. Part
-       220: the training technique's page, which keeps Ultimate Training's painting there: BT3_TRAINER_BOX) */
-    if (getenv("BT3_VIEW4") != NULL || getenv("BT3_SEL_PAR") != NULL || getenv("BT3_NET_PEERS") != NULL || getenv("BT3_TRAINER_BOX") != NULL) {
-        view_region_take();
-    }
+       220: the training technique's page, which keeps Ultimate Training's painting there: BT3_TRAINER_BOX. Part 222: the
+       page is reached from the training menu, which any run can open: the region is taken at every start; it is only
+       address space until a block is used, and it is not the game's state) */
+    view_region_take();
 #endif
     gPortStage = "memory ready, before the program's main";
 }
@@ -822,7 +822,8 @@ void Port_LowFree(void *addr) {
    everything back to empty when the last block is freed. 0 = none (the 32-bit and macOS builds, or no room): the
    caller then uses the game heap.
    Windows: taken at the program's start (Port_MapMemory), as the low region is: measured, once the renderer runs no
-   free range of even 16 MB is left below 2 GB (the largest 3 MB). */
+   free range of even 16 MB is left below 2 GB (the largest 3 MB). (part 222: at every start, for the training menu's
+   technique page; Linux takes it at the first block, as before.) */
 #if PORT_LOW_REGION && !defined(__APPLE__)
 #define VIEW_ARENA_SIZE 0x4000000u /* 64 MB of address space; pages are only used as blocks are */
 PORT_HOST static uint8_t *sViewArena = NULL, *sViewNext = NULL, *sViewHigh = NULL;

@@ -585,7 +585,9 @@ int scePad2Read(int socket, unsigned char *data) {
         n = 18;
     } else {
         extern void PortTas_PadHook(int socket, unsigned char *data); /* gs/tas.c (part 190): a Lab recording keeps the read; nothing otherwise */
+        extern void PortTrainer_PadGate(int socket, unsigned char *data); /* bt3_trainer.c (part 222): a training page's buttons; idle pads for the game under it */
         n = pad_read(socket, data);
+        PortTrainer_PadGate(socket, data);
         PortTas_PadHook(socket, data);
     }
     if (socket >= 0 && socket < 2) {

@@ -144,7 +144,10 @@ s32 BtlPause_CheckOpen(void) {
 
 #ifdef PORT
     {   /* (part 220) a training technique's page (a scenario drawn small in its box, port/src/bt3_trainer.c): the pause
-           does not open on it, neither by START nor by a pad pulled out (decided before the fight: deterministic) */
+           does not open on it, neither by START nor by a pad pulled out (decided before the fight: deterministic).
+           (part 222, B2: the page's own buttons, Cross / Triangle, are read before the game sees the pads, which are
+           idle for the game while the page is on: port/src/bt3_trainer.c PortTrainer_PadGate. In TRY the pause is the
+           game's.) */
         extern int Bt3Trainer_PageOn(void);
         if (Bt3Trainer_PageOn()) {
             return 0;

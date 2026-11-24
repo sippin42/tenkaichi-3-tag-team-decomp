@@ -459,6 +459,7 @@ extern int BtlSeq_GetState(void);
 extern int BtlChars_PortRecInfo(void);
 extern int Battle_GetMode(void);
 extern unsigned Bt3TtRec_ConfigKey(void);
+extern unsigned Bt3TtRec_ConfigKeyTrainer(void); /* (part 222: without the volume / pace / drawing lines) */
 extern uint32_t Bt3TtRec_TickChecksum(void);
 extern void Bt3TtRec_TrainerLoaded(void);
 extern const char *Bt3TtRec_BuildId(void);
@@ -472,6 +473,7 @@ extern int Port_TasSnapSave(void *snap);
 extern void Port_TasSnapLoad(void *snap);
 extern void Port_TasSnapSizes(void *snap, size_t out[5]);
 extern void Port_SyncTestForget(void);
+extern void BattleResult_Set(int flags, int reason);
 extern size_t Gs_SlotKeep(void **kept);
 extern void Gs_SlotBack(void *kept);
 extern int Port_AdxPosSize(void);
@@ -535,6 +537,14 @@ static int sOosAt = -1;        /* WATCH: the cycle's first tick whose checksum d
 static int sOk;                /* WATCH: ticks of the cycle whose checksum matched */
 static uint64_t sLoadT0;
 static volatile int sShowTick, sShowCycle; /* (the testing line: any thread) */
+/* (part 222, B2) the training menu's technique fight: its clip chosen by code (Bt3Trainer_MenuScenario), its page */
+static volatile int sMenuOn;   /* this fight's scenario is the menu's (not the environment's) */
+static volatile int sMenuPage; /* its page (the box, the texts, silence) while it plays in WATCH */
+static const char *sMenuTech;  /* the technique's id of the menu's table (the page's texts) */
+static int sWant;              /* a mode asked by the page's buttons (SC_TRY / SC_WATCH), taken at the next tick's top */
+static int sWantExit;          /* the page's Triangle: leave the fight for the technique list, at the next tick's top */
+static int sHideShown;         /* PortTrainer_HideFrame: the page's first picture was shown */
+static const int kMenuBox[4] = {264, 28, 232, 203}; /* (B1's tested box: 45 % of the width, top right, question 6 (a)) */
 
 static uint32_t rd32(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -626,23 +636,12 @@ static void parse_start(const char *e) {
     }
 }
 
-static int clip_read(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    unsigned char h[CLIP_HEAD];
-    long size;
+/* A clip from `size` bytes at `data` (a file read whole, or one built into the program: part 222). */
+static int clip_parse(const char *path, const unsigned char *data, long size) {
+    const unsigned char *h = data;
     int f, need;
     char text[700];
-    if (fp == NULL) {
-        snprintf(text, sizeof text, "scenario \"%s\": cannot open it: nothing is played", path);
-        sc_say(text);
-        return 0;
-    }
-    fseek(fp, 0, SEEK_END);
-    size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (fread(h, 1, CLIP_HEAD, fp) != CLIP_HEAD || memcmp(h, CLIP_MAGIC, 8) != 0 || rd32(h + 8) != CLIP_VERSION ||
-        rd32(h + 12) != CLIP_HEAD + CLIP_GENS) {
-        fclose(fp);
+    if (size < CLIP_HEAD || memcmp(h, CLIP_MAGIC, 8) != 0 || rd32(h + 8) != CLIP_VERSION || rd32(h + 12) != CLIP_HEAD + CLIP_GENS) {
         snprintf(text, sizeof text, "scenario \"%s\": not a clip of this format (version %d): nothing is played", path, CLIP_VERSION);
         sc_say(text);
         return 0;
@@ -666,22 +665,49 @@ static int clip_read(const char *path) {
     sH.build[63] = '\0';
     if (sH.fighters < 2 || sH.fighters > CLIP_FIGHTERS || sH.ticks < 1 || sH.ticks > CLIP_MAX_TICKS || sH.loopStart < 0 ||
         sH.loopStart >= sH.ticks || sH.tech < -1 || sH.tech >= BT3T_COUNT) {
-        fclose(fp);
         snprintf(text, sizeof text, "scenario \"%s\": damaged header: nothing is played", path);
         sc_say(text);
         return 0;
     }
     need = CLIP_HEAD + CLIP_GENS + sH.ticks * tick_size();
-    sTicks = (unsigned char *)malloc((size_t)sH.ticks * (size_t)tick_size());
-    if (size != need || sTicks == NULL || fread(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
-        fread(sTicks, (size_t)tick_size(), (size_t)sH.ticks, fp) != (size_t)sH.ticks) {
-        fclose(fp);
+    free(sTicks);
+    sTicks = size == need ? (unsigned char *)malloc((size_t)sH.ticks * (size_t)tick_size()) : NULL;
+    if (sTicks == NULL) {
         snprintf(text, sizeof text, "scenario \"%s\": %ld bytes, its header says %d: nothing is played", path, size, need);
         sc_say(text);
         return 0;
     }
-    fclose(fp);
+    memcpy(sH.gens, data + CLIP_HEAD, CLIP_GENS);
+    memcpy(sTicks, data + CLIP_HEAD + CLIP_GENS, (size_t)sH.ticks * (size_t)tick_size());
     return 1;
+}
+
+static int clip_read(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    unsigned char *buf;
+    long size;
+    int ok;
+    char text[700];
+    if (fp == NULL) {
+        snprintf(text, sizeof text, "scenario \"%s\": cannot open it: nothing is played", path);
+        sc_say(text);
+        return 0;
+    }
+    fseek(fp, 0, SEEK_END);
+    size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    buf = size > 0 ? (unsigned char *)malloc((size_t)size) : NULL;
+    if (buf == NULL || fread(buf, 1, (size_t)size, fp) != (size_t)size) {
+        fclose(fp);
+        free(buf);
+        snprintf(text, sizeof text, "scenario \"%s\": cannot read it: nothing is played", path);
+        sc_say(text);
+        return 0;
+    }
+    fclose(fp);
+    ok = clip_parse(path, buf, size);
+    free(buf);
+    return ok;
 }
 
 static void sc_init(void) {
@@ -791,8 +817,11 @@ int Bt3Trainer_NoTaunt(void *chr) {
 /* The fight's set-up against the clip's (play), or noted (rec): at the battle's first iteration. */
 static void sc_check(void) {
     struct Bt3GameplayRulesT2 gr = Bt3Gameplay_CurrentRules();
-    unsigned key = Bt3TtRec_ConfigKey();
+    unsigned key = Bt3TtRec_ConfigKeyTrainer(), old = Bt3TtRec_ConfigKey();
     char text[200];
+    if (key != sH.key && old == sH.key) {
+        key = old; /* (a clip recorded before part 222: the replays' key, with every setting line) */
+    }
     if (sMode == SC_REC) {
         sH.key = key;
         sH.rulesRev = gr.revision;
@@ -890,6 +919,12 @@ static int snap_save(void) {
     snprintf(text, sizeof text, "loop start kept at clip tick %d (fight frame %d): state %u KB + picture %u KB; %u us", gBt3TrainerState.tick,
              BtlChar_GetFrame(), (unsigned)((sz[0] + sz[1] + sz[2] + sz[3] + sz[4]) >> 10), (unsigned)(gsBytes >> 10),
              (unsigned)((SDL_GetTicksNS() - t0) / 1000u));
+    {   /* (part 222, testing: where a played pad recording stands, its byte offset; a restart reads it again from here) */
+        extern long Port_PadPlayPos(void);
+        if (Port_PadPlayPos() >= 0) {
+            snprintf(text + strlen(text), sizeof text - strlen(text), "; pad recording at byte %ld", Port_PadPlayPos());
+        }
+    }
     sc_say(text);
     return 0;
 }
@@ -1042,6 +1077,7 @@ static int rec_marks(int t) {
 void Bt3Trainer_LoopTop(void) {
     Bt3TrainerState *s = &gBt3TrainerState;
     int info, st, t, f;
+    char text0[96];
     if (!sScInit) {
         sc_init();
     }
@@ -1134,6 +1170,29 @@ void Bt3Trainer_LoopTop(void) {
         memcpy(s->mt, gRandState, sizeof(s->mt));
         s->mtIdx = gRandIndex;
         gPortMtDraws = s->mtBase + s->mtDraws;
+    }
+    /* (part 222, B2) the page's Cross (WATCH -> TRY, full screen) or TRY's Triangle (TRY -> the page): the mode changes and
+       the loop's start is put back now, as a cycle's restart (the mode only decides the inputs from the loop's start on) */
+    if (sWantExit && !gPortResim) { /* the page's Triangle: the fight ends as the pause's "Character Select" ends it */
+        sWantExit = 0;
+        sWant = 0;
+        Port_SyncTestForget(); /* (a change made here, outside the frame's own steps: the SYNCTEST does not compare it) */
+        BattleResult_Set(8 /* BTL_RESULT_ABORT */, 0x10);
+        snprintf(text0, sizeof text0, "page: Triangle at clip tick %d: back to the technique list", t);
+        sc_say(text0);
+    }
+    if (sWant != 0 && sSnapTaken && !gPortResim && (sMode == SC_WATCH || sMode == SC_TRY)) {
+        int to = sWant;
+        sWant = 0;
+        if (to != sMode) {
+            char text[120];
+            snprintf(text, sizeof text, "page: %s at clip tick %d: the loop starts again in %s", to == SC_TRY ? "Cross" : "Triangle", t,
+                     to == SC_TRY ? "TRY, full screen, with sound" : "WATCH, on the technique's page");
+            sc_say(text);
+            sMode = to;
+            sLoadT0 = SDL_GetTicksNS();
+            Port_TasSnapLoad(sSnap); /* (does not return: snap_save returns a second time; the streams take the new gain there) */
+        }
     }
     /* play: the restart first (WATCH: the clip's end; TRY: ~1 s after the cycle's first verdict, or after the clip's end) */
     if (sSnapTaken && !gPortResim && t > sH.loopStart) {
@@ -1299,8 +1358,9 @@ void Bt3Trainer_SetSlow(int percent) {
 }
 
 /* WATCH's slow motion: the blanks' pace only (presentation; every step of the game is computed as always). */
+static int box_asked(void);
 int PortTrainer_SpeedPercent(void) {
-    if (sMode == SC_WATCH && sBoxParsed && sBoxOk && !sSnapTaken) { /* (= Bt3Trainer_PageHidden, read without parsing: any thread) */
+    if (sMode == SC_WATCH && box_asked() && !sSnapTaken) { /* (= Bt3Trainer_PageHidden, read without parsing: any thread) */
         return PAGE_FAST; /* (part 220: the page's hidden lead-in runs fast: the loop shows sooner) */
     }
     return sMode == SC_WATCH ? sSlow : 100;
@@ -1330,14 +1390,22 @@ int Bt3Trainer_Box(int *x, int *y, int *w, int *h) {
             sc_say(text);
         }
     }
-    if (!sBoxOk || !Bt3Trainer_ScenarioInfo(&mode, NULL, NULL, NULL, NULL) || mode != SC_WATCH) {
+    if ((!sBoxOk && !sMenuPage) || !Bt3Trainer_ScenarioInfo(&mode, NULL, NULL, NULL, NULL) || mode != SC_WATCH) {
         return 0;
     }
-    *x = sBox[0];
-    *y = sBox[1];
-    *w = sBox[2];
-    *h = sBox[3];
+    {   /* (part 222) the menu's page: B1's box */
+        const int *b = sMenuPage ? kMenuBox : sBox;
+        *x = b[0];
+        *y = b[1];
+        *w = b[2];
+        *h = b[3];
+    }
     return 1;
+}
+
+/* (part 222) the page's box is asked for (the menu's page, or BT3_TRAINER_BOX), read without parsing: any thread */
+static int box_asked(void) {
+    return sMenuPage || (sBoxParsed && sBoxOk);
 }
 
 void Bt3Trainer_BoxSetDrawing(int on) {
@@ -1375,7 +1443,10 @@ int PortTrainer_Quiet(void) {
         const char *b = getenv("BT3_TRAINER_BOX"), *f = getenv("BT3_TRAINER_SCENARIO"), *m = getenv("BT3_TRAINER_MODE");
         q = b != NULL && b[0] != '\0' && f != NULL && f[0] != '\0' && (m == NULL || strcmp(m, "watch") == 0);
     }
-    return q && sChecked >= 0 && !Port_NetActive() && !Port_NetSession();
+    if (sMenuPage) { /* (part 222) the menu's page: set before the fight (its music too); silent in WATCH only, TRY sounds */
+        return sMode == SC_WATCH && sChecked >= 0;
+    }
+    return q && (!sScInit || sMode == SC_WATCH) && sChecked >= 0 && !Port_NetActive() && !Port_NetSession();
 }
 
 /* (part 220, the user: "al inicio se escucha como la pantalla se pone en negro y simplemente lo pone muy rapido") gs_draw.c's
@@ -1383,12 +1454,11 @@ int PortTrainer_Quiet(void) {
    recorded or shown after the page's first one, so nothing of the lead-in is seen and it runs as fast as the game can
    compute it; the first picture after the loop start is shown again. Presentation only (the renderer's own skip). */
 int PortTrainer_HideFrame(void) {
-    static int shown;
-    if (!(sMode == SC_WATCH && sBoxParsed && sBoxOk && !sSnapTaken)) {
+    if (!(sMode == SC_WATCH && box_asked() && !sSnapTaken)) {
         return 0;
     }
-    if (!shown) {
-        shown = 1; /* (the page's first picture: the painting and the texts, the box with the painting behind) */
+    if (!sHideShown) {
+        sHideShown = 1; /* (the page's first picture: the painting and the texts, the box with the painting behind) */
         return 0;
     }
     return 1;
@@ -1407,10 +1477,134 @@ int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons) {
 /* BT3_TRAINER_PAGE=<technique id of the menu's table> (testing; B2: the menu's technique), else the clip's validator. */
 const char *Bt3Trainer_PageTech(void) {
     const char *e = getenv("BT3_TRAINER_PAGE");
+    if (sMenuPage && sMenuTech != NULL) { /* (part 222) the menu's technique */
+        return sMenuTech;
+    }
     if (e != NULL && e[0] != '\0') {
         return e;
     }
     return (sMode == SC_WATCH || sMode == SC_TRY) && sH.tech >= 0 && sH.tech < BT3T_COUNT ? kTech[sH.tech].id : NULL;
+}
+
+/* ---- Part B2 (part 222, TRAINING_DEMO_BOX_RECON.md section 5 row B2): the menu's technique fight ----
+   src/menu/port_trainmenu.c PortTrn_Leave, before the fight: the technique's clip, built into the program
+   (bt3_trainer_clips.c, made from port/assets/trainer/<technique id>.clip by port/tools/trainer_clips.py), plays in WATCH
+   on the technique's page (B1's box, texts, button viewer, silence), as BT3_TRAINER_SCENARIO + BT3_TRAINER_MODE=watch +
+   BT3_TRAINER_BOX + BT3_TRAINER_PAGE did for testing. A technique without a clip: nothing (the fight of part 217, no page).
+   The environment still wins when it names a scenario, a mode, a recording or F8 (testing; clips are recorded through the
+   menu with BT3_TRAINER_MODE=rec). Bt3Trainer_MenuScenario(NULL) after the fight (PortTrn_AfterBattle): everything off.
+   Returns 1 when the page will show. Nothing here is game state: the clip and the mode are set before the fight; the
+   mode then changes only through a restart of the loop (Bt3Trainer_LoopTop, never while frames are re-run). */
+typedef struct { const char *id; const unsigned char *data; unsigned size; } Bt3TrainerClip;
+extern const Bt3TrainerClip gBt3TrainerClips[];
+extern const int gBt3TrainerClipCount;
+
+static void sc_reset(void) {
+    free(sTicks);
+    sTicks = NULL;
+    sRecCap = 0;
+    memset(&sH, 0, sizeof sH);
+    sMode = SC_OFF;
+    sRulesSet = 0;
+    sRules = 0;
+    sPath[0] = '\0';
+    sChecked = 0;
+    sSnapTaken = 0;
+    sCycle = sCycleSeq = 0;
+    sVerdictTick = sOosAt = -1;
+    sOk = 0;
+    sShowTick = sShowCycle = 0;
+    sWant = 0;
+    sWantExit = 0;
+    sHideShown = 0;
+    sMenuOn = sMenuPage = 0;
+    sMenuTech = NULL;
+}
+
+int Bt3Trainer_MenuScenario(const char *id) {
+    const char *e[4];
+    char text[200];
+    int i, k;
+    sc_init();
+    if (sMenuOn) {
+        sc_reset();
+    }
+    e[0] = getenv("BT3_TRAINER_SCENARIO");
+    e[1] = getenv("BT3_TRAINER_MODE");
+    e[2] = getenv("BT3_TRAINER_REC");
+    e[3] = sDev ? "1" : NULL;
+    if (id == NULL || Port_NetActive() || Port_NetSession()) {
+        return 0;
+    }
+    for (k = 0; k < 4; k++) {
+        if (e[k] != NULL && e[k][0] != '\0') {
+            sc_say("the menu's technique: the environment's scenario / recording is used (testing), not the built-in clip");
+            return 0;
+        }
+    }
+    for (i = 0; i < gBt3TrainerClipCount; i++) {
+        if (strcmp(gBt3TrainerClips[i].id, id) == 0) {
+            break;
+        }
+    }
+    if (i >= gBt3TrainerClipCount) {
+        snprintf(text, sizeof text, "the menu's technique %s has no clip yet: its fight without the page", id);
+        sc_say(text);
+        return 0;
+    }
+    snprintf(sPath, sizeof sPath, "(built in) %s", id);
+    if (!clip_parse(sPath, gBt3TrainerClips[i].data, (long)gBt3TrainerClips[i].size)) {
+        return 0;
+    }
+    sMode = SC_WATCH;
+    sRules = sH.trainRules;
+    sMenuOn = 1;
+    sMenuPage = 1;
+    sMenuTech = gBt3TrainerClips[i].id;
+    snprintf(text, sizeof text, "the menu's technique %s: its clip in WATCH on the page (%d fighters, %d ticks, loop from tick %d, rules 0x%02X, recorded by %s)",
+             id, sH.fighters, sH.ticks, sH.loopStart, sH.trainRules, sH.build);
+    sc_say(text);
+    return 1;
+}
+
+/* plat_stub.c scePad2Read, every controller read (the game's thread), after the read and before the game sees it.
+   While a page is on (WATCH with its box) the game gets idle controllers: the clip plays exactly as it was recorded
+   (found in part 222: a button pressed during the page's hidden lead-in reached the fight before the clip's first tick,
+   e.g. the Cross that chose the technique held on, and the loop never matched its clip again; the recording itself had
+   idle controllers). Decided by the scenario's mode only, which changes only at a restart of the loop: deterministic.
+   The menu's page also takes its own buttons here, from controller 0's read (its new presses; not while frames are
+   re-run): Cross = the same loop at full screen to practise (TRY), Triangle = back to the technique list (the fight
+   is left as the pause's "Character Select", id 0xD, leaves a training technique's fight); in TRY, Triangle = back to
+   the page. Each is taken at the next fight tick's top (Bt3Trainer_LoopTop). */
+#define RAW_TRIANGLE 0x1000 /* (the read's buttons, active low: gs/gs_input.c B_*) */
+#define RAW_CROSS 0x4000
+void PortTrainer_PadGate(int socket, unsigned char *data) {
+    static unsigned int prev;
+    int k;
+    if (sMode != SC_WATCH && sMode != SC_TRY) {
+        prev = 0;
+        return;
+    }
+    if (sMenuPage && socket == 0 && !gPortResim) {
+        unsigned int now = ~((unsigned int)data[0] | (unsigned int)data[1] << 8) & 0xFFFFu, edge = now & ~prev;
+        prev = now;
+        if (sMode == SC_WATCH && (edge & RAW_TRIANGLE)) {
+            sWantExit = 1;
+        } else if (sMode == SC_WATCH && (edge & RAW_CROSS) && sSnapTaken) {
+            sWant = SC_TRY;
+        } else if (sMode == SC_TRY && (edge & RAW_TRIANGLE) && sSnapTaken) {
+            sWant = SC_WATCH;
+        }
+    }
+    if (sMode == SC_WATCH && box_asked()) {
+        data[0] = data[1] = 0xFF; /* (an idle controller, as plat_stub.c gives one) */
+        for (k = 2; k < 6; k++) {
+            data[k] = 0x80;
+        }
+        for (k = 6; k < 18; k++) {
+            data[k] = 0;
+        }
+    }
 }
 
 /* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */

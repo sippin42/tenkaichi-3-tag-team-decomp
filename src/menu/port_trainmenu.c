@@ -21,6 +21,11 @@
  *     technique (Bt3Trainer_Select, port/src/bt3_trainer.c) and the technique + "page mode" are kept for the fight
  *     (PortTrn_BattleTechnique: parts B0-B3 read them). After the fight the training screen opens again on the list,
  *     the cursor on the technique (the pause's "character select" leads back here; "main menu" to the main menu).
+ *   - (part 222, B2) a technique with a clip (built into the program: port/src/bt3_trainer_clips.c from
+ *     port/assets/trainer/<id>.clip) opens its PAGE instead (parts B0 / B1: the clip in WATCH in a box, the texts, the
+ *     button viewer, silent): Cross = the same loop at full screen to practise (TRY, the pad drives fighter 0, sound
+ *     back), Triangle in TRY = the page again, Triangle on the page = this list again, the cursor on the technique
+ *     (port/src/bt3_trainer.c Bt3Trainer_MenuScenario / PortTrainer_PadGate). Without a clip: the fight above.
  * Nothing here is game state (a menu, before any fight) and nothing is written to the game's save. With Square never
  * pressed the training screen is the game's. The original lessons are not touched (decision 12).
  *
@@ -36,6 +41,7 @@ extern void Port_SettingText(const char *name, const char *def, char *out, int s
 extern void MsgWin_PortDrawString(u16 *str);
 extern void PortA11y_Say(const char *text, int flags);
 extern void Bt3Trainer_Select(const char *id); /* port/src/bt3_trainer.c (part 217) */
+extern int Bt3Trainer_MenuScenario(const char *id); /* port/src/bt3_trainer.c (part 222, B2) */
 
 /* ============================================================================================ the texts (decision 10)
    Every visible line, by identifier, one column per language: English now; a Spanish column is added by filling `es`
@@ -579,12 +585,14 @@ s32 PortTrn_Leave(void) {
     }
     BattleSetup_Finish();
     sTrnBattle = sTrnChosen;
-    sTrnPage = 1;
     sTrnChosen = -1;
     Bt3Trainer_Select(tech->validator);
+    /* (part 222, B2) the technique's page: its clip (built into the program, by the technique's id) in WATCH on the page;
+       a technique without a clip yet: the fight of part 217 as it was (no page) */
+    sTrnPage = Bt3Trainer_MenuScenario(tech->id);
     if (TrnTrace()) {
-        printf("bt3: trainmenu: fight set up: technique %s, mode 6, chara %d vs %d, stage %d, bgm %d, validator %s%c", tech->id,
-               (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator, 10);
+        printf("bt3: trainmenu: fight set up: technique %s, mode 6, chara %d vs %d, stage %d, bgm %d, validator %s, page %d%c", tech->id,
+               (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator, (int)sTrnPage, 10);
     }
     return 1;
 }
@@ -597,6 +605,7 @@ void PortTrn_AfterBattle(void) {
     sTrnBattle = -1;
     sTrnPage = 0;
     Bt3Trainer_Select(NULL); /* (the validator back to BT3_TRAINER: unset = off) */
+    Bt3Trainer_MenuScenario(NULL); /* (part 222: the technique's clip and page off) */
     {
         extern void Bt3Match_ClearRuntime(void);
         Bt3Match_ClearRuntime(); /* (the fight's 1 vs 1 match setup, PortTrn_Leave) */
