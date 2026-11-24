@@ -2512,6 +2512,8 @@ static int mesh_receive(void) {
             }
             got = 1;
             sMeshPkts++;
+            sInPkts++; /* (part 225: for wait_end's line, as receive() does for the 2 copies) */
+            sInLastNs = SDL_GetTicksNS();
             sMeshHeard |= 1u << j;
             sMeshDone |= 1u << j; /* (an input packet says its copy is past the greetings) */
             if (head[5] != 0) { /* its check value for that blank: compared when this copy is sure of it too */
@@ -2910,6 +2912,27 @@ static void mesh_roll_tick(unsigned tick) {
         }
         mesh_sync_check(sure, tick); /* (every blank below `sure` was run with the 4 real inputs) */
         mesh_trace_out(sure);
+        {   /* the log, every 30 s of blanks: how the last ones went (for a session played by hand) */
+            static uint64_t lastNs;
+            static unsigned lastTick, lastRolls, lastRollTicks, lastStalls, lastSlowed;
+            uint64_t now = SDL_GetTicksNS();
+            if (lastNs == 0) {
+                lastNs = now;
+                lastTick = tick;
+            } else if (tick - lastTick >= 1800) {
+                fprintf(stderr, "bt3: net4: blank %u: %u blanks in %.1f s (%.0f a second); %u rollbacks (%u blanks run again), %u waits at the window, slowed %u ms; sure %u; "
+                                "beyond each slot's input %d %d %d %d, they say %d %d %d %d\n",
+                        tick, tick - lastTick, (double)(now - lastNs) / 1e9, (double)(tick - lastTick) * 1e9 / (double)(now - lastNs), sMRolls - lastRolls,
+                        sMRollTicks - lastRollTicks, sMStalls - lastStalls, sMSlowed - lastSlowed, (unsigned)sure, (int)tick - (int)sMHave[0], (int)tick - (int)sMHave[1],
+                        (int)tick - (int)sMHave[2], (int)tick - (int)sMHave[3], (int)sMTheirAhead[0], (int)sMTheirAhead[1], (int)sMTheirAhead[2], (int)sMTheirAhead[3]);
+                lastNs = now;
+                lastTick = tick;
+                lastRolls = sMRolls;
+                lastRollTicks = sMRollTicks;
+                lastStalls = sMStalls;
+                lastSlowed = sMSlowed;
+            }
+        }
     }
     if (Port_RollSave() != 0) {
         sTick = tick; /* back at this blank, to run from here again */
