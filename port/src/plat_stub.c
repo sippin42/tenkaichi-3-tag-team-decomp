@@ -490,9 +490,11 @@ void Port_VBlank(void) {
         extern void Port_SyncTest(unsigned vblank); /* gs/state.c: BT3_SYNCTEST */
         extern void Port_AdxTick(void);             /* plat_sndstate.c */
         extern int gPortResim;
+        extern void Port_RollTest(unsigned vblank); /* gs/state.c: BT3_TEST_ROLLBACK (part 231, testing) */
         live = !gPortResim; /* (read before the sync test sets it for the coming blank) */
         Port_AdxTick();
         Port_SyncTest(gPortVBlanks);
+        Port_RollTest(gPortVBlanks);
     }
     Port_Trace(gPortVBlanks);
     {

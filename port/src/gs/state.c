@@ -112,6 +112,194 @@ static void regions_init(void) {
     sRegions++;
 }
 
+/* (part 231) The game's variables as the state lists them (the .mem list; not the heap, not the scratchpad): range i
+   (0..) in *p / *n; 0 past the last. For the select's View 2 (src/menu/menu_h_b.c V4_Game*), which keeps its own copy of
+   the ones it writes. */
+int Port_StateGlobals(int i, unsigned char **p, unsigned *n) {
+    int k, seen = 0;
+    if (sRegions < 0) {
+        regions_init();
+    }
+    for (k = 0; k < sRegions; k++) {
+        if (strcmp(sRegion[k].what, "globals") == 0 && seen++ == i) {
+            *p = (unsigned char *)sRegion[k].p;
+            *n = (unsigned)sRegion[k].n;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* (part 231) A presentation-only module's OWN copy of the game's variables it writes (the select's View 2, src/menu/
+   menu_h_b.c). Such a module runs the game's battle modules (objects, camera, stage, scene) on memory of the port, but
+   their pointers and their other variables are the game's variables: left there between its calls, they were in every
+   saved state, and a rollback (gs/net.c) put back the values of a blank before View 2 started or swapped its stage
+   while View 2's own memory (PORT_HOST) stayed as it was: the scene was drawn with a NULL camera (gOrbitCam) or stage
+   (gBtlStage). Now, around each of its calls:
+     Port_GameOwnIn(learn)   the game's values of the variables are kept, the module's own values are put in;
+     Port_GameOwnOut(learn)  the module's values are kept, the game's are put back. With learn = 1 every byte of the
+                             game's variables that the call changed becomes one of the module's (so nothing has to be
+                             listed by hand: whatever the battle modules' set-up writes is found).
+   Between its calls the game's variables hold the game's own values only: a saved state, its checksum, a rollback and a
+   copy showing View 1 see the same thing. Port_GameOwnReset forgets everything (the module started or ended). The
+   module's values are host memory (malloc), not the game's state. */
+static struct {
+    int ready, regions;
+    uint8_t *at[MAX_REGIONS];
+    size_t len[MAX_REGIONS], off[MAX_REGIONS], total;
+    uint8_t *pre, *mine, *own; /* the game's values at the call's start, the module's values, 1 = the module's byte */
+    uint32_t *span;            /* the module's bytes as runs: offset, length pairs */
+    size_t spans, spanCap, owned;
+    int dirty, trace;
+} sOwn2;
+
+static uint8_t *own_at(size_t o) {
+    int r;
+    for (r = sOwn2.regions - 1; r > 0 && sOwn2.off[r] > o; r--) {
+    }
+    return sOwn2.at[r] + (o - sOwn2.off[r]);
+}
+
+static void own_spans(void) {
+    size_t i = 0, t = sOwn2.total;
+    sOwn2.spans = 0;
+    while (i < t) {
+        size_t j;
+        int r;
+        if (!sOwn2.own[i]) {
+            i++;
+            continue;
+        }
+        for (r = sOwn2.regions - 1; r > 0 && sOwn2.off[r] > i; r--) {
+        }
+        for (j = i; j < t && sOwn2.own[j] && j < sOwn2.off[r] + sOwn2.len[r]; j++) { /* (a run never crosses a range) */
+        }
+        if (sOwn2.spans == sOwn2.spanCap) {
+            sOwn2.spanCap = sOwn2.spanCap != 0 ? sOwn2.spanCap * 2 : 1024;
+            sOwn2.span = realloc(sOwn2.span, sizeof(uint32_t) * 2 * sOwn2.spanCap);
+        }
+        sOwn2.span[sOwn2.spans * 2] = (uint32_t)i;
+        sOwn2.span[sOwn2.spans * 2 + 1] = (uint32_t)(j - i);
+        sOwn2.spans++;
+        i = j;
+    }
+    sOwn2.dirty = 0;
+}
+
+static int own_init(void) {
+    unsigned char *p;
+    unsigned n;
+    if (sOwn2.ready) {
+        return sOwn2.ready > 0;
+    }
+    sOwn2.ready = -1;
+    while (sOwn2.regions < MAX_REGIONS && Port_StateGlobals(sOwn2.regions, &p, &n)) {
+        sOwn2.at[sOwn2.regions] = p;
+        sOwn2.len[sOwn2.regions] = n;
+        sOwn2.off[sOwn2.regions] = sOwn2.total;
+        sOwn2.total += n;
+        sOwn2.regions++;
+    }
+    if (sOwn2.regions == 0) {
+        fprintf(stderr, "bt3: v2own: the list of the game's variables is missing: View 2 keeps no copy of its own\n");
+        return 0;
+    }
+    sOwn2.pre = malloc(sOwn2.total);
+    sOwn2.mine = malloc(sOwn2.total);
+    sOwn2.own = calloc(1, sOwn2.total);
+    sOwn2.trace = getenv("BT3_TRACE_V2OWN") != NULL ? atoi(getenv("BT3_TRACE_V2OWN")) : 0;
+    if (sOwn2.pre == NULL || sOwn2.mine == NULL || sOwn2.own == NULL) {
+        return 0;
+    }
+    sOwn2.ready = 1;
+    return 1;
+}
+
+void Port_GameOwnReset(void) {
+    if (!own_init()) {
+        return;
+    }
+    if (sOwn2.trace && sOwn2.owned != 0) {
+        fprintf(stderr, "bt3: v2own: forgotten: %u bytes in %u runs\n", (unsigned)sOwn2.owned, (unsigned)sOwn2.spans);
+    }
+    memset(sOwn2.own, 0, sOwn2.total);
+    sOwn2.spans = sOwn2.owned = 0;
+    sOwn2.dirty = 0;
+}
+
+void Port_GameOwnIn(int learn) {
+    size_t s;
+    int r;
+    if (!own_init()) {
+        return;
+    }
+    if (learn) {
+        for (r = 0; r < sOwn2.regions; r++) {
+            memcpy(sOwn2.pre + sOwn2.off[r], sOwn2.at[r], sOwn2.len[r]);
+        }
+    }
+    for (s = 0; s < sOwn2.spans; s++) {
+        uint32_t o = sOwn2.span[s * 2], n = sOwn2.span[s * 2 + 1];
+        uint8_t *m = own_at(o);
+        if (!learn) {
+            memcpy(sOwn2.pre + o, m, n);
+        }
+        memcpy(m, sOwn2.mine + o, n);
+    }
+}
+
+/* `what` names the call for BT3_TRACE_V2OWN (1: a line per call that took new bytes; 2: also each new run's address,
+   to be looked up in the build's map file; 3: with learn = 0, also the bytes such a call changed that stay the game's) */
+void Port_GameOwnOut(int learn, const char *what) {
+    size_t s, added = 0;
+    int r;
+    if (!own_init()) {
+        return;
+    }
+    if (learn || sOwn2.trace >= 3) {
+        for (r = 0; r < sOwn2.regions; r++) {
+            const uint8_t *a = sOwn2.at[r], *b = sOwn2.pre + sOwn2.off[r];
+            size_t n = sOwn2.len[r], i = 0;
+            while (i < n) {
+                size_t j;
+                if (n - i >= 8 && memcmp(a + i, b + i, 8) == 0) {
+                    i += 8;
+                    continue;
+                }
+                if (a[i] == b[i] || sOwn2.own[sOwn2.off[r] + i]) {
+                    i++;
+                    continue;
+                }
+                for (j = i; j < n && a[j] != b[j] && !sOwn2.own[sOwn2.off[r] + j]; j++) {
+                }
+                if (sOwn2.trace >= 2 || (!learn && sOwn2.trace >= 3)) {
+                    fprintf(stderr, "bt3: v2own: %s: %s %p +%u\n", what, learn ? "new" : "stays the game's", (void *)(a + i), (unsigned)(j - i));
+                }
+                if (learn) {
+                    memset(sOwn2.own + sOwn2.off[r] + i, 1, j - i);
+                    added += j - i;
+                    sOwn2.dirty = 1;
+                }
+                i = j;
+            }
+        }
+        if (sOwn2.dirty) {
+            own_spans();
+        }
+        sOwn2.owned += added;
+        if (added != 0 && sOwn2.trace) {
+            fprintf(stderr, "bt3: v2own: %s: %u new bytes; the module's own now %u bytes in %u runs\n", what, (unsigned)added,
+                    (unsigned)sOwn2.owned, (unsigned)sOwn2.spans);
+        }
+    }
+    for (s = 0; s < sOwn2.spans; s++) {
+        uint32_t o = sOwn2.span[s * 2], n = sOwn2.span[s * 2 + 1];
+        uint8_t *m = own_at(o);
+        memcpy(sOwn2.mine + o, m, n);
+        memcpy(m, sOwn2.pre + o, n);
+    }
+}
+
 uint64_t Port_StateHash(void) {
     XXH3_state_t st;
     int i;
@@ -1070,6 +1258,63 @@ void Port_SyncTest(unsigned vblank) {
     }
 }
 
+/* (part 231, testing) BT3_TEST_ROLLBACK=<every>[,<depth>[,<from>]]: online rollback's order of runs in one copy, without a
+   network: every blank is saved in the roll ring (as gs/net.c roll_tick does) and, every `every` blanks from blank `from`,
+   the game goes back `depth` blanks (default 2) and runs them again without picture or sound (gPortResim), then goes on.
+   Unlike BT3_SYNCTEST (whose undone pass is the FIRST one) the blank is first run for real and only later run again,
+   as with a late input online: what the presentation-only code of the port (PORT_HOST state) meets in a session with
+   rollback. The inputs (BT3_PAD_PLAY) are put back with the state, so a blank run again reads the same pads. Not with
+   online play or BT3_SYNCTEST. */
+void Port_RollTest(unsigned vblank) {
+    static int on = -1, every, depth;
+    static unsigned from, live, rolls, again;
+    static int resim;
+
+    if (on < 0) {
+        const char *e = getenv("BT3_TEST_ROLLBACK");
+        on = 0;
+        if (e != NULL && getenv("BT3_SYNCTEST") == NULL && getenv("BT3_NET_PEERS") == NULL && getenv("BT3_NET_HOST") == NULL &&
+            getenv("BT3_NET_JOIN") == NULL) {
+            int n[3] = {0, 2, 0}, k = 0;
+            const char *t = e;
+            while (k < 3 && *t != 0) {
+                n[k++] = atoi(t);
+                while (*t != 0 && *t != ',') {
+                    t++;
+                }
+                if (*t == ',') {
+                    t++;
+                }
+            }
+            every = n[0];
+            depth = n[1] < 1 ? 1 : n[1] > 30 ? 30 : n[1];
+            from = (unsigned)(n[2] > 0 ? n[2] : 0);
+            on = every > 0 && Port_RollCan();
+            fprintf(stderr, "bt3: rolltest: %s: every %d blanks from blank %u, back %d blanks\n", on ? "on" : "NOT on (no list of the game's variables)",
+                    every, from, depth);
+        }
+    }
+    if (!on || vblank < from) {
+        return;
+    }
+    if (resim && vblank >= live) {
+        resim = 0; /* caught up: this blank is the present again */
+    }
+    if (!resim && vblank >= from + (unsigned)depth && (vblank - from) % (unsigned)every == 0 && sRolls >= depth) {
+        live = vblank;
+        resim = 1;
+        rolls++;
+        again += (unsigned)depth;
+        if (rolls % 100 == 0) {
+            fprintf(stderr, "bt3: rolltest: blank %u: %u rollbacks, %u blanks run again\n", vblank, rolls, again);
+        }
+        gPortResim = 1;
+        roll_back(depth); /* does not return: goes on in roll_save below, `depth` blanks ago */
+    }
+    (void)roll_save();
+    gPortResim = resim;
+}
+
 /* ---------------------------------------------------------------------------------------------------------------
  * Exchanging the game's state: into an online session and back, without starting the program again.
  *
@@ -1189,6 +1434,7 @@ void Port_RollBack(int k) { (void)k; }
 void Port_StateTouch(void *p, unsigned long n) { (void)p; (void)n; }
 volatile int gPortNetWindowClose;
 void Port_SyncTest(unsigned vblank) { (void)vblank; }
+void Port_RollTest(unsigned vblank) { (void)vblank; }
 int Port_SessionCan(void) { return 0; }
 void Port_SessionRequest(int role, const char *address, int port) { (void)role; (void)address; (void)port; }
 void Port_SessionPoll(void) {}
