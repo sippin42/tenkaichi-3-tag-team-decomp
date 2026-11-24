@@ -116,17 +116,27 @@ s32 BtlGame_IsReplay(void) {
    (the mode only changes at a restart of the loop). */
 static BtlMenuItem sPortTrnItems[12];
 static BtlMenuItem *sPortMode6Items;
-static s32 sPortMode6Count, sPortTrnCount = -1;
+static s32 sPortMode6Count, sPortTrnCount, sPortTrnOn;
 
 static void PauseMenu_PortTrain(BtlMenu *menu) {
     extern int Bt3Trainer_TryPause(void);
-    s32 i;
+    s32 i, on;
 
     if (sPortMode6Items == NULL) {
         sPortMode6Items = menu->items;
         sPortMode6Count = menu->count;
     }
-    if (sPortTrnCount < 0) {
+    on = Bt3Trainer_TryPause() != 0;
+    if (on == sPortTrnOn) {
+        return;
+    }
+    /* (part 226 fix, the user's report: "cuando quise volver al menú de entrenamiento se quedó así, colgado") Each time
+       the form changes the short form is built again from the game's own entries and the menu is reset, as a round
+       start resets it. Before, the short form was built once: its entries kept their state from the last practice (the
+       entry taken there, marked "picked", its yes / no box), because the round start resets the menu while it has its
+       long form; in the second practice "Return to Training Menu" then took no button and the pause stayed up. */
+    sPortTrnOn = on;
+    if (on) {
         sPortTrnCount = 0;
         for (i = 0; i < sPortMode6Count && sPortTrnCount < 12; i++) {
             BtlMenuItem it = sPortMode6Items[i];
@@ -138,14 +148,13 @@ static void PauseMenu_PortTrain(BtlMenu *menu) {
             }
             sPortTrnItems[sPortTrnCount++] = it;
         }
-    }
-    if (Bt3Trainer_TryPause()) {
         menu->items = sPortTrnItems;
         menu->count = sPortTrnCount;
     } else {
         menu->items = sPortMode6Items;
         menu->count = sPortMode6Count;
     }
+    BtlMenu_Reset(menu);
 }
 #endif
 
