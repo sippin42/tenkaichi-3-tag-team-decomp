@@ -767,12 +767,12 @@ extern int Bt3Trainer_RecState(int *state, int *tick, const char **saved);
 extern int Bt3Trainer_RecDrivesStudent(void); /* (part 235) */
 
 /* battle.c Battle_Loop, after the fight's picture, while the fight records a clip (the recording launcher:
-   BT3_TRAINER_MODE=rec with F8): a small window of the pause's skill list at the top left, in the game's font, saying
+   BT3_TRAINER_MODE=rec with F8): a small window of the pause's skill list at the bottom left (part 236; was the top left), in the game's font, saying
    what F8 does now: "Recording / F8: mark where the loop starts", then "Loop start marked. F8: mark where it ends",
    then for 5 s "Clip saved. The technique's page plays it now." and the file's name (or "could not be saved"). The
    texts are the training menu's catalog lines (training/rec_*). Drawing only. */
 void PortTrainPage_RecFrame(void) {
-    s32 state = 0, tick = -1, font, x0 = 16, x1 = 300, y0 = 84, y1 = 174; /* (under the HUD's gauges) */
+    s32 state = 0, tick = -1, font, x0 = 16, x1 = 300, y0 = 334, y1 = 424; /* (part 236: at the bottom left, clear of the game's own technique-name callout under the gauges) */
     const char *saved = NULL, *line;
     u64 *pkt;
     u16 *t;
@@ -792,11 +792,19 @@ void PortTrainPage_RecFrame(void) {
     Font_SetClip(0, 0, 0x1FF, 0x1BF);
     Font_SetShadowMode(2);
     Font_SetScaleXY(0.75f, 0.75f);
-    if (state <= 1) { /* (the title in a recording red, while recording) */
+    if (state == 0 && tick != 2) { /* (part 236: the positioning's title in a yellow: not recording yet) */
+        Font_SetColorRGBA(0xFF, 0xD8, 0x40, 0x80);
+        Font_SetColor2RGBA(0xFF, 0xD8, 0x40, 0x80);
+        Font_SetShadowColorRGBA(0x30, 0x24, 0x08, 0x40);
+    } else if (state <= 1) { /* (the title in a recording red, while recording) */
         Font_SetColorRGBA(0xFF, 0x50, 0x40, 0x80);
         Font_SetColor2RGBA(0xFF, 0x50, 0x40, 0x80);
         Font_SetShadowColorRGBA(0x30, 0x08, 0x08, 0x40);
-        t = TpStr(PortTrn_Text(Bt3Trainer_RecDrivesStudent() ? (tick == 2 ? "rec_you2" : "rec_you1") : (tick == 2 ? "rec_opp2" : "rec_opp1")), TP_STR);
+    }
+    if (state <= 1) {
+        /* (part 236) state 0 of pass 1 is the positioning: who the pad drives now (F6 switches it) */
+        t = TpStr(PortTrn_Text(state == 0 && tick != 2 ? (Bt3Trainer_RecDrivesStudent() ? "rec_pos_you" : "rec_pos_opp")
+                                                        : Bt3Trainer_RecDrivesStudent() ? (tick == 2 ? "rec_you2" : "rec_you1") : (tick == 2 ? "rec_opp2" : "rec_opp1")), TP_STR);
         if (t != NULL) {
             Font_PrintAt(x0 + 14, y0 + 12, t);
         }

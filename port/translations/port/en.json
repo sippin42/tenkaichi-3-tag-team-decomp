@@ -240,8 +240,8 @@
       "text": "Recording: fighter 1"
     },
     "training/rec_wait": {
-      "original": "F8: mark where the loop starts",
-      "text": "F8: mark where the loop starts"
+      "original": "F6: control the other fighter.|F8: start recording here.",
+      "text": "F6: control the other fighter.|F8: start recording here."
     },
     "training/rec_started": {
       "original": "Loop start marked. F8: mark where it ends.|F7: try again from the start.",
@@ -298,6 +298,14 @@
     "training/viewer_opp": {
       "original": "Opponent",
       "text": "Opponent"
+    },
+    "training/rec_pos_you": {
+      "original": "Positioning: you",
+      "text": "Positioning: you"
+    },
+    "training/rec_pos_opp": {
+      "original": "Positioning: opponent",
+      "text": "Positioning: opponent"
     }
   }
 }

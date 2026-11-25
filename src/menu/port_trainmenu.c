@@ -107,6 +107,8 @@ enum {
     TRN_TX_REC_OPP2,
     TRN_TX_VIEWER_YOU,
     TRN_TX_VIEWER_OPP,
+    TRN_TX_REC_POS_YOU, /* (part 236: the positioning before the start mark) */
+    TRN_TX_REC_POS_OPP,
     TRN_TX_COUNT
 };
 
@@ -155,7 +157,7 @@ static const struct {
     {TRN_TX_EARLY, "too_early", "Too early"},
     {TRN_TX_LATE, "too_late", "Too late"},
     {TRN_TX_REC_TITLE, "rec_title", "Recording: fighter 1"},
-    {TRN_TX_REC_WAIT, "rec_wait", "F8: mark where the loop starts"},
+    {TRN_TX_REC_WAIT, "rec_wait", "F6: control the other fighter.|F8: start recording here."},
     {TRN_TX_REC_STARTED, "rec_started", "Loop start marked. F8: mark where it ends.|F7: try again from the start."},
     {TRN_TX_REC_SAVED, "rec_saved", "Clip saved. The technique's page plays it now."},
     {TRN_TX_REC_FAILED, "rec_failed", "The clip could not be saved."},
@@ -170,6 +172,8 @@ static const struct {
     {TRN_TX_REC_OPP2, "rec_opp2", "Recording (2 of 2): opponent"},
     {TRN_TX_VIEWER_YOU, "viewer_you", "You"},
     {TRN_TX_VIEWER_OPP, "viewer_opp", "Opponent"},
+    {TRN_TX_REC_POS_YOU, "rec_pos_you", "Positioning: you"},
+    {TRN_TX_REC_POS_OPP, "rec_pos_opp", "Positioning: opponent"},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in

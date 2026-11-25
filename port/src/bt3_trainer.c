@@ -557,6 +557,11 @@ static unsigned char sP2Stick[2][2];
 /* (part 235) who acts first and who is the student */
 static int sRecFirst;          /* rec: the fighter (0 / 1) the pad drives in pass 1 (BT3_TRAINER_FIRST=1|2); pass 2 = the other */
 static int sRecStudent;        /* rec: the student written into the clip (BT3_TRAINER_STUDENT=1|2) */
+/* (part 236) the positioning before the loop's start mark */
+static int sRecFirstEnv;       /* rec: BT3_TRAINER_FIRST's fighter: who the pad drives when a fight starts */
+static int sPosCtl;            /* rec: the fighter the pad drives before the start mark (F6 switches it); at the mark it
+                                  becomes pass 1's fighter */
+static volatile int sPosSwitchKey; /* rec: F6 presses not taken yet */
 
 static int trainee(void) {
     if (sMode == SC_REC) {
@@ -571,7 +576,7 @@ int Bt3Trainer_Student(void) {
     return trainee();
 }
 int Bt3Trainer_RecDrivesStudent(void) {
-    int ctl = sRecPass == 2 ? 1 - sRecFirst : sRecFirst;
+    int ctl = sRecPass == 2 ? 1 - sRecFirst : sRecStart < 0 ? sPosCtl : sRecFirst; /* (part 236: positioning: F6's choice) */
     return ctl == sRecStudent;
 }
 static int sSlow = 100;        /* WATCH's slow motion, percent */
@@ -801,7 +806,7 @@ static void sc_init(void) {
             }
         }
         sRecTechEnv = sH.tech;
-        sRecFirst = getenv("BT3_TRAINER_FIRST") != NULL && atoi(getenv("BT3_TRAINER_FIRST")) == 2;   /* (part 235) */
+        sRecFirst = sPosCtl = sRecFirstEnv = getenv("BT3_TRAINER_FIRST") != NULL && atoi(getenv("BT3_TRAINER_FIRST")) == 2; /* (parts 235 / 236) */
         sRecStudent = getenv("BT3_TRAINER_STUDENT") != NULL && atoi(getenv("BT3_TRAINER_STUDENT")) == 2;
         snprintf(text, sizeof text, "recording clips (%s%s): from the first Fight tick; loop start / end %s",
                  sRulesSet ? "rules from BT3_TRAINER_RULES" : "the fight's own rules", getenv("BT3_TRAINER_START") ? ", BT3_TRAINER_START" : "",
@@ -1210,6 +1215,7 @@ static int rec_marks(int t) {
     if (start) {
         char text[96];
         sRecStart = t;
+        sRecFirst = sPosCtl; /* (part 236) pass 1 records the fighter the pad drives at the mark */
         snprintf(text, sizeof text, "clip loop start marked at clip tick %d (fight frame %d)", t, BtlChar_GetFrame());
         sc_say(text);
     }
@@ -1267,6 +1273,8 @@ void Bt3Trainer_LoopTop(void) {
                 sRecLoad = 0;
                 sRecRetryKey = 0;
                 sRecEnd = -1;
+                sRecFirst = sPosCtl = sRecFirstEnv; /* (part 236) each fight starts with BT3_TRAINER_FIRST's fighter on the pad */
+                sPosSwitchKey = 0;
                 if (sRecTechEnv < 0) {
                     sH.tech = sOn == 1 ? sTech : -1;
                 }
@@ -1295,6 +1303,16 @@ void Bt3Trainer_LoopTop(void) {
             if (sSnapTaken && sRecStart >= 0 && !sRecDone) {
                 sRecLoad = 1;
                 sc_say("retry: the loop again from its start");
+            }
+        }
+        /* (part 236) F6 before the start mark: the pad drives the other fighter from this tick on (the positioning:
+           both fighters are put where the loop starts, the one the pad drives at F8 is pass 1's) */
+        if (sPosSwitchKey > 0 && !gPortResim) {
+            int n = sPosSwitchKey;
+            sPosSwitchKey = 0;
+            if (sRecPass == 1 && sRecStart < 0 && !sRecDone && sH.fighters >= 2 && (n & 1)) {
+                sPosCtl = 1 - sPosCtl;
+                sc_say(sPosCtl ? "positioning: the pad drives fighter 1" : "positioning: the pad drives fighter 0");
             }
         }
         if (sRecLoad && sSnapTaken && !gPortResim) {
@@ -1413,6 +1431,9 @@ void Bt3Trainer_LoopTop(void) {
 static int rec_ctl(void) {
     if (sRecPass == 2) {
         return 1 - sRecFirst;
+    }
+    if (sRecStart < 0) {
+        return sPosCtl == 1 ? 1 : -1; /* (part 236) positioning: the fighter F6 chose */
     }
     return sRecFirst == 1 ? 1 : -1;
 }
@@ -2016,6 +2037,16 @@ int PortTrainer_RetryKey(void) {
         return 0;
     }
     sRecRetryKey++;
+    return 1;
+}
+
+/* (part 236) the window's F6 while recording: 1 = taken (before the loop's start mark, pass 1: the pad drives the
+   other fighter from the next tick's top, Bt3Trainer_LoopTop); 0 = not ours. */
+int PortTrainer_SwitchKey(void) {
+    if (!sScInit || !sDev || sMode != SC_REC || sRecPass != 1 || sRecStart >= 0 || sRecDone) {
+        return 0;
+    }
+    sPosSwitchKey++;
     return 1;
 }
 
