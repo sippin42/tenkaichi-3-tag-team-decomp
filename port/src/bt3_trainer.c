@@ -133,6 +133,7 @@ static volatile int sGen;
 static volatile int sVerdictSeq;
 static int sVerdict[5]; /* kind (0 OK, 1 EARLY, 2 LATE, 3 LOCKOUT, 4 FREEZE), n, press, contact, window */
 static int sc_tech(void); /* the playing / recording scenario's validator (-1 none), below */
+static int trainee(void); /* (part 235) the fighter the validator judges: the clip's student (0 without a scenario), below */
 
 static int fid(void *chr) {
     return *(int *)((char *)chr + 8);
@@ -288,7 +289,7 @@ static int nominal(void *chr, int vanishLen) {
 
 void Bt3Trainer_Windows(void *chr, int circle, int vanishLen) {
     int v, press, opened;
-    if (sOn == 0 || !on() || fid(chr) != 0) {
+    if (sOn == 0 || !on() || fid(chr) != trainee()) {
         return;
     }
     v = field(chr);
@@ -330,7 +331,7 @@ void Bt3Trainer_Windows(void *chr, int circle, int vanishLen) {
 void Bt3Trainer_Contact(int tech, void *atk, void *def, int ok, int shrink) {
     int c, v;
     Press *p;
-    if (sOn == 0 || tech != sTech || !on() || fid(def) != 0 || (atk != NULL && fid(atk) != 1)) {
+    if (sOn == 0 || tech != sTech || !on() || fid(def) != trainee() || (atk != NULL && fid(atk) != 1 - trainee())) {
         return;
     }
     c = BtlChar_GetFrame();
@@ -371,10 +372,10 @@ void Bt3Trainer_Tick(void *chr) {
     if (sOn == 0 || !on()) {
         return;
     }
-    if (BtlChar_IsFrozen(BtlChar_Get(0))) {
+    if (BtlChar_IsFrozen(BtlChar_Get(trainee()))) {
         sFrozenAt = BtlChar_GetFrame();
     }
-    if (fid(chr) == 0 && sPendC >= 0 && BtlChar_GetFrame() - sPendC > LATE_TICKS) {
+    if (fid(chr) == trainee() && sPendC >= 0 && BtlChar_GetFrame() - sPendC > LATE_TICKS) {
         pending_drop();
     }
 }
@@ -518,6 +519,7 @@ typedef struct {
     int fighters, ticks, loopStart;
     uint32_t key, rulesRev, rulesFlags, trainRules, newMech;
     int tech;                 /* index in kTech, -1 none */
+    int student;              /* (part 235) the fighter TRY gives the pad and the validator judges: 0 or 1 (byte 208; 0 in older clips) */
     int startFrame;
     int hp[CLIP_FIGHTERS], ki[CLIP_FIGHTERS], blast[CLIP_FIGHTERS];
     char build[64];
@@ -552,6 +554,26 @@ static volatile int sRecRetryKey; /* rec: F7 presses not taken yet */
 static int sP2Tick = -1, sP2Phase[2]; /* rec pass 2: the tick and the samples taken of fighters 0 / 1 */
 static unsigned int sP2Btn[2];
 static unsigned char sP2Stick[2][2];
+/* (part 235) who acts first and who is the student */
+static int sRecFirst;          /* rec: the fighter (0 / 1) the pad drives in pass 1 (BT3_TRAINER_FIRST=1|2); pass 2 = the other */
+static int sRecStudent;        /* rec: the student written into the clip (BT3_TRAINER_STUDENT=1|2) */
+
+static int trainee(void) {
+    if (sMode == SC_REC) {
+        return sRecStudent;
+    }
+    return (sMode == SC_WATCH || sMode == SC_TRY) && sH.student == 1 ? 1 : 0;
+}
+
+/* (part 235) the page's two viewers and the recording notice: the clip's student (0 / 1), and while recording 1 when
+   the pad drives the student in this pass */
+int Bt3Trainer_Student(void) {
+    return trainee();
+}
+int Bt3Trainer_RecDrivesStudent(void) {
+    int ctl = sRecPass == 2 ? 1 - sRecFirst : sRecFirst;
+    return ctl == sRecStudent;
+}
 static int sSlow = 100;        /* WATCH's slow motion, percent */
 static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing; /* (part 219 B0: the box; part 220: read by the pace too) */
 /* the snapshot and the cycles (not game state) */
@@ -687,6 +709,7 @@ static int clip_parse(const char *path, const unsigned char *data, long size) {
     sH.trainRules = rd32(h + 40);
     sH.newMech = rd32(h + 44);
     sH.tech = (int)rd32(h + 48);
+    sH.student = h[208] == 1 ? 1 : 0; /* (part 235) */
     sH.startFrame = (int)rd32(h + 52);
     for (f = 0; f < CLIP_FIGHTERS; f++) {
         sH.hp[f] = (int)rd32(h + 56 + f * 4);
@@ -778,6 +801,8 @@ static void sc_init(void) {
             }
         }
         sRecTechEnv = sH.tech;
+        sRecFirst = getenv("BT3_TRAINER_FIRST") != NULL && atoi(getenv("BT3_TRAINER_FIRST")) == 2;   /* (part 235) */
+        sRecStudent = getenv("BT3_TRAINER_STUDENT") != NULL && atoi(getenv("BT3_TRAINER_STUDENT")) == 2;
         snprintf(text, sizeof text, "recording clips (%s%s): from the first Fight tick; loop start / end %s",
                  sRulesSet ? "rules from BT3_TRAINER_RULES" : "the fight's own rules", getenv("BT3_TRAINER_START") ? ", BT3_TRAINER_START" : "",
                  sRecMarkAt[1] > 0 ? "from BT3_TRAINER_REC" : "with F8");
@@ -1099,6 +1124,7 @@ static void rec_write(int end) {
         wr32(h + 104 + f * 4, (uint32_t)sH.blast[f]);
     }
     snprintf((char *)h + 128, 64, "%s", Bt3TtRec_BuildId());
+    h[208] = (unsigned char)sRecStudent; /* (part 235) the student */
     if (sH.tech >= 0) {
         snprintf((char *)h + 192, 16, "%s", kTech[sH.tech].id);
     }
@@ -1382,39 +1408,69 @@ void Bt3Trainer_LoopTop(void) {
     }
 }
 
+/* (part 235) while recording, the fighter the pad drives when it is not simply fighter 0 (-1: fighter 0 as always, the
+   other fighter left to its own input): pass 1 = BT3_TRAINER_FIRST's fighter, pass 2 = the other one */
+static int rec_ctl(void) {
+    if (sRecPass == 2) {
+        return 1 - sRecFirst;
+    }
+    return sRecFirst == 1 ? 1 : -1;
+}
+
 /* ---- btl_input.c ---- */
 int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
     Bt3TrainerState *s = &gBt3TrainerState;
     unsigned char *x;
     int phase;
-    if (sMode == SC_REC && sRecPass == 2 && s->isTick && s->tick >= sRecStart && s->tick < sRecEnd && (f == 0 || f == 1) &&
-        s->tick < sRecCap) {
-        /* (part 234, pass 2 of a recording) fighter 0 replays what pass 1 recorded for it; fighter 1 takes what the pad
-           gave fighter 0 this sample (fighter 0 is sampled first: btl_char_mgr.c BtlChars_SampleInput); the clip's record
-           of fighter 1 is then this. Only while recording (never in a clip's playback). */
+    if ((f == 0 || f == 1) && s->isTick && s->tick >= 0 &&
+        ((sMode == SC_REC && rec_ctl() >= 0) || (sMode == SC_TRY && sH.student == 1 && s->tick >= sH.loopStart))) {
+        /* (parts 234 / 235) the pad given to another fighter, while recording (pass 1 of the fighter BT3_TRAINER_FIRST
+           names, pass 2 of the other) or in the practice of a clip whose student is fighter 1: the pad's sample is
+           what fighter 0 was given (fighter 0 is sampled first: btl_char_mgr.c BtlChars_SampleInput); the fighter the
+           pad does not drive takes its pass-1 record / the clip's record, or, in pass 1, nothing (it stands). */
+        int ctl = sMode == SC_TRY ? 1 : rec_ctl(), other;
+        unsigned char *rec = NULL;
         if (sP2Tick != s->tick) {
             sP2Tick = s->tick;
             sP2Phase[0] = sP2Phase[1] = 0;
         }
         phase = sP2Phase[f]++ > 0;
         if (f == 0) {
-            x = tick_at(s->tick) + CLIP_TICKHEAD;
             sP2Btn[phase] = *buttons;
             sP2Stick[phase][0] = stick[0];
             sP2Stick[phase][1] = stick[1];
-            if (phase == 0 || !(x[6] & 8)) {
-                *buttons = rd32(x);
-                stick[0] = x[4];
-                stick[1] = x[5];
-            } else {
-                *buttons = rd32(x + 8);
-                stick[0] = x[12];
-                stick[1] = x[13];
+        }
+        if (f == ctl) {
+            if (ctl == 0) {
+                return 0; /* (the pad's own fighter) */
             }
-        } else {
             *buttons = sP2Btn[phase];
             stick[0] = sP2Stick[phase][0];
             stick[1] = sP2Stick[phase][1];
+            return 1;
+        }
+        other = f;
+        if (sMode == SC_TRY) {
+            rec = s->tick < sH.ticks && other < sH.fighters ? tick_at(s->tick) + CLIP_TICKHEAD + other * CLIP_REC : NULL;
+        } else if (sRecPass == 2 && s->tick < sRecCap && s->tick < sRecEnd) {
+            rec = tick_at(s->tick) + CLIP_TICKHEAD + other * CLIP_REC;
+        }
+        if (rec == NULL) {
+            if (other == 1 && sMode == SC_REC) {
+                return 0; /* (pass 1 of fighter 0: the CPU fighter 1 stands, as before) */
+            }
+            *buttons = 0; /* (a neutral record: the fighter stands) */
+            stick[0] = stick[1] = 0x7F;
+            return 1;
+        }
+        if (phase == 0 || !(rec[6] & 8)) {
+            *buttons = rd32(rec);
+            stick[0] = rec[4];
+            stick[1] = rec[5];
+        } else {
+            *buttons = rd32(rec + 8);
+            stick[0] = rec[12];
+            stick[1] = rec[13];
         }
         return 1;
     }

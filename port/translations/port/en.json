@@ -260,12 +260,12 @@
       "text": "Recording pass 2: fighter 2"
     },
     "training/rec_run2": {
-      "original": "Fighter 1 repeats pass 1. It ends where pass 1 ended.|F7: try again from the start.",
-      "text": "Fighter 1 repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."
+      "original": "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start.",
+      "text": "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."
     },
     "training/rec_saved1": {
-      "original": "Clip saved. F8: record fighter 2 over it (pass 2).",
-      "text": "Clip saved. F8: record fighter 2 over it (pass 2)."
+      "original": "Clip saved. F8: record the other fighter over it (pass 2).",
+      "text": "Clip saved. F8: record the other fighter over it (pass 2)."
     },
     "training/viewer_p1": {
       "original": "Fighter 1",
@@ -274,6 +274,30 @@
     "training/viewer_p2": {
       "original": "Fighter 2",
       "text": "Fighter 2"
+    },
+    "training/rec_you1": {
+      "original": "Recording (1 of 2): you",
+      "text": "Recording (1 of 2): you"
+    },
+    "training/rec_opp1": {
+      "original": "Recording (1 of 2): opponent",
+      "text": "Recording (1 of 2): opponent"
+    },
+    "training/rec_you2": {
+      "original": "Recording (2 of 2): you",
+      "text": "Recording (2 of 2): you"
+    },
+    "training/rec_opp2": {
+      "original": "Recording (2 of 2): opponent",
+      "text": "Recording (2 of 2): opponent"
+    },
+    "training/viewer_you": {
+      "original": "You",
+      "text": "You"
+    },
+    "training/viewer_opp": {
+      "original": "Opponent",
+      "text": "Opponent"
     }
   }
 }

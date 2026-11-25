@@ -101,6 +101,12 @@ enum {
     TRN_TX_REC_SAVED1,
     TRN_TX_VIEWER_P1, /* (part 234: the page's two button viewers) */
     TRN_TX_VIEWER_P2,
+    TRN_TX_REC_YOU1, /* (part 235: who the pad drives, the student first in the viewers) */
+    TRN_TX_REC_OPP1,
+    TRN_TX_REC_YOU2,
+    TRN_TX_REC_OPP2,
+    TRN_TX_VIEWER_YOU,
+    TRN_TX_VIEWER_OPP,
     TRN_TX_COUNT
 };
 
@@ -154,10 +160,16 @@ static const struct {
     {TRN_TX_REC_SAVED, "rec_saved", "Clip saved. The technique's page plays it now."},
     {TRN_TX_REC_FAILED, "rec_failed", "The clip could not be saved."},
     {TRN_TX_REC_TITLE2, "rec_title2", "Recording pass 2: fighter 2"},
-    {TRN_TX_REC_RUN2, "rec_run2", "Fighter 1 repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."},
-    {TRN_TX_REC_SAVED1, "rec_saved1", "Clip saved. F8: record fighter 2 over it (pass 2)."},
+    {TRN_TX_REC_RUN2, "rec_run2", "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."},
+    {TRN_TX_REC_SAVED1, "rec_saved1", "Clip saved. F8: record the other fighter over it (pass 2)."},
     {TRN_TX_VIEWER_P1, "viewer_p1", "Fighter 1"},
     {TRN_TX_VIEWER_P2, "viewer_p2", "Fighter 2"},
+    {TRN_TX_REC_YOU1, "rec_you1", "Recording (1 of 2): you"},
+    {TRN_TX_REC_OPP1, "rec_opp1", "Recording (1 of 2): opponent"},
+    {TRN_TX_REC_YOU2, "rec_you2", "Recording (2 of 2): you"},
+    {TRN_TX_REC_OPP2, "rec_opp2", "Recording (2 of 2): opponent"},
+    {TRN_TX_VIEWER_YOU, "viewer_you", "You"},
+    {TRN_TX_VIEWER_OPP, "viewer_opp", "Opponent"},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in

@@ -49,6 +49,7 @@ extern void Port_SettingText(const char *name, const char *def, char *out, int s
 
 extern int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
 extern int Bt3Trainer_PageHidden(void);
+extern int Bt3Trainer_Student(void); /* (part 235) the clip's student: its viewer first, "You" */
 extern int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons);
 extern const char *Bt3Trainer_PageTech(void);
 extern int Bt3Trainer_ScenarioInfo(int *mode, int *cycle, int *tick, int *loopStart, int *ticks);
@@ -504,7 +505,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         s32 k;
         unsigned int b = 0;
         for (k = loopStart; k < ticks && !two; k++) {
-            two = Bt3Trainer_ClipInputAt(1, k, &b) && (b & TpMask()) != 0;
+            two = Bt3Trainer_ClipInputAt(1 - Bt3Trainer_Student(), k, &b) && (b & TpMask()) != 0; /* (part 235: the other fighter) */
         }
     }
     if (!BtlMenu_PortLive()) {
@@ -582,9 +583,9 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         for (v = 0; v < nv; v++) {
             TpRow rows[TP_ROWS];
             s32 wy0 = two ? (v == 0 ? vy0 : (vy0 + vy1) / 2 + 4) : vy0, wy1 = two ? (v == 0 ? (vy0 + vy1) / 2 - 4 : vy1) : vy1;
-            s32 held = 0, n = TpRows(rows, v, loopStart, tick, ticks, &held), top = wy0 + 12;
+            s32 held = 0, n = TpRows(rows, v == 0 ? Bt3Trainer_Student() : 1 - Bt3Trainer_Student(), loopStart, tick, ticks, &held), top = wy0 + 12;
             if (two) { /* (its fighter's label, the page's light blue) */
-                u16 *lab = TpStr(PortTrn_Text(v == 0 ? "viewer_p1" : "viewer_p2"), TP_STR);
+                u16 *lab = TpStr(PortTrn_Text(v == 0 ? "viewer_you" : "viewer_opp") /* (part 235: the student first) */, TP_STR);
                 Font_SetScaleXY(0.6f, 0.6f);
                 Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
                 Font_SetColor2RGBA(0xAA, 0xD7, 0xFF, 0x80);
@@ -763,6 +764,7 @@ void PortTrainPage_TryFrame(void) {
 
 /* ============================================================================================ the recording mode (part 232) */
 extern int Bt3Trainer_RecState(int *state, int *tick, const char **saved);
+extern int Bt3Trainer_RecDrivesStudent(void); /* (part 235) */
 
 /* battle.c Battle_Loop, after the fight's picture, while the fight records a clip (the recording launcher:
    BT3_TRAINER_MODE=rec with F8): a small window of the pause's skill list at the top left, in the game's font, saying
@@ -794,7 +796,7 @@ void PortTrainPage_RecFrame(void) {
         Font_SetColorRGBA(0xFF, 0x50, 0x40, 0x80);
         Font_SetColor2RGBA(0xFF, 0x50, 0x40, 0x80);
         Font_SetShadowColorRGBA(0x30, 0x08, 0x08, 0x40);
-        t = TpStr(PortTrn_Text(tick == 2 ? "rec_title2" : "rec_title"), TP_STR);
+        t = TpStr(PortTrn_Text(Bt3Trainer_RecDrivesStudent() ? (tick == 2 ? "rec_you2" : "rec_you1") : (tick == 2 ? "rec_opp2" : "rec_opp1")), TP_STR);
         if (t != NULL) {
             Font_PrintAt(x0 + 14, y0 + 12, t);
         }

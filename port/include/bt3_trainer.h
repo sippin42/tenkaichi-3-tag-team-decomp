@@ -118,6 +118,8 @@ int Bt3Trainer_TryOk(int *age);
 int Bt3Trainer_TryVerdict(int *kind, int *age); /* (part 226) */
 int Bt3Trainer_RecState(int *state, int *tick, const char **saved); /* (part 232) the recording mode notice */
 int PortTrainer_RetryKey(void); /* (part 234) F7 while recording: the loop's start again */
+int Bt3Trainer_Student(void);           /* (part 235) the clip's student fighter (0 / 1) */
+int Bt3Trainer_RecDrivesStudent(void);  /* (part 235) while recording: the pad drives the student in this pass */
 int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
 void PortTrainer_PadGate(int socket, unsigned char *data);
 
