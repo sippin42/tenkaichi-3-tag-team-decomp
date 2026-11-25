@@ -13,10 +13,12 @@ Files:
   port/assets/ranks/rank_s.png, rank_d.png   the masters, 256 x 256 RGBA: one cell of the game's grade strip at four
                                              times its size (the letter where the game's letters sit in their 64 x 64
                                              cells: to the left, rim from x 2 to about 46, y 0 to 59)
-  port/tbo/ui/ranks_sd.png                   what the port draws (tbo/ui/ranks_sd.png next to the program), 128 x 96
-                                             RGBA: row 0 the 64 x 64 S (x 0) and D (x 64), row 1 (y 64) the 32 x 32 S
-                                             (x 0) and D (x 32); the rest transparent. Any size with this layout works
-                                             (e.g. 256 x 192): the port reads it in proportions.
+  port/tbo/ui/ranks_sd.png                   what the port draws (tbo/ui/ranks_sd.png next to the program), 128 x 128
+                                             RGBA: the 64 x 64 S at (0, 0) and D at (64, 0), the 32 x 32 S at (0, 96)
+                                             and D at (32, 96); the rest transparent (the empty band y 64..95 keeps
+                                             the big letters and the small ones from bleeding into each other when the
+                                             picture is drawn smaller). Any size with this layout works (e.g.
+                                             256 x 256): the port reads it in proportions.
 
 Usage (python3, e.g. in the build image):
   python3 port/tools/rank_art.py             draw the masters from the font, then the texture
@@ -366,16 +368,16 @@ def to_size(img, n):
 
 
 def compose():
-    tex = [[(0, 0, 0, 0.0)] * 128 for _ in range(96)]
+    tex = [[(0, 0, 0, 0.0)] * 128 for _ in range(128)]
     for i, ch in enumerate("sd"):
         m = png_read(MASTERS / f"rank_{ch}.png")
         if len(m) != len(m[0]):
             raise SystemExit(f"rank_{ch}.png: must be square (a cell of the grade strip)")
-        for size, ox, oy in ((64, 64 * i, 0), (32, 32 * i, 64)):
+        for size, ox, oy in ((64, 64 * i, 0), (32, 32 * i, 96)):
             for y, line in enumerate(to_size(m, size)):
                 tex[oy + y][ox:ox + size] = line
     png_write(TEXTURE, tex)
-    print(f"{TEXTURE.relative_to(ROOT)}: 128 x 96")
+    print(f"{TEXTURE.relative_to(ROOT)}: 128 x 128")
 
 
 def main():

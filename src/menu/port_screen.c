@@ -695,7 +695,8 @@ void Ps_Disc(f32 cx, f32 cy, f32 r, u32 mid, u32 edge) {
    entry 25 the 512 x 64 strip of 64 x 64 cells "-", C, B, A, Z, MisResult_Draw's uv.x0 = rank << 6; entry 24 the same
    letters 256 x 32, cells of 32, the mission lists' MisSel_SetRank). The game has no S and no D: those two are the
    port's own picture tbo/ui/ranks_sd.png (TBO_RANKS_SD; made by port/tools/rank_art.py, a first draft a modder may
-   redraw: row 0 the 64 x 64 S and D, row 1 at y 64 the 32 x 32 ones, 128 x 96 in all, any size with that layout). */
+   redraw: 128 x 128, the 64 x 64 S and D at y 0, the 32 x 32 ones at y 96, an empty band between them so that they
+   do not bleed into each other when drawn smaller; any size with that layout). */
 extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
 extern long Port_GameFileSize(int id);
 extern void Sprite_DrawList(void *res, s32 x, s32 y, void *list);
@@ -762,9 +763,9 @@ void Ps_Rank(s32 rank, f32 cx, f32 cy, f32 h, s32 alpha) {
     if (kDiscCell[rank] < 0) { /* S or D: the port's picture */
         f32 col = rank == PS_RANK_S ? 0.0f : 0.5f;
         if (lists) {
-            Ps_SpriteScreen(TBO_RANKS_SD, x0, y0, x1, y1, col * 0.5f, 64.0f / 96.0f, col * 0.5f + 0.25f, 1.0f, PS_PLAIN, alpha);
+            Ps_SpriteScreen(TBO_RANKS_SD, x0, y0, x1, y1, col * 0.5f, 0.75f, col * 0.5f + 0.25f, 1.0f, PS_PLAIN, alpha);
         } else {
-            Ps_SpriteScreen(TBO_RANKS_SD, x0, y0, x1, y1, col, 0.0f, col + 0.5f, 64.0f / 96.0f, PS_PLAIN, alpha);
+            Ps_SpriteScreen(TBO_RANKS_SD, x0, y0, x1, y1, col, 0.0f, col + 0.5f, 0.5f, PS_PLAIN, alpha);
         }
     } else if (sPsRankRes != NULL) {
         PsRankSpr s[2];

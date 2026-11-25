@@ -12,8 +12,8 @@ The pictures of the Tenkaichi Budokai Online screens (this folder; `tbo/ui/` in 
 
 - **The online ranks S and D** (`ranks_sd.png`, part 260): made for the port by `port/tools/rank_art.py` from the
   letters of DejaVu Sans Condensed Bold (`port/third_party/fonts/dejavu`, its licence there); masters in
-  `port/assets/ranks`. A first draft, to be redrawn by a modder if wanted: 128 x 96 RGBA, row 0 the 64 x 64 S and D,
-  row 1 (y 64) the 32 x 32 S and D (any size with that layout). The other ranks (Z, A, B, C) are the game's own
+  `port/assets/ranks`. A first draft, to be redrawn by a modder if wanted: 128 x 128 RGBA, the 64 x 64 S and D at y 0,
+  the 32 x 32 S and D at y 96 (any size with that layout). The other ranks (Z, A, B, C) are the game's own
   letters, read from the player's disc, not shipped.
 
 A picture replaced by one of another size: run `python3 port/tools/tbo_sizes.py` (the screens lay the pictures out
