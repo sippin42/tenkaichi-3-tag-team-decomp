@@ -44,7 +44,7 @@ extern void Mtx_MakeNormalLight(Mtx44 *dst, Vec4 *l0, Vec4 *l1, Vec4 *l2);
    while that screen draws, the light matrix is made larger by 1 / scale; for every other object, every other screen
    and every fight, it returns at once and changes nothing. */
 extern void Port_ObjLightGain(void *obj, void *light);
-/* (part 229) port/src/bt3_accessory.c: the accessories prototype (BT3_TEST_ACC), see Port_AccQueuePiece below. */
+/* (parts 229 / 251) port/src/bt3_accessory.c: the accessories (test variable BT3_TEST_ACC_FILE), see Port_AccQueueMesh below. */
 extern void Bt3Acc_DrawFor(ObjDrawObj *obj, ObjDrawView *view);
 #endif
 extern void Vu0_InitAxisRegs(void);
@@ -775,52 +775,51 @@ void BtlObjDraw_DrawModel(ObjDrawObj *obj) {
     ObjDraw_DrawParts(obj, view, 0, 0, mask, (view->flags >> 21) & 1);
     ObjSeam_Draw(obj, state, view);
 #ifdef PORT
-    Bt3Acc_DrawFor(obj, view); /* (part 229: the accessories prototype; nothing unless BT3_TEST_ACC is set) */
+    Bt3Acc_DrawFor(obj, view); /* (parts 229 / 251: the accessories; nothing unless BT3_TEST_ACC_FILE is set) */
 #endif
 }
 
 #ifdef PORT
-/* (part 229, accessories F1, ACCESSORIES_BONES_RECON.md section 7) Called by port/src/bt3_accessory.c from the hook
-   above, after the object's own parts: queues ONE more program-0 packet that draws the mesh of the object's part on
-   node `meshNode` rigidly at node `anchorNode`: matrix A = matrix B = the anchor's world matrix x (scale, then the
-   translation (0, dy, 0) in the anchor's own axes), both offsets = the mesh part's own pivot (so the mesh is centred on
-   that point), the same light, view colour, camera and scissor as the owner's parts. The mesh's textures and shading
-   ramp are the owner's, just uploaded. dy and scale in thousandths. Nothing but the packet in this frame's DMA list:
-   the matrix is made here in plain C (no VU0 register is written), no random number, nothing the fight reads.
-   Returns 1 if queued, 0 if the model has no such node / part or the anchor is not shown this frame. */
-s32 Port_AccQueuePiece(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, s32 meshNode, s32 dyMilli, s32 scaleMilli) {
+/* (part 251, accessories F2, ACCESSORIES_BONES_RECON.md "Parte 251") Called by port/src/bt3_accessory.c from the hook
+   above, after the object's own parts: draws ONE accessory piece converted by tools/acc_convert.py (a .bt3acc file,
+   loaded by the port into its presentation region, outside the game's state). Queues the piece's texture and palette
+   uploads (two ready-made GIF packets: the characters' texture block 0x3480 and CLUT block 0x3C00, which every object
+   fills again with its own textures before it draws, ObjDraw_UploadTextures; the owner's shading ramp 0x3D00..0x3D40 is
+   not touched), a texture flush, then one program-0 packet with the piece's chain: matrix A = matrix B = the anchor
+   node's world matrix (the piece's vertices are already in the anchor's own axes, game units, pivot 0), the owner's
+   light, view colour, camera and scissor. `chain`, `pix` and `clut` are game addresses (the port's region below 4 GB).
+   Nothing but these packets in this frame's DMA list: no VU0 register, no random number, nothing the fight reads.
+   Returns 1 if queued, 0 if the model has no such node or it is not shown this frame. */
+s32 Port_AccQueueMesh(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, u32 chain, u32 pix, s32 pixSize, u32 clut,
+                      s32 clutSize) {
     ObjDrawNode *anchor = BtlObj_GetNode(obj, anchorNode);
-    ObjDrawPart *part = BtlObj_FindBound(obj, meshNode);
     ObjDrawPkt *pkt;
-    f32 s = scaleMilli / 1000.0f;
-    f32 dy = dyMilli / 1000.0f;
-    s32 i, j;
 
-    if (anchor == NULL || part == NULL || !anchor->active || !part->enabled || s <= 0.0f) {
+    if (anchor == NULL || !anchor->active) {
         return 0;
     }
-    pkt = Vu1Pkt_CallProg0(part->chain);
-    for (j = 0; j < 4; j++) { /* row vectors: v x (S T) x Manchor; rows 0..2 scaled, row 3 = dy x row 1 + row 3 */
-        for (i = 0; i < 3; i++) {
-            pkt->mtxA.m[i][j] = anchor->mtxA.m[i][j] * s;
-        }
-        pkt->mtxA.m[3][j] = anchor->mtxA.m[1][j] * dy + anchor->mtxA.m[3][j];
-    }
-    pkt->mtxB = pkt->mtxA;
-    pkt->ofsA = part->ofsA;
-    pkt->ofsB = part->ofsA;
+    Dma_AddRef((void *)pix, pixSize);
+    Dma_AddRef((void *)clut, clutSize);
+    Dma_AddTexFlush();
+    pkt = Vu1Pkt_CallProg0((u8 *)chain);
+    pkt->mtxA = anchor->mtxA;
+    pkt->mtxB = anchor->mtxA;
+    pkt->ofsA = D_002EC2C0;
+    pkt->ofsB = D_002EC2C0;
     Mtx_MakeNormalLight(&pkt->light, &view->lightDir, &D_002EC2C0, &D_002EC2C0);
     Port_ObjLightGain(obj, &pkt->light); /* (part 208: the View 2 prototype's scaled models) */
-    for (i = 0; i < 3; i++) {             /* the normals come out s long: the toon light x 1 / s (as part 208) */
-        for (j = 0; j < 3; j++) {
-            pkt->light.m[i][j] /= s;
-        }
-    }
     pkt->color = view->color;
     pkt->k = D_002C3440;
     Vu0Screen_StoreMtx(&pkt->screen);
     Vu0Clip_StoreMtx(&pkt->clip);
     return 1;
+}
+
+/* (part 251) The object's row of the alpha table (ObjMdlFile.alphaRow, model header + 0x28, claimed when the model
+   was bound): the piece's palette carries "material slot + row x 15" in its alpha so the outline pass draws it like
+   the owner's own materials (BtlObjMdl_InitAlphaSlots). */
+s32 Port_AccAlphaRow(ObjDrawObj *obj) {
+    return *(s32 *)((u8 *)obj->mdl.model + 0x28);
 }
 #endif
 

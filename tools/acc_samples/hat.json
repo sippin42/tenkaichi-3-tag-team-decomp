@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test hat",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "head",
+  "model": "hat.glb",
+  "texture": "hat.png"
+}

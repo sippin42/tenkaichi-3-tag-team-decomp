@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test cube",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "head",
+  "model": "cube.glb",
+  "texture": "cube.png"
+}

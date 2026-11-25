@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test ring",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "head",
+  "model": "ring.glb",
+  "texture": "ring.png"
+}
