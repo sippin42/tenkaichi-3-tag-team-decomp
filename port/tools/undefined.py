@@ -23,6 +23,10 @@ MAC_LLC = ["-mtriple=arm64-apple-macos11", "-mattr=-fp-armv8,-neon", "-relocatio
 
 def variant(cmd):
     """The command for this build variant: clang for everything built with software float, 64-bit or Windows flags."""
+    if os.environ.get("BT3_TRAINER_TOOLS") == "1" and cmd and cmd[0] in ("gcc", "g++") and "-DBT3_TRAINER_TOOLS=1" not in cmd:
+        # (part 250) a training AUTHORING build (tagteam_pc_port/tools/build.sh --trainer-tools): the clip cleaning tool is
+        # compiled in; the default build (the one to distribute) has none of its code or texts
+        cmd = [cmd[0], "-DBT3_TRAINER_TOOLS=1"] + cmd[1:]
     if MAC:
         soft = "-msoft-float" in cmd
         cc = llvm("clang++" if cmd[0] == "g++" else "clang") if soft else ("clang++" if cmd[0] == "g++" else "clang")

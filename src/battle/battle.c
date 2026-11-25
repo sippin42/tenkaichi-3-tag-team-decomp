@@ -500,6 +500,7 @@ void Battle_Loop(void) {
     extern s32 Bt3TtRec_ViewerOn(void), Bt3TtRec_ViewerFighter(void);
     extern void Bt3TtRec_ViewerKeys(void), BtlCam_PortViewerDraw(s32 f);
     extern int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
+    extern int Bt3Trainer_LeadFast(void); /* (part 250) bt3_trainer.c */
     extern void PortTrainPage_Frame(s32 split, s32 bx, s32 by, s32 bw, s32 bh);
     int box[4];
     extern int Port_NetOwnFighter(void); /* (part 221) gs/net.c */
@@ -553,7 +554,11 @@ void Battle_Loop(void) {
         }
 #endif
 #ifdef PORT
-        if (Bt3Trainer_Box(&box[0], &box[1], &box[2], &box[3])) {
+        if (Bt3Trainer_LeadFast()) {
+            /* (part 250) a clip's hidden lead-in after its first (frozen) picture: none of its pictures is ever shown, so
+               the game's drawing is not even prepared (about half of each hidden tick's time); the fight's steps are all
+               computed as always, checked tick by tick against the clip (BT3_TRAINER_POSLOG: "lead-in: N of N ticks equal") */
+        } else if (Bt3Trainer_Box(&box[0], &box[1], &box[2], &box[3])) {
             /* (part 219) a training scenario in WATCH drawn small in a box, and (part 220) the technique's page around
                it, drawing only (btl_cam.c, port_trainpage.c) */
             PortTrainPage_Frame(Battle_IsSplitScreen() && draw, box[0], box[1], box[2], box[3]);

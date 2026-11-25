@@ -511,8 +511,9 @@ extern int32_t gRandIndex;
 #define CLIP_REC 16
 #define CLIP_MAX_TICKS (30 * 60 * 10) /* 10 minutes of fight */
 #define RESTART_TICKS 30              /* TRY: the restart ~1 s after the verdict (user decision 5) */
-#define PAGE_FAST 1600                /* (part 220) the technique page's hidden lead-in: blanks at 16 x the pace (as fast
-                                         as the machine draws them; the pace only, every step computed as always) */
+#define PAGE_FAST 6400                /* (part 220) the technique page's hidden lead-in: blanks at 64 x the pace (as fast
+                                         as the machine draws them; the pace only, every step computed as always; part 250: 16 -> 64 x, the cap was
+                                         the limit once the hidden ticks stopped preparing pictures) */
 
 enum { SC_OFF = 0, SC_WATCH = 1, SC_TRY = 2, SC_REC = 3 };
 
@@ -581,6 +582,7 @@ int Bt3Trainer_RecDrivesStudent(void) {
     return ctl == sRecStudent;
 }
 static int sSlow = 100;        /* WATCH's slow motion, percent */
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
 /* (part 249) the technique page's input cleaning (R1): the state of its list; not game state (the clip is this file's) */
 static unsigned char sEditHead[CLIP_HEAD]; /* the clip's header as read */
 static int sEditOn;            /* the cleaning list is up */
@@ -590,6 +592,7 @@ static int sEditOp;            /* asked by the page's buttons, done at the next 
 static int sEditRebase;        /* 2 = cleaned: the next cycle takes the new checksums; 1 = that cycle runs */
 static unsigned sEditMask = 0xFFFFFFFFu, sEditDirs; /* the viewer's buttons (and its directions), from the page */
 static void edit_save(void);
+#endif
 typedef struct { const char *id; const unsigned char *data; unsigned size; } Bt3TrainerClip; /* (bt3_trainer_clips.c) */
 extern const Bt3TrainerClip gBt3TrainerClips[];
 extern const int gBt3TrainerClipCount;
@@ -751,7 +754,9 @@ static int clip_parse(const char *path, const unsigned char *data, long size) {
         return 0;
     }
     memcpy(sH.gens, data + CLIP_HEAD, CLIP_GENS);
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
     memcpy(sEditHead, data, CLIP_HEAD); /* (part 249) the header as read, written back as it is when the page's cleaning saves the clip */
+#endif
     memcpy(sTicks, data + CLIP_HEAD + CLIP_GENS, (size_t)sH.ticks * (size_t)tick_size());
     return 1;
 }
@@ -1055,9 +1060,11 @@ static void after_load(void) {
     PortSe_SlotBack(sSnapSe);
     Bt3TtRec_TrainerLoaded();
     cycle_begin();
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
     if (sEditRebase == 2 && sMode == SC_WATCH) { /* (part 249) the cycle after a cleaning: it takes the new checksums */
         sEditRebase = 1;
     }
+#endif
     if (sUiSePending) { /* (part 226) the page's Cross: the "confirm" sound, now that the voices are put back */
         sUiSePending = 0;
         PortSe_PlayUi(1);
@@ -1069,10 +1076,12 @@ static void after_load(void) {
 
 static void cycle_end(int t) {
     char text[220];
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
     if (sEditRebase == 1 && sMode == SC_WATCH) { /* (part 249) the cleaned clip with its new checksums, saved again */
         sEditRebase = 0;
         edit_save();
     }
+#endif
     if (sMode == SC_WATCH) {
         snprintf(text, sizeof text, "watch cycle %d ends at clip tick %d (fight frame %d): checksums %d / %d equal to the clip's", sCycle, t,
                  BtlChar_GetFrame(), sOk, t - sH.loopStart);
@@ -1087,6 +1096,9 @@ static void cycle_end(int t) {
         snprintf(text, sizeof text, "try cycle %d ends at clip tick %d: no attempt (no verdict)", sCycle, t);
     }
     sc_say(text);
+    if (poslog_level() >= 1) { /* (part 250, testing) the cycle's checksums too */
+        fprintf(stderr, "poslog %s\n", text);
+    }
     {   /* BT3_TRAINER_CYCLES=n (testing): the program ends after cycle n (BT3_STOP_BLANKS cannot end a scenario: the blank
            counter is game state and each restart brings it back) */
         static int stop = -1;
@@ -1215,6 +1227,7 @@ static void rec_write(int end) {
     sc_say(text);
 }
 
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
 /* ---- (part 249) the technique page's input cleaning ----
    The user: "poder limpiar inputs de una grabacion, porque si quizas diste un input que no hacia falta se podria limpiar y
    que no aparezca en los inputs. Obviamente se deberia poder ver la grabacion sin hacer esos inputs." On the page, R1 opens
@@ -1420,6 +1433,7 @@ int Bt3Trainer_EditRow(int side, int i, unsigned *combo, int *from, int *len) {
     *len = rows[i].len;
     return 1;
 }
+#endif
 
 /* The recording's marks at this tick's top: 1 = the loop starts here (its start conditions are put now). The marks are
    applied at the same tick by the run and by every later playback, so what they do is part of the clip. */
@@ -1639,7 +1653,9 @@ void Bt3Trainer_LoopTop(void) {
         snprintf(text0, sizeof text0, "page: Triangle at clip tick %d: back to the technique list", t);
         sc_say(text0);
     }
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
     edit_take(); /* (part 249) the page's cleaning: a press removed / undone, then the loop again (sWant below) */
+#endif
     if (sWant != 0 && sSnapTaken && !gPortResim && (sMode == SC_WATCH || sMode == SC_TRY)) {
         int to = sWant;
         sWant = 0;
@@ -1702,10 +1718,12 @@ void Bt3Trainer_LoopTop(void) {
     }
     if (sMode == SC_WATCH && !gPortResim && sSnapTaken && t >= sH.loopStart && t < sH.ticks) {
         uint32_t want = rd32(tick_at(t)), now = Bt3TtRec_TickChecksum();
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
         if (sEditRebase == 1) { /* (part 249) the first cycle after a cleaning: its ticks' checksums are the clip's new ones */
             wr32(tick_at(t), now);
             want = now;
         }
+#endif
         if (now == want) {
             sOk++;
         } else if (sOosAt < 0) {
@@ -2038,6 +2056,20 @@ int PortTrainer_HideFrame(void) {
     return 1;
 }
 
+/* (part 250, battle.c Battle_Loop) 1 = this hidden lead-in tick prepares no drawing at all: after the lead-in's first
+   (frozen) picture none of its pictures is ever shown (PortTrainer_HideFrame). The user: "es normal que tarde bastante en
+   esta pantalla de carga? ... podemos mejorar la carga de esto?": the wait was the lead-in computed again (his clip: 2522
+   ticks with the intro), about 4.5 ms a tick, of which about half was preparing pictures nobody sees. The fight's steps
+   are not touched (checked tick by tick: BT3_TRAINER_POSLOG "lead-in: N of N ticks equal"). BT3_TRAINER_DRAWLEAD=1
+   (testing): drawn as before, to compare. */
+int Bt3Trainer_LeadFast(void) {
+    static int drawLead = -1;
+    if (drawLead < 0) {
+        drawLead = getenv("BT3_TRAINER_DRAWLEAD") != NULL;
+    }
+    return !drawLead && !gPortResim && sHideShown && lead_hidden();
+}
+
 int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons) {
     unsigned char *x;
     if ((sMode != SC_WATCH && sMode != SC_TRY) || t < 0 || t >= sH.ticks || f < 0 || f >= sH.fighters || buttons == NULL) {
@@ -2094,7 +2126,9 @@ static void sc_reset(void) {
     sHideShown = 0;
     sMenuOn = sMenuPage = 0;
     sMenuTech = NULL;
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
     sEditOn = sEditOp = sEditRebase = 0; /* (part 249) */
+#endif
 }
 
 int Bt3Trainer_MenuScenario(const char *id) {
@@ -2187,11 +2221,13 @@ int Bt3Trainer_MenuScenario(const char *id) {
 #define RAW_CROSS 0x4000
 #define RAW_SQUARE 0x8000 /* (part 247) */
 #define RAW_CIRCLE 0x2000 /* (part 248) */
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
 #define RAW_UP 0x10 /* (part 249: the cleaning list) */
 #define RAW_RIGHT 0x20
 #define RAW_DOWN 0x40
 #define RAW_LEFT 0x80
 #define RAW_R1 0x800
+#endif
 /* (part 248) the page's replay speed in percent (100, 50, 25), for its prompt */
 int Bt3Trainer_PageSpeed(void) {
     return sSlow;
@@ -2213,6 +2249,7 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
     if (sMenuPage && socket == 0 && !gPortResim) {
         unsigned int now = ~((unsigned int)data[0] | (unsigned int)data[1] << 8) & 0xFFFFu, edge = now & ~prev;
         prev = now;
+#ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
         if (sMode == SC_WATCH && sEditOn) { /* (part 249) the cleaning list: its own buttons, nothing else of the page */
             int n = Bt3Trainer_EditRow(sEditSide, -1, NULL, NULL, NULL);
             if (edge & RAW_TRIANGLE) {
@@ -2240,6 +2277,7 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             PortSe_PlayUi(1);
             edge = 0;
         }
+#endif
         if (sMode == SC_WATCH && (edge & RAW_TRIANGLE)) {
             if (!sWantExit) {
                 PortSe_PlayUi(2); /* (part 226: the game's "back" sound, as the training list's Triangle) */
