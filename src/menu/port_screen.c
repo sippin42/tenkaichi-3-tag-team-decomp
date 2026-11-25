@@ -688,6 +688,181 @@ void Ps_Disc(f32 cx, f32 cy, f32 r, u32 mid, u32 edge) {
     }
 }
 
+/* ---------------------------------------------------------------------------------------------- the online ranks
+   (part 260) The six ranks of the online ranking, Z S A B C D (PS_RANK_*, include/menu/port_screen.h), drawn only:
+   nothing of the game's state is read or written. Z, A, B and C are the grade letters of Mission 100 as the game draws
+   them (Ultimate Battle's archive, baseFile + 3 = file 452, section 3 = the mission result's screen, its pack section 4:
+   entry 25 the 512 x 64 strip of 64 x 64 cells "-", C, B, A, Z, MisResult_Draw's uv.x0 = rank << 6; entry 24 the same
+   letters 256 x 32, cells of 32, the mission lists' MisSel_SetRank). The game has no S and no D: those two are the
+   port's own picture tbo/ui/ranks_sd.png (TBO_RANKS_SD; made by port/tools/rank_art.py, a first draft a modder may
+   redraw: row 0 the 64 x 64 S and D, row 1 at y 64 the 32 x 32 ones, 128 x 96 in all, any size with that layout). */
+extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
+extern long Port_GameFileSize(int id);
+extern void Sprite_DrawList(void *res, s32 x, s32 y, void *list);
+
+typedef struct {
+    s32 flags, x0, y0, x1, y1, u0, v0, u1, v1, tex, r, g, b, a;
+} PsRankSpr; /* (the layout of the game's LoadSprite, sys/loading.h) */
+
+static void *sPsRankPack PORT_HOST; /* the mission result's screen, unpacked (only that section is read) */
+static void *sPsRankRes PORT_HOST;  /* its pack section 4, relocated: the textures */
+
+s32 Ps_RanksLoad(void) {
+    u32 hdr[64];
+    u32 a, b;
+    u8 *buf;
+    s32 id = gProgress->baseFile + 3;
+    long size = Port_GameFileSize(id);
+
+    if (sPsRankRes != NULL) {
+        return 1;
+    }
+    if (size <= 0 || Port_GameFileReadAt(id, 0, hdr, sizeof(hdr)) < 16 || hdr[0] < 3 || hdr[0] > 60) {
+        return 0;
+    }
+    a = hdr[3] & ~3u;
+    b = hdr[0] > 3 ? (hdr[4] & ~3u) : (u32)size;
+    if (b <= a) {
+        return 0;
+    }
+    buf = Heap_Alloc((s32)(b - a), 0x40, 0, 2);
+    if (buf == NULL) {
+        return 0;
+    }
+    Port_GameFileReadAt(id, (long)a, buf, (int)(b - a));
+    sPsRankPack = Sprite_Unpack(buf, NULL, NULL);
+    Heap_Free(buf);
+    if (sPsRankPack == NULL) {
+        return 0;
+    }
+    sPsRankRes = MPACK_AT(sPsRankPack, 4);
+    Res_RelocateOffsets(&sPsRankRes, sPsRankRes, sPsRankRes);
+    return 1;
+}
+
+void Ps_RanksFree(void) {
+    if (sPsRankPack != NULL) {
+        Heap_Free(sPsRankPack);
+    }
+    sPsRankPack = NULL;
+    sPsRankRes = NULL;
+}
+
+/* Rank `rank` (PS_RANK_*) centred on (cx, cy) of the page, `h` units tall and as wide (the game's grade cells are
+   square in its 512 x 448 units, as it shows them); up to 40 units tall the 32-pixel letters are used, as the game's
+   lists do. The disc's letters need Ps_RanksLoad first (without it only S and D are drawn). */
+void Ps_Rank(s32 rank, f32 cx, f32 cy, f32 h, s32 alpha) {
+    static const s32 kDiscCell[PS_RANK_COUNT] = { 4, -1, 3, 2, 1, -1 }; /* Z S A B C D: the strip's cell */
+    s32 lists = h <= 40.0f; /* the lists' 32-pixel letters */
+    f32 x0 = Ps_X(cx - h * 0.5f), x1 = Ps_X(cx + h * 0.5f), y0 = Ps_Y(cy - h * 0.5f), y1 = Ps_Y(cy + h * 0.5f);
+
+    if (rank < 0 || rank >= PS_RANK_COUNT || alpha <= 0) {
+        return;
+    }
+    if (kDiscCell[rank] < 0) { /* S or D: the port's picture */
+        f32 col = rank == PS_RANK_S ? 0.0f : 0.5f;
+        if (lists) {
+            Ps_SpriteScreen(TBO_RANKS_SD, x0, y0, x1, y1, col * 0.5f, 64.0f / 96.0f, col * 0.5f + 0.25f, 1.0f, PS_PLAIN, alpha);
+        } else {
+            Ps_SpriteScreen(TBO_RANKS_SD, x0, y0, x1, y1, col, 0.0f, col + 0.5f, 64.0f / 96.0f, PS_PLAIN, alpha);
+        }
+    } else if (sPsRankRes != NULL) {
+        PsRankSpr s[2];
+        s32 cell = lists ? 32 : 64;
+
+        memset(s, 0, sizeof(s));
+        s[0].flags = 1;
+        s[0].x0 = (s32)x0;
+        s[0].y0 = (s32)y0;
+        s[0].x1 = (s32)x1;
+        s[0].y1 = (s32)y1;
+        s[0].u0 = kDiscCell[rank] * cell;
+        s[0].v0 = 0;
+        s[0].u1 = s[0].u0 + cell;
+        s[0].v1 = cell;
+        s[0].tex = lists ? 24 : 25;
+        s[0].r = s[0].g = s[0].b = 0x80;
+        s[0].a = alpha > 0x80 ? 0x80 : alpha;
+        s[1].flags = 2;
+        s[1].a = 0x80;
+        Sprite_DrawList(sPsRankRes, 0, 0, s);
+    }
+}
+
+/* TEST ONLY (part 260): BT3_MENU_MODE=80 BT3_TEST_RANKS=1 shows the six ranks side by side, to judge the new S and D
+   next to the game's letters: a row at 64 units, a row of the 32-pixel letters, and a row at 48 on the kit's window,
+   over the Duel menu's backdrop. Triangle leaves to the main menu. */
+extern void Port_MenuPage(int screen);
+extern void Port_MenuFill(int on);
+extern void Job_Run(void);
+extern int Port_ViewEnv(const char *name, int def);
+
+static s32 PsRanks_TestRun(void) {
+    static const char *const kName[PS_RANK_COUNT] = { "Z", "S", "A", "B", "C", "D" };
+    void *win, *bg;
+    s32 leaving = 0, i;
+
+    win = Sprite_Unpack(MPACK_AT(gMenuArc5, 1), NULL, NULL);
+    bg = win != NULL ? MPACK_AT(win, 1) : NULL;
+    if (bg != NULL) {
+        Res_RelocateOffsets(&bg, bg, bg);
+    }
+    Ps_RanksLoad();
+    ColorFade_StartIn(0, 0, 0, 0x14);
+    while (1) {
+        Pad *pad;
+
+        Job_Run();
+        Gfx_BeginFrame();
+        Pad_Update();
+        pad = &gPad[0];
+        Snd_Update();
+        ColorFade_Update();
+        Ps_PromptsClear();
+        if (!leaving && ColorFade_IsInDone() && (pad->gamePressed & PADG_TRIANGLE)) {
+            Snd_PlaySe(1, 2);
+            leaving = 1;
+            ColorFade_StartOut(0, 0, 0, 0x14);
+        }
+        Ps_Prompt(2, "Back");
+        Port_MenuPage(52);
+        Ps_PageSet();
+        if (bg != NULL) {
+            Port_MenuFill(1);
+            Sprite_DrawPicture(bg, 0, 0, 0x80);
+            Port_MenuFill(0);
+        }
+        Ps_Align(0);
+        Ps_HeadingKind(40.0f, Ps_TextTop(32.0f, 1.2f), "Ranks (test)", 1.2f, 300.0f, 0x80, 5);
+        Ps_Panel(TBO_KIT_WINDOW, 24.0f, 270.0f, 488.0f, 360.0f, 0x80);
+        Ps_Align(1);
+        for (i = 0; i < PS_RANK_COUNT; i++) {
+            f32 cx = 76.0f + (f32)i * 72.0f;
+
+            Ps_Rank(i, cx, 120.0f, 64.0f, 0x80);
+            Ps_Text(cx, 160.0f, (char *)kName[i], 0.5f, 60.0f, i == PS_RANK_S || i == PS_RANK_D ? 3 : 4);
+            Ps_Rank(i, cx, 214.0f, 32.0f, 0x80);
+            Ps_Rank(i, cx, 315.0f, 48.0f, 0x80);
+        }
+        Ps_Align(0);
+        Ps_PromptsDraw();
+        ColorFade_Draw();
+        Port_MenuPage(0);
+        File_Stub264D90();
+        Gfx_EndFrame(1);
+        Dma_Flush();
+        if (leaving && ColorFade_IsOutDone()) {
+            break;
+        }
+    }
+    sceGsSyncPath(0, 0);
+    Ps_RanksFree();
+    if (win != NULL) {
+        Heap_Free(win);
+    }
+    return 0;
+}
+
 
 
 s32 PortScreen_Main(void) {
@@ -706,6 +881,11 @@ s32 PortScreen_Main(void) {
         gProgress->mode = result ? 45 : 4; /* the Ultimate Training's fight, or back to the main menu */
         break;
     default:
+        if (Port_ViewEnv("BT3_TEST_RANKS", 0)) { /* TEST ONLY (part 260): the six online ranks side by side */
+            Bgm_Play(0x10B16 + 2);
+            PsRanks_TestRun();
+            Adx_StopAll();
+        }
         gProgress->mode = 4;
         break;
     }

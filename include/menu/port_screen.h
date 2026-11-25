@@ -81,5 +81,11 @@ f32 Ps_PromptX(s32 k);
 void Ps_PromptsDraw(void);
 void Ps_Text(f32 x, f32 y, char *s, f32 scale, f32 width, s32 style);
 void Ps_Disc(f32 cx, f32 cy, f32 r, u32 mid, u32 edge);
+/* (part 260) the online ranks, drawn only: Z, A, B, C the game's Mission 100 letters, S and D the port's own
+   (tbo/ui/ranks_sd.png). Ps_RanksLoad reads the disc's letters (1 = ready), Ps_RanksFree lets them go. */
+enum { PS_RANK_Z, PS_RANK_S, PS_RANK_A, PS_RANK_B, PS_RANK_C, PS_RANK_D, PS_RANK_COUNT };
+s32 Ps_RanksLoad(void);
+void Ps_RanksFree(void);
+void Ps_Rank(s32 rank, f32 cx, f32 cy, f32 h, s32 alpha);
 #endif
 #endif
