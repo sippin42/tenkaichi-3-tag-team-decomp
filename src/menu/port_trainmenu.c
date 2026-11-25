@@ -114,6 +114,7 @@ enum {
     TRN_TX_NM_WAVE,
     TRN_TX_PAGE_HIDE_OPP, /* (part 247: the page's Square) */
     TRN_TX_PAGE_SHOW_OPP,
+    TRN_TX_PAGE_SPEED, /* (part 248: the page's Circle) */
     TRN_TX_COUNT
 };
 
@@ -184,6 +185,7 @@ static const struct {
     {TRN_TX_NM_WAVE, "nm_wave_return", "Your own recording. With New mechanics (ranked): not reviewed yet."},
     {TRN_TX_PAGE_HIDE_OPP, "page_hide_opp", "Hide opponent"},
     {TRN_TX_PAGE_SHOW_OPP, "page_show_opp", "Show opponent"},
+    {TRN_TX_PAGE_SPEED, "page_speed", "Replay speed"},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in

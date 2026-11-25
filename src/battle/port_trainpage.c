@@ -51,6 +51,7 @@ extern int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
 extern int Bt3Trainer_PageHidden(void);
 extern int Bt3Trainer_Student(void); /* (part 235) the clip's student: its viewer first, "You" */
 extern int Bt3Trainer_PageOnlyYou(void); /* (part 247) the page's Square: only the student's buttons */
+extern int Bt3Trainer_PageSpeed(void); /* (part 248) the page's Circle: the replay's speed, percent */
 extern int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons);
 extern const char *Bt3Trainer_PageTech(void);
 extern int Bt3Trainer_ScenarioInfo(int *mode, int *cycle, int *tick, int *loopStart, int *ticks);
@@ -582,6 +583,28 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
                 t = TpPromptOne(8, PortTrn_Text(split ? "page_hide_opp" : "page_show_opp")); /* (kTpIcons[8] = Square) */
                 if (t != NULL) {
                     Font_PrintAt(px0 + 14, py1 - 58, t);
+                }
+            }
+            {   /* (part 248) Circle: the replay's speed in the box, "Replay speed 50%" */
+                char word[96];
+                const char *s = PortTrn_Text("page_speed");
+                s32 n = 0, sp = Bt3Trainer_PageSpeed();
+                for (; s != NULL && *s != 0 && n < 80; s++) {
+                    word[n++] = *s;
+                }
+                word[n++] = ' ';
+                if (sp >= 100) {
+                    word[n++] = (char)('0' + sp / 100 % 10);
+                }
+                if (sp >= 10) {
+                    word[n++] = (char)('0' + sp / 10 % 10);
+                }
+                word[n++] = (char)('0' + sp % 10);
+                word[n++] = '%';
+                word[n] = 0;
+                t = TpPromptOne(10, word); /* (kTpIcons[10] = Circle) */
+                if (t != NULL) {
+                    Font_PrintAt(px0 + 14, py1 - (two ? 82 : 58), t);
                 }
             }
         }

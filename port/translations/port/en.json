@@ -326,6 +326,10 @@
     "training/page_show_opp": {
       "original": "Show opponent",
       "text": "Show opponent"
+    },
+    "training/page_speed": {
+      "original": "Replay speed",
+      "text": "Replay speed"
     }
   }
 }

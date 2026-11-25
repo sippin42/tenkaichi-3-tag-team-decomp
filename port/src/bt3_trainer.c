@@ -1956,6 +1956,11 @@ int Bt3Trainer_MenuScenario(const char *id) {
 #define RAW_TRIANGLE 0x1000 /* (the read's buttons, active low: gs/gs_input.c B_*) */
 #define RAW_CROSS 0x4000
 #define RAW_SQUARE 0x8000 /* (part 247) */
+#define RAW_CIRCLE 0x2000 /* (part 248) */
+/* (part 248) the page's replay speed in percent (100, 50, 25), for its prompt */
+int Bt3Trainer_PageSpeed(void) {
+    return sSlow;
+}
 /* (part 247, the user: "poder ocultar los inputs del oponente dentro del menu para que solo aparezcan los que tenes que
    hacer vos") the page's Square: its button viewer shows only the student's buttons (1) or both fighters' (0). This PC's
    choice for the session, kept from page to page; drawing only (not game state). */
@@ -1985,6 +1990,12 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             sUiSePending = 1; /* (part 226: the game's "confirm" sound, played once the practice's loop is in place) */
         } else if (sMode == SC_WATCH && (edge & RAW_SQUARE) && sSnapTaken) {
             sPageOnlyYou = !sPageOnlyYou; /* (part 247) the viewer: only the student's buttons / both */
+            PortSe_PlayUi(1);
+        } else if (sMode == SC_WATCH && (edge & RAW_CIRCLE) && sSnapTaken) {
+            /* (part 248, the user: "poner mas lento el clip en el menu ... solo en la repeticion en el menu con el monitor en
+               pequeno") the page's Circle: the replay in the box at 100 -> 50 -> 25 -> 100 % (WATCH only: the practice and
+               every other fight keep the normal pace; the blanks' pace only, PortTrainer_SpeedPercent) */
+            Bt3Trainer_SetSlow(sSlow > 50 ? 50 : sSlow > 25 ? 25 : 100);
             PortSe_PlayUi(1);
         }
         /* (part 223, the user: "no volvamos con triángulo directamente": in TRY Triangle is the fight's again; the
