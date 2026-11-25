@@ -11,8 +11,8 @@
  *     panel (src/battle/hud_a.c gPortHudQuad*) and marked with the same widescreen placement, and follows the panel
  *     when it slides in / out.
  *   - The partner mini HUD (part 126) shows its teammate's name too, small.
- *   - The series score under the timer: the left team's wins (the view's own team), "-", the other team's; under it
- *     "FT<n>" (first to n wins) in small white letters.
+ *   - The series score under the timer: the left team's wins (the view's own team), "-", the other team's (part 242,
+ *     the user: no "FT<n>" line under it; the "first to" number is kept in the interface but not drawn).
  *
  * Where names come from (one fighter = one slot of a session: 0 / 1 the leaders, 2 / 3 their partners):
  *   1. Bt3HudInfo_SetName (the lobby / account layer, later: the BTLeague nickname, 3..16 of [A-Za-z0-9_-], or
@@ -78,8 +78,6 @@ extern float gPortHudQuadS, gPortHudQuadOx, gPortHudQuadOy;
 #define NAME_MAX_W 120.0f
 #define SCORE_BASE 50.5f    /* under the timer's box (y 12..36) */
 #define SCORE_CAP 10.0f
-#define FT_BASE 59.0f
-#define FT_CAP 6.5f
 #define MIN_CAP 4.6f       /* (on screen, frame units: small places -- quadrants, the mini panel -- never smaller: readable) */
 
 typedef struct {
@@ -172,7 +170,7 @@ void Bt3HudInfo_SetName(int f, const char *name) {
     }
 }
 
-/* The series: wins of team A (fighters 0 / 2) and team B (1 / 3), first to `ft` (0: no "FT" line); ft < 0 forgets it.
+/* The series: wins of team A (fighters 0 / 2) and team B (1 / 3), first to `ft` (kept for part 237, not drawn: part 242); ft < 0 forgets it.
    The online end-of-fight menu's series / rematch counter (part 237) sets it before each fight of a series. */
 void Bt3HudInfo_SetSeries(int winsA, int winsB, int ft) {
     hi_init();
@@ -314,25 +312,16 @@ void Bt3HudInfo_Gauge(int place, int f, float away) {
 
 /* The timer part was just drawn; `left` = the fighter of the left panel of this place (its team's wins on the left). */
 void Bt3HudInfo_Timer(int left) {
-    int w[2], ft, teamL;
+    int w[2], teamL;
     float s, ox, oy;
     char line[32];
-    ft = series(w);
-    if (ft < 0) {
+    if (series(w) < 0) { /* (part 242, the user: only the score; the "first to" number is not drawn) */
         return;
     }
     hud_xf(&s, &ox, &oy);
     teamL = (Bt3TagTeam_Enabled() ? Bt3TagTeam_Team(left) : left) & 1;
     snprintf(line, sizeof(line), "%d - %d", w[teamL], w[teamL ^ 1]);
     queue(line, ox + s * 256.0f, oy + s * SCORE_BASE, s * SCORE_CAP, s * 60.0f, 1, GOLD_TOP, GOLD_BOTTOM, GOLD_EDGE, 0x80, place_marker(256.0f));
-    if (ft > 0) {
-        snprintf(line, sizeof(line), "FT%d", ft);
-        /* (under the score by the full-size gap, or more when the small places' least size made the letters taller) */
-        float ftCap = s * FT_CAP < MIN_CAP ? MIN_CAP : s * FT_CAP;
-        float gap = s * (FT_BASE - SCORE_BASE);
-        gap = gap < ftCap + 1.5f ? ftCap + 1.5f : gap;
-        queue(line, ox + s * 256.0f, oy + s * SCORE_BASE + gap, ftCap, s * 40.0f, 1, NAME_TOP, NAME_BOTTOM, NAME_EDGE, 0x80, place_marker(256.0f));
-    }
 }
 
 static unsigned tint(unsigned c) { /* 0..255 per channel to the GS's tint of the white letters (0x80 = as they are) */
