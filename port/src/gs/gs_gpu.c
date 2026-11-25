@@ -1110,6 +1110,10 @@ static void vk_frame_end(void) {
             exit(0);
         }
         { extern void PortA11y_Event(const SDL_Event *ev); PortA11y_Event(&ev); } /* a11y.c: the repeat key and button */
+        if (ev.type == SDL_EVENT_KEY_DOWN && getenv("BT3_TRAINER_POSLOG") != NULL && ev.key.scancode >= SDL_SCANCODE_F6 &&
+            ev.key.scancode <= SDL_SCANCODE_F8) { /* (part 241, testing) the trainer's keys the window gets */
+            fprintf(stderr, "poslog key down: scancode %d repeat %d\n", (int)ev.key.scancode, (int)ev.key.repeat);
+        }
         if (Ui_TasEvent(&ev)) { /* (part 175) Ctrl+Shift+F1 (part 178; was Alt+F1) and the TAS panel (offline only) */
             continue;
         }

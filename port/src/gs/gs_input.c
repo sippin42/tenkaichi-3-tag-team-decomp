@@ -616,7 +616,7 @@ static void pads_refresh(void) {
     int n = 0, i, k;
 
     if (!sInit) {
-        if (getenv("BT3_VPADS") != NULL) { /* (testing: the test controllers are read in a window nobody has focused) */
+        if (getenv("BT3_VPADS") != NULL && getenv("BT3_VPADS_NOHINT") == NULL) { /* (testing: the test controllers are read in a window nobody has focused; part 241, BT3_VPADS_NOHINT=1: not, as a real player's) */
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         }
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);

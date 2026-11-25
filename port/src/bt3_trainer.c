@@ -1347,6 +1347,7 @@ void Bt3Trainer_LoopTop(void) {
             if (sRecPass == 1 && sRecStart < 0 && !sRecDone && sH.fighters >= 2 && (n & 1)) {
                 sPosCtl = 1 - sPosCtl;
                 sc_say(sPosCtl ? "positioning: the pad drives fighter 1" : "positioning: the pad drives fighter 0");
+                fprintf(stderr, "recording: positioning: the pad drives fighter %d from clip tick %d\n", sPosCtl, t); /* (part 241) */
             }
         }
         if (sRecLoad && sSnapTaken && !gPortResim) {
@@ -2092,7 +2093,20 @@ int PortTrainer_Shown(void) {
     return lines_on() && (sMode != SC_OFF || (sOn == 1 && sGen != 0)); /* (part 226: only with BT3_TRAINER_LINES=1) */
 }
 
+/* (part 241) the recording mode's keys in the program's log (bt3_log.txt), one line a press, so a user's report ("F6 does
+   not change the fighter") shows whether the window got the key and what the recording did with it. Never in a fight that
+   records nothing: only while a recording runs (BT3_TRAINER_MODE=rec with BT3_TRAINER_DEV=1). */
+static void rec_key_log(const char *key, int taken) {
+    if (!sScInit || !sDev || sMode != SC_REC) {
+        return;
+    }
+    fprintf(stderr, "recording: %s %s (clip tick %d, pass %d, loop start %s, the pad drives fighter %d)\n", key,
+            taken ? "taken" : "not used now", gBt3TrainerState.tick, sRecPass, sRecStart >= 0 ? "marked" : "not marked",
+            sRecPass == 2 ? 1 - sRecFirst : sRecStart < 0 ? sPosCtl : sRecFirst);
+}
+
 int PortTrainer_DevKey(void) {
+    rec_key_log("F8", sScInit && sDev && sMode == SC_REC);
     if (!sScInit || !sDev || sMode != SC_REC) {
         return 0;
     }
@@ -2103,6 +2117,7 @@ int PortTrainer_DevKey(void) {
 /* (part 234) the window's F7 while recording (gs_gl.c / gs_gpu.c): 1 = taken (after the loop's start mark: the start
    again at the next tick's top, Bt3Trainer_LoopTop); 0 = not ours (the TAS tools' F7 is left alone otherwise). */
 int PortTrainer_RetryKey(void) {
+    rec_key_log("F7", !(!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || sRecDone));
     if (!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || sRecDone) {
         return 0;
     }
@@ -2113,6 +2128,7 @@ int PortTrainer_RetryKey(void) {
 /* (part 236) the window's F6 while recording: 1 = taken (before the loop's start mark, pass 1: the pad drives the
    other fighter from the next tick's top, Bt3Trainer_LoopTop); 0 = not ours. */
 int PortTrainer_SwitchKey(void) {
+    rec_key_log("F6", !(!sScInit || !sDev || sMode != SC_REC || sRecPass != 1 || sRecStart >= 0 || sRecDone));
     if (!sScInit || !sDev || sMode != SC_REC || sRecPass != 1 || sRecStart >= 0 || sRecDone) {
         return 0;
     }
