@@ -172,7 +172,8 @@ static int acc_check_chain(uint8_t *c, unsigned size, int tw, int th, unsigned t
     if ((tag & 0xFFFF0000u) != 0x60000000u || rd32(c + 4) != 0 || 16 * (qwc + 2) > size || rd32(c + 16 * (qwc + 1)) != 0x70000000u) {
         return -1;
     }
-    words = 2 + 4 * qwc; /* the VIF stream: from word 2 of the tag to the end of the packet */
+    words = 4 + 4 * qwc; /* the VIF stream: from word 2 of the tag (its upper half) to the end of the packet's qwc
+                            quadwords that follow the tag (part 251b: was 2 + 4 x qwc, two words short) */
     for (i = 2; i < words;) {
         uint32_t code = rd32(c + 4 * i), n;
         uint8_t *h;
