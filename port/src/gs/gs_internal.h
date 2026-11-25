@@ -79,7 +79,13 @@ extern int gPortResim;
 /* The frame being computed is not shown because the machine is behind (gs_draw.c: frame skipping). Its drawing
    is left out the way a re-run frame's is; the game itself (and its sound) go on as always. */
 extern int gsSkipFrame;
-#define GS_NO_PICTURE (gPortResim || gsSkipFrame)
+/* (part 233) gPortResim AS IT WAS FOR THE LIST BEING WORKED (gs_core.c): taken when the game hands a frame's list over.
+   With the render thread the list of a frame is drawn while the game already runs the next blank, and a rollback
+   sets / clears gPortResim at that blank: read live, a frame shown for real lost its later draws in the middle (a
+   portrait, the backdrop gone for a frame: the user's "parpadeo" in the select of the session with rollback), and a
+   frame only being run again could be drawn and shown. Every renderer test of "is this frame re-run" reads this. */
+extern int gGsResim;
+#define GS_NO_PICTURE (gGsResim || gsSkipFrame)
 
 /* gs_core.c: with the render thread (BT3_GS_THREAD), waits until it has finished the list it runs, before the
    game's thread touches what the thread uses (GS memory and registers, the back end). At once without it, or on

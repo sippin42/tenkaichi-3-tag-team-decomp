@@ -729,10 +729,15 @@ static struct {
 } sTsV2 TS_HOST;
 /* (part 231) port/src/gs/state.c: this blank is being run again (a rollback of the session with rollback, part 225; the
    BT3_SYNCTEST / BT3_TEST_ROLLBACK passes), without picture or sound. View 2 is presentation of this copy only and its
-   state is the port's (sTsV2 and the viewer's: not put back by a rollback), so it runs ONLY in a blank's real run: no
-   SELECT read, no start / end, no loader step, no stage swap and no drawing in a blank run again. Before, a blank run again
-   read the same SELECT press a second time and switched the view back (the user's log: "SELECT: View 2 (frame 314)",
-   "View 1 (frame 316)" within one blank), and the viewer's loader stepped twice. */
+   state is the port's (sTsV2 and the viewer's: not put back by a rollback), so its steps run ONLY in a blank's real run:
+   no SELECT read, no start / end, no loader step and no stage swap in a blank run again. Before, a blank run again read
+   the same SELECT press a second time and switched the view back (the user's log: "SELECT: View 2 (frame 314)",
+   "View 1 (frame 316)" within one blank), and the viewer's loader stepped twice.
+   (part 233) The DRAWING is done in every blank: the select's frame is computed in one blank and its list goes to the
+   renderer after the vertical blank (Gfx_EndFrame waits for it), so the picture of the LAST blank run again is the one
+   shown at the first real blank (measured: without its 3D, a black screen behind the 2D once per rollback, the user's
+   "parpadeo negro" in View 2). Drawing changes nothing of the game's state (its variables are View 2's own,
+   menu_h_b.c V4_GameIn/Out; measured: every blank run again ends with the same state hash as its real run). */
 extern int gPortResim;
 static void TeamSel_PortV2Init(void);
 static void TeamSel_PortV2Between(void);
@@ -2015,7 +2020,7 @@ void TeamSel_Draw(void) {
     s32 v2 = TeamSel_PortV2Shown();
     extern void Port_View4SelDraw(void);
 
-    if (v2 && !gPortResim) { /* (part 231: not in a blank run again, see sTsV2) */
+    if (v2) { /* (part 233: drawn in a blank run again too, see sTsV2) */
         Port_View4SelDraw();
     }
 #endif

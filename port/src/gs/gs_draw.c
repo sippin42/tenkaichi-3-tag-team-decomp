@@ -1242,6 +1242,20 @@ static void depth_clut(int ctx) {
     if (d.tex == 0) {
         return;
     }
+    if (getenv("BT3_TRACE_GSDRAWS") != NULL) { /* (part 233, testing) the table's entries, for the frames traced */
+        int f[2] = {-1, -1};
+        sscanf(getenv("BT3_TRACE_GSDRAWS"), "%d,%d", &f[0], &f[1]);
+        if ((int)gGsFrame == f[0] || (int)gGsFrame == f[1]) {
+            uint32_t cbp = (uint32_t)((gGs.tex0[ctx] >> 37) & 0x3FFF), i, h = 2166136261u, e0, e128, e255;
+            for (i = 0; i < 256; i++) {
+                h = (h ^ Gs_VramRead(cbp, 1, (uint32_t)((gGs.tex0[ctx] >> 51) & 15), i & 15, i >> 4)) * 16777619u;
+            }
+            e0 = Gs_VramRead(cbp, 1, (uint32_t)((gGs.tex0[ctx] >> 51) & 15), 0, 0);
+            e128 = Gs_VramRead(cbp, 1, (uint32_t)((gGs.tex0[ctx] >> 51) & 15), 0, 8);
+            e255 = Gs_VramRead(cbp, 1, (uint32_t)((gGs.tex0[ctx] >> 51) & 15), 15, 15);
+            fprintf(stderr, "gsclut %u: cbp %x src %d hash %08x e0 %08x e128 %08x e255 %08x\n", gGsFrame, cbp, d.src, h, e0, e128, e255);
+        }
+    }
     d.pipeline = pipeline_get(ctx, 0, 4, 0);
     d.blendc = (float)((gGs.alpha[ctx] >> 32) & 0xFF) / 128.0f;
     d.misc[0] = ((gGs.zbuf[ctx] >> 24) & 15) == 0 ? 4294967295.0f : ((gGs.zbuf[ctx] >> 24) & 15) == 1 ? 16777215.0f : 65535.0f;
@@ -5367,7 +5381,7 @@ static void skip_decide(void) {
 
 void GsGpu_FrameEnd(void) {
     sInGlowChain = 0; /* (a chain is always within one frame) */
-    if (gPortResim) { /* a frame that is only being re-run: nothing was recorded, nothing is shown */
+    if (gGsResim) { /* a frame that is only being re-run: nothing was recorded, nothing is shown (part 233: the list's own flag) */
         return;
     }
     if (gsSkipFrame) {
@@ -5384,6 +5398,80 @@ void GsGpu_FrameEnd(void) {
         return;
     }
     uint64_t t0 = gpu_now();
+    {   /* (part 233, testing) BT3_TRACE_GSLIST=<from>: a line per frame shown from that frame: its draws, vertices and
+           a checksum of each draw's texture, target and size (to find what a frame lacks) */
+        static int from = -2;
+        if (from == -2) {
+            from = getenv("BT3_TRACE_GSLIST") != NULL ? atoi(getenv("BT3_TRACE_GSLIST")) : -1;
+        }
+        if (from >= 0 && gGsFrame >= (unsigned)from) {
+            extern unsigned gPortVBlanks;
+            uint64_t h = 1469598103934665603ull;
+            uint32_t k, noTex = 0, n3 = 0, n3fog = 0;
+            for (k = 0; k < gsDrawCount; k++) {
+                const GsDraw *d = &gsDraws[k];
+                n3 += d->native == 3;
+                n3fog += d->native == 3 && d->src == 0;
+                uint64_t v[4] = {(uint64_t)d->tex, (uint64_t)(uint32_t)d->target, d->count, (uint64_t)(uint32_t)d->native};
+                uint32_t j;
+                for (j = 0; j < 4; j++) {
+                    h = (h ^ v[j]) * 1099511628211ull;
+                }
+                noTex += d->tex == 0 && d->native == 0;
+            }
+            fprintf(stderr, "gslist: frame %u blank %u draws %u verts %u vu %u untextured %u list %016llx table-passes %u (by the fog byte %u) fogbyte %d\n",
+                    gGsFrame, gPortVBlanks, gsDrawCount, gsVertCount, gsVuVertCount, noTex, (unsigned long long)h, n3, n3fog, gsDepthByteIsFog);
+            if (getenv("BT3_TRACE_GSDRAWS") != NULL) { /* =a,b: every draw of frames a and b, its state */
+                int f[2] = {-1, -1};
+                sscanf(getenv("BT3_TRACE_GSDRAWS"), "%d,%d", &f[0], &f[1]);
+                if ((int)gGsFrame == f[0] || (int)gGsFrame == f[1]) {
+                    for (k = 0; k < gsDrawCount; k++) {
+                        const GsDraw *d = &gsDraws[k];
+                        fprintf(stderr, "gsdraw %u %u: n%d vu%d src%d tgt%d pipe%d cnt%u mode %d %d %d %d misc %g %g %g %g blend %g zmax %g", gGsFrame, k,
+                                d->native, d->vu, d->src, d->target, d->pipeline, d->count, d->mode[0], d->mode[1], d->mode[2], d->mode[3],
+                                d->misc[0], d->misc[1], d->misc[2], d->misc[3], d->blendc, gsZMax);
+                        if (d->vu) {
+                            const Vu0Uniform *u = &gsVuUni[d->uniform];
+                            fprintf(stderr, " | light %g %g %g %g c0 %g %g %g %g c1 %g %g %g %g um %g %g %g %g", u->light[0], u->light[1], u->light[2],
+                                    u->light[3], u->color0[0], u->color0[1], u->color0[2], u->color0[3], u->color1[0], u->color1[1], u->color1[2],
+                                    u->color1[3], u->misc[0], u->misc[1], u->misc[2], u->misc[3]);
+                            fprintf(stderr, " scr %g %g %g %g %g %g %g %g %g %g %g %g %g %g %g %g piv %g %g %g %g tgt %g", u->screen[0], u->screen[1],
+                                    u->screen[2], u->screen[3], u->screen[4], u->screen[5], u->screen[6], u->screen[7], u->screen[8], u->screen[9],
+                                    u->screen[10], u->screen[11], u->screen[12], u->screen[13], u->screen[14], u->screen[15], u->pivotA[0],
+                                    u->pivotA[1], u->pivotA[2], u->pivotA[3], u->target[0]);
+                            {   /* the vertices' 12 floats, summed per slot over the draw (its first 64 indices) */
+                                double s[12] = {0};
+                                uint32_t q, c;
+                                for (q = 0; q < d->count && q < 64; q++) {
+                                    const float *vv = &gsVuVerts[gsVuIdx[d->first + q] * 12];
+                                    for (c = 0; c < 12; c++) {
+                                        s[c] += vv[c];
+                                    }
+                                }
+                                fprintf(stderr, " vsum");
+                                for (c = 0; c < 12; c++) {
+                                    fprintf(stderr, " %.6g", s[c]);
+                                }
+                            }
+                            fprintf(stderr, " tex %llx", (unsigned long long)d->tex);
+                            {
+                                int t;
+                                for (t = 0; t < gsTexCount; t++) {
+                                    if (sTex[t].tex == d->tex) {
+                                        fprintf(stderr, " t0 %llx texa %llx gen %08x avg %.3f %.3f %.3f amax %u rep %d", (unsigned long long)sTex[t].tex0,
+                                                (unsigned long long)sTex[t].texa, sTex[t].gen, sTex[t].avg[0], sTex[t].avg[1], sTex[t].avg[2],
+                                                sTex[t].amax, sTex[t].replaced);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        fprintf(stderr, "\n");
+                    }
+                }
+            }
+        }
+    }
     if (sBackend != NULL) {
         int i;
 

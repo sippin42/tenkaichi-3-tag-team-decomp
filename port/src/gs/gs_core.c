@@ -1203,7 +1203,7 @@ static void screenshot(void) {
     for (i = 0; i < sTargetCount; i++) {
         sTargets[i].drawn = 0;
     }
-    if (!gPortResim) { /* (a frame that is only being re-run is not a frame of the picture; a skipped one is counted) */
+    if (!gGsResim) { /* (a frame that is only being re-run is not a frame of the picture; a skipped one is counted) */
         sFrame++;
     }
 }
@@ -1221,6 +1221,9 @@ static int sThreaded;
 static int sJob;            /* 0 none, 1 start the GPU back end, 2 run a list */
 static uint32_t sJobTadr;
 static int sJobTte, sInitResult;
+static int sJobResim; /* (part 233) gPortResim of the frame whose list is handed over (gs_internal.h gGsResim) */
+extern void Port_GameOwnLend(int on); /* gs/state.c (part 233) */
+int gGsResim;
 static int sStopping; /* the program is ending: the render thread leaves its loop (render_stop) */
 static int sListDone; /* the list being run has been drawn and its first picture shown (Smooth motion's others may follow) */
 static void run_chain(uint32_t tadr, int tte);
@@ -1357,6 +1360,7 @@ static void *render_thread(void *arg) {
             uint32_t tadr = sJobTadr;
             int tte = sJobTte;
             uint64_t t0 = now_ns();
+            gGsResim = sJobResim; /* (part 233: the list's frame, not the blank the game is at now) */
             pthread_mutex_unlock(&sLock);
             {
                 extern void GsGpu_InterpHurry(int on);
@@ -1462,6 +1466,7 @@ static void render_post(int job, uint32_t tadr, int tte) {
     sListDone = 0;
     sJobTadr = tadr;
     sJobTte = tte;
+    sJobResim = gPortResim; /* (part 233: handed over at the frame's end, before the next blank can change it) */
     pthread_cond_signal(&sWake);
     pthread_mutex_unlock(&sLock);
 }
@@ -1580,6 +1585,7 @@ void Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
     if (sThreaded) {
         render_wait(); /* the GS is one device: this transfer goes after the list that is being drawn */
     }
+    gGsResim = gPortResim; /* (part 233: on the game's thread, the render thread idle: this blank's) */
     if (!chain) {
         Gs_Gif((const uint8_t *)Port_Ptr(addr), qwc);
         return;
@@ -1611,7 +1617,9 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         return;
     }
     if (!sGpu) {
+        gGsResim = gPortResim; /* (part 233) */
         run_chain(tadr, tte);
+        Port_GameOwnLend(0); /* (part 233: the list is read; see gs/state.c Port_GameOwnRef) */
         return;
     }
     tChain = now_ns();
@@ -1620,6 +1628,7 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         GsGpu_InterpHurry(1);
         render_wait(); /* the previous list must be finished before this one starts (the PS2's sceGsSyncPath) */
     } else {
+        gGsResim = gPortResim; /* (part 233) */
         run_chain(tadr, tte);
     }
     /* The frame's work ends here. Time it (BT3_GS_VERBOSE), then keep 30 frames per second. */
@@ -1700,6 +1709,7 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         walk_chain(tadr, tte, freeze_block);
         render_post(2, tadr, tte);
     }
+    Port_GameOwnLend(0); /* (part 233: the list is read, or copied for the render thread; gs/state.c Port_GameOwnRef) */
 }
 
 /* One block of a frame's list into VIF1: its tag's last two words (with TTE) and its data. */
@@ -1760,11 +1770,22 @@ static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag
     int guard;
 
     for (guard = 0; guard < 100000; guard++) {
+        extern const void *Port_GameOwnRef(const void *p, size_t n, int slot); /* gs/state.c (part 233) */
         const uint32_t *tag = (const uint32_t *)Port_Ptr(tadr);
         uint32_t qwc = tag[0] & 0xFFFF, id = (tag[0] >> 28) & 7, addr = tag[1]; /* a game address: all 32 bits */
         const uint32_t *data;
         int end = 0;
 
+        {   /* (part 233) a tag (and its data inside the list) among the select's View 2's own variables: as View 2 left
+               them (state.c Port_GameOwnRef), not the game's values put back after its drawing */
+            const void *q = Port_GameOwnRef(tag, 16 + (id == 3 || id == 4 || id == 0 ? 0 : qwc * 16), 0);
+            if (q != NULL) {
+                tag = (const uint32_t *)q;
+                qwc = tag[0] & 0xFFFF;
+                id = (tag[0] >> 28) & 7;
+                addr = tag[1];
+            }
+        }
         switch (id) {
         case 0: data = (const uint32_t *)Port_Ptr(addr); end = 1; break;                 /* REFE */
         case 1: data = tag + 4; tadr += 16 + qwc * 16; break;                             /* CNT */
@@ -1773,6 +1794,12 @@ static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag
         case 5: data = tag + 4; if (sp < 2) { stack[sp++] = tadr + 16 + qwc * 16; } tadr = addr; break; /* CALL */
         case 6: data = tag + 4; if (sp > 0) { tadr = stack[--sp]; } else { end = 1; } break;          /* RET */
         default: data = tag + 4; end = 1; break;                                          /* END */
+        }
+        if (id == 0 || id == 3 || id == 4) { /* (part 233) the block referred to: the same */
+            const void *q = Port_GameOwnRef(data, (size_t)qwc * 16, 1);
+            if (q != NULL) {
+                data = (const uint32_t *)q;
+            }
         }
         if (sDumpFrame == (int)sFrame) {
             fprintf(stderr, "  dma tag at %08x: id %u qwc %u addr %08x | %08x %08x (depth %u)\n", (unsigned)Port_Addr(tag), id, qwc, addr, tag[2], tag[3], sp);
@@ -1809,6 +1836,17 @@ static void chain_end(void) {
     }
     if (sDumpFrame == (int)sFrame) {
         fprintf(stderr, "  pixels: %u outside scissor, %u failed alpha test, %u failed depth test, %u written\n", sPix[0], sPix[1], sPix[2], sPix[3]);
+    }
+    {   /* (part 233, testing) BT3_TRACE_GSLIST: what the game's list held (both renderers; a frame run again too) */
+        static int from = -2;
+        if (from == -2) {
+            from = getenv("BT3_TRACE_GSLIST") != NULL ? atoi(getenv("BT3_TRACE_GSLIST")) : -1;
+        }
+        if (from >= 0 && sFrame >= (unsigned)from) {
+            extern unsigned gPortVBlanks;
+            fprintf(stderr, "gschain: frame %u blank %u resim %d tags %u gif %u regs %u vertices %u image %u\n", sFrame, gPortVBlanks,
+                    gGsResim, sStat[0], sStat[3], sStat[4], sStat[5], sStat[6]);
+        }
     }
     memset(sPix, 0, sizeof(sPix));
     memset(sStat, 0, sizeof(sStat));

@@ -2986,8 +2986,11 @@ static unsigned long long sV4SelRand V4_HOST = 0x2150215ull;
    since, View 2's own memory (PORT_HOST) did not go back, and the next drawing crashed (the user, 2026-11-24: "toqué
    select 2 veces y se crasheó" = OrbitCam_Update with gOrbitCam NULL; "cuando quise cambiar de fila en el selector de
    mapa" = BtlStage_GetLightVecB with gBtlStage NULL). Now between View 2's calls the game's variables hold the game's
-   own values only, whatever a rollback puts back. Learning (comparing every byte) on the set-up, the frame's step and
-   the end; the drawing only swaps (what it writes for the picture, e.g. the frame's draw lists, must stay). Order: the
+   own values only, whatever a rollback puts back. Learning (comparing every byte) on the set-up, the frame's step, the
+   end and (part 233) the drawing too, except the display list's cursor (gDmaCur: the rest of the frame's list follows
+   View 2's); what the list sends by reference from View 2's variables is read as View 2 left it (gs/state.c
+   Port_GameOwnRef). (Part 231 only swapped around the drawing: a re-run blank's drawing then left other values than the
+   real run's, measured: 377 of 8528 blanks of a rollback test ended with another state hash.) Order: the
    game's values are kept before the generator is swapped in, and put back after it is swapped out. */
 extern void Port_GameOwnReset(void);
 extern void Port_GameOwnIn(s32 learn);
@@ -3026,6 +3029,8 @@ static void V4_GameForget(void) {
 
 s32 Port_View4SelBegin(s32 me, s32 trace) {
     s32 r;
+    extern void Port_GameOwnDump(void); /* (part 233, testing: BT3_TRACE_V2BEGIN) */
+    Port_GameOwnDump();
     V4_GameForget(); /* (nothing of an earlier View 2) */
     V4_GameIn(1);
     {
@@ -3061,14 +3066,55 @@ void Port_View4SelFrame(f32 turn) {
     V4_GameOut(1, "frame");
 }
 
+/* (part 233) What the drawing leaves in the game's state besides its list: the vector unit's registers (VU0, game
+   state: the models' matrices go through it) and the other generators (VU0's R, the twister). Since part 233 View 2 is
+   drawn in a blank run again too, with its own state of that moment (its models a frame further on than in the blank's
+   real run): measured with BT3_SYNCTEST, the run again ended with other VU0 registers (gRefVu0 + 0xD0, 0x328, 0x43C, ...)
+   than the real run. They are the game's as they were before the drawing again afterwards, as the fight's drawing does
+   for its generators online (battle.c Battle_PortDrawRng). */
+extern u8 sV4gRefVu0[0x12B8] __asm__("gRefVu0");
+extern u32 gPortVu0R;
+extern u32 gRandState[624];
+extern s32 gRandIndex;
+extern u32 gPortMtDraws;
+static u8 sV4SelVu0[0x12B8] V4_HOST;
+static u32 sV4SelMt[624] V4_HOST;
+static u32 sV4SelVu0R V4_HOST, sV4SelMtDraws V4_HOST;
+static s32 sV4SelMtIdx V4_HOST;
+extern void Port_ScratchKeep(int restore); /* gs/state.c */
+extern void Port_GameOwnSkip(const void *p, unsigned long long n); /* gs/state.c (part 233) */
+extern u32 *sV4gDmaCur __asm__("gDmaCur");
+
 void Port_View4SelDraw(void) {
-    V4_GameIn(0);
+    memcpy(sV4SelVu0, sV4gRefVu0, sizeof(sV4SelVu0)); /* (part 233: the game's, before anything of View 2 is put in) */
+    sV4SelVu0R = gPortVu0R;
+    memcpy(sV4SelMt, gRandState, sizeof(sV4SelMt));
+    sV4SelMtIdx = gRandIndex;
+    sV4SelMtDraws = gPortMtDraws;
+    Port_ScratchKeep(0); /* (part 233: and the scratchpad, game state too) */
+    Port_GameOwnSkip(&sV4gDmaCur, sizeof(sV4gDmaCur)); /* (part 233: the list cursor moves on for the rest of the frame) */
+    V4_GameIn(1); /* (part 233: the drawing learns too: what it leaves in the game's variables is View 2's, its list reads it, gs_core.c) */
+    if (sV4.frame == 60) {
+        extern void Port_GameOwnDump(void); /* (part 233, testing: BT3_TRACE_V2BEGIN, the variables as its drawing sees them) */
+        Port_GameOwnDump();
+    }
     {
         V4_RAND_IN();
         V4_SelDraw();
         V4_RAND_OUT();
     }
-    V4_GameOut(0, "draw");
+    V4_GameOut(1, "draw");
+    memcpy(sV4gRefVu0, sV4SelVu0, sizeof(sV4SelVu0)); /* (part 233, see above) */
+    gPortVu0R = sV4SelVu0R;
+    memcpy(gRandState, sV4SelMt, sizeof(sV4SelMt));
+    gRandIndex = sV4SelMtIdx;
+    gPortMtDraws = sV4SelMtDraws;
+    Port_ScratchKeep(1);
+    {   /* (part 233) the list now refers to View 2's own variables (the stage's tint / fog tables are sent by reference):
+           the renderer takes them as View 2 left them when the list is handed over (gs/state.c Port_GameOwnRef) */
+        extern void Port_GameOwnLend(int on);
+        Port_GameOwnLend(1);
+    }
 }
 
 /* (testing) What quadrant q shows: its character (-1 none) and look; the loads so far. */

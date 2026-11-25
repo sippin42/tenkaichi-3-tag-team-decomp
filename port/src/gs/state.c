@@ -200,6 +200,19 @@ static int own_init(void) {
         sOwn2.total += n;
         sOwn2.regions++;
     }
+    {   /* (part 233) and the scratchpad (16 KB of the game's state: the matrix code of the modules' set-up writes there;
+           measured: a blank with View 2's start or end, run again without it, ended with another state hash) */
+        int k;
+        for (k = 0; k < sRegions && sOwn2.regions > 0 && sOwn2.regions < MAX_REGIONS; k++) {
+            if (strcmp(sRegion[k].what, "scratchpad") == 0) {
+                sOwn2.at[sOwn2.regions] = (uint8_t *)sRegion[k].p;
+                sOwn2.len[sOwn2.regions] = sRegion[k].n;
+                sOwn2.off[sOwn2.regions] = sOwn2.total;
+                sOwn2.total += sRegion[k].n;
+                sOwn2.regions++;
+            }
+        }
+    }
     if (sOwn2.regions == 0) {
         fprintf(stderr, "bt3: v2own: the list of the game's variables is missing: View 2 keeps no copy of its own\n");
         return 0;
@@ -213,6 +226,100 @@ static int own_init(void) {
     }
     sOwn2.ready = 1;
     return 1;
+}
+
+/* (part 233) The frame's display list READS some of the module's variables later than its drawing: a REF tag sends data
+   that lives in the game's variables (the stage's depth tint, its fog ramp and glare tables: GfxClutWork, sent by
+   reference) when the list is handed to the renderer (Dma_Flush, after the vertical blank), and by then
+   Port_GameOwnOut has put the game's values back. Measured: View 2's depth tint went out with the table the game
+   had left there (zero after the boot: the module's own tint lost; after a fight: the fight's stage tint, the user's
+   "fondo brilloso" of the second select). While a list holding the module's drawing is handed over (Lend 1 at the
+   drawing's end, 0 once handed over: gs_core.c Port_GsVif1Chain), Port_GameOwnRef gives the renderer the bytes as
+   the module left them for every referenced block that holds bytes of its own (the game's for the others). */
+/* (part 233) The scratchpad (game state) kept / put back around a drawing that must leave nothing of it there. */
+void Port_ScratchKeep(int restore) {
+    static uint8_t keep[0x4000];
+    uint8_t *s = (uint8_t *)Port_Ptr(0x70000000u);
+    if (restore) {
+        memcpy(s, keep, sizeof(keep));
+    } else {
+        memcpy(keep, s, sizeof(keep));
+    }
+}
+
+static int sOwnLent;
+static uint8_t *sOwnRefBufs[2];
+static size_t sOwnRefCaps[2];
+void Port_GameOwnLend(int on) {
+    sOwnLent = on;
+}
+/* `slot` 0 / 1: two results can be in use at once (a tag and the block it refers to); each stays valid until the next
+   call with the same slot. NULL: nothing of the module's in that block, read the memory itself. */
+const void *Port_GameOwnRef(const void *p, size_t n, int slot) {
+    const uint8_t *a = p;
+    int r;
+#define sOwnRefBuf sOwnRefBufs[slot & 1]
+#define sOwnRefCap sOwnRefCaps[slot & 1]
+    if (!sOwnLent || sOwn2.ready <= 0 || sOwn2.spans == 0 || n == 0) {
+        return NULL;
+    }
+    for (r = 0; r < sOwn2.regions; r++) {
+        if (a >= sOwn2.at[r] && a < sOwn2.at[r] + sOwn2.len[r]) {
+            size_t o = sOwn2.off[r] + (size_t)(a - sOwn2.at[r]), k, inRegion = sOwn2.len[r] - (size_t)(a - sOwn2.at[r]);
+            size_t m = n < inRegion ? n : inRegion;
+            int any = 0;
+            for (k = 0; k < m && !any; k++) {
+                any = sOwn2.own[o + k];
+            }
+            if (!any) {
+                return NULL;
+            }
+            if (n > sOwnRefCap) {
+                sOwnRefCap = n * 2;
+                sOwnRefBuf = realloc(sOwnRefBuf, sOwnRefCap);
+            }
+            memcpy(sOwnRefBuf, a, n);
+            for (k = 0; k < m; k++) {
+                if (sOwn2.own[o + k]) {
+                    sOwnRefBuf[k] = sOwn2.mine[o + k];
+                }
+            }
+            return sOwnRefBuf;
+        }
+    }
+    return NULL;
+#undef sOwnRefBuf
+#undef sOwnRefCap
+}
+
+/* (part 233, testing) BT3_TRACE_V2BEGIN=<folder>: the game's variables as View 2 finds them at each start, to
+   <folder>/v2begin_<n>.bin (the .mem list's ranges one after the other) and their addresses to v2begin.ranges. */
+void Port_GameOwnDump(void) {
+    static int n;
+    const char *dir = getenv("BT3_TRACE_V2BEGIN");
+    char path[700];
+    FILE *fp;
+    int r;
+    if (dir == NULL || !own_init()) {
+        return;
+    }
+    snprintf(path, sizeof(path), "%s/v2begin_%d.bin", dir, ++n);
+    fp = fopen(path, "wb");
+    if (fp != NULL) {
+        for (r = 0; r < sOwn2.regions; r++) {
+            fwrite(sOwn2.at[r], 1, sOwn2.len[r], fp);
+        }
+        fclose(fp);
+    }
+    snprintf(path, sizeof(path), "%s/v2begin.ranges", dir);
+    fp = fopen(path, "w");
+    if (fp != NULL) {
+        for (r = 0; r < sOwn2.regions; r++) {
+            fprintf(fp, "%llx %llx\n", (unsigned long long)(uintptr_t)sOwn2.at[r], (unsigned long long)sOwn2.len[r]);
+        }
+        fclose(fp);
+    }
+    fprintf(stderr, "bt3: v2own: the game's variables at View 2's start %d written (%s)\n", n, dir);
 }
 
 void Port_GameOwnReset(void) {
@@ -248,6 +355,33 @@ void Port_GameOwnIn(int learn) {
     }
 }
 
+/* (part 233) Bytes never taken as the module's (Port_GameOwnOut's learning skips them): the display list's cursor, which
+   the module's drawing moves on and the rest of the frame's list must find moved. */
+static struct { const uint8_t *p; size_t n; } sOwnSkip[4];
+static int sOwnSkips;
+void Port_GameOwnSkip(const void *p, size_t n) {
+    int k;
+    for (k = 0; k < sOwnSkips; k++) {
+        if (sOwnSkip[k].p == p) {
+            return;
+        }
+    }
+    if (sOwnSkips < 4) {
+        sOwnSkip[sOwnSkips].p = p;
+        sOwnSkip[sOwnSkips].n = n;
+        sOwnSkips++;
+    }
+}
+static int own_skipped(const uint8_t *a) {
+    int k;
+    for (k = 0; k < sOwnSkips; k++) {
+        if (a >= sOwnSkip[k].p && a < sOwnSkip[k].p + sOwnSkip[k].n) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* `what` names the call for BT3_TRACE_V2OWN (1: a line per call that took new bytes; 2: also each new run's address,
    to be looked up in the build's map file; 3: with learn = 0, also the bytes such a call changed that stay the game's) */
 void Port_GameOwnOut(int learn, const char *what) {
@@ -266,11 +400,11 @@ void Port_GameOwnOut(int learn, const char *what) {
                     i += 8;
                     continue;
                 }
-                if (a[i] == b[i] || sOwn2.own[sOwn2.off[r] + i]) {
+                if (a[i] == b[i] || sOwn2.own[sOwn2.off[r] + i] || (sOwnSkips && own_skipped(a + i))) {
                     i++;
                     continue;
                 }
-                for (j = i; j < n && a[j] != b[j] && !sOwn2.own[sOwn2.off[r] + j]; j++) {
+                for (j = i; j < n && a[j] != b[j] && !sOwn2.own[sOwn2.off[r] + j] && !(sOwnSkips && own_skipped(a + j)); j++) {
                 }
                 if (sOwn2.trace >= 2 || (!learn && sOwn2.trace >= 3)) {
                     fprintf(stderr, "bt3: v2own: %s: %s %p +%u\n", what, learn ? "new" : "stays the game's", (void *)(a + i), (unsigned)(j - i));
@@ -1311,6 +1445,40 @@ void Port_RollTest(unsigned vblank) {
         }
         gPortResim = 1;
         roll_back(depth); /* does not return: goes on in roll_save below, `depth` blanks ago */
+    }
+    {   /* (part 233, testing) BT3_TEST_ROLLBACK_DUMP=<blank>,<folder>: the state the checksum covers, every time that blank
+           begins (its real run, then each run again), to <folder>/rt_<n>.bin, to find what a run again leaves otherwise */
+        static int at = -2, n;
+        static char dir[600];
+        if (at == -2) {
+            const char *e = getenv("BT3_TEST_ROLLBACK_DUMP");
+            at = -1;
+            if (e != NULL && strchr(e, ',') != NULL) {
+                at = atoi(e);
+                snprintf(dir, sizeof(dir), "%s", strchr(e, ',') + 1);
+            }
+        }
+        if (at >= 0 && vblank == (unsigned)at) {
+            char path[700];
+            FILE *fp;
+            int k;
+            snprintf(path, sizeof(path), "%s/rt_%d.bin", dir, ++n);
+            fp = fopen(path, "wb");
+            if (fp != NULL) {
+                for (k = 0; k < sRegions; k++) {
+                    fwrite(sRegion[k].p, 1, sRegion[k].n, fp);
+                }
+                fclose(fp);
+            }
+            snprintf(path, sizeof(path), "%s/rt.ranges", dir);
+            fp = fopen(path, "w");
+            if (fp != NULL) {
+                for (k = 0; k < sRegions; k++) {
+                    fprintf(fp, "%llx %llx %s\n", (unsigned long long)(uintptr_t)sRegion[k].p, (unsigned long long)sRegion[k].n, sRegion[k].what);
+                }
+                fclose(fp);
+            }
+        }
     }
     (void)roll_save();
     gPortResim = resim;
