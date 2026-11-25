@@ -543,6 +543,15 @@ static int sRecTechEnv = -1;   /* rec: BT3_TRAINER's technique (-1: the one the 
 static char sRecSaved[700];    /* rec: the last clip written (its dated file) */
 static volatile uint64_t sRecSavedAt; /* rec: when it was written (or failed), 0 none in this fight */
 static int sRecFailed;         /* rec: the last write failed */
+/* (part 234) retry and the two passes */
+static int sRecPass = 1;       /* rec: 1 = the pad drives fighter 0; 2 = fighter 0 replays pass 1, the pad drives fighter 1 */
+static int sRecEnd = -1;       /* rec: the clip tick pass 1 ended at (pass 2 ends there) */
+static int sRecPassReady;      /* rec: pass 1 saved; F8 starts pass 2 */
+static int sRecLoad;           /* rec: put the loop's start back at the next tick's top (retry or pass 2) */
+static volatile int sRecRetryKey; /* rec: F7 presses not taken yet */
+static int sP2Tick = -1, sP2Phase[2]; /* rec pass 2: the tick and the samples taken of fighters 0 / 1 */
+static unsigned int sP2Btn[2];
+static unsigned char sP2Stick[2][2];
 static int sSlow = 100;        /* WATCH's slow motion, percent */
 static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing; /* (part 219 B0: the box; part 220: read by the pace too) */
 /* the snapshot and the cycles (not game state) */
@@ -1027,6 +1036,25 @@ static void mkdir_one(const char *path) {
 #endif
 }
 
+/* (part 234) the recorded clip's name: BT3_TRAINER_CLIP (a scenario launcher's, letters, digits, _ and -), else the
+   technique's id, else "clip" (no active copy then) */
+static const char *clip_name(void) {
+    static char name[48];
+    const char *e = getenv("BT3_TRAINER_CLIP");
+    int i, n = 0;
+    for (i = 0; e != NULL && e[i] != 0 && n < 40; i++) {
+        char c = e[i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+            name[n++] = c;
+        }
+    }
+    name[n] = 0;
+    if (n > 0) {
+        return name;
+    }
+    return sH.tech >= 0 ? kTech[sH.tech].id : "clip";
+}
+
 static void rec_write(int end) {
     unsigned char h[CLIP_HEAD];
     char path[700], text[800];
@@ -1047,9 +1075,9 @@ static void rec_write(int end) {
         clips_dir(path, sizeof path);
         mkdir_one(path);
         snprintf(path + strlen(path), sizeof path - strlen(path), "/%s_%04d%02d%02d-%02d%02d%02d.clip",
-                 sH.tech >= 0 ? kTech[sH.tech].id : "clip", lt != NULL ? lt->tm_year + 1900 : 0, lt != NULL ? lt->tm_mon + 1 : 0,
+                 clip_name(), lt != NULL ? lt->tm_year + 1900 : 0, lt != NULL ? lt->tm_mon + 1 : 0,
                  lt != NULL ? lt->tm_mday : 0, lt != NULL ? lt->tm_hour : 0, lt != NULL ? lt->tm_min : 0, lt != NULL ? lt->tm_sec : 0);
-        active = sH.tech >= 0;
+        active = strcmp(clip_name(), "clip") != 0;
     }
     memset(h, 0, sizeof h);
     memcpy(h, CLIP_MAGIC, 8);
@@ -1077,7 +1105,7 @@ static void rec_write(int end) {
     for (k = 0; k < 1 + active; k++) {
         if (k == 1) { /* (part 232) the technique's active clip, beside the dated one */
             clips_dir(path, sizeof path);
-            snprintf(path + strlen(path), sizeof path - strlen(path), "/%s.clip", kTech[sH.tech].id);
+            snprintf(path + strlen(path), sizeof path - strlen(path), "/%s.clip", clip_name());
         }
         fp = fopen(path, "wb");
         if (fp == NULL || fwrite(h, 1, CLIP_HEAD, fp) != CLIP_HEAD || fwrite(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
@@ -1108,7 +1136,28 @@ static void rec_write(int end) {
    applied at the same tick by the run and by every later playback, so what they do is part of the clip. */
 static int rec_marks(int t) {
     int start = 0;
-    if (sRecDone || gPortResim) {
+    if (gPortResim) {
+        return 0;
+    }
+    if (sRecPass == 2 && !sRecDone && t >= sRecEnd) { /* (part 234) pass 2 ends where pass 1 ended: the clip with both */
+        rec_write(sRecEnd);
+        sRecPass = 1;
+        return 0;
+    }
+    if (sRecDone) {
+        if (sRecPassReady && sDevMarks > 0) { /* (part 234) F8 after pass 1: pass 2, fighter 2 on the pad */
+            sDevMarks = 0;
+            sRecPassReady = 0;
+            sRecPass = 2;
+            sRecDone = 0;
+            sRecSavedAt = 0;
+            sRecLoad = 1;
+            sc_say("pass 2: the loop again from its start; fighter 0 from pass 1, fighter 1 from the pad");
+        }
+        return 0;
+    }
+    if (sRecPass == 2) {
+        sDevMarks = 0; /* (pass 2 ends by itself) */
         return 0;
     }
     if (sRecMarkAt[1] > 0) {
@@ -1125,6 +1174,10 @@ static int rec_marks(int t) {
             rec_write(t);
             if (!sRecDone) {
                 sRecStart = -1; /* (not written: F8 starts again) */
+                sSnapTaken = 0;
+            } else {
+                sRecEnd = t;       /* (part 234) where pass 2 will end */
+                sRecPassReady = 1; /* F8 now: pass 2 */
             }
         }
     }
@@ -1182,6 +1235,12 @@ void Bt3Trainer_LoopTop(void) {
                 sRecStart = -1;
                 sDevMarks = 0;
                 sRecSavedAt = 0;
+                sSnapTaken = 0;    /* (part 234: the loop's start of this fight, for F7 and pass 2) */
+                sRecPass = 1;
+                sRecPassReady = 0;
+                sRecLoad = 0;
+                sRecRetryKey = 0;
+                sRecEnd = -1;
                 if (sRecTechEnv < 0) {
                     sH.tech = sOn == 1 ? sTech : -1;
                 }
@@ -1203,8 +1262,25 @@ void Bt3Trainer_LoopTop(void) {
     t = s->tick;
     sShowTick = t;
     if (sMode == SC_REC) {
+        /* (part 234) F7 after the start mark: the loop's start again, what was recorded since is written over (the
+           clip keeps only the take that is saved); F8 after pass 1: the same, for pass 2 */
+        if (sRecRetryKey > 0 && !gPortResim) {
+            sRecRetryKey = 0;
+            if (sSnapTaken && sRecStart >= 0 && !sRecDone) {
+                sRecLoad = 1;
+                sc_say("retry: the loop again from its start");
+            }
+        }
+        if (sRecLoad && sSnapTaken && !gPortResim) {
+            sRecLoad = 0;
+            sLoadT0 = SDL_GetTicksNS();
+            Port_TasSnapLoad(sSnap); /* (does not return: the start mark's snap_save returns a second time, below) */
+        }
         if (rec_marks(t)) {
             sc_start_conditions();
+            if (!gPortResim && snap_save()) { /* (part 234) the loop's start kept, for F7 and pass 2 */
+                after_load();
+            }
         }
         if (!gPortResim && !sRecDone && sH.fighters >= 2) {
             if (t >= sRecCap) {
@@ -1311,6 +1387,37 @@ int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
     Bt3TrainerState *s = &gBt3TrainerState;
     unsigned char *x;
     int phase;
+    if (sMode == SC_REC && sRecPass == 2 && s->isTick && s->tick >= sRecStart && s->tick < sRecEnd && (f == 0 || f == 1) &&
+        s->tick < sRecCap) {
+        /* (part 234, pass 2 of a recording) fighter 0 replays what pass 1 recorded for it; fighter 1 takes what the pad
+           gave fighter 0 this sample (fighter 0 is sampled first: btl_char_mgr.c BtlChars_SampleInput); the clip's record
+           of fighter 1 is then this. Only while recording (never in a clip's playback). */
+        if (sP2Tick != s->tick) {
+            sP2Tick = s->tick;
+            sP2Phase[0] = sP2Phase[1] = 0;
+        }
+        phase = sP2Phase[f]++ > 0;
+        if (f == 0) {
+            x = tick_at(s->tick) + CLIP_TICKHEAD;
+            sP2Btn[phase] = *buttons;
+            sP2Stick[phase][0] = stick[0];
+            sP2Stick[phase][1] = stick[1];
+            if (phase == 0 || !(x[6] & 8)) {
+                *buttons = rd32(x);
+                stick[0] = x[4];
+                stick[1] = x[5];
+            } else {
+                *buttons = rd32(x + 8);
+                stick[0] = x[12];
+                stick[1] = x[13];
+            }
+        } else {
+            *buttons = sP2Btn[phase];
+            stick[0] = sP2Stick[phase][0];
+            stick[1] = sP2Stick[phase][1];
+        }
+        return 1;
+    }
     if (sMode != SC_WATCH && sMode != SC_TRY) {
         return 0;
     }
@@ -1744,19 +1851,22 @@ int Bt3Trainer_RecState(int *state, int *tick, const char **saved) {
     if (sMode != SC_REC || !sDev) {
         return 0;
     }
+    /* (part 234) *tick is now the pass: 1 = the pad drives fighter 1 (fighter 0), 2 = it drives fighter 2 (fighter 1)
+       over pass 1; state 2 after pass 1 stays up while F8 can start pass 2 */
+    *tick = sRecPass;
     if (sRecSavedAt != 0) {
-        if (SDL_GetTicksNS() - sRecSavedAt > 5000000000ull) {
+        if (!sRecPassReady && SDL_GetTicksNS() - sRecSavedAt > 5000000000ull) {
             return 0;
         }
         *state = sRecFailed ? 3 : 2;
+        *tick = sRecPassReady ? 1 : 2;
         *saved = sRecSaved;
         return 1;
     }
     if (sRecDone) {
         return 0;
     }
-    *state = sRecStart >= 0 ? 1 : 0;
-    *tick = sRecStart;
+    *state = sRecPass == 2 || sRecStart >= 0 ? 1 : 0;
     return 1;
 }
 
@@ -1840,6 +1950,16 @@ int PortTrainer_DevKey(void) {
         return 0;
     }
     sDevMarks++;
+    return 1;
+}
+
+/* (part 234) the window's F7 while recording (gs_gl.c / gs_gpu.c): 1 = taken (after the loop's start mark: the start
+   again at the next tick's top, Bt3Trainer_LoopTop); 0 = not ours (the TAS tools' F7 is left alone otherwise). */
+int PortTrainer_RetryKey(void) {
+    if (!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || sRecDone) {
+        return 0;
+    }
+    sRecRetryKey++;
     return 1;
 }
 

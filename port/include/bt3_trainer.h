@@ -117,6 +117,7 @@ void Bt3Trainer_TryRestart(void);
 int Bt3Trainer_TryOk(int *age);
 int Bt3Trainer_TryVerdict(int *kind, int *age); /* (part 226) */
 int Bt3Trainer_RecState(int *state, int *tick, const char **saved); /* (part 232) the recording mode notice */
+int PortTrainer_RetryKey(void); /* (part 234) F7 while recording: the loop's start again */
 int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
 void PortTrainer_PadGate(int socket, unsigned char *data);
 

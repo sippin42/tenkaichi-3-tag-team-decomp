@@ -813,6 +813,10 @@ static void frame_end(void) {
             extern int PortTrainer_DevKey(void);
             if (PortTrainer_DevKey()) { continue; }
         }
+        if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F7) { /* (part 234) bt3_trainer.c: a recording's retry */
+            extern int PortTrainer_RetryKey(void);
+            if (PortTrainer_RetryKey()) { continue; }
+        }
         { extern int PortTas_Event(const SDL_Event *ev); if (PortTas_Event(&ev)) { continue; } } /* (part 174) tas.c: F5 / F6 / F7, TAS tools on */
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE) { if (!ev.key.repeat && !Ui_QuitAsk()) { exit(0); } /* (asks first) */ }
         if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.key == SDLK_F9) { /* in-between pictures on / off */

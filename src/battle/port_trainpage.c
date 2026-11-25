@@ -430,7 +430,7 @@ typedef struct TpRow { u32 combo; s32 from, len; } TpRow;
 
 /* The rows of the loop so far (clip ticks loopStart .. t): each a run of the same buttons held; the last TP_ROWS
    kept, the newest first. Read from the clip, not from the fight: nothing here needs the past frames. */
-static s32 TpRows(TpRow *out, s32 loopStart, s32 t, s32 ticks, s32 *held) {
+static s32 TpRows(TpRow *out, s32 f, s32 loopStart, s32 t, s32 ticks, s32 *held) { /* (part 234: fighter f) */
     TpRow ring[TP_ROWS];
     s32 n = 0, k, i;
     u32 prev = 0, mask = TpMask();
@@ -440,7 +440,7 @@ static s32 TpRows(TpRow *out, s32 loopStart, s32 t, s32 ticks, s32 *held) {
     }
     for (k = loopStart; k <= t; k++) {
         u32 b = 0;
-        if (!Bt3Trainer_ClipInputAt(0, k, &b)) {
+        if (!Bt3Trainer_ClipInputAt(f, k, &b)) {
             break;
         }
         b &= mask;
@@ -486,7 +486,7 @@ static unsigned sTpT0 TP_HOST;    /* (trace) the page's first frame */
 
 static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
     const char *id = Bt3Trainer_PageTech(), *name = NULL, *say = NULL, *nm = NULL;
-    s32 font, mode = 0, cycle = 0, tick = 0, loopStart = 0, ticks = 0, i, y;
+    s32 font, mode = 0, cycle = 0, tick = 0, loopStart = 0, ticks = 0, i, y, two = 0;
     s32 m = 8;                                          /* the ring around the box */
     s32 px0 = 12, px1 = bx - m - 8, py0 = by - m, py1 = 436; /* the text window, left of the box */
     s32 vx0 = bx - m, vx1 = bx + bw + m, vy0 = by + bh + m + 8, vy1 = 436; /* the button window, under the box */
@@ -500,6 +500,13 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
     }
     PortTrn_TechTexts(id, sTpLang, &name, &say, &nm);
     Bt3Trainer_ScenarioInfo(&mode, &cycle, &tick, &loopStart, &ticks);
+    {   /* (part 234) does the clip's fighter 1 press anything in the loop? (two viewers) */
+        s32 k;
+        unsigned int b = 0;
+        for (k = loopStart; k < ticks && !two; k++) {
+            two = Bt3Trainer_ClipInputAt(1, k, &b) && (b & TpMask()) != 0;
+        }
+    }
     if (!BtlMenu_PortLive()) {
         return;
     }
@@ -514,7 +521,12 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         BtlMenu_DrawPageBar(&pkt, px0, px1, py0 + 8, py0 + 45, 0);
     }
     if (vy1 - vy0 >= 48) {
-        BtlMenu_DrawFrame(&pkt, vx0, vx1, vy0, vy1, 1);
+        if (two) { /* (part 234) two viewers */
+            BtlMenu_DrawFrame(&pkt, vx0, vx1, vy0, (vy0 + vy1) / 2 - 4, 1);
+            BtlMenu_DrawFrame(&pkt, vx0, vx1, (vy0 + vy1) / 2 + 4, vy1, 1);
+        } else {
+            BtlMenu_DrawFrame(&pkt, vx0, vx1, vy0, vy1, 1);
+        }
     }
     BtlMenu_EndDraw(&pkt);
     /* the texts (the pause's colours: the page title, the list's white lines, the light blue detail line) */
@@ -541,7 +553,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
         Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
         TpWrap(nm, px0 + 14, y + 12, w, 22);
-        if (!hidden) { /* (part 223) the page's buttons, at the window's foot: Cross Try, Triangle Back */
+        if (!hidden && name != NULL) { /* (part 234: not on a scenario launcher's page, which has no technique and no buttons) */ /* (part 223) the page's buttons, at the window's foot: Cross Try, Triangle Back */
             u16 *t = TpPrompts();
             Font_SetScaleXY(0.7f, 0.7f);
             Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
@@ -556,46 +568,63 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
     gFontIconPortScale = 0.8f; /* (the prompt's icons about the letters' size) */
     Font_Flush(font);
     gFontIconPortScale = 1.0f;
-    /* the button viewer: the rows of fighter 0's buttons in the loop so far */
+    /* the button viewer: the rows of fighter 0's buttons in the loop so far; (part 234) when the clip's fighter 1 also
+       presses buttons in the loop (a clip recorded in two passes), two viewers one above the other, "Fighter 1" and
+       "Fighter 2", each the newest rows of its fighter */
     if (!hidden && vy1 - vy0 >= 48) {
-        TpRow rows[TP_ROWS];
-        s32 held = 0, n = TpRows(rows, loopStart, tick, ticks, &held), rowH = 26;
+        s32 v, nv = two ? 2 : 1, rowH = 26;
         font = Font_GetCmdCount();
         Font_PushStyle();
         Font_SetFlags(1);
         Font_SetAlign(0);
         Font_SetClip(0, 0, 0x1FF, 0x1BF);
         Font_SetShadowMode(2);
-        Font_SetScaleXY(0.7f, 0.7f);
-        for (i = 0; i < n && vy0 + 14 + (i + 1) * rowH <= vy1; i++) {
-            u16 *row = TpCombo(rows[i].combo);
-            char num[12];
-            s32 len = rows[i].len, k = 0, d = 1000;
-            if (i == 0 && held) { /* (held now: the cursor's yellow, as the pause's list) */
-                Font_SetColorRGBA(0xFF, 0xF7, 0x0F, 0x80);
-                Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
-                Font_SetShadowColorRGBA(0x1C, 0x20, 0x15, 0x40);
-            } else {
-                Font_SetColorRGBA(0xFF, 0xFF, 0xFF, i == 0 ? 0x80 : 0x60);
-                Font_SetColor2RGBA(0x80, 0x80, 0x80, i == 0 ? 0x80 : 0x60);
-                Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
-            }
-            if (row != NULL) {
-                Font_PrintAt(vx0 + 14, vy0 + 12 + i * rowH, row);
-            }
-            if (len > 9999) {
-                len = 9999;
-            }
-            for (; d > 0; d /= 10) { /* (how many frames it was held: digits only, no words) */
-                if (len >= d || d == 1 || k > 0) {
-                    num[k++] = (char)('0' + len / d % 10);
+        for (v = 0; v < nv; v++) {
+            TpRow rows[TP_ROWS];
+            s32 wy0 = two ? (v == 0 ? vy0 : (vy0 + vy1) / 2 + 4) : vy0, wy1 = two ? (v == 0 ? (vy0 + vy1) / 2 - 4 : vy1) : vy1;
+            s32 held = 0, n = TpRows(rows, v, loopStart, tick, ticks, &held), top = wy0 + 12;
+            if (two) { /* (its fighter's label, the page's light blue) */
+                u16 *lab = TpStr(PortTrn_Text(v == 0 ? "viewer_p1" : "viewer_p2"), TP_STR);
+                Font_SetScaleXY(0.6f, 0.6f);
+                Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
+                Font_SetColor2RGBA(0xAA, 0xD7, 0xFF, 0x80);
+                Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
+                if (lab != NULL) {
+                    Font_PrintAt(vx0 + 14, top, lab);
                 }
+                top += 22;
             }
-            num[k] = 0;
-            {
-                u16 *t = TpStr(num, k);
-                if (t != NULL) {
-                    Font_PrintAt(vx1 - 14 - Font_GetWidth(t), vy0 + 12 + i * rowH, t);
+            Font_SetScaleXY(0.7f, 0.7f);
+            for (i = 0; i < n && top + 2 + (i + 1) * rowH <= wy1; i++) {
+                u16 *row = TpCombo(rows[i].combo);
+                char num[12];
+                s32 len = rows[i].len, k = 0, d = 1000;
+                if (i == 0 && held) { /* (held now: the cursor's yellow, as the pause's list) */
+                    Font_SetColorRGBA(0xFF, 0xF7, 0x0F, 0x80);
+                    Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
+                    Font_SetShadowColorRGBA(0x1C, 0x20, 0x15, 0x40);
+                } else {
+                    Font_SetColorRGBA(0xFF, 0xFF, 0xFF, i == 0 ? 0x80 : 0x60);
+                    Font_SetColor2RGBA(0x80, 0x80, 0x80, i == 0 ? 0x80 : 0x60);
+                    Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+                }
+                if (row != NULL) {
+                    Font_PrintAt(vx0 + 14, top + i * rowH, row);
+                }
+                if (len > 9999) {
+                    len = 9999;
+                }
+                for (; d > 0; d /= 10) { /* (how many frames it was held: digits only, no words) */
+                    if (len >= d || d == 1 || k > 0) {
+                        num[k++] = (char)('0' + len / d % 10);
+                    }
+                }
+                num[k] = 0;
+                {
+                    u16 *t = TpStr(num, k);
+                    if (t != NULL) {
+                        Font_PrintAt(vx1 - 14 - Font_GetWidth(t), top + i * rowH, t);
+                    }
                 }
             }
         }
@@ -741,7 +770,7 @@ extern int Bt3Trainer_RecState(int *state, int *tick, const char **saved);
    then for 5 s "Clip saved. The technique's page plays it now." and the file's name (or "could not be saved"). The
    texts are the training menu's catalog lines (training/rec_*). Drawing only. */
 void PortTrainPage_RecFrame(void) {
-    s32 state = 0, tick = -1, font, x0 = 16, x1 = 300, y0 = 84, y1 = 154; /* (under the HUD's gauges) */
+    s32 state = 0, tick = -1, font, x0 = 16, x1 = 300, y0 = 84, y1 = 174; /* (under the HUD's gauges) */
     const char *saved = NULL, *line;
     u64 *pkt;
     u16 *t;
@@ -765,12 +794,12 @@ void PortTrainPage_RecFrame(void) {
         Font_SetColorRGBA(0xFF, 0x50, 0x40, 0x80);
         Font_SetColor2RGBA(0xFF, 0x50, 0x40, 0x80);
         Font_SetShadowColorRGBA(0x30, 0x08, 0x08, 0x40);
-        t = TpStr(PortTrn_Text("rec_title"), TP_STR);
+        t = TpStr(PortTrn_Text(tick == 2 ? "rec_title2" : "rec_title"), TP_STR);
         if (t != NULL) {
             Font_PrintAt(x0 + 14, y0 + 12, t);
         }
     }
-    line = PortTrn_Text(state == 0 ? "rec_wait" : state == 1 ? "rec_started" : state == 2 ? "rec_saved" : "rec_failed");
+    line = PortTrn_Text(state == 0 ? "rec_wait" : state == 1 ? (tick == 2 ? "rec_run2" : "rec_started") : state == 2 ? (tick == 1 ? "rec_saved1" : "rec_saved") : "rec_failed"); /* (part 234: tick = the pass) */
     Font_SetScaleXY(0.6f, 0.6f);
     Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
     Font_SetColor2RGBA(0xFF, 0xFF, 0xFF, 0x80);

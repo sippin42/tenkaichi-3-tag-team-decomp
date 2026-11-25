@@ -236,16 +236,16 @@
       "text": "Too late"
     },
     "training/rec_title": {
-      "original": "Recording",
-      "text": "Recording"
+      "original": "Recording: fighter 1",
+      "text": "Recording: fighter 1"
     },
     "training/rec_wait": {
       "original": "F8: mark where the loop starts",
       "text": "F8: mark where the loop starts"
     },
     "training/rec_started": {
-      "original": "Loop start marked. F8: mark where it ends",
-      "text": "Loop start marked. F8: mark where it ends"
+      "original": "Loop start marked. F8: mark where it ends.|F7: try again from the start.",
+      "text": "Loop start marked. F8: mark where it ends.|F7: try again from the start."
     },
     "training/rec_saved": {
       "original": "Clip saved. The technique's page plays it now.",
@@ -254,6 +254,26 @@
     "training/rec_failed": {
       "original": "The clip could not be saved.",
       "text": "The clip could not be saved."
+    },
+    "training/rec_title2": {
+      "original": "Recording pass 2: fighter 2",
+      "text": "Recording pass 2: fighter 2"
+    },
+    "training/rec_run2": {
+      "original": "Fighter 1 repeats pass 1. It ends where pass 1 ended.|F7: try again from the start.",
+      "text": "Fighter 1 repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."
+    },
+    "training/rec_saved1": {
+      "original": "Clip saved. F8: record fighter 2 over it (pass 2).",
+      "text": "Clip saved. F8: record fighter 2 over it (pass 2)."
+    },
+    "training/viewer_p1": {
+      "original": "Fighter 1",
+      "text": "Fighter 1"
+    },
+    "training/viewer_p2": {
+      "original": "Fighter 2",
+      "text": "Fighter 2"
     }
   }
 }
