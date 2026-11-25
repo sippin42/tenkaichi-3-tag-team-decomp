@@ -1222,8 +1222,16 @@ static int sJob;            /* 0 none, 1 start the GPU back end, 2 run a list */
 static uint32_t sJobTadr;
 static int sJobTte, sInitResult;
 static int sJobResim; /* (part 233) gPortResim of the frame whose list is handed over (gs_internal.h gGsResim) */
+static int sJobMenuMode; /* (part 255) gPortMenuMode as the list is handed over (gs_internal.h gGsMenuMode) */
 extern void Port_GameOwnLend(int on); /* gs/state.c (part 233) */
 int gGsResim;
+/* (part 255) Whether the menus run, for the list being drawn: the renderer's own copy of gPortMenuMode (headless.c). The
+   game's thread changes gPortMenuMode for a moment while it builds the next frame (the select's View 2 projects its
+   3D scene as a fight: src/menu/menu_h_b.c V4_SelDraw); the render thread, drawing the previous list meanwhile, read
+   that 0 and narrowed the frame's 2D to 3/4 (measured: the roster bar at 3/4 of its width in 55 of 451 pictures of
+   View 2, none with the render thread off). Taken with the list, as gGsResim. */
+int gGsMenuMode;
+extern int gPortMenuMode; /* headless.c */
 static int sStopping; /* the program is ending: the render thread leaves its loop (render_stop) */
 static int sListDone; /* the list being run has been drawn and its first picture shown (Smooth motion's others may follow) */
 static void run_chain(uint32_t tadr, int tte);
@@ -1361,6 +1369,7 @@ static void *render_thread(void *arg) {
             int tte = sJobTte;
             uint64_t t0 = now_ns();
             gGsResim = sJobResim; /* (part 233: the list's frame, not the blank the game is at now) */
+            gGsMenuMode = sJobMenuMode; /* (part 255) */
             pthread_mutex_unlock(&sLock);
             {
                 extern void GsGpu_InterpHurry(int on);
@@ -1467,6 +1476,7 @@ static void render_post(int job, uint32_t tadr, int tte) {
     sJobTadr = tadr;
     sJobTte = tte;
     sJobResim = gPortResim; /* (part 233: handed over at the frame's end, before the next blank can change it) */
+    sJobMenuMode = gPortMenuMode; /* (part 255: as the frame's list is handed over, not while the next one is built) */
     pthread_cond_signal(&sWake);
     pthread_mutex_unlock(&sLock);
 }
@@ -1586,6 +1596,7 @@ void Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
         render_wait(); /* the GS is one device: this transfer goes after the list that is being drawn */
     }
     gGsResim = gPortResim; /* (part 233: on the game's thread, the render thread idle: this blank's) */
+    gGsMenuMode = gPortMenuMode; /* (part 255) */
     if (!chain) {
         Gs_Gif((const uint8_t *)Port_Ptr(addr), qwc);
         return;
@@ -1618,6 +1629,7 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
     }
     if (!sGpu) {
         gGsResim = gPortResim; /* (part 233) */
+        gGsMenuMode = gPortMenuMode; /* (part 255) */
         run_chain(tadr, tte);
         Port_GameOwnLend(0); /* (part 233: the list is read; see gs/state.c Port_GameOwnRef) */
         return;
@@ -1629,6 +1641,7 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
         render_wait(); /* the previous list must be finished before this one starts (the PS2's sceGsSyncPath) */
     } else {
         gGsResim = gPortResim; /* (part 233) */
+        gGsMenuMode = gPortMenuMode; /* (part 255) */
         run_chain(tadr, tte);
     }
     /* The frame's work ends here. Time it (BT3_GS_VERBOSE), then keep 30 frames per second. */
