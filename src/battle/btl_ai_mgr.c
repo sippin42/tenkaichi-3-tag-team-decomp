@@ -313,6 +313,10 @@ void BtlAiMgr_Update(void) {
     BtlAiMgr_UpdateSight();
     gBtlAi->frame++;
 #ifdef PORT
+    {   /* (part 266) a session of 4: a player who left hands his fighter to the CPU (src/menu/port_netend.c) */
+        extern void PortNetEnd_FightFrame(void);
+        PortNetEnd_FightFrame();
+    }
     {   /* (part 103, the user's Q3) a target knocked out / absorbed / absent is replaced and kept, for every fighter */
         extern void Bt3TagTeam_PinTargets(void);
         Bt3TagTeam_PinTargets();

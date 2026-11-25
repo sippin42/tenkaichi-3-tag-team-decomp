@@ -2623,6 +2623,16 @@ void Port_NetSessionLeave(int kind) {
     sLeaveAt = sTick;
 }
 
+/* (part 266) The first blank slot k (0..3) does not play any more in this session of 4 (its "gone" pad from there on;
+   this copy's own slot: the blank its leave was told at), 0 while it plays. The same on every copy once known; for the
+   session's result the game keeps (src/menu/port_netend.c PortNetEnd_LeftAt) and the future report to the server. */
+unsigned Port_NetSessionGoneAt(int slot) {
+    if (Port_NetMeshCopies() != MESH_MAX || slot < 0 || slot >= MESH_MAX) {
+        return 0;
+    }
+    return sMGone[slot];
+}
+
 /* The leave notice and the last inputs, a few times over half a second, past the test line. */
 static void mesh_leave_send(uint32_t from) {
     uint32_t v[4] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, from};
@@ -2840,6 +2850,18 @@ static void mesh_sample(unsigned tick) {
     uint8_t mine[PAD];
     uint32_t at = (uint32_t)tick + (uint32_t)sDelay;
 
+    {   /* (part 266, testing) BT3_NET_LEAVE_AT=<blank>: this copy's player leaves the session at that blank, wherever the
+           game is (a fight too), as if he chose "Back to Online Menu" (the copy goes once that blank is sure) */
+        static long leaveAt = -2;
+        if (leaveAt == -2) {
+            leaveAt = getenv("BT3_NET_LEAVE_AT") != NULL ? atol(getenv("BT3_NET_LEAVE_AT")) : -1;
+        }
+        if (leaveAt >= 0 && tick >= (unsigned long)leaveAt && sLeaveKind == 0) {
+            fprintf(stderr, "bt3: net4: slot %d leaves at blank %u (BT3_NET_LEAVE_AT, testing)\n", sMe, tick);
+            sLeaveKind = 2;
+            sLeaveAt = tick;
+        }
+    }
     if (at < sMHave[sMe]) {
         return;
     }

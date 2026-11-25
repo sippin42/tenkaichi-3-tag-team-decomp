@@ -1689,6 +1689,18 @@ s32 BtlSeq_CheckBattleEnd(void) {
         }
     }
 #endif
+#ifdef PORT
+    {   /* (part 266) a session of 4: both players of a team left: that team loses, the game's own K.O. result for the other
+           (src/menu/port_netend.c) */
+        extern s32 PortNetEnd_ForfeitWinner(void);
+        s32 w = PortNetEnd_ForfeitWinner();
+        if (w != 0) {
+            result->winner = w;
+            result->reason = BTL_REASON_KO;
+            return 1;
+        }
+    }
+#endif
     if (Battle_GetMode() == 1) {
         return 0;
     }

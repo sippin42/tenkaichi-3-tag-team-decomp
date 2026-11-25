@@ -1279,6 +1279,14 @@ void PortTt_TeamBattle(const s32 *count, const s32 *memChara, const s32 *memCost
         if (f >= 4 && ctrl[f] != -1 && !(f == 4 && sTtJoin[f] >= 0)) { /* (part 145: a player who joined as member 2 of team A keeps it: its own view) */
             ctrl[f] = 9; /* (part 139: members 2 are the COM until E1) */
         }
+        {   /* (part 266) a session of 4 copies (online 2 vs 2): the four slots are always humans (ONLINE_DECISIONS.md: "online
+               los 4 slots son SIEMPRE humanos"), slot f on the game's pad f (the network's input of that copy); the mode's
+               table gave the partners (2 / 3) to the COM, so they fought as CPUs and their players' pads were not read */
+            extern int Port_NetMeshCopies(void);
+            if (Port_NetMeshCopies() == 4 && f < 4 && ctrl[f] != -1) {
+                ctrl[f] = f;
+            }
+        }
         team[f] = ctrl[f] != -1 ? fs : -1;
         if (ctrl[f] != -1 && fs != (f & 1)) { /* (part 163) a slot team B takes from team A's: always the COM */
             ctrl[f] = 9;

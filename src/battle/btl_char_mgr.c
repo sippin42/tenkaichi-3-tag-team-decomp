@@ -400,6 +400,15 @@ void BtlChar_Reset(BtlMgrChr *chr) {
             chr->injectOn = 1;
         }
     }
+    {   /* (part 266) a session of 4 copies: each of fighters 0..3 is its slot's human on the game's pad of that slot (the
+           match setup's, port_ttmenu.c PortTt_TeamBattle); the block above is never online. A player who leaves in the
+           fight hands his fighter to the CPU later (src/menu/port_netend.c PortNetEnd_FightFrame). */
+        extern int Port_NetMeshCopies(void), Bt3Match_Active(void), Bt3Match_Pad(int f);
+        if (Port_NetMeshCopies() == 4 && Bt3Match_Active() && chr->index >= 0 && chr->index < 4 && Bt3Match_Pad(chr->index) >= 0) {
+            chr->injectOn = 0;
+            chr->pad = Bt3Match_Pad(chr->index);
+        }
+    }
     {   /* BT3_TEST_HUMAN0=1 (testing, headless): fighter 0 reads its pad even where the side is the CPU's (the
            attract demo): with BT3_TEST_L3 a human's target cycling can be tested in a fight */
         static s32 human0 = -1;
@@ -1996,6 +2005,25 @@ s32 BtlChar_PortRecCtrl(s32 i) {
     }
     chr = BtlChar_Get(i);
     return (chr->pad & 0xFF) | (chr->injectOn ? 0x100 : 0) | (chr->padFlagA ? 0x200 : 0);
+}
+
+/* (part 266) Fighter i's input from now on comes from the AI (a player of a session of 4 left in the fight: the CPU takes
+   his fighter, src/menu/port_netend.c). 1 when it was a player's until now. Game state (the fighter's own field). */
+s32 BtlChar_PortToCpu(s32 i) {
+    BtlMgrChr *chr;
+    if (gBtlChars == NULL || i < 0 || i >= BtlChar_GetCount()) {
+        return 0;
+    }
+    chr = BtlChar_Get(i);
+    if (chr->injectOn) {
+        return 0;
+    }
+    {
+        extern void BtlCharApi_SetInjectedInput(s32 objId, u32 buttons, f32 x, f32 y);
+        chr->injectOn = 1;
+        BtlCharApi_SetInjectedInput(chr->objId, 0, 0.0f, 0.0f); /* (nothing held until its AI sends) */
+    }
+    return 1;
 }
 
 /* (part 149) The roster's own generator (BtlChar_Rand, roster +0x18): for the recorder's checksum. */
