@@ -1148,7 +1148,7 @@ static s32 sV4Sel V4_HOST;
    into the model just read, before the object is built from it: SELECT_SCREEN_RECON.md section 4, the same anchor the
    fight's model load will use), the loader and the select unchanged. None exists yet: such a look shows its base
    costume (costume 1) as it is. */
-#define V4_LOOK_DISC 4
+#define V4_LOOK_DISC 8 /* (part 243: 4..7 = the four costumes battle-damaged, files 0x594 + costume; special skins from 8 on) */
 static s32 V4_LookFile(s32 chara, s32 look) {
     return chara * 10 + (look >= 0 && look < V4_LOOK_DISC ? look : 0) + 0x590;
 }

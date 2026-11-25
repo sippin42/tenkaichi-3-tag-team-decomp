@@ -685,6 +685,7 @@ static struct {
     s32 pend[TS_V1_QUADS];        /* the character picked on the grid / form reel (Select Color, confirmed) */
     s32 formPick[TS_V1_QUADS];    /* ... from the form reel */
     s32 colors[TS_V1_QUADS];      /* costumes the pick has */
+    s32 torn[TS_V1_QUADS];        /* (part 243) Select Color shows the battle-damaged versions (Square): the costume is torn */
     s32 focus[TEAMSEL_SIDES];     /* the member whose view the side's reel and panel show */
     s32 shownMode[TEAMSEL_SIDES]; /* what the reel shows: 0 a grid row (shownKey), 1 the forms of a cell (shownKey) */
     s32 shownKey[TEAMSEL_SIDES];
@@ -2589,6 +2590,30 @@ void TeamSel_Draw(void) {
         Port_MenuPage(3);
         PortTt_SelViewHint(TS_V2_HINT_RIGHT, TS_V2_HINT_MID, 1.0f);
     }
+    if (sTsPar.on && sTsPar.me >= 0 && sTsPar.st[sTsPar.me] == TS_PAR_COLOR && !(gTeamSel->flags & TEAMSEL_LEAVING)) {
+        /* (part 243) while this player's Select Color is open: what Square does, in the same letters and place as the SELECT
+           hint, one line above it (the game's square button picture, as the port's other prompts) */
+        extern void Ps_Align(s32 align);
+        extern void Ps_PageIdentity(void);
+        extern f32 Ps_Label(f32 x, f32 mid, char *str, f32 k, f32 width, s32 kind, u32 tint, s32 alpha);
+        extern void Ps_Button(s32 kind, f32 cx, f32 cy, f32 size);
+        /* (inside the bottom of this player's Select Color window, under its plates: the window is on his side's half) */
+        char *line = sTsPar.torn[sTsPar.me] ? "Normal costumes" : "Battle damage";
+        s32 kind = sTsPar.torn[sTsPar.me] ? 4 : 3;
+        f32 w, mid = 212.0f;
+        Port_MenuPage(3);
+        Ps_PageIdentity();
+        if ((sTsPar.me & 1) == 0) {
+            Ps_Button(1, 20.0f, mid, 13.0f);
+            Ps_Align(0);
+            Ps_Label(30.0f, mid, line, 0.58f, 0.0f, kind, 0x808080, 0x80);
+        } else {
+            Ps_Align(2);
+            w = Ps_Label(500.0f, mid, line, 0.58f, 0.0f, kind, 0x808080, 0x80);
+            Ps_Align(0);
+            Ps_Button(1, 500.0f - (w > 0.0f ? w : 0.0f) - 10.0f, mid, 13.0f);
+        }
+    }
     Port_MenuPage(0);
 #endif
 }
@@ -2818,7 +2843,7 @@ static void TeamSel_PortV2Frame(void) {
             look = sTsV2.testLook;
         } else {
             chara = TeamSel_PortParCursor(q);
-            look = sTsPar.st[q] >= TS_PAR_COLOR ? TS_PAR_M(q).color : 0; /* (the costume from Select Color on) */
+            look = sTsPar.st[q] >= TS_PAR_COLOR ? TS_PAR_M(q).color + (sTsPar.torn[q] ? 4 : 0) : 0; /* (the costume from Select Color on; part 243: 4..7 battle-damaged) */
         }
         if (chara < 0 || chara >= 161) {
             continue; /* (Random, custom, a locked or empty cell: the quadrant keeps what it shows) */
@@ -2879,7 +2904,7 @@ u32 TeamSel_PortParHash(void) {
         v[4] = m->row;
         v[5] = m->form;
         v[6] = m->color;
-        v[7] = m->chara;
+        v[7] = m->chara ^ (sTsPar.torn[k] << 16); /* (part 243: the battle-damaged costume too) */
         for (n = 0; n < 8; n++) {
             h = (h ^ (u32)v[n]) * 16777619u;
         }
@@ -3092,8 +3117,17 @@ static void TeamSel_PortParSync(s32 s) {
     }
 }
 
+/* (part 243) The battle-damaged model of `chara`'s costume `color` is on the disc (file chara * 10 + 0x594 + costume: the
+   one a fight swaps in when the clothes tear, battle_load.c; the plain ones are 0x590 + costume). Read from the disc,
+   the same on every copy. */
+static s32 TeamSel_PortParTornOk(s32 chara, s32 color) {
+    extern long Port_GameFileSize(int id); /* port/src/plat_file.c */
+    return chara >= 0 && chara < 161 && color >= 0 && color < 4 && Port_GameFileSize((int)(chara * 10 + 0x594 + color)) > 0;
+}
+
 /* Slot q picked `chara` (from the form reel or not): on to its Select Color. */
 static void TeamSel_PortParPick(s32 q, s32 chara, s32 fromForm) {
+    sTsPar.torn[q] = 0; /* (part 243: a new pick starts on the plain costumes) */
     sTsPar.pend[q] = chara;
     sTsPar.formPick[q] = fromForm;
     sTsPar.colors[q] = ChrTbl_WrapCostume(chara, &TS_PAR_M(q).color);
@@ -3110,7 +3144,7 @@ static void TeamSel_PortParSlot(s32 q) {
     TsCell *cell;
     u32 rep = pad->gameRepeat, prs = pad->gamePressed;
 
-    if (!(rep & 0xF) && !(prs & 0x600)) {
+    if (!(rep & 0xF) && !(prs & 0xE00)) { /* (part 243: Square too) */
         return;
     }
     if (!sTsPar.net && sTsPar.focus[s] != m) { /* (the side's reel shows this player's view before his move: its chips, its
@@ -3198,6 +3232,15 @@ static void TeamSel_PortParSlot(s32 q) {
                 TeamSel_PortParColor(s, m, "fl_on_start");
             }
             Snd_PlaySe(1, 0);
+        } else if (prs & 0x800) { /* (part 243) Square: the costumes' battle-damaged versions, and back */
+            if (TeamSel_PortParTornOk(sTsPar.pend[q], mem->color)) {
+                sTsPar.torn[q] ^= 1;
+                Snd_PlaySe(1, 0);
+                TeamSel_PortParTrace(q, sTsPar.torn[q] ? "battle-damaged costumes" : "plain costumes");
+            } else {
+                Snd_PlaySe(1, 7);
+                TeamSel_PortParTrace(q, "refused (no battle-damaged model file)");
+            }
         } else if (prs & 0x200) {
             if (!TeamSel_PortParFree(s, m, sTsPar.pend[q])) { /* (the teammate confirmed him meanwhile) */
                 Snd_PlaySe(1, 7);
@@ -4368,8 +4411,18 @@ s32 TeamSel_Run(s32 section) {
                                    (int)tf, (int)i, (int)j, (int)tf, 10);
                         }
                     }
-                    BattleSetup_SetMember(i, j, gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color,
-                                          0, cpuLevel, 100.0f, gTeamSel->side[i]->member[j].items.id);
+                    {   /* (part 243) the parallel picks' battle-damaged costume (Square in Select Color): variant 1, the
+                           torn model from the start (battle_load.c: file 0x594 + costume) */
+                        s32 q = i + 2 * j, variant = 0;
+                        if (sTsPar.on && j < 2 && sTsPar.torn[q] &&
+                            TeamSel_PortParTornOk(gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color)) {
+                            variant = 1;
+                            printf("bt3: selpar: slot %d fights in its battle-damaged costume %d%c", (int)q,
+                                   (int)gTeamSel->side[i]->member[j].color, 10);
+                        }
+                        BattleSetup_SetMember(i, j, gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color,
+                                              variant, cpuLevel, 100.0f, gTeamSel->side[i]->member[j].items.id);
+                    }
                 }
             }
             BattleSetup_Finish();
