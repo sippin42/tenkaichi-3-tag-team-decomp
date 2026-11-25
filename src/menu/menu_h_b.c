@@ -1133,6 +1133,11 @@ static u32 sV4Rand V4_HOST = 12345;
 static s32 sV4Test[4] V4_HOST;
 static s32 sV4TestKind V4_HOST = -1; /* 0 all, 1 burst, 2 cycles, 3 pool */
 static s32 sV4TestStep V4_HOST, sV4TestWait V4_HOST;
+/* (part 264) BT3_VIEW4_SHEET=1 with BT3_VIEW4_TEST=all: one picture of every set of 4 characters, for the accessories
+   sheet (each set fully shown and waited BT3_VIEW4_ALLWAIT frames); the renderer takes it (gs_gpu.c gPortShotRequest)
+   into BT3_SHOT_DIR. Testing only. */
+static s32 sV4Sheet V4_HOST, sV4SheetEnd V4_HOST, sV4SheetShot V4_HOST = -1;
+volatile int gPortShotRequest V4_HOST;
 /* all: per character, the frames and microseconds of its load */
 static s32 sV4AllFrames[V4_CHARAS] V4_HOST, sV4AllBytes[V4_CHARAS] V4_HOST;
 static u32 sV4AllUs[V4_CHARAS] V4_HOST, sV4AllRead[V4_CHARAS] V4_HOST, sV4AllCreate[V4_CHARAS] V4_HOST;
@@ -2349,8 +2354,23 @@ static void V4_SizeLine(s32 q) {
 static s32 V4_Script(void) {
     s32 q;
     if (sV4TestKind == 0) { /* all: each character once, in turn on the 4 slots, each waited for */
+        if (sV4Sheet && sV4SheetEnd > 0) { /* the last picture is being taken: leave a few frames later */
+            return --sV4SheetEnd == 0;
+        }
         if (V4_AllShown() && sV4TestWait++ >= sV4AllWait) {
             sV4TestWait = 0;
+            if (sV4Sheet && sV4SheetShot != sV4TestStep && sV4TestStep > sV4Test[1] &&
+                ((sV4TestStep - sV4Test[1]) % 4 == 0 || sV4TestStep > sV4Test[2])) {
+                sV4SheetShot = sV4TestStep; /* the picture now, the next character only 8 frames later (the renderer lags) */
+                sV4TestWait = sV4AllWait - 8;
+                gPortShotRequest = 1;
+                printf("bt3: view4: sheet picture: characters %d %d %d %d\n", (int)sV4.slot[0].shown, (int)sV4.slot[1].shown,
+                       (int)sV4.slot[2].shown, (int)sV4.slot[3].shown);
+                if (sV4TestStep > sV4Test[2]) {
+                    sV4SheetEnd = 20;
+                }
+                return 0;
+            }
             if (sV4TestStep > sV4Test[2]) {
                 for (q = 0; q < 4; q++) {
                     V4_SizeLine(q);
@@ -2445,6 +2465,9 @@ static void V4_Begin(s32 cycle) {
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
     sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
+    sV4Sheet = V4_Env("BT3_VIEW4_SHEET", 0);
+    sV4SheetEnd = 0;
+    sV4SheetShot = -1;
     sV4NoScale = V4_Env("BT3_VIEW4_NOSCALE", 0);
     sV4Common = V4_Env("BT3_VIEW4_COMMON", V4_SIZE_COMMON);
     sV4Common = sV4Common < 100 ? V4_SIZE_COMMON : sV4Common;

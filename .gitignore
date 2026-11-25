@@ -7,6 +7,8 @@
 !/tools/acc_convert.py
 !/tools/acc_samples/
 !/tools/modder_template/
+!/tools/acc_fit.py
+!/tools/acc_sheet.py
 /.venv/
 /build/
 /asm/

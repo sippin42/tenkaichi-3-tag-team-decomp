@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test belt",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "waist",
+  "model": "belt.glb",
+  "texture": "belt.png"
+}

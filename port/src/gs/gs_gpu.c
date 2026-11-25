@@ -1957,6 +1957,8 @@ static void vk_frame_end(void) {
     /* BT3_SHOT=<n>: every n frames, read the shown buffer back and write port/build/shots/gpu_NNNNN.ppm */
     {
         static int every = -1;
+        extern volatile int gPortShotRequest; /* (part 264) one picture asked for by the game side (the accessories sheet) */
+        int asked = gPortShotRequest > 0;
         if (every < 0) {
             every = getenv("BT3_SHOT") != NULL ? atoi(getenv("BT3_SHOT")) : 0;
         }
@@ -1973,9 +1975,14 @@ static void vk_frame_end(void) {
             }
         }
         /* BT3_SHOT_FROM / BT3_SHOT_TO limit the frames */
-        if (every > 0 && gGsFrame % (unsigned)every == 0 && best >= 0 && gsTargets[best].cleared &&
-            (getenv("BT3_SHOT_FROM") == NULL || (int)gGsFrame >= atoi(getenv("BT3_SHOT_FROM"))) &&
-            (getenv("BT3_SHOT_TO") == NULL || (int)gGsFrame <= atoi(getenv("BT3_SHOT_TO")))) {
+        if ((asked && best >= 0 && gsTargets[best].cleared) ||
+            (every > 0 && gGsFrame % (unsigned)every == 0 && best >= 0 && gsTargets[best].cleared &&
+             (getenv("BT3_SHOT_FROM") == NULL || (int)gGsFrame >= atoi(getenv("BT3_SHOT_FROM"))) &&
+             (getenv("BT3_SHOT_TO") == NULL || (int)gGsFrame <= atoi(getenv("BT3_SHOT_TO"))))) {
+            if (asked) {
+                gPortShotRequest = 0;
+                fprintf(stderr, "bt3: shot: asked picture at frame %u\n", gGsFrame);
+            }
             SDL_GPUTransferBufferCreateInfo ti;
             SDL_GPUTransferBuffer *tb;
             SDL_GPUTextureRegion src;

@@ -78,9 +78,11 @@ hasta el techo del pelo).
   +0,085 m, la superficie de la cara hasta unos +0,13 m hacia adelante. Los anteojos van a la altura de los ojos, ~1,5 cm
   delante de la cara. La espalda del pecho está unos 0,21 m detrás del ancla de la
   espalda. El antebrazo va del codo (0,237 m hacia el cuerpo) al ancla de la muñeca; la mano sigue unos 0,17 m más.
-- **Todos los personajes**: el juego usa la misma pieza en todos. En esta primera versión se dibuja exactamente como en el
-  maniquí; una versión siguiente la agranda / achica y mueve por personaje (chicos, grandes, gigantes). Los pelos grandes
-  atraviesan los gorros.
+- **Todos los personajes**: el juego usa la misma pieza en todos. El juego la ajusta solo a cada personaje (y a cada
+  forma): la agranda / achica y la mueve de los números del maniquí a la cabeza, la cara, el cuello, la espalda, las muñecas
+  o la cintura de ese personaje (una tabla hecha a partir de los propios modelos del juego, chicos, grandes y gigantes
+  incluidos). Modelás UNA pieza, sobre el maniquí; no hacen falta versiones por personaje. Los pelos grandes atraviesan
+  los gorros.
 
 ## 4. Límites (el conversor rechaza una pieza que los pase)
 

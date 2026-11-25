@@ -786,28 +786,46 @@ void BtlObjDraw_DrawModel(ObjDrawObj *obj) {
    uploads (two ready-made GIF packets: the characters' texture block 0x3480 and CLUT block 0x3C00, which every object
    fills again with its own textures before it draws, ObjDraw_UploadTextures; the owner's shading ramp 0x3D00..0x3D40 is
    not touched), a texture flush, then one program-0 packet with the piece's chain: matrix A = matrix B = the anchor
-   node's world matrix (the piece's vertices are already in the anchor's own axes, game units, pivot 0), the owner's
+   node's world matrix x the character's fit (part 264: scale, then an offset in the anchor's own axes; thousandths), the owner's
    light, view colour, camera and scissor. `chain`, `pix` and `clut` are game addresses (the port's region below 4 GB).
    Nothing but these packets in this frame's DMA list: no VU0 register, no random number, nothing the fight reads.
    Returns 1 if queued, 0 if the model has no such node or it is not shown this frame. */
 s32 Port_AccQueueMesh(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, u32 chain, u32 pix, s32 pixSize, u32 clut,
-                      s32 clutSize) {
+                      s32 clutSize, s32 scaleMilli, s32 dxMilli, s32 dyMilli, s32 dzMilli) {
     ObjDrawNode *anchor = BtlObj_GetNode(obj, anchorNode);
     ObjDrawPkt *pkt;
+    f32 s = scaleMilli / 1000.0f;
+    f32 d[3];
+    s32 i, j;
 
-    if (anchor == NULL || !anchor->active) {
+    if (anchor == NULL || !anchor->active || s <= 0.0f) {
         return 0;
     }
+    d[0] = dxMilli / 1000.0f;
+    d[1] = dyMilli / 1000.0f;
+    d[2] = dzMilli / 1000.0f;
     Dma_AddRef((void *)pix, pixSize);
     Dma_AddRef((void *)clut, clutSize);
     Dma_AddTexFlush();
     pkt = Vu1Pkt_CallProg0((u8 *)chain);
-    pkt->mtxA = anchor->mtxA;
-    pkt->mtxB = anchor->mtxA;
+    /* (part 264, F3) the character's fit: v x (scale, then + d in the anchor's own axes) x Manchor, row vectors */
+    for (j = 0; j < 4; j++) {
+        for (i = 0; i < 3; i++) {
+            pkt->mtxA.m[i][j] = anchor->mtxA.m[i][j] * s;
+        }
+        pkt->mtxA.m[3][j] = anchor->mtxA.m[0][j] * d[0] + anchor->mtxA.m[1][j] * d[1] + anchor->mtxA.m[2][j] * d[2] +
+                            anchor->mtxA.m[3][j];
+    }
+    pkt->mtxB = pkt->mtxA;
     pkt->ofsA = D_002EC2C0;
     pkt->ofsB = D_002EC2C0;
     Mtx_MakeNormalLight(&pkt->light, &view->lightDir, &D_002EC2C0, &D_002EC2C0);
     Port_ObjLightGain(obj, &pkt->light); /* (part 208: the View 2 prototype's scaled models) */
+    for (i = 0; i < 3; i++) {             /* the normals come out s long: the toon light x 1 / s (as part 208) */
+        for (j = 0; j < 3; j++) {
+            pkt->light.m[i][j] /= s;
+        }
+    }
     pkt->color = view->color;
     pkt->k = D_002C3440;
     Vu0Screen_StoreMtx(&pkt->screen);

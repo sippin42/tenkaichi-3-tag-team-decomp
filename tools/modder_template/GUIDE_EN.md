@@ -72,8 +72,10 @@ the game. It has the proportions of the game's reference body (Goku (Early): 1.9
   black EYES line), mouth about −0.065 m, chin −0.115 m, hairline +0.085 m, face surface up to about +0.13 m in front.
   Glasses go at eye height, about 1.5 cm in front of the face. The back of the chest is about 0.21 m behind the back's anchor. The forearm runs from the elbow
   (0.237 m toward the body) to the wrist anchor; the hand goes about 0.17 m beyond it.
-- **Every character**: the game uses the same piece on all characters. In this first version it is drawn exactly as on
-  the mannequin; a later version scales and moves it per character (small, big, giants). Big hair goes through hats.
+- **Every character**: the game uses the same piece on all characters. The game fits it to each character (and to each
+  form) by itself: it scales it and moves it from the mannequin's numbers to that character's head, face, neck, back,
+  wrists or waist (a table made from the game's own models: small, big and giant characters included). You model ONE
+  piece, on the mannequin; you do not make versions per character. Big hair goes through hats.
 
 ## 4. Limits (the converter refuses a piece over them)
 

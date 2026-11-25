@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test collar",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "neck",
+  "model": "collar.glb",
+  "texture": "collar.png"
+}

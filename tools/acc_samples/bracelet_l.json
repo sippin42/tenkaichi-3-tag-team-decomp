@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test bracelet L",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "wrist_left",
+  "model": "bracelet_l.glb",
+  "texture": "bracelet_l.png"
+}

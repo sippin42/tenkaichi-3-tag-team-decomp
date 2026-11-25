@@ -223,10 +223,67 @@ def make_hat(out):
     write_json(os.path.join(out, "hat.json"), "Test hat", "head", "hat")
 
 
+# ------------------------------------------------------------------------------------- the other parts (part 264)
+def torus(axis, centre, rx, rz, r, seg, sides):
+    """A torus around `axis` ("y": lying flat, "x": around the forearm), radii rx / rz (an ellipse), tube r. UV: u around,
+    v around the tube."""
+    pos, nrm, uv, idx = [], [], [], []
+    for i in range(seg + 1):
+        a = 2 * math.pi * i / seg
+        for j in range(sides + 1):
+            b = 2 * math.pi * j / sides
+            ca, sa, cb, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+            if axis == "y":   # a = 0 at the front (+Z)
+                p = (centre[0] + (rx + r * cb) * sa, centre[1] + r * sb, centre[2] + (rz + r * cb) * ca)
+                n = (cb * sa, sb, cb * ca)
+            else:             # around X: a = 0 on top (+Y)
+                p = (centre[0] + r * sb, centre[1] + (rx + r * cb) * ca, centre[2] + (rz + r * cb) * sa)
+                n = (sb, cb * ca, cb * sa)
+            pos.append(p)
+            nrm.append(n)
+            uv.append((i / seg, j / sides))
+    for i in range(seg):
+        for j in range(sides):
+            a0 = i * (sides + 1) + j
+            a1 = a0 + sides + 1
+            idx += [a0, a1, a0 + 1, a0 + 1, a1, a1 + 1]
+    return pos, nrm, uv, idx
+
+
+def stripes(path, base, mark):
+    """64 x 64: the piece's colour, a darker line, and the first eighth (u 0..1/8 = the front or the top) in `mark`."""
+    W = H = 64
+    rgb = bytearray()
+    for y in range(H):
+        for x in range(W):
+            c = mark if x < 8 else base
+            if y % 16 < 3:
+                c = tuple(v // 2 for v in c)
+            rgb += bytes(c)
+    write_png(path, W, H, rgb)
+
+
+def make_parts(out):
+    """Test pieces for the parts other than the head (part 264, the fit sheet): a collar (neck), a round shield on the
+    back (back), a bracelet on each wrist, a belt (waist). Each one's first eighth is white: the front (or the top)."""
+    pieces = [
+        ("collar", "Test collar", "neck", torus("y", (0.0, -0.03, 0.0), 0.085, 0.085, 0.015, 24, 8), (60, 160, 70)),
+        ("bracelet_l", "Test bracelet L", "wrist_left", torus("x", (-0.06, 0.0, 0.0), 0.075, 0.075, 0.012, 20, 6), (200, 60, 200)),
+        ("bracelet_r", "Test bracelet R", "wrist_right", torus("x", (0.06, 0.0, 0.0), 0.075, 0.075, 0.012, 20, 6), (40, 190, 210)),
+        ("belt", "Test belt", "waist", torus("y", (0.0, -0.15, 0.03), 0.19, 0.15, 0.022, 28, 6), (150, 90, 40)),
+        ("shield", "Test back shield", "back", torus("y", (0.0, 0.05, -0.25), 0.10, 0.10, 0.05, 20, 8), (70, 90, 220)),
+    ]
+    for stem, name, part, (pos, nrm, uv, idx), col in pieces:
+        stripes(os.path.join(out, stem + ".png"), col, (250, 250, 250))
+        write_glb(os.path.join(out, stem + ".glb"), stem, pos, nrm, uv, idx, stem + ".png")
+        write_json(os.path.join(out, stem + ".json"), name, part, stem)
+
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
     os.makedirs(out, exist_ok=True)
     make_cube(out)
     make_ring(out)
     make_hat(out)
-    print("written: cube, ring, hat (.glb .png .json) in %s" % out)
+    make_parts(out)
+    print("written: cube, ring, hat, collar, bracelet_l, bracelet_r, belt, shield (.glb .png .json) in %s" % out)

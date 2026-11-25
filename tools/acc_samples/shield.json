@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Test back shield",
+  "author": "Tag Team part 251 (test piece)",
+  "part": "back",
+  "model": "shield.glb",
+  "texture": "shield.png"
+}
