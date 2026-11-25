@@ -122,6 +122,13 @@ static void put_text(u16 *dst, int cap, const char *s) {
 
 /* The engine asks for our item k's text (hud_0_b.c, BtlMenu_GetItemText). */
 u16 *PortSpecMenu_Text(s32 k) {
+    {   /* (part 237) while the session of 4's end menu is drawn (src/menu/port_netend.c) its rows use these numbers */
+        extern s32 PortNetEnd_TextOn(void);
+        extern u16 *PortNetEnd_Text(s32 k);
+        if (PortNetEnd_TextOn()) {
+            return PortNetEnd_Text(k);
+        }
+    }
     if (k == 8) { /* a lobby's match: the owner's way back in the players' pause and result menus (src/battle/hud_0.c) */
         char line[96];
         item_line(IT_BACK, line, sizeof(line));

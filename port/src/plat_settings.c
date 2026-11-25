@@ -101,6 +101,10 @@ int Port_Setting(const char *name, int def) {
        grid cursor, form, colour; the stage, the music, the time, the branch / mode) are not this player's but their
        defaults, so the four copies open the select in the same state. */
     if (strncmp(name, "tt_", 3) == 0 && Port_NetMeshCopies()) {
+        extern int Port_NetSessionRule(int which); /* gs/net.c (part 237) */
+        if (strcmp(name, "tt_time") == 0 && Port_NetSessionRule(6) >= 0) {
+            return Port_NetSessionRule(6); /* (part 237) the session's time, the same on all four (before: each copy's save) */
+        }
         return def;
     }
     pthread_once(&sOnce, load);

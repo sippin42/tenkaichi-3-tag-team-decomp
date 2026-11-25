@@ -1638,6 +1638,12 @@ void TeamSel_Init(s32 section) {
         res = (MTexRes *)MPACK_AT(gTeamSel->stagePack, i + 1);
         Res_RelocateOffsets(&res, res, res);
     }
+#ifdef PORT
+    {
+        extern void Port_NetUnlockAll(void); /* src/battle/view_a_e.c (part 237): online, everything unlocked */
+        Port_NetUnlockAll();
+    }
+#endif
     gTeamSel->stageIds = (s32 *)(MPACK_AT(gTeamSel->res, 39) + 0x10);
     gTeamSel->stageCount = TS_PACK_WORD(gTeamSel->res, 39);
 #ifdef PORT

@@ -958,6 +958,31 @@ void BgmList_ApplyUnlocks(s32 *count, s32 *ids) {
     }
 }
 
+#ifdef PORT
+/* (part 237, the user: "todos los personajes y todos los mapas sin excepción y no importa si en los datos del juego propio no
+   los tenés DEBEN ESTAR DESBLOQUEADOS") An online session (any: the session of 4 copies, a match of 2, a spectator):
+   every character, form, stage and track is unlocked, whatever the save the session runs on (a session never runs on the
+   player's own save: an empty one for 2 copies, the session's copy for 4). Called by the selects before they apply the
+   save's unlocks (menu_e_b.c TeamSel_Init, menu_c_e.c CharSel_Init). The bits are set in the save in MEMORY only, the same
+   on every copy (game state: the fight's transformations read the same bits, battle_load.c BattleSetup_InitCharaBits,
+   btl_seq.c); nothing is written to a memory card by it. What stays out on purpose (not "locked"): the Tag Team select's
+   World Tournament Stage - Noon / Evening (4, 27; part 207: not offered in Tag Team), the custom characters' row (part
+   182: the online select has none), the stages and songs added from outside the disc (both players must have the same
+   list: not in a session). */
+void Port_NetUnlockAll(void) {
+    extern int Port_NetActive(void); /* port/src/gs/net.c */
+    s32 i;
+    if (!Port_NetActive()) {
+        return;
+    }
+    for (i = 0; i < SAVE_CHARA_COUNT; i++) { /* (ids 0..160 only: 161..164 are the grid's markers) */
+        SAVE_CHARA_WORD(gSaveData, i) |= 1ULL << (i % 64);
+    }
+    gSaveData->stageBits |= (1ULL << SAVE_STAGE_COUNT) - 1;
+    gSaveData->bgmBits |= (1U << SAVE_BGM_LIST_COUNT) - 1;
+}
+#endif
+
 /*
  * TextBox, 0x25FE00..0x2600B0.
  */

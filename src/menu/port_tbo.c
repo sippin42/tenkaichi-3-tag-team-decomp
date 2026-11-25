@@ -4260,6 +4260,10 @@ static void Tb_SpecLine(void) {
 /* Every frame of every screen (sys/gfx.c, Gfx_EndFrame): nothing of the game's touched unless this copy watches a
    match (and shows the line). */
 void PortTbo_SpecDraw(s32 vsyncs) {
+    {
+        extern void PortNetEnd_Draw(void); /* (part 237) src/menu/port_netend.c: the session of 4's end menu, this player's */
+        PortNetEnd_Draw();
+    }
     if (PortSpecMenu_Frame(vsyncs) || !Port_NetSpectating() || !Port_SpecLineShown()) {
         return;
     }

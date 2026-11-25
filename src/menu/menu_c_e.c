@@ -539,6 +539,12 @@ void CharSel_Init(s32 section) {
         CS_RES(gCharSel->stagePack, i + 1);
     }
 
+#ifdef PORT
+    {
+        extern void Port_NetUnlockAll(void); /* src/battle/view_a_e.c (part 237): online, everything unlocked */
+        Port_NetUnlockAll();
+    }
+#endif
     gCharSel->stageIds = (s32 *)(MPACK_AT(gCharSel->res, 39) + 0x10);
     gCharSel->stageCount = MPACK_WORD(gCharSel->res, 39);
     StgGrid_ApplyUnlocks(&gCharSel->stageCount, gCharSel->stageIds);

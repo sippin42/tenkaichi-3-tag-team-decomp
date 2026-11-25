@@ -2351,6 +2351,20 @@ static struct { int frame; unsigned sel; unsigned long long dig, f4; } sMTr[RING
 static uint32_t sMTrOut;                     /* the next blank whose trace line is printed (once it is sure) */
 static int sMeshDig;                         /* BT3_TRACE_NETDIG=1: the check value and the 4 fighters' hash, per sure blank */
 
+/* (part 237) LEAVING THE SESSION. A copy whose player leaves (the end-of-fight menu's "Find Another Match" / "Back to Online
+   Menu", src/menu/port_netend.c, or the program ending) tells the 3 others the first blank it will not play any more
+   (T_MESH_LEAVE {MAGIC, T, slot, L}); from that blank on the other copies give its slot the "gone" pad (idle, with the
+   mark 5A A5 in its last two bytes, which no controller sends), the same on every copy and at the same blank: the game
+   sees, as game state, that the player has gone (the end menu takes the choices of rematch and character select away
+   from everybody; nobody stays with a bot). A copy leaves only once the blank of its choice is sure (every input of it
+   known: no rollback can take the choice back), and it repeats its last inputs and the notice for a moment before it
+   ends, past the test line. A copy that vanishes without a notice ends the session as before (6 s without packets). */
+enum { T_MESH_LEAVE = 16 };
+static uint32_t sMGone[MESH_MAX];  /* each slot: the first blank it does not play (0: still here) */
+static int sLeaveKind;             /* this copy's player leaves: 1 Find Another Match, 2 Back to Online Menu */
+static uint32_t sLeaveAt;          /* the blank of that choice */
+static const uint8_t kGonePad[PAD] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5A, 0xA5};
+
 /* 4 while this program is a copy of a session of 4 (only the environment is read: safe from any thread). */
 int Port_NetMeshCopies(void) {
     if (sMeshCopies < 0) {
@@ -2396,9 +2410,47 @@ static void mesh_send(int to, const void *buf, int n) {
     mesh_raw(to, buf, n);
 }
 
+/* (part 237) THE SESSION'S CONFIGURATION: the fight rules of the session of 4, slot 0's word, the same on every copy (the
+   others take it from slot 0's greeting, as the delay and the speed); never a copy's own settings (before: new mechanics
+   off, revive off and fusion off, because the 2 copies' rules were taken for every online fight: Bt3NewMech_BeginFight's
+   "online" branch; the time from each copy's save). Defaults = the online rules the user decided (ONLINE_DECISIONS.md
+   2026-11-25): New mechanics on, revive on, fusion on (30 s, buffs on), 2 vs 1 buffs on, 360 s; the speed (114 %) is the
+   rules word's. A lobby will set it later (Port_NetSessionCfgSet); BT3_NET_RULES=<hex word> on slot 0 (testing) another,
+   BT3_NET_RANKED=1 a ranked series, BT3_NET_SERIES=<n> fights of the series already played (testing the cap).
+     bit 0 New mechanics   bit 1 revive   bit 2 fusion   bits 4..5 fusion time (0: 30 s, 1: 60 s, 2: none)
+     bit 6 fusion buffs    bit 7 2 vs 1 buffs            bits 8..11 time (0..4: 180, 240, 360, 480, none)
+     bit 12 ranked         bits 16..19 fights of the series played before this session's first   bits 24..31 SESSCFG_MARK */
+#define SESSCFG_MARK 0xA7000000u
+#define SESSCFG_DEFAULT (SESSCFG_MARK | 1u | 2u | 4u | 0u << 4 | 64u | 128u | 2u << 8)
+static uint32_t sSessCfg = SESSCFG_DEFAULT;
+
+/* A field of the session's configuration (above): 1 / 0 for the switches; the fusion's seconds (30 / 60 / 0); the time's
+   seconds (0 none); the series' fights played before. -1 outside a session of 4 copies. */
+int Port_NetSessionRule(int which) {
+    uint32_t c = sSessCfg;
+    static const int kTime[5] = {180, 240, 360, 480, 0};
+    if (Port_NetMeshCopies() != MESH_MAX) {
+        return -1;
+    }
+    switch (which) {
+    case 0: return (int)(c & 1u);
+    case 1: return (int)(c >> 1 & 1u);
+    case 2: return (int)(c >> 2 & 1u);
+    case 3: return (c >> 4 & 3u) == 1 ? 60 : (c >> 4 & 3u) == 2 ? 0 : 30;
+    case 4: return (int)(c >> 6 & 1u);
+    case 5: return (int)(c >> 7 & 1u);
+    case 6: return kTime[(c >> 8 & 15u) < 5 ? (c >> 8 & 15u) : 2];
+    case 7: return (int)(c >> 12 & 1u);
+    case 8: return (int)(c >> 16 & 15u);
+    default: return -1;
+    }
+}
+
 static void mesh_hello(void) {
-    /* (part 225: bits 8..15 of the heard mask = the rollback window, slot 0's word; 0 in lockstep: the bytes as before) */
-    uint32_t h[8] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay, sRules};
+    /* (part 225: bits 8..15 of the heard mask = the rollback window, slot 0's word; 0 in lockstep: the bytes as before)
+       (part 237: the session's configuration behind it) */
+    uint32_t h[9] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay, sRules,
+                     sSessCfg};
     int k;
     for (k = 0; k < MESH_MAX; k++) {
         if (k != sMe) {
@@ -2497,15 +2549,33 @@ static int mesh_receive(void) {
             if (j == 0 && sMe != 0 && !sMeshCfg) { /* the host's (slot 0's) choices */
                 sDelay = (int)v[6] < 0 ? 0 : (int)v[6] > 30 ? 30 : (int)v[6];
                 sRules = v[7];
+                if (n >= 36) { /* (part 237) the session's configuration */
+                    uint32_t c;
+                    memcpy(&c, pkt + 32, 4);
+                    if ((c & 0xFF000000u) == SESSCFG_MARK) {
+                        sSessCfg = c;
+                    }
+                }
                 sRollMax = Port_RollCan() ? (int)(v[5] >> 8 & 0xFFu) : 0; /* (part 225: its rollback window, 0..30) */
                 if (sRollMax > 30) { sRollMax = 30; }
                 sMeshCfg = 1;
+            }
+        } else if (type == T_MESH_LEAVE && n >= 16) { /* (part 237) */
+            uint32_t v[4];
+            memcpy(v, pkt, sizeof(v));
+            if (v[2] == (uint32_t)j && sMGone[j] == 0 && v[3] != 0) {
+                sMGone[j] = v[3];
+                got = 1;
+                fprintf(stderr, "bt3: net4: slot %d leaves the session from blank %u (blank now %u)\n", j, (unsigned)v[3], (unsigned)sTick);
             }
         } else if ((type == T_MESH_INPUT && n >= MESH_HEAD) || (type == T_MESH_RINPUT && n >= MESH_RHEAD)) {
             uint32_t head[6], i, at = type == T_MESH_RINPUT ? MESH_RHEAD : MESH_HEAD; /* (where its inputs begin) */
             memcpy(head, pkt, sizeof(head));
             if (head[2] != (uint32_t)j) {
                 continue;
+            }
+            if (sMGone[j] != 0 && head[3] + head[4] > sMGone[j]) { /* (part 237: nothing of a gone slot from its last blank on) */
+                head[4] = head[3] < sMGone[j] ? sMGone[j] - head[3] : 0;
             }
             if (type == T_MESH_RINPUT) {
                 memcpy(&sMTheirAhead[j], pkt + MESH_HEAD, 4);
@@ -2532,7 +2602,68 @@ static int mesh_receive(void) {
             }
         }
     }
+    for (j = 0; j < MESH_MAX; j++) { /* (part 237) a gone slot: its "gone" pad, a good way ahead of the present */
+        if (j != sMe && sMGone[j] != 0 && sMHave[j] >= sMGone[j]) {
+            while (sMHave[j] < sTick + 1024u) {
+                memcpy(sMIn[j][sMHave[j] % RING], kGonePad, PAD);
+                sMHave[j]++;
+            }
+        }
+    }
     return got;
+}
+
+/* (part 237) The end menu (src/menu/port_netend.c): this copy's player leaves the session (1 Find Another Match, 2 Back to
+   Online Menu); the copy goes once that blank is sure (mesh_leave_due). Called every frame while the choice stands. */
+void Port_NetSessionLeave(int kind) {
+    if (Port_NetMeshCopies() != MESH_MAX || sLeaveKind != 0 || gPortResim) {
+        return;
+    }
+    sLeaveKind = kind == 1 ? 1 : 2;
+    sLeaveAt = sTick;
+}
+
+/* The leave notice and the last inputs, a few times over half a second, past the test line. */
+static void mesh_leave_send(uint32_t from) {
+    uint32_t v[4] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, from};
+    uint8_t pkt[MESH_HEAD + REDUNDANT * PAD];
+    uint32_t head[6], n = sMHave[sMe] < REDUNDANT ? sMHave[sMe] : REDUNDANT, i;
+    int k, r;
+    head[0] = MAGIC;
+    head[1] = T_MESH_INPUT;
+    head[2] = (uint32_t)sMe;
+    head[3] = sMHave[sMe] - n;
+    head[4] = n;
+    head[5] = 0;
+    memcpy(pkt, head, sizeof(head));
+    memset(pkt + 24, 0, 8);
+    for (i = 0; i < n; i++) {
+        memcpy(pkt + MESH_HEAD + i * PAD, sMIn[sMe][(head[3] + i) % RING], PAD);
+    }
+    for (r = 0; r < 10; r++) {
+        for (k = 0; k < MESH_MAX; k++) {
+            if (k != sMe) {
+                mesh_raw(k, pkt, (int)(MESH_HEAD + n * PAD));
+                mesh_raw(k, v, (int)sizeof(v));
+            }
+        }
+        SDL_DelayNS(50000000ull);
+    }
+}
+
+/* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
+static void mesh_leave_due(uint32_t sure) {
+    static const char *const kWhere[3] = {"", "Find Another Match", "Back to Online Menu"};
+    if (sLeaveKind == 0 || sure <= sLeaveAt) {
+        return;
+    }
+    fprintf(stderr, "bt3: net4: slot %d leaves the session at blank %u (its choice at blank %u): %s. PLACEHOLDER: there is no online menu "
+                    "yet, so the program ends here; the online menu plugs in at Port_NetSessionLeave (the matchmaking search for \"%s\")\n",
+            sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind]);
+    mesh_leave_send(sMHave[sMe]);
+    sMGone[sMe] = sMHave[sMe]; /* (mesh_at_exit: no second notice) */
+    fflush(stderr);
+    exit(0);
 }
 
 static void mesh_at_exit(void) {
@@ -2557,6 +2688,10 @@ static void mesh_at_exit(void) {
         for (k = 0; k < MESH_MAX; k++) {
             if (k != sMe) {
                 mesh_raw(k, pkt, (int)(MESH_HEAD + n * PAD));
+                if (sMGone[sMe] == 0) { /* (part 237) the program ends (its window closed): the others go on without it */
+                    uint32_t v[4] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, sMHave[sMe]};
+                    mesh_raw(k, v, (int)sizeof(v));
+                }
             }
         }
     }
@@ -2587,6 +2722,8 @@ static void mesh_start(void) {
     memset(sMIn, 0, sizeof(sMIn));
     memset(sMHave, 0, sizeof(sMHave));
     memset(sMSync, 0, sizeof(sMSync));
+    memset(sMGone, 0, sizeof(sMGone)); /* (part 237) */
+    sLeaveKind = 0;
     memset(sSyncMine, 0, sizeof(sSyncMine));
     sSyncOutTick = 0;
     sSyncOutValue = 0;
@@ -2614,6 +2751,18 @@ static void mesh_start(void) {
        at), slot 0's word like the other rules (the others take it from its greeting). The rules word was left at the
        game's defaults, without a speed, so the session ran at 100 %. BT3_NET_SPEED=<100..200> (testing) another. */
     Port_NetSpeedSet(getenv("BT3_NET_SPEED") != NULL ? atoi(getenv("BT3_NET_SPEED")) : NET_SPEED_STANDARD);
+    if (sMe == 0) { /* (part 237) the session's configuration: slot 0's (the others take it from its greeting) */
+        sSessCfg = SESSCFG_DEFAULT;
+        if (getenv("BT3_NET_RULES") != NULL) {
+            sSessCfg = SESSCFG_MARK | ((uint32_t)strtoul(getenv("BT3_NET_RULES"), NULL, 16) & 0x00FFFFFFu);
+        }
+        if (getenv("BT3_NET_RANKED") != NULL) {
+            sSessCfg = (sSessCfg & ~(1u << 12)) | (atoi(getenv("BT3_NET_RANKED")) != 0 ? 1u << 12 : 0u);
+        }
+        if (getenv("BT3_NET_SERIES") != NULL) {
+            sSessCfg = (sSessCfg & ~(15u << 16)) | ((uint32_t)atoi(getenv("BT3_NET_SERIES")) & 15u) << 16;
+        }
+    }
     if (getenv("BT3_NET_SCRIPT") != NULL) {
         sScript = fopen(getenv("BT3_NET_SCRIPT"), "rb");
     }
@@ -2672,6 +2821,11 @@ static void mesh_start(void) {
         }
     }
     atexit(mesh_at_exit);
+    fprintf(stderr, "bt3: net4: the session's rules (slot 0's, word %08x): New mechanics %s, revive %s, fusion %s (%d s, buffs %s), 2 vs 1 buffs %s, "
+                    "time %d s, speed %d%%, %s (fights played before: %d)\n",
+            (unsigned)sSessCfg, Port_NetSessionRule(0) ? "on" : "off", Port_NetSessionRule(1) ? "on" : "off", Port_NetSessionRule(2) ? "on" : "off",
+            Port_NetSessionRule(3), Port_NetSessionRule(4) ? "on" : "off", Port_NetSessionRule(5) ? "on" : "off", Port_NetSessionRule(6), rules_speed(),
+            Port_NetSessionRule(7) ? "ranked series" : "not ranked", Port_NetSessionRule(8));
     if (sRollMax > 0) {
         fprintf(stderr, "bt3: net4: the 4 copies are connected (%u ms); slot %d, input delay %d blanks, rollback up to %d blanks (slot 0's)%s\n",
                 (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull), sMe, sDelay, sRollMax, sLoss || sLatencyMs || sMeshJitter ? "; test line: loss / latency / jitter" : "");
@@ -2912,6 +3066,7 @@ static void mesh_roll_tick(unsigned tick) {
         }
         mesh_sync_check(sure, tick); /* (every blank below `sure` was run with the 4 real inputs) */
         mesh_trace_out(sure);
+        mesh_leave_due(sure); /* (part 237) */
         {   /* the log, every 30 s of blanks: how the last ones went (for a session played by hand) */
             static uint64_t lastNs;
             static unsigned lastTick, lastRolls, lastRollTicks, lastStalls, lastSlowed;
@@ -2979,6 +3134,7 @@ static void mesh_tick(unsigned tick) {
     }
     sync_note(tick); /* (nothing is guessed: every blank is sure when it begins) */
     mesh_sync_check(tick, tick);
+    mesh_leave_due(tick); /* (part 237) */
     if (sMeshTrace) {
         extern unsigned TeamSel_PortParHash(void); /* src/menu/menu_e_b.c: the parallel select's state (BT3_SEL_PAR) */
         extern int TeamSel_PortParFrame(void);

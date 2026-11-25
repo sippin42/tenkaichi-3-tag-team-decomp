@@ -22,6 +22,7 @@ extern char *getenv(const char *name);
 extern int atoi(const char *s);
 extern int Bt3TagTeam_Enabled(void);
 extern int Port_NetSession(void), Port_NetActive(void);
+extern int Port_NetSessionRule(int which); /* gs/net.c (part 237): the session of 4's configuration, -1 outside one */
 extern int BtlCharApi_IsInputInjected(int objId);
 
 static Bt3NewMech sRules;      /* this fight's rules (all 0 = original) */
@@ -72,7 +73,11 @@ void Bt3NewMech_FusionRefresh(void) {
     int secs = tenv != 0 && tenv[0] != '\0' ? atoi(tenv) : Port_Setting("fusion_time", 30);
     sFusionFrames = secs == 60 ? 1800 : secs == 0 ? 0 : BT3_FUSION_FRAMES;
     sFusionBuffs = (benv != 0 && benv[0] != '\0' ? atoi(benv) : Port_Setting("fusion_buffs", 1)) != 0;
-    if (Port_NetSession() || Port_NetActive()) {
+    if (Port_NetSessionRule(3) >= 0) { /* (part 237) a session of 4: the session's configuration (gs/net.c) */
+        int s = Port_NetSessionRule(3);
+        sFusionFrames = s == 60 ? 1800 : s == 0 ? 0 : BT3_FUSION_FRAMES;
+        sFusionBuffs = Port_NetSessionRule(4) != 0;
+    } else if (Port_NetSession() || Port_NetActive()) {
         sFusionFrames = BT3_FUSION_FRAMES; /* (online the fusion is off anyway; the defaults if it ever is not) */
         sFusionBuffs = 1;
     }
@@ -82,7 +87,9 @@ void Bt3NewMech_BeginFight(void) {
     int on;
     const char *env = getenv("BT3_NEW_MECH");
 
-    if (Port_NetSession() || Port_NetActive()) {
+    if (Port_NetSessionRule(0) >= 0) {
+        on = Port_NetSessionRule(0); /* (part 237) a session of 4: the session's configuration, the same on every copy */
+    } else if (Port_NetSession() || Port_NetActive()) {
         on = sHostValue > 0; /* (online: the host decides; without its value, the original rules on every machine) */
     } else if (env != 0 && env[0] != '\0') {
         on = atoi(env) != 0;
@@ -98,7 +105,9 @@ void Bt3NewMech_BeginFight(void) {
     }
     {   /* (part 94) the revive option: its own setting; never online until the lobby carries it */
         const char *renv = getenv("BT3_REVIVE");
-        if (Port_NetSession() || Port_NetActive()) {
+        if (Port_NetSessionRule(1) >= 0) {
+            sRevive = Port_NetSessionRule(1); /* (part 237) */
+        } else if (Port_NetSession() || Port_NetActive()) {
             sRevive = 0;
         } else if (renv != 0 && renv[0] != '\0') {
             sRevive = atoi(renv) != 0;
@@ -110,7 +119,9 @@ void Bt3NewMech_BeginFight(void) {
         }
         {   /* (part 95) the fusion option, the same way */
             const char *fenv = getenv("BT3_FUSION");
-            if (Port_NetSession() || Port_NetActive() || !Bt3TagTeam_Enabled()) {
+            if (Port_NetSessionRule(2) >= 0 && Bt3TagTeam_Enabled()) {
+                sFusion = Port_NetSessionRule(2); /* (part 237) */
+            } else if (Port_NetSession() || Port_NetActive() || !Bt3TagTeam_Enabled()) {
                 sFusion = 0;
             } else if (fenv != 0 && fenv[0] != '\0') {
                 sFusion = atoi(fenv) != 0;
@@ -121,7 +132,9 @@ void Bt3NewMech_BeginFight(void) {
         Bt3NewMech_FusionRefresh(); /* (part 108; part 112: taken again when a fusion is accepted) */
         {   /* (part 125) the lone fighter's buffs */
             const char *lenv = getenv("BT3_LONE_BUFFS");
-            if (Port_NetSession() || Port_NetActive()) {
+            if (Port_NetSessionRule(5) >= 0) {
+                sLoneBuffs = Port_NetSessionRule(5); /* (part 237) */
+            } else if (Port_NetSession() || Port_NetActive()) {
                 sLoneBuffs = 1;
             } else if (lenv != 0 && lenv[0] != '\0') {
                 sLoneBuffs = atoi(lenv) != 0;

@@ -2005,8 +2005,18 @@ s32 BtlSeqEnd_Update(BtlSeqWaitCtx *ctx) {
             }
         }
 #endif
+#ifdef PORT
+        {   /* (part 237) the session of 4: each player's own end menu (src/menu/port_netend.c) instead of the winner's */
+            extern s32 PortNetEnd_Frame(void);
+            if (!PortNetEnd_Frame()) {
+                PauseMenu_Update(BtlPause_GetMenuPad(), 1);
+                PauseMenu_Draw();
+            }
+        }
+#else
         PauseMenu_Update(BtlPause_GetMenuPad(), 1);
         PauseMenu_Draw();
+#endif
         if (BattleResult_IsAborted()) {
             Fade_Start(0, 0, 1.0f);
             Ramp_Start(&ctx->timer, 1.2f, 0.0f, 1.0f);
