@@ -109,6 +109,9 @@ enum {
     TRN_TX_VIEWER_OPP,
     TRN_TX_REC_POS_YOU, /* (part 236: the positioning before the start mark) */
     TRN_TX_REC_POS_OPP,
+    TRN_TX_NAME_WAVE, /* (part 246: the user's own recording as a technique of the list) */
+    TRN_TX_SAY_WAVE,
+    TRN_TX_NM_WAVE,
     TRN_TX_COUNT
 };
 
@@ -174,6 +177,9 @@ static const struct {
     {TRN_TX_VIEWER_OPP, "viewer_opp", "Opponent"},
     {TRN_TX_REC_POS_YOU, "rec_pos_you", "Positioning: you"},
     {TRN_TX_REC_POS_OPP, "rec_pos_opp", "Positioning: opponent"},
+    {TRN_TX_NAME_WAVE, "name_wave_return", "Explosive Wave recovery"},
+    {TRN_TX_SAY_WAVE, "say_wave_return", "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him."},
+    {TRN_TX_NM_WAVE, "nm_wave_return", "Your own recording. With New mechanics (ranked): not reviewed yet."},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in
@@ -254,6 +260,7 @@ static const TrnTech kTrnTech[] = {
     {"rush_dodge", 1, TRN_TX_NAME_RUSH, TRN_TX_SAY_RUSH, TRN_TX_NM_RUSH, {0, 31}, 0, "rush_dodge"},
     {"dodge_super", 2, TRN_TX_NAME_SUPER, TRN_TX_SAY_SUPER, TRN_TX_NM_SUPER, {0, 1}, 0, "dodge_super"},     /* the dummy: Goku (Med), a Kamehameha */
     {"deflect", 2, TRN_TX_NAME_DEFLECT, TRN_TX_SAY_DEFLECT, TRN_TX_NM_DEFLECT, {0, 31}, 0, "deflect"},        /* (Goku (Early) can open the deflect window) */
+    {"wave_return", 2, TRN_TX_NAME_WAVE, TRN_TX_SAY_WAVE, TRN_TX_NM_WAVE, {0, 107}, 0, NULL},           /* (part 246) the user's recording: Goku (Early) vs Perfect Cell; no validator */
 };
 #define TRN_TECHS ((s32)(sizeof(kTrnTech) / sizeof(kTrnTech[0])))
 
@@ -694,7 +701,7 @@ s32 PortTrn_Leave(void) {
     sTrnPage = Bt3Trainer_MenuScenario(tech->id);
     if (TrnTrace()) {
         printf("bt3: trainmenu: fight set up: technique %s, mode 6, chara %d vs %d, stage %d, bgm %d, validator %s, page %d%c", tech->id,
-               (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator, (int)sTrnPage, 10);
+               (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator != NULL ? tech->validator : "none", (int)sTrnPage, 10);
     }
     return 1;
 }

@@ -306,6 +306,18 @@
     "training/rec_pos_opp": {
       "original": "Positioning: opponent",
       "text": "Positioning: opponent"
+    },
+    "training/name_wave_return": {
+      "original": "Explosive Wave recovery",
+      "text": "Explosive Wave recovery"
+    },
+    "training/say_wave_return": {
+      "original": "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him.",
+      "text": "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him."
+    },
+    "training/nm_wave_return": {
+      "original": "Your own recording. With New mechanics (ranked): not reviewed yet.",
+      "text": "Your own recording. With New mechanics (ranked): not reviewed yet."
     }
   }
 }

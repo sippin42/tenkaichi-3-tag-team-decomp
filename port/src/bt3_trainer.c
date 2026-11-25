@@ -902,6 +902,7 @@ static void sc_check(void) {
         snprintf(text, sizeof text, "scenario REFUSED: New mechanics are on (%s): the training keeps them off; the fight runs without the scenario",
                  sH.newMech ? "in the clip" : "in this fight");
     } else if (key != sH.key) {
+        fprintf(stderr, "trainer: a clip refused: this fight's key %08X, the clip's %08X\n", key, sH.key); /* (part 246: in the log) */
         snprintf(text, sizeof text, "scenario REFUSED: this fight is set up otherwise (key %08X, the clip's %08X: characters, stage, "
                                     "match slots, settings); the fight runs without the scenario", key, sH.key);
     } else if (gr.revision != sH.rulesRev || gr.flags != sH.rulesFlags) {
