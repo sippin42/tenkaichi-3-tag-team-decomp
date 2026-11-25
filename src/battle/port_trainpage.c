@@ -52,6 +52,10 @@ extern int Bt3Trainer_PageHidden(void);
 extern int Bt3Trainer_Student(void); /* (part 235) the clip's student: its viewer first, "You" */
 extern int Bt3Trainer_PageOnlyYou(void); /* (part 247) the page's Square: only the student's buttons */
 extern int Bt3Trainer_PageSpeed(void); /* (part 248) the page's Circle: the replay's speed, percent */
+extern void Bt3Trainer_EditMask(unsigned mask, unsigned dirs); /* (part 249) the cleaning list */
+extern int Bt3Trainer_EditState(int *side, int *cur);
+extern int Bt3Trainer_EditRow(int side, int i, unsigned *combo, int *from, int *len);
+extern int Bt3Trainer_CleanTool(void); /* (part 249) BT3_TRAINER_CLEAN=1 only */
 extern int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons);
 extern const char *Bt3Trainer_PageTech(void);
 extern int Bt3Trainer_ScenarioInfo(int *mode, int *cycle, int *tick, int *loopStart, int *ticks);
@@ -428,6 +432,23 @@ static u16 *TpPrompts(void) {
     return d;
 }
 
+/* (part 249) two buttons on one line: icon, word, a gap, icon, word (an empty first word: the two icons side by side) */
+static u16 *TpPromptPair(s32 icon1, const char *word1, s32 icon2, const char *word2) {
+    u16 *d;
+    s32 n, k;
+    if (sTpLines >= TP_LINES) {
+        return NULL;
+    }
+    d = sTpLine[sTpLines++];
+    n = TpPut(d, 0, icon1, word1);
+    if (word1[0] != 0) {
+        for (k = 0; k < 3; k++) d[n++] = ' ';
+    }
+    n = TpPut(d, n, icon2, word2);
+    d[n] = 0;
+    return d;
+}
+
 /* (part 247) one more of the page's buttons on its own line: the icon and its word */
 static u16 *TpPromptOne(s32 icon, const char *word) {
     u16 *d;
@@ -502,7 +523,7 @@ static unsigned sTpT0 TP_HOST;    /* (trace) the page's first frame */
 
 static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
     const char *id = Bt3Trainer_PageTech(), *name = NULL, *say = NULL, *nm = NULL;
-    s32 font, mode = 0, cycle = 0, tick = 0, loopStart = 0, ticks = 0, i, y, two = 0, split = 0;
+    s32 font, mode = 0, cycle = 0, tick = 0, loopStart = 0, ticks = 0, i, y, two = 0, split = 0, edit = 0, edSide = 0, edCur = 0;
     s32 m = 8;                                          /* the ring around the box */
     s32 px0 = 12, px1 = bx - m - 8, py0 = by - m, py1 = 436; /* the text window, left of the box */
     s32 vx0 = bx - m, vx1 = bx + bw + m, vy0 = by + bh + m + 8, vy1 = 436; /* the button window, under the box */
@@ -524,6 +545,11 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         }
     }
     split = two && !Bt3Trainer_PageOnlyYou(); /* (part 247) the page's Square: only the student's buttons, one viewer */
+    Bt3Trainer_EditMask(TpMask(), BTLB_UP | BTLB_DOWN | BTLB_LEFT | BTLB_RIGHT); /* (part 249) the presses the list shows */
+    edit = name != NULL && Bt3Trainer_EditState(&edSide, &edCur); /* (part 249) R1: the cleaning list in the viewer's place */
+    if (edit) {
+        split = 0;
+    }
     if (!BtlMenu_PortLive()) {
         return;
     }
@@ -570,8 +596,43 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
         Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
         TpWrap(nm, px0 + 14, y + 12, w, 22);
-        if (!hidden && name != NULL) { /* (part 234: not on a scenario launcher's page, which has no technique and no buttons) */ /* (part 223) the page's buttons, at the window's foot: Cross Try, Triangle Back */
+        if (!hidden && name != NULL && edit) { /* (part 249, the cleaning tool: BT3_TRAINER_CLEAN=1 only) its buttons */
+            u16 *t;
+            Font_SetScaleXY(0.7f, 0.7f);
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
+            Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
+            Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+            t = TpPromptPair(11, "Remove", 9, "Done");
+            if (t != NULL) {
+                Font_PrintAt(px0 + 14, py1 - 34, t);
+            }
+            t = TpPromptOne(8, "Undo all cleaning");
+            if (t != NULL) {
+                Font_PrintAt(px0 + 14, py1 - 58, t);
+            }
+            t = TpPromptPair(0, "", 1, "Choose");
+            if (t != NULL) {
+                Font_PrintAt(px0 + 14, py1 - 82, t);
+            }
+            if (two) {
+                t = TpPromptPair(2, "", 3, "Other fighter");
+                if (t != NULL) {
+                    Font_PrintAt(px0 + 14, py1 - 106, t);
+                }
+            }
+        }
+        if (!hidden && name != NULL && !edit) { /* (part 234: not on a scenario launcher's page, which has no technique and no buttons) */ /* (part 223) the page's buttons, at the window's foot: Cross Try, Triangle Back */
             u16 *t = TpPrompts();
+            if (Bt3Trainer_CleanTool()) { /* (part 249) the cleaning tool's launcher only: R1 opens its list */
+                u16 *c = TpPromptOne(6, "Clean inputs"); /* (kTpIcons[6] = R1) */
+                Font_SetScaleXY(0.7f, 0.7f);
+                Font_SetColorRGBA(0xFF, 0xD8, 0x40, 0x80);
+                Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
+                Font_SetShadowColorRGBA(0x30, 0x24, 0x08, 0x40);
+                if (c != NULL) {
+                    Font_PrintAt(px0 + 14, py1 - (two ? 106 : 82), c);
+                }
+            }
             Font_SetScaleXY(0.7f, 0.7f);
             Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
             Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
@@ -616,7 +677,82 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
     /* the button viewer: the rows of fighter 0's buttons in the loop so far; (part 234) when the clip's fighter 1 also
        presses buttons in the loop (a clip recorded in two passes), two viewers one above the other, "Fighter 1" and
        "Fighter 2", each the newest rows of its fighter */
-    if (!hidden && vy1 - vy0 >= 48) {
+    if (!hidden && vy1 - vy0 >= 48 && edit) {
+        /* (part 249, the cleaning tool) every press of the loop of the chosen fighter, the oldest first, the cursor's in
+           the pause list's yellow; Cross removes it from the clip */
+        s32 rowH = 26, top = vy0 + 12, total = Bt3Trainer_EditRow(edSide, -1, NULL, NULL, NULL), fit, first, r;
+        u16 *lab = TpStr(PortTrn_Text(edSide == 0 ? "viewer_you" : "viewer_opp"), TP_STR);
+        font = Font_GetCmdCount();
+        Font_PushStyle();
+        Font_SetFlags(1);
+        Font_SetAlign(0);
+        Font_SetClip(0, 0, 0x1FF, 0x1BF);
+        Font_SetShadowMode(2);
+        Font_SetScaleXY(0.6f, 0.6f);
+        Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
+        Font_SetColor2RGBA(0xAA, 0xD7, 0xFF, 0x80);
+        Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
+        if (lab != NULL) {
+            Font_PrintAt(vx0 + 14, top, lab);
+        }
+        top += 22;
+        fit = (vy1 - 4 - top) / rowH;
+        first = edCur - fit + 1 > 0 ? edCur - fit + 1 : 0;
+        Font_SetScaleXY(0.7f, 0.7f);
+        if (total <= 0) {
+            u16 *t = TpStr("No presses", TP_STR);
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x60);
+            Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x60);
+            if (t != NULL) {
+                Font_PrintAt(vx0 + 14, top, t);
+            }
+        }
+        for (r = 0; r < fit && first + r < total; r++) {
+            unsigned combo = 0;
+            s32 from = 0, len = 0, k = 0, d = 10000;
+            char num[16];
+            u16 *row, *t;
+            if (!Bt3Trainer_EditRow(edSide, first + r, &combo, &from, &len)) {
+                break;
+            }
+            if (first + r == edCur) {
+                Font_SetColorRGBA(0xFF, 0xF7, 0x0F, 0x80);
+                Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80);
+                Font_SetShadowColorRGBA(0x1C, 0x20, 0x15, 0x40);
+            } else {
+                Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x70);
+                Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x70);
+                Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+            }
+            row = TpCombo(combo);
+            if (row != NULL) {
+                Font_PrintAt(vx0 + 14, top + r * rowH, row);
+            }
+            from -= loopStart; /* (when in the loop, in frames from its start, then how long: "at 52  x 17") */
+            for (; d > 0; d /= 10) {
+                if (from >= d || d == 1 || k > 0) {
+                    num[k++] = (char)('0' + from / d % 10);
+                }
+            }
+            num[k++] = ' ';
+            num[k++] = ' ';
+            num[k++] = 'x';
+            for (d = 1000; d > 0; d /= 10) {
+                if (len >= d || d == 1 || num[k - 1] != 'x') {
+                    num[k++] = (char)('0' + len / d % 10);
+                }
+            }
+            num[k] = 0;
+            t = TpStr(num, k);
+            if (t != NULL) {
+                Font_PrintAt(vx1 - 14 - Font_GetWidth(t), top + r * rowH, t);
+            }
+        }
+        Font_PopStyle();
+        gFontIconPortScale = 0.75f;
+        Font_Flush(font);
+        gFontIconPortScale = 1.0f;
+    } else if (!hidden && vy1 - vy0 >= 48) {
         s32 v, nv = split ? 2 : 1, rowH = 26;
         font = Font_GetCmdCount();
         Font_PushStyle();

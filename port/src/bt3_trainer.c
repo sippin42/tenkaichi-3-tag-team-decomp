@@ -581,6 +581,18 @@ int Bt3Trainer_RecDrivesStudent(void) {
     return ctl == sRecStudent;
 }
 static int sSlow = 100;        /* WATCH's slow motion, percent */
+/* (part 249) the technique page's input cleaning (R1): the state of its list; not game state (the clip is this file's) */
+static unsigned char sEditHead[CLIP_HEAD]; /* the clip's header as read */
+static int sEditOn;            /* the cleaning list is up */
+static int sEditSide;          /* its fighter: 0 = the student, 1 = the other */
+static int sEditCur;           /* its cursor row */
+static int sEditOp;            /* asked by the page's buttons, done at the next tick's top: 1 remove the cursor's row, 2 undo all */
+static int sEditRebase;        /* 2 = cleaned: the next cycle takes the new checksums; 1 = that cycle runs */
+static unsigned sEditMask = 0xFFFFFFFFu, sEditDirs; /* the viewer's buttons (and its directions), from the page */
+static void edit_save(void);
+typedef struct { const char *id; const unsigned char *data; unsigned size; } Bt3TrainerClip; /* (bt3_trainer_clips.c) */
+extern const Bt3TrainerClip gBt3TrainerClips[];
+extern const int gBt3TrainerClipCount;
 static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing; /* (part 219 B0: the box; part 220: read by the pace too) */
 /* the snapshot and the cycles (not game state) */
 static void *sSnap, *sSnapGs, *sSnapSe, *sSnapAdx;
@@ -739,6 +751,7 @@ static int clip_parse(const char *path, const unsigned char *data, long size) {
         return 0;
     }
     memcpy(sH.gens, data + CLIP_HEAD, CLIP_GENS);
+    memcpy(sEditHead, data, CLIP_HEAD); /* (part 249) the header as read, written back as it is when the page's cleaning saves the clip */
     memcpy(sTicks, data + CLIP_HEAD + CLIP_GENS, (size_t)sH.ticks * (size_t)tick_size());
     return 1;
 }
@@ -1042,6 +1055,9 @@ static void after_load(void) {
     PortSe_SlotBack(sSnapSe);
     Bt3TtRec_TrainerLoaded();
     cycle_begin();
+    if (sEditRebase == 2 && sMode == SC_WATCH) { /* (part 249) the cycle after a cleaning: it takes the new checksums */
+        sEditRebase = 1;
+    }
     if (sUiSePending) { /* (part 226) the page's Cross: the "confirm" sound, now that the voices are put back */
         sUiSePending = 0;
         PortSe_PlayUi(1);
@@ -1053,6 +1069,10 @@ static void after_load(void) {
 
 static void cycle_end(int t) {
     char text[220];
+    if (sEditRebase == 1 && sMode == SC_WATCH) { /* (part 249) the cleaned clip with its new checksums, saved again */
+        sEditRebase = 0;
+        edit_save();
+    }
     if (sMode == SC_WATCH) {
         snprintf(text, sizeof text, "watch cycle %d ends at clip tick %d (fight frame %d): checksums %d / %d equal to the clip's", sCycle, t,
                  BtlChar_GetFrame(), sOk, t - sH.loopStart);
@@ -1193,6 +1213,212 @@ static void rec_write(int end) {
     snprintf(text, sizeof text, "clip written to \"%s\": %d ticks, loop %d .. %d, %d fighters, validator %s, rules 0x%02X, key %08X",
              path, end, sRecStart, end, sH.fighters, sH.tech >= 0 ? kTech[sH.tech].id : "none", sH.trainRules, sH.key);
     sc_say(text);
+}
+
+/* ---- (part 249) the technique page's input cleaning ----
+   The user: "poder limpiar inputs de una grabacion, porque si quizas diste un input que no hacia falta se podria limpiar y
+   que no aparezca en los inputs. Obviamente se deberia poder ver la grabacion sin hacer esos inputs." On the page, R1 opens
+   the list of every press of the loop (the button viewer's rows: a run of the same buttons held), of the student or (left /
+   right) of the other fighter; Cross removes the cursor's press from the clip (those buttons let go for its ticks; a
+   direction also centres the stick there), Square puts the clip back as it was before any cleaning, Triangle closes the
+   list. The loop starts again at once with the cleaned clip: the fight is computed from the loop's start with the new
+   inputs (the clip is deterministic: a removed press that changed what happened changes it from there on, e.g. a dodge
+   taken away lets the blow land). The next cycle takes the clip's new per-tick checksums and the clip is saved again with
+   them. The clip saved is the player's <saves>/trainer_clips/<technique>.clip; before its first cleaning it is copied to
+   <technique>.orig.clip (a built-in clip has no file: Square removes the player's copy and the built-in one plays). Only
+   the loop's ticks are cleaned: the lead-in (and so the loop's start) never changes. */
+typedef struct EditRow {
+    unsigned combo;
+    int from, len;
+} EditRow;
+
+static int edit_fighter(int side) {
+    return side == 0 ? trainee() : 1 - trainee();
+}
+
+/* the loop's presses of fighter f in order (the oldest first); returns how many (at most max kept) */
+static int edit_rows(int f, EditRow *out, int max) {
+    int t, n = 0;
+    unsigned prev = 0;
+    if (sTicks == NULL || f < 0 || f >= sH.fighters) {
+        return 0;
+    }
+    for (t = sH.loopStart; t < sH.ticks; t++) {
+        unsigned b = rd32(tick_at(t) + CLIP_TICKHEAD + f * CLIP_REC) & sEditMask;
+        if (b != 0 && b == prev) {
+            if (n - 1 < max) {
+                out[n - 1].len++;
+            }
+        } else if (b != 0) {
+            if (n < max) {
+                out[n].combo = b;
+                out[n].from = t;
+                out[n].len = 1;
+            }
+            n++;
+        }
+        prev = b;
+    }
+    return n < max ? n : max;
+}
+
+static void edit_path(char *out, size_t size, const char *suffix) {
+    clips_dir(out, size);
+    snprintf(out + strlen(out), size - strlen(out), "/%s%s", sMenuTech != NULL ? sMenuTech : "clip", suffix);
+}
+
+static int file_copy(const char *from, const char *to) {
+    FILE *a = fopen(from, "rb"), *b;
+    char buf[4096];
+    size_t n;
+    int ok = 1;
+    if (a == NULL) {
+        return 0;
+    }
+    b = fopen(to, "wb");
+    if (b == NULL) {
+        fclose(a);
+        return 0;
+    }
+    while ((n = fread(buf, 1, sizeof buf, a)) > 0) {
+        ok &= fwrite(buf, 1, n, b) == n;
+    }
+    fclose(a);
+    fclose(b);
+    return ok;
+}
+
+/* the clip in memory to <technique>.clip (its first cleaning: the file as it was kept as <technique>.orig.clip) */
+static void edit_save(void) {
+    char path[700], orig[700], text[800];
+    FILE *fp;
+    edit_path(path, sizeof path, ".clip");
+    edit_path(orig, sizeof orig, ".orig.clip");
+    mkdir_one(path); /* (no-op on a file path: the folder) */
+    {
+        char dir[700];
+        clips_dir(dir, sizeof dir);
+        mkdir_one(dir);
+    }
+    fp = fopen(orig, "rb");
+    if (fp != NULL) {
+        fclose(fp);
+    } else {
+        file_copy(path, orig); /* (none when the page played the built-in clip: nothing to keep) */
+    }
+    fp = fopen(path, "wb");
+    if (fp == NULL || fwrite(sEditHead, 1, CLIP_HEAD, fp) != CLIP_HEAD || fwrite(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
+        fwrite(sTicks, (size_t)tick_size(), (size_t)sH.ticks, fp) != (size_t)sH.ticks) {
+        snprintf(text, sizeof text, "cleaning: the clip could not be saved to \"%s\"", path);
+    } else {
+        snprintf(text, sizeof text, "cleaning: the clip saved to \"%s\" (before the first cleaning: \"%s\")", path, orig);
+    }
+    if (fp != NULL) {
+        fclose(fp);
+    }
+    fprintf(stderr, "trainer: %s\n", text);
+}
+
+/* at the tick's top (game thread): the page's cleaning asks */
+static void edit_take(void) {
+    EditRow rows[256];
+    int op = sEditOp, n, f, t;
+    sEditOp = 0;
+    if (op == 0 || sMode != SC_WATCH || !sSnapTaken || gPortResim) {
+        return;
+    }
+    if (op == 1) {
+        f = edit_fighter(sEditSide);
+        n = edit_rows(f, rows, 256);
+        if (sEditCur < 0 || sEditCur >= n) {
+            return;
+        }
+        for (t = rows[sEditCur].from; t < rows[sEditCur].from + rows[sEditCur].len && t < sH.ticks; t++) {
+            unsigned char *x = tick_at(t) + CLIP_TICKHEAD + f * CLIP_REC;
+            wr32(x, rd32(x) & ~rows[sEditCur].combo);
+            if (x[6] & 8) {
+                wr32(x + 8, rd32(x + 8) & ~rows[sEditCur].combo);
+            }
+            if (rows[sEditCur].combo & sEditDirs) { /* (a direction: the stick let go too) */
+                x[4] = x[5] = 0x7F;
+                x[12] = x[13] = 0x7F;
+            }
+        }
+        fprintf(stderr, "trainer: cleaning: fighter %d's press at clip tick %d (%d ticks, buttons %08X) removed\n", f,
+                rows[sEditCur].from, rows[sEditCur].len, rows[sEditCur].combo);
+        if (sEditCur >= n - 1 && sEditCur > 0) {
+            sEditCur--;
+        }
+    } else { /* undo all: the clip as before any cleaning */
+        char path[700], orig[700];
+        int ok;
+        edit_path(path, sizeof path, ".clip");
+        edit_path(orig, sizeof orig, ".orig.clip");
+        if (file_copy(orig, path)) {
+            remove(orig);
+            ok = clip_read(path);
+        } else { /* (no kept file: the built-in clip; the player's copy goes) */
+            int i;
+            remove(path);
+            for (i = 0; i < gBt3TrainerClipCount && (sMenuTech == NULL || strcmp(gBt3TrainerClips[i].id, sMenuTech) != 0); i++) {
+            }
+            ok = i < gBt3TrainerClipCount && clip_parse(sPath, gBt3TrainerClips[i].data, (long)gBt3TrainerClips[i].size);
+        }
+        sEditCur = 0;
+        sEditRebase = 0;
+        fprintf(stderr, "trainer: cleaning: undone (the clip as before any cleaning%s)\n", ok ? "" : ": NOT read back");
+        if (!ok) {
+            return;
+        }
+        sWant = SC_WATCH;
+        sWantForce = 1;
+        return;
+    }
+    edit_save();
+    sEditRebase = 2;
+    sWant = SC_WATCH; /* (the loop again from its start, with the cleaned clip) */
+    sWantForce = 1;
+}
+
+/* 1 only with BT3_TRAINER_CLEAN=1 (the clip cleaning tool's launcher, for the clips' author): the user, "esto es solo para
+   limpiar las grabaciones, no es algo que deba quedar en el juego": without it R1 does nothing on the page and nothing of
+   the cleaning is shown; no menu has an entry for it. */
+int Bt3Trainer_CleanTool(void) {
+    static int on = -1;
+    if (on < 0) {
+        on = getenv("BT3_TRAINER_CLEAN") != NULL && atoi(getenv("BT3_TRAINER_CLEAN")) == 1;
+    }
+    return on;
+}
+
+/* the page (port_trainpage.c, game thread) */
+void Bt3Trainer_EditMask(unsigned mask, unsigned dirs) {
+    sEditMask = mask;
+    sEditDirs = dirs;
+}
+int Bt3Trainer_EditState(int *side, int *cur) {
+    if (side != NULL) {
+        *side = sEditSide;
+    }
+    if (cur != NULL) {
+        *cur = sEditCur;
+    }
+    return sEditOn && Bt3Trainer_CleanTool() && sMode == SC_WATCH && sMenuPage;
+}
+/* row i of the list of side (0 = the student): 1 and its buttons / clip tick / length, 0 past the list */
+int Bt3Trainer_EditRow(int side, int i, unsigned *combo, int *from, int *len) {
+    static EditRow rows[256];
+    int n = edit_rows(edit_fighter(side), rows, 256);
+    if (i < 0) {
+        return n;
+    }
+    if (i >= n) {
+        return 0;
+    }
+    *combo = rows[i].combo;
+    *from = rows[i].from;
+    *len = rows[i].len;
+    return 1;
 }
 
 /* The recording's marks at this tick's top: 1 = the loop starts here (its start conditions are put now). The marks are
@@ -1413,6 +1639,7 @@ void Bt3Trainer_LoopTop(void) {
         snprintf(text0, sizeof text0, "page: Triangle at clip tick %d: back to the technique list", t);
         sc_say(text0);
     }
+    edit_take(); /* (part 249) the page's cleaning: a press removed / undone, then the loop again (sWant below) */
     if (sWant != 0 && sSnapTaken && !gPortResim && (sMode == SC_WATCH || sMode == SC_TRY)) {
         int to = sWant;
         sWant = 0;
@@ -1475,6 +1702,10 @@ void Bt3Trainer_LoopTop(void) {
     }
     if (sMode == SC_WATCH && !gPortResim && sSnapTaken && t >= sH.loopStart && t < sH.ticks) {
         uint32_t want = rd32(tick_at(t)), now = Bt3TtRec_TickChecksum();
+        if (sEditRebase == 1) { /* (part 249) the first cycle after a cleaning: its ticks' checksums are the clip's new ones */
+            wr32(tick_at(t), now);
+            want = now;
+        }
         if (now == want) {
             sOk++;
         } else if (sOosAt < 0) {
@@ -1838,9 +2069,7 @@ const char *Bt3Trainer_PageTech(void) {
    menu with BT3_TRAINER_MODE=rec). Bt3Trainer_MenuScenario(NULL) after the fight (PortTrn_AfterBattle): everything off.
    Returns 1 when the page will show. Nothing here is game state: the clip and the mode are set before the fight; the
    mode then changes only through a restart of the loop (Bt3Trainer_LoopTop, never while frames are re-run). */
-typedef struct { const char *id; const unsigned char *data; unsigned size; } Bt3TrainerClip;
-extern const Bt3TrainerClip gBt3TrainerClips[];
-extern const int gBt3TrainerClipCount;
+/* (the built-in clips' table: declared above, part 249) */
 
 static void sc_reset(void) {
     free(sTicks);
@@ -1865,6 +2094,7 @@ static void sc_reset(void) {
     sHideShown = 0;
     sMenuOn = sMenuPage = 0;
     sMenuTech = NULL;
+    sEditOn = sEditOp = sEditRebase = 0; /* (part 249) */
 }
 
 int Bt3Trainer_MenuScenario(const char *id) {
@@ -1957,6 +2187,11 @@ int Bt3Trainer_MenuScenario(const char *id) {
 #define RAW_CROSS 0x4000
 #define RAW_SQUARE 0x8000 /* (part 247) */
 #define RAW_CIRCLE 0x2000 /* (part 248) */
+#define RAW_UP 0x10 /* (part 249: the cleaning list) */
+#define RAW_RIGHT 0x20
+#define RAW_DOWN 0x40
+#define RAW_LEFT 0x80
+#define RAW_R1 0x800
 /* (part 248) the page's replay speed in percent (100, 50, 25), for its prompt */
 int Bt3Trainer_PageSpeed(void) {
     return sSlow;
@@ -1978,6 +2213,33 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
     if (sMenuPage && socket == 0 && !gPortResim) {
         unsigned int now = ~((unsigned int)data[0] | (unsigned int)data[1] << 8) & 0xFFFFu, edge = now & ~prev;
         prev = now;
+        if (sMode == SC_WATCH && sEditOn) { /* (part 249) the cleaning list: its own buttons, nothing else of the page */
+            int n = Bt3Trainer_EditRow(sEditSide, -1, NULL, NULL, NULL);
+            if (edge & RAW_TRIANGLE) {
+                sEditOn = 0;
+                PortSe_PlayUi(2);
+            } else if ((edge & RAW_CROSS) && n > 0 && sEditOp == 0) {
+                sEditOp = 1;
+                PortSe_PlayUi(1);
+            } else if ((edge & RAW_SQUARE) && sEditOp == 0) {
+                sEditOp = 2;
+                PortSe_PlayUi(1);
+            } else if (edge & RAW_UP) {
+                sEditCur = sEditCur > 0 ? sEditCur - 1 : 0;
+            } else if (edge & RAW_DOWN) {
+                sEditCur = sEditCur < n - 1 ? sEditCur + 1 : (n > 0 ? n - 1 : 0);
+            } else if ((edge & (RAW_LEFT | RAW_RIGHT)) && Bt3Trainer_EditRow(1 - sEditSide, -1, NULL, NULL, NULL) > 0) {
+                sEditSide = 1 - sEditSide; /* (the other fighter's presses) */
+                sEditCur = 0;
+            }
+            edge = 0;
+        } else if (sMode == SC_WATCH && (edge & RAW_R1) && sSnapTaken && Bt3Trainer_CleanTool()) {
+            sEditOn = 1; /* (part 249) R1: the cleaning list, the student's presses first */
+            sEditSide = 0;
+            sEditCur = 0;
+            PortSe_PlayUi(1);
+            edge = 0;
+        }
         if (sMode == SC_WATCH && (edge & RAW_TRIANGLE)) {
             if (!sWantExit) {
                 PortSe_PlayUi(2); /* (part 226: the game's "back" sound, as the training list's Triangle) */
