@@ -1,0 +1,2 @@
+# the end-to-end script runs under bash in a Linux container: keep LF on Windows checkouts
+*.sh text eol=lf

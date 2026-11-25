@@ -1,0 +1,15 @@
+{
+  "name": "relay-probe",
+  "private": true,
+  "type": "module",
+  "description": "Tag Team part 263 (R0): measures Cloudflare Realtime TURN (hairpin) and Worker latency. See README.md.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.168.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
