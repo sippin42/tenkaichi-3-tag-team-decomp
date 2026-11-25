@@ -1689,8 +1689,17 @@ void Bt3Trainer_SetSlow(int percent) {
 
 /* WATCH's slow motion: the blanks' pace only (presentation; every step of the game is computed as always). */
 static int box_asked(void);
+/* (part 245) 1 while a clip's lead-in (what was recorded before the loop's start mark: the positioning, the fight's intro)
+   runs before its loop's first start: hidden and fast on the technique's page (WATCH, part 220) and now in the practice
+   too. The user, TRY of his clip: "no hace nada, se queda todo quieto": its 2438-tick lead-in (81 s of his positioning)
+   played at normal pace in front of him with his pad unused (the clip drives both fighters until the loop), so for a
+   minute and a half nothing answered him. The practice entered from the page starts after the page's loop start: no
+   change there. Presentation only (the blanks' pace and which pictures are shown). */
+static int lead_hidden(void) {
+    return !sSnapTaken && ((sMode == SC_WATCH && box_asked()) || sMode == SC_TRY);
+}
 int PortTrainer_SpeedPercent(void) {
-    if (sMode == SC_WATCH && box_asked() && !sSnapTaken) { /* (= Bt3Trainer_PageHidden, read without parsing: any thread) */
+    if (lead_hidden()) { /* (= Bt3Trainer_PageHidden, read without parsing: any thread; part 245: TRY too) */
         return PAGE_FAST; /* (part 220: the page's hidden lead-in runs fast: the loop shows sooner) */
     }
     return sMode == SC_WATCH ? sSlow : 100;
@@ -1776,6 +1785,9 @@ int PortTrainer_Quiet(void) {
     if (sMenuPage) { /* (part 222) the menu's page: set before the fight (its music too); silent in WATCH only, TRY sounds */
         return sMode == SC_WATCH && sChecked >= 0;
     }
+    if (sScInit && sMode == SC_TRY && !sSnapTaken && sChecked >= 0) { /* (part 245) TRY's hidden fast lead-in: no sound */
+        return 1;
+    }
     return q && (!sScInit || sMode == SC_WATCH) && sChecked >= 0 && !Port_NetActive() && !Port_NetSession();
 }
 
@@ -1784,7 +1796,7 @@ int PortTrainer_Quiet(void) {
    recorded or shown after the page's first one, so nothing of the lead-in is seen and it runs as fast as the game can
    compute it; the first picture after the loop start is shown again. Presentation only (the renderer's own skip). */
 int PortTrainer_HideFrame(void) {
-    if (!(sMode == SC_WATCH && box_asked() && !sSnapTaken)) {
+    if (!lead_hidden()) {
         return 0;
     }
     if (!sHideShown) {
