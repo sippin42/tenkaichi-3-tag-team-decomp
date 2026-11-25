@@ -2499,14 +2499,17 @@ int MenuText_MapGlyph(int tbp, int cbp, int width, int height,
 /* Tenkaichi Budokai Online (src/menu/port_tbo.c, gs/tbo_text.c) writes its lines with the fonts of this list: its
    headings and buttons with the Menu font, its talk box with the Dialogue / UI font, and with a setting on
    "Original" with the first font of fonts.tsv for that use (any font of the list if none is for it). Each of the
-   two kinds keeps its own copy of its font, opened when first needed and again when the setting changes. */
-static Face sLineFace[2];
-static int sLineChoice[2];       /* the font in sLineFace (0: none) */
+   two kinds keeps its own copy of its font, opened when first needed and again when the setting changes. (part 238)
+   Kind 2: the Battle font (F1 > UI; on "Original" the first Battle font of fonts.tsv, Anton): the online fight HUD's
+   players' names and FT score (port/src/bt3_hudinfo.c, through gs/tbo_text.c kind 8). */
+static Face sLineFace[3];
+static int sLineChoice[3];       /* the font in sLineFace (0: none) */
 static uint32_t sLineGeneration; /* changes when one of the two changes */
+static int sLineBattleUsed;       /* (part 238) kind 2 was asked for: its font is followed too */
 
 static int line_choice(int kind) {
-    int choice = kind == 0 ? sFontChoice : sSharedChoice, i;
-    int role = kind == 0 ? FONT_MENU : FONT_DIALOGUE;
+    int choice = kind == 0 ? sFontChoice : kind == 1 ? sSharedChoice : sBattleChoice, i;
+    int role = kind == 0 ? FONT_MENU : kind == 1 ? FONT_DIALOGUE : FONT_BATTLE;
     menu_text_fonts();
     if (kind == 0 && choice == 0 && sBootAwaitLanguage && sWantedId != 0) choice = font_by_id(sWantedId);
     /* (the PC screens' lines are drawn by stb_truetype: never a bitmap sheet font) */
@@ -2616,6 +2619,7 @@ uint32_t MenuText_LineGeneration(void) {
     pthread_mutex_lock(&sLock);
     line_face(0);
     line_face(1);
+    if (sLineBattleUsed) { line_face(2); } /* (part 238: only once the HUD's names asked for it) */
     r = sLineGeneration;
     pthread_mutex_unlock(&sLock);
     return r;
@@ -2623,7 +2627,8 @@ uint32_t MenuText_LineGeneration(void) {
 
 int MenuText_LineMeasure(int kind, const char *text, int cap, int pad, int *w, int *h, int *base) {
     int r;
-    if (kind < 0 || kind > 1) { return 0; }
+    if (kind < 0 || kind > 2) { return 0; }
+    if (kind == 2) { sLineBattleUsed = 1; }
     pthread_mutex_lock(&sLock);
     r = line_layout(kind, text, cap, pad, NULL, w, h, base);
     pthread_mutex_unlock(&sLock);
@@ -2632,7 +2637,8 @@ int MenuText_LineMeasure(int kind, const char *text, int cap, int pad, int *w, i
 
 uint8_t *MenuText_LineRender(int kind, const char *text, int cap, int pad, int *w, int *h, int *base) {
     uint8_t *px = NULL;
-    if (kind < 0 || kind > 1) { return NULL; }
+    if (kind < 0 || kind > 2) { return NULL; }
+    if (kind == 2) { sLineBattleUsed = 1; }
     pthread_mutex_lock(&sLock);
     if (line_layout(kind, text, cap, pad, &px, w, h, base) == 0) {
         free(px);

@@ -188,6 +188,15 @@ void HudNode_Update(HudNode *node) {
 #define PORT_HUD_COMBO_BEGIN 0x76
 #define PORT_HUD_COMBO_END 0x77
 extern void Port_GsMarker(s32 effect);
+/* (part 238) the online fight HUD's names and series score (port/src/bt3_hudinfo.c) */
+extern int Bt3HudInfo_Wanted(void);
+extern void Bt3HudInfo_Gauge(int place, int f, float away);
+extern void Bt3HudInfo_Timer(int left);
+extern void Bt3HudInfo_SetMini(int on);
+extern void Bt3HudInfo_Begin(void);
+extern void Bt3HudInfo_Flush(void);
+extern s32 HudGauge_PortSide(f32 *away); /* hud_b.c */
+s32 Hud_PortSideFighter(s32 side);       /* (below) */
 
 /* Phase 1 sub-step 6 (PHASE1_PLAN.md): the Tag Team quadrant HUD. With 4 views in quadrants each quadrant gets the
    whole battle HUD (both gauge panels, team panel, timer, prompts, combo) shrunk into it: x' = ox + s * x,
@@ -297,6 +306,18 @@ void HudNode_Draw(HudNode *node, s32 mirror) {
     }
     if (node == gHud->timer) {
         Port_GsMarker(PORT_HUD_TIMER_END);
+    }
+    if ((node == gHud->gauge || node == gHud->timer) && Bt3HudInfo_Wanted()) {
+        /* (part 238) the online fight HUD: the panel's player name / the series score under the timer, queued in this
+           place's transform and drawn at the end of Hud_Draw (port/src/bt3_hudinfo.c; draw only, reads the game) */
+        extern int Port_HudSwap(void);
+        if (node == gHud->gauge) {
+            f32 away;
+            s32 side = HudGauge_PortSide(&away);
+            Bt3HudInfo_Gauge(side ^ Port_HudSwap(), Hud_PortSideFighter(side), away);
+        } else {
+            Bt3HudInfo_Timer(Hud_PortSideFighter(Port_HudSwap()));
+        }
     }
     if (node == gHud->combo) {
         Port_GsMarker(PORT_HUD_COMBO_END);
@@ -1416,7 +1437,9 @@ static void Hud_PortPhudDrawFor(s32 b, s32 o, s32 view) {
     Hud_PortMarker2D(PORT_2D_LEFT);
     gPortHudAlpha = sPortPhudAlpha * 128 / 100;
     HudGfx_ClearAlpha();
+    Bt3HudInfo_SetMini(1); /* (part 238: its teammate's name, small) */
     HudNode_Draw(gHud->gauge, 0);
+    Bt3HudInfo_SetMini(0);
     gPortHudAlpha = 128;
     Hud_PortQuadEnd();
     sPortHudDrawBank = 0;
@@ -1537,6 +1560,7 @@ notice:
 void Hud_Draw(void) {
 #ifdef PORT
     sPortHudTicked = 0;
+    Bt3HudInfo_Begin(); /* (part 238) */
 #endif
     Vu0Cur_ResetStack();
     Vu0Cur_LoadIdentity();
@@ -1787,6 +1811,7 @@ void Hud_Draw(void) {
 
         PortTbo_SparSign();
     }
+    Bt3HudInfo_Flush(); /* (part 238: the names and the series score queued by the parts above, over the HUD) */
 #endif
     Hud_ClearTexMarks();
 }

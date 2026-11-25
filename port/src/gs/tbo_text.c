@@ -24,6 +24,9 @@
 
 #define TEXT_MAX 128
 #define IDLE_MS 1000 /* a line not asked for that long gives its place to another */
+/* (part 238) kind 8: a line in the Battle font (menu_text.c line kind 2), filled + outlined as kinds 0 / 1, never
+   translated: the online fight HUD's players' names and FT score (port/src/bt3_hudinfo.c) */
+#define TBO_KIND_BATTLE 8
 
 typedef struct {
     char text[TEXT_MAX];
@@ -40,8 +43,8 @@ static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The size the letters are drawn at, by kind (capitals, in pixels: the screens show them smaller, from smaller
    copies), and the outline's thickness: as the letter sheet had it, about a 16th of the capitals. */
-static int line_cap(int kind) { return kind == 0 ? 80 : 48; }
-static int line_outline(int kind) { return kind == 0 ? 5 : 3; }
+static int line_cap(int kind) { return kind == 0 || kind == TBO_KIND_BATTLE ? 80 : 48; }
+static int line_outline(int kind) { return kind == TBO_KIND_BATTLE ? 9 : kind == 0 ? 5 : 3; }
 
 static int line_measure(TboLine *l, uint32_t generation) {
     l->generation = generation;
@@ -59,7 +62,7 @@ static int line_measure(TboLine *l, uint32_t generation) {
         l->advance = MenuText_TtHeadingMeasure(l->text, &l->cap, &l->w, &l->h, &l->base, &l->pad);
         return l->advance > 0;
     }
-    if (l->kind >= 3) { /* (part 120b) the Tag Team menu's lines, as the duel menu's labels (kind 3, 4 chosen) */
+    if (l->kind >= 3 && l->kind != TBO_KIND_BATTLE) { /* (part 120b) the Tag Team menu's lines, as the duel menu's labels (kind 3, 4 chosen) */
         l->outline = 0;
         l->advance = MenuText_LabelMeasure(l->text, l->kind - 3, &l->cap, &l->w, &l->h, &l->base, &l->pad);
         return l->advance > 0;
@@ -67,7 +70,7 @@ static int line_measure(TboLine *l, uint32_t generation) {
     l->cap = line_cap(l->kind);
     l->outline = line_outline(l->kind);
     l->pad = l->outline + 2;
-    l->advance = MenuText_LineMeasure(l->kind, l->text, l->cap, l->pad, &l->w, &l->h, &l->base);
+    l->advance = MenuText_LineMeasure(l->kind == TBO_KIND_BATTLE ? 2 : l->kind, l->text, l->cap, l->pad, &l->w, &l->h, &l->base);
     return l->advance > 0;
 }
 
@@ -77,10 +80,10 @@ int PortTbo_TextId(const char *text, int kind) {
     uint64_t now = SDL_GetTicks();
     int i, spare = -1, id = -1;
 
-    if (text == NULL || text[0] == '\0' || kind < 0 || kind > 7) { /* (3, 4: the Tag Team menu's labels, part 120b; 5 its headings, 120c; 6, 7 time values, 148) */
+    if (text == NULL || text[0] == '\0' || kind < 0 || kind > TBO_KIND_BATTLE) { /* (3, 4: the Tag Team menu's labels, part 120b; 5 its headings, 120c; 6, 7 time values, 148; 8 the Battle font, 238) */
         return -1;
     }
-    {   /* a line of the menu in the chosen language (translations/port/<language>.json; as it is without one), here
+    if (kind != TBO_KIND_BATTLE) {   /* (part 238: a player's name is never translated) a line of the menu in the chosen language (translations/port/<language>.json; as it is without one), here
            where each is drawn and measured, so the two always agree */
         const char *t = MenuTranslation_Line(text);
         if (t != NULL) {
@@ -183,7 +186,7 @@ uint32_t *TboText_Pixels(uint32_t id, uint32_t *version, uint32_t *w, uint32_t *
     if (l.version == 0 || l.advance <= 0) {
         return NULL;
     }
-    if (l.kind == 2 || l.kind >= 3) {
+    if (l.kind == 2 || (l.kind >= 3 && l.kind != TBO_KIND_BATTLE)) {
         px = (uint32_t *)(void *)(l.kind == 2 ? MenuText_HeadingRender(l.text, &lw, &lh) :
                                   l.kind == 5 ? MenuText_TtHeadingRender(l.text, &lw, &lh) : MenuText_LabelRender(l.text, l.kind - 3, &lw, &lh));
         if (px != NULL && (lw != l.w || lh != l.h)) {
@@ -194,7 +197,7 @@ uint32_t *TboText_Pixels(uint32_t id, uint32_t *version, uint32_t *w, uint32_t *
         *h = (uint32_t)lh;
         return px;
     }
-    cov = MenuText_LineRender(l.kind, l.text, l.cap, l.pad, &lw, &lh, &lb);
+    cov = MenuText_LineRender(l.kind == TBO_KIND_BATTLE ? 2 : l.kind, l.text, l.cap, l.pad, &lw, &lh, &lb);
     if (cov == NULL) {
         return NULL;
     }

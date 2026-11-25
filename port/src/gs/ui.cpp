@@ -3895,8 +3895,8 @@ static bool frame_build(void) {
     bool songOn = gUiSongReady != 0 && gUiSongIdx >= 0 && gUiSongIdx < PortSongs_Count(); // (the same for an added song)
     bool overlay = nameOn || songOn;
     bool meter = sReady && meter_on();
-    // the players' names under the gauges of an online fight
-    bool names = sReady && Port_NetActive() && BtlChar_FindByObjId(0) != NULL && (Port_NetName(0)[0] != '\0' || Port_NetName(1)[0] != '\0');
+    // (part 238) the players' names of an online fight are drawn in the fight's own HUD now, in the game's style (Battle
+    // font, the HUD's colours: port/src/bt3_hudinfo.c), no longer here
     bool bars = sReady && bars_on();
     bool online = sReady && Port_NetActive() && PortChat_Enabled() && !Port_NetSpectating(); // (a spectator has no one to talk to)
     if (sChat && !online) { // (the match ended while a line was typed)
@@ -3940,7 +3940,7 @@ static bool frame_build(void) {
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !names && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
@@ -4002,36 +4002,6 @@ static bool frame_build(void) {
     }
     if (chat) {
         chat_draw();
-    }
-    if (names && GsDraw_HudShown() && gUiPresentW > 0 && gUiPresentH > 0) { // (with the HUD: not over an intro)
-        // Under each side's health bar (the game's 512 x 448 page: the bars end at about y 50). The left place is
-        // side 0's, or this player's own side when the HUD's sides are swapped.
-        ImDrawList *dl = ImGui::GetBackgroundDrawList();
-        float sx = (float)gUiPresentW / 512.0f, sy = (float)gUiPresentH / 448.0f;
-        float size = 15.0f * sy;
-        ImFont *font = ImGui::GetFont();
-        for (int place = 0; place < 2; place++) {
-            const char *text = Port_NetName(place ^ Port_HudSwap());
-            if (text[0] == '\0') {
-                continue;
-            }
-            ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
-            // 106 of the HUD's own pixels in from its outer edge: clear of the panel of a team's waiting fighters,
-            // which reaches to about 100 (the name sat on it at 62: reported). The HUD is narrowed in a wide
-            // picture and sits at the edges or about the middle (gs_draw.c), and the name goes with it.
-            float narrow = Port_IsWide() ? 1333.333f / (float)Port_AspectMilli() : 1.0f;
-            float in = Port_HudLayout() == 2 ? 256.0f + (106.0f - 256.0f) * narrow : 106.0f * narrow;
-            float x = place == 0 ? (float)gUiPresentX + in * sx : (float)gUiPresentX + (512.0f - in) * sx - ts.x;
-            float y = (float)gUiPresentY + 56.0f * sy;
-            for (int ox = -1; ox <= 1; ox++) {
-                for (int oy = -1; oy <= 1; oy++) {
-                    if (ox != 0 || oy != 0) {
-                        dl->AddText(font, size, ImVec2(x + (float)ox * 1.5f, y + (float)oy * 1.5f), IM_COL32(0, 0, 0, 220), text);
-                    }
-                }
-            }
-            dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 255, 255, 255), text);
-        }
     }
     if (banner) { // the start of an online match (Port_UiBanner): in the middle, large, outlined
         ImGuiIO &io = ImGui::GetIO();

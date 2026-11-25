@@ -1787,4 +1787,15 @@ void *HudGauge_PortWork(u32 *size) {
     *size = sizeof(HudBWork);
     return gHudGauge;
 }
+
+/* (part 238, the online fight HUD: port/src/bt3_hudinfo.c) the side the gauge part draws now, and how far its panel is
+   slid away (0 on screen .. 1 away: the whole part's slide plus the side's own), so a name follows its panel. Reads only. */
+s32 HudGauge_PortSide(f32 *away) {
+    if (gHudGauge == NULL) {
+        *away = 1.0f;
+        return 0;
+    }
+    *away = gHudGauge->slideAll.value + gHudGauge->slide[gHudGauge->side & 1].value;
+    return gHudGauge->side;
+}
 #endif
