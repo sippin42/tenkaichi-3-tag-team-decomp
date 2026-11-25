@@ -63,6 +63,7 @@ extern int gPortResim;
 extern int Port_NetActive(void), Port_NetSession(void);
 extern int BtlChar_GetFrame(void);
 extern int BtlChar_GetCount(void);
+extern int BtlChar_PortRecCtrl(int i); /* (part 240) btl_char_mgr.c: 0x100 = the fighter takes the game's injected (CPU) input */
 extern void *BtlChar_Get(int i);
 extern int BtlChar_TestFlag(void *chr, int n);
 extern int BtlChar_IsFrozen(void *chr);
@@ -956,6 +957,36 @@ static void gens_put(const unsigned char *p) {
     }
 }
 
+/* (part 240, testing) BT3_TRAINER_POSLOG=1: both fighters' positions (x y z, tenths), action and HP at the loop's first
+   tick (every cycle / retry / pass); =2 also every tick from the fight's first. Reads only, to stderr. */
+static int poslog_level(void) {
+    static int lv = -1;
+    if (lv < 0) {
+        lv = getenv("BT3_TRAINER_POSLOG") != NULL ? atoi(getenv("BT3_TRAINER_POSLOG")) : 0;
+    }
+    return lv;
+}
+static void poslog(const char *what, int t) {
+    extern void BtlCharApi_GetBasePos(int objId, void *out);
+    extern int BtlCharApi_GetAction(int objId);
+    extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
+    struct { float x, y, z, w; } v;
+    char text[240];
+    int f, n = BtlChar_GetCount() < 2 ? BtlChar_GetCount() : 2, len;
+    extern uint32_t BtlChars_PortRecRand(void);
+    extern int BtlMember_PortTotalHealth(void *chr);
+    len = snprintf(text, sizeof text, "poslog %s %s tick %d frame %d pass %d rr %08X chk %08X hp %d %d:", what, mode_name(), t,
+                   BtlChar_GetFrame(), sRecPass, BtlChars_PortRecRand(), Bt3TtRec_TickChecksum(),
+                   BtlMember_PortTotalHealth(BtlChar_Get(0)), BtlMember_PortTotalHealth(BtlChar_Get(1)));
+    for (f = 0; f < n; f++) {
+        int o = Bt3TagTeam_GetRealObjId(f);
+        BtlCharApi_GetBasePos(o, &v);
+        len += snprintf(text + len, sizeof text - (size_t)len, " f%d %d %d %d act %X", f, (int)(v.x * 10.0f), (int)(v.y * 10.0f),
+                        (int)(v.z * 10.0f), BtlCharApi_GetAction(o));
+    }
+    fprintf(stderr, "%s\n", text);
+}
+
 /* ---- the snapshot ---- */
 static int snap_save(void) {
     size_t sz[5], gsBytes;
@@ -1274,7 +1305,7 @@ void Bt3Trainer_LoopTop(void) {
                 sRecRetryKey = 0;
                 sRecEnd = -1;
                 sRecFirst = sPosCtl = sRecFirstEnv; /* (part 236) each fight starts with BT3_TRAINER_FIRST's fighter on the pad */
-                sPosSwitchKey = 0;
+                /* (part 240: F6 presses during the intro are kept: they switch at this first tick) */
                 if (sRecTechEnv < 0) {
                     sH.tech = sOn == 1 ? sTech : -1;
                 }
@@ -1295,6 +1326,9 @@ void Bt3Trainer_LoopTop(void) {
     }
     t = s->tick;
     sShowTick = t;
+    if ((poslog_level() >= 2 || (poslog_level() >= 1 && t == 0)) && !gPortResim) {
+        poslog("tick", t);
+    }
     if (sMode == SC_REC) {
         /* (part 234) F7 after the start mark: the loop's start again, what was recorded since is written over (the
            clip keeps only the take that is saved); F8 after pass 1: the same, for pass 2 */
@@ -1325,6 +1359,9 @@ void Bt3Trainer_LoopTop(void) {
             if (!gPortResim && snap_save()) { /* (part 234) the loop's start kept, for F7 and pass 2 */
                 after_load();
             }
+        }
+        if (poslog_level() >= 1 && !gPortResim && t == sRecStart) {
+            poslog("loopstart", t);
         }
         if (!gPortResim && !sRecDone && sH.fighters >= 2) {
             if (t >= sRecCap) {
@@ -1411,6 +1448,28 @@ void Bt3Trainer_LoopTop(void) {
                 cycle_begin();
             }
         }
+        if (poslog_level() >= 1 && !gPortResim) {
+            poslog("loopstart", t);
+        }
+    }
+    if (poslog_level() >= 1 && !gPortResim && !sSnapTaken && t < sH.loopStart && t < sH.ticks) {
+        static int leadOos = -1, leadOk;
+        uint32_t want = rd32(tick_at(t)), now = Bt3TtRec_TickChecksum();
+        if (t == 0) {
+            leadOos = -1;
+            leadOk = 0;
+        }
+        if (now == want) {
+            leadOk++;
+        } else if (leadOos < 0) {
+            leadOos = t;
+            fprintf(stderr, "poslog lead-in OUT OF SYNC at clip tick %d (%d ticks equal before; checksum %08X, the clip's %08X)\n", t, leadOk,
+                    now, want);
+            poslog("lead-oos", t);
+        }
+        if (t == sH.loopStart - 1) {
+            fprintf(stderr, "poslog lead-in: %d of %d ticks equal to the clip's\n", leadOk, sH.loopStart);
+        }
     }
     if (sMode == SC_WATCH && !gPortResim && sSnapTaken && t >= sH.loopStart && t < sH.ticks) {
         uint32_t want = rd32(tick_at(t)), now = Bt3TtRec_TickChecksum();
@@ -1443,6 +1502,17 @@ int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
     Bt3TrainerState *s = &gBt3TrainerState;
     unsigned char *x;
     int phase;
+    /* (part 240) before the clip's first tick (the game's "Ready" / "Fight!" intro: fight frames 0..83) a fighter on a pad
+       already moves (held up: walked; R1: flew up), and a clip starts recording only at its first Fight tick: what the pad
+       did there was never in the clip, so WATCH / TRY replayed the lead-in from another start and the loop began with that
+       fighter elsewhere (the user: his fighter on the ground instead of next to the opponent in the sky). A pad fighter
+       takes no input until the first tick in every scenario mode (the CPUs are left to the game, as recorded). */
+    if (s->tick < 0 && (sMode == SC_REC || sMode == SC_WATCH || sMode == SC_TRY) && f >= 0 && f < CLIP_FIGHTERS &&
+        !(BtlChar_PortRecCtrl(f) & 0x100)) {
+        *buttons = 0;
+        stick[0] = stick[1] = 0x7F;
+        return 1;
+    }
     if ((f == 0 || f == 1) && s->isTick && s->tick >= 0 &&
         ((sMode == SC_REC && rec_ctl() >= 0) || (sMode == SC_TRY && sH.student == 1 && s->tick >= sH.loopStart))) {
         /* (parts 234 / 235) the pad given to another fighter, while recording (pass 1 of the fighter BT3_TRAINER_FIRST
