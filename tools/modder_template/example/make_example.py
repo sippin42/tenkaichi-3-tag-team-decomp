@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """The template's worked example (part 252): a pair of round glasses for the FACE part, modelled on the template's
-numbers (origin = the head's anchor point; the face front is about 0.16 m ahead of it, the eyes a few centimetres above
-it), written as a modder would deliver it: glasses.glb + glasses.png + glasses.json. Made from numbers only.
+numbers (origin = the head's anchor point; the eyes are level with it, the face's surface about 0.13 m ahead of it), written as a modder would deliver it: glasses.glb + glasses.png + glasses.json. Made from numbers only.
 
 Usage: python3 tools/modder_template/example/make_example.py [out_dir]
 Then:  python3 tools/acc_convert.py --check <out_dir>/glasses.json     (and without --check to convert)
@@ -59,13 +58,15 @@ def bar(p0, p1, t, u):
 
 def main(out):
     os.makedirs(out, exist_ok=True)
-    eye_y, front_z, eye_x = 0.035, 0.170, 0.058
+    # (part 258) measured on the reference body: the eyes are level with the head's anchor (0.00..+0.01 m), the face's
+    # surface reaches about +0.13 m in front; they were 3 cm too high (0.035) and the lenses touched the hairline.
+    eye_y, front_z, eye_x, lens = 0.005, 0.145, 0.048, 0.034
     meshes = [
-        ring(-eye_x, eye_y, front_z, 0.040, 0.006, 16, 5, 0.0, 0.5),   # the character's right lens frame (-X)
-        ring(eye_x, eye_y, front_z, 0.040, 0.006, 16, 5, 0.0, 0.5),    # left lens frame (+X)
-        bar((-eye_x + 0.040, eye_y + 0.008, front_z), (eye_x - 0.040, eye_y + 0.008, front_z), 0.008, 0.75),  # bridge
-        bar((-eye_x - 0.044, eye_y, front_z), (-0.150, eye_y + 0.005, 0.010), 0.007, 0.75),  # temples, back to the ears
-        bar((eye_x + 0.044, eye_y, front_z), (0.150, eye_y + 0.005, 0.010), 0.007, 0.75),
+        ring(-eye_x, eye_y, front_z, lens, 0.006, 16, 5, 0.0, 0.5),   # the character's right lens frame (-X)
+        ring(eye_x, eye_y, front_z, lens, 0.006, 16, 5, 0.0, 0.5),    # left lens frame (+X)
+        bar((-eye_x + lens, eye_y + 0.008, front_z), (eye_x - lens, eye_y + 0.008, front_z), 0.008, 0.75),  # bridge
+        bar((-eye_x - lens - 0.004, eye_y, front_z), (-0.125, eye_y + 0.005, 0.010), 0.007, 0.75),  # temples, back to the ears
+        bar((eye_x + lens + 0.004, eye_y, front_z), (0.125, eye_y + 0.005, 0.010), 0.007, 0.75),
     ]
     pos, nrm, uv, idx = [], [], [], []
     for p, n, u, i in meshes:

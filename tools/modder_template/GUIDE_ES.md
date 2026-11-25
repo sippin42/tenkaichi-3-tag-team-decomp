@@ -73,7 +73,10 @@ hasta el techo del pelo).
 | waist | cintura 0x03 | 0; 1,009; 0,061 | −0,30..0,30 / −0,30..0,10 / −0,25..0,25 | 0,60 x 0,40 x 0,50 | cinturones, fajas, bolsitos |
 
   Números útiles (alrededor del ancla de la cabeza): techo de la cabeza +0,198 m, techo del pelo +0,309 m, media anchura
-  de la cabeza 0,166 m, frente de la cara a unos +0,16 m. La espalda del pecho está unos 0,21 m detrás del ancla de la
+  de la cabeza 0,166 m, la cara (medida sobre la propia malla del cuerpo de referencia): los OJOS a la altura del ancla (0,00 a +0,01 m;
+  la línea negra EYES de la plantilla), la boca a unos −0,065 m, el mentón −0,115 m, el nacimiento del pelo
+  +0,085 m, la superficie de la cara hasta unos +0,13 m hacia adelante. Los anteojos van a la altura de los ojos, ~1,5 cm
+  delante de la cara. La espalda del pecho está unos 0,21 m detrás del ancla de la
   espalda. El antebrazo va del codo (0,237 m hacia el cuerpo) al ancla de la muñeca; la mano sigue unos 0,17 m más.
 - **Todos los personajes**: el juego usa la misma pieza en todos. En esta primera versión se dibuja exactamente como en el
   maniquí; una versión siguiente la agranda / achica y mueve por personaje (chicos, grandes, gigantes). Los pelos grandes
@@ -132,11 +135,11 @@ CHECK glasses.json
     strip vertices   484 / 600   OK   (344 triangles in 18 batches)
     drawing chain  24912 / 32768 bytes   OK
     texture        32 x 32 (each side a power of two, 8..256; 128 x 128 recommended)   OK   3 colours (-> 256)
-  size: 0.307 x 0.092 x 0.167 m (X x Y x Z); the face zone allows 0.40 x 0.32 x 0.30 m
-  box around the anchor (m): X -0.153..0.153  Y -0.011..0.081  Z 0.009..0.176
+  size: 0.257 x 0.080 x 0.142 m (X x Y x Z); the face zone allows 0.40 x 0.32 x 0.30 m
+  box around the anchor (m): X -0.128..0.128  Y -0.035..0.045  Z 0.009..0.151
   face zone (m):              X -0.200..0.200  Y -0.120..0.200  Z 0.000..0.300
   zone: inside the face zone
-  falls in: face 100 %, head 100 %, neck 15 %
+  falls in: face 100 %, head 100 %, neck 47 %
 RESULT: ACCEPTED
 ```
 

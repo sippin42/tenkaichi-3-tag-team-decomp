@@ -326,6 +326,18 @@ def anchor(scene, part, axes_len=0.10):
         scene.add("%s (%s)" % (name, part), scene.material(name.split(" = ")[0], col), box(lo, hi))
 
 
+def eye_line(scene):
+    """(part 258) Where the eyes are on the reference body: level with the head's anchor (measured 0.00..+0.01 m), the
+    face's surface reaching about +0.13 m in front. A thin bar in front of the face and the word EYES beside it."""
+    a = ac.ANCHORS["head"]
+    y, z = a[1] + 0.005, a[2] + 0.14
+    m = scene.material("eye line", (0.02, 0.02, 0.02))
+    k = scene.material("ruler", (0.05, 0.05, 0.05))
+    scene.add("EYE LINE (eyes level with the head anchor, +0.005 m; face surface about +0.13 m in front)", m,
+              box((a[0] - 0.11, y - 0.0025, z), (a[0] + 0.11, y + 0.0025, z + 0.004)))
+    scene.add("LABEL eyes", k, text("EYES", (a[0] + 0.12, y + 0.014, z), 0.004))
+
+
 def ruler(scene, x, z, y0, y1, step, label_every, unit, origin_y=0.0, size=0.005):
     """A vertical ruler from y0 to y1 with ticks every `step` m; labels every `label_every` m in `unit` ("M" or "CM"),
     measured from origin_y."""
@@ -370,6 +382,7 @@ def reference_scene():
     for p in ac.PARTS:
         zone(sc, p, solid=True, label=True)
         anchor(sc, p, 0.08)
+    eye_line(sc)
     ruler(sc, 1.05, 0.0, 0.0, 2.0, 0.05, 0.5, "M")
     limits_panel(sc, (-0.95, 2.75, 0.0))
     sc.add("FRONT arrow (the character looks toward +Z)", sc.material("AXIS +Z", (0.15, 0.3, 1.0)),
@@ -386,6 +399,8 @@ def part_scene(part):
     mannequin(sc)
     zone(sc, part, solid=True, label=True)
     anchor(sc, part, 0.10)
+    if part in ("head", "face"):
+        eye_line(sc)
     a = ac.ANCHORS[part]
     zmin, zmax = ac.ZONES[part]
     rx = a[0] + max(zmax[0], 0.0) + 0.12

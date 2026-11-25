@@ -68,7 +68,9 @@ the game. It has the proportions of the game's reference body (Goku (Early): 1.9
 | waist | waist 0x03 | 0, 1.009, 0.061 | −0.30..0.30 / −0.30..0.10 / −0.25..0.25 | 0.60 x 0.40 x 0.50 | belts, sashes, pouches |
 
   Useful numbers (around the head's anchor): top of the head +0.198 m, top of the hair +0.309 m, head half-width 0.166 m,
-  face front about +0.16 m. The back of the chest is about 0.21 m behind the back's anchor. The forearm runs from the elbow
+  the face (from the reference body's own mesh, measured): EYES level with the anchor (0.00 to +0.01 m; the template's
+  black EYES line), mouth about −0.065 m, chin −0.115 m, hairline +0.085 m, face surface up to about +0.13 m in front.
+  Glasses go at eye height, about 1.5 cm in front of the face. The back of the chest is about 0.21 m behind the back's anchor. The forearm runs from the elbow
   (0.237 m toward the body) to the wrist anchor; the hand goes about 0.17 m beyond it.
 - **Every character**: the game uses the same piece on all characters. In this first version it is drawn exactly as on
   the mannequin; a later version scales and moves it per character (small, big, giants). Big hair goes through hats.
@@ -123,11 +125,11 @@ CHECK glasses.json
     strip vertices   484 / 600   OK   (344 triangles in 18 batches)
     drawing chain  24912 / 32768 bytes   OK
     texture        32 x 32 (each side a power of two, 8..256; 128 x 128 recommended)   OK   3 colours (-> 256)
-  size: 0.307 x 0.092 x 0.167 m (X x Y x Z); the face zone allows 0.40 x 0.32 x 0.30 m
-  box around the anchor (m): X -0.153..0.153  Y -0.011..0.081  Z 0.009..0.176
+  size: 0.257 x 0.080 x 0.142 m (X x Y x Z); the face zone allows 0.40 x 0.32 x 0.30 m
+  box around the anchor (m): X -0.128..0.128  Y -0.035..0.045  Z 0.009..0.151
   face zone (m):              X -0.200..0.200  Y -0.120..0.200  Z 0.000..0.300
   zone: inside the face zone
-  falls in: face 100 %, head 100 %, neck 15 %
+  falls in: face 100 %, head 100 %, neck 47 %
 RESULT: ACCEPTED
 ```
 
