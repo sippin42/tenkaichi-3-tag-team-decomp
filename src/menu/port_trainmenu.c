@@ -91,6 +91,11 @@ enum {
     TRN_TX_SUCCESS,
     TRN_TX_EARLY, /* (part 226) */
     TRN_TX_LATE,
+    TRN_TX_REC_TITLE, /* (part 232: the recording mode) */
+    TRN_TX_REC_WAIT,
+    TRN_TX_REC_STARTED,
+    TRN_TX_REC_SAVED,
+    TRN_TX_REC_FAILED,
     TRN_TX_COUNT
 };
 
@@ -138,6 +143,11 @@ static const struct {
     {TRN_TX_SUCCESS, "success", "Success!"},
     {TRN_TX_EARLY, "too_early", "Too early"},
     {TRN_TX_LATE, "too_late", "Too late"},
+    {TRN_TX_REC_TITLE, "rec_title", "Recording"},
+    {TRN_TX_REC_WAIT, "rec_wait", "F8: mark where the loop starts"},
+    {TRN_TX_REC_STARTED, "rec_started", "Loop start marked. F8: mark where it ends"},
+    {TRN_TX_REC_SAVED, "rec_saved", "Clip saved. The technique's page plays it now."},
+    {TRN_TX_REC_FAILED, "rec_failed", "The clip could not be saved."},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in

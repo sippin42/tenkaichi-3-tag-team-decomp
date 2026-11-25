@@ -234,6 +234,26 @@
     "training/too_late": {
       "original": "Too late",
       "text": "Too late"
+    },
+    "training/rec_title": {
+      "original": "Recording",
+      "text": "Recording"
+    },
+    "training/rec_wait": {
+      "original": "F8: mark where the loop starts",
+      "text": "F8: mark where the loop starts"
+    },
+    "training/rec_started": {
+      "original": "Loop start marked. F8: mark where it ends",
+      "text": "Loop start marked. F8: mark where it ends"
+    },
+    "training/rec_saved": {
+      "original": "Clip saved. The technique's page plays it now.",
+      "text": "Clip saved. The technique's page plays it now."
+    },
+    "training/rec_failed": {
+      "original": "The clip could not be saved.",
+      "text": "The clip could not be saved."
     }
   }
 }

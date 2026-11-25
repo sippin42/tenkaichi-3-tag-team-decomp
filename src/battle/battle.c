@@ -584,6 +584,12 @@ void Battle_Loop(void) {
                 PortTrainPage_TryFrame();
             }
         }
+        {   /* (part 232) the recording mode's notice: recording, start marked, saved (drawing only, port_trainpage.c) */
+            extern void PortTrainPage_RecFrame(void);
+            if (!(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE_MENU)) {
+                PortTrainPage_RecFrame();
+            }
+        }
         { extern void Port_ProfMark(int slot); Port_ProfMark(5); }
 #endif
         Gfx_EndFrame(2);

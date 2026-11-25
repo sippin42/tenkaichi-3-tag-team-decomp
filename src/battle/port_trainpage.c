@@ -731,4 +731,66 @@ void PortTrainPage_TryFrame(void) {
     Font_Flush(font);
     gFontIconPortScale = 1.0f;
 }
+
+/* ============================================================================================ the recording mode (part 232) */
+extern int Bt3Trainer_RecState(int *state, int *tick, const char **saved);
+
+/* battle.c Battle_Loop, after the fight's picture, while the fight records a clip (the recording launcher:
+   BT3_TRAINER_MODE=rec with F8): a small window of the pause's skill list at the top left, in the game's font, saying
+   what F8 does now: "Recording / F8: mark where the loop starts", then "Loop start marked. F8: mark where it ends",
+   then for 5 s "Clip saved. The technique's page plays it now." and the file's name (or "could not be saved"). The
+   texts are the training menu's catalog lines (training/rec_*). Drawing only. */
+void PortTrainPage_RecFrame(void) {
+    s32 state = 0, tick = -1, font, x0 = 16, x1 = 300, y0 = 84, y1 = 154; /* (under the HUD's gauges) */
+    const char *saved = NULL, *line;
+    u64 *pkt;
+    u16 *t;
+    if (!Bt3Trainer_RecState(&state, &tick, &saved) || !BtlMenu_PortLive()) {
+        return;
+    }
+    sTpLines = 0;
+    Port_GsMarker(0x13); /* (2D outside the HUD, as the page) */
+    BtlMenu_UploadTex();
+    BtlMenu_BeginDraw(&pkt);
+    BtlMenu_DrawFrame(&pkt, x0, x1, y0, y1, 1);
+    BtlMenu_EndDraw(&pkt);
+    font = Font_GetCmdCount();
+    Font_PushStyle();
+    Font_SetFlags(1);
+    Font_SetAlign(0);
+    Font_SetClip(0, 0, 0x1FF, 0x1BF);
+    Font_SetShadowMode(2);
+    Font_SetScaleXY(0.75f, 0.75f);
+    if (state <= 1) { /* (the title in a recording red, while recording) */
+        Font_SetColorRGBA(0xFF, 0x50, 0x40, 0x80);
+        Font_SetColor2RGBA(0xFF, 0x50, 0x40, 0x80);
+        Font_SetShadowColorRGBA(0x30, 0x08, 0x08, 0x40);
+        t = TpStr(PortTrn_Text("rec_title"), TP_STR);
+        if (t != NULL) {
+            Font_PrintAt(x0 + 14, y0 + 12, t);
+        }
+    }
+    line = PortTrn_Text(state == 0 ? "rec_wait" : state == 1 ? "rec_started" : state == 2 ? "rec_saved" : "rec_failed");
+    Font_SetScaleXY(0.6f, 0.6f);
+    Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
+    Font_SetColor2RGBA(0xFF, 0xFF, 0xFF, 0x80);
+    Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+    TpWrap(line, x0 + 14, state <= 1 ? y0 + 36 : y0 + 14, x1 - x0 - 28, 18);
+    if (state == 2 && saved != NULL) { /* the file's name (its folder: the launcher says it) */
+        const char *base = saved, *p;
+        for (p = saved; *p != 0; p++) {
+            if (*p == '/' || *p == '\\') {
+                base = p + 1;
+            }
+        }
+        Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
+        Font_SetColor2RGBA(0xAA, 0xD7, 0xFF, 0x80);
+        t = TpStr(base, TP_STR);
+        if (t != NULL) {
+            Font_PrintAt(x0 + 14, y1 - 26, t);
+        }
+    }
+    Font_PopStyle();
+    Font_Flush(font);
+}
 #endif

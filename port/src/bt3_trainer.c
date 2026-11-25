@@ -456,6 +456,7 @@ int PortTrainer_Text(char *out, int size) {
  * ================================================================================================================== */
 #include <stdlib.h>
 #include <stdint.h>
+#include <time.h> /* (part 232: the recording mode names its clips by date) */
 
 typedef struct {
     int tick, isTick, sampled[6];
@@ -537,6 +538,11 @@ static volatile int sDevMarks; /* F8 presses not taken yet */
 static int sRecMarkAt[2] = {-1, -1}; /* BT3_TRAINER_REC=<start>:<end> */
 static int sRecStart = -1;     /* rec: the loop start mark (clip tick) */
 static int sRecDone;           /* rec: written */
+/* (part 232, the recording mode) */
+static int sRecTechEnv = -1;   /* rec: BT3_TRAINER's technique (-1: the one the menu chose for the fight) */
+static char sRecSaved[700];    /* rec: the last clip written (its dated file) */
+static volatile uint64_t sRecSavedAt; /* rec: when it was written (or failed), 0 none in this fight */
+static int sRecFailed;         /* rec: the last write failed */
 static int sSlow = 100;        /* WATCH's slow motion, percent */
 static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing; /* (part 219 B0: the box; part 220: read by the pace too) */
 /* the snapshot and the cycles (not game state) */
@@ -762,6 +768,7 @@ static void sc_init(void) {
                 sH.tech = i;
             }
         }
+        sRecTechEnv = sH.tech;
         snprintf(text, sizeof text, "recording clips (%s%s): from the first Fight tick; loop start / end %s",
                  sRulesSet ? "rules from BT3_TRAINER_RULES" : "the fight's own rules", getenv("BT3_TRAINER_START") ? ", BT3_TRAINER_START" : "",
                  sRecMarkAt[1] > 0 ? "from BT3_TRAINER_REC" : "with F8");
@@ -1005,11 +1012,26 @@ static void cycle_end(int t) {
 }
 
 /* ---- recording ---- */
+/* (part 232) the recording mode's folder: <BT3_SAVES or saves>/trainer_clips */
+static void clips_dir(char *out, size_t size) {
+    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
+    snprintf(out, size, "%s/trainer_clips", root);
+}
+static void mkdir_one(const char *path) {
+#ifdef _WIN32
+    extern int _mkdir(const char *);
+    _mkdir(path);
+#else
+    extern int mkdir(const char *, unsigned int);
+    mkdir(path, 0755);
+#endif
+}
+
 static void rec_write(int end) {
     unsigned char h[CLIP_HEAD];
     char path[700], text[800];
     FILE *fp;
-    int f;
+    int f, k, active = 0;
     if (end <= sRecStart || sRecStart < 0) {
         sc_say("clip not written: its end mark is not after its loop start");
         return;
@@ -1017,9 +1039,17 @@ static void rec_write(int end) {
     if (sPath[0] != '\0') {
         snprintf(path, sizeof path, "%s", sPath);
     } else {
-        static int n;
-        const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
-        snprintf(path, sizeof path, "%s/trainer_clip_%02d.clip", root, ++n);
+        /* (part 232, the recording mode) <saves>/trainer_clips/<technique>_<date>-<time>.clip, and the same clip as
+           <saves>/trainer_clips/<technique>.clip: the one the technique's page plays from then on
+           (Bt3Trainer_MenuScenario) */
+        time_t now = time(NULL);
+        struct tm *lt = localtime(&now);
+        clips_dir(path, sizeof path);
+        mkdir_one(path);
+        snprintf(path + strlen(path), sizeof path - strlen(path), "/%s_%04d%02d%02d-%02d%02d%02d.clip",
+                 sH.tech >= 0 ? kTech[sH.tech].id : "clip", lt != NULL ? lt->tm_year + 1900 : 0, lt != NULL ? lt->tm_mon + 1 : 0,
+                 lt != NULL ? lt->tm_mday : 0, lt != NULL ? lt->tm_hour : 0, lt != NULL ? lt->tm_min : 0, lt != NULL ? lt->tm_sec : 0);
+        active = sH.tech >= 0;
     }
     memset(h, 0, sizeof h);
     memcpy(h, CLIP_MAGIC, 8);
@@ -1044,17 +1074,30 @@ static void rec_write(int end) {
     if (sH.tech >= 0) {
         snprintf((char *)h + 192, 16, "%s", kTech[sH.tech].id);
     }
-    fp = fopen(path, "wb");
-    if (fp == NULL || fwrite(h, 1, CLIP_HEAD, fp) != CLIP_HEAD || fwrite(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
-        fwrite(sTicks, (size_t)tick_size(), (size_t)end, fp) != (size_t)end) {
-        snprintf(text, sizeof text, "clip NOT written to \"%s\" (cannot write it)", path);
-        if (fp != NULL) {
-            fclose(fp);
+    for (k = 0; k < 1 + active; k++) {
+        if (k == 1) { /* (part 232) the technique's active clip, beside the dated one */
+            clips_dir(path, sizeof path);
+            snprintf(path + strlen(path), sizeof path - strlen(path), "/%s.clip", kTech[sH.tech].id);
         }
-        sc_say(text);
-        return;
+        fp = fopen(path, "wb");
+        if (fp == NULL || fwrite(h, 1, CLIP_HEAD, fp) != CLIP_HEAD || fwrite(sH.gens, 1, CLIP_GENS, fp) != CLIP_GENS ||
+            fwrite(sTicks, (size_t)tick_size(), (size_t)end, fp) != (size_t)end) {
+            snprintf(text, sizeof text, "clip NOT written to \"%s\" (cannot write it)", path);
+            if (fp != NULL) {
+                fclose(fp);
+            }
+            sc_say(text);
+            sRecFailed = 1;
+            sRecSavedAt = SDL_GetTicksNS() | 1;
+            return;
+        }
+        fclose(fp);
+        if (k == 0) {
+            snprintf(sRecSaved, sizeof sRecSaved, "%s", path);
+        }
     }
-    fclose(fp);
+    sRecFailed = 0;
+    sRecSavedAt = SDL_GetTicksNS() | 1;
     sRecDone = 1;
     snprintf(text, sizeof text, "clip written to \"%s\": %d ticks, loop %d .. %d, %d fighters, validator %s, rules 0x%02X, key %08X",
              path, end, sRecStart, end, sH.fighters, sH.tech >= 0 ? kTech[sH.tech].id : "none", sH.trainRules, sH.key);
@@ -1133,6 +1176,15 @@ void Bt3Trainer_LoopTop(void) {
                 gens_take(sH.gens);
                 sH.startFrame = BtlChar_GetFrame();
                 sH.fighters = BtlChar_GetCount() < CLIP_FIGHTERS ? BtlChar_GetCount() : CLIP_FIGHTERS;
+                /* (part 232, the recording mode) each fight records anew (a run may record many: back to the list and
+                   in again), and the clip's validator is the technique the menu chose when BT3_TRAINER names none */
+                sRecDone = 0;
+                sRecStart = -1;
+                sDevMarks = 0;
+                sRecSavedAt = 0;
+                if (sRecTechEnv < 0) {
+                    sH.tech = sOn == 1 ? sTech : -1;
+                }
             }
         } else {
             gens_put(sH.gens);
@@ -1568,6 +1620,37 @@ int Bt3Trainer_MenuScenario(const char *id) {
             return 0;
         }
     }
+    {   /* (part 232, the recording mode) a clip the player recorded for this technique, <saves>/trainer_clips/<id>.clip,
+           plays instead of the built-in one; a file that cannot be read or is damaged: the built-in one */
+        char path[700];
+        FILE *fp;
+        clips_dir(path, sizeof path);
+        snprintf(path + strlen(path), sizeof path - strlen(path), "/%s.clip", id);
+        fp = fopen(path, "rb");
+        if (fp != NULL) {
+            fclose(fp);
+            for (i = 0; i < gBt3TrainerClipCount && strcmp(gBt3TrainerClips[i].id, id) != 0; i++) {
+            }
+            if (clip_read(path)) {
+                snprintf(sPath, sizeof sPath, "%s", path);
+                sMode = SC_WATCH;
+                sRules = sH.trainRules;
+                sMenuOn = 1;
+                sMenuPage = 1;
+                sMenuTech = i < gBt3TrainerClipCount ? gBt3TrainerClips[i].id : NULL;
+                if (sMenuTech == NULL) {
+                    static char idCopy[32];
+                    snprintf(idCopy, sizeof idCopy, "%s", id);
+                    sMenuTech = idCopy;
+                }
+                snprintf(text, sizeof text, "the menu's technique %s: the player's clip \"%s\" in WATCH on the page (%d ticks, loop from tick %d)",
+                         id, path, sH.ticks, sH.loopStart);
+                sc_say(text);
+                return 1;
+            }
+            sc_reset();
+        }
+    }
     for (i = 0; i < gBt3TrainerClipCount; i++) {
         if (strcmp(gBt3TrainerClips[i].id, id) == 0) {
             break;
@@ -1651,6 +1734,30 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             data[k] = 0;
         }
     }
+}
+
+/* (part 232, the recording mode: battle.c / port_trainpage.c draw its notice) 1 while a fight records a clip:
+   *state 0 = waiting for the loop's start mark (F8), 1 = the start is marked (*tick = its clip tick), 2 = the clip was
+   written (*saved = its file) or 3 = it could not be written, for the 5 s after; then the next recording needs the next
+   fight. Read only. */
+int Bt3Trainer_RecState(int *state, int *tick, const char **saved) {
+    if (sMode != SC_REC || !sDev) {
+        return 0;
+    }
+    if (sRecSavedAt != 0) {
+        if (SDL_GetTicksNS() - sRecSavedAt > 5000000000ull) {
+            return 0;
+        }
+        *state = sRecFailed ? 3 : 2;
+        *saved = sRecSaved;
+        return 1;
+    }
+    if (sRecDone) {
+        return 0;
+    }
+    *state = sRecStart >= 0 ? 1 : 0;
+    *tick = sRecStart;
+    return 1;
 }
 
 /* ---- Part 223 (the user's six requests after B2) ---- */
