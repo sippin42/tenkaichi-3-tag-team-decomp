@@ -50,6 +50,7 @@ extern void Port_SettingText(const char *name, const char *def, char *out, int s
 extern int Bt3Trainer_Box(int *x, int *y, int *w, int *h);
 extern int Bt3Trainer_PageHidden(void);
 extern int Bt3Trainer_Student(void); /* (part 235) the clip's student: its viewer first, "You" */
+extern int Bt3Trainer_PageOnlyYou(void); /* (part 247) the page's Square: only the student's buttons */
 extern int Bt3Trainer_ClipInputAt(int f, int t, unsigned int *buttons);
 extern const char *Bt3Trainer_PageTech(void);
 extern int Bt3Trainer_ScenarioInfo(int *mode, int *cycle, int *tick, int *loopStart, int *ticks);
@@ -426,6 +427,19 @@ static u16 *TpPrompts(void) {
     return d;
 }
 
+/* (part 247) one more of the page's buttons on its own line: the icon and its word */
+static u16 *TpPromptOne(s32 icon, const char *word) {
+    u16 *d;
+    s32 n;
+    if (sTpLines >= TP_LINES) {
+        return NULL;
+    }
+    d = sTpLine[sTpLines++];
+    n = TpPut(d, 0, icon, word);
+    d[n] = 0;
+    return d;
+}
+
 #define TP_ROWS 6
 typedef struct TpRow { u32 combo; s32 from, len; } TpRow;
 
@@ -487,7 +501,7 @@ static unsigned sTpT0 TP_HOST;    /* (trace) the page's first frame */
 
 static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
     const char *id = Bt3Trainer_PageTech(), *name = NULL, *say = NULL, *nm = NULL;
-    s32 font, mode = 0, cycle = 0, tick = 0, loopStart = 0, ticks = 0, i, y, two = 0;
+    s32 font, mode = 0, cycle = 0, tick = 0, loopStart = 0, ticks = 0, i, y, two = 0, split = 0;
     s32 m = 8;                                          /* the ring around the box */
     s32 px0 = 12, px1 = bx - m - 8, py0 = by - m, py1 = 436; /* the text window, left of the box */
     s32 vx0 = bx - m, vx1 = bx + bw + m, vy0 = by + bh + m + 8, vy1 = 436; /* the button window, under the box */
@@ -508,6 +522,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
             two = Bt3Trainer_ClipInputAt(1 - Bt3Trainer_Student(), k, &b) && (b & TpMask()) != 0; /* (part 235: the other fighter) */
         }
     }
+    split = two && !Bt3Trainer_PageOnlyYou(); /* (part 247) the page's Square: only the student's buttons, one viewer */
     if (!BtlMenu_PortLive()) {
         return;
     }
@@ -522,7 +537,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         BtlMenu_DrawPageBar(&pkt, px0, px1, py0 + 8, py0 + 45, 0);
     }
     if (vy1 - vy0 >= 48) {
-        if (two) { /* (part 234) two viewers */
+        if (split) { /* (part 234) two viewers */
             BtlMenu_DrawFrame(&pkt, vx0, vx1, vy0, (vy0 + vy1) / 2 - 4, 1);
             BtlMenu_DrawFrame(&pkt, vx0, vx1, (vy0 + vy1) / 2 + 4, vy1, 1);
         } else {
@@ -563,6 +578,12 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
             if (t != NULL) {
                 Font_PrintAt(px0 + 14, py1 - 34, t);
             }
+            if (two) { /* (part 247) Square: the opponent's buttons hidden / shown again (only when the clip has them) */
+                t = TpPromptOne(8, PortTrn_Text(split ? "page_hide_opp" : "page_show_opp")); /* (kTpIcons[8] = Square) */
+                if (t != NULL) {
+                    Font_PrintAt(px0 + 14, py1 - 58, t);
+                }
+            }
         }
     }
     Font_PopStyle();
@@ -573,7 +594,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
        presses buttons in the loop (a clip recorded in two passes), two viewers one above the other, "Fighter 1" and
        "Fighter 2", each the newest rows of its fighter */
     if (!hidden && vy1 - vy0 >= 48) {
-        s32 v, nv = two ? 2 : 1, rowH = 26;
+        s32 v, nv = split ? 2 : 1, rowH = 26;
         font = Font_GetCmdCount();
         Font_PushStyle();
         Font_SetFlags(1);
@@ -582,7 +603,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         Font_SetShadowMode(2);
         for (v = 0; v < nv; v++) {
             TpRow rows[TP_ROWS];
-            s32 wy0 = two ? (v == 0 ? vy0 : (vy0 + vy1) / 2 + 4) : vy0, wy1 = two ? (v == 0 ? (vy0 + vy1) / 2 - 4 : vy1) : vy1;
+            s32 wy0 = split ? (v == 0 ? vy0 : (vy0 + vy1) / 2 + 4) : vy0, wy1 = split ? (v == 0 ? (vy0 + vy1) / 2 - 4 : vy1) : vy1;
             s32 held = 0, n = TpRows(rows, v == 0 ? Bt3Trainer_Student() : 1 - Bt3Trainer_Student(), loopStart, tick, ticks, &held), top = wy0 + 12;
             if (two) { /* (its fighter's label, the page's light blue) */
                 u16 *lab = TpStr(PortTrn_Text(v == 0 ? "viewer_you" : "viewer_opp") /* (part 235: the student first) */, TP_STR);

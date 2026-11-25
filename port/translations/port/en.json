@@ -318,6 +318,14 @@
     "training/nm_wave_return": {
       "original": "Your own recording. With New mechanics (ranked): not reviewed yet.",
       "text": "Your own recording. With New mechanics (ranked): not reviewed yet."
+    },
+    "training/page_hide_opp": {
+      "original": "Hide opponent",
+      "text": "Hide opponent"
+    },
+    "training/page_show_opp": {
+      "original": "Show opponent",
+      "text": "Show opponent"
     }
   }
 }

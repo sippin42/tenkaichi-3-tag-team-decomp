@@ -112,6 +112,8 @@ enum {
     TRN_TX_NAME_WAVE, /* (part 246: the user's own recording as a technique of the list) */
     TRN_TX_SAY_WAVE,
     TRN_TX_NM_WAVE,
+    TRN_TX_PAGE_HIDE_OPP, /* (part 247: the page's Square) */
+    TRN_TX_PAGE_SHOW_OPP,
     TRN_TX_COUNT
 };
 
@@ -180,6 +182,8 @@ static const struct {
     {TRN_TX_NAME_WAVE, "name_wave_return", "Explosive Wave recovery"},
     {TRN_TX_SAY_WAVE, "say_wave_return", "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him."},
     {TRN_TX_NM_WAVE, "nm_wave_return", "Your own recording. With New mechanics (ranked): not reviewed yet."},
+    {TRN_TX_PAGE_HIDE_OPP, "page_hide_opp", "Hide opponent"},
+    {TRN_TX_PAGE_SHOW_OPP, "page_show_opp", "Show opponent"},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in

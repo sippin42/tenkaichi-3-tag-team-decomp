@@ -1955,6 +1955,14 @@ int Bt3Trainer_MenuScenario(const char *id) {
    the page. Each is taken at the next fight tick's top (Bt3Trainer_LoopTop). */
 #define RAW_TRIANGLE 0x1000 /* (the read's buttons, active low: gs/gs_input.c B_*) */
 #define RAW_CROSS 0x4000
+#define RAW_SQUARE 0x8000 /* (part 247) */
+/* (part 247, the user: "poder ocultar los inputs del oponente dentro del menu para que solo aparezcan los que tenes que
+   hacer vos") the page's Square: its button viewer shows only the student's buttons (1) or both fighters' (0). This PC's
+   choice for the session, kept from page to page; drawing only (not game state). */
+static volatile int sPageOnlyYou;
+int Bt3Trainer_PageOnlyYou(void) {
+    return sPageOnlyYou;
+}
 void PortTrainer_PadGate(int socket, unsigned char *data) {
     static unsigned int prev;
     int k;
@@ -1975,6 +1983,9 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             sSwallow = now;  /* (part 226: the Cross that starts the practice, and whatever is held with it, is not the
                                 fight's: kept from fighter 0 until it is let go) */
             sUiSePending = 1; /* (part 226: the game's "confirm" sound, played once the practice's loop is in place) */
+        } else if (sMode == SC_WATCH && (edge & RAW_SQUARE) && sSnapTaken) {
+            sPageOnlyYou = !sPageOnlyYou; /* (part 247) the viewer: only the student's buttons / both */
+            PortSe_PlayUi(1);
         }
         /* (part 223, the user: "no volvamos con triángulo directamente": in TRY Triangle is the fight's again; the
            pause's two entries lead out, Bt3Trainer_TryPause) */
