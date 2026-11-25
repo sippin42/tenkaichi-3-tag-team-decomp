@@ -3,9 +3,10 @@
 /disc/
 /wii/
 /tools/*
-# (part 251) the accessories converter and its test pieces live there too
+# (parts 251 / 252) the accessories converter, its test pieces and the modder template live there too
 !/tools/acc_convert.py
 !/tools/acc_samples/
+!/tools/modder_template/
 /.venv/
 /build/
 /asm/

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "My wrist left piece",
+  "author": "your name",
+  "part": "wrist_left",
+  "model": "my_wrist_left_piece.glb",
+  "texture": "my_wrist_left_piece.png"
+}

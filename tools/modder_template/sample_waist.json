@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "My waist piece",
+  "author": "your name",
+  "part": "waist",
+  "model": "my_waist_piece.glb",
+  "texture": "my_waist_piece.png"
+}

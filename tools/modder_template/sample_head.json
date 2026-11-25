@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "My head piece",
+  "author": "your name",
+  "part": "head",
+  "model": "my_head_piece.glb",
+  "texture": "my_head_piece.png"
+}

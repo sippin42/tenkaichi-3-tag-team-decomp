@@ -3,7 +3,10 @@
 game's own drawing format, a `.bt3acc` file the PC port loads as it is (port/src/bt3_accessory.c).
 
 Usage:
-    python3 tools/acc_convert.py piece.json [-o out.bt3acc]
+    python3 tools/acc_convert.py piece.json [-o out.bt3acc]     convert (refuses a piece over the limits)
+    python3 tools/acc_convert.py --check piece.json              only check: the limits, the piece's size and which
+                                                                 part zone(s) it falls in; writes nothing
+                                                                 (exit code 0 = accepted, 1 = not accepted)
 
 Only the Python standard library is used (no Pillow, no numpy): any Python 3.8+ runs it.
 
@@ -64,6 +67,20 @@ ANCHORS = {
     "wrist_left": (0.737, 1.454, -0.026),
     "wrist_right": (-0.737, 1.454, -0.026),
     "waist": (0.0, 1.009, 0.061),
+}
+
+# (part 252) Each part's ZONE: the box a piece of that part should stay inside, in metres around the part's anchor
+# point (the modder's axes: +Y up, +Z front, +X the character's left). It is where the part "starts and ends" on the
+# reference body, drawn as a coloured volume in the modder template (tools/modder_template); its size is the maximum
+# size of a piece of that part. Outside it the converter warns (it does not refuse: F3 decides the final rules).
+ZONES = {
+    "head": ((-0.25, -0.05, -0.25), (0.25, 0.55, 0.25)),         # on / around the head, up to 0.25 m above the hair
+    "face": ((-0.20, -0.12, 0.00), (0.20, 0.20, 0.30)),          # in front of the face: glasses, masks
+    "neck": ((-0.16, -0.12, -0.16), (0.16, 0.10, 0.20)),         # collars, scarves
+    "back": ((-0.30, -0.45, -0.60), (0.30, 0.40, -0.10)),        # behind the chest: capes, swords, backpacks
+    "wrist_left": ((-0.15, -0.10, -0.10), (0.05, 0.10, 0.10)),   # bracelets, watches: forearm end (toward -X = elbow)
+    "wrist_right": ((-0.05, -0.10, -0.10), (0.15, 0.10, 0.10)),  # the same, mirrored (elbow toward +X)
+    "waist": ((-0.30, -0.30, -0.25), (0.30, 0.10, 0.25)),        # belts, sashes, things on the hips
 }
 
 UNITS_PER_METRE = 10.0      # 1 glTF metre = 10 game units (Goku (Early): head joint 16.25 units = 1.625 m)
@@ -592,7 +609,70 @@ def fnv1a64(data):
     return h
 
 
-def convert(json_path, out_path=None, quiet=False):
+def zone_report(part, lo_m, hi_m):
+    """Where the piece (box lo_m..hi_m, metres around the anchor of `part`) sits on the reference body: how much of it
+    is inside each part's zone, and by how much it sticks out of its own part's zone (side by side)."""
+    ax = ANCHORS[part]
+    blo = [lo_m[k] + ax[k] for k in range(3)]
+    bhi = [hi_m[k] + ax[k] for k in range(3)]
+    inside = []
+    for name, (zmin, zmax) in ZONES.items():
+        a = ANCHORS[name]
+        frac = 1.0
+        for k in range(3):
+            zl, zh = zmin[k] + a[k], zmax[k] + a[k]
+            ext = bhi[k] - blo[k]
+            if ext < 1e-6:
+                frac *= 1.0 if zl - 1e-6 <= blo[k] <= zh + 1e-6 else 0.0
+            else:
+                frac *= max(0.0, min(bhi[k], zh) - max(blo[k], zl)) / ext
+        if frac > 0.0:
+            inside.append((round(frac * 100), name))
+    inside.sort(key=lambda t: (-t[0], t[1]))
+    zmin, zmax = ZONES[part]
+    outside = []
+    axis = ("X (+ = the character's left)", "Y (+ = up)", "Z (+ = front)")
+    for k in range(3):
+        if lo_m[k] < zmin[k] - 1e-6:
+            outside.append("%.3f m beyond -%s" % (zmin[k] - lo_m[k], axis[k][0]))
+        if hi_m[k] > zmax[k] + 1e-6:
+            outside.append("%.3f m beyond +%s" % (hi_m[k] - zmax[k], axis[k][0]))
+    return {"inside": inside, "outside": outside}
+
+
+def print_check(json_path, part, tris, strip_vertices, batches, chain_bytes, w, h, colours, lo_m, hi_m, zones, warnings, errors):
+    zmin, zmax = ZONES[part]
+    ok = lambda b: "OK" if b else "OVER THE LIMIT"
+    tex_ok = all(not (s & (s - 1)) and TEX_MIN <= s <= TEX_MAX for s in (w, h))
+    print("CHECK %s" % json_path)
+    print("  part: %s (anchor node 0x%02X; origin of the glTF = that anchor point)" % (part, PARTS[part][1]))
+    print("  limits:")
+    print("    strip vertices  %4d / %d   %s   (%d triangles in %d batches)" % (strip_vertices, MAX_STRIP_VERTICES,
+                                                                              ok(strip_vertices <= MAX_STRIP_VERTICES), tris, batches))
+    print("    drawing chain  %5d / %d bytes   %s" % (chain_bytes, MAX_CHAIN_BYTES, ok(chain_bytes <= MAX_CHAIN_BYTES)))
+    print("    texture        %d x %d (each side a power of two, %d..%d; %d x %d recommended)   %s   %d colours (-> 256)"
+          % (w, h, TEX_MIN, TEX_MAX, TEX_RECOMMENDED, TEX_RECOMMENDED, "OK" if tex_ok else "NOT ALLOWED", colours))
+    print("  size: %.3f x %.3f x %.3f m (X x Y x Z); the %s zone allows %.2f x %.2f x %.2f m"
+          % (hi_m[0] - lo_m[0], hi_m[1] - lo_m[1], hi_m[2] - lo_m[2], part, zmax[0] - zmin[0], zmax[1] - zmin[1], zmax[2] - zmin[2]))
+    print("  box around the anchor (m): X %.3f..%.3f  Y %.3f..%.3f  Z %.3f..%.3f" % (lo_m[0], hi_m[0], lo_m[1], hi_m[1], lo_m[2], hi_m[2]))
+    print("  %s zone (m):              X %.3f..%.3f  Y %.3f..%.3f  Z %.3f..%.3f" % (part, zmin[0], zmax[0], zmin[1], zmax[1], zmin[2], zmax[2]))
+    if zones["outside"]:
+        print("  zone: OUTSIDE the %s zone: %s" % (part, "; ".join(zones["outside"])))
+    else:
+        print("  zone: inside the %s zone" % part)
+    if zones["inside"]:
+        print("  falls in: %s" % ", ".join("%s %d %%" % (n, f) for f, n in zones["inside"]))
+    else:
+        print("  falls in: no zone at all (is the origin at the anchor point? are the axes +Y up / +Z front?)")
+    for wmsg in warnings:
+        print("  WARNING: " + wmsg)
+    for e in errors:
+        print("  ERROR: " + e)
+    print("RESULT: %s" % ("NOT ACCEPTED (fix the errors above)" if errors else
+                          ("ACCEPTED, with warnings" if warnings else "ACCEPTED")))
+
+
+def convert(json_path, out_path=None, quiet=False, check=False):
     base = os.path.dirname(os.path.abspath(json_path))
     try:
         meta = json.load(open(json_path, "r", encoding="utf-8"))
@@ -629,11 +709,15 @@ def convert(json_path, out_path=None, quiet=False):
     if uv_out:
         warnings.append("%d vertices have UVs outside 0..1 (the texture repeats there)" % uv_out)
 
+    errors = []
     w, h, pixels, transparent = read_png(tex_path)
     for side, what in ((w, "width"), (h, "height")):
         if side & (side - 1) or not TEX_MIN <= side <= TEX_MAX:
-            fail("%s: texture %s %d: each side must be a power of two from %d to %d (128 x 128 recommended)"
-                 % (tex_path, what, side, TEX_MIN, TEX_MAX))
+            msg = ("%s: texture %s %d: each side must be a power of two from %d to %d (128 x 128 recommended)"
+                   % (tex_path, what, side, TEX_MIN, TEX_MAX))
+            if not check:
+                fail(msg)
+            errors.append(msg)
     if w > TEX_RECOMMENDED or h > TEX_RECOMMENDED:
         warnings.append("texture %d x %d: above the recommended 128 x 128 (allowed up to 256 x 256)" % (w, h))
     if transparent:
@@ -645,12 +729,25 @@ def convert(json_path, out_path=None, quiet=False):
     tbw = max(2, (w + 127) // 128 * 2)
 
     chain = build_chain(verts, batches, tw, th, tbw)
-    errors = []
     if strip_vertices > MAX_STRIP_VERTICES:
         errors.append("%d strip vertices after conversion: the limit is %d (fewer polygons, or fewer UV seams / "
                       "hard edges: every split vertex counts)" % (strip_vertices, MAX_STRIP_VERTICES))
     if len(chain) > MAX_CHAIN_BYTES:
         errors.append("drawing chain of %d bytes: the limit is %d" % (len(chain), MAX_CHAIN_BYTES))
+
+    # (part 252) the piece's box in the modder's metres around the anchor, and the zones it falls in
+    xs = [v[0] for v in verts]
+    lo = [min(p[k] for p in xs) for k in range(3)]
+    hi = [max(p[k] for p in xs) for k in range(3)]
+    lo_m = (lo[0] / UNITS_PER_METRE, -hi[1] / UNITS_PER_METRE, -hi[2] / UNITS_PER_METRE)
+    hi_m = (hi[0] / UNITS_PER_METRE, -lo[1] / UNITS_PER_METRE, -lo[2] / UNITS_PER_METRE)
+    zones = zone_report(part, lo_m, hi_m)
+    if zones["outside"]:
+        warnings.append("the piece sticks out of the %s zone: %s (see the template)" % (part, ", ".join(zones["outside"])))
+    if check:
+        print_check(json_path, part, len(faces), strip_vertices, len(batches), len(chain), w, h, min(colours, 256),
+                    lo_m, hi_m, zones, warnings, errors)
+        return {"errors": errors, "warnings": warnings, "zones": zones}
     if errors:
         fail("%s: out of limits:\n  - %s" % (json_path, "\n  - ".join(errors)))
 
@@ -675,9 +772,6 @@ def convert(json_path, out_path=None, quiet=False):
         out_path = os.path.join(base, stem + ".bt3acc")
     open(out_path, "wb").write(out)
 
-    xs = [v[0] for v in verts]
-    lo = [min(p[k] for p in xs) for k in range(3)]
-    hi = [max(p[k] for p in xs) for k in range(3)]
     report = {
         "out": out_path, "name": name, "part": part, "anchor_node": "0x%02X" % node,
         "triangles": len(faces), "unique_vertices": len(verts), "strip_vertices": strip_vertices,
@@ -702,6 +796,9 @@ def convert(json_path, out_path=None, quiet=False):
 def main(argv):
     args = list(argv)
     out = None
+    check = "--check" in args
+    if check:
+        args.remove("--check")
     if "-o" in args:
         i = args.index("-o")
         out = args[i + 1]
@@ -710,11 +807,13 @@ def main(argv):
         print(__doc__.split("\n\n")[1])
         return 2
     try:
-        convert(args[0], out)
+        r = convert(args[0], out, check=check)
     except PieceError as e:
         print("ERROR: %s" % e)
+        if check:
+            print("RESULT: NOT ACCEPTED (fix the error above)")
         return 1
-    return 0
+    return 1 if check and r["errors"] else 0
 
 
 if __name__ == "__main__":

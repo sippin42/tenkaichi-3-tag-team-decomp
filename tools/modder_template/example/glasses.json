@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "Round glasses (example)",
+  "author": "template example (part 252)",
+  "part": "face",
+  "model": "glasses.glb",
+  "texture": "glasses.png"
+}

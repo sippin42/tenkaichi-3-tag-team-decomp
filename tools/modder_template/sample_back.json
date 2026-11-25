@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "My back piece",
+  "author": "your name",
+  "part": "back",
+  "model": "my_back_piece.glb",
+  "texture": "my_back_piece.png"
+}

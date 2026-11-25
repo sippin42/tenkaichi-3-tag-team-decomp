@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "My face piece",
+  "author": "your name",
+  "part": "face",
+  "model": "my_face_piece.glb",
+  "texture": "my_face_piece.png"
+}

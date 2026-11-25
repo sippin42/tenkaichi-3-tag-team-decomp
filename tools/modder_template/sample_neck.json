@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "name": "My neck piece",
+  "author": "your name",
+  "part": "neck",
+  "model": "my_neck_piece.glb",
+  "texture": "my_neck_piece.png"
+}
