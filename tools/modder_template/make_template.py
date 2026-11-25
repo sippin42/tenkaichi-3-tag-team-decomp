@@ -338,6 +338,25 @@ def eye_line(scene):
     scene.add("LABEL eyes", k, text("EYES", (a[0] + 0.12, y + 0.014, z), 0.004))
 
 
+def belt_line(scene):
+    """(part 268) Where a belt goes on the reference body: its sash, measured on the model's own mesh, is a band 0.116 to
+    0.192 m ABOVE the waist anchor (the hip joint), 0.172 m half-width, 0.13 m half-depth. A thin black ring at +0.154 m
+    around it and the word BELT beside it."""
+    a = ac.ANCHORS["waist"]
+    y = a[1] + 0.154
+    m = scene.material("belt line", (0.02, 0.02, 0.02))
+    k = scene.material("ruler", (0.05, 0.05, 0.05))
+    bars = []
+    for i in range(32):
+        t0, t1 = 2 * math.pi * i / 32, 2 * math.pi * (i + 1) / 32
+        x0, z0 = 0.185 * math.sin(t0), 0.145 * math.cos(t0)
+        x1, z1 = 0.185 * math.sin(t1), 0.145 * math.cos(t1)
+        bars.append(box((a[0] + min(x0, x1) - 0.002, y - 0.0025, a[2] + 0.005 + min(z0, z1) - 0.002),
+                        (a[0] + max(x0, x1) + 0.002, y + 0.0025, a[2] + 0.005 + max(z0, z1) + 0.002)))
+    scene.add("BELT LINE (the reference sash: +0.116..+0.192 m above the waist anchor; line at +0.154 m)", m, merge(*bars))
+    scene.add("LABEL belt", k, text("BELT", (a[0] + 0.21, y + 0.014, a[2] + 0.005), 0.004))
+
+
 def ruler(scene, x, z, y0, y1, step, label_every, unit, origin_y=0.0, size=0.005):
     """A vertical ruler from y0 to y1 with ticks every `step` m; labels every `label_every` m in `unit` ("M" or "CM"),
     measured from origin_y."""
@@ -383,6 +402,7 @@ def reference_scene():
         zone(sc, p, solid=True, label=True)
         anchor(sc, p, 0.08)
     eye_line(sc)
+    belt_line(sc)
     ruler(sc, 1.05, 0.0, 0.0, 2.0, 0.05, 0.5, "M")
     limits_panel(sc, (-0.95, 2.75, 0.0))
     sc.add("FRONT arrow (the character looks toward +Z)", sc.material("AXIS +Z", (0.15, 0.3, 1.0)),
@@ -401,6 +421,8 @@ def part_scene(part):
     anchor(sc, part, 0.10)
     if part in ("head", "face"):
         eye_line(sc)
+    if part == "waist":
+        belt_line(sc)
     a = ac.ANCHORS[part]
     zmin, zmax = ac.ZONES[part]
     rx = a[0] + max(zmax[0], 0.0) + 0.12

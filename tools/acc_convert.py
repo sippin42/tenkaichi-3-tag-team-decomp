@@ -80,7 +80,7 @@ ZONES = {
     "back": ((-0.30, -0.45, -0.60), (0.30, 0.40, -0.10)),        # behind the chest: capes, swords, backpacks
     "wrist_left": ((-0.15, -0.10, -0.10), (0.05, 0.10, 0.10)),   # bracelets, watches: forearm end (toward -X = elbow)
     "wrist_right": ((-0.05, -0.10, -0.10), (0.15, 0.10, 0.10)),  # the same, mirrored (elbow toward +X)
-    "waist": ((-0.30, -0.30, -0.25), (0.30, 0.10, 0.25)),        # belts, sashes, things on the hips
+    "waist": ((-0.30, -0.20, -0.25), (0.30, 0.30, 0.25)),        # belts, sashes, things on the hips (the sash: +0.12..+0.19)
 }
 
 UNITS_PER_METRE = 10.0      # 1 glTF metre = 10 game units (Goku (Early): head joint 16.25 units = 1.625 m)

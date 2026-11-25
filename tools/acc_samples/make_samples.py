@@ -265,12 +265,13 @@ def stripes(path, base, mark):
 
 def make_parts(out):
     """Test pieces for the parts other than the head (part 264, the fit sheet): a collar (neck), a round shield on the
-    back (back), a bracelet on each wrist, a belt (waist). Each one's first eighth is white: the front (or the top)."""
+    back (back), a bracelet on each wrist, a belt (waist; part 268: over the reference body's sash, 0.116..0.192 m ABOVE
+    the waist anchor, 0.172 m half-width, 0.13 m half-depth). Each one's first eighth is white: the front (or the top)."""
     pieces = [
         ("collar", "Test collar", "neck", torus("y", (0.0, -0.03, 0.0), 0.085, 0.085, 0.015, 24, 8), (60, 160, 70)),
         ("bracelet_l", "Test bracelet L", "wrist_left", torus("x", (-0.06, 0.0, 0.0), 0.075, 0.075, 0.012, 20, 6), (200, 60, 200)),
         ("bracelet_r", "Test bracelet R", "wrist_right", torus("x", (0.06, 0.0, 0.0), 0.075, 0.075, 0.012, 20, 6), (40, 190, 210)),
-        ("belt", "Test belt", "waist", torus("y", (0.0, -0.15, 0.03), 0.19, 0.15, 0.022, 28, 6), (150, 90, 40)),
+        ("belt", "Test belt", "waist", torus("y", (0.0, 0.154, 0.005), 0.19, 0.145, 0.022, 28, 6), (150, 90, 40)),
         ("shield", "Test back shield", "back", torus("y", (0.0, 0.05, -0.25), 0.10, 0.10, 0.05, 20, 8), (70, 90, 220)),
     ]
     for stem, name, part, (pos, nrm, uv, idx), col in pieces:

@@ -70,7 +70,7 @@ hasta el techo del pelo).
 | back | pecho 0x11 | 0; 1,314; 0,044 | −0,30..0,30 / −0,45..0,40 / −0,60..−0,10 | 0,60 x 0,85 x 0,50 | espadas, báculos, mochilas, alas |
 | wrist_left | muñeca izq. 0x23 | 0,737; 1,454; −0,026 | −0,15..0,05 / −0,10..0,10 / −0,10..0,10 | 0,20 x 0,20 x 0,20 | pulseras, relojes |
 | wrist_right | muñeca der. 0x15 | −0,737; 1,454; −0,026 | −0,05..0,15 / −0,10..0,10 / −0,10..0,10 | 0,20 x 0,20 x 0,20 | pulseras, relojes |
-| waist | cintura 0x03 | 0; 1,009; 0,061 | −0,30..0,30 / −0,30..0,10 / −0,25..0,25 | 0,60 x 0,40 x 0,50 | cinturones, fajas, bolsitos |
+| waist | cintura 0x03 | 0; 1,009; 0,061 | −0,30..0,30 / −0,20..0,30 / −0,25..0,25 | 0,60 x 0,50 x 0,50 | cinturones, fajas, bolsitos |
 
   Números útiles (alrededor del ancla de la cabeza): techo de la cabeza +0,198 m, techo del pelo +0,309 m, media anchura
   de la cabeza 0,166 m, la cara (medida sobre la propia malla del cuerpo de referencia): los OJOS a la altura del ancla (0,00 a +0,01 m;
@@ -78,6 +78,10 @@ hasta el techo del pelo).
   +0,085 m, la superficie de la cara hasta unos +0,13 m hacia adelante. Los anteojos van a la altura de los ojos, ~1,5 cm
   delante de la cara. La espalda del pecho está unos 0,21 m detrás del ancla de la
   espalda. El antebrazo va del codo (0,237 m hacia el cuerpo) al ancla de la muñeca; la mano sigue unos 0,17 m más.
+  El ancla de la cintura es la articulación de la cadera, MÁS ABAJO que la línea del cinturón: la faja del cuerpo de
+  referencia está de +0,12 a +0,19 m POR ENCIMA del ancla de la cintura (la línea negra BELT de la plantilla, a
+  +0,154 m), media anchura 0,17 m, adelante +0,13 m, atrás −0,13 m; el pantalón termina a +0,116 m. Un cinturón rodea
+  esa franja, un poco por fuera.
 - **Todos los personajes**: el juego usa la misma pieza en todos. El juego la ajusta solo a cada personaje (y a cada
   forma): la agranda / achica y la mueve de los números del maniquí a la cabeza, la cara, el cuello, la espalda, las muñecas
   o la cintura de ese personaje (una tabla hecha a partir de los propios modelos del juego, chicos, grandes y gigantes

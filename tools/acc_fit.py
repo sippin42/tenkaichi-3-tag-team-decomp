@@ -82,6 +82,13 @@ class Measures:
         self.thighs = abs(j(0x0D)[0] - j(0x09)[0]) if j(0x0D) and j(0x09) else None      # hip joints' distance
         self.hair = any(box(nodes, n) is not None for n in range(0x4F, 0x57))             # hair chain with a mesh
 
+    def waistline(self):
+        """The top of the hip mesh (node 0x08) relative to the waist anchor's joint (0x03), game units (up = -y)."""
+        if box(self.n, 0x08) is None or 0x03 not in self.n:
+            return None
+        org, cen, ext = self.n[0x08]
+        return cen[1] - ext[1] - self.n[0x03][0][1]
+
     def face_scale(self, ref):
         return math.sqrt(self.face[1][0] / ref.face[1][0] * self.face[1][1] / ref.face[1][1])
 
@@ -147,8 +154,15 @@ def fit(c, m, ref, body):
         else:
             out[part] = (sb, 0.0, 0.0, 0.0)
             flags.append("%s: no wrist mesh, the shoulders' scale" % part)
-    # waist: the hips' width (the hip joints)
-    out["waist"] = (clamp(m.thighs / ref.thighs) if m.thighs and ref.thighs else clamp(body), 0.0, 0.0, 0.0)
+    # waist: the hips' width (the hip joints); the height (part 268): the reference's waistline (the top of the hip mesh,
+    # node 0x08: where the trousers end and Goku's sash starts, 0.116 m above the anchor) onto the character's own
+    sw = clamp(m.thighs / ref.thighs) if m.thighs and ref.thighs else clamp(body)
+    wl, wl_ref = m.waistline(), ref.waistline()
+    if wl is not None and wl_ref is not None:
+        out["waist"] = (sw, 0.0, wl - sw * wl_ref, 0.0)
+    else:
+        out["waist"] = (sw, 0.0, 0.0, 0.0)
+        flags.append("waist: no hip mesh, the belt's height not fitted")
     for (cc, part), v in MANUAL.items():
         if cc == c:
             s, dx, dy, dz = out[part]

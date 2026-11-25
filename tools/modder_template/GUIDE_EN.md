@@ -65,13 +65,16 @@ the game. It has the proportions of the game's reference body (Goku (Early): 1.9
 | back | chest 0x11 | 0, 1.314, 0.044 | −0.30..0.30 / −0.45..0.40 / −0.60..−0.10 | 0.60 x 0.85 x 0.50 | swords, staffs, backpacks, wings |
 | wrist_left | left wrist 0x23 | 0.737, 1.454, −0.026 | −0.15..0.05 / −0.10..0.10 / −0.10..0.10 | 0.20 x 0.20 x 0.20 | bracelets, watches |
 | wrist_right | right wrist 0x15 | −0.737, 1.454, −0.026 | −0.05..0.15 / −0.10..0.10 / −0.10..0.10 | 0.20 x 0.20 x 0.20 | bracelets, watches |
-| waist | waist 0x03 | 0, 1.009, 0.061 | −0.30..0.30 / −0.30..0.10 / −0.25..0.25 | 0.60 x 0.40 x 0.50 | belts, sashes, pouches |
+| waist | waist 0x03 | 0, 1.009, 0.061 | −0.30..0.30 / −0.20..0.30 / −0.25..0.25 | 0.60 x 0.50 x 0.50 | belts, sashes, pouches |
 
   Useful numbers (around the head's anchor): top of the head +0.198 m, top of the hair +0.309 m, head half-width 0.166 m,
   the face (from the reference body's own mesh, measured): EYES level with the anchor (0.00 to +0.01 m; the template's
   black EYES line), mouth about −0.065 m, chin −0.115 m, hairline +0.085 m, face surface up to about +0.13 m in front.
   Glasses go at eye height, about 1.5 cm in front of the face. The back of the chest is about 0.21 m behind the back's anchor. The forearm runs from the elbow
-  (0.237 m toward the body) to the wrist anchor; the hand goes about 0.17 m beyond it.
+  (0.237 m toward the body) to the wrist anchor; the hand goes about 0.17 m beyond it. The waist anchor is the hip
+  joint, LOWER than the belt line: the reference body's sash is +0.12 to +0.19 m ABOVE the waist anchor (the template's
+  black BELT line at +0.154 m), 0.17 m half-width, front +0.13 m, back −0.13 m; the trousers end at +0.116 m. A belt
+  goes around that band, a little outside it.
 - **Every character**: the game uses the same piece on all characters. The game fits it to each character (and to each
   form) by itself: it scales it and moves it from the mannequin's numbers to that character's head, face, neck, back,
   wrists or waist (a table made from the game's own models: small, big and giant characters included). You model ONE
