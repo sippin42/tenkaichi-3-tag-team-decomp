@@ -42,6 +42,7 @@ extern int Port_NetSessionRule(int which);
 extern void Port_NetSessionLeave(int kind);
 extern void BattleResult_Set(s32 flags, s32 reason);
 extern s32 Snd_PlaySe(u32 mask, s32 id);
+extern s32 gPortSeSilent; /* src/sys/snd.c: asked for with no volume (the others' menus) */
 extern int printf(const char *, ...);
 extern char *getenv(const char *);
 extern int atoi(const char *);
@@ -195,7 +196,7 @@ unsigned PortNetEnd_LeftAt(s32 k, s32 *cpuFrame, s32 *forfeitTeam) {
    file handled the frame: the game's result menu is not run), 0 = elsewhere. The battle ends (BattleResult_Set) when the
    four chose to stay; a player who leaves is left to his copy (gs/net.c). */
 s32 PortNetEnd_Frame(void) {
-    s32 k, stays, all, anySelect, count;
+    s32 k, stays, all, anySelect, count, me, silent;
 
     if (Port_NetMeshCopies() != NE_SLOTS) {
         return 0;
@@ -234,9 +235,15 @@ s32 PortNetEnd_Frame(void) {
         }
     }
     stays = ne_stays();
+    me = Port_NetMe() & 3;
+    silent = gPortSeSilent;
     for (k = 0; k < NE_SLOTS; k++) {
         Pad *p = PAD_AT(k);
         u32 press = p->gamePressed;
+        /* (part 256) the game's menu sounds, asked for on the four copies alike (bank 1: 0 cursor, as the battle menu's
+           BtlMenu_Update; 1 accept, as PauseMenu_Update's picked item; 2 a choice undone, as the select's "confirmation
+           undone"); heard only for this copy's player: the others' with no volume, as the select of the session does */
+        gPortSeSilent = k != me ? 1 : silent;
         if (!stays && (sNE.pick[k] == NE_REMATCH || sNE.pick[k] == NE_SELECT)) {
             sNE.pick[k] = NE_NONE; /* (somebody left: choose again between the two leaves) */
             sNE.cur[k] = 0;
@@ -248,17 +255,22 @@ s32 PortNetEnd_Frame(void) {
         if (sNE.pick[k] == NE_NONE) {
             if (press & PADG_DOWN) {
                 sNE.cur[k] = sNE.cur[k] + 1 >= count ? 0 : sNE.cur[k] + 1;
+                Snd_PlaySe(1, 0);
             } else if (press & PADG_UP) {
                 sNE.cur[k] = sNE.cur[k] - 1 < 0 ? count - 1 : sNE.cur[k] - 1;
+                Snd_PlaySe(1, 0);
             } else if (press & PADG_CROSS) {
                 sNE.pick[k] = stays ? NE_REMATCH + sNE.cur[k] : NE_SEARCH + sNE.cur[k];
+                Snd_PlaySe(1, 1);
                 printf("bt3: netend: blank %u frame %d slot %d chose %d%c", gPortVBlanks, (int)sNE.frames, (int)k, (int)sNE.pick[k], 10);
             }
         } else if ((sNE.pick[k] == NE_REMATCH || sNE.pick[k] == NE_SELECT) && (press & (PADG_TRIANGLE | PADG_CIRCLE))) {
             sNE.pick[k] = NE_NONE;
+            Snd_PlaySe(1, 2);
             printf("bt3: netend: frame %d slot %d took its choice back%c", (int)sNE.frames, (int)k, 10);
         }
     }
+    gPortSeSilent = silent;
     sNE.frames++;
     if (sNE.frames >= NE_SECONDS * NE_FRAMES_PER_SECOND) { /* time: whoever has not left leaves for the online menu */
         for (k = 0; k < NE_SLOTS; k++) {
@@ -285,7 +297,6 @@ s32 PortNetEnd_Frame(void) {
         return 1;
     }
     {
-        s32 me = Port_NetMe() & 3;
         if (sNE.pick[me] == NE_SEARCH || sNE.pick[me] == NE_BACK) {
             Port_NetSessionLeave(sNE.pick[me] == NE_SEARCH ? 1 : 2); /* (this copy's player; the copy goes when it is sure) */
         }

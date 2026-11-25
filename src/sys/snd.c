@@ -701,6 +701,7 @@ play:
         extern char *getenv(const char *);
         extern int printf(const char *, ...);
         extern s32 BtlChar_GetFrame(void);
+        extern void *gBtlChars; /* (part 256: the trace outside a battle, where there are no fighters, too) */
         static s32 on = -1;
         if (on < 0) {
             on = getenv("BT3_TRACE_SE") != NULL;
@@ -708,7 +709,7 @@ play:
         if (on) {
             s32 h = Snd_QueuePlay(mask, id, volume, pan, pitch, Snd_IsLoopSe(mask, id));
             printf("bt3: se: bank 0x%X id 0x%X loop %d volume %d -> handle %d, fight frame %d%c", (unsigned)mask, (int)id,
-                   (int)Snd_IsLoopSe(mask, id), (int)volume, (int)h, (int)BtlChar_GetFrame(), 10);
+                   (int)Snd_IsLoopSe(mask, id), (int)volume, (int)h, gBtlChars != NULL ? (int)BtlChar_GetFrame() : -1, 10);
             return h;
         }
     }
