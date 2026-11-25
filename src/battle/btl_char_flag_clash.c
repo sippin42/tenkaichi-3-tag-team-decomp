@@ -828,6 +828,16 @@ static void BtlClash_UpdateSlot(s32 slot) {
     s32 lo, hi;
 
     ClashPair(slot, &lo, &hi);
+#ifdef PORT
+    /* (part 261) a pair with a fighter the fight does not have (match setup slot "none", Bt3TagTeam_Absent: 1 vs 1,
+       1 vs 2 ...) never starts a clash. Such a fighter's record shares its leader's object (btl_char_mgr.c), so it
+       looked "in a clash action" whenever its leader was: in a 1 vs 1 slot 1 = (1, 2) started a phantom clash on
+       fighter 1 next to the real 0-1 one and, when it resolved first, let fighter 1 out of the real one with no winner.
+       Absent is 0 for every fighter that exists: fights with all their fighters are unchanged. */
+    if (*state == 0 && (Bt3TagTeam_Absent(lo) || Bt3TagTeam_Absent(hi))) {
+        return;
+    }
+#endif
     if (*state == 0) {
         if (BtlClash_BothInClashA(slot)) {
             *state = 1;
