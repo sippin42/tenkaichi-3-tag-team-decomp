@@ -216,6 +216,17 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
     f32 time;
     HitPose *pose;
 
+#ifdef PORT
+    {   /* (part 292b, testing; read only) BT3_TRACE_KI: each guard result, with the guard kind and the defender's ki */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        if (getenv("BT3_TRACE_KI") != NULL) {
+            printf("bt3: guard: fighter %d guards fighter %d's attack 0x%X: result %d (guard kind %d), ki %d, fight frame %d%c",
+                   (int)def->side, (int)atk->side, (int)BtlAtk_GetId(atk), (int)result, (int)BtlColl_GetGuardKind(def),
+                   (int)BtlMember_GetActiveGauge(def)->ki, (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     if (BtlAtk_GetFlags(atk) & 0x10000) {
         BtlChar_SetFxBit(atk, 0x25);
     }

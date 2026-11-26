@@ -1813,6 +1813,7 @@ s32 BtlParam_PortChara(BtlTechChr *chr) {
 /* BT3_TEST_ARMORDUMP=1|2 (testing, part 292; read only): at fight frame 30 each fighter prints its character's armour
    data once: the parameter words (+0x00, +0x02, +0x10, +0x14, +0x18; +0x2C / +0x3C the ki-exhausted goal / rate), the
    abilities the armour levels read (0x45, 0x46, 0x47, 0x70), every attack record (id: flags, armour-break byte +0x2C,
+   (part 292b) guard results A B C E and the guard ki cost after the damage,
    throw drains +0x0C / +0x0E) and the 13 ki blast records (flags, type, reaction, push, hits). =2: the program ends once
    every fighter has printed (a data dump of 4 characters per run); =3 (part 292b): the DP of the 161 characters, then the
    end. Nothing is written. */
@@ -1832,7 +1833,7 @@ void BtlTech_PortArmorDump(BtlTechChr *chr) {
     s32 me = *(s32 *)((u8 *)chr + 8), i;
     BtlParam *p;
     BtlAtkRecord *a;
-    char line[1200];
+    char line[1600];
     s32 n;
 
     if (mode < 0) {
@@ -1860,8 +1861,9 @@ void BtlTech_PortArmorDump(BtlTechChr *chr) {
         n = 0;
         for (j = i; j < i + 8 && j < BTL_ATK_COUNT; j++) {
             extern int sprintf(char *, const char *, ...);
-            n += sprintf(line + n, " %02X:%X:%d:%d:%d:%d", (unsigned)j, (unsigned)a[j].flags, (int)a[j].armorIgnore, (int)a[j].throwC,
-                         (int)a[j].throwE, (int)a[j].damage);
+            n += sprintf(line + n, " %02X:%X:%d:%d:%d:%d:g%d%d%d%d:%d", (unsigned)j, (unsigned)a[j].flags, (int)a[j].armorIgnore, (int)a[j].throwC,
+                         (int)a[j].throwE, (int)a[j].damage, (int)a[j].guardA, (int)a[j].guardB, (int)a[j].guardC,
+                         (int)a[j].guardE, (int)a[j].guardKi);
         }
         printf("armordump: fighter %d atk%s%c", (int)me, line, 10);
     }

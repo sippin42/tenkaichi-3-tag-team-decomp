@@ -1092,6 +1092,18 @@ void BtlAct_CheckForced(BtlActChr *chr) {
                 BtlMember_SpendKi(chr, 1000000, 1);
                 BtlChar_SetHeldFlag(chr, 0xBE);
             }
+            {   /* (part 292b, testing) BT3_TRACE_KI=<n>: every n fight frames each fighter's ki, health, action and 0xBE */
+                static s32 kiEvery = -2;
+                if (kiEvery == -2) {
+                    kiEvery = getenv("BT3_TRACE_KI") != NULL ? atoi(getenv("BT3_TRACE_KI")) : 0;
+                }
+                if (kiEvery > 0 && BtlChar_GetFrame() % kiEvery == 0) {
+                    printf("bt3: ki: fighter %d ki %d health %d action 0x%X 0xBE %d charge %d gauge %d, fight frame %d%c", (int)kme,
+                           (int)BtlMember_GetActiveGauge(chr)->gaugeB, (int)BtlMember_GetActiveGauge(chr)->hp,
+                           (int)chr->act.current, BtlChar_TestFlag(chr, 0xBE) != 0, (int)(*(f32 *)((u8 *)chr + 0xD78) * 100.0f),
+                           (int)chr->unkD80, (int)BtlChar_GetFrame(), 10);
+                }
+            }
             if (Bt3NewMech_Trace() && kme >= 0 && kme < TT_FIGHTER_MAX && (BtlChar_TestFlag(chr, 0xBE) != 0) != kbWas[kme]) {
                 kbWas[kme] = BtlChar_TestFlag(chr, 0xBE) != 0;
                 printf("bt3: newmech: fighter %d %s the ki-exhausted state (0xBE), ki %d, fight frame %d%c", (int)kme,
