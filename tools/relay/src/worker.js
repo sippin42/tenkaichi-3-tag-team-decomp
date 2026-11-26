@@ -12,11 +12,11 @@
 // Secrets (the owner loads them with `npx wrangler secret put NAME`; never in this repository):
 //   TURN_KEY_ID, TURN_KEY_API_TOKEN   Cloudflare Realtime TURN key
 //   TAGTEAM_INGEST_KEY                X-TagTeam-Key of the backend's ingest routes
+//   TAGTEAM_BACKEND_URL               BTLeague backend base URL (a secret too, so it is not in the repository)
 // Variables (wrangler.toml [vars]):
-//   TAGTEAM_BACKEND_URL               BTLeague backend base URL
 //   DEV_ALLOW_GUESTS                  "1" = accept token "guest" (test without backend); default "0"
 //   FORCE_TURN_ONLY                   "1" = every link relayed whatever the backend says; default "0"
-//   LIVE_ROUTE_MIXED                  "1" = send route "mixed" to /ingest/live (only once the backend accepts it)
+//   LIVE_ROUTE_MIXED                  "1" = send route "mixed" to /ingest/live (the real backend accepts it: "1")
 
 import { Match } from "./match.js";
 import { newLobbyCode, normCode } from "./util.js";

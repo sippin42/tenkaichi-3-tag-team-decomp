@@ -18,6 +18,6 @@ tag = "v1"
 new_sqlite_classes = ["Match", "Gate"]
 
 [vars]
-DEV_ALLOW_GUESTS = "0"
-FORCE_TURN_ONLY = "0"
-LIVE_ROUTE_MIXED = "0"
+DEV_ALLOW_GUESTS = "0"   # "1" only for a test without accounts; never in normal use
+FORCE_TURN_ONLY = "0"    # emergency switch; the normal one is turnOnly in the admin panel
+LIVE_ROUTE_MIXED = "1"   # the real backend accepts route "mixed" on /tagteam/ingest/live (checked locally, part 273b)

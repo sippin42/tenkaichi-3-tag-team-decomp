@@ -123,8 +123,12 @@ Para el agente del juego, con precisión:
   - `winnerTeam`: 0, 1 o -1 (sin resultado). `durationSec`: 0..7200.
   - `leftAtFrame`: el cuadro en que ese jugador se fue (la CPU tomó su luchador), o `null`.
   - `desync`: `true` si la copia vio desacuerdo de digest durante la pelea.
-  - `series`: opcional, la serie al mejor de 3.
-  - `summary`: opcional, el resumen G1, hasta 4096 bytes, reglas de TAGTEAM_API.md.
+  - `series`: opcional, la serie al mejor de 3. Lo mismo que acepta el backend: `bestOf` 1 o 3, `game` 1..3 (1 si
+    `bestOf` es 1), `final` booleano, `winnerTeam` 0/1/-1 u omitido. Si no: `error bad_result` con `detail:"series"`.
+  - `summary`: opcional, el resumen G1, con las reglas de TAGTEAM_API.md, que el servidor comprueba igual que el backend:
+    objeto, hasta 4096 bytes en UTF-8, contenedores hasta profundidad 3 (el objeto raíz es la 0), hasta 200 claves en
+    total, claves `[A-Za-z0-9_]{1,32}`, textos ≤ 200, arreglos ≤ 64, números finitos. Si no: `error bad_result` con
+    `detail:"summary"` (el backend rechazaría la partida entera con 400).
 - `links`: **es local de cada copia y va fuera de `r`**. Por cada uno de sus 3 enlaces:
   - `route`: la ruta final;
   - `p50`/`p90`: RTT en ms;
@@ -226,7 +230,22 @@ con una alarma:
 - esperas de 5, 10, 20... s, con tope de 10 min;
 - 48 h como máximo;
 - error de red, 5xx o 429 → se reintenta; otro 4xx → se descarta (regla del contrato);
+- excepción: **401** (el backend no aceptó la `X-TagTeam-Key` del Worker; las rutas de ingesta no dan 401 por otra cosa)
+  → se reintenta, para no perder informes mientras las dos copias de la clave no coinciden;
+- se mandan en el orden en que se encolaron (no en el orden de las claves);
+- el `live ended` de una pelea cuyo `live started` todavía no salió borra ese `started` (si no, podía llegar después del
+  `ended` y dejar una pelea "fantasma" en el panel durante 30 min);
+- los pedidos al backend van **fuera del candado de la sesión**: un backend dormido (Render gratis, hasta 20 s por
+  pedido) no frena los mensajes de los jugadores; el primer informe que hay que reintentar corta la ronda y los demás
+  esperan al mismo momento;
 - el id repetido no se encola dos veces.
+
+Respuestas del backend real que el servidor distingue (TAGTEAM_API.md; bto-back 568c0bf):
+- `verify-session` 401 con `message` "Clave de ingesta inválida" → `error server_not_configured` (no es culpa del
+  jugador); 401 "Sesión inválida o revocada" → `error bad_session`. Una cuenta baneada tiene las sesiones revocadas:
+  normalmente llega `bad_session` (el juego lo ve como sesión inválida, y al refrescar recibe 403 `banned`); si el
+  backend contesta `banned:true`, `error banned`.
+- La clave se manda sin espacios ni saltos de línea al principio o al final (el backend recorta la suya).
 
 | id | ruta | cuándo | cuerpo |
 |---|---|---|---|
@@ -241,7 +260,10 @@ con una alarma:
   El ranked vendrá con su emparejador.
 - `live.route`:
   - `"direct"` si los 6 enlaces fueron directos, `"turn"` si los 6 fueron por TURN;
-  - mezcla: `"turn"`, o `"mixed"` con `LIVE_ROUTE_MIXED=1` (cuando el backend lo acepte: hoy responde 400).
+  - mezcla: `"mixed"` con `LIVE_ROUTE_MIXED=1` (el backend real lo acepta desde B1; es el valor de `wrangler.toml`), o
+    `"turn"` con `LIVE_ROUTE_MIXED=0`.
+- El Worker no manda `heartbeat`: una pelea de más de 30 min desaparece sola del panel "en vivo" (vencimiento del
+  backend) aunque siga; su resultado llega igual.
 - **Sesiones con invitados** (`DEV_ALLOW_GUESTS`): no mandan nada al backend (no tienen cuenta).
 
 ## 7. Límites y seguridad
@@ -255,7 +277,7 @@ con una alarma:
 | lobby sin llenar | 15 min; sesión: 4 h; todos desconectados: 5 min; volver tras un corte: 60 s |
 | por IP (Durable Object `Gate`) | ≤ 6 lobbies creados por hora; ≤ 40 conexiones cada 10 min |
 | candidatos | ≤ 8; IPv4; `host` privada; `srflx`/`relay` públicas; nunca loopback, 0.x ni multicast |
-| `cfg` | ≤ 1024 bytes; `summary` ≤ 4096 |
+| `cfg` | ≤ 1024 bytes; `summary` ≤ 4096 bytes UTF-8 y las reglas del backend (sección 3, `result`) |
 
 Qué protege:
 - Nadie se une sin un token válido (o sin el secreto `rejoin` de su propio slot).

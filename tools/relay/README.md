@@ -1,4 +1,4 @@
-# tagteam-relay: punto de encuentro de la sesión online de 4 (parte 273, D2)
+# tagteam-relay: punto de encuentro de la sesión online de 4 (parte 273, D2; probado contra el backend real en 273b)
 
 Worker de Cloudflare con dos Durable Objects (SQLite, plan gratis):
 - **`Match`**: una sesión por código de lobby de 5 caracteres;
@@ -6,7 +6,7 @@ Worker de Cloudflare con dos Durable Objects (SQLite, plan gratis):
 
 Las 4 copias del juego se encuentran acá, reciben slot, clave de sesión, direcciones de los otros, credenciales TURN y el
 instante de los golpes de perforación. Después juegan directo (o por TURN). El Worker manda los resultados al backend de
-BTLeague.
+BTLeague (`bto-back`, contrato `TAGTEAM_API.md`).
 
 - Protocolo completo: [PROTOCOL.md](PROTOCOL.md).
 - La sonda R0 (`tools/relay_probe/`) queda aparte, sin cambios.
@@ -16,8 +16,9 @@ BTLeague.
 cd tools/relay
 node --test test/match.test.mjs test/worker.test.mjs
 ```
-Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso y una API
-TURN falsa. Todos los secretos son sintéticos.
+Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso (con
+las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 400 de validación) y una API TURN
+falsa. Todos los secretos son sintéticos. Hoy: 37 pruebas.
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```
@@ -26,31 +27,110 @@ npx wrangler dev --local --port 8787 --var DEV_ALLOW_GUESTS:1
 node client/sim4.mjs --url ws://127.0.0.1:8787              # 4 jugadores invitados: lobby, start, rutas, pelea, cierre
 node client/sim4.mjs --url ws://127.0.0.1:8787 --mismatch --leave
 ```
+Opciones del simulador: `--mismatch`, `--leave`, `--mixed` (un enlace por TURN), `--odd-version V` / `--odd-fp HEX` (la
+copia 3 distinta: tiene que ser rechazada), `--series 3`, `--summary '<json>'`, `--fight-ms N`, `--probe` (solo crea el
+lobby y dice `hello`: para ver mantenimiento, versión mínima, cuenta baneada...). Sale con código 2 si algún jugador
+recibió un `error` (lo imprime como `RESULT error <código>`).
+
+Contra un backend local (lo que se hizo en la parte 273b, con valores sintéticos): `--var TAGTEAM_BACKEND_URL:http://127.0.0.1:<puerto>`
+y `--var TAGTEAM_INGEST_KEY:<la misma clave sintética del backend>`; para TURN sin Cloudflare, `--var TURN_API_BASE:http://127.0.0.1:<puerto>`
+apuntando a un simulador local de la API (solo se aceptan 127.0.0.1/localhost).
+
+---
 
 ## Despliegue (lo hace el dueño; ningún agente)
-Cuenta de Cloudflare de siempre (la de `relay-probe`).
-1. `cd tools/relay` y `npm install`.
-2. `npx wrangler login` (si no hay sesión).
-3. `npx wrangler deploy`
-   - crea el Worker `tagteam-relay` y los Durable Objects `Match` y `Gate` (migración `v1`, SQLite);
-   - muestra la URL `https://tagteam-relay.<subdominio>.workers.dev`.
-4. Cargar los secretos. Cada comando pide el valor; no se escribe en ningún archivo.
-   - `npx wrangler secret put TAGTEAM_BACKEND_URL`: la URL base del backend de BTLeague, sin barra final (la de Render, por
-     ejemplo `https://<tu-backend>.onrender.com`).
-   - `npx wrangler secret put TAGTEAM_INGEST_KEY`: **el mismo valor** que `TAGTEAM_INGEST_KEY` en Render.
-   - `npx wrangler secret put TURN_KEY_ID`: la clave TURN, la misma que se cargó en `relay-probe`.
-   - `npx wrangler secret put TURN_KEY_API_TOKEN`: ídem.
-5. Variables en `wrangler.toml` (`[vars]`), todas apagadas por defecto:
-   - `DEV_ALLOW_GUESTS = "1"`: permite entrar sin cuenta (token `guest`). Solo para una prueba; volver a `"0"`.
-   - `FORCE_TURN_ONLY = "1"`: todo por TURN sin tocar el backend. Para emergencias; el interruptor normal es
-     `turnOnly` del panel de admin.
-   - `LIVE_ROUTE_MIXED = "1"`: solo cuando el backend acepte `route: "mixed"`.
-   - Cambiar una variable = editar y volver a `npx wrangler deploy`.
-6. Comprobar: abrir `https://tagteam-relay.<subdominio>.workers.dev/v1/time` → `{"serverTime": ...}`.
-   Opcional: `node client/sim4.mjs --url wss://tagteam-relay.<subdominio>.workers.dev --tokens t1,t2,t3,t4` con 4 tokens
-   de 4 cuentas de prueba.
 
-**Avisos**:
-- Desplegar fuera de horario de juego: un despliegue corta los WebSockets abiertos. Las partidas siguen por UDP, pero los
-  clientes tienen que reconectar el canal de control.
+Usá la cuenta de Cloudflare de siempre (la de `relay-probe`). Conviene hacerlo fuera de horario de juego.
+
+### 1. Instalar y entrar
+En una terminal, dentro de `tools\relay`:
+```
+npm install
+npx wrangler login
+```
+`login` abre el navegador para autorizar a wrangler en tu cuenta. Si ya lo hiciste para `relay-probe`, no pide nada.
+
+### 2. Desplegar
+```
+npx wrangler deploy
+```
+- Crea el Worker `tagteam-relay` y los Durable Objects `Match` y `Gate` (migración `v1`, SQLite: el único tipo del plan
+  gratis).
+- Al final muestra la URL: `https://tagteam-relay.<tu-subdominio>.workers.dev`. Anotala.
+- `wrangler.toml` ya viene listo: `DEV_ALLOW_GUESTS = "0"` (nadie entra sin cuenta), `FORCE_TURN_ONLY = "0"`,
+  `LIVE_ROUTE_MIXED = "1"` (el backend real acepta `route: "mixed"`). No tiene ningún secreto ni el id de tu cuenta.
+
+### 3. Cargar los 4 secretos
+Cada comando pide el valor y lo guarda en Cloudflare (cifrado); no queda en ningún archivo. Pegá el valor y Enter.
+```
+npx wrangler secret put TAGTEAM_BACKEND_URL
+npx wrangler secret put TAGTEAM_INGEST_KEY
+npx wrangler secret put TURN_KEY_ID
+npx wrangler secret put TURN_KEY_API_TOKEN
+```
+De dónde sale cada uno:
+- `TAGTEAM_BACKEND_URL`: la URL base del backend de BTLeague en Render, **sin barra al final** y con `https://`
+  (por ejemplo `https://<tu-backend>.onrender.com`). Es la misma que usa la web para la API.
+- `TAGTEAM_INGEST_KEY`: **exactamente el mismo valor** que la variable `TAGTEAM_INGEST_KEY` del servicio en Render
+  (Render → tu servicio → Environment). Si alguna vez la cambiás, cambiala en los dos lados: mientras no coincidan, el
+  Worker rechaza a los jugadores con `server_not_configured` y guarda los informes pendientes (los reintenta hasta 48 h;
+  no se pierden).
+- `TURN_KEY_ID` y `TURN_KEY_API_TOKEN`: los de la clave TURN de Cloudflare Realtime que ya creaste para `relay-probe`
+  (panel de Cloudflare → Realtime → TURN Server: el "Turn Token ID" y el "API Token"). Si no guardaste el API Token,
+  creá una clave nueva ahí y usá la nueva.
+
+Los secretos se aplican solos al Worker desplegado (no hace falta volver a desplegar).
+
+### 4. Comprobar
+1. En el navegador: `https://tagteam-relay.<tu-subdominio>.workers.dev/v1/time` → tiene que mostrar
+   `{"serverTime": ...}` (un número). La raíz `/` muestra una línea de texto.
+2. Prueba de humo con cuentas de prueba (opcional, recomendada la primera vez). Hacen falta cuentas Tag Team que puedan
+   iniciar sesión en la web (invitadas, con nick). Para cada una sacás un token con el mismo flujo de dispositivo que va a
+   usar el juego:
+   ```
+   node client/token.mjs --api https://<tu-backend>.onrender.com
+   ```
+   Muestra un código y un enlace: abrilo, entrá con esa cuenta de prueba y aprobá. El comando imprime el token
+   (dura 10 minutos; no se guarda en ningún lado).
+   - **Con 1 cuenta** (comprueba token, reglas del backend y TURN):
+     ```
+     node client/sim4.mjs --url wss://tagteam-relay.<tu-subdominio>.workers.dev --tokens <token1> --probe
+     ```
+     Tiene que decir `turn: yes` y `RESULT welcome slot 0 ...`.
+   - **Con 4 cuentas distintas** (sesión completa, pelea e ingesta): sacá los 4 tokens (con 4 navegadores o ventanas
+     privadas, uno por cuenta) y antes de que pasen 10 minutos:
+     ```
+     node client/sim4.mjs --url wss://tagteam-relay.<tu-subdominio>.workers.dev --tokens <t1>,<t2>,<t3>,<t4>
+     ```
+     Tiene que terminar con `fight 1: ok (4 copies)  matchId cf-...-1`. En el panel de admin del Tag Team, en
+     partidas, aparece esa partida (casual / lobby, sin puntos), y en calidad de conexión las 6 parejas.
+   - Si Render estaba dormido, vas a ver líneas `wait ...` durante hasta 1 minuto y medio: es normal.
+   - Errores posibles: `server_not_configured` (falta un secreto o la clave de ingesta no coincide con la de Render),
+     `bad_session` (token vencido: sacá otro), `maintenance` / `version_too_old` (lo que dice el panel de admin).
+   - Desde una misma PC se pueden crear como mucho 6 lobbies por hora (límite anti-abuso del Worker).
+
+### 5. Cambiar una variable
+Editar `[vars]` en `wrangler.toml` y volver a `npx wrangler deploy`:
+- `DEV_ALLOW_GUESTS = "1"`: permite entrar sin cuenta (token `guest`, no se informa nada al backend). Solo para una
+  prueba; volver a `"0"`.
+- `FORCE_TURN_ONLY = "1"`: todo por TURN sin tocar el backend. Para emergencias; el interruptor normal es `turnOnly`
+  del panel de admin (tarda hasta ~45 s en aplicarse: 30 s de caché del Worker + 15 s del backend).
+- `LIVE_ROUTE_MIXED`: dejar en `"1"`.
+
+### Avisos
+- Un despliegue corta los WebSockets abiertos. Las partidas siguen por UDP, pero los clientes tienen que reconectar el
+  canal de control.
 - La URL del Worker va en la build de prueba del juego (parte D3). El juego no lleva ninguna clave.
+
+### Qué no se pudo verificar sin Cloudflare real (parte 273b)
+- **TURN real**: en local las credenciales salieron de un simulador de la API de Cloudflare; nunca se pidió una
+  credencial real ni pasó tráfico por TURN. Lo comprueba el paso 4 (`turn: yes`) y la sonda R0.
+- **Límites del plan gratis**: pedidos por día del Worker, filas/almacenamiento y duración de los Durable Objects, CPU
+  por pedido. El cálculo de mensajes está en PROTOCOL.md (18 mensajes por sesión de una pelea), pero no se midió en
+  Cloudflare.
+- **WebSockets largos**: en local las sesiones duraron segundos. No se probó una sesión de horas, la hibernación real
+  del Durable Object entre mensajes, ni el `ping`/`pong` automático contra cortes de NAT o proxies.
+- **IP real de los jugadores** (`cf-connecting-ip`): en local siempre fue `127.0.0.1`; el aviso de "misma red" (LAN) y
+  las IP guardadas para el admin dependen de ese encabezado en Cloudflare.
+- **Render dormido de verdad**: se probó un backend apagado y vuelto a encender (los informes llegaron después, sin
+  perderse), no el tiempo real de despertar de Render.
