@@ -180,6 +180,22 @@ s32 PortNetEnd_ForfeitWinner(void) {
     return 0;
 }
 
+/* (part 266b, drawing only: src/menu/port_tbo.c PortTbo_PartnerLeftSign) Fight frames since the CPU took THIS copy's
+   player's partner (slot me ^ 2: the leaders 0 / 1, the partners 2 / 3), -1 when it did not or the fight's end menu is up.
+   Reads the game's state only; never the rival's leave nor this player's own. */
+s32 PortNetEnd_PartnerLeftAge(void) {
+    s32 me, at;
+    if (Port_NetMeshCopies() != NE_SLOTS || sNE.on) {
+        return -1;
+    }
+    me = Port_NetMe() & 3;
+    at = sNL.cpuFrame[me ^ 2];
+    if (at == 0 || ne_gone(me) || BtlChar_GetFrame() < at) {
+        return -1;
+    }
+    return BtlChar_GetFrame() - at;
+}
+
 /* For the session's result (the report to BTLeague, later): the first blank slot k did not play (0: played to the end),
    the fight frame the CPU took its fighter (0: none) and the team that lost by leaving (-1 none). */
 unsigned PortNetEnd_LeftAt(s32 k, s32 *cpuFrame, s32 *forfeitTeam) {

@@ -4217,6 +4217,23 @@ void PortTbo_SparSign(void) {
     }
     Ps_Msg(146.0f, 93.0f, line, 1.0f, 0x80);
 }
+
+/* (part 266b, the user: "un aviso pequeño que sólo le salga al jugador al que se le desconecta su compañero") A session of
+   4: for 4 seconds after the CPU took this player's partner's fighter (his partner left the fight: src/menu/port_netend.c),
+   the same message window as Train While Waiting's sign above, at the top of the fight. Only on this copy, only for its
+   own player's partner; drawing only (it reads the game's state and writes nothing of it). */
+#define TB_PARTNER_SIGN_FRAMES 120 /* (fight frames: 4 s) */
+void PortTbo_PartnerLeftSign(void) {
+    extern s32 PortNetEnd_PartnerLeftAge(void);
+    s32 age = PortNetEnd_PartnerLeftAge();
+    if (age < 0 || age >= TB_PARTNER_SIGN_FRAMES) {
+        return;
+    }
+    Ps_PageSet();
+    Ps_Panel(TBO_KIT_DIALOG, 128.0f, 66.0f, 384.0f, 124.0f, 0x70);
+    Ps_Msg(146.0f, 72.0f, Tb_Fmt("Your partner left the match."), 1.0f, 0x80);
+    Ps_Msg(146.0f, 93.0f, Tb_Fmt("The CPU now fights in his place."), 1.0f, 0x80);
+}
 /* ----------------------------------------------------------------------------------------------- the spectator */
 /* Watching a match (port/src/gs/net.c, "Spectators"): the line over the match, drawn over every screen of the match
    (character select, fights) from Gfx_EndFrame (sys/gfx.c). The spectator's own pause menu (START or Esc) is the
@@ -4264,6 +4281,7 @@ void PortTbo_SpecDraw(s32 vsyncs) {
         extern void PortNetEnd_Draw(void); /* (part 237) src/menu/port_netend.c: the session of 4's end menu, this player's */
         PortNetEnd_Draw();
     }
+    PortTbo_PartnerLeftSign(); /* (part 266b) the session of 4: this player's partner left, the CPU took his fighter */
     if (PortSpecMenu_Frame(vsyncs) || !Port_NetSpectating() || !Port_SpecLineShown()) {
         return;
     }
