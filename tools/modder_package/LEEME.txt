@@ -1,0 +1,99 @@
+ACCESORIOS PARA BT3 TAG TEAM - LEEME
+=====================================
+
+Un accesorio es un objeto chico (gorro, anteojos, collar, mochila, pulsera, cinturón...)
+que el juego le pone a CUALQUIER personaje y que se mueve con él. Lo hacés en Blender.
+No hace falta instalar nada más ni saber programar.
+
+
+LOS 4 PASOS
+-----------
+1. ABRÍ LA PLANTILLA. Cada carpeta es una parte del cuerpo:
+      cabeza, cara, cuello, espalda, muneca_izquierda, muneca_derecha, cintura
+   (izquierda/derecha = las DEL PERSONAJE). En Blender: Archivo > Importar > glTF 2.0
+   (File > Import > glTF 2.0) y elegí el archivo PLANTILLA de esa carpeta
+   (por ejemplo cabeza\PLANTILLA_cabeza.glb).
+   Vas a ver un maniquí, una CAJA DE COLOR (la zona: tu pieza tiene que entrar ahí
+   adentro), una bola amarilla (el punto de agarre) y una regla en centímetros.
+
+2. MODELÁ tu pieza sobre el maniquí, adentro de la caja de color.
+   - No muevas el maniquí ni la plantilla: solo tu pieza.
+   - Si es redondeada (aro, cono, esfera...): clic derecho sobre la pieza >
+     "Sombrear suave" (Shade Smooth). Así pesa MUCHO menos.
+   - Ponele una textura: una imagen PNG (lo ideal: 128 x 128 píxeles).
+   - Necesita mapa UV: los objetos de Blender (cubo, esfera, cono...) ya lo traen;
+     si no: Modo Edición, tecla A, UV > Proyección UV inteligente (UV > Smart UV Project).
+
+3. EXPORTÁ. Hacé clic SOLO en tu pieza (que quede seleccionada) y andá a
+   Archivo > Exportar > glTF 2.0 (File > Export > glTF 2.0). A la derecha de esa
+   ventana hay secciones que se abren con un clic. Revisá esto:
+     - Formato: glTF Binario (.glb)                  [Format: glTF Binary]  (suele venir así)
+     - Incluir > Limitar a: MARCÁ "Objetos seleccionados"
+                                  [Include > Limit to: Selected Objects]   (IMPORTANTE)
+     - Transformación: "+Y hacia arriba" marcado     [Transform: +Y Up]     (suele venir así)
+     - Datos > Malla: MARCÁ "Aplicar modificadores"
+                                  [Data > Mesh: Apply Modifiers]
+       ("UV" y "Normales" marcados: ya vienen así)
+     - Lo demás, dejalo como viene.
+   Guardalo en la carpeta de la parte (por ejemplo cabeza\sombrero_de_paja.glb).
+
+4. PONÉ LA TEXTURA AL LADO con el MISMO nombre (cabeza\sombrero_de_paja.png)
+   y hacé DOBLE CLIC en COMPROBAR.bat.
+   Si Windows avisa "Windows protegió su PC": "Más información" > "Ejecutar de todas formas".
+
+
+QUÉ HACE COMPROBAR
+------------------
+Revisa todas las piezas de todas las carpetas y te dice, pieza por pieza:
+   >> OK: ACEPTADA                     está lista.
+   >> ACEPTADA, PERO MIRÁ LOS 'OJO'    se puede mandar, pero mirá el aviso.
+   >> NO ACEPTADA                      arreglá lo que dice y volvé a hacer doble clic.
+Al final dice cuántas quedaron listas. Las aceptadas se copian solas a la carpeta
+"LISTAS PARA ENVIAR" y al archivo "LISTAS PARA ENVIAR.zip".
+En "VISTAS PREVIAS" deja una imagen de cada pieza puesta en el maniquí (de frente y de
+costado; el marco de la zona sale verde si entra y rojo si se sale).
+
+Cada mensaje dice qué pasa y qué hacer. Los más comunes:
+  "Se pasa 30 cm por arriba de la zona de la cabeza: achicala o bajala."
+  "Tiene el sombreado plano..."        -> clic derecho > Sombrear suave (Shade Smooth).
+  "Tiene demasiado detalle: 960 triángulos..." -> sacale triángulos (modificador
+                                          Diezmar / Decimate).
+  "Falta la textura gorro.png"         -> poné el .png con el mismo nombre que el .glb.
+  "La textura mide 100 x 100 píxeles..." -> cambiale el tamaño a 128 x 128.
+  "Parece que los ejes están mal"      -> exportá con "+Y hacia arriba" marcado.
+  "Exportaste también la plantilla"    -> marcá "Objetos seleccionados".
+  "Lo exportaste como glTF Separado"   -> Formato: glTF Binario (.glb).
+
+
+LOS LÍMITES (con ejemplos)
+--------------------------
+- DETALLE: hasta unos 300 a 500 triángulos (el límite real son 600 "puntos"; COMPROBAR
+  te dice cuántos usás). Los anteojos de ejemplo tienen 344 triángulos y usan 484 de 600.
+  Un cubo o un cono de Blender entran de sobra. Una esfera de Blender como viene
+  (960 triángulos) es demasiado. Un aro de 384 triángulos usa 472 de 600 con
+  "Sombrear suave" y 1088 (no entra) sin él.
+- TEXTURA: un solo PNG. Cada lado tiene que ser 8, 16, 32, 64, 128 o 256 píxeles:
+  128 x 128 sí, 128 x 64 sí, 100 x 100 NO. Sin transparencia (la pieza se ve entera).
+- ZONA: la caja de color de la plantilla. Tamaño máximo (ancho x alto x profundidad):
+     cabeza 50 x 60 x 50 cm      cara 40 x 32 x 30 cm       cuello 32 x 22 x 36 cm
+     espalda 60 x 85 x 50 cm     muñecas 20 x 20 x 20 cm    cintura 60 x 50 x 50 cm
+  El juego después la agranda o achica sola para cada personaje: hacés UNA sola pieza.
+
+
+NOMBRE Y AUTOR
+--------------
+- El nombre de la pieza en el juego sale del nombre del archivo:
+  sombrero_de_paja.glb -> "Sombrero de paja". Si querés otro, escribilo en un archivo
+  sombrero_de_paja.txt al lado (una línea, hasta 30 letras).
+- Tu nombre: abrí autor.txt (en esta carpeta) y escribilo en la primera línea
+  (hasta 15 letras). Si lo dejás vacío, sale "sin autor".
+
+
+CÓMO MANDARLAS
+--------------
+Mandá el archivo "LISTAS PARA ENVIAR.zip" (o la carpeta "LISTAS PARA ENVIAR") a quien
+te pidió la pieza. No hace falta mandar nada más.
+
+Para probar: copiá plantillas\ejemplo\anteojos.glb y anteojos.png a la carpeta "cara"
+y hacé doble clic en COMPROBAR.bat. (Después borralos de "cara".)
+Más detalles técnicos (no hacen falta): carpeta "ayuda tecnica".

@@ -1,5 +1,8 @@
 # Accessory pieces for BT3 Tag Team: modder guide
 
+> To make a piece, the LEEME.txt of the "Accesorios BT3" package and its COMPROBAR.bat are enough (part 296: the .json
+> is written for you and no Python install is needed). This guide is the technical detail.
+
 An accessory is a small rigid object (a hat, glasses, a collar, a cape-like plate, a bracelet, a belt...) that the game
 draws on one part of ANY character and that follows that part when the character moves. You make it in Blender (or any
 program that exports glTF 2.0), we convert it to the game's own format with `acc_convert.py`.

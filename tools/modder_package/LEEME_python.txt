@@ -1,0 +1,12 @@
+Esta carpeta es la que usa COMPROBAR.bat. No hace falta tocar nada.
+
+python\  es Python 3.14.10 para Windows de 64 bits, el "paquete embebible" (embeddable
+         package) oficial de python.org, tal cual se descarga (sin instalar: no cambia nada
+         en tu PC). Su licencia (PSF License) y las de lo que trae adentro están en
+         python\LICENSE.txt.
+
+comprobar.py    lo que hace COMPROBAR.bat: arma el .json de cada pieza, la revisa y la copia
+                a LISTAS PARA ENVIAR.
+acc_convert.py  el mismo conversor/comprobador que se usa para pasar las piezas al juego.
+acc_es.py       sus mensajes en español.
+vista_previa.py y acc_sheet.py   las imágenes de VISTAS PREVIAS.

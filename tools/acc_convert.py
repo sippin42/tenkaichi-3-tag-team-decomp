@@ -7,6 +7,8 @@ Usage:
     python3 tools/acc_convert.py --check piece.json              only check: the limits, the piece's size and which
                                                                  part zone(s) it falls in; writes nothing
                                                                  (exit code 0 = accepted, 1 = not accepted)
+    python3 tools/acc_convert.py --lang es [--check] piece.json  the same, said in Spanish in plain words
+                                                                 (tools/acc_es.py; part 296)
 
 Only the Python standard library is used (no Pillow, no numpy): any Python 3.8+ runs it.
 
@@ -100,11 +102,25 @@ RAMP_CBP = 0x3D00
 
 
 class PieceError(Exception):
-    pass
+    """A piece that cannot be read. `code` / `info`: the same problem as data, for translations (part 296)."""
+    def __init__(self, msg, code="", info=None):
+        Exception.__init__(self, msg)
+        self.code = code
+        self.info = info or {}
 
 
-def fail(msg):
-    raise PieceError(msg)
+class Msg(str):
+    """(part 296) A warning or error text that also carries a `code` and its numbers (`info`), so that another layer
+    (acc_es.py, the modders' COMPROBAR tool) can say it in other words. It is a str: the English output is unchanged."""
+    def __new__(cls, text, code="", **info):
+        m = str.__new__(cls, text)
+        m.code = code
+        m.info = info
+        return m
+
+
+def fail(msg, code="", **info):
+    raise PieceError(msg, code, info)
 
 
 # --------------------------------------------------------------------------------------------------- PNG
@@ -112,7 +128,7 @@ def read_png(path):
     """Returns (width, height, list of (r, g, b) per pixel, has_transparency). Standard library only."""
     data = open(path, "rb").read()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
-        fail("%s: not a PNG file" % path)
+        fail("%s: not a PNG file" % path, "png_bad")
     pos = 8
     ihdr = None
     plte = None
@@ -133,15 +149,15 @@ def read_png(path):
         elif ctype == b"IEND":
             break
     if ihdr is None:
-        fail("%s: PNG without a header" % path)
+        fail("%s: PNG without a header" % path, "png_bad")
     w, h, depth, ctype, comp, filt, interlace = ihdr
     if interlace != 0:
-        fail("%s: interlaced PNG; save it again without interlacing" % path)
+        fail("%s: interlaced PNG; save it again without interlacing" % path, "png_interlaced")
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(ctype)
     if channels is None:
-        fail("%s: unknown PNG colour type %d" % (path, ctype))
+        fail("%s: unknown PNG colour type %d" % (path, ctype), "png_bad")
     if depth not in (1, 2, 4, 8, 16) or (depth < 8 and ctype not in (0, 3)):
-        fail("%s: PNG bit depth %d not supported for colour type %d" % (path, depth, ctype))
+        fail("%s: PNG bit depth %d not supported for colour type %d" % (path, depth, ctype), "png_bad")
     raw = zlib.decompress(b"".join(idat))
     bpp = max(1, channels * depth // 8)
     stride = (w * channels * depth + 7) // 8
@@ -171,7 +187,7 @@ def read_png(path):
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 line[i] = (line[i] + pr) & 255
         elif ftype != 0:
-            fail("%s: bad PNG filter %d" % (path, ftype))
+            fail("%s: bad PNG filter %d" % (path, ftype), "png_bad")
         rows.append(line)
         prev = line
 
@@ -195,7 +211,7 @@ def read_png(path):
             if ctype == 3:
                 idx = s[x]
                 if plte is None or idx * 3 + 2 >= len(plte):
-                    fail("%s: palette index out of range" % path)
+                    fail("%s: palette index out of range" % path, "png_bad")
                 pixels.append((plte[idx * 3], plte[idx * 3 + 1], plte[idx * 3 + 2]))
                 if trns is not None and idx < len(trns) and trns[idx] < 255:
                     transparent = True
@@ -283,7 +299,7 @@ def load_gltf(path):
     if data[:4] == b"glTF":
         version, length = struct.unpack_from("<II", data, 4)
         if version != 2:
-            fail("%s: glTF version %d; only glTF 2.0 is supported" % (path, version))
+            fail("%s: glTF version %d; only glTF 2.0 is supported" % (path, version), "gltf_bad")
         pos = 12
         doc = None
         while pos + 8 <= length:
@@ -295,31 +311,32 @@ def load_gltf(path):
                 bin_chunk = chunk
             pos += 8 + clen
         if doc is None:
-            fail("%s: GLB without its JSON chunk" % path)
+            fail("%s: GLB without its JSON chunk" % path, "gltf_bad")
     else:
         try:
             doc = json.loads(data.decode("utf-8"))
         except ValueError:
-            fail("%s: neither a .glb nor a .gltf (JSON) file" % path)
+            fail("%s: neither a .glb nor a .gltf (JSON) file" % path, "gltf_bad")
     if not str(doc.get("asset", {}).get("version", "")).startswith("2"):
-        fail("%s: not a glTF 2.0 file" % path)
+        fail("%s: not a glTF 2.0 file" % path, "gltf_bad")
     for ext in doc.get("extensionsRequired", []):
         fail("%s: needs the glTF extension %s (compression); export again without compression (Draco off, no "
-             "quantization)" % (path, ext))
+             "quantization)" % (path, ext), "gltf_compressed", ext=ext)
     base = os.path.dirname(os.path.abspath(path))
     buffers = []
     for i, b in enumerate(doc.get("buffers", [])):
         uri = b.get("uri")
         if uri is None:
             if bin_chunk is None:
-                fail("%s: buffer %d has no data" % (path, i))
+                fail("%s: buffer %d has no data" % (path, i), "gltf_bad")
             buffers.append(bin_chunk)
         elif uri.startswith("data:"):
             buffers.append(base64.b64decode(uri.split(",", 1)[1]))
         else:
             p = os.path.join(base, uri.replace("%20", " "))
             if not os.path.isfile(p):
-                fail("%s: its buffer file %s is missing (keep the .bin next to the .gltf, or export .glb)" % (path, uri))
+                fail("%s: its buffer file %s is missing (keep the .bin next to the .gltf, or export .glb)" % (path, uri),
+                     "gltf_bin_missing", uri=uri)
             buffers.append(open(p, "rb").read())
     return doc, buffers
 
@@ -327,7 +344,7 @@ def load_gltf(path):
 def read_accessor(doc, buffers, index):
     acc = doc["accessors"][index]
     if "sparse" in acc:
-        fail("sparse glTF accessors are not supported; export again from Blender with default settings")
+        fail("sparse glTF accessors are not supported; export again from Blender with default settings", "gltf_sparse")
     fmt, size = COMPONENT[acc["componentType"]]
     n = TYPE_SIZE[acc["type"]]
     count = acc["count"]
@@ -371,9 +388,9 @@ def gltf_triangles(path):
     doc, buffers = load_gltf(path)
     warnings = []
     if doc.get("skins"):
-        warnings.append("the glTF has a skin (armature): ignored, the piece is rigid")
+        warnings.append(Msg("the glTF has a skin (armature): ignored, the piece is rigid", "skin"))
     if doc.get("animations"):
-        warnings.append("the glTF has animations: ignored")
+        warnings.append(Msg("the glTF has animations: ignored", "animations"))
     scenes = doc.get("scenes", [])
     roots = scenes[doc.get("scene", 0)]["nodes"] if scenes else list(range(len(doc.get("nodes", []))))
     tris = []
@@ -392,19 +409,20 @@ def gltf_triangles(path):
         det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
                + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
         if abs(det) < 1e-12:
-            fail("%s: a node has a zero scale" % path)
+            fail("%s: a node has a zero scale" % path, "zero_scale", node=node.get("name", ""))
         inv_t = [[(a[(r + 1) % 3][(c + 1) % 3] * a[(r + 2) % 3][(c + 2) % 3]
                    - a[(r + 1) % 3][(c + 2) % 3] * a[(r + 2) % 3][(c + 1) % 3]) / det for c in range(3)] for r in range(3)]
         for prim in doc["meshes"][node["mesh"]]["primitives"]:
             mode = prim.get("mode", 4)
             if mode not in (4, 5, 6):
-                warnings.append("a primitive of mode %d (points / lines) was skipped" % mode)
+                warnings.append(Msg("a primitive of mode %d (points / lines) was skipped" % mode, "prim_mode", mode=mode))
                 continue
             attrs = prim["attributes"]
             if "POSITION" not in attrs:
                 continue
             if "TEXCOORD_0" not in attrs:
-                fail("%s: a mesh has no UV map (TEXCOORD_0); unwrap it in Blender before exporting" % path)
+                fail("%s: a mesh has no UV map (TEXCOORD_0); unwrap it in Blender before exporting" % path, "no_uv",
+                     node=node.get("name", ""), nodes=[n.get("name", "") for n in doc.get("nodes", [])])
             materials.add(prim.get("material", -1))
             pos = read_accessor(doc, buffers, attrs["POSITION"])
             nrm = read_accessor(doc, buffers, attrs["NORMAL"]) if "NORMAL" in attrs else None
@@ -429,7 +447,8 @@ def gltf_triangles(path):
             for f in faces:
                 tris.append([vert(i) for i in f])
     if len(materials) > 1:
-        warnings.append("the glTF has %d materials: all of them use the one PNG texture of the JSON" % len(materials))
+        warnings.append(Msg("the glTF has %d materials: all of them use the one PNG texture of the JSON" % len(materials),
+                            "materials", n=len(materials)))
     return tris, warnings
 
 
@@ -698,42 +717,44 @@ def convert(json_path, out_path=None, quiet=False, check=False):
 
     tris, warnings = gltf_triangles(model_path)
     if not tris:
-        fail("%s: no triangles in the default scene" % model_path)
+        fail("%s: no triangles in the default scene" % model_path, "no_triangles")
     gtris = to_game(tris)
     verts, faces = weld(gtris)
     if not faces:
-        fail("%s: every triangle has zero area" % model_path)
+        fail("%s: every triangle has zero area" % model_path, "zero_area")
     batches = batches_of(stripify(faces))
     strip_vertices = sum(len(b) for b in batches)
     uv_out = sum(1 for v in verts if not (-0.001 <= v[2][0] <= 1.001 and -0.001 <= v[2][1] <= 1.001))
     if uv_out:
-        warnings.append("%d vertices have UVs outside 0..1 (the texture repeats there)" % uv_out)
+        warnings.append(Msg("%d vertices have UVs outside 0..1 (the texture repeats there)" % uv_out, "uv_outside", n=uv_out))
 
     errors = []
     w, h, pixels, transparent = read_png(tex_path)
     for side, what in ((w, "width"), (h, "height")):
         if side & (side - 1) or not TEX_MIN <= side <= TEX_MAX:
-            msg = ("%s: texture %s %d: each side must be a power of two from %d to %d (128 x 128 recommended)"
-                   % (tex_path, what, side, TEX_MIN, TEX_MAX))
+            msg = Msg("%s: texture %s %d: each side must be a power of two from %d to %d (128 x 128 recommended)"
+                      % (tex_path, what, side, TEX_MIN, TEX_MAX), "tex_side", w=w, h=h)
             if not check:
-                fail(msg)
+                fail(msg, msg.code, **msg.info)
             errors.append(msg)
     if w > TEX_RECOMMENDED or h > TEX_RECOMMENDED:
-        warnings.append("texture %d x %d: above the recommended 128 x 128 (allowed up to 256 x 256)" % (w, h))
+        warnings.append(Msg("texture %d x %d: above the recommended 128 x 128 (allowed up to 256 x 256)" % (w, h), "tex_big", w=w, h=h))
     if transparent:
-        warnings.append("the PNG has transparent pixels: transparency is ignored, the piece is drawn opaque")
+        warnings.append(Msg("the PNG has transparent pixels: transparency is ignored, the piece is drawn opaque", "transparent"))
     palette, indices, colours = quantise(pixels)
     if colours > 256:
-        warnings.append("texture reduced from %d colours to 256" % colours)
+        warnings.append(Msg("texture reduced from %d colours to 256" % colours, "colours", n=colours))
     tw, th = log2(w), log2(h)
     tbw = max(2, (w + 127) // 128 * 2)
 
     chain = build_chain(verts, batches, tw, th, tbw)
     if strip_vertices > MAX_STRIP_VERTICES:
-        errors.append("%d strip vertices after conversion: the limit is %d (fewer polygons, or fewer UV seams / "
-                      "hard edges: every split vertex counts)" % (strip_vertices, MAX_STRIP_VERTICES))
+        errors.append(Msg("%d strip vertices after conversion: the limit is %d (fewer polygons, or fewer UV seams / "
+                          "hard edges: every split vertex counts)" % (strip_vertices, MAX_STRIP_VERTICES), "strip_vertices",
+                          n=strip_vertices, limit=MAX_STRIP_VERTICES, triangles=len(faces)))
     if len(chain) > MAX_CHAIN_BYTES:
-        errors.append("drawing chain of %d bytes: the limit is %d" % (len(chain), MAX_CHAIN_BYTES))
+        errors.append(Msg("drawing chain of %d bytes: the limit is %d" % (len(chain), MAX_CHAIN_BYTES), "chain_bytes",
+                          n=len(chain), limit=MAX_CHAIN_BYTES, triangles=len(faces)))
 
     # (part 252) the piece's box in the modder's metres around the anchor, and the zones it falls in
     xs = [v[0] for v in verts]
@@ -743,11 +764,16 @@ def convert(json_path, out_path=None, quiet=False, check=False):
     hi_m = (hi[0] / UNITS_PER_METRE, -lo[1] / UNITS_PER_METRE, -lo[2] / UNITS_PER_METRE)
     zones = zone_report(part, lo_m, hi_m)
     if zones["outside"]:
-        warnings.append("the piece sticks out of the %s zone: %s (see the template)" % (part, ", ".join(zones["outside"])))
+        warnings.append(Msg("the piece sticks out of the %s zone: %s (see the template)" % (part, ", ".join(zones["outside"])),
+                            "zone_outside", part=part, lo_m=lo_m, hi_m=hi_m))
     if check:
         print_check(json_path, part, len(faces), strip_vertices, len(batches), len(chain), w, h, min(colours, 256),
                     lo_m, hi_m, zones, warnings, errors)
-        return {"errors": errors, "warnings": warnings, "zones": zones}
+        return {"errors": errors, "warnings": warnings, "zones": zones,
+                # (part 296) the numbers of the check, for other layers (acc_es.py)
+                "facts": {"part": part, "triangles": len(faces), "strip_vertices": strip_vertices, "batches": len(batches),
+                          "chain_bytes": len(chain), "w": w, "h": h, "colours": min(colours, 256),
+                          "lo_m": lo_m, "hi_m": hi_m, "model": model_path, "texture": tex_path}}
     if errors:
         fail("%s: out of limits:\n  - %s" % (json_path, "\n  - ".join(errors)))
 
@@ -799,6 +825,14 @@ def main(argv):
     check = "--check" in args
     if check:
         args.remove("--check")
+    lang = "en"
+    if "--lang" in args:      # (part 296) --lang es: the result said in Spanish, in plain words (acc_es.py)
+        i = args.index("--lang")
+        lang = args[i + 1] if i + 1 < len(args) else ""
+        del args[i:i + 2]
+        if lang not in ("en", "es"):
+            print("--lang: en or es")
+            return 2
     if "-o" in args:
         i = args.index("-o")
         out = args[i + 1]
@@ -806,6 +840,10 @@ def main(argv):
     if len(args) != 1:
         print(__doc__.split("\n\n")[1])
         return 2
+    if lang == "es":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import acc_es
+        return acc_es.main_es(args[0], out, check)
     try:
         r = convert(args[0], out, check=check)
     except PieceError as e:
