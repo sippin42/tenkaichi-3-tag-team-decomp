@@ -9,7 +9,7 @@
  *
  * Asked for with BT3_NET_PEERS=4 + BT3_NET_SESSION=1 + BT3_LOBBY=create | join:<code> (+ BT3_TT_TOKEN, the player's Tag
  * Team session token; BT3_RELAY_URL another meeting point, default below; BT3_STUN_SERVERS=host:port[,host:port] the STUN
- * servers to ask, none by default; BT3_NET_PORT this copy's UDP port, default any). Without them nothing here runs.
+ * servers to ask, by default Cloudflare's (stun.cloudflare.com:3478 and :53; set and empty: none); BT3_NET_PORT this copy's UDP port, default any). Without them nothing here runs.
  *
  *  1. The control channel: a WebSocket (text JSON, one message a frame) to the Worker. Windows: the system's WinHTTP
  *     (its WebSocket calls, Windows 8 on, loaded at run time; TLS and its certificate checked by Windows). Linux: the
@@ -58,6 +58,7 @@
 #include "net_relay4.h"
 
 #define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
+#define STUN_DEFAULT "stun.cloudflare.com:3478,stun.cloudflare.com:53" /* (the code lobby's default, the owner's decision of 2026-11-26) */
 #define MAGIC4 0x4E335442u /* "BT3N", the mesh's */
 enum { PUNCH_LEN = 36, PUNCH_SIGNED = 28, MAX_CANDS = 8, RTT_RING = 256 };
 enum { F_REQ = 1, F_ECHO = 2, F_HEARD = 4, F_NOM = 8, F_NOMOK = 16 };
@@ -1489,7 +1490,9 @@ static void gather_cands(char *json, size_t size, int *symmetric, struct sockadd
         fprintf(stderr, "bt3: relay4: no STUN server is set (BT3_STUN_SERVERS): only the local-network address goes out; players behind other routers "
                         "will not reach this copy directly (TURN is part D4)\n");
     } else {
-        fprintf(stderr, "bt3: relay4: NAT: not known (two STUN servers are needed to find a symmetric NAT)\n");
+        fprintf(stderr, !got[0] && !got[1] ? "bt3: relay4: no STUN server answered: the session goes on with the local-network address only (players behind "
+                                             "other routers will not reach this copy directly; TURN is part D4)\n"
+                                           : "bt3: relay4: NAT: not known (two STUN servers are needed to find a symmetric NAT)\n");
     }
     for (i = 0; i < 2; i++) {
         if (got[i]) {
@@ -1781,6 +1784,20 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
         fprintf(stderr, "bt3: relay4: BT3_NET_PORT=%s: 1024..65535 (or unset: any)\n", portEnv);
         exit(2);
     }
+    /* (the owner, 2026-11-26: "si lo activamos por defecto, sino no va a funcionar el online") the code lobby asks Cloudflare's
+       STUN unless BT3_STUN_SERVERS is set (set and empty = no STUN); two ports of one server find a symmetric NAT too. Only here:
+       without BT3_LOBBY the game asks no STUN server. */
+    if (stun != NULL && (strcmp(stun, "none") == 0 || strcmp(stun, "off") == 0)) {
+        stun = NULL; /* (Windows cannot hold an empty variable: "none" says the same) */
+    }
+    if (getenv("BT3_STUN_SERVERS") == NULL) {
+        stun = STUN_DEFAULT;
+        fprintf(stderr, "bt3: relay4: STUN: stun.cloudflare.com (by default; BT3_STUN_SERVERS=<host:port,...> another, BT3_STUN_SERVERS=none none)\n");
+    } else if (stun == NULL) {
+        fprintf(stderr, "bt3: relay4: STUN: none (BT3_STUN_SERVERS is set empty or \"none\")\n");
+    } else {
+        fprintf(stderr, "bt3: relay4: STUN: %s (BT3_STUN_SERVERS)\n", stun);
+    }
     if (stun != NULL) {
         const char *p = stun;
         while (*p != '\0' && sServerN < 2) {
@@ -1873,7 +1890,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
             lastPlayers = players;
             SDL_snprintf(banner, sizeof(banner), "Lobby code %s: %d of 4 players", code, players);
         }
-        if (sServerN > 0 && now_ns() - lastStun > 20000000000ull) {
+        if (sServerN > 0 && seen.sin_port != 0 && now_ns() - lastStun > 20000000000ull) { /* (none answered at first: not asked again) */
             /* keep the NAT's mapping of the STUN address alive while the lobby fills (they close idle UDP after 30-60 s) */
             struct sockaddr_in m;
             lastStun = now_ns();
