@@ -85,6 +85,7 @@ static int sWholeFrame; /* the draw being set up shows a frame the game read bac
 /* The one window both back ends share: shape (aspect), full screen and display are the renderer's, not a
    back end's, so the settings window and F11 work the same whichever back end is running. */
 static SDL_Window *sWindow;
+void GsWin_Keep(SDL_Window *window); /* gs_window_win.c (part 275) */
 /* The window's title: this fork is the Tag Team installation (the executable keeps its name: scripts, the rollback
    state and the online protocol depend on it). */
 #define PORT_WINDOW_TITLE "Budokai Tenkaichi 3 Tag Team"
@@ -94,6 +95,7 @@ static SDL_Window *sWindow;
 void GsGpu_TitlePoll(void) {
     extern int Port_DataState(void);
     static int done;
+    GsWin_Keep(sWindow); /* (part 275) gs_window_win.c: the title bar, borders and system menu without Windows' modal loops */
     if (!done && sWindow != NULL && Port_DataState() == 2) {
         SDL_SetWindowTitle(sWindow, PORT_WINDOW_TITLE " [modified game data]");
         done = 1;
@@ -2570,6 +2572,7 @@ SDL_Window *GsDraw_WindowCreate(int opengl) {
     }
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, sFullscreen);
     sWindow = SDL_CreateWindowWithProperties(props);
+    GsWin_Keep(sWindow); /* (part 275: at once, before its first events are taken; again every frame: GsGpu_TitlePoll) */
     SDL_DestroyProperties(props);
     SDL_free(displays);
     if (sWindow != NULL && !sFullscreen) {
