@@ -1,7 +1,9 @@
 # Accesorios para BT3 Tag Team: guía para modders
 
 > Para hacer una pieza alcanza con el LEEME.txt del paquete "Accesorios BT3" y su COMPROBAR.bat (parte 296: el
-> .json se arma solo y no hace falta instalar Python). Esta guía es el detalle técnico.
+> .json se arma solo y no hace falta instalar Python). Esta guía es el detalle técnico. En el paquete,
+> `template_<parte>.glb` se llama `PLANTILLA_<carpeta>_EN.glb`, y `PLANTILLA_<carpeta>_ES.glb` es la misma con todos
+> sus textos en español (`template_<parte>_es.glb`, parte 296b).
 
 Un accesorio es un objeto chico y rígido (un gorro, anteojos, un collar, una placa en la espalda, una pulsera, un
 cinturón...) que el juego dibuja en una parte de CUALQUIER personaje y que sigue a esa parte cuando el personaje se

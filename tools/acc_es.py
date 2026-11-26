@@ -45,7 +45,10 @@ SIZE_WORD = ("de ancho", "de alto", "de profundidad")
 # A piece that sticks out of its zone (but is in the right place): acc_convert accepts it with a warning, and so does
 # this layer. True = refuse it ("NO ACEPTADA") in the modders' tool.
 ZONE_OUTSIDE_REFUSES = False
-TEMPLATE_WORDS = ("MANNEQUIN", "ZONE", "ANCHOR", "AXIS", "LABEL", "RULER", "LIMITS", "TITLE", "EYE LINE", "BELT")
+TEMPLATE_WORDS = ("MANNEQUIN", "ZONE", "ANCHOR", "AXIS", "LABEL", "RULER", "LIMITS", "TITLE", "EYE LINE", "BELT",
+                  # (part 296b) the Spanish templates' objects
+                  "MANIQUÍ", "ZONA ", "BORDES DE LA ZONA", "ANCLA ", "EJE +", "ETIQUETA", "REGLA", "LÍMITES", "TÍTULO",
+                  "LÍNEA DE LOS OJOS", "LÍNEA DEL CINTURÓN")
 
 
 def cm(m):
@@ -93,7 +96,7 @@ def placement_problem(part, lo, hi, own_fraction):
     shi = tuple(hi[k] - ax[k] for k in range(3))
     if inside(part, slo, shi):
         return ("Parece que la hiciste sobre el maniquí completo y no sobre la plantilla de esta carpeta: quedó lejos "
-                "del punto de agarre. Abrí la plantilla de la carpeta (PLANTILLA_%s.glb), poné la pieza en su zona y "
+                "del punto de agarre. Abrí la plantilla de la carpeta (PLANTILLA_%s_ES.glb), poné la pieza en su zona y "
                 "exportá de nuevo." % FOLDER_OF[part])
     if own_fraction == 0:
         return ("La pieza no está en la zona de %s (ni la toca). ¿La pusiste en la carpeta correcta? ¿La hiciste sobre "

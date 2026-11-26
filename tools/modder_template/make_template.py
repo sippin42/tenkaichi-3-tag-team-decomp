@@ -9,6 +9,7 @@ parts 211 / 251: Goku (Early)'s rest pose, measured as coordinates only); the zo
 tools/acc_convert.py (imported from there: one source of truth).
 
 Usage: python3 tools/modder_template/make_template.py [out_dir]   (default: this script's folder)
+(part 296b) It also writes template_<part>_es.glb: the same 7 templates with every text in Spanish.
 Writes: mannequin_reference.glb (the whole body, feet on the ground, every zone),
         template_<part>.glb for the 7 parts (the same body moved so THAT part's anchor point is the origin),
         sample_<part>.json (one per part).
@@ -25,6 +26,28 @@ import acc_convert as ac  # noqa: E402  (tools/acc_convert.py: PARTS, ANCHORS, Z
 
 PART_TITLE = {"head": "HEAD", "face": "FACE", "neck": "NECK", "back": "BACK", "wrist_left": "WRIST LEFT",
               "wrist_right": "WRIST RIGHT", "waist": "WAIST"}
+
+# (part 296b) The language of every text of a template: the objects' and materials' names, the flat letters, the custom
+# properties. "en" = the templates as they were (byte for byte); "es" = the same scene with all of it in Spanish
+# (decimal comma, as in GUIDE_ES), written as template_<part>_es.glb.
+LANG = "en"
+PART_ES = {"head": "cabeza", "face": "cara", "neck": "cuello", "back": "espalda", "wrist_left": "muñeca izquierda",
+           "wrist_right": "muñeca derecha", "waist": "cintura"}
+
+
+def tr(en, es):
+    return es if LANG == "es" else en
+
+
+def pname(part):
+    """The part's name inside a text: its key in English, its Spanish name in Spanish."""
+    return tr(part, PART_ES[part])
+
+
+def num(fmt, *v):
+    """A number (or several) in a text: decimal point in English, decimal comma in Spanish."""
+    s = fmt % v
+    return s.replace(".", ",") if LANG == "es" else s
 PART_COLOUR = {"head": (0.95, 0.25, 0.20), "face": (0.95, 0.80, 0.10), "neck": (0.20, 0.80, 0.30),
                "back": (0.25, 0.45, 0.95), "wrist_left": (0.85, 0.30, 0.90), "wrist_right": (0.10, 0.80, 0.85),
                "waist": (0.95, 0.55, 0.10)}
@@ -69,6 +92,15 @@ FONT = {
     "(": "00010 00100 01000 01000 01000 00100 00010", ")": "01000 00100 00010 00010 00010 00100 01000",
     "_": "00000 00000 00000 00000 00000 00000 11111",
     "/": "00001 00010 00010 00100 01000 01000 10000", " ": "00000 00000 00000 00000 00000 00000 00000",
+    # (part 296b) the Spanish letters: 9 rows (Ñ: 10), the accent / tilde on the rows ABOVE the letter's usual 7 (the
+    # letter keeps its full height; the two rows go into the space between lines)
+    "Á": "00010 00100 01110 10001 10001 11111 10001 10001 10001",
+    "É": "00010 00100 11111 10000 10000 11110 10000 10000 11111",
+    "Í": "00010 00100 01110 00100 00100 00100 00100 00100 01110",
+    "Ó": "00010 00100 01110 10001 10001 10001 10001 10001 01110",
+    "Ú": "00010 00100 10001 10001 10001 10001 10001 10001 01110",
+    "Ü": "00000 01010 10001 10001 10001 10001 10001 10001 01110",
+    "Ñ": "01101 10010 00000 10001 10001 11001 10101 10011 10001 10001",   # the tilde one row higher
 }
 
 
@@ -124,8 +156,10 @@ class Scene:
             if extras:
                 node["extras"] = extras
             nodes.append(node)
-        doc = {"asset": {"version": "2.0", "generator": "BT3 Tag Team modder template (part 252)",
-                         "copyright": "Generic mannequin made from numbers; no game asset."},
+        doc = {"asset": {"version": "2.0", "generator": tr("BT3 Tag Team modder template (part 252)",
+                                                           "Plantilla para modders de BT3 Tag Team (parte 252)"),
+                         "copyright": tr("Generic mannequin made from numbers; no game asset.",
+                                         "Maniquí genérico hecho con números; nada del juego.")},
                "scene": 0, "scenes": [{"name": "template", "nodes": list(range(len(nodes)))}],
                "nodes": nodes, "meshes": meshes, "materials": self.materials, "accessors": accessors,
                "bufferViews": views, "buffers": [{"byteLength": len(binary)}]}
@@ -214,8 +248,10 @@ def text(s, origin, size, plane="xy"):
     quads = []
     x0 = 0.0
     for ch in s.upper():
+        if LANG == "es" and ch not in FONT:
+            raise ValueError("no letter %r in FONT" % ch)
         rows = FONT.get(ch, FONT[" "]).split()
-        for r, row in enumerate(rows):
+        for r, row in enumerate(rows, 7 - len(rows)):     # r < 0: the rows above the letter (Spanish accents)
             c = 0
             while c < 5:
                 if row[c] == "1":
@@ -248,7 +284,8 @@ def text_width(s, size):
 # ------------------------------------------------------------------------------------------------- scene
 def mannequin(scene):
     """A generic body of simple shapes on the reference joints: grey, a little transparent so the zones inside show."""
-    m = scene.material("mannequin (generic, not a game model)", (0.62, 0.62, 0.66), 0.85)
+    m = scene.material(tr("mannequin (generic, not a game model)", "maniquí (genérico, no es un modelo del juego)"),
+                       (0.62, 0.62, 0.66), 0.85)
     j = J
     parts = [
         ellipsoid((0.0, 1.671, 0.008), (0.135, 0.150, 0.140)),                  # head
@@ -270,7 +307,8 @@ def mannequin(scene):
             cylinder(j["knee_" + s], j["ankle_" + s], 0.055),
             box((sx * 0.15 if sx > 0 else -0.25, 0.0, -0.08), (0.25 if sx > 0 else -0.15, 0.08, 0.16)),    # foot, toes to the front
         ]
-    scene.add("MANNEQUIN generic body (from numbers, not a game model)", m, merge(*parts))
+    scene.add(tr("MANNEQUIN generic body (from numbers, not a game model)",
+                 "MANIQUÍ cuerpo genérico (hecho con números, no es un modelo del juego)"), m, merge(*parts))
 
 
 def zone(scene, part, solid=True, label=True):
@@ -280,12 +318,19 @@ def zone(scene, part, solid=True, label=True):
     hi = [zmax[k] + a[k] for k in range(3)]
     col = PART_COLOUR[part]
     size = [zmax[k] - zmin[k] for k in range(3)]
-    extras = {"part": part, "anchor_node": "0x%02X" % ac.PARTS[part][1], "anchor_m": list(a),
-              "zone_min_m_around_anchor": list(zmin), "zone_max_m_around_anchor": list(zmax),
-              "max_size_m": [round(x, 3) for x in size]}
-    name = "ZONE %s - max %.2f x %.2f x %.2f m (X x Y x Z)" % (part, size[0], size[1], size[2])
+    if LANG == "es":
+        extras = {"parte": PART_ES[part], "nodo_del_ancla": "0x%02X" % ac.PARTS[part][1], "ancla_m": list(a),
+                  "zona_desde_m_alrededor_del_ancla": list(zmin), "zona_hasta_m_alrededor_del_ancla": list(zmax),
+                  "tamaño_máximo_m": [round(x, 3) for x in size]}
+        name = "ZONA %s - máximo %s x %s x %s m (X x Y x Z)" % (pname(part), num("%.2f", size[0]), num("%.2f", size[1]),
+                                                               num("%.2f", size[2]))
+    else:
+        extras = {"part": part, "anchor_node": "0x%02X" % ac.PARTS[part][1], "anchor_m": list(a),
+                  "zone_min_m_around_anchor": list(zmin), "zone_max_m_around_anchor": list(zmax),
+                  "max_size_m": [round(x, 3) for x in size]}
+        name = "ZONE %s - max %.2f x %.2f x %.2f m (X x Y x Z)" % (part, size[0], size[1], size[2])
     if solid:
-        scene.add(name, scene.material("zone " + part, col, 0.28), box(lo, hi), extras)
+        scene.add(name, scene.material(tr("zone ", "zona ") + pname(part), col, 0.28), box(lo, hi), extras)
     # the edges, opaque, so the limits read even from inside
     t = 0.004
     edges = []
@@ -299,31 +344,36 @@ def zone(scene, part, solid=True, label=True):
                 elo[u], ehi[u] = a_ - t, a_ + t
                 elo[v], ehi[v] = b_ - t, b_ + t
                 edges.append(box(elo, ehi))
-    scene.add("ZONE EDGES %s" % part, scene.material("zone edge " + part, col), merge(*edges), extras)
+    edge_mat = tr("zone edge ", "borde de la zona ") + pname(part)
+    scene.add(tr("ZONE EDGES %s", "BORDES DE LA ZONA %s") % pname(part), scene.material(edge_mat, col), merge(*edges),
+              extras)
     if label:
         s = 0.006
-        txt = PART_TITLE[part]
-        scene.add("LABEL %s" % part, scene.material("zone edge " + part, col),
+        txt = tr(PART_TITLE[part], PART_ES[part].upper())
+        scene.add(tr("LABEL %s", "ETIQUETA %s") % pname(part), scene.material(edge_mat, col),
                   text(txt, (lo[0], hi[1] + 9 * s, hi[2] + 0.002), s))
-        txt2 = "MAX %.2f X %.2f X %.2f M" % tuple(size)
-        scene.add("LABEL %s size" % part, scene.material("zone edge " + part, col),
+        txt2 = tr("MAX %.2f X %.2f X %.2f M" % tuple(size),
+                  "MÁXIMO %s X %s X %s M" % tuple(num("%.2f", x) for x in size))
+        scene.add(tr("LABEL %s size", "ETIQUETA %s tamaño") % pname(part), scene.material(edge_mat, col),
                   text(txt2, (lo[0], hi[1] + 18 * s + 0.004, hi[2] + 0.002), s * 0.6))
 
 
 def anchor(scene, part, axes_len=0.10):
     a = ac.ANCHORS[part]
     r = 0.012
-    scene.add("ANCHOR %s (node 0x%02X) = origin of a %s piece" % (part, ac.PARTS[part][1], part),
-              scene.material("anchor point", (1.0, 0.95, 0.1)), ellipsoid(a, (r, r, r), 8, 6),
-              {"part": part, "anchor_m": list(a)})
+    scene.add(tr("ANCHOR %s (node 0x%02X) = origin of a %s piece" % (part, ac.PARTS[part][1], part),
+                 "ANCLA %s (nodo 0x%02X) = origen de una pieza de %s" % (pname(part), ac.PARTS[part][1], pname(part))),
+              scene.material(tr("anchor point", "punto ancla"), (1.0, 0.95, 0.1)), ellipsoid(a, (r, r, r), 8, 6),
+              {"part": part, "anchor_m": list(a)} if LANG != "es" else {"parte": PART_ES[part], "ancla_m": list(a)})
     t = 0.0035
-    ax = [("AXIS +X = the character's LEFT", (1, 0, 0), (0.9, 0.1, 0.1)),
-          ("AXIS +Y = UP", (0, 1, 0), (0.1, 0.8, 0.1)),
-          ("AXIS +Z = FRONT (where the character looks)", (0, 0, 1), (0.15, 0.3, 1.0))]
+    ax = [(tr("AXIS +X = the character's LEFT", "EJE +X = la IZQUIERDA del personaje"), (1, 0, 0), (0.9, 0.1, 0.1)),
+          (tr("AXIS +Y = UP", "EJE +Y = ARRIBA"), (0, 1, 0), (0.1, 0.8, 0.1)),
+          (tr("AXIS +Z = FRONT (where the character looks)", "EJE +Z = FRENTE (hacia donde mira el personaje)"), (0, 0, 1),
+           (0.15, 0.3, 1.0))]
     for name, d, col in ax:
         lo = [a[k] - t + (0 if d[k] == 0 else 0) for k in range(3)]
         hi = [a[k] + t + d[k] * axes_len for k in range(3)]
-        scene.add("%s (%s)" % (name, part), scene.material(name.split(" = ")[0], col), box(lo, hi))
+        scene.add("%s (%s)" % (name, pname(part)), scene.material(name.split(" = ")[0], col), box(lo, hi))
 
 
 def eye_line(scene):
@@ -331,11 +381,13 @@ def eye_line(scene):
     face's surface reaching about +0.13 m in front. A thin bar in front of the face and the word EYES beside it."""
     a = ac.ANCHORS["head"]
     y, z = a[1] + 0.005, a[2] + 0.14
-    m = scene.material("eye line", (0.02, 0.02, 0.02))
-    k = scene.material("ruler", (0.05, 0.05, 0.05))
-    scene.add("EYE LINE (eyes level with the head anchor, +0.005 m; face surface about +0.13 m in front)", m,
+    m = scene.material(tr("eye line", "línea de los ojos"), (0.02, 0.02, 0.02))
+    k = scene.material(tr("ruler", "regla"), (0.05, 0.05, 0.05))
+    scene.add(tr("EYE LINE (eyes level with the head anchor, +0.005 m; face surface about +0.13 m in front)",
+                 "LÍNEA DE LOS OJOS (los ojos a la altura del ancla de la cabeza, +0,005 m; la cara llega a unos "
+                 "+0,13 m hacia adelante)"), m,
               box((a[0] - 0.11, y - 0.0025, z), (a[0] + 0.11, y + 0.0025, z + 0.004)))
-    scene.add("LABEL eyes", k, text("EYES", (a[0] + 0.12, y + 0.014, z), 0.004))
+    scene.add(tr("LABEL eyes", "ETIQUETA ojos"), k, text(tr("EYES", "OJOS"), (a[0] + 0.12, y + 0.014, z), 0.004))
 
 
 def belt_line(scene):
@@ -344,8 +396,8 @@ def belt_line(scene):
     around it and the word BELT beside it."""
     a = ac.ANCHORS["waist"]
     y = a[1] + 0.154
-    m = scene.material("belt line", (0.02, 0.02, 0.02))
-    k = scene.material("ruler", (0.05, 0.05, 0.05))
+    m = scene.material(tr("belt line", "línea del cinturón"), (0.02, 0.02, 0.02))
+    k = scene.material(tr("ruler", "regla"), (0.05, 0.05, 0.05))
     bars = []
     for i in range(32):
         t0, t1 = 2 * math.pi * i / 32, 2 * math.pi * (i + 1) / 32
@@ -353,16 +405,19 @@ def belt_line(scene):
         x1, z1 = 0.185 * math.sin(t1), 0.145 * math.cos(t1)
         bars.append(box((a[0] + min(x0, x1) - 0.002, y - 0.0025, a[2] + 0.005 + min(z0, z1) - 0.002),
                         (a[0] + max(x0, x1) + 0.002, y + 0.0025, a[2] + 0.005 + max(z0, z1) + 0.002)))
-    scene.add("BELT LINE (the reference sash: +0.116..+0.192 m above the waist anchor; line at +0.154 m)", m, merge(*bars))
-    scene.add("LABEL belt", k, text("BELT", (a[0] + 0.21, y + 0.014, a[2] + 0.005), 0.004))
+    scene.add(tr("BELT LINE (the reference sash: +0.116..+0.192 m above the waist anchor; line at +0.154 m)",
+                 "LÍNEA DEL CINTURÓN (la faja de referencia: de +0,116 a +0,192 m por encima del ancla de la cintura; "
+                 "línea a +0,154 m)"), m, merge(*bars))
+    scene.add(tr("LABEL belt", "ETIQUETA cinturón"), k,
+              text(tr("BELT", "CINTURÓN"), (a[0] + 0.21, y + 0.014, a[2] + 0.005), 0.004))
 
 
 def ruler(scene, x, z, y0, y1, step, label_every, unit, origin_y=0.0, size=0.005):
     """A vertical ruler from y0 to y1 with ticks every `step` m; labels every `label_every` m in `unit` ("M" or "CM"),
     measured from origin_y."""
-    black = scene.material("ruler", (0.05, 0.05, 0.05))
-    white = scene.material("ruler light", (0.95, 0.95, 0.95))
-    scene.add("RULER bar", white, box((x - 0.004, y0, z - 0.004), (x + 0.004, y1, z + 0.004)))
+    black = scene.material(tr("ruler", "regla"), (0.05, 0.05, 0.05))
+    white = scene.material(tr("ruler light", "regla clara"), (0.95, 0.95, 0.95))
+    scene.add(tr("RULER bar", "REGLA barra"), white, box((x - 0.004, y0, z - 0.004), (x + 0.004, y1, z + 0.004)))
     ticks, labels = [], []
     n = int(round((y1 - y0) / step))
     for i in range(n + 1):
@@ -372,14 +427,23 @@ def ruler(scene, x, z, y0, y1, step, label_every, unit, origin_y=0.0, size=0.005
         ticks.append(box((x, y - 0.0025, z - 0.003), (x + ln, y + 0.0025, z + 0.003)))
         if long_:
             v = y - origin_y
-            s = ("%.1f M" % v) if unit == "M" else ("%+d CM" % round(v * 100) if abs(v) > 1e-6 else "0")
+            s = (num("%.1f", v) + " M") if unit == "M" else ("%+d CM" % round(v * 100) if abs(v) > 1e-6 else "0")
             labels.append(text(s, (x + 0.06, y + 3.5 * size, z), size))
-    scene.add("RULER ticks every %g m" % step, black, merge(*ticks))
-    scene.add("RULER labels (%s)" % unit, black, merge(*labels))
+    scene.add(tr("RULER ticks every %s m", "REGLA marcas cada %s m") % num("%g", step), black, merge(*ticks))
+    scene.add(tr("RULER labels (%s)", "REGLA números (%s)") % unit, black, merge(*labels))
 
 
 def limits_panel(scene, origin, size=0.006):
     lines = [
+        "LÍMITES DE UNA PIEZA (LOS REVISA COMPROBAR.BAT)",
+        "MÁXIMO 600 PUNTOS (UNOS 300 A 500 TRIÁNGULOS)",
+        "MÁXIMO 32 KB DE DIBUJO",
+        "1 TEXTURA PNG: LADOS DE 8 A 256, POTENCIA DE 2",
+        "RECOMENDADO 128 X 128, 256 COLORES, SIN TRANSPARENCIA",
+        "UN MATERIAL, CON MAPA UV, SIN ESQUELETO",
+        "1 M = 10 UNIDADES DEL JUEGO. ORIGEN = PUNTO ANCLA",
+        "+Y ARRIBA, +Z FRENTE, +X IZQUIERDA DEL PERSONAJE",
+    ] if LANG == "es" else [
         "LIMITS OF A PIECE (CONVERTER: ACC_CONVERT.PY --CHECK)",
         "600 STRIP VERTICES MAX (ABOUT 300-500 TRIANGLES)",
         "32 KB DRAWING CHAIN MAX",
@@ -389,9 +453,10 @@ def limits_panel(scene, origin, size=0.006):
         "1 M = 10 GAME UNITS. ORIGIN = ANCHOR POINT",
         "+Y UP, +Z FRONT, +X CHARACTER LEFT",
     ]
-    m = scene.material("limits text", (0.05, 0.05, 0.05))
+    m = scene.material(tr("limits text", "texto de los límites"), (0.05, 0.05, 0.05))
     meshes = [text(l, (origin[0], origin[1] - i * 10 * size, origin[2]), size) for i, l in enumerate(lines)]
-    scene.add("LIMITS (text): 600 strip vertices, 32 KB chain, texture 8..256 (128 recommended), 256 colours", m,
+    scene.add(tr("LIMITS (text): 600 strip vertices, 32 KB chain, texture 8..256 (128 recommended), 256 colours",
+                 "LÍMITES (texto): 600 puntos, 32 KB de dibujo, textura de 8 a 256 (128 recomendado), 256 colores"), m,
               merge(*meshes))
 
 
@@ -429,10 +494,25 @@ def part_scene(part):
     ruler(sc, rx, a[2], a[1] + min(zmin[1], -0.10) - 0.05, a[1] + max(zmax[1], 0.10) + 0.05, 0.01, 0.10, "CM", a[1], 0.004)
     top = a[1] + max(zmax[1], 0.2)
     limits_panel(sc, (a[0] - 0.50, top + 0.58, a[2]), 0.005)
-    title = "TEMPLATE %s: MODEL AT THE ORIGIN, INSIDE THE COLOURED ZONE" % PART_TITLE[part]
-    sc.add("TITLE", sc.material("limits text", (0.05, 0.05, 0.05)),
+    title = tr("TEMPLATE %s: MODEL AT THE ORIGIN, INSIDE THE COLOURED ZONE" % PART_TITLE[part],
+               "PLANTILLA %s: MODELÁ EN EL ORIGEN, ADENTRO DE LA ZONA DE COLOR" % PART_ES[part].upper())
+    sc.add(tr("TITLE", "TÍTULO"), sc.material(tr("limits text", "texto de los límites"), (0.05, 0.05, 0.05)),
            text(title, (a[0] - 0.50, top + 0.66, a[2]), 0.005))
     return sc, a
+
+
+def main_es(out):
+    """(part 296b) The 7 templates with every text in Spanish: template_<part>_es.glb (the rest as in English)."""
+    global LANG
+    os.makedirs(out, exist_ok=True)
+    LANG = "es"
+    try:
+        for p in ac.PARTS:
+            sc, a = part_scene(p)
+            sc.write(os.path.join(out, "template_%s_es.glb" % p), offset=a)
+    finally:
+        LANG = "en"
+    print("written in %s: template_<part>_es.glb x %d" % (out, len(ac.PARTS)))
 
 
 def main(out):
@@ -450,4 +530,6 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else HERE)
+    target = sys.argv[1] if len(sys.argv) > 1 else HERE
+    main(target)        # the English files, as before
+    main_es(target)     # (part 296b) and the Spanish templates

@@ -2,8 +2,9 @@
 
     blender -b --factory-startup --python-exit-code 1 -P tools/modder_package/blender_check.py -- tools/modder_template tools/modder_template/mannequin_reference.glb <out folder>
 
-(a) every template_<part>.glb imports with its zone, anchor and axes where GUIDE_ES / the LEEME say (Blender's own
-    axes: glTF (x, y, z) -> Blender (x, -z, y); front = Blender -Y, up = +Z, the character's left = +X);
+(a) every template_<part>.glb and template_<part>_es.glb (part 296b, Spanish texts) imports with its zone, anchor and
+    axes where GUIDE_ES / the LEEME say (Blender's own axes: glTF (x, y, z) -> Blender (x, -z, y); front = Blender -Y,
+    up = +Z, the character's left = +X), and the Spanish one is the same scene but for its letters;
 (b) pieces made from nothing on each template and exported with EXACTLY the LEEME's options -> <out>/buenas/<folder>
 (c) the usual mistakes (too tall, wrong axes, no texture, 100 x 100 texture, too many triangles, the template exported
     too, glTF Separate, modelled on the whole mannequin, flat shading) -> <out>/malas/<folder>
@@ -50,41 +51,74 @@ def close(a, b, tol=0.003):
 
 
 # ------------------------------------------------------------------ (a) the templates import as the guide says
+# (part 296b) both languages: template_<part>.glb (English) and template_<part>_es.glb (Spanish), and the Spanish one
+# must be the same scene: same objects, same boxes for everything but the flat letters, names not cut by Blender.
+PREFIX = {
+    "en": {"zone": "ZONE ", "edges": "ZONE EDGES", "anchor": "ANCHOR", "front": "AXIS +Z", "up": "AXIS +Y",
+           "left": "AXIS +X", "man": "MANNEQUIN", "text": ("LABEL", "LIMITS", "TITLE", "RULER labels")},
+    "es": {"zone": "ZONA ", "edges": "BORDES DE LA ZONA", "anchor": "ANCLA", "front": "EJE +Z", "up": "EJE +Y",
+           "left": "EJE +X", "man": "MANIQUÍ", "text": ("ETIQUETA", "LÍMITES", "TÍTULO", "REGLA números")},
+}
+
+
+def glb_node_names(path):
+    import json
+    import struct
+    data = open(path, "rb").read()
+    n = struct.unpack_from("<I", data, 12)[0]
+    return [nd.get("name", "") for nd in json.loads(data[20:20 + n].decode("utf-8"))["nodes"]]
+
+
 a_ok = True
-for part, (zmin, zmax) in ZONES.items():
-    clear()
-    bpy.ops.import_scene.gltf(filepath=os.path.join(TPL, "template_%s.glb" % part))
-    objs = {o.name: o for o in bpy.context.scene.objects}
-    zone = next(o for n, o in objs.items() if n.startswith("ZONE ") and not n.startswith("ZONE EDGES"))
-    lo, hi = world_box(zone)
-    # glTF (x, y, z) -> Blender (x, -z, y)
-    exp_lo = (zmin[0], -zmax[2], zmin[1])
-    exp_hi = (zmax[0], -zmin[2], zmax[1])
-    anchor = next(o for n, o in objs.items() if n.startswith("ANCHOR"))
-    alo, ahi = world_box(anchor)
-    acen = [(alo[k] + ahi[k]) / 2 for k in range(3)]
-    front = next(o for n, o in objs.items() if n.startswith("AXIS +Z"))
-    flo, fhi = world_box(front)
-    up = next(o for n, o in objs.items() if n.startswith("AXIS +Y"))
-    ulo, uhi = world_box(up)
-    left = next(o for n, o in objs.items() if n.startswith("AXIS +X"))
-    llo, lhi = world_box(left)
-    man = next(o for n, o in objs.items() if n.startswith("MANNEQUIN"))
-    mlo, mhi = world_box(man)
-    checks = {
-        "zone box = guide (Blender X, -Z, Y)": close(lo, exp_lo) and close(hi, exp_hi),
-        "anchor at the origin": close(acen, (0, 0, 0), 0.01),
-        "front axis toward Blender -Y": flo[1] < -0.05 and fhi[1] < 0.02,
-        "up axis toward Blender +Z": uhi[2] > 0.05 and ulo[2] > -0.02,
-        "left axis toward Blender +X": lhi[0] > 0.05 and llo[0] > -0.02,
-        "scale 1 (no import scaling)": all(abs(s - 1) < 1e-6 for o in objs.values() for s in o.scale),
-    }
-    print("TEMPLATE %-11s objects=%d zone=%s..%s anchor=%s mannequin=%s..%s" % (
-        part, len(objs), [round(x, 3) for x in lo], [round(x, 3) for x in hi], [round(x, 3) for x in acen],
-        [round(x, 2) for x in mlo], [round(x, 2) for x in mhi]))
-    for k, v in checks.items():
-        print("   %-40s %s" % (k, "OK" if v else "FAIL"))
-        a_ok &= v
+shapes = {}
+for lang, suffix in (("en", ""), ("es", "_es")):
+    P = PREFIX[lang]
+    for part, (zmin, zmax) in ZONES.items():
+        clear()
+        path = os.path.join(TPL, "template_%s%s.glb" % (part, suffix))
+        bpy.ops.import_scene.gltf(filepath=path)
+        objs = {o.name: o for o in bpy.context.scene.objects}
+        zone = next(o for n, o in objs.items() if n.startswith(P["zone"]) and not n.startswith(P["edges"]))
+        lo, hi = world_box(zone)
+        # glTF (x, y, z) -> Blender (x, -z, y)
+        exp_lo = (zmin[0], -zmax[2], zmin[1])
+        exp_hi = (zmax[0], -zmin[2], zmax[1])
+        anchor = next(o for n, o in objs.items() if n.startswith(P["anchor"]))
+        alo, ahi = world_box(anchor)
+        acen = [(alo[k] + ahi[k]) / 2 for k in range(3)]
+        flo, fhi = world_box(next(o for n, o in objs.items() if n.startswith(P["front"])))
+        ulo, uhi = world_box(next(o for n, o in objs.items() if n.startswith(P["up"])))
+        llo, lhi = world_box(next(o for n, o in objs.items() if n.startswith(P["left"])))
+        mlo, mhi = world_box(next(o for n, o in objs.items() if n.startswith(P["man"])))
+        names = glb_node_names(path)
+        checks = {
+            "zone box = guide (Blender X, -Z, Y)": close(lo, exp_lo) and close(hi, exp_hi),
+            "anchor at the origin": close(acen, (0, 0, 0), 0.01),
+            "front axis toward Blender -Y": flo[1] < -0.05 and fhi[1] < 0.02,
+            "up axis toward Blender +Z": uhi[2] > 0.05 and ulo[2] > -0.02,
+            "left axis toward Blender +X": lhi[0] > 0.05 and llo[0] > -0.02,
+            "scale 1 (no import scaling)": all(abs(s - 1) < 1e-6 for o in objs.values() for s in o.scale),
+            "every object name as in the file": sorted(objs) == sorted(names),
+        }
+        # every non-text object's box, in file order (the two languages have the same order)
+        boxes = []
+        for nm in names:
+            if not nm.startswith(P["text"]):
+                b = world_box(objs[nm])
+                boxes.append(tuple(round(x, 5) for x in b[0] + b[1]))
+        shapes[(lang, part)] = (len(objs), boxes, [round(x, 5) for x in lo + hi], [round(x, 5) for x in acen])
+        print("TEMPLATE %s %-11s objects=%d zone=%s..%s anchor=%s mannequin=%s..%s" % (
+            lang, part, len(objs), [round(x, 3) for x in lo], [round(x, 3) for x in hi], [round(x, 3) for x in acen],
+            [round(x, 2) for x in mlo], [round(x, 2) for x in mhi]))
+        for k, v in checks.items():
+            print("   %-40s %s" % (k, "OK" if v else "FAIL"))
+            a_ok &= v
+for part in ZONES:
+    e, s_ = shapes[("en", part)], shapes[("es", part)]
+    same = e[0] == s_[0] and e[1] == s_[1] and e[2] == s_[2] and e[3] == s_[3]
+    print("ES = EN %-11s objects %d / %d, non-text boxes %d / %d identical, zone and anchor identical: %s"
+          % (part, e[0], s_[0], len(e[1]), len(s_[1]), "OK" if same else "FAIL"))
+    a_ok &= same
 print("TEMPLATES ALL OK" if a_ok else "TEMPLATES FAIL")
 
 
@@ -158,13 +192,13 @@ def export(path, **over):
     bpy.ops.export_scene.gltf(**opts)
 
 
-def case(folder_out, part, name, kind="good", tex=(128, 128), save_png=True, template=True, **exp):
+def case(folder_out, part, name, kind="good", tex=(128, 128), save_png=True, template=True, suffix="", **exp):
     clear()
     if template:
         if kind == "fullbody":
             bpy.ops.import_scene.gltf(filepath=MANNEQUIN)
         else:
-            bpy.ops.import_scene.gltf(filepath=os.path.join(TPL, "template_%s.glb" % part))
+            bpy.ops.import_scene.gltf(filepath=os.path.join(TPL, "template_%s%s.glb" % (part, suffix)))
     bpy.ops.object.select_all(action="DESELECT")
     obj = make_piece(part, kind)
     obj.name = name
@@ -185,12 +219,14 @@ for part in ZONES:
     case("buenas", part, {"head": "gorro", "face": "visor", "neck": "collar", "back": "mochila",
                           "wrist_left": "pulsera_izq", "wrist_right": "pulsera_der", "waist": "cinturon"}[part])
 case("buenas", "head", "gorro_con_bisel", kind="modifier")
+case("buenas", "face", "visor_plantilla_es", suffix="_es")          # (part 296b) made on the Spanish template
 case("malas", "head", "gorro_alto", kind="tall")
 case("malas", "head", "gorro_ejes_mal", export_yup=False)
 case("malas", "face", "visor_sin_textura", save_png=False)
 case("malas", "neck", "collar_textura_100", tex=(100, 100))
 case("malas", "head", "bola_con_detalle", kind="dense")
 case("malas", "back", "mochila_con_plantilla", use_selection=False)
+case("malas", "back", "mochila_con_plantilla_es", use_selection=False, suffix="_es")
 case("malas", "waist", "cinturon_separado", export_format="GLTF_SEPARATE")
 case("malas", "head", "gorro_maniqui_entero", kind="fullbody")
 case("malas", "neck", "collar_plano", kind="flat")

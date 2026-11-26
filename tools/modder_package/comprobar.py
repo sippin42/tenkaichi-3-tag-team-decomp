@@ -29,7 +29,7 @@ import acc_es  # noqa: E402
 
 READY = "LISTAS PARA ENVIAR"
 PREVIEWS = "VISTAS PREVIAS"
-TEMPLATE_PREFIX = "plantilla"
+TEMPLATE_PREFIX = "plantilla"        # PLANTILLA_<carpeta>_ES.glb / _EN.glb (part 296b): never a piece
 MANNEQUIN = os.path.join("plantillas", "maniqui_completo.glb")
 IGNORED_EXT = (".blend", ".blend1", ".blend2", ".txt", ".bin", ".ini", ".db", ".md", ".bt3acc", ".json")
 

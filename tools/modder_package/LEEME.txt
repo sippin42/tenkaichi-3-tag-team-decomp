@@ -12,7 +12,9 @@ LOS 4 PASOS
       cabeza, cara, cuello, espalda, muneca_izquierda, muneca_derecha, cintura
    (izquierda/derecha = las DEL PERSONAJE). En Blender: Archivo > Importar > glTF 2.0
    (File > Import > glTF 2.0) y elegí el archivo PLANTILLA de esa carpeta
-   (por ejemplo cabeza\PLANTILLA_cabeza.glb).
+   (por ejemplo cabeza\PLANTILLA_cabeza_ES.glb).
+   Cada carpeta trae la plantilla dos veces: _ES (textos en español) y _EN (textos en
+   inglés). Son la misma plantilla; usá la que prefieras.
    Vas a ver un maniquí, una CAJA DE COLOR (la zona: tu pieza tiene que entrar ahí
    adentro), una bola amarilla (el punto de agarre) y una regla en centímetros.
 

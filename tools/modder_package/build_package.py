@@ -13,7 +13,8 @@ nothing. The package (everything from this repository; nothing of the game):
       LEEME.txt                    the one-page guide in Spanish (UTF-8 with BOM, CRLF: Notepad reads it)
       COMPROBAR.bat                double click: checks every piece (ASCII, CRLF)
       autor.txt                    empty: the modder writes his name (one line)
-      cabeza/ ... cintura/         one folder per body part, each with its PLANTILLA_<folder>.glb
+      cabeza/ ... cintura/         one folder per body part, each with its PLANTILLA_<folder>_ES.glb and _EN.glb
+                                   (the same template, its texts in Spanish / in English; part 296b)
       plantillas/                  maniqui_completo.glb (the whole mannequin) and ejemplo/ (the example glasses)
       herramientas/                comprobar.py, acc_convert.py, acc_es.py, vista_previa.py, acc_sheet.py, python/
       ayuda tecnica/               GUIDE_ES.md, GUIDE_EN.md (the long technical guide)
@@ -59,8 +60,11 @@ def build(python_zip, stage):
     open(os.path.join(root, "autor.txt"), "wb").close()
     for folder, part in acc_es.FOLDERS:
         os.makedirs(os.path.join(root, folder))
+        # (part 296b) the same template twice: its texts in Spanish (_ES) and in English (_EN)
+        shutil.copyfile(os.path.join(TEMPLATE, "template_%s_es.glb" % part),
+                        os.path.join(root, folder, "PLANTILLA_%s_ES.glb" % folder))
         shutil.copyfile(os.path.join(TEMPLATE, "template_%s.glb" % part),
-                        os.path.join(root, folder, "PLANTILLA_%s.glb" % folder))
+                        os.path.join(root, folder, "PLANTILLA_%s_EN.glb" % folder))
     pl = os.path.join(root, "plantillas")
     os.makedirs(os.path.join(pl, "ejemplo"))
     shutil.copyfile(os.path.join(TEMPLATE, "mannequin_reference.glb"), os.path.join(pl, "maniqui_completo.glb"))
