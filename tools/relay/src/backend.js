@@ -16,7 +16,7 @@ export function backendBase(env) {
     return null;
 }
 
-async function call(env, fetchFn, method, path, body, withKey) {
+async function call(env, fetchFn, method, path, body, withKey, timeoutMs = TIMEOUT_MS) {
     const base = backendBase(env);
     if (!base) return { status: 0, error: "backend_not_configured" };
     const headers = { accept: "application/json" };
@@ -31,7 +31,7 @@ async function call(env, fetchFn, method, path, body, withKey) {
     let r;
     try {
         const ac = typeof AbortController === "function" ? new AbortController() : null;
-        const timer = ac ? setTimeout(() => ac.abort(), TIMEOUT_MS) : null;
+        const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
         try {
             r = await fetchFn(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ac?.signal });
         } finally {
@@ -99,9 +99,30 @@ export async function getStatus(env, fetchFn, now = Date.now()) {
 // error on one side (key changed on Render and not yet on the Worker, or the reverse): the reports stay in the outbox
 // with growing retries (up to 48 h) instead of being thrown away; they are idempotent, so a late delivery is harmless.
 export async function postIngest(env, path, body, fetchFn) {
+    return (await postIngestFull(env, path, body, fetchFn)).verdict;
+}
+// The same, with the answer's JSON when it was delivered (the match ingest answers the fight's Zeni, part C1).
+export async function postIngestFull(env, path, body, fetchFn) {
     const r = await call(env, fetchFn, "POST", path, body, true);
-    if (r.status >= 200 && r.status < 300) return "done";
-    if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return "retry";
-    if (r.status === 401) return "retry";
-    return retryable(r.status) ? "retry" : "drop";
+    if (r.status >= 200 && r.status < 300) return { verdict: "done", json: r.json };
+    if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return { verdict: "retry" };
+    if (r.status === 401) return { verdict: "retry" };
+    return { verdict: retryable(r.status) ? "retry" : "drop" };
+}
+
+// POST /tagteam/ingest/cosmetics/session (TAGTEAM_API.md section 8, part C1): what each account of the session wears
+// and really owns, with each file's delivery (URL valid 10 min + the file key). The answer holds keys: the caller keeps
+// it in memory only, for the time it takes to pass it on. Short timeout and one retry at most: cosmetics never block a
+// fight. Returns {ok:true, json} | {ok:false, code}.
+export const COSMETICS_TIMEOUT_MS = 5000;
+export const COSMETICS_RETRY_GAP_MS = 1000;
+export async function cosmeticsSession(env, body, fetchFn, sleep, attempts = 2, timeoutMs = COSMETICS_TIMEOUT_MS) {
+    for (let i = 1; ; i++) {
+        const r = await call(env, fetchFn, "POST", "/tagteam/ingest/cosmetics/session", body, true, timeoutMs);
+        if (r.status === 200 && r.json && typeof r.json === "object") return { ok: true, json: r.json };
+        if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return { ok: false, code: "not_configured" };
+        // a key 401 or another 4xx (an older backend without the route: 404) will not change by asking again
+        if (!retryable(r.status) || i >= attempts) return { ok: false, code: r.status === 0 ? "unreachable" : `http_${r.status}` };
+        await sleep(COSMETICS_RETRY_GAP_MS);
+    }
 }

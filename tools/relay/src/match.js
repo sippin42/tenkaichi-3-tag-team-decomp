@@ -4,10 +4,13 @@
 //   - lets them meet (code, slots in arrival order, same game version and disc fingerprint),
 //   - hands out the session key, everyone's candidates, ephemeral TURN credentials and a common punch instant (T0),
 //   - decides the route of each of the 6 links from what both ends measured (direct unless TURN is clearly better),
-//   - collects the 4 copies' results, checks they agree and reports to the backend with persistent retries.
+//   - collects the 4 copies' results, checks they agree and reports to the backend with persistent retries,
+//   - (part C1) passes on to the copies that ask for it (hello "caps") what the other players wear (backend's
+//     /ingest/cosmetics/session, once per fight) and each player's own Zeni of the fight (answer of /ingest/match).
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
-import { backendBase, getStatus, postIngest, verifySession } from "./backend.js";
+import { backendBase, cosmeticsSession, getStatus, postIngestFull, verifySession } from "./backend.js";
+import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessage, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
 import { FP_RE, VERSION_RE, canonical, cmpVersion, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
 
@@ -72,6 +75,13 @@ export class Match {
         const run = this.lockTail.then(fn, fn);
         this.lockTail = run.catch(() => {});
         return run;
+    }
+    // Code lobbies are casual. DEV_LOBBY_RANKED=1 (tests only) reports them as ranked, and ONLY against a local backend
+    // (http://127.0.0.1 / localhost): production's backend URL is https, so there it can never give points or Zeni.
+    lobbyMode() {
+        const b = backendBase(this.env);
+        if (flag(this.env.DEV_LOBBY_RANKED) && b && b.startsWith("http://")) return { mode: "ranked" };
+        return MODE;
     }
     reporting() {
         // guest sessions (DEV_ALLOW_GUESTS) have no accounts: nothing goes to the backend
@@ -199,6 +209,8 @@ export class Match {
         if (m.p !== PROTO) return this.fail(ws, "protocol_mismatch", { need: PROTO });
         if (!VERSION_RE.test(String(g.version ?? ""))) return this.fail(ws, "bad_message", { detail: "game.version" });
         if (!FP_RE.test(String(g.fp ?? ""))) return this.fail(ws, "bad_message", { detail: "game.fp" });
+        const caps = parseCaps(m.caps); // optional (part C1): which new messages this copy understands
+        if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
         const version = String(g.version), fp = String(g.fp).toLowerCase();
         const guestMode = flag(this.env.DEV_ALLOW_GUESTS);
         const wantsGuest = m.token === "guest";
@@ -283,6 +295,7 @@ export class Match {
                 p.connected = true;
                 p.goneAt = null;
                 p.ip = cur.ip || p.ip;
+                p.caps = caps;
             } else {
                 if (s.phase !== "lobby") return { err: "started" };
                 slot = s.players.findIndex((p) => p === null);
@@ -291,7 +304,7 @@ export class Match {
                 s.players[slot] = {
                     slot, accountId: account.accountId, nick: account.nick, dev: account.dev, guest: account.guest, ip: cur.ip,
                     connected: true, left: false, ready: false, cand: [], nat: {}, hideIp: false, rejoin: hex(randomBytes(16)),
-                    goneAt: null, turn: null, turnAt: 0,
+                    goneAt: null, turn: null, turnAt: 0, caps,
                 };
                 if (account.guest) s.guests = true;
                 if (slot === 0) s.host = { version, fp, cfg: null };
@@ -509,23 +522,86 @@ export class Match {
     async onFight(ws, slot, m) {
         if (slot !== 0) return this.send(ws, { t: "error", code: "fight_host_only" });
         if (!isInt(m.n, 1, 100000) || !isInt(m.map, 0, 255) || !validTeamList(m.players)) return this.send(ws, { t: "error", code: "bad_fight" });
-        await this.withLock(async () => {
+        const begun = await this.withLock(async () => {
             await this.load();
             const s = this.s;
-            if (s.phase !== "started") return this.send(ws, { t: "error", code: "not_started" });
-            if (m.n !== s.nextFight || (s.fight && !s.fight.done)) return this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight });
+            if (s.phase !== "started") { this.send(ws, { t: "error", code: "not_started" }); return false; }
+            if (m.n !== s.nextFight || (s.fight && !s.fight.done)) { this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight }); return false; }
             s.fight = { n: m.n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };
             await this.save();
             if (this.reporting()) {
                 await this.enqueue(`live:${this.matchId(m.n)}:started`, "/tagteam/ingest/live", {
-                    matchId: this.matchId(m.n), state: "started", ...MODE, map: m.map,
+                    matchId: this.matchId(m.n), state: "started", ...this.lobbyMode(), map: m.map,
                     players: s.fight.players.map((p) => ({ accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character })),
                     route: this.liveRoute(),
                 });
             }
             this.broadcast({ t: "fight", n: m.n }, 0);
+            return true;
         });
         await this.armAlarm();
+        if (begun) await this.sendCosmetics(m.n);
+    }
+
+    // ---------- cosmetics of the fight (part C1, TAGTEAM_API.md section 8) ----------
+    // Once per fight, when slot 0 tells it (the characters are known then): one call to the backend with the 4 accounts
+    // and their characters; each capable copy gets one "cosmetics" message per slot: the other 3 with what it takes to
+    // download and check their files, its own by id and hash only. The answer holds file keys: it is never stored
+    // (neither in storage nor in a log), only passed on. A backend that fails or is slow (5 s, one retry) means base
+    // costumes ("state":"none","why":"unavailable"); the fight never waits for it.
+    async sendCosmetics(n) {
+        const plan = await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase !== "started" || !s.fight || s.fight.n !== n || s.guests) return null;
+            if (!s.players.some((p) => p && !p.left && p.caps?.includes(CAPS.COSMETICS))) return null; // nobody can use it: no call
+            const accounts = s.players.map((p) => p?.accountId ?? null);
+            if (!this.reporting() || accounts.some((a) => !a)) return { accounts, why: "unavailable" };
+            const now = this.now(), c = s.cosm ?? { calls: 0, last: 0 };
+            if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return { accounts, why: "rate" };
+            s.cosm = { calls: c.calls + 1, last: now };
+            await this.save();
+            return { accounts, characters: s.fight.players.map((p) => ({ accountId: accounts[p.slot], character: p.character })) };
+        });
+        if (!plan) return;
+        let answer = null;
+        if (!plan.why) {
+            const r = await cosmeticsSession(this.env, { accountIds: plan.accounts, sessionId: this.matchId(n), characters: plan.characters }, this.fetchFn, this.sleep, 2, this.env.__testCosmTimeoutMs);
+            if (r.ok) answer = r.json;
+            else plan.why = "unavailable";
+        }
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase !== "started" || !s.fight || s.fight.n !== n) return; // closed, or the next fight, meanwhile
+            const per = answer ? readSession(answer, plan.accounts) : null;
+            const expiresAt = answer ? expiresOf(answer) : null;
+            answer = null;
+            const entries = plan.accounts.map((a, k) => {
+                if (!per || !a || s.players[k]?.accountId !== a) return { ok: false, why: plan.why ?? "unavailable" };
+                return per.get(a.toLowerCase()) ?? { ok: false };
+            });
+            const peerMsgs = entries.map((e, k) => peerMessage(n, k, e, expiresAt)); // the same for the 3 others
+            for (let me = 0; me < 4; me++) {
+                const p = s.players[me];
+                if (!p || p.left || !p.caps?.includes(CAPS.COSMETICS)) continue;
+                for (let k = 0; k < 4; k++) this.sendSlot(me, k === me ? selfMessage(n, k, entries[k]) : peerMsgs[k]);
+            }
+        });
+    }
+
+    // ---------- Zeni of a fight (part C1, TAGTEAM_API.md section 7) ----------
+    // The match ingest's answer carries zeni[] (one entry per player). Each capable copy that is still connected gets
+    // ITS OWN entry only. Sent once, when the ingest is delivered (no retry of its own; a copy that left gets nothing).
+    sendZeni(body, json) {
+        const s = this.s, n = Number(/-(\d+)$/.exec(String(body?.matchId ?? ""))?.[1]);
+        if (!s || !Number.isInteger(n)) return;
+        for (let k = 0; k < 4; k++) {
+            const p = s.players[k];
+            if (!p?.accountId || p.left || !p.caps?.includes(CAPS.ZENI)) continue;
+            const msg = zeniMessage(n, json, p.accountId);
+            if (msg) this.sendSlot(k, msg);
+        }
     }
 
     matchId(n) {
@@ -580,7 +656,7 @@ export class Match {
         const base = verdict.r;
         if (base) {
             const body = {
-                matchId: mid, ...MODE, startedAt: new Date(f.startedAt).toISOString(), endedAt: ended,
+                matchId: mid, ...this.lobbyMode(), startedAt: new Date(f.startedAt).toISOString(), endedAt: ended,
                 durationSec: base.durationSec, map: base.map, gameVersion: s.host.version,
                 players: base.players.map((p) => ({
                     accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character,
@@ -738,13 +814,14 @@ export class Match {
                 return items.filter(([, it]) => it.next <= now0);
             });
             for (const [key, it] of due) {
-                const r = await postIngest(this.env, it.path, it.body, this.fetchFn);
+                const res = await postIngestFull(this.env, it.path, it.body, this.fetchFn), r = res.verdict;
                 const stop = await this.withLock(async () => {
                     const cur = await this.storage.get(key);
                     if (!cur) return false; // removed meanwhile (a "started" superseded by its "ended")
                     const now = this.now();
                     if (r === "done" || r === "drop" || now - cur.firstAt > LIMITS.OUTBOX_GIVE_UP_MS) {
                         await this.storage.delete(key);
+                        if (r === "done" && it.path === "/tagteam/ingest/match" && res.json) { await this.load(); this.sendZeni(it.body, res.json); }
                         if (r !== "done") { await this.load(); if (this.s) this.s.obDropped = (this.s.obDropped ?? 0) + 1; }
                         return false;
                     }

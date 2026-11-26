@@ -67,6 +67,7 @@ export function fakeBackend() {
         accounts: new Map(), // token -> {accountId, nick, banned, dev}
         down: 0, statusDown: 0, ingestFail: [], // ingestFail: list of statuses answered in order by ingest routes
         ingest: [], turnCalls: 0, verifyCalls: 0, statusCalls: 0, keyHeaders: new Set(),
+        cosmCalls: [], cosmFail: [], cosm: null, cosmHang: null, matchAnswer: null,
     };
     b.fetch = async (url, init = {}) => {
         const u = new URL(url);
@@ -92,9 +93,21 @@ export function fakeBackend() {
             const a = b.accounts.get(body.accessToken);
             return a ? res(a) : res({ message: "Sesión inválida o revocada", error: "Unauthorized", statusCode: 401 }, 401);
         }
+        if (u.pathname === "/tagteam/ingest/cosmetics/session") {
+            // part C1: b.cosm(body) builds the answer; b.cosmFail = statuses answered first (0 = network error);
+            // b.cosmHang = a promise the call waits on (a slow backend)
+            b.cosmCalls.push(body);
+            if (b.cosmHang) await Promise.race([b.cosmHang, new Promise((_, rej) => init.signal?.addEventListener("abort", () => rej(new Error("aborted"))))]);
+            const st = b.cosmFail.length ? b.cosmFail.shift() : 200;
+            if (st === 0) throw new TypeError("network");
+            if (st !== 200) return res({ statusCode: st }, st);
+            return b.cosm ? res(b.cosm(body)) : res({ statusCode: 404, message: "Cannot POST" }, 404);
+        }
         if (u.pathname.startsWith("/tagteam/ingest/")) {
             const st = b.ingestFail.length ? b.ingestFail.shift() : 200;
             b.ingest.push({ path: u.pathname, body, status: st });
+            // part C1: b.matchAnswer(body) = the answer of /ingest/match (with zeni[]); otherwise {ok:true}
+            if (st === 200 && u.pathname === "/tagteam/ingest/match" && b.matchAnswer) return res(b.matchAnswer(body));
             return res(st === 200 ? { ok: true } : { statusCode: st }, st);
         }
         return res({}, 404);
