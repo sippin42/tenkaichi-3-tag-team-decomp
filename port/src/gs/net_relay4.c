@@ -1497,7 +1497,9 @@ static void gather_cands(char *json, size_t size, int *symmetric, struct sockadd
     for (i = 0; i < 2; i++) {
         if (got[i]) {
             uint32_t ip = ntohl(m[i].sin_addr.s_addr);
-            *seen = m[i];
+            if (seen->sin_port == 0) {
+                *seen = m[i]; /* (the first server's: the one the lobby asks again; a symmetric NAT gives the second another) */
+            }
             if (ip_public(ip)) {
                 addr_text(&m[i], a, sizeof(a));
                 if (strstr(json, a) == NULL) {
