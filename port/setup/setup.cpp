@@ -37,6 +37,10 @@ void PortA11y_Event(const SDL_Event *ev);
 // a11y.c's links to the game's sound, which the setup never uses (it plays no cue and no voice)
 SDL_AudioDeviceID Port_AudioDevice(void) { return 0; }
 int PortA11y_VoicePercent(const void *player) { (void)player; return -1; }
+// plat_settings.c's links to the online session of 4 (gs/net.c, parts 186 and 237), which the setup never runs: no
+// session, so every setting reads as in the file (without these the setup does not link since part 186)
+int Port_NetMeshCopies(void) { return 0; }
+int Port_NetSessionRule(int which) { (void)which; return -1; }
 }
 #define A11Y_INTERRUPT 1 // (gs/a11y.c)
 
