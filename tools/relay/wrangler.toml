@@ -1,0 +1,23 @@
+# Tag Team session meeting point (part 273, D2). No account id and no secret in this file.
+# Secrets (loaded by the owner, see README.md): TURN_KEY_ID, TURN_KEY_API_TOKEN, TAGTEAM_INGEST_KEY, TAGTEAM_BACKEND_URL.
+name = "tagteam-relay"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "MATCH"
+class_name = "Match"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+# SQLite storage: the only Durable Object storage of the free plan
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Match", "Gate"]
+
+[vars]
+DEV_ALLOW_GUESTS = "0"
+FORCE_TURN_ONLY = "0"
+LIVE_ROUTE_MIXED = "0"

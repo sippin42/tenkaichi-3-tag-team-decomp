@@ -1,0 +1,888 @@
+// Match Durable Object: the meeting point of ONE online session of 4 copies of the game (Tag Team part 273, D2).
+// One instance per 5-character lobby code. Protocol: PROTOCOL.md (same folder's parent). It never carries game
+// traffic: the 4 copies talk to each other directly (or through Cloudflare TURN); this object only
+//   - lets them meet (code, slots in arrival order, same game version and disc fingerprint),
+//   - hands out the session key, everyone's candidates, ephemeral TURN credentials and a common punch instant (T0),
+//   - decides the route of each of the 6 links from what both ends measured (direct unless TURN is clearly better),
+//   - collects the 4 copies' results, checks they agree and reports to the backend with persistent retries.
+// WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
+
+import { backendBase, getStatus, postIngest, verifySession } from "./backend.js";
+import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
+import { FP_RE, VERSION_RE, canonical, cmpVersion, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
+
+export const PROTO = 1;
+export const LIMITS = Object.freeze({
+    MSG_MAX_BYTES: 8192,          // one incoming message
+    MSG_RATE_N: 20,               // at most 20 messages ...
+    MSG_RATE_WINDOW_MS: 10_000,   // ... per 10 s per connection
+    SOCKETS_MAX: 8,               // open connections per session (4 players + reconnections / late arrivals)
+    AUTH_TIMEOUT_MS: 30_000,      // a connection must say hello within 30 s (plus the backend wait)
+    BACKEND_WAIT_MS: 90_000,      // how long a hello waits for a sleeping backend (Render free: ~1 min to wake)
+    LOBBY_TTL_MS: 15 * 60_000,    // a lobby that never fills is closed after 15 min; its code is free again
+    SESSION_TTL_MS: 4 * 3600_000, // a session never lives longer than 4 h
+    GRACE_MS: 60_000,             // a player that drops has 60 s to come back before counting as gone
+    ALL_GONE_MS: 5 * 60_000,      // everyone disconnected for 5 min: the session is closed
+    RESULT_WAIT_MS: 60_000,       // after the first result of a fight, wait at most 60 s for the others
+    PUNCH_DELAY_MS: 1500,         // T0 = now + 1.5 s
+    REPUNCH_MAX: 1,               // a link that fails both ways gets one more punch round, then the session aborts
+    TURN_RENEW_MIN_MS: 10 * 60_000,
+    CAND_MAX: 8,
+    CFG_MAX_BYTES: 1024,
+    SUMMARY_MAX_BYTES: 4096,
+    OUTBOX_GIVE_UP_MS: 48 * 3600_000,
+    OUTBOX_BACKOFF_MAX_MS: 10 * 60_000,
+});
+// Route rule (owner: "direct first; if direct has more latency than TURN, use TURN"), with a margin so that noise does
+// not flip a link: TURN wins only when direct p50 > TURN p50 + 10 ms or direct loss > TURN loss + 2 points.
+export const ROUTE_RTT_MARGIN_MS = 10;
+export const ROUTE_LOSS_MARGIN_PCT = 2;
+
+const MODE = { mode: "casual", casualKind: "lobby" }; // code lobbies are free play: no points (ONLINE_DECISIONS)
+const PAIRS = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+const linkKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+const flag = (v) => v === "1" || v === "true" || v === true;
+
+export class Match {
+    constructor(ctx, env) {
+        this.ctx = ctx;
+        this.env = env;
+        this.storage = ctx.storage;
+        this.s = undefined; // cached state; reloaded after hibernation
+        this.lockTail = Promise.resolve();
+        this.fetchFn = env.__testFetch ?? ((u, i) => fetch(u, i));
+        this.sleep = env.__testSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+        this.now = env.__testNow ?? (() => Date.now());
+        try {
+            // "ping" -> "pong" answered by Cloudflare without waking the object (keeps NATs/proxies from closing the socket)
+            if (typeof WebSocketRequestResponsePair === "function") ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+        } catch { /* not available (tests) */ }
+    }
+
+    // ---------- state ----------
+    async load() {
+        if (this.s === undefined) this.s = (await this.storage.get("s")) ?? null;
+        return this.s;
+    }
+    async save() {
+        if (this.s) await this.storage.put("s", this.s);
+    }
+    withLock(fn) {
+        const run = this.lockTail.then(fn, fn);
+        this.lockTail = run.catch(() => {});
+        return run;
+    }
+    reporting() {
+        // guest sessions (DEV_ALLOW_GUESTS) have no accounts: nothing goes to the backend
+        return this.s && !this.s.guests && backendBase(this.env) !== null;
+    }
+
+    // ---------- sockets ----------
+    att(ws) {
+        try { return ws.deserializeAttachment() ?? {}; } catch { return {}; }
+    }
+    setAtt(ws, a) {
+        try { ws.serializeAttachment(a); } catch { /* closed */ }
+    }
+    sockets() {
+        return this.ctx.getWebSockets();
+    }
+    socketOf(slot) {
+        return this.sockets().filter((w) => this.att(w).slot === slot);
+    }
+    send(ws, obj) {
+        try { ws.send(JSON.stringify(obj)); } catch { /* closed */ }
+    }
+    sendSlot(slot, obj) {
+        for (const w of this.socketOf(slot)) this.send(w, obj);
+    }
+    broadcast(obj, except = -1) {
+        for (const w of this.sockets()) {
+            const a = this.att(w);
+            if (a.slot >= 0 && a.slot !== except) this.send(w, obj);
+        }
+    }
+    fail(ws, code, extra = {}) {
+        this.send(ws, { t: "error", code, ...extra });
+        try { ws.close(4000, code); } catch { /* closed */ }
+    }
+
+    // ---------- HTTP: the Worker forwards the WebSocket upgrade here ----------
+    // /create (header x-tt-code) or /join. The Worker has already checked the per-IP gate.
+    async fetch(request) {
+        const url = new URL(request.url);
+        if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("websocket only", { status: 426 });
+        const code = request.headers.get("x-tt-code") ?? "";
+        const ip = request.headers.get("cf-connecting-ip") ?? "";
+        const create = url.pathname === "/create";
+        const now = this.now();
+        let server = null, client = null;
+        const res = await this.withLock(async () => {
+            await this.load();
+            if (create && this.s) return "busy"; // code in use (or still flushing reports): the Worker tries another one
+            [client, server] = this.newPair();
+            this.ctx.acceptWebSocket(server);
+            this.setAtt(server, { slot: -1, ip, at: now, creator: create, w: now, n: 0 });
+            if (create) {
+                this.s = {
+                    v: 1, code, phase: "lobby", createdAt: now, sessionId: newSessionId(),
+                    key: hex(randomBytes(16)), sid32: hex(randomBytes(4)), host: null, guests: false,
+                    lobbyExpiresAt: now + LIMITS.LOBBY_TTL_MS, sessionExpiresAt: now + LIMITS.SESSION_TTL_MS,
+                    players: [null, null, null, null], links: {}, fight: null, nextFight: 1, turnOnly: false,
+                    t0: null, closedReason: null, allGoneAt: null, obNext: null,
+                };
+                await this.save();
+                return "ok";
+            }
+            if (!this.s || this.s.phase === "closed") return "no_lobby";
+            if (this.sockets().length > LIMITS.SOCKETS_MAX) return "busy";
+            return "ok";
+        });
+        if (res === "busy" && create) return new Response(JSON.stringify({ error: "busy" }), { status: 409 });
+        // a join that cannot go on still gets its WebSocket, with the reason as an "error" message, then it is closed
+        if (res !== "ok") this.fail(server, res);
+        else await this.armAlarm();
+        return this.upgradeResponse(client);
+    }
+    newPair() {
+        const p = new WebSocketPair();
+        return [p[0], p[1]];
+    }
+    upgradeResponse(client) {
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    // ---------- messages ----------
+    async webSocketMessage(ws, data) {
+        const a = this.att(ws);
+        const now = this.now();
+        // rate limit per connection
+        if (now - (a.w ?? 0) > LIMITS.MSG_RATE_WINDOW_MS) { a.w = now; a.n = 0; }
+        a.n = (a.n ?? 0) + 1;
+        this.setAtt(ws, a);
+        if (a.n > LIMITS.MSG_RATE_N) return this.fail(ws, "rate_limited");
+        if (typeof data !== "string") return this.fail(ws, "bad_message", { detail: "text JSON only" });
+        if (data.length > LIMITS.MSG_MAX_BYTES) return this.fail(ws, "too_big", { max: LIMITS.MSG_MAX_BYTES });
+        let m;
+        try { m = JSON.parse(data); } catch { return this.fail(ws, "bad_message", { detail: "not JSON" }); }
+        if (!m || typeof m !== "object" || typeof m.t !== "string") return this.fail(ws, "bad_message", { detail: "no t" });
+
+        if (m.t === "hello") return this.onHello(ws, m);
+        if (!(a.slot >= 0)) return this.fail(ws, "hello_first");
+        switch (m.t) {
+            case "ready": return this.onReady(ws, a.slot, m);
+            case "links": return this.onLinks(ws, a.slot, m);
+            case "fight": return this.onFight(ws, a.slot, m);
+            case "result": return this.onResult(ws, a.slot, m);
+            case "leave": return this.onLeave(ws, a.slot, m);
+            case "close": return this.onClose(ws, a.slot);
+            case "turn": return this.onTurn(ws, a.slot);
+            default: return this.send(ws, { t: "error", code: "unknown_type", type: m.t.slice(0, 16) });
+        }
+    }
+
+    async webSocketClose(ws, code, reason) {
+        await this.onDrop(ws);
+    }
+    async webSocketError(ws) {
+        await this.onDrop(ws);
+    }
+
+    // ---------- hello: identity, version, disc, slot ----------
+    async onHello(ws, m) {
+        const a = this.att(ws);
+        if (a.slot >= 0 || a.helloBusy) return this.send(ws, { t: "error", code: "already_hello" });
+        a.helloBusy = true;
+        this.setAtt(ws, a);
+        const g = m.game ?? {};
+        if (m.p !== PROTO) return this.fail(ws, "protocol_mismatch", { need: PROTO });
+        if (!VERSION_RE.test(String(g.version ?? ""))) return this.fail(ws, "bad_message", { detail: "game.version" });
+        if (!FP_RE.test(String(g.fp ?? ""))) return this.fail(ws, "bad_message", { detail: "game.fp" });
+        const version = String(g.version), fp = String(g.fp).toLowerCase();
+        const guestMode = flag(this.env.DEV_ALLOW_GUESTS);
+        const wantsGuest = m.token === "guest";
+        if (!wantsGuest && (typeof m.token !== "string" || m.token.length < 16 || m.token.length > 4096) && typeof m.resume !== "string") {
+            return this.fail(ws, "bad_message", { detail: "token" });
+        }
+        const deadline = this.now() + LIMITS.BACKEND_WAIT_MS;
+        const backendOn = backendBase(this.env) !== null;
+
+        // 1) server rules: min version, maintenance, Tag Team off (cached 30 s)
+        let status = null;
+        if (backendOn) {
+            for (let attempt = 1; ; attempt++) {
+                const st = await getStatus(this.env, this.fetchFn, this.now());
+                if (!st.unavailable) { status = st.status; break; }
+                if (this.now() >= deadline) return this.fail(ws, "backend_unavailable");
+                const wait = Math.min(15_000, 2000 * attempt);
+                this.send(ws, { t: "wait", reason: "backend", attempt, retryInMs: wait });
+                await this.sleep(wait);
+            }
+        } else {
+            if (!guestMode) return this.fail(ws, "server_not_configured");
+            status = { enabled: true, maintenance: false, maintenanceMessage: "", minGameVersion: "0", turnOnly: false };
+        }
+        if (!status.enabled) return this.fail(ws, "tagteam_off");
+        if (status.maintenance) return this.fail(ws, "maintenance", { message: status.maintenanceMessage });
+        if (cmpVersion(version, status.minGameVersion) < 0) return this.fail(ws, "version_too_old", { minGameVersion: status.minGameVersion });
+
+        // 2) identity
+        await this.load();
+        let account = null, resumeSlot = -1;
+        if (typeof m.resume === "string" && this.s) {
+            resumeSlot = this.s.players.findIndex((p) => p && p.rejoin === m.resume);
+            if (resumeSlot >= 0) {
+                const p = this.s.players[resumeSlot];
+                account = { accountId: p.accountId, nick: p.nick, dev: p.dev, guest: p.guest };
+            }
+        }
+        if (!account) {
+            if (wantsGuest) {
+                if (!guestMode) return this.fail(ws, "guests_disabled");
+                const b = randomBytes(2);
+                account = { accountId: null, nick: `guest-${1000 + ((b[0] << 8) | b[1]) % 9000}`, dev: true, guest: true };
+            } else {
+                if (typeof m.token !== "string") return this.fail(ws, "bad_session");
+                for (let attempt = 1; ; attempt++) {
+                    const v = await verifySession(this.env, m.token, this.fetchFn);
+                    if (v.ok) { account = { ...v.account, guest: false }; break; }
+                    if (!v.retry) return this.fail(ws, v.code);
+                    if (this.now() >= deadline) return this.fail(ws, "backend_unavailable");
+                    const wait = Math.min(15_000, 2000 * attempt);
+                    this.send(ws, { t: "wait", reason: "backend", attempt, retryInMs: wait });
+                    await this.sleep(wait);
+                }
+                if (account.banned) return this.fail(ws, "banned");
+            }
+        }
+
+        // 3) slot, version and disc (under the lock: two hellos may interleave while the backend answers)
+        const out = await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase === "closed") return { err: "no_lobby" };
+            const now = this.now();
+            const cur = this.att(ws);
+            if (!s.host && !cur.creator) return { err: "no_lobby" }; // the code was guessed before its creator said hello
+            if (s.host) {
+                if (version !== s.host.version) return { err: "version_mismatch", extra: { need: s.host.version } };
+                if (fp !== s.host.fp) return { err: "disc_mismatch" };
+            }
+            let slot = resumeSlot;
+            if (slot < 0 && account.accountId) {
+                slot = s.players.findIndex((p) => p && p.accountId === account.accountId);
+                if (slot >= 0 && s.players[slot].connected && !s.players[slot].left) return { err: "already_in" };
+            }
+            let reconnect = false;
+            if (slot >= 0) {
+                const p = s.players[slot];
+                if (p.left) return { err: "left" };
+                reconnect = true;
+                for (const old of this.socketOf(slot)) if (old !== ws) { this.setAtt(old, { ...this.att(old), slot: -2 }); try { old.close(4001, "replaced"); } catch { /* */ } }
+                p.connected = true;
+                p.goneAt = null;
+                p.ip = cur.ip || p.ip;
+            } else {
+                if (s.phase !== "lobby") return { err: "started" };
+                slot = s.players.findIndex((p) => p === null);
+                if (slot < 0) return { err: "full" };
+                if (slot === 0 && !cur.creator) return { err: "no_lobby" };
+                s.players[slot] = {
+                    slot, accountId: account.accountId, nick: account.nick, dev: account.dev, guest: account.guest, ip: cur.ip,
+                    connected: true, left: false, ready: false, cand: [], nat: {}, hideIp: false, rejoin: hex(randomBytes(16)),
+                    goneAt: null, turn: null, turnAt: 0,
+                };
+                if (account.guest) s.guests = true;
+                if (slot === 0) s.host = { version, fp, cfg: null };
+            }
+            s.allGoneAt = null;
+            this.setAtt(ws, { ...cur, slot, helloBusy: false });
+            await this.save();
+            return { slot, reconnect };
+        });
+        if (out.err) return this.fail(ws, out.err, out.extra ?? {});
+
+        // 4) TURN credentials for this player (kept for the session; renewed with "turn")
+        const turn = await this.turnFor(out.slot, status.turnOnly);
+        if (turn === "unavailable") {
+            await this.withLock(async () => { await this.load(); this.freeSlot(out.slot); await this.save(); });
+            return this.fail(ws, "turn_unavailable");
+        }
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, p = s.players[out.slot];
+            const welcome = {
+                t: "welcome", code: s.code, slot: out.slot, nick: p.nick, sessionId: s.sessionId, rejoin: p.rejoin,
+                serverTime: this.now(), lobbyExpiresInS: Math.max(0, Math.round((s.lobbyExpiresAt - this.now()) / 1000)),
+                host: s.host ? { version: s.host.version, fp: s.host.fp } : null, players: this.roster(), turn: turn ?? null,
+                limits: { msgMaxBytes: LIMITS.MSG_MAX_BYTES, msgRate: `${LIMITS.MSG_RATE_N}/${LIMITS.MSG_RATE_WINDOW_MS / 1000}s` },
+            };
+            if (out.reconnect && s.phase === "started") welcome.session = this.sessionFor(out.slot, null);
+            this.send(ws, welcome);
+            if (out.reconnect && s.phase === "started") this.broadcast({ t: "peer", slot: out.slot, state: "back" }, out.slot);
+            else this.broadcast({ t: "roster", players: this.roster() }, out.slot);
+        });
+        await this.armAlarm();
+    }
+
+    async turnFor(slot, turnOnly) {
+        await this.load();
+        const p = this.s.players[slot];
+        const now = this.now();
+        if (p.turn && p.turn.expiresAt - now > 30 * 60_000) return p.turn;
+        if (!turnConfigured(this.env)) return turnOnly ? "unavailable" : null;
+        const ttl = clampTurnTtl((this.s.sessionExpiresAt - now) / 1000 + 600);
+        const t = await mintTurn(this.env, ttl, this.fetchFn, now);
+        if (t.error) return turnOnly ? "unavailable" : null;
+        await this.withLock(async () => {
+            await this.load();
+            const q = this.s.players[slot];
+            if (q) { q.turn = t; q.turnAt = now; await this.save(); }
+        });
+        return t;
+    }
+
+    roster() {
+        return this.s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left }));
+    }
+
+    freeSlot(slot) {
+        const s = this.s;
+        if (!s.players[slot]) return;
+        s.players[slot] = null;
+        if (slot === 0) s.host = null;
+    }
+
+    // ---------- ready: candidates ----------
+    validCands(list) {
+        if (!Array.isArray(list) || list.length > LIMITS.CAND_MAX) return null;
+        const out = [];
+        for (const c of list) {
+            if (!c || !["host", "srflx", "relay"].includes(c.k)) return null;
+            const a = parseAddr(c.a);
+            if (!a) return null;
+            if (c.k === "host" && !a.priv) return null;
+            if (c.k !== "host" && a.priv) return null;
+            out.push({ k: c.k, a: `${a.ip}:${a.port}` });
+        }
+        return out;
+    }
+
+    async onReady(ws, slot, m) {
+        const cand = this.validCands(m.cand);
+        if (!cand) return this.send(ws, { t: "error", code: "bad_candidates" });
+        let cfg = null;
+        if (m.cfg !== undefined) {
+            if (slot !== 0) return this.send(ws, { t: "error", code: "cfg_host_only" });
+            if (!m.cfg || typeof m.cfg !== "object" || Array.isArray(m.cfg) || canonical(m.cfg).length > LIMITS.CFG_MAX_BYTES) return this.send(ws, { t: "error", code: "bad_cfg" });
+            cfg = m.cfg;
+        }
+        const st = backendBase(this.env) ? await getStatus(this.env, this.fetchFn, this.now()) : { status: { turnOnly: false } };
+        const turnOnly = st.status?.turnOnly === true || flag(this.env.FORCE_TURN_ONLY);
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, p = s.players[slot];
+            if (!p) return;
+            p.cand = cand;
+            p.nat = { symmetric: m.nat?.symmetric === true };
+            p.hideIp = m.hideIp === true;
+            p.ready = true;
+            if (cfg && s.host) s.host.cfg = cfg;
+            if (s.phase === "lobby") {
+                const full = s.players.every((q) => q && q.ready && q.connected);
+                if (full) {
+                    s.phase = "started";
+                    s.turnOnly = turnOnly;
+                    s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
+                    for (const [x, y] of PAIRS) s.links[linkKey(x, y)] = this.planLink(x, y);
+                    await this.save();
+                    for (let k = 0; k < 4; k++) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
+                } else {
+                    await this.save();
+                    this.broadcast({ t: "roster", players: this.roster() });
+                }
+            } else if (s.phase === "started") {
+                // a player that came back: new candidates, a new punch round on its 3 links
+                const t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
+                for (let k = 0; k < 4; k++) if (k !== slot) s.links[linkKey(slot, k)] = this.planLink(Math.min(slot, k), Math.max(slot, k));
+                await this.save();
+                this.sendPunch(slot, [0, 1, 2, 3].filter((k) => k !== slot), t0);
+            }
+        });
+    }
+
+    // How a link starts: try direct, or straight to TURN (solo-TURN switch, a player hiding its IP, symmetric NAT).
+    planLink(a, b) {
+        const s = this.s, A = s.players[a], B = s.players[b];
+        const hide = s.turnOnly || A.hideIp || B.hideIp;
+        const sym = A.nat.symmetric || B.nat.symmetric;
+        // TURN mode "a" = both sides relayed (nobody sees the other's IP); "b" = one side's relay (half the bytes)
+        const mode = hide ? "a" : "b";
+        const relayOf = mode === "a" ? "both" : A.nat.symmetric ? a : B.nat.symmetric ? b : a;
+        return { a, b, try: hide || sym ? "turn" : "direct", mode, relayOf, route: null, rep: {}, attempts: 0 };
+    }
+
+    // What player `me` may know about player `q`: with direct allowed, the public (STUN) and relay addresses, plus the
+    // local-network address only when both come from the same public IP (same router); with mode "a", only the relay.
+    candsFor(me, q) {
+        const s = this.s, L = s.links[linkKey(me, q)], Q = s.players[q], M = s.players[me];
+        if (!L || L.mode === "a") return Q.cand.filter((c) => c.k === "relay");
+        const sameNet = M.ip && Q.ip && M.ip === Q.ip;
+        return Q.cand.filter((c) => c.k !== "host" || sameNet);
+    }
+
+    linkHint(me, q) {
+        const L = this.s.links[linkKey(me, q)];
+        return { peer: q, try: L.try, mode: L.mode, relayOf: L.relayOf, route: L.route };
+    }
+
+    sessionFor(me, t0, t = "session") {
+        const s = this.s, now = this.now();
+        const peers = [0, 1, 2, 3].filter((k) => k !== me).map((k) => ({ slot: k, nick: s.players[k]?.nick ?? null, cand: s.players[k] ? this.candsFor(me, k) : [], ...this.linkHint(me, k) }));
+        const out = { t, slot: me, sessionId: s.sessionId, sid32: s.sid32, key: s.key, cfg: s.host?.cfg ?? null, turnOnly: s.turnOnly, peers, serverTime: now };
+        if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
+        return out;
+    }
+
+    sendPunch(me, others, t0) {
+        const now = this.now();
+        this.sendSlot(me, { t: "punch", t0, t0In: Math.max(0, t0 - now), serverTime: now, peers: others.map((k) => ({ slot: k, cand: this.candsFor(me, k), ...this.linkHint(me, k) })) });
+        for (const k of others) this.sendSlot(k, { t: "punch", t0, t0In: Math.max(0, t0 - now), serverTime: now, peers: [{ slot: me, cand: this.candsFor(k, me), ...this.linkHint(k, me) }] });
+    }
+
+    // ---------- links: what each end measured -> route of each link ----------
+    validPath(x) {
+        if (x === undefined || x === null) return { ok: false };
+        if (typeof x !== "object") return null;
+        const ok = x.ok === true;
+        if (ok && (!isNum(x.p50, 0, 10000) || !isNum(x.loss ?? 0, 0, 100))) return null;
+        return ok ? { ok, p50: x.p50, loss: x.loss ?? 0 } : { ok: false };
+    }
+
+    async onLinks(ws, slot, m) {
+        if (!Array.isArray(m.links) || m.links.length > 3) return this.send(ws, { t: "error", code: "bad_links" });
+        const reps = [];
+        for (const l of m.links) {
+            if (!l || !isInt(l.peer, 0, 3) || l.peer === slot) return this.send(ws, { t: "error", code: "bad_links" });
+            const d = this.validPath(l.direct), u = this.validPath(l.turn);
+            if (!d || !u) return this.send(ws, { t: "error", code: "bad_links" });
+            reps.push({ peer: l.peer, direct: d, turn: u });
+        }
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (s.phase !== "started") return;
+            let abort = null;
+            for (const r of reps) {
+                const L = s.links[linkKey(slot, r.peer)];
+                if (!L) continue;
+                L.rep[slot] = { direct: r.direct, turn: r.turn };
+                const other = L.a === slot ? L.b : L.a;
+                if (!L.rep[other]) continue;
+                const route = decideRoute(L, s.turnOnly || s.players[L.a].hideIp || s.players[L.b].hideIp);
+                if (route.route === "failed") {
+                    if (L.attempts < LIMITS.REPUNCH_MAX) {
+                        L.attempts++;
+                        L.rep = {};
+                        L.try = "turn";
+                        const t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
+                        this.sendPunch(L.a, [L.b], t0);
+                        continue;
+                    }
+                    abort = [L.a, L.b];
+                    break;
+                }
+                L.route = route.route;
+                L.rtt = route.rtt;
+                L.loss = route.loss;
+                this.sendSlot(L.a, { t: "route", peer: L.b, route: L.route, mode: L.mode, relayOf: L.relayOf });
+                this.sendSlot(L.b, { t: "route", peer: L.a, route: L.route, mode: L.mode, relayOf: L.relayOf });
+            }
+            await this.save();
+            if (abort) await this.closeSession("link_failed", { slots: abort });
+        });
+        await this.armAlarm();
+    }
+
+    // ---------- fights and results ----------
+    async onFight(ws, slot, m) {
+        if (slot !== 0) return this.send(ws, { t: "error", code: "fight_host_only" });
+        if (!isInt(m.n, 1, 100000) || !isInt(m.map, 0, 255) || !validTeamList(m.players)) return this.send(ws, { t: "error", code: "bad_fight" });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (s.phase !== "started") return this.send(ws, { t: "error", code: "not_started" });
+            if (m.n !== s.nextFight || (s.fight && !s.fight.done)) return this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight });
+            s.fight = { n: m.n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };
+            await this.save();
+            if (this.reporting()) {
+                await this.enqueue(`live:${this.matchId(m.n)}:started`, "/tagteam/ingest/live", {
+                    matchId: this.matchId(m.n), state: "started", ...MODE, map: m.map,
+                    players: s.fight.players.map((p) => ({ accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character })),
+                    route: this.liveRoute(),
+                });
+            }
+            this.broadcast({ t: "fight", n: m.n }, 0);
+        });
+        await this.armAlarm();
+    }
+
+    matchId(n) {
+        return `${this.s.sessionId}-${n}`;
+    }
+
+    // "direct" if every link went direct, "turn" if every link went through TURN; mixed links send "mixed" only when the
+    // backend accepts it (LIVE_ROUTE_MIXED=1, contract change asked for), otherwise "turn".
+    liveRoute(routes) {
+        const r = routes ?? Object.values(this.s.links).map((L) => L.route).filter(Boolean);
+        if (!r.length) return undefined;
+        if (r.every((x) => x === "direct")) return "direct";
+        if (r.every((x) => x === "turn")) return "turn";
+        return flag(this.env.LIVE_ROUTE_MIXED) ? "mixed" : "turn";
+    }
+
+    async onResult(ws, slot, m) {
+        const v = validResult(m);
+        if (v.err) return this.send(ws, { t: "error", code: "bad_result", detail: v.err });
+        const contentHash = await sha256hex(canonical(v.r));
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s.fight || s.fight.n !== m.n || s.fight.done) return this.send(ws, { t: "error", code: "no_such_fight", n: m.n });
+            if (s.fight.results[slot]) return; // repeated: ignore (idempotent)
+            s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links };
+            s.fight.firstResultAt ??= this.now();
+            await this.save();
+            if (this.expectedReporters().every((k) => s.fight.results[k])) await this.finishFight();
+        });
+        await this.armAlarm();
+    }
+
+    expectedReporters() {
+        return this.s.players.map((p, k) => (p && p.connected && !p.left ? k : -1)).filter((k) => k >= 0);
+    }
+
+    // All copies agree -> the result; otherwise the fight is a "problem" match (no result, no points) and the backend
+    // is told why. Needs at least 2 agreeing copies (one copy alone is not checked by anyone).
+    async finishFight() {
+        const s = this.s, f = s.fight;
+        if (!f || f.done) return;
+        f.done = true;
+        s.nextFight = f.n + 1;
+        const reps = Object.entries(f.results).map(([k, x]) => ({ slot: Number(k), ...x }));
+        const verdict = judge(reps);
+        const mid = this.matchId(f.n);
+        const ended = new Date(this.now()).toISOString();
+        await this.save();
+        this.broadcast({ t: "fightDone", n: f.n, status: verdict.status, reporters: reps.length });
+        if (!this.reporting()) return;
+        const base = verdict.r;
+        if (base) {
+            const body = {
+                matchId: mid, ...MODE, startedAt: new Date(f.startedAt).toISOString(), endedAt: ended,
+                durationSec: base.durationSec, map: base.map, gameVersion: s.host.version,
+                players: base.players.map((p) => ({
+                    accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character,
+                    leftAtFrame: p.leftAtFrame ?? null, ...(s.players[p.slot].ip ? { ip: s.players[p.slot].ip } : {}),
+                })),
+                winnerTeam: verdict.status === "ok" ? base.winnerTeam : -1,
+                flags: { desync: verdict.desync, hashMismatch: verdict.hashMismatch, resultMismatch: verdict.resultMismatch },
+                hashes: [0, 1, 2, 3].map((k) => f.results[k]?.hash).filter(Boolean),
+            };
+            if (base.series) body.series = base.series;
+            if (base.summary) body.summary = base.summary;
+            await this.enqueue(`match:${mid}`, "/tagteam/ingest/match", body);
+        }
+        await this.enqueue(`live:${mid}:ended`, "/tagteam/ingest/live", { matchId: mid, state: "ended" });
+        for (const lq of linkQuality(reps)) {
+            const A = s.players[lq.a], B = s.players[lq.b];
+            if (!A?.accountId || !B?.accountId) continue;
+            await this.enqueue(`lq:${mid}:${lq.a}-${lq.b}`, "/tagteam/ingest/link-quality", { accountA: A.accountId, accountB: B.accountId, route: lq.route, rttMs: lq.rttMs, lossPct: lq.lossPct, matchId: mid });
+        }
+        for (const p of base?.players ?? []) if (p.leftAtFrame !== null && p.leftAtFrame !== undefined) await this.reportLeave(p.slot, mid);
+    }
+
+    async reportLeave(slot, mid) {
+        const acc = this.s.players[slot]?.accountId;
+        if (!acc || !this.reporting()) return;
+        await this.enqueue(`rep:${mid}:leave:${acc}`, "/tagteam/ingest/report", { source: "game", targetId: acc, matchId: mid, reason: "leave", dedupeKey: `${mid}:leave:${acc}` });
+    }
+
+    // ---------- leaving, dropping, closing ----------
+    async onLeave(ws, slot, m) {
+        await this.withLock(async () => {
+            await this.load();
+            await this.markLeft(slot, isInt(m.frame, 0, 10_000_000) ? m.frame : null);
+            await this.save();
+        });
+        this.setAtt(ws, { ...this.att(ws), slot: -2 });
+        try { ws.close(1000, "left"); } catch { /* */ }
+        await this.armAlarm();
+    }
+
+    async markLeft(slot, frame) {
+        const s = this.s, p = s.players[slot];
+        if (!p) return;
+        if (s.phase === "lobby") {
+            if (slot === 0) return this.closeSession("host_left");
+            this.freeSlot(slot);
+            this.broadcast({ t: "roster", players: this.roster() });
+            return;
+        }
+        if (p.left) return;
+        p.left = true;
+        p.connected = false;
+        this.broadcast({ t: "peer", slot, state: "left", frame }, slot);
+        if (s.fight && !s.fight.done) {
+            await this.reportLeave(slot, this.matchId(s.fight.n));
+            if (this.expectedReporters().every((k) => s.fight.results[k]) && Object.keys(s.fight.results).length) await this.finishFight();
+        }
+        if (s.players.every((q) => !q || q.left)) await this.closeSession("everyone_left");
+    }
+
+    async onDrop(ws) {
+        const a = this.att(ws);
+        if (!(a.slot >= 0)) return;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase === "closed") return;
+            const p = s.players[a.slot];
+            if (!p || !p.connected) return;
+            if (this.socketOf(a.slot).some((w) => w !== ws)) return; // already replaced by a reconnection
+            if (s.phase === "lobby" && a.slot !== 0) {
+                this.freeSlot(a.slot);
+                this.broadcast({ t: "roster", players: this.roster() });
+            } else {
+                p.connected = false;
+                p.goneAt = this.now();
+                if (s.phase === "started") this.broadcast({ t: "peer", slot: a.slot, state: "gone", backWithinS: LIMITS.GRACE_MS / 1000 }, a.slot);
+                if (s.players.every((q) => !q || !q.connected)) s.allGoneAt = this.now();
+            }
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    async onClose(ws, slot) {
+        if (slot !== 0) return this.send(ws, { t: "error", code: "close_host_only" });
+        await this.withLock(async () => {
+            await this.load();
+            await this.closeSession("host_closed");
+        });
+        await this.armAlarm();
+    }
+
+    async closeSession(reason, extra = {}) {
+        const s = this.s;
+        if (!s || s.phase === "closed") return;
+        if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
+        else if (s.fight && !s.fight.done && this.reporting()) await this.enqueue(`live:${this.matchId(s.fight.n)}:ended`, "/tagteam/ingest/live", { matchId: this.matchId(s.fight.n), state: "ended" });
+        s.phase = "closed";
+        s.closedReason = reason;
+        for (const w of this.sockets()) {
+            this.send(w, { t: "closed", reason, ...extra });
+            this.setAtt(w, { ...this.att(w), slot: -2 });
+            try { w.close(1000, reason); } catch { /* */ }
+        }
+        // keep only what still has to reach the backend; the code is free once the outbox is empty
+        s.players = s.players.map((p) => (p ? { slot: p.slot, accountId: p.accountId, nick: p.nick, left: true, connected: false } : null));
+        s.key = null;
+        await this.save();
+    }
+
+    async onTurn(ws, slot) {
+        await this.load();
+        const p = this.s.players[slot];
+        if (!p) return;
+        if (this.now() - (p.turnAt ?? 0) < LIMITS.TURN_RENEW_MIN_MS) return this.send(ws, { t: "turn", turn: p.turn ?? null, renewed: false });
+        await this.withLock(async () => { await this.load(); if (this.s.players[slot]) { this.s.players[slot].turn = null; await this.save(); } });
+        const t = await this.turnFor(slot, this.s.turnOnly);
+        this.send(ws, { t: "turn", turn: t === "unavailable" ? null : t, renewed: Boolean(t && t !== "unavailable") });
+    }
+
+    // ---------- persistent outbox to the backend ----------
+    async enqueue(id, path, body) {
+        const key = `ob:${id}`;
+        if (await this.storage.get(key)) return; // same id = same report (idempotent)
+        const now = this.now();
+        await this.storage.put(key, { id, path, body, tries: 0, next: now, firstAt: now });
+        if (!this.s.obNext || this.s.obNext > now) this.s.obNext = now;
+        await this.save();
+    }
+
+    async flushOutbox() {
+        const now = this.now();
+        const items = await this.storage.list({ prefix: "ob:" });
+        let next = null;
+        for (const [key, it] of items) {
+            if (it.next > now) { next = next === null ? it.next : Math.min(next, it.next); continue; }
+            const r = await postIngest(this.env, it.path, it.body, this.fetchFn);
+            if (r === "done" || r === "drop" || now - it.firstAt > LIMITS.OUTBOX_GIVE_UP_MS) {
+                await this.storage.delete(key);
+                if (r !== "done") this.s.obDropped = (this.s.obDropped ?? 0) + 1;
+                continue;
+            }
+            it.tries++;
+            it.next = now + Math.min(LIMITS.OUTBOX_BACKOFF_MAX_MS, 5000 * 2 ** (it.tries - 1));
+            await this.storage.put(key, it);
+            next = next === null ? it.next : Math.min(next, it.next);
+        }
+        this.s.obNext = next;
+    }
+
+    // ---------- alarm: every deadline of the session ----------
+    nextDeadline() {
+        const s = this.s;
+        if (!s) return null;
+        const d = [];
+        if (s.obNext) d.push(s.obNext);
+        if (s.phase !== "closed") {
+            d.push(s.sessionExpiresAt);
+            if (s.phase === "lobby") d.push(s.lobbyExpiresAt);
+            for (const p of s.players) if (p && p.goneAt && !p.left) d.push(p.goneAt + LIMITS.GRACE_MS);
+            if (s.allGoneAt) d.push(s.allGoneAt + LIMITS.ALL_GONE_MS);
+            if (s.fight && !s.fight.done && s.fight.firstResultAt) d.push(s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS);
+            for (const w of this.sockets()) { const a = this.att(w); if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy) d.push((a.at ?? 0) + LIMITS.AUTH_TIMEOUT_MS); }
+            if (!s.players[0]) d.push(s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS);
+        }
+        return d.length ? Math.min(...d) : null;
+    }
+
+    async armAlarm() {
+        await this.load();
+        const t = this.nextDeadline();
+        if (t === null) {
+            if (this.s && this.s.phase === "closed") { await this.storage.deleteAll(); this.s = null; }
+            try { await this.storage.deleteAlarm(); } catch { /* */ }
+            return;
+        }
+        const cur = await this.storage.getAlarm();
+        if (cur === null || cur === undefined || cur > t || cur < this.now()) await this.storage.setAlarm(Math.max(t, this.now()));
+    }
+
+    async alarm() {
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s) return;
+            const now = this.now();
+            if (s.phase !== "closed") {
+                for (const w of this.sockets()) {
+                    const a = this.att(w);
+                    if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy && now - (a.at ?? 0) >= LIMITS.AUTH_TIMEOUT_MS) this.fail(w, "hello_timeout");
+                }
+                if (now >= s.sessionExpiresAt) await this.closeSession("session_expired");
+                else if (s.phase === "lobby" && now >= s.lobbyExpiresAt) await this.closeSession("lobby_expired");
+                else if (!s.players[0] && now >= s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS) await this.closeSession("host_missing");
+                else if (s.allGoneAt && now >= s.allGoneAt + LIMITS.ALL_GONE_MS) await this.closeSession("abandoned");
+                else {
+                    for (const p of s.players) if (p && p.goneAt && !p.left && now >= p.goneAt + LIMITS.GRACE_MS) {
+                        if (s.phase === "lobby") await this.closeSession("host_left");
+                        else await this.markLeft(p.slot, null);
+                    }
+                    if (s.phase !== "closed" && s.fight && !s.fight.done && s.fight.firstResultAt && now >= s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS) await this.finishFight();
+                }
+            }
+            if (s.obNext && s.obNext <= this.now()) await this.flushOutbox();
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+}
+
+// ---------- pure helpers (exported for the tests) ----------
+
+// Both ends' measurements of one link -> {route: "direct"|"turn"|"failed", rtt, loss}. Worst view of each path counts.
+export function decideRoute(L, forceTurn) {
+    const reps = Object.values(L.rep);
+    const both = (k) => reps.length === 2 && reps.every((r) => r[k]?.ok);
+    const worst = (k, f) => Math.max(...reps.map((r) => r[k][f] ?? 0));
+    const turnOk = both("turn"), directOk = !forceTurn && both("direct");
+    if (directOk && turnOk) {
+        const d = worst("direct", "p50"), t = worst("turn", "p50"), dl = worst("direct", "loss"), tl = worst("turn", "loss");
+        if (d > t + ROUTE_RTT_MARGIN_MS || dl > tl + ROUTE_LOSS_MARGIN_PCT) return { route: "turn", rtt: t, loss: tl };
+        return { route: "direct", rtt: d, loss: dl };
+    }
+    if (directOk) return { route: "direct", rtt: worst("direct", "p50"), loss: worst("direct", "loss") };
+    if (turnOk) return { route: "turn", rtt: worst("turn", "p50"), loss: worst("turn", "loss") };
+    return { route: "failed" };
+}
+
+function validTeamList(list) {
+    if (!Array.isArray(list) || list.length !== 4) return false;
+    const slots = new Set();
+    for (const p of list) {
+        if (!p || !isInt(p.slot, 0, 3) || !isInt(p.team, 0, 1) || !isInt(p.character, 0, 160)) return false;
+        slots.add(p.slot);
+    }
+    return slots.size === 4 && list.filter((p) => p.team === 0).length === 2;
+}
+
+function validSummary(x) {
+    if (x === undefined || x === null) return true;
+    return typeof x === "object" && !Array.isArray(x) && canonical(x).length <= LIMITS.SUMMARY_MAX_BYTES;
+}
+
+// The game's "result" message (see PROTOCOL.md). Returns {r, hash, links} or {err}.
+export function validResult(m) {
+    if (!isInt(m.n, 1, 100000)) return { err: "n" };
+    if (typeof m.hash !== "string" || !/^[0-9a-fA-F]{16,128}$/.test(m.hash)) return { err: "hash" };
+    const r = m.r;
+    if (!r || typeof r !== "object") return { err: "r" };
+    if (![0, 1, -1].includes(r.winnerTeam)) return { err: "winnerTeam" };
+    if (!isInt(r.durationSec, 0, 7200)) return { err: "durationSec" };
+    if (!isInt(r.map, 0, 255)) return { err: "map" };
+    if (!validTeamList(r.players)) return { err: "players" };
+    for (const p of r.players) if (!(p.leftAtFrame === undefined || p.leftAtFrame === null || isInt(p.leftAtFrame, 0, 10_000_000))) return { err: "leftAtFrame" };
+    if (r.desync !== undefined && typeof r.desync !== "boolean") return { err: "desync" };
+    if (r.series !== undefined) {
+        const s = r.series;
+        if (!s || !isInt(s.bestOf, 1, 9) || !isInt(s.game, 1, 9) || typeof s.final !== "boolean" || ![0, 1, -1].includes(s.winnerTeam)) return { err: "series" };
+    }
+    if (!validSummary(r.summary)) return { err: "summary" };
+    const clean = {
+        winnerTeam: r.winnerTeam, durationSec: r.durationSec, map: r.map, desync: r.desync === true,
+        players: r.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character, leftAtFrame: p.leftAtFrame ?? null })).sort((x, y) => x.slot - y.slot),
+    };
+    if (r.series) clean.series = { bestOf: r.series.bestOf, game: r.series.game, final: r.series.final, winnerTeam: r.series.winnerTeam };
+    if (r.summary) clean.summary = r.summary;
+    const links = [];
+    if (m.links !== undefined) {
+        if (!Array.isArray(m.links) || m.links.length > 3) return { err: "links" };
+        for (const l of m.links) {
+            if (!l || !isInt(l.peer, 0, 3) || !["direct", "turn"].includes(l.route) || !isNum(l.p50, 0, 10000) || !isNum(l.loss, 0, 100) ||
+                !isNum(l.secDirect ?? 0, 0, 1e6) || !isNum(l.secTurn ?? 0, 0, 1e6) || !isInt(l.switches ?? 0, 0, 1000) || !(l.p90 === undefined || isNum(l.p90, 0, 10000))) return { err: "links" };
+            links.push({ peer: l.peer, route: l.route, p50: l.p50, p90: l.p90 ?? null, loss: l.loss, secDirect: l.secDirect ?? 0, secTurn: l.secTurn ?? 0, switches: l.switches ?? 0 });
+        }
+    }
+    return { r: clean, hash: m.hash.toLowerCase(), links };
+}
+
+// Compare the copies' results. status: "ok" (>= 2 copies, all identical), "single" (only 1 copy reported: unchecked),
+// "mismatch" (copies differ). The base result is the majority's (or the only one).
+export function judge(reps) {
+    if (!reps.length) return { status: "none", r: null, desync: false, hashMismatch: false, resultMismatch: false };
+    const byContent = new Map();
+    for (const x of reps) byContent.set(x.contentHash, [...(byContent.get(x.contentHash) ?? []), x]);
+    const groups = [...byContent.values()].sort((p, q) => q.length - p.length);
+    const resultMismatch = groups.length > 1;
+    const hashMismatch = new Set(reps.map((x) => x.hash)).size > 1;
+    const desync = reps.some((x) => x.r.desync);
+    const status = resultMismatch || hashMismatch || desync ? "mismatch" : reps.length < 2 ? "single" : "ok";
+    return { status, r: groups[0][0].r, desync, hashMismatch, resultMismatch };
+}
+
+// Both ends' stats of each link -> one link-quality report: dominant route (by time), worst p50, worst loss.
+export function linkQuality(reps) {
+    const out = [];
+    for (const [a, b] of PAIRS) {
+        const views = [];
+        for (const x of reps) for (const l of x.links ?? []) if ((x.slot === a && l.peer === b) || (x.slot === b && l.peer === a)) views.push(l);
+        if (!views.length) continue;
+        const sd = views.reduce((t, l) => t + l.secDirect, 0), st = views.reduce((t, l) => t + l.secTurn, 0);
+        const route = sd === 0 && st === 0 ? views[0].route : sd >= st ? "direct" : "turn";
+        out.push({ a, b, route, rttMs: Math.round(Math.max(...views.map((l) => l.p50))), lossPct: Math.round(Math.max(...views.map((l) => l.loss)) * 100) / 100 });
+    }
+    return out;
+}

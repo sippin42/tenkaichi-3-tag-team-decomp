@@ -1,0 +1,91 @@
+// Calls from the Worker / Match DO to the BTLeague backend (bto-back, contract: bto-back/TAGTEAM_API.md).
+//   TAGTEAM_BACKEND_URL  base URL (https://...; http only for 127.0.0.1/localhost in local runs)
+//   TAGTEAM_INGEST_KEY   value of the X-TagTeam-Key header (secret; never logged or returned)
+// Retry rule of the contract: retry on network errors, 5xx and 429; never on other 4xx.
+
+export const STATUS_TTL_MS = 30 * 1000;       // short cache of GET /tagteam/public/status
+export const STATUS_STALE_MS = 10 * 60 * 1000; // an older copy is still used while the backend is waking up
+const TIMEOUT_MS = 20 * 1000;
+
+export const STATUS_DEFAULTS = Object.freeze({ enabled: true, maintenance: false, maintenanceMessage: "", minGameVersion: "0", turnOnly: false });
+
+export function backendBase(env) {
+    const b = String(env.TAGTEAM_BACKEND_URL ?? "").trim().replace(/\/+$/, "");
+    if (/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~\/-]*)?$/.test(b)) return b;
+    if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?(\/[A-Za-z0-9._~\/-]*)?$/.test(b)) return b;
+    return null;
+}
+
+async function call(env, fetchFn, method, path, body, withKey) {
+    const base = backendBase(env);
+    if (!base) return { status: 0, error: "backend_not_configured" };
+    const headers = { accept: "application/json" };
+    if (body !== undefined) headers["content-type"] = "application/json";
+    if (withKey) {
+        if (!env.TAGTEAM_INGEST_KEY) return { status: 0, error: "ingest_key_not_configured" };
+        headers["x-tagteam-key"] = String(env.TAGTEAM_INGEST_KEY);
+    }
+    let r;
+    try {
+        const ac = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ac ? setTimeout(() => ac.abort(), TIMEOUT_MS) : null;
+        try {
+            r = await fetchFn(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ac?.signal });
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    } catch {
+        return { status: 0, error: "unreachable" };
+    }
+    let json = null;
+    try { json = await r.json(); } catch { /* not JSON */ }
+    return { status: r.status, json };
+}
+
+export const retryable = (status) => status === 0 || status === 429 || status >= 500;
+
+// POST /tagteam/ingest/verify-session {accessToken} -> 200 {accountId, nick, banned, dev} | 401.
+// (Route being added by part B2; shape read from its code, not yet in TAGTEAM_API.md.)
+export async function verifySession(env, token, fetchFn) {
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/verify-session", { accessToken: token }, true);
+    if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return { ok: false, retry: false, code: "server_not_configured" };
+    if (r.status === 200 && r.json && typeof r.json.accountId === "string" && /^[0-9a-f]{24}$/i.test(r.json.accountId)) {
+        const j = r.json;
+        return { ok: true, account: { accountId: j.accountId, nick: typeof j.nick === "string" ? j.nick : null, banned: j.banned === true, dev: j.dev === true } };
+    }
+    if (retryable(r.status)) return { ok: false, retry: true, code: "backend_unavailable", status: r.status };
+    if (r.status === 404) return { ok: false, retry: false, code: "tagteam_off" };
+    return { ok: false, retry: false, code: "bad_session", status: r.status };
+}
+
+// GET /tagteam/public/status with a short per-isolate cache. Returns {status, fresh, stale} or {unavailable:true}.
+const cache = { at: 0, value: null };
+export function _resetStatusCache() { cache.at = 0; cache.value = null; }
+
+export async function getStatus(env, fetchFn, now = Date.now()) {
+    if (cache.value && now - cache.at < STATUS_TTL_MS) return { status: cache.value };
+    const r = await call(env, fetchFn, "GET", "/tagteam/public/status", undefined, false);
+    if (r.status === 200 && r.json && typeof r.json === "object") {
+        const j = r.json;
+        cache.value = {
+            enabled: j.enabled !== false,
+            maintenance: j.maintenance === true,
+            maintenanceMessage: typeof j.maintenanceMessage === "string" ? j.maintenanceMessage.slice(0, 300) : "",
+            minGameVersion: typeof j.minGameVersion === "string" ? j.minGameVersion : "0",
+            turnOnly: j.turnOnly === true,
+        };
+        cache.at = now;
+        return { status: cache.value };
+    }
+    if (r.status === 404) return { status: { ...STATUS_DEFAULTS, enabled: false } }; // module off = Tag Team off (contract)
+    if (cache.value && now - cache.at < STATUS_STALE_MS) return { status: cache.value, stale: true };
+    return { unavailable: true, status: r.status };
+}
+
+// One ingest POST. Returns "done" | "retry" | "drop" (4xx other than 429: the contract says do not retry).
+export async function postIngest(env, path, body, fetchFn) {
+    const r = await call(env, fetchFn, "POST", path, body, true);
+    if (r.status >= 200 && r.status < 300) return "done";
+    if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return "retry";
+    return retryable(r.status) ? "retry" : "drop";
+}

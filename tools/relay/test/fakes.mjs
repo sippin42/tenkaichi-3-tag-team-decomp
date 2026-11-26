@@ -1,0 +1,155 @@
+// In-memory stand-ins for the Durable Object runtime (storage, alarms, hibernatable WebSockets), a fake clock and a
+// fake backend + TURN API. No network, no account, no real secret.
+import { Match } from "../src/match.js";
+import { _resetStatusCache } from "../src/backend.js";
+
+export const FAKE = {
+    INGEST_KEY: "fake-ingest-key-SECRET-0001",
+    TURN_ID: "fake-turn-key-id-0002",
+    TURN_TOKEN: "fake-turn-token-SECRET-0003",
+    BACKEND: "https://backend.example",
+};
+
+export function clock(t = Date.UTC(2026, 10, 25, 21, 0, 0)) {
+    return { t };
+}
+
+export function memStorage(c) {
+    const data = new Map();
+    const st = {
+        data, alarm: null,
+        get: async (k) => (data.has(k) ? structuredClone(data.get(k)) : undefined),
+        put: async (k, v) => { data.set(k, structuredClone(v)); },
+        delete: async (k) => data.delete(k),
+        deleteAll: async () => { data.clear(); },
+        list: async ({ prefix = "" } = {}) => new Map([...data.entries()].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, structuredClone(v)])),
+        setAlarm: async (t) => { st.alarm = t; },
+        getAlarm: async () => st.alarm,
+        deleteAlarm: async () => { st.alarm = null; },
+    };
+    return st;
+}
+
+export class FakeWS {
+    constructor() {
+        this.sent = [];
+        this.closed = null;
+        this.att = null;
+    }
+    send(s) {
+        if (this.closed) throw new Error("closed");
+        this.sent.push(JSON.parse(s));
+    }
+    close(code, reason) {
+        if (!this.closed) this.closed = { code, reason };
+    }
+    serializeAttachment(a) { this.att = structuredClone(a); }
+    deserializeAttachment() { return structuredClone(this.att); }
+    last(t) { return [...this.sent].reverse().find((m) => !t || m.t === t); }
+    all(t) { return this.sent.filter((m) => m.t === t); }
+}
+
+export function fakeCtx(c) {
+    const sockets = [];
+    return {
+        storage: memStorage(c),
+        sockets,
+        acceptWebSocket: (ws) => sockets.push(ws),
+        getWebSockets: () => sockets.filter((w) => !w.closed),
+        setWebSocketAutoResponse: () => {},
+    };
+}
+
+// Fake backend (status, verify-session, ingest) and TURN API. `b.down` > 0: that many next calls answer 503.
+export function fakeBackend() {
+    const b = {
+        status: { enabled: true, maintenance: false, maintenanceMessage: "", minGameVersion: "0.1.0", turnOnly: false, serverTime: "x" },
+        accounts: new Map(), // token -> {accountId, nick, banned, dev}
+        down: 0, statusDown: 0, ingestFail: [], // ingestFail: list of statuses answered in order by ingest routes
+        ingest: [], turnCalls: 0, verifyCalls: 0, statusCalls: 0, keyHeaders: new Set(),
+    };
+    b.fetch = async (url, init = {}) => {
+        const u = new URL(url);
+        const body = init.body ? JSON.parse(init.body) : undefined;
+        const res = (j, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { "content-type": "application/json" } });
+        if (u.hostname === "rtc.live.cloudflare.com") {
+            b.turnCalls++;
+            if (init.headers.authorization !== `Bearer ${FAKE.TURN_TOKEN}`) return res({}, 401);
+            return res({ iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }, { urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turn:turn.cloudflare.com:3478?transport=tcp", "turns:turn.cloudflare.com:5349?transport=tcp"], username: `u${b.turnCalls}`, credential: `c${b.turnCalls}` }] }, 201);
+        }
+        if (u.origin !== FAKE.BACKEND) throw new Error("unexpected host " + u.origin);
+        if (u.pathname === "/tagteam/public/status") {
+            b.statusCalls++;
+            if (b.statusDown > 0) { b.statusDown--; return res({}, 503); }
+            return res(b.status);
+        }
+        if (init.headers?.["x-tagteam-key"] !== FAKE.INGEST_KEY) return res({ statusCode: 401 }, 401);
+        if (u.pathname === "/tagteam/ingest/verify-session") {
+            b.verifyCalls++;
+            if (b.down > 0) { b.down--; return res({}, 503); }
+            const a = b.accounts.get(body.accessToken);
+            return a ? res(a) : res({ statusCode: 401, message: "Sesión inválida o revocada" }, 401);
+        }
+        if (u.pathname.startsWith("/tagteam/ingest/")) {
+            const st = b.ingestFail.length ? b.ingestFail.shift() : 200;
+            b.ingest.push({ path: u.pathname, body, status: st });
+            return res(st === 200 ? { ok: true } : { statusCode: st }, st);
+        }
+        return res({}, 404);
+    };
+    for (let i = 0; i < 6; i++) b.accounts.set(`token-player-${i}-xxxxxxxx`, { accountId: (`a${i}`).padEnd(24, "0").replace(/[^0-9a-f]/g, "a"), nick: `P${i}`, banned: false, dev: false });
+    return b;
+}
+
+export class TestMatch extends Match {
+    newPair() {
+        this.lastServer = new FakeWS();
+        return [{ client: true }, this.lastServer];
+    }
+    upgradeResponse() {
+        return { status: 101, server: this.lastServer };
+    }
+}
+
+export function setup(envExtra = {}) {
+    _resetStatusCache();
+    const c = clock();
+    const be = fakeBackend();
+    const ctx = fakeCtx(c);
+    const env = {
+        TAGTEAM_BACKEND_URL: FAKE.BACKEND, TAGTEAM_INGEST_KEY: FAKE.INGEST_KEY, TURN_KEY_ID: FAKE.TURN_ID, TURN_KEY_API_TOKEN: FAKE.TURN_TOKEN,
+        __testFetch: be.fetch, __testNow: () => c.t, __testSleep: async (ms) => { c.t += ms; }, ...envExtra,
+    };
+    const h = { c, be, ctx, env, m: new TestMatch(ctx, env), code: "AB2CD" };
+    h.rehydrate = () => { h.m = new TestMatch(ctx, env); return h.m; }; // as after hibernation: memory lost, storage kept
+    h.connect = async (create = false, ip = "203.0.113.10") => {
+        const req = new Request(`https://match/${create ? "create" : "join"}`, { headers: { upgrade: "websocket", "x-tt-code": h.code, "cf-connecting-ip": ip } });
+        const r = await h.m.fetch(req);
+        return r.server ?? r;
+    };
+    h.msg = (ws, obj) => h.m.webSocketMessage(ws, JSON.stringify(obj));
+    h.hello = (ws, i, game = {}) => h.msg(ws, { t: "hello", p: 1, token: typeof i === "number" ? `token-player-${i}-xxxxxxxx` : i, game: { version: "0.1.0", fp: "ab".repeat(16), ...game } });
+    h.cands = (i, ip = `198.51.100.${10 + i}`) => [{ k: "host", a: `192.168.1.${20 + i}:7000` }, { k: "srflx", a: `${ip}:${40000 + i}` }, { k: "relay", a: `104.30.0.${i + 1}:${50000 + i}` }];
+    h.ready = (ws, i, extra = {}) => h.msg(ws, { t: "ready", cand: h.cands(i), nat: { symmetric: false }, ...extra });
+    // like the runtime: an alarm that fires is cleared before the handler runs
+    h.advance = async (ms) => {
+        const end = h.c.t + ms;
+        for (let guard = 0; ctx.storage.alarm !== null && ctx.storage.alarm <= end; guard++) {
+            if (guard > 1000) throw new Error("alarm loop");
+            h.c.t = Math.max(h.c.t, ctx.storage.alarm);
+            ctx.storage.alarm = null;
+            await h.m.alarm();
+        }
+        h.c.t = end;
+    };
+    // four players in a started session
+    h.four = async (ips) => {
+        const ws = [];
+        ws.push(await h.connect(true, ips?.[0]));
+        await h.hello(ws[0], 0);
+        for (let i = 1; i < 4; i++) { ws.push(await h.connect(false, ips?.[i])); await h.hello(ws[i], i); }
+        for (let i = 0; i < 4; i++) await h.ready(ws[i], i, i === 0 ? { cfg: { rules: 7, delay: 2 } } : {});
+        return ws;
+    };
+    return h;
+}

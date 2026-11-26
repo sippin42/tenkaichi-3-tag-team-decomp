@@ -1,0 +1,6 @@
+# never commit secrets, local wrangler state or downloads
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+package-lock.json

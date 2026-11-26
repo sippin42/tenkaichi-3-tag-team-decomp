@@ -1,0 +1,17 @@
+{
+  "name": "tagteam-relay",
+  "private": true,
+  "type": "module",
+  "description": "Tag Team part 273 (D2): meeting point of the 4-copy online session (Worker + Durable Objects). See README.md and PROTOCOL.md.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "wrangler dev --local --port 8787",
+    "sim": "node client/sim4.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.168.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
