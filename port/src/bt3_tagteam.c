@@ -435,6 +435,17 @@ int Bt3TagTeam_AssistPromptView(int v) {
         return 0;
     }
     f = Bt3TagTeam_ViewFighterOwn(v);
+    {   /* (part 279, testing) BT3_TEST_ASSIST_PROMPT=<fighter>: that fighter's clash assist prompt shown all the time in the
+           fight (its look and place checked with captures: a real clash with an assist is hard to set up); reads only */
+        extern char *getenv(const char *);
+        extern int atoi(const char *);
+        extern void *gBtlChars;
+        extern int BtlChar_GetFrame(void);
+        if (getenv("BT3_TEST_ASSIST_PROMPT") != NULL && atoi(getenv("BT3_TEST_ASSIST_PROMPT")) == f && gBtlChars != NULL &&
+            BtlChar_GetFrame() > 60) {
+            return 1;
+        }
+    }
     if (f < 0 || f >= TT_FIGHTER_MAX || !sAssistPrompt[f]) {
         return 0;
     }

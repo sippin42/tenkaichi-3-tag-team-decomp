@@ -1010,6 +1010,7 @@ static f32 Hud_PortBreathNow(void) {
     return tri * tri * (3.0f - 2.0f * tri);
 }
 
+#define HUD_PORT_ASSIST_W 50.0f /* (part 279) the L3 + R3 row's width at scale 1, frame units */
 static void Hud_PortRevivePrompt(s32 q) {
     extern const char *Bt3TagTeam_RevivePromptView(int v, int *warn);
     extern s32 FontIcon_PortIndex(const u16 *name);
@@ -1031,25 +1032,36 @@ static void Hud_PortRevivePrompt(s32 q) {
     static u16 sStr[] = {'<', 'P', 'A', 'D', '=', 0xFF2C, 0xFF12, '>', '<', 'P', 'A', 'D', '=', 0xFF0B, '>',
                          '<', 'P', 'A', 'D', '=', 0x2193, '>', '<', 'P', 'A', 'D', '=', 0xFF0B, '>',
                          '<', 'P', 'A', 'D', '=', 0x25CB, '>', 0};
+    /* (part 279, the user: "cambiemos el aviso de asistir en choque al companero con los iconos del juego, abajo de la
+       pantalla, y con el + de los iconos del juego") the clash assist prompt the same way: "<PAD=L3><PAD=+><PAD=R3>", the
+       game's own L3 / R3 pictures with its "+" between them; the word ASSIST is the overlay's, right of them (gs/ui.cpp) */
+    static u16 sAssist[] = {'<', 'P', 'A', 'D', '=', 0xFF2C, 0xFF13, '>', '<', 'P', 'A', 'D', '=', 0xFF0B, '>',
+                            '<', 'P', 'A', 'D', '=', 0xFF32, 0xFF13, '>', 0};
+    extern int Bt3TagTeam_AssistPromptView(int v);
     static s32 said;
     int warn = 0;
     const char *t = Bt3TagTeam_RevivePromptView(q, &warn);
-    s32 font, x, y;
-    if (t == NULL || warn || t[0] != 'L' || t[1] != '2') { /* (the revive prompt only: "L2 + DOWN + CIRCLE  REVIVE") */
+    s32 font, x, y, assist = 0;
+    if (t == NULL && Bt3TagTeam_AssistPromptView(q)) { /* (part 279: the overlay shows the assist prompt only without a revive text) */
+        assist = 1;
+    } else if (t == NULL || warn || t[0] != 'L' || t[1] != '2') { /* (the revive prompt only: "L2 + DOWN + CIRCLE  REVIVE") */
         return;
     }
     if (!said && getenv("BT3_TRACE_REVIVE") != NULL) {
         static const u16 kL2[3] = {0xFF2C, 0xFF12, 0}, kPlus[2] = {0xFF0B, 0}, kDown[2] = {0x2193, 0}, kCircle[2] = {0x25CB, 0};
         said = 1;
-        printf("bt3: revive: prompt icons L2 %d, + %d, down %d, circle %d (-1: not found)%c", (int)FontIcon_PortIndex(kL2),
-               (int)FontIcon_PortIndex(kPlus), (int)FontIcon_PortIndex(kDown), (int)FontIcon_PortIndex(kCircle), 10);
+        static const u16 kL3[3] = {0xFF2C, 0xFF13, 0}, kR3[3] = {0xFF32, 0xFF13, 0};
+        printf("bt3: revive: prompt icons L2 %d, + %d, down %d, circle %d; assist L3 %d, R3 %d (-1: not found)%c", (int)FontIcon_PortIndex(kL2),
+               (int)FontIcon_PortIndex(kPlus), (int)FontIcon_PortIndex(kDown), (int)FontIcon_PortIndex(kCircle),
+               (int)FontIcon_PortIndex(kL3), (int)FontIcon_PortIndex(kR3), 10);
     }
     /* (the frame's 512 x 448, moved and scaled into the quadrant as the other parts: the bottom centre, a small margin) */
     /* (measured on a capture: at scale 0.5 the five icons are about 90 units of the 512 wide frame; the font measures
        the tags as text, so the row is placed from its left end, not right-aligned) */
     /* (measured on captures in 4 quadrants and in one view: the row lands 99 x the view's scale frame units right of the
        x given, and is 83 x the scale wide: so it ends 8 units (x the scale) left of the view's centre) */
-    x = (s32)(gPortHudQuadOx + gPortHudQuadS * (256.0f - 8.0f - 83.0f - 99.0f));
+    /* (part 279: the assist row, three pictures, ends at the same place: measured, see SELECT / ONLINE docs) */
+    x = (s32)(gPortHudQuadOx + gPortHudQuadS * (256.0f - 8.0f - (assist ? HUD_PORT_ASSIST_W : 83.0f) - 99.0f));
     y = (s32)(gPortHudQuadOy + gPortHudQuadS * 404.0f);
     sPortBreathDrawn = Hud_PortBreathNow();
     font = Font_GetCmdCount();
@@ -1063,7 +1075,7 @@ static void Hud_PortRevivePrompt(s32 q) {
         Font_SetColor2RGBA(0x80, 0x80, 0x80, (s32)(128.0f * Hud_PortReviveBreath()));
     }
     Font_SetShadowMode(0);
-    Font_PrintAt(x, y, sStr);
+    Font_PrintAt(x, y, assist ? sAssist : sStr);
     Font_PopStyle();
     {   /* (the icons at 45 % of their size: a discreet notice, about 13 % of the view's width) */
         extern f32 gFontIconPortScale;

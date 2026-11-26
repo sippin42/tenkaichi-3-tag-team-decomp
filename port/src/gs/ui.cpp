@@ -4232,11 +4232,15 @@ static bool frame_build(void) {
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             ImFont *font = ImGui::GetFont();
             const char *text = revive != NULL ? revive : "L3 + R3  ASSIST";
+            if (revive == NULL) { // (part 279, the user: the clash assist prompt as the revive one: the game's L3 + R3 icons
+                                  // at the bottom centre, drawn by the HUD (hud_a.c Hud_PortRevivePrompt), and here the word)
+                reviveWord = true;
+            }
             if (reviveWord) { // (part 114: "REVIVE" right of the HUD's icons: the same baseline, a small margin)
                 ImFont *bf = sFontBattle != NULL ? sFontBattle : font;
                 float wsize = (y1 - y0) * 0.035f;
                 wsize = wsize < 11.0f ? 11.0f : wsize;
-                const char *word = "REVIVE";
+                const char *word = revive == NULL ? "ASSIST" : "REVIVE"; // (part 279)
                 int wa = 255; // (part 116, the user: the word stays fixed -- no fade; part 114 made it follow the icons' breathing)
                 ImVec2 wex = bf->CalcTextSizeA(wsize, FLT_MAX, 0.0f, word);
                 float wx = x0 + (x1 - x0) * (262.0f / 512.0f);
