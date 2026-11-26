@@ -22,8 +22,11 @@ async function call(env, fetchFn, method, path, body, withKey) {
     const headers = { accept: "application/json" };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (withKey) {
-        if (!env.TAGTEAM_INGEST_KEY) return { status: 0, error: "ingest_key_not_configured" };
-        headers["x-tagteam-key"] = String(env.TAGTEAM_INGEST_KEY);
+        // trimmed like the backend trims its own copy (a value pasted into `wrangler secret put` with a trailing
+        // newline or space would otherwise never match)
+        const key = String(env.TAGTEAM_INGEST_KEY ?? "").trim();
+        if (!key) return { status: 0, error: "ingest_key_not_configured" };
+        headers["x-tagteam-key"] = key;
     }
     let r;
     try {
@@ -44,8 +47,16 @@ async function call(env, fetchFn, method, path, body, withKey) {
 
 export const retryable = (status) => status === 0 || status === 429 || status >= 500;
 
-// POST /tagteam/ingest/verify-session {accessToken} -> 200 {accountId, nick, banned, dev} | 401.
-// (Route being added by part B2; shape read from its code, not yet in TAGTEAM_API.md.)
+// The real backend answers 401 both for a bad X-TagTeam-Key (TtIngestKeyGuard: "Clave de ingesta inválida") and, on
+// verify-session, for a token that does not work ("Sesión inválida o revocada"). The body's message is the only
+// difference (no `code` field), so a 401 whose message names the ingest key is the Worker's own misconfiguration.
+export function keyRejected(r) {
+    const msg = r?.json?.message;
+    return r?.status === 401 && (typeof msg === "string" ? /ingesta|ingest/i.test(msg) : false);
+}
+
+// POST /tagteam/ingest/verify-session {accessToken} -> 200 {accountId, nick, banned, dev} | 401 (TAGTEAM_API.md §2).
+// A banned account's sessions are revoked, so a banned player normally gets 401 here (bad_session), not banned:true.
 export async function verifySession(env, token, fetchFn) {
     const r = await call(env, fetchFn, "POST", "/tagteam/ingest/verify-session", { accessToken: token }, true);
     if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return { ok: false, retry: false, code: "server_not_configured" };
@@ -53,6 +64,7 @@ export async function verifySession(env, token, fetchFn) {
         const j = r.json;
         return { ok: true, account: { accountId: j.accountId, nick: typeof j.nick === "string" ? j.nick : null, banned: j.banned === true, dev: j.dev === true } };
     }
+    if (keyRejected(r)) return { ok: false, retry: false, code: "server_not_configured", status: 401 };
     if (retryable(r.status)) return { ok: false, retry: true, code: "backend_unavailable", status: r.status };
     if (r.status === 404) return { ok: false, retry: false, code: "tagteam_off" };
     return { ok: false, retry: false, code: "bad_session", status: r.status };
@@ -83,9 +95,13 @@ export async function getStatus(env, fetchFn, now = Date.now()) {
 }
 
 // One ingest POST. Returns "done" | "retry" | "drop" (4xx other than 429: the contract says do not retry).
+// Exception: 401 = the backend refused the Worker's key (ingest routes have no other 401). That is a configuration
+// error on one side (key changed on Render and not yet on the Worker, or the reverse): the reports stay in the outbox
+// with growing retries (up to 48 h) instead of being thrown away; they are idempotent, so a late delivery is harmless.
 export async function postIngest(env, path, body, fetchFn) {
     const r = await call(env, fetchFn, "POST", path, body, true);
     if (r.status >= 200 && r.status < 300) return "done";
     if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return "retry";
+    if (r.status === 401) return "retry";
     return retryable(r.status) ? "retry" : "drop";
 }

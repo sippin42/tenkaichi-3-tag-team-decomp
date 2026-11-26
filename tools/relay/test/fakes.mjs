@@ -83,12 +83,14 @@ export function fakeBackend() {
             if (b.statusDown > 0) { b.statusDown--; return res({}, 503); }
             return res(b.status);
         }
-        if (init.headers?.["x-tagteam-key"] !== FAKE.INGEST_KEY) return res({ statusCode: 401 }, 401);
+        // same bodies as the real backend (TtIngestKeyGuard / TtAuthService.verifySession, NestJS error shape)
+        if (init.headers?.["x-tagteam-key"] !== FAKE.INGEST_KEY) { b.keyRejects = (b.keyRejects ?? 0) + 1; return res({ message: "Clave de ingesta inválida", error: "Unauthorized", statusCode: 401 }, 401); }
+        if (b.hang && u.pathname !== "/tagteam/ingest/verify-session") { b.hung = (b.hung ?? 0) + 1; await b.hang; }
         if (u.pathname === "/tagteam/ingest/verify-session") {
             b.verifyCalls++;
             if (b.down > 0) { b.down--; return res({}, 503); }
             const a = b.accounts.get(body.accessToken);
-            return a ? res(a) : res({ statusCode: 401, message: "Sesión inválida o revocada" }, 401);
+            return a ? res(a) : res({ message: "Sesión inválida o revocada", error: "Unauthorized", statusCode: 401 }, 401);
         }
         if (u.pathname.startsWith("/tagteam/ingest/")) {
             const st = b.ingestFail.length ? b.ingestFail.shift() : 200;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import worker, { Gate, GATE_LIMITS } from "../src/worker.js";
 import { CODE_ALPHABET, cmpVersion, newLobbyCode, normCode, parseAddr } from "../src/util.js";
 import { mintTurn } from "../src/turn.js";
-import { getStatus, _resetStatusCache, verifySession } from "../src/backend.js";
+import { getStatus, _resetStatusCache, verifySession, postIngest } from "../src/backend.js";
 import { memStorage, fakeBackend, FAKE } from "./fakes.mjs";
 
 const wsReq = (path, ip = "203.0.113.5") => new Request(`https://relay.example${path}`, { headers: { upgrade: "websocket", "cf-connecting-ip": ip } });
@@ -111,7 +111,8 @@ test("backend client: verify-session shapes, status cache 30 s, stale copy while
     assert.deepEqual(await verifySession(env, "nope-nope-nope-nope", be.fetch), { ok: false, retry: false, code: "bad_session", status: 401 });
     be.down = 1;
     assert.equal((await verifySession(env, "token-player-0-xxxxxxxx", be.fetch)).retry, true);
-    assert.equal((await verifySession({ ...env, TAGTEAM_INGEST_KEY: "bad" }, "token-player-0-xxxxxxxx", be.fetch)).code, "bad_session");
+    // the backend's 401 for a wrong X-TagTeam-Key is the Worker's own misconfiguration, not the player's session
+    assert.deepEqual(await verifySession({ ...env, TAGTEAM_INGEST_KEY: "bad" }, "token-player-0-xxxxxxxx", be.fetch), { ok: false, retry: false, code: "server_not_configured", status: 401 });
     assert.equal((await verifySession({ TAGTEAM_BACKEND_URL: "http://evil.example" }, "x".repeat(20), be.fetch)).code, "server_not_configured");
     await getStatus(env, be.fetch, 0);
     await getStatus(env, be.fetch, 10_000);
@@ -120,4 +121,31 @@ test("backend client: verify-session shapes, status cache 30 s, stale copy while
     const s = await getStatus(env, be.fetch, 40_000);
     assert.equal(s.stale, true);
     assert.equal(be.statusCalls, 2);
+});
+
+// ---- part 273b: against the real backend (bto-back 568c0bf) ----
+
+test("273b backend client: the ingest key is sent trimmed (a pasted secret with a newline or space still matches)", async () => {
+    const be = fakeBackend();
+    for (const k of [FAKE.INGEST_KEY + "\n", " " + FAKE.INGEST_KEY + " \r\n"]) {
+        const env = { TAGTEAM_BACKEND_URL: FAKE.BACKEND, TAGTEAM_INGEST_KEY: k };
+        assert.equal((await verifySession(env, "token-player-1-xxxxxxxx", be.fetch)).ok, true);
+        assert.equal(await postIngest(env, "/tagteam/ingest/live", { matchId: "cf-abcdefgh-1", state: "ended" }, be.fetch), "done");
+    }
+    assert.equal(be.keyRejects ?? 0, 0);
+    assert.equal((await verifySession({ TAGTEAM_BACKEND_URL: FAKE.BACKEND, TAGTEAM_INGEST_KEY: "  \n" }, "token-player-1-xxxxxxxx", be.fetch)).code, "server_not_configured");
+});
+
+test("273b backend client: 401 from the key guard keeps reports (retry); other 4xx are still dropped; 5xx/429 retried", async () => {
+    const be = fakeBackend();
+    const env = { TAGTEAM_BACKEND_URL: FAKE.BACKEND, TAGTEAM_INGEST_KEY: FAKE.INGEST_KEY };
+    const body = { matchId: "cf-abcdefgh-1", state: "ended" };
+    assert.equal(await postIngest({ ...env, TAGTEAM_INGEST_KEY: "rotated-on-render-only" }, "/tagteam/ingest/live", body, be.fetch), "retry");
+    for (const [st, want] of [[400, "drop"], [409, "drop"], [422, "drop"], [429, "retry"], [503, "retry"], [500, "retry"]]) {
+        be.ingestFail.push(st);
+        assert.equal(await postIngest(env, "/tagteam/ingest/live", body, be.fetch), want, `status ${st}`);
+    }
+    // verify-session: the two 401 bodies of the real backend lead to different codes
+    assert.equal((await verifySession(env, "revoked-or-banned-token-xx", be.fetch)).code, "bad_session");
+    assert.equal((await verifySession({ ...env, TAGTEAM_INGEST_KEY: "other" }, "token-player-0-xxxxxxxx", be.fetch)).code, "server_not_configured");
 });
