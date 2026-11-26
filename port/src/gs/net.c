@@ -2311,6 +2311,16 @@ int Port_NetMe(void) {
  *                            by the lobby), never by choosing controller 2, 3 or 4.
  *   BT3_NET_PORT_BASE=<p>    copy k listens on 127.0.0.1:p+k and talks to 127.0.0.1:p+j. Loopback only: nothing leaves
  *                            the machine; no matchmaking service, no STUN, no relay.
+ *   (part 272) BT3_NET_PEER_ADDRS=<ip:port>,<ip:port>,<ip:port>,<ip:port>
+ *                            the 4 copies' addresses instead, in slot order (slot 0's first; IPv4 numbers only, no
+ *                            names: nothing is looked up), each copy with the same list; BT3_NET_PORT_BASE is then not
+ *                            read. This copy listens on its own entry's port, bound to its own entry's address when that
+ *                            is an address of this machine (so what it sends leaves from exactly the address the others
+ *                            expect: two copies on one machine, 127.0.0.1..127.0.0.4, a LAN address), else to 0.0.0.0
+ *                            (all of this machine's addresses: a router's port forwarding). BT3_NET_BIND=<ip> names the
+ *                            address to bind to (0.0.0.0 allowed). As before, a packet counts only if it comes from
+ *                            exactly one of the 3 other entries (address and port). Unset: all as before (loopback,
+ *                            base + slot). No NAT traversal, no relay, no signing (DIRECT_CONNECTION_RECON.md, D1..D6).
  * Each copy sends its player's input to the 3 others (a mesh; 16 blanks in every packet, as the 2 copies) and runs a
  * blank only with the 4 inputs of that blank (lockstep; rollback with 3 others is a later part). Slot 0 is the "host":
  * its input delay (BT3_NET_DELAY, default 2) is the one all four use. As the 2 copies' BT3_NET_HOST / JOIN, the four run
@@ -2716,14 +2726,59 @@ static void mesh_at_exit(void) {
 /* Connects the 4 copies: greetings to the 3 others until each copy has heard all the others (it says so in its
    greeting, or by sending input). Waits two minutes at most. */
 static void mesh_start(void) {
-    const char *slot = getenv("BT3_NET_SLOT"), *base = getenv("BT3_NET_PORT_BASE");
+    const char *slot = getenv("BT3_NET_SLOT"), *base = getenv("BT3_NET_PORT_BASE"), *addrs = getenv("BT3_NET_PEER_ADDRS");
     struct sockaddr_in local;
     uint64_t t0, last = 0;
     int k, port = base != NULL ? atoi(base) : 0;
     uint32_t i;
 
+    if (addrs != NULL && addrs[0] == '\0') {
+        addrs = NULL;
+    }
     sMe = slot != NULL ? atoi(slot) : -1;
-    if (sMe < 0 || sMe >= MESH_MAX || port < 1024 || port > 65535 - MESH_MAX) {
+    if (addrs != NULL) {
+        /* (part 272) BT3_NET_PEER_ADDRS: 4 entries "a.b.c.d:port" separated by commas, slot order, all different */
+        const char *p = addrs;
+        for (k = 0; k < MESH_MAX; k++) {
+            char one[32];
+            const char *end = strchr(p, ',');
+            size_t len = end != NULL ? (size_t)(end - p) : strlen(p);
+            char *colon;
+            long pp;
+            int j, bad = len == 0 || len >= sizeof(one) || (k < MESH_MAX - 1 ? end == NULL : end != NULL);
+            if (!bad) {
+                memcpy(one, p, len);
+                one[len] = '\0';
+                colon = strrchr(one, ':');
+                bad = colon == NULL;
+                if (!bad) {
+                    *colon = '\0';
+                    pp = strtol(colon + 1, NULL, 10);
+                    memset(&sMeshAddr[k], 0, sizeof(sMeshAddr[k]));
+                    sMeshAddr[k].sin_family = AF_INET;
+                    bad = pp < 1024 || pp > 65535 || inet_pton(AF_INET, one, &sMeshAddr[k].sin_addr) != 1 ||
+                          sMeshAddr[k].sin_addr.s_addr == htonl(INADDR_ANY);
+                    sMeshAddr[k].sin_port = htons((uint16_t)pp);
+                    for (j = 0; j < k && !bad; j++) {
+                        bad = same_addr(&sMeshAddr[j], &sMeshAddr[k]);
+                    }
+                }
+            }
+            if (bad) {
+                fprintf(stderr, "bt3: net4: BT3_NET_PEER_ADDRS needs 4 different addresses a.b.c.d:port (port 1024..65535), slot 0's first, "
+                                "separated by commas (entry %d is wrong)\n", k);
+                exit(2);
+            }
+            p = end != NULL ? end + 1 : p + len;
+        }
+        if (sMe < 0 || sMe >= MESH_MAX) {
+            fprintf(stderr, "bt3: net4: BT3_NET_PEERS=4 needs BT3_NET_SLOT=0..3\n");
+            exit(2);
+        }
+        if (base != NULL) {
+            fprintf(stderr, "bt3: net4: BT3_NET_PEER_ADDRS is set: BT3_NET_PORT_BASE is not used\n");
+        }
+    } else if (sMe < 0 || sMe >= MESH_MAX || port < 1024 || port > 65535 - MESH_MAX) {
         fprintf(stderr, "bt3: net4: BT3_NET_PEERS=4 needs BT3_NET_SLOT=0..3 and BT3_NET_PORT_BASE=1024..%d\n", 65535 - MESH_MAX);
         exit(2);
     }
@@ -2788,21 +2843,54 @@ static void mesh_start(void) {
     sSock = socket(AF_INET, SOCK_DGRAM, 0);
     fcntl(sSock, F_SETFL, fcntl(sSock, F_GETFL, 0) | O_NONBLOCK);
 #endif
-    for (k = 0; k < MESH_MAX; k++) {
-        memset(&sMeshAddr[k], 0, sizeof(sMeshAddr[k]));
-        sMeshAddr[k].sin_family = AF_INET;
-        sMeshAddr[k].sin_addr.s_addr = htonl(INADDR_LOOPBACK); /* (127.0.0.1 only: nothing goes out of the machine) */
-        sMeshAddr[k].sin_port = htons((uint16_t)(port + k));
-    }
-    local = sMeshAddr[sMe];
-    if (bind(sSock, (struct sockaddr *)&local, sizeof(local)) != 0) {
-        fprintf(stderr, "bt3: net4: cannot use 127.0.0.1:%d\n", port + sMe);
-        exit(2);
+    if (addrs == NULL) {
+        for (k = 0; k < MESH_MAX; k++) {
+            memset(&sMeshAddr[k], 0, sizeof(sMeshAddr[k]));
+            sMeshAddr[k].sin_family = AF_INET;
+            sMeshAddr[k].sin_addr.s_addr = htonl(INADDR_LOOPBACK); /* (127.0.0.1 only: nothing goes out of the machine) */
+            sMeshAddr[k].sin_port = htons((uint16_t)(port + k));
+        }
+        local = sMeshAddr[sMe];
+        if (bind(sSock, (struct sockaddr *)&local, sizeof(local)) != 0) {
+            fprintf(stderr, "bt3: net4: cannot use 127.0.0.1:%d\n", port + sMe);
+            exit(2);
+        }
+    } else {
+        /* (part 272) the list (parsed above into sMeshAddr): bound to BT3_NET_BIND, else to its own entry's address,
+           else (not an address of this machine) to every address of this machine */
+        const char *bindTo = getenv("BT3_NET_BIND");
+        char text[INET_ADDRSTRLEN];
+        local = sMeshAddr[sMe];
+        if (bindTo != NULL && bindTo[0] != '\0') {
+            if (inet_pton(AF_INET, bindTo, &local.sin_addr) != 1) {
+                fprintf(stderr, "bt3: net4: BT3_NET_BIND=%s is not an IPv4 address\n", bindTo);
+                exit(2);
+            }
+        }
+        if (bind(sSock, (struct sockaddr *)&local, sizeof(local)) != 0) {
+            if (bindTo != NULL && bindTo[0] != '\0') {
+                fprintf(stderr, "bt3: net4: cannot use %s:%u (BT3_NET_BIND)\n", bindTo, (unsigned)ntohs(local.sin_port));
+                exit(2);
+            }
+            local.sin_addr.s_addr = htonl(INADDR_ANY);
+            if (bind(sSock, (struct sockaddr *)&local, sizeof(local)) != 0) {
+                fprintf(stderr, "bt3: net4: cannot use port %u (another program has it?)\n", (unsigned)ntohs(local.sin_port));
+                exit(2);
+            }
+        }
+        if (inet_ntop(AF_INET, &local.sin_addr, text, sizeof(text)) == NULL) {
+            SDL_strlcpy(text, "?", sizeof(text));
+        }
+        fprintf(stderr, "bt3: net4: the 4 addresses from BT3_NET_PEER_ADDRS; this copy listens on %s:%u\n", text, (unsigned)ntohs(local.sin_port));
     }
     if (getenv("BT3_NET_ROLLBACK") != NULL && sMe != 0) {
         fprintf(stderr, "bt3: net4: BT3_NET_ROLLBACK is slot 0's to give: this copy takes its window\n");
     }
-    fprintf(stderr, "bt3: net4: slot %d of 4 on 127.0.0.1:%d, waiting for the other 3 copies (ports %d..%d)...\n", sMe, port + sMe, port, port + MESH_MAX - 1);
+    if (addrs == NULL) {
+        fprintf(stderr, "bt3: net4: slot %d of 4 on 127.0.0.1:%d, waiting for the other 3 copies (ports %d..%d)...\n", sMe, port + sMe, port, port + MESH_MAX - 1);
+    } else {
+        fprintf(stderr, "bt3: net4: slot %d of 4, waiting for the other 3 copies (%s)...\n", sMe, addrs);
+    }
     t0 = SDL_GetTicksNS();
     for (;;) {
         uint64_t now = SDL_GetTicksNS();

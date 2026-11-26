@@ -10,7 +10,12 @@
  * The Worker is spoken to over HTTPS with what the system has: WinHTTP on Windows, the curl library on Linux, and
  * failing those the `curl` program (BT3_MATCH_CURL=1 asks for the program). No game data goes that way.
  *
- * BT3_MATCH_URL=<address> names another Worker (one's own; see port/matchmaking/README.md).
+ * BT3_MATCH_URL=<address> names the Worker (one's own; see port/matchmaking/README.md). (part 272) There is NO default
+ * any more: without BT3_MATCH_URL nothing is sent anywhere (room codes, quick match, spectating by code, the relay and
+ * the service's "hello" are off; the window says why). The service the port was forked with (its maintainer's Worker)
+ * was the default until then. BT3_STUN_SERVERS=<host:port>[,<host:port>] names the STUN servers to ask (at most two, in
+ * that order); unset: none is asked (before part 272: stun.cloudflare.com:3478, then stun.l.google.com:19302) and the
+ * service's own view of the address (its "seen") stands in, as it did when STUN got no answer.
  *
  * A program built with a build key (net_sign.c) signs every request to the Worker: three headers, X-BT3-Release,
  * X-BT3-Time and X-BT3-Sign. One built without sends none of them. The request to GitHub (the update check,
@@ -33,7 +38,7 @@
 #include <unistd.h>
 #endif
 
-#define MATCH_URL_DEFAULT "https://odd-surf-0af7.bt3decomp.workers.dev"
+#define MATCH_URL_DEFAULT "" /* (part 272) none: no server is contacted unless BT3_MATCH_URL names one */
 #include "net_match.h"
 #include "../port_release.h"
 #include "net_relay.h"
@@ -291,6 +296,13 @@ static int http_post_once(const char *what, const char *json, char *out, size_t 
     void *data;
     long long when = (long long)time(NULL) + SDL_GetAtomicInt(&sClockAhead);
 
+    if (match_url()[0] == '\0') { /* (part 272) no service named: nothing is sent */
+        static SDL_AtomicInt told;
+        if (SDL_CompareAndSwapAtomicInt(&told, 0, 1)) {
+            fprintf(stderr, "bt3: matchmaking: no service is set (BT3_MATCH_URL): nothing is sent\n");
+        }
+        return 0;
+    }
     SDL_snprintf(url, sizeof(url), "%s/v1/%s", match_url(), what);
     SDL_snprintf(path, sizeof(path), "/v1/%s", what);
     if (Sign_Request("POST", path, PORT_RELEASE, when, json, sig)) { /* (a program without a key: no headers) */
@@ -516,8 +528,32 @@ static int SDLCALL match_thread(void *arg) {
         }
     }
     name[n] = '\0';
-    if (!stun_ask(sM.sock, "stun.cloudflare.com", 3478, pub, sizeof(pub))) {
-        stun_ask(sM.sock, "stun.l.google.com", 19302, pub, sizeof(pub));
+    if (match_url()[0] == '\0') { /* (part 272) no service named: no STUN either, nothing is sent */
+        set_state(-1, "No matchmaking service is set in this build (BT3_MATCH_URL): online by code or quick match is off.");
+        return 0;
+    }
+    {
+        /* (part 272) BT3_STUN_SERVERS=<host:port>[,<host:port>]: the STUN servers to ask, in order, until one answers
+           (at most two). Unset: none (the default was Cloudflare's, then Google's). */
+        const char *list = SDL_getenv("BT3_STUN_SERVERS");
+        char one[128];
+        int asked = 0;
+        while (list != NULL && *list != '\0' && asked < 2 && pub[0] == '\0') {
+            const char *end = SDL_strchr(list, ',');
+            size_t len = end != NULL ? (size_t)(end - list) : SDL_strlen(list);
+            char *colon;
+            if (len > 0 && len < sizeof(one)) {
+                SDL_memcpy(one, list, len);
+                one[len] = '\0';
+                colon = SDL_strrchr(one, ':');
+                if (colon != NULL && SDL_atoi(colon + 1) > 0 && SDL_atoi(colon + 1) < 65536) {
+                    *colon = '\0';
+                    stun_ask(sM.sock, one, SDL_atoi(colon + 1), pub, sizeof(pub));
+                    asked++;
+                }
+            }
+            list = end != NULL ? end + 1 : list + len;
+        }
     }
     lan_address(sM.localPort, lan, sizeof(lan));
     if (STOPPED()) {
