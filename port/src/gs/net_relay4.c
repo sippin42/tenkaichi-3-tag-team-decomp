@@ -2217,11 +2217,15 @@ void Relay4_AtExit(unsigned blank) {
     static int done;
     uint64_t t0;
     char msg[80];
-    int closed;
+    int closed, others, k, inFight, hostLeaves;
     if (!sOn || done) {
         return;
     }
     done = 1;
+    k = Bt3MatchStats_Ready();
+    if (k != 0 && k != sResultSerial) {
+        fight_result(k); /* (integ4) a fight closed less than 60 blanks ago: its result goes now, not lost */
+    }
     if (sPendingResult != NULL) {
         r_send(sPendingResult);
         SDL_free(sPendingResult);
@@ -2241,9 +2245,21 @@ void Relay4_AtExit(unsigned blank) {
     r_lock();
     closed = R.closed || !R.open;
     R.bye = !closed;
+    others = 0;
+    for (k = 0; k < 4; k++) {
+        if (k != sMe && Port_NetSessionGoneAt(k) == 0 && (R.peerLeft & (1u << k)) == 0) {
+            others++;
+        }
+    }
     r_unlock();
+    /* (integ4) slot 0 closes the session only when no fight is going on (lobby, between fights, after the last fightDone) or
+       nobody else is left; leaving in the middle of a fight (surrender, window closed, back to the menu) it LEAVES like any
+       other slot: the meeting point records the abandonment and the copies that stay report the fight's result (a "close"
+       here ended the session and lost that fight). In a fight = told (or counting) and this copy has no result of it. */
+    inFight = sFightN > sResultN || Bt3MatchStats_Live() != 0;
+    hostLeaves = sMe == 0 && inFight && others > 0;
     if (!closed) {
-        if (sMe == 0) {
+        if (sMe == 0 && !hostLeaves) {
             SDL_strlcpy(msg, "{\"t\":\"close\"}", sizeof(msg));
         } else {
             SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u}", blank);
@@ -2252,14 +2268,15 @@ void Relay4_AtExit(unsigned blank) {
         for (t0 = now_ns(); now_ns() - t0 < 1500000000ull;) {
             int busy;
             r_lock();
-            busy = R.open && (R.outN > 0 || (sMe == 0 && !R.closed));
+            busy = R.open && (R.outN > 0 || (sMe == 0 && !hostLeaves && !R.closed));
             r_unlock();
             if (!busy) {
                 break;
             }
             SDL_Delay(20);
         }
-        fprintf(stderr, "bt3: relay4: %s\n", sMe == 0 ? "the session was closed at the meeting point (slot 0)" : "this copy left the session at the meeting point");
+        fprintf(stderr, "bt3: relay4: %s\n", hostLeaves ? "this copy (slot 0) left the session at the meeting point in the middle of a fight: the other copies report it"
+                                             : sMe == 0 ? "the session was closed at the meeting point (slot 0)" : "this copy left the session at the meeting point");
     }
     r_lock();
     R.stop = 1;
