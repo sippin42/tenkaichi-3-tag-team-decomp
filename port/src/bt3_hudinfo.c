@@ -340,39 +340,78 @@ static unsigned mix(unsigned a, unsigned b, float t) {
 
 /* The end of the HUD's drawing (Hud_Draw): every queued line, each after its placement marker. A line's picture is
    gs/tbo_text.c's: the filled letters in its upper half, the outline in its lower; the fill in 3 bands top to bottom. */
+/* One line, `narrow` times as wide (1 in a fight; the menus' Port_MenuTextNarrow). 0 when it cannot be drawn. */
+static int draw_item(const HiItem *q, float narrow) {
+    int id = PortTbo_TextId(q->text, TBO_KIND_BATTLE), band;
+    float ky, kx, w, x, x0, x1, y0, h;
+    if (id < 0) {
+        return 0;
+    }
+    ky = q->cap / 1000.0f;
+    kx = ky * 0.857f * narrow; /* (a unit across is 7:6 of a unit down: the letters keep their shape, as the HUD's art) */
+    w = (float)PortTbo_TextInfo(id, 0) * kx;
+    if (q->maxw > 0.0f && w > q->maxw) { /* too long: narrowed to fit (at most to 60 %), as the game's menus do */
+        float fit = q->maxw / w;
+        fit = fit < 0.6f ? 0.6f : fit;
+        kx *= fit;
+        w *= fit;
+    }
+    x = q->align == 1 ? q->x - w * 0.5f : q->align == 2 ? q->x - w : q->x;
+    x0 = x - (float)PortTbo_TextInfo(id, 4) * kx;
+    x1 = x0 + (float)PortTbo_TextInfo(id, 1) * kx;
+    y0 = q->base - (float)PortTbo_TextInfo(id, 3) * ky;
+    h = (float)PortTbo_TextInfo(id, 2) * ky;
+    Ps_SpriteScreen(id, x0, y0, x1, y0 + h, 0.0f, 0.5f, 1.0f, 1.0f, tint(q->edge), q->alpha);
+    for (band = 0; band < 3; band++) {
+        float t0 = (float)band / 3.0f, t1 = (float)(band + 1) / 3.0f;
+        Ps_SpriteScreen(id, x0, y0 + h * t0, x1, y0 + h * t1, 0.0f, t0 * 0.5f, 1.0f, t1 * 0.5f,
+                        tint(mix(q->top, q->bottom, ((float)band + 0.5f) / 3.0f)), q->alpha);
+    }
+    return 1;
+}
+
+/* (part 244) A player's name for slot f, as the fight's HUD has it ("" when none is known). */
+const char *Bt3HudInfo_Name(int f) {
+    hi_init();
+    return name_of(f);
+}
+
+/* (part 244) The name of slot f drawn at once, in the HUD's letters and colours (the character select's quadrants and
+   View 2): the frame's coordinates (512 x 448, as the caller's page part places them), its baseline at `base`, capitals
+   `cap` high, at most `maxw` wide, `align` 0 from x / 1 centred / 2 ending there, `narrow` the menus' letters across.
+   1 when drawn. Draw only, as the HUD's. */
+int Bt3HudInfo_DrawName(int f, float x, float base, float cap, float maxw, int align, int alpha, float narrow) {
+    HiItem it;
+    const char *name = Bt3HudInfo_Name(f);
+    if (name[0] == '\0' || alpha <= 0) {
+        return 0;
+    }
+    memset(&it, 0, sizeof(it));
+    snprintf(it.text, sizeof(it.text), "%s", name);
+    it.x = x;
+    it.base = base;
+    it.cap = cap < MIN_CAP ? MIN_CAP : cap;
+    it.maxw = maxw;
+    it.align = align;
+    it.top = NAME_TOP;
+    it.bottom = NAME_BOTTOM;
+    it.edge = NAME_EDGE;
+    it.alpha = alpha > 0x80 ? 0x80 : alpha;
+    return draw_item(&it, narrow);
+}
+
 void Bt3HudInfo_Flush(void) {
     int i, last = -1;
     for (i = 0; i < sQueued; i++) {
         const HiItem *q = &sQueue[i];
-        int id = PortTbo_TextId(q->text, TBO_KIND_BATTLE), band;
-        float ky, kx, w, x, x0, x1, y0, h;
-        if (id < 0) {
+        if (PortTbo_TextId(q->text, TBO_KIND_BATTLE) < 0) {
             continue;
         }
-        ky = q->cap / 1000.0f;
-        kx = ky * 0.857f; /* (a unit across is 7:6 of a unit down: the letters keep their shape, as the HUD's art) */
-        w = (float)PortTbo_TextInfo(id, 0) * kx;
-        if (q->maxw > 0.0f && w > q->maxw) { /* too long: narrowed to fit (at most to 60 %), as the game's menus do */
-            float fit = q->maxw / w;
-            fit = fit < 0.6f ? 0.6f : fit;
-            kx *= fit;
-            w *= fit;
-        }
-        x = q->align == 1 ? q->x - w * 0.5f : q->align == 2 ? q->x - w : q->x;
-        x0 = x - (float)PortTbo_TextInfo(id, 4) * kx;
-        x1 = x0 + (float)PortTbo_TextInfo(id, 1) * kx;
-        y0 = q->base - (float)PortTbo_TextInfo(id, 3) * ky;
-        h = (float)PortTbo_TextInfo(id, 2) * ky;
         if (q->marker != last) {
             Port_GsMarker(q->marker);
             last = q->marker;
         }
-        Ps_SpriteScreen(id, x0, y0, x1, y0 + h, 0.0f, 0.5f, 1.0f, 1.0f, tint(q->edge), q->alpha);
-        for (band = 0; band < 3; band++) {
-            float t0 = (float)band / 3.0f, t1 = (float)(band + 1) / 3.0f;
-            Ps_SpriteScreen(id, x0, y0 + h * t0, x1, y0 + h * t1, 0.0f, t0 * 0.5f, 1.0f, t1 * 0.5f,
-                            tint(mix(q->top, q->bottom, ((float)band + 0.5f) / 3.0f)), q->alpha);
-        }
+        draw_item(q, 1.0f);
     }
     if (last >= 0) {
         Port_GsMarker(0x12); /* (back to the HUD's middle placement, as Hud_Draw leaves it) */

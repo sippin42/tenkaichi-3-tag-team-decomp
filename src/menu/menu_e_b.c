@@ -1454,6 +1454,65 @@ static void TeamSel_PortParDraw(void) {
         }
     }
 }
+
+/* (part 244) The players' names in the select of the session, in the letters and colours of the fight HUD's names
+   (port/src/bt3_hudinfo.c: the Battle font, white with the timer box's navy edge; never translated). Slot q = quadrant q
+   (side q & 1, member q >> 1), the names from Bt3HudInfo_Name (the lobby's, a 2-copy match's, BT3_TEST_NAMES): no name,
+   nothing drawn. Drawing only: nothing of the game's state is read but the select's own (the same on every copy) and
+   nothing is written. */
+extern int Bt3HudInfo_DrawName(int f, float x, float base, float cap, float maxw, int align, int alpha, float narrow);
+extern s32 Port_View4NameAt(s32 q, f32 *x, f32 *y); /* menu_h_b.c: the feet in View 2's drawing */
+extern int Port_MenusWide(void);
+extern int Port_IsWide(void);
+extern int Port_AspectMilli(void);
+#define TS_NAME_CAP 12.0f   /* the names' capitals (page units): larger than the fight HUD's 9 on the select's big page */
+#define TS_NAME_V1_GAP 8.0f /* View 1: from the middle line, as the character's name in its bar above */
+#define TS_NAME_V1_BASE 44  /* View 1: the baseline under the name bar (29 high at the quadrant's top) */
+#define TS_NAME_V2_DOWN 24.0f /* View 2: the baseline this far under the feet (the capitals clear of the shoes) */
+
+/* The widescreen menu layout (menus_wide): these pieces are not narrowed by the renderer (measured on captures: they
+   came out at the 4:3 page's places, stretched), so their letters are drawn at their true shape here and, in View 1,
+   their place follows the name bars, which that layout keeps against their side's edge. 1 = the stretched layout. */
+static f32 TeamSel_PortNameK(void) {
+    return Port_MenusWide() && Port_IsWide() ? (f32)Port_AspectMilli() / 1333.333f : 1.0f;
+}
+
+/* View 1: under each quadrant's name bar, on the inner side as the character's name in it (the bar's letters end at
+   the middle line on the left column, start there on the right): clear of "Ready" (inner bottom corner) and of the
+   form bar (outer bottom corner). */
+static void TeamSel_PortNamesV1(void) {
+    s32 q;
+    f32 k = TeamSel_PortNameK();
+
+    if ((gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask != 0) {
+        return;
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 m = q >> 1;
+        f32 yt = (f32)(TS_V1_TOP + m * TS_V1_QH + m * TS_V1_LINE_B);
+        if (q & 1) { /* (the right column's bars against the right edge: their inner end that much nearer to it) */
+            Bt3HudInfo_DrawName(q, 512.0f - (256.0f - TS_NAME_V1_GAP) / k, yt + TS_NAME_V1_BASE, TS_NAME_CAP, 200.0f / k, 0, 0x80, 1.0f / k);
+        } else {
+            Bt3HudInfo_DrawName(q, (256.0f - TS_NAME_V1_GAP) / k, yt + TS_NAME_V1_BASE, TS_NAME_CAP, 200.0f / k, 2, 0x80, 1.0f / k);
+        }
+    }
+}
+
+/* View 2: centred under each model's feet, where View 2 drew it this frame (Port_View4NameAt: the 3D's own places on
+   the 512 x 448 frame, which these pieces keep in either menu layout). */
+static void TeamSel_PortNamesV2(void) {
+    s32 q;
+    f32 x, y, k = TeamSel_PortNameK();
+
+    if ((gTeamSel->flags & TEAMSEL_STAGE) || gTeamSel->faceMask != 0) {
+        return;
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (Port_View4NameAt(q, &x, &y)) {
+            Bt3HudInfo_DrawName(q, x, y + TS_NAME_V2_DOWN, TS_NAME_CAP, 150.0f / k, 1, 0x80, 1.0f / k);
+        }
+    }
+}
 #endif
 
 #define TS_RES(n) \
@@ -2528,6 +2587,10 @@ void TeamSel_Draw(void) {
         }
     }
     Port_MenuPage(3); /* (also when no backdrop was drawn above) */
+    if (v2 && sTsPar.on) {
+        Port_MenuMovie(0); /* (CENTER_ALL: the page's middle) */
+        TeamSel_PortNamesV2(); /* (part 244: the players' names over their models, under the 2D: rosters and panels over them) */
+    }
     for (i = 0; i < TEAMSEL_FLASH_NUM; i++) {
         Port_MenuMovie(i == 3 || i == 4 ? i | 0x100 : i); /* (its movies as the one-on-one select's: 1, 3 and 5 the first
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
@@ -2557,6 +2620,7 @@ void TeamSel_Draw(void) {
             TeamSel_PortV1PartnerPass();
             if (sTsPar.on) {
                 TeamSel_PortParDraw(); /* (part 181: "Ready" on the confirmed quadrants) */
+                TeamSel_PortNamesV1(); /* (part 244: the players' names) */
             }
         }
     }

@@ -2177,6 +2177,63 @@ static u8 sV4Black[V4_STATE_SIZE] V4_HOST;
 static u8 *sV4BlackObj V4_HOST;
 
 /* The 3D scene: the viewer's frame (ChrView_Update) with a fixed camera, the slots' objects and the dimming. */
+/* (part 244) Where each slot's player name goes in View 2: at the feet of the model as it is drawn (V4_Present's
+   places), in page units (512 x 448), worked out while the scene is drawn from the view's own matrix (world2screen:
+   GS screen coordinates, the page's middle at 2048): read only, nothing of the game's written. The select's 2D
+   (menu_e_b.c TeamSel_PortNamesV2) draws the names there right after. Host state, not the game's.
+   (Feet, not the head: measured, the head's top from the model's bounds came out 20 % too high in the fighting stance,
+   and at head height the Select Color panels and the roster cover the partners' names; under the feet nothing of the
+   2D is.) */
+static f32 sV4NameAt[4][3] V4_HOST; /* x, y of the feet, 1 = known this frame */
+static s32 sV4NameTrace V4_HOST = -1, sV4NameSaid[4] V4_HOST;
+static void V4_NameAnchors(void) {
+    extern char *getenv(const char *);
+    const f32 *m = (const f32 *)((u8 *)gBtlCamView + 0x140); /* View.world2screen, rows: the translation in row 3 */
+    s32 q;
+    if (sV4NameTrace < 0) {
+        sV4NameTrace = getenv("BT3_TRACE_SELNAMES") != NULL;
+    }
+    for (q = 0; q < 4; q++) {
+        u8 *o;
+        const f32 *xf, *box;
+        f32 p[3], X, Y, W;
+        sV4NameAt[q][2] = 0.0f;
+        if (q >= sV4.n || sV4.slot[q].obj < 0) {
+            continue;
+        }
+        o = BtlObj_Get(sV4.slot[q].obj);
+        xf = (const f32 *)(o + 0x9A0);         /* the object's matrix (moved by V4_Present for this drawing) */
+        box = (const f32 *)(o + 0xA40 + 0x154); /* its bounds: min x y z, max x y z (the size trace's) */
+        p[0] = xf[12];
+        p[1] = xf[13];
+        p[2] = xf[14];
+        X = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12];
+        Y = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
+        W = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
+        if (W <= 0.0001f) {
+            continue;
+        }
+        sV4NameAt[q][0] = X / W - 1792.0f;
+        sV4NameAt[q][1] = Y / W - 1824.0f;
+        sV4NameAt[q][2] = 1.0f;
+        if (sV4NameTrace && sV4NameSaid[q] != sV4.slot[q].shown + 1) {
+            sV4NameSaid[q] = sV4.slot[q].shown + 1;
+            printf("bt3: selnames: View 2 slot %d chara %d: feet %.2f %.2f %.2f (bounds y %.2f..%.2f, scale %.3f), on the page %.1f %.1f%c",
+                   (int)q, (int)sV4.slot[q].shown, p[0], p[1], p[2], box[1], box[4], V4_OBJ_SCALE(o), sV4NameAt[q][0], sV4NameAt[q][1], 10);
+        }
+    }
+}
+
+/* (part 244) 1 and the place of slot q's feet in View 2's last drawing (page units); 0 when not known. */
+s32 Port_View4NameAt(s32 q, f32 *x, f32 *y) {
+    if (q < 0 || q >= 4 || sV4NameAt[q][2] == 0.0f) {
+        return 0;
+    }
+    *x = sV4NameAt[q][0];
+    *y = sV4NameAt[q][1];
+    return 1;
+}
+
 static void V4_Draw3D(void) {
     f32 saved[V4_MAX][4];
     s32 q, k, stageCam;
@@ -2261,6 +2318,7 @@ static void V4_Draw3D(void) {
     }
     Gfx_MarkPass(2);
     V4_Present();
+    V4_NameAnchors(); /* (part 244) */
     sV4Drawing = 1; /* (part 208: Port_ObjLightGain) */
     BtlObjDraw_Draw();
     sV4Drawing = 0;
