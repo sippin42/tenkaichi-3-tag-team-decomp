@@ -1772,6 +1772,18 @@ void BtlHit_ApplyHit(HitChr *atk) {
         }
     } else {
         def->react.unk38 = 3;
+#ifdef PORT
+        if (drain && Bt3NewMech_KiShield(def)) {
+            /* (part 292, New mechanics, the user's balance point 3: an ARMOR-bit fighter in the ki-exhausted state of a broken
+               guard, flag 0xBE, pays no ki for a hit its armour absorbs, so it can get out of that state; off: 2000) */
+            drain = 0;
+            if (Bt3NewMech_Trace()) {
+                extern int printf(const char *, ...);
+                printf("bt3: newmech: armour: fighter %d absorbs attack 0x%X in the ki-exhausted state (0xBE): no ki taken (ki %d), fight frame %d%c",
+                       (int)def->side, (int)kind, (int)BtlMember_GetActiveGauge(def)->ki, (int)BtlChar_GetFrame(), 10);
+            }
+        }
+#endif
         if (drain) {
             BtlMember_SpendKi(def, 2000, 0);
         }

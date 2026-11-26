@@ -18,6 +18,8 @@
  *      character (Bt3NewMech_ArmorCut; NEWMECH_BALANCE_RECON.md has the parameter and the table).
  *   9. (part 292) a fighter recovering from a guard break with no ki (flag 0xBE) loses no ki to a grab's ki drain
  *      (Android 19, Dr. Gero, Cell 1st / 2nd form, Babidi; btl_char_member.c BtlMembers_UpdateQueuedDamage).
+ *  10. (part 292) an armoured fighter in that state pays no ki (2000) for a hit its armour absorbs (btl_char_hit.c
+ *      BtlHit_ApplyHit).
  * Off: every caller takes the original path. This file's statics are game state (port/tools/make_state.py PORT_STATE).
  * Presentation never reads or writes them. */
 #include "bt3_newmech.h"
