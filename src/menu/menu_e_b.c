@@ -718,6 +718,26 @@ static struct {
 #define TS_MAP_VOTED 2
 #define TS_MAP_SHOW 120 /* frames the winner is shown before the "VS" (2 s) */
 #define TS_MAP_TEXT_MID 226.0f /* the vote's line: its middle, page units (512 x 448): over the stage name's plate */
+/* (part 294, SELECT_SCREEN_RECON.md "Parte 294"; the user, 2026-11-26) THE TIME LIMIT and GOING BACK to the characters.
+   - The vote lasts TS_MAP_TIME frames of the game (20 s) from the frame the map select takes input (sTsMap.open): counted
+     in sTsMap.left, shared state (made only from the blanks: every copy counts the same frames; a slow copy cannot stretch
+     the others' time, it only stalls the frames for all as any lag does). When it runs out, the slots that have not voted
+     (on the grid or in the music list) count as Random for the map AND for the music, and the tally follows at once.
+     Each copy shows the seconds left over the vote's line.
+   - TRIANGLE on the map grid with no vote cast (the vote is taken back with TRIANGLE first, as before) = back to the
+     characters: that slot's confirmation is undone (back to its END, as the select's own cancel), the vote is cancelled
+     for the 4 (every copy goes back to the select, the others still confirmed, a notice "X went back to choose a
+     character" for TS_MAP_NOTICE frames), and when the 4 are confirmed again a new vote starts: votes cleared, the cursors
+     at the screen's first cell, 20 s again. At most TS_MAP_BACKS times a slot per select (then TRIANGLE on the grid only
+     buzzes). After a cancel the select and the next vote no longer wait on movie 0's "pad" mark (each copy's movie 0 went
+     through its own player's map screen, so the mark could differ between copies): they wait a fixed count of frames. */
+#define TS_MAP_TIME 1200      /* frames to vote (20 s) */
+#define TS_MAP_BACKS 2        /* times a slot may go back to the characters from the vote, per select */
+#define TS_MAP_NOTICE 180     /* frames the notice "X went back to choose a character" is shown (3 s) */
+#define TS_MAP_BACK_WAIT 30   /* frames the select ignores the pads after a cancel (movie 0's way back from the map) */
+#define TS_MAP_REOPEN_WAIT 30 /* frames a new vote waits before taking input (movie 0's way in to the map) */
+#define TS_MAP_TIME_MID 200.0f   /* the seconds left: their middle, page units, over the vote's line */
+#define TS_MAP_NOTICE_MID 224.0f /* the notice in the select: its middle (the screen's middle line) */
 static struct {
     s32 on;                   /* the map vote runs (decided when the 4 are confirmed) */
     s32 open;                 /* movie 0 accepted input once since the stage select began (the same blank everywhere) */
@@ -728,6 +748,16 @@ static struct {
     s32 stageVotes, stageTied, stageDrawn; /* the winner's votes, how many options were tied, Random won (drawn of all) */
     s32 bgmVotes, bgmTied;
     s32 frame;
+    s32 left;                 /* (part 294) frames left to vote (from the opening) */
+    s32 timedOut;             /* (part 294) the tally came from the time limit: how many slots were made Random */
+    s32 gate;                 /* (part 294) frames waited before the opening (trace) / the reopening's own wait */
+    /* (part 294) kept from one vote to the next of the same select (a new vote clears the rest) */
+    s32 backs[TS_V1_QUADS];   /* times each slot went back to the characters */
+    s32 round;                /* votes opened before this one */
+    s32 startCol, startRow, startStage, startBgm; /* the screen's first cursor (the first vote's, the same on every copy) */
+    s32 regate;               /* after a cancel: the select waits `wait` frames, not movie 0's mark */
+    s32 wait;
+    s32 notice, noticeMask;   /* the notice's frames left and the slots that went back */
 } sTsMap;
 static void TeamSel_PortMapDraw(void);
 
@@ -3021,8 +3051,8 @@ u32 TeamSel_PortParHash(void) {
             v[3] = sTsMap.state[k];
             v[4] = sTsMap.bgmCursor[k];
             v[5] = sTsMap.bgm[k];
-            v[6] = k == 0 ? sTsMap.show | (sTsMap.open << 16) : 0;
-            v[7] = k == 0 ? sTsMap.winStage ^ (sTsMap.winBgm << 8) : 0;
+            v[6] = k == 0 ? sTsMap.show | (sTsMap.open << 16) : k == 1 ? sTsMap.left ^ (sTsMap.timedOut << 16) : k == 2 ? sTsMap.round ^ (sTsMap.regate << 8) ^ (sTsMap.wait << 16) : sTsMap.notice ^ (sTsMap.noticeMask << 16);
+            v[7] = (k == 0 ? sTsMap.winStage ^ (sTsMap.winBgm << 8) : 0) ^ (sTsMap.backs[k] << 24); /* (part 294: the time, the backs) */
             for (n = 0; n < 8; n++) {
                 h = (h ^ (u32)v[n]) * 16777619u;
             }
@@ -3481,26 +3511,45 @@ static void TeamSel_PortParInput(void) {
            copy: the session reads the tt_ keys as their defaults, Random) */
         extern int Port_NetSession(void); /* port/src/gs/net.c */
         if (sTsPar.net && Port_NetSession()) {
-            s32 q;
+            s32 q, again = sTsMap.on; /* (part 294: a vote again after a cancel; gTeamSel->stage is then my own cursor's) */
+            s32 backs[TS_V1_QUADS], round = sTsMap.round + 1;
+            s32 col = sTsMap.startCol, row = sTsMap.startRow, stage = sTsMap.startStage, bgm = sTsMap.startBgm;
+            memcpy(backs, sTsMap.backs, sizeof(backs));
             memset(&sTsMap, 0, sizeof(sTsMap));
             sTsMap.on = 1;
+            if (again) {
+                memcpy(sTsMap.backs, backs, sizeof(backs));
+                sTsMap.round = round;
+                sTsMap.gate = TS_MAP_REOPEN_WAIT;
+            } else {
+                col = gTeamSel->stage->col;
+                row = gTeamSel->stage->row;
+                stage = gTeamSel->stage->stage;
+                bgm = gTeamSel->stage->bgm;
+            }
+            sTsMap.startCol = col;
+            sTsMap.startRow = row;
+            sTsMap.startStage = stage;
+            sTsMap.startBgm = bgm;
             for (q = 0; q < TS_V1_QUADS; q++) {
-                sTsMap.col[q] = gTeamSel->stage->col;
-                sTsMap.row[q] = gTeamSel->stage->row;
-                sTsMap.stage[q] = gTeamSel->stage->stage;
-                sTsMap.bgmCursor[q] = gTeamSel->stage->bgm;
-                sTsMap.bgm[q] = gTeamSel->stage->bgm;
+                sTsMap.col[q] = col;
+                sTsMap.row[q] = row;
+                sTsMap.stage[q] = stage;
+                sTsMap.bgmCursor[q] = bgm;
+                sTsMap.bgm[q] = bgm;
                 sTsMap.state[q] = TS_MAP_GRID;
             }
-            printf("bt3: mapvote: frame %d: each player chooses his own map and music (my slot %d); cursor on stage %d, music %d%c",
-                   (int)sTsPar.frame, (int)sTsPar.me, (int)gTeamSel->stage->stage, (int)gTeamSel->bgmIds[gTeamSel->stage->bgm], 10);
+            printf("bt3: mapvote: frame %d: each player chooses his own map and music (my slot %d); cursor on stage %d, music %d; "
+                   "vote %d, backs %d %d %d %d%c", (int)sTsPar.frame, (int)sTsPar.me, (int)stage, (int)gTeamSel->bgmIds[bgm],
+                   (int)sTsMap.round + 1, (int)sTsMap.backs[0], (int)sTsMap.backs[1], (int)sTsMap.backs[2], (int)sTsMap.backs[3], 10);
         }
     }
 }
 
-/* The stage's cancel (pad 0): back to the teams; slot 0's confirmation undone (pad 0's own), the others stay. */
-static void TeamSel_PortParStageBack(void) {
-    s32 s, k;
+/* The stage's cancel (pad 0): back to the teams; slot 0's confirmation undone (pad 0's own), the others stay. (part 294) The
+   slots of `mask` (bit q = slot q) have theirs undone: the map vote's going back (1 = slot 0, the stage's cancel as before). */
+static void TeamSel_PortParStageBack(s32 mask) {
+    s32 s, k, q;
 
     for (s = 0; s < TEAMSEL_SIDES; s++) {
         gTeamSel->side[s]->memberCount = 0;
@@ -3513,9 +3562,13 @@ static void TeamSel_PortParStageBack(void) {
             sTsPar.chipSt[s][k] = -1; /* (relit by the next sync) */
         }
     }
-    TS_PAR_M(0).chara = -1;
-    sTsPar.st[0] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to slot 0's END) */
-    TeamSel_PortParTrace(0, "back from the stage: confirmation undone");
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (mask & (1 << q)) {
+            TS_PAR_M(q).chara = -1;
+            sTsPar.st[q] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to the slot's END) */
+            TeamSel_PortParTrace(q, "back from the stage: confirmation undone");
+        }
+    }
 }
 
 /* ---- (part 285) the session's map vote (the notes are over sTsMap) ---- */
@@ -3544,11 +3597,12 @@ static void TeamSel_PortMapTrace(s32 q, const char *what) {
 }
 
 /* Slot q's pad on its own map / music select: the game's steps of TeamSel_Input (pad 0's there) on the slot's own cursor;
-   the movie, the picture and the preview music only for my slot. */
-static void TeamSel_PortMapSlot(s32 q) {
+   the movie, the picture and the preview music only for my slot. (part 294) 1 = the slot goes back to the characters. */
+static s32 TeamSel_PortMapSlot(s32 q) {
     Pad *pad = TeamSel_PortParPad(q);
     s32 mine = q == sTsPar.me;
     s32 *ids = gTeamSel->stageIds;
+    s32 back = 0;
 
     switch (sTsMap.state[q]) {
     case TS_MAP_GRID:
@@ -3617,8 +3671,15 @@ static void TeamSel_PortMapSlot(s32 q) {
             } else {
                 Snd_PlaySe(1, 7);
             }
+        } else if (pad->gamePressed & 0x400) { /* (part 294) no vote cast: back to the characters, while it may */
+            if (sTsMap.backs[q] < TS_MAP_BACKS) {
+                back = 1;
+                Snd_PlaySe(1, 2);
+            } else {
+                Snd_PlaySe(1, 7);
+                TeamSel_PortMapTrace(q, "may not go back any more");
+            }
         }
-        /* (cancel on the grid: nothing; online the screen is not left from here) */
         break;
     case TS_MAP_BGM:
         if (pad->gameRepeat & 8) {
@@ -3675,6 +3736,71 @@ static void TeamSel_PortMapSlot(s32 q) {
     if (mine) {
         TeamSel_PortMapMirror(q); /* (the list cursor and the rest, for the drawing) */
     }
+    return back;
+}
+
+/* (part 294) The time is up: slot q has not voted, its vote is Random for the map and for the music. */
+static void TeamSel_PortMapForceRandom(s32 q) {
+    s32 i;
+
+    if (q == sTsPar.me && sTsMap.state[q] == TS_MAP_BGM) { /* (my music list closes, as its cancel) */
+        Flash_GotoLabel(&gTeamSel->flash[0], "fl_bgm_cansel", 1);
+        IconWin_SetIcon(0);
+        TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_BGM, "fl_off_start");
+    }
+    sTsMap.stage[q] = TS_STAGE_RANDOM;
+    for (i = 0; i < gTeamSel->bgmCount; i++) {
+        if (gTeamSel->bgmIds[i] == TS_BGM_RANDOM) {
+            sTsMap.bgm[q] = i;
+            sTsMap.bgmCursor[q] = i;
+            break;
+        }
+    }
+    sTsMap.state[q] = TS_MAP_VOTED;
+    sTsMap.timedOut++;
+    TeamSel_PortMapTrace(q, "time up: counts as Random");
+}
+
+/* (part 294) The slots of `mask` go back to the characters: the vote is cancelled for the 4 and every copy goes back to the
+   select (the game's own cancel of the stage, TeamSel_Input), the screen's map cursor back at its first cell. */
+static void TeamSel_PortMapCancel(s32 mask) {
+    TeamSelStage *m = gTeamSel->stage;
+    s32 q, row = m->row, stage = m->stage;
+
+    if (sTsPar.me >= 0 && sTsMap.state[sTsPar.me] == TS_MAP_BGM) {
+        IconWin_SetIcon(0);
+        TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_BGM, "fl_off_start");
+    }
+    m->mask = 0;
+    gTeamSel->flags &= ~TEAMSEL_STAGE;
+    Flash_GotoLabel(&gTeamSel->flash[0], "fl_map_cansel", 1);
+    IconWin_Close();
+    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
+    m->col = sTsMap.startCol;
+    m->row = sTsMap.startRow;
+    m->stage = sTsMap.startStage;
+    m->bgm = sTsMap.startBgm;
+    m->bgmCursor = sTsMap.startBgm;
+    m->state = TEAMSEL_STAGE_GRID;
+    if (m->row != row) {
+        TeamSel_SetStageChips();
+    }
+    if (m->stage != stage) {
+        TeamSel_RequestStage();
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (mask & (1 << q)) {
+            sTsMap.backs[q]++;
+        }
+    }
+    sTsMap.regate = 1;
+    sTsMap.wait = TS_MAP_BACK_WAIT;
+    sTsMap.notice = TS_MAP_NOTICE;
+    sTsMap.noticeMask = mask;
+    printf("bt3: mapvote: frame %d: slots %s%s%s%s go back to the characters: the vote is cancelled (backs %d %d %d %d)%c",
+           (int)sTsMap.frame, (mask & 1) ? "0 " : "", (mask & 2) ? "1 " : "", (mask & 4) ? "2 " : "", (mask & 8) ? "3 " : "",
+           (int)sTsMap.backs[0], (int)sTsMap.backs[1], (int)sTsMap.backs[2], (int)sTsMap.backs[3], 10);
+    TeamSel_PortParStageBack(mask);
 }
 
 /* The option most voted among v[0..3]; a tie drawn among the tied ones (in the order of the slots' first votes) with the game's
@@ -3771,13 +3897,18 @@ static void TeamSel_PortMapTally(void) {
 /* TeamSel_Input in the stage select while the map vote runs. Its own gate: movie 0's "pad" mark only for the first opening
    (until then every copy's movie 0 is the same), then every frame: each slot's pad, the tally, the winner shown, the "VS". */
 static void TeamSel_PortMapInput(void) {
-    s32 q;
+    s32 q, back = 0;
 
     if (!sTsMap.open) {
-        if (!(gTeamSel->flash[0].flags & MFLASH_PAD)) {
+        if (sTsMap.round == 0 ? !(gTeamSel->flash[0].flags & MFLASH_PAD) : sTsMap.gate > 0) {
+            sTsMap.gate += sTsMap.round == 0 ? 1 : -1; /* (part 294: a vote again waits its fixed count, not movie 0) */
             return;
         }
         sTsMap.open = 1;
+        sTsMap.left = TS_MAP_TIME; /* (part 294) */
+        printf("bt3: mapvote: vote %d takes input (%s %d frames): %d frames to vote%c", (int)sTsMap.round + 1,
+               sTsMap.round == 0 ? "movie 0 after" : "after its fixed", sTsMap.round == 0 ? (int)sTsMap.gate : TS_MAP_REOPEN_WAIT,
+               TS_MAP_TIME, 10);
     }
     sTsMap.frame++;
     if (sTsMap.show > 0) {
@@ -3798,10 +3929,27 @@ static void TeamSel_PortMapInput(void) {
         if (q != sTsPar.me) {
             gPortSeSilent = 1; /* (the others' sounds asked for as on their copies, with no volume: part 191) */
         }
-        TeamSel_PortMapSlot(q);
+        if (TeamSel_PortMapSlot(q)) {
+            back |= 1 << q;
+        }
         gPortSeSilent = silent;
     }
+    if (back) { /* (part 294) someone goes back to the characters: the vote is cancelled for the 4 */
+        TeamSel_PortMapCancel(back);
+        return;
+    }
+    if (sTsMap.left > 0) {
+        sTsMap.left--;
+    }
     for (q = 0; q < TS_V1_QUADS && sTsMap.state[q] == TS_MAP_VOTED; q++) {
+    }
+    if (q < TS_V1_QUADS && sTsMap.left == 0) { /* (part 294) the time is up: who has not voted counts as Random */
+        printf("bt3: mapvote: frame %d: the time is up (%d frames)%c", (int)sTsMap.frame, TS_MAP_TIME, 10);
+        for (q = 0; q < TS_V1_QUADS; q++) {
+            if (sTsMap.state[q] != TS_MAP_VOTED) {
+                TeamSel_PortMapForceRandom(q);
+            }
+        }
     }
     if (q == TS_V1_QUADS) {
         TeamSel_PortMapTally();
@@ -3813,10 +3961,32 @@ static void TeamSel_PortMapInput(void) {
 static void TeamSel_PortMapDraw(void) {
     extern int Port_TrLine(const char *original, char *out, int size);
     extern void PortTt_SelParText(f32 x, f32 mid, const char *s, f32 k, f32 alpha);
+    extern const char *Bt3HudInfo_Name(int f);
     char line[96], tr[128];
     const char *tmpl;
     s32 q, n = 0;
 
+    if (sTsMap.on && sTsMap.notice > 0 && !(gTeamSel->flags & (TEAMSEL_STAGE | TEAMSEL_LEAVING)) && sTsPar.me >= 0) {
+        /* (part 294) on every copy, back in the select: who went back to the characters (the lobby's name, else the slot) */
+        char who[48];
+        for (q = 0; q < TS_V1_QUADS && !(sTsMap.noticeMask & (1 << q)); q++) {
+        }
+        if (q < TS_V1_QUADS) {
+            const char *name = Bt3HudInfo_Name(q);
+            if (name != NULL && name[0] != '\0') {
+                sprintf(who, "%.24s", name);
+            } else {
+                sprintf(who, "P%d", (int)q + 1);
+            }
+            tmpl = (sTsMap.noticeMask & ~(1 << q)) ? "%s and others went back to choose a character" : "%s went back to choose a character";
+            if (!Port_TrLine(tmpl, tr, sizeof(tr)) || strlen(tr) > 60) {
+                strcpy(tr, tmpl);
+            }
+            sprintf(line, tr, who);
+            Port_MenuPage(3);
+            PortTt_SelParText(256.0f, TS_MAP_NOTICE_MID, line, 0.7f, sTsMap.notice < 30 ? (f32)sTsMap.notice / 30.0f : 1.0f);
+        }
+    }
     if (!sTsMap.on || !(gTeamSel->flags & TEAMSEL_STAGE) || (gTeamSel->flags & TEAMSEL_LEAVING) || sTsPar.me < 0) {
         return;
     }
@@ -3835,6 +4005,11 @@ static void TeamSel_PortMapDraw(void) {
     }
     Port_MenuPage(3);
     PortTt_SelParText(256.0f, TS_MAP_TEXT_MID, line, 0.7f, 1.0f);
+    if (sTsMap.show <= 0) { /* (part 294) the seconds left to vote, over the vote's line */
+        s32 left = sTsMap.open ? sTsMap.left : TS_MAP_TIME;
+        sprintf(line, "%d", (int)((left + 59) / 60));
+        PortTt_SelParText(256.0f, TS_MAP_TIME_MID, line, 1.2f, 1.0f);
+    }
 }
 #endif
 
@@ -3860,6 +4035,18 @@ f32 TeamSel_Input(s32 *result) {
         TeamSel_PortMapInput(); /* (part 285: the session's map vote; its own gate, see there) */
         return;
     }
+    if (sTsMap.on && sTsMap.regate && sTsPar.on) { /* (part 294) back from a cancelled vote: a fixed wait, not movie 0's mark */
+        if (sTsMap.notice > 0) {
+            sTsMap.notice--;
+        }
+        if (sTsMap.wait > 0) {
+            if (--sTsMap.wait == 0) {
+                printf("bt3: mapvote: the characters take input again (movie 0's pad mark on this copy: %d)%c",
+                       (gTeamSel->flash[0].flags & MFLASH_PAD) ? 1 : 0, 10);
+            }
+            return;
+        }
+    } else
 #endif
     if (!(gTeamSel->flash[0].flags & MFLASH_PAD)) {
         return;
@@ -3984,7 +4171,7 @@ f32 TeamSel_Input(s32 *result) {
                 TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
 #ifdef PORT
                 if (sTsPar.on) {
-                    TeamSel_PortParStageBack(); /* (part 181) */
+                    TeamSel_PortParStageBack(1); /* (part 181) */
                 } else
 #endif
                 if (gTeamSel->players != TEAMSEL_PLAYERS_TWO) {
