@@ -1797,6 +1797,19 @@ static BattleItemSet *BtlMember_PortKeepItems(BattleSide *side, s32 idx, s32 cha
     return NULL;
 }
 
+/* (part 274) The same for the member's variant: the battle-damaged costume (variant 1) the select of the session of 4
+   gave a member (menu_e_b.c, part 243: Square in Select Color). The rewrite below set variant 0 for members 1.., so a
+   partner's battle-damaged costume never reached the fight (measured, BT3_TEST_TORN=15 BT3_TRACE_MODELS: the leaders bound
+   to their 0x594 files, the partners to the plain 0x590 ones; the user, a real 2-PC session: "ninguno de los 2 aparecio con
+   su traje destruido"). Kept when the member written before is the same character and costume, else 0 as before. */
+static s32 BtlMember_PortKeepVariant(BattleSide *side, s32 idx, s32 chara, s32 costume) {
+    BattleMember *m = &side->members[idx];
+    if (idx < side->memberCount && m->chara == chara && m->costume == costume) {
+        return m->variant;
+    }
+    return 0;
+}
+
 /* (part 141, testing) BT3_TRACE_ZITEM=1: every member of the setup, its items and what they give (bonus levels,
    ability words, AI type), once the setup is finished. */
 static void BtlMember_PortTraceItems(void) {
@@ -2140,7 +2153,8 @@ void BattleSetup_FinishEx(s32 wide) {
                 /* (part 141) the Tag Team menu's team select already wrote this member WITH the Z Items picked for it
                    (menu_e_b.c, the member's plate); rewriting it with no items dropped them for fighters 2..5 */
                 BattleItemSet *items = BtlMember_PortKeepItems(side, 1, chara2, Bt3TagTeam_Costume2(i), &keep);
-                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, items);
+                s32 variant2 = BtlMember_PortKeepVariant(side, 1, chara2, Bt3TagTeam_Costume2(i)); /* (part 274) */
+                BattleSetup_SetMember(i, 1, chara2, Bt3TagTeam_Costume2(i), variant2, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, items);
                 if (side->memberCount < 2) {
                     side->memberCount = 2;
                 }
@@ -2154,7 +2168,8 @@ void BattleSetup_FinishEx(s32 wide) {
                     extern int Bt3Match_CpuSetting(void);
                     BattleItemSet keep3;
                     BattleItemSet *items3 = BtlMember_PortKeepItems(side, 2, chara3, Bt3TagTeam_Costume3(i), &keep3);
-                    BattleSetup_SetMember(i, 2, chara3, Bt3TagTeam_Costume3(i), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, items3);
+                    s32 variant3 = BtlMember_PortKeepVariant(side, 2, chara3, Bt3TagTeam_Costume3(i)); /* (part 274) */
+                    BattleSetup_SetMember(i, 2, chara3, Bt3TagTeam_Costume3(i), variant3, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, items3);
                     if (side->memberCount < 3) {
                         side->memberCount = 3;
                     }
@@ -2169,7 +2184,8 @@ void BattleSetup_FinishEx(s32 wide) {
                             extern int Bt3Match_CpuSetting(void);
                             BattleItemSet keepK;
                             BattleItemSet *itemsK = BtlMember_PortKeepItems(side, k, ck, Bt3TagTeam_MemberCostume(i, k), &keepK);
-                            BattleSetup_SetMember(i, k, ck, Bt3TagTeam_MemberCostume(i, k), 0, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, itemsK);
+                            s32 variantK = BtlMember_PortKeepVariant(side, k, ck, Bt3TagTeam_MemberCostume(i, k)); /* (part 274) */
+                            BattleSetup_SetMember(i, k, ck, Bt3TagTeam_MemberCostume(i, k), variantK, CpuLevel_FromSetting(Bt3Match_CpuSetting()), 100.0f, itemsK);
                             if (side->memberCount < k + 1) {
                                 side->memberCount = k + 1;
                             }

@@ -471,8 +471,27 @@ const char *Bt3TagTeam_RevivePromptView(int v, int *warn) {
    view is not on the screen. Reads the scene's state only. */
 int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
     extern int BtlScene_IsSingleView(void), BtlCam_GetPriorityView(void), Port_BattleQuadrants(void);
+    extern int Port_NetOwnFighter(void); /* gs/net.c */
+    extern int Bt3TagTeam_FighterView(int f);
+    int own;
     if (v < 0 || v >= 4 || !Bt3TagTeam_ViewShown(v)) {
         return 0;
+    }
+    /* (part 274, the user, a real 2-PC session: "el texto de revive esta puesto en la posicion que estaria si estuviera la
+       pantalla dividida en 4") a session of 4 copies shows each copy only its own player's view, full screen (battle.c:
+       BtlCam_PortViewerDraw, set only while the frame is drawn); the overlay draws later, when the fight's four views are
+       back, and placed its texts in that view's quadrant. There: the own fighter's view alone, over the whole screen, as
+       the frame showed it; the other three views' texts are not on this copy's screen at all. Drawing only. */
+    own = Port_NetOwnFighter();
+    if (own >= 0 && Bt3TagTeam_FighterCount() == 4) {
+        if (Bt3TagTeam_FighterView(own) != v) {
+            return 0;
+        }
+        *x0 = 0x7000;
+        *x1 = 0x9000;
+        *y0 = 0x7200;
+        *y1 = 0x7200 + 0x1C00;
+        return 1;
     }
     if (Port_BattleQuadrants() && BtlScene_IsSingleView()) {
         if (BtlCam_GetPriorityView() != v) {

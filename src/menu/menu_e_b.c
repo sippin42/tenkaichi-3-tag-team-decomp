@@ -4877,6 +4877,14 @@ s32 TeamSel_Run(s32 section) {
                     {   /* (part 243) the parallel picks' battle-damaged costume (Square in Select Color): variant 1, the
                            torn model from the start (battle_load.c: file 0x594 + costume) */
                         s32 q = i + 2 * j, variant = 0;
+                        {   /* (part 274, testing) BT3_TEST_TORN=<mask>: slot q's pick as if Square had been pressed (bit q),
+                               set the same on every copy (each copy's own environment: a test of the fight's side only) */
+                            extern char *getenv(const char *);
+                            extern int atoi(const char *);
+                            if (sTsPar.on && getenv("BT3_TEST_TORN") != NULL && (atoi(getenv("BT3_TEST_TORN")) >> q & 1)) {
+                                sTsPar.torn[q] = 1;
+                            }
+                        }
                         if (sTsPar.on && j < 2 && sTsPar.torn[q] &&
                             TeamSel_PortParTornOk(gTeamSel->side[i]->member[j].chara, gTeamSel->side[i]->member[j].color)) {
                             variant = 1;

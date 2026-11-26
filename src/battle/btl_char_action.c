@@ -2449,6 +2449,16 @@ const char *BtlRevive_PortText(s32 f, s32 *warn) {
     if (sRevPrompt[f]) {
         return "L2 + DOWN + CIRCLE  REVIVE";
     }
+    {   /* (part 274, testing) BT3_TEST_REVIVE_PROMPT=<fighter>: that fighter's prompt shown all the time (its placement on
+           the screen checked with captures); reads only, writes nothing of the fight */
+        extern char *getenv(const char *);
+        extern int atoi(const char *);
+        extern s32 BtlChar_GetFrame(void);
+        if (getenv("BT3_TEST_REVIVE_PROMPT") != NULL && atoi(getenv("BT3_TEST_REVIVE_PROMPT")) == f && gBtlChars != NULL &&
+            BtlChar_GetFrame() > 60) { /* (in a fight only: the overlay asks between fights too) */
+            return "L2 + DOWN + CIRCLE  REVIVE";
+        }
+    }
     return NULL;
 }
 

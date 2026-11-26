@@ -677,6 +677,18 @@ void BtlObj_Setup(BtlObj *obj, s32 type, BtlResSlot *res, s32 id, s32 active) {
     obj->id = id;
     obj->chara = (res->file[0].id - 0x590) / 10;
     BtlObj_InitChains(obj);
+#ifdef PORT
+    {   /* (part 274, testing) BT3_TRACE_MODELS: each object bound to a model, with the model's file (a character's: chara * 10
+           + 0x590 + costume, the battle-damaged ones + 0x594) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern unsigned gPortVBlanks;
+        if (getenv("BT3_TRACE_MODELS") != NULL) {
+            printf("bt3: models: blank %u: object %d type %d bound to model file 0x%X (chara %d, %s)%c", gPortVBlanks, (int)id, (int)type,
+                   (unsigned)res->file[0].id, (int)obj->chara, (res->file[0].id - 0x590) % 10 >= 4 && (res->file[0].id - 0x590) % 10 < 8 ? "battle-damaged" : "plain", 10);
+        }
+    }
+#endif
 }
 
 /* Creates an object from a loaded model; returns its id or -1 when the table is full. */
