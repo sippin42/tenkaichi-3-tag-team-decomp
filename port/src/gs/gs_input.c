@@ -461,8 +461,10 @@ static void test_pad(void) {
    the first n of the list: players 1..n by default), the real ones left out. BT3_VPAD="frame:pad:button,..." presses
    a button of test controller pad (1..n) for 4 frames from that frame (the game's frames: player 1's pad reads; buttons: cross
    circle square triangle start select up down left right l1 r1); BT3_VPAD_HOLD="frame:pad:button:frames,..." the same
-   held that many frames; BT3_VPAD_UNPLUG="frame:pad,..." pulls test controller pad out then (hot-unplug). Every
-   press is printed ("vpad: ..."). The rest of the program does not know them from real ones. */
+   held that many frames; BT3_VPAD_UNPLUG="frame:pad,..." pulls test controller pad out then (hot-unplug);
+   (part 281) BT3_VPAD_REPLUG="frame:pad,..." plugs it in again. Every press is printed ("vpad: ..."); BT3_TRACE_PADS=1
+   prints each change of what a player's controller gives the game ("pads: ..."). The rest of the program does not
+   know them from real ones. */
 #define VPADS_MAX 4
 static SDL_Joystick *sVpad[VPADS_MAX];
 static SDL_JoystickID sVpadId[VPADS_MAX];
@@ -599,6 +601,31 @@ static void vpad_script(void) {
         u += used;
         if (*u == ',') { u++; }
     }
+    /* (part 281) BT3_VPAD_REPLUG="frame:pad,...": test controller pad (unplugged before) is plugged in again then: a
+       new controller for SDL (a new id), the same name, as a real one that is pulled out and put back */
+    for (u = getenv("BT3_VPAD_REPLUG"); u != NULL && *u != 0;) {
+        unsigned frame;
+        int pad, used = 0;
+        if (sscanf(u, "%u:%d%n", &frame, &pad, &used) != 2) {
+            break;
+        }
+        if (frame == reads && pad >= 1 && pad <= sVpadCount && sVpad[pad - 1] == NULL) {
+            SDL_VirtualJoystickDesc desc;
+            char name[32];
+            snprintf(name, sizeof(name), "Test controller %d", pad);
+            SDL_INIT_INTERFACE(&desc);
+            desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+            desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+            desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+            desc.name = SDL_strdup(name);
+            sVpadId[pad - 1] = SDL_AttachVirtualJoystick(&desc);
+            sVpad[pad - 1] = sVpadId[pad - 1] != 0 ? SDL_OpenJoystick(sVpadId[pad - 1]) : NULL;
+            memset(down[pad - 1], 0, sizeof(down[pad - 1])); /* (a new controller: nothing held) */
+            fprintf(stderr, "vpad: frame %u, test controller %d plugged in again (id %u)\n", reads, pad, (unsigned)sVpadId[pad - 1]);
+        }
+        u += used;
+        if (*u == ',') { u++; }
+    }
     SDL_UpdateJoysticks();
 }
 
@@ -609,6 +636,18 @@ static SDL_JoystickID sIds[MAX_PADS];
 static int sIdCount, sInit;
 static SDL_JoystickID sSticky[PLAYERS];                 /* (part 122) the controller each player holds: pad_of */
 static int sStickySlot[PLAYERS] = {-2, -2, -2, -2};    /* ... got for this F1 choice (another choice: again from the list) */
+static SDL_GUID sStickyGuid[PLAYERS];                   /* (part 281) ... the kind of controller it was (to know it when it comes back) */
+static int sReadSocket, sTraceSocket = -1;              /* (part 281, BT3_TRACE_PADS) the port being read when the list is looked at */
+static volatile int sPadsChanged;                       /* (part 281) SDL said a controller came or went: the list is looked at in the next read */
+
+/* (part 281) On the thread that takes the window's events (the render thread's, or the game's without it): only a mark. */
+static bool SDLCALL pads_watch(void *unused, SDL_Event *ev) {
+    (void)unused;
+    if (ev->type == SDL_EVENT_GAMEPAD_ADDED || ev->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        __atomic_store_n(&sPadsChanged, 1, __ATOMIC_RELEASE);
+    }
+    return true;
+}
 
 static void pads_refresh(void) {
     static unsigned calls;
@@ -620,13 +659,23 @@ static void pads_refresh(void) {
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         }
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        SDL_AddEventWatch(pads_watch, NULL);
         sInit = 1;
         test_pad();
         vpads_attach();
-    } else if (calls++ % 120 != 0) { /* look for plugged and unplugged controllers about once a second */
-        return;
+    } else {
+        /* look for plugged and unplugged controllers about once a second, and (part 281) at once when SDL says one came
+           or went */
+        int due = calls++ % 120 == 0;
+        if (!__atomic_exchange_n(&sPadsChanged, 0, __ATOMIC_ACQ_REL) && !due) {
+            return;
+        }
     }
     ids = SDL_GetGamepads(&n);
+    if (getenv("BT3_TRACE_PADS") != NULL && sReadSocket != sTraceSocket) { /* (part 281, testing) whose read looks */
+        fprintf(stderr, "pads: the controllers are looked for in player %d's read\n", sReadSocket + 1);
+        sTraceSocket = sReadSocket;
+    }
     {   /* (part 122) the list as SDL orders it, said on stderr when it changes: which controller is which player */
         static SDL_JoystickID said[MAX_PADS];
         static int saidCount = -1;
@@ -661,6 +710,8 @@ static void pads_refresh(void) {
         for (i = 0; i < sIdCount && sIds[i] != sOpen[k].id; i++) {
         }
         if (sOpen[k].pad != NULL && i == sIdCount) {
+            const char *nm = SDL_GetGamepadName(sOpen[k].pad);
+            fprintf(stderr, "bt3: gamepad disconnected: %s (id %u)\n", nm != NULL ? nm : "?", (unsigned)sOpen[k].id); /* (part 281) */
             SDL_CloseGamepad(sOpen[k].pad);
             sOpen[k].pad = NULL;
         }
@@ -672,8 +723,11 @@ static void pads_refresh(void) {
             for (k = 0; k < MAX_PADS && sOpen[k].pad != NULL; k++) {
             }
             if (k < MAX_PADS) {
+                const char *nm = SDL_GetGamepadNameForID(sIds[i]);
                 sOpen[k].id = sIds[i];
                 sOpen[k].pad = SDL_OpenGamepad(sIds[i]);
+                fprintf(stderr, "bt3: gamepad connected: %s (id %u)%s\n", nm != NULL ? nm : "?", (unsigned)sIds[i],
+                        sOpen[k].pad != NULL ? "" : ", could not be opened"); /* (part 281) */
             }
         }
     }
@@ -685,7 +739,12 @@ static void pads_refresh(void) {
 /* (part 122) A player keeps the controller it got (by SDL's id of it, not its place in the list): pulling one controller
    out no longer moves the controllers after it to other players (four players: controller 3 out, player 3 had got
    controller 4). The player whose controller is gone has none until one comes that no other player has (a controller
-   plugged in again: a new id, it goes to that player). Choosing a controller in F1 starts again from the list's place. */
+   plugged in again: a new id, it goes to that player). Choosing a controller in F1 starts again from the list's place.
+   (part 281) Players set to the same controller in F1 (padslot: players 1 and 2 both on controller 1, the owner's
+   settings; BT3_PAD_SHARED) share it: the one who got it back first no longer keeps it from the other. Before, the
+   controller plugged in again went to player 2, whose read looked at the list, and player 1 had none until the game
+   was started again. And a player waiting for its controller takes one of the same kind first (SDL's GUID: maker,
+   model, connection), leaving one of another waiting player's kind to that player. */
 static int id_connected(SDL_JoystickID id) {
     int i;
     for (i = 0; i < sIdCount; i++) {
@@ -699,11 +758,41 @@ static int id_connected(SDL_JoystickID id) {
 static int id_held_by_other(SDL_JoystickID id, int player) {
     int p;
     for (p = 0; p < PLAYERS; p++) {
-        if (p != player && sStickySlot[p] == sPadSlot[p] && sSticky[p] == id && id_connected(id)) {
+        if (p != player && sPadSlot[p] != sPadSlot[player] && sStickySlot[p] == sPadSlot[p] && sSticky[p] == id && id_connected(id)) {
             return 1;
         }
     }
     return 0;
+}
+
+static int same_guid(SDL_GUID a, SDL_GUID b) { return memcmp(a.data, b.data, sizeof(a.data)) == 0; }
+
+/* (part 281) Another player of another controller choice waits for its controller, which was of this one's kind
+   (and this player's was not): the controller is left to that one. */
+static int id_wanted_by_other(SDL_JoystickID id, int player) {
+    SDL_GUID g = SDL_GetGamepadGUIDForID(id);
+    int p;
+    for (p = 0; p < PLAYERS; p++) {
+        if (p != player && sPadSlot[p] >= 0 && sPadSlot[p] != sPadSlot[player] && sStickySlot[p] == sPadSlot[p] && sSticky[p] != 0 &&
+            !id_connected(sSticky[p]) && same_guid(sStickyGuid[p], g) && !same_guid(sStickyGuid[player], g)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* (part 281) "player N: controller X" / "player N: no controller" in the log whenever what a player plays with changes */
+static void say_player_pad(int player, SDL_JoystickID id) {
+    static SDL_JoystickID said[PLAYERS];
+    if (said[player] != id) {
+        const char *nm = id != 0 ? SDL_GetGamepadNameForID(id) : NULL;
+        said[player] = id;
+        if (id != 0) {
+            fprintf(stderr, "bt3: gamepad: player %d plays with %s (id %u)\n", player + 1, nm != NULL ? nm : "?", (unsigned)id);
+        } else {
+            fprintf(stderr, "bt3: gamepad: player %d has no controller\n", player + 1);
+        }
+    }
 }
 
 static SDL_Gamepad *pad_of(int player) {
@@ -711,23 +800,32 @@ static SDL_Gamepad *pad_of(int player) {
     SDL_JoystickID id = 0;
 
     if (slot < 0) {
+        say_player_pad(player, 0);
         return NULL;
     }
     if (sStickySlot[player] == slot && sSticky[player] != 0) {
         if (id_connected(sSticky[player])) {
             id = sSticky[player];
-        } else { /* (its controller is gone: the first one no other player has, or none) */
-            for (i = 0; i < sIdCount && id == 0; i++) {
-                if (!id_held_by_other(sIds[i], player)) {
-                    id = sIds[i];
+        } else { /* (its controller is gone: the first one no other player has, one of its kind first, or none) */
+            int pass;
+            for (pass = 0; pass < 2 && id == 0; pass++) {
+                for (i = 0; i < sIdCount && id == 0; i++) {
+                    if (!id_held_by_other(sIds[i], player) &&
+                        (pass == 0 ? same_guid(SDL_GetGamepadGUIDForID(sIds[i]), sStickyGuid[player]) : !id_wanted_by_other(sIds[i], player))) {
+                        id = sIds[i];
+                    }
                 }
             }
         }
     } else if (slot < sIdCount) {
         id = sIds[slot];
     }
+    say_player_pad(player, id);
     if (id == 0) {
         return NULL;
+    }
+    if (sSticky[player] != id) {
+        sStickyGuid[player] = SDL_GetGamepadGUIDForID(id);
     }
     sSticky[player] = id;
     sStickySlot[player] = slot;
@@ -1289,6 +1387,7 @@ int Port_PadRead(int socket, unsigned char *data) {
         return 0;
     }
     pthread_once(&sLoadOnce, load);
+    sReadSocket = socket;
     pads_refresh();
     if (sSwallow) { /* the buttons that opened or closed the settings window are not the game's (START would pause) */
         int k, b, held = 0;
@@ -1326,6 +1425,18 @@ int Port_PadRead(int socket, unsigned char *data) {
         }
     }
     __atomic_store_n(&sPadHeld[socket], held, __ATOMIC_RELAXED);
+    if (getenv("BT3_TRACE_PADS") != NULL) { /* (part 281, testing) each change of what a player's controller gives */
+        static SDL_Gamepad *was[PLAYERS];
+        static uint64_t wasHeld[PLAYERS];
+        static unsigned reads;
+        reads += socket == 0;
+        if (g != was[socket] || held != wasHeld[socket]) {
+            fprintf(stderr, "pads: %.1f s, read %u, player %d: controller %u, held %llx\n", (double)SDL_GetTicks() / 1000.0, reads, socket + 1,
+                    g != NULL ? (unsigned)SDL_GetGamepadID(g) : 0u, (unsigned long long)held);
+            was[socket] = g;
+            wasHeld[socket] = held;
+        }
+    }
     if (g != NULL) {
         for (a = 0; a < PORT_PAD_BUTTONS; a++) {
             /* (part 202: from the same reading as the macros' triggers, so that a trigger and the buttons it stands
