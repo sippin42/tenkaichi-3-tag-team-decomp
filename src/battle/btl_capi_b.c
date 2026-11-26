@@ -1071,8 +1071,8 @@ s32 BtlCharApi_GetArmorBreakLevel(s32 objId) {
         level += Bt3TagTeam_BuffArmorBreakCut(BtlOpp_GetPlayer(chr));
     }
     {   /* (part 292, New mechanics' armour rule: the AI sees the same level as the hit, btl_char_hit.c BtlHit_ApplyHit) */
-        extern int Bt3NewMech_ArmorCut(void *def);
-        level -= Bt3NewMech_ArmorCut(opp);
+        extern int Bt3NewMech_ArmorCut(void *def, void *atk);
+        level -= Bt3NewMech_ArmorCut(opp, chr);
     }
 #endif
     for (i = 0; i < 5; i++) {

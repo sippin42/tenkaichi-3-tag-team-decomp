@@ -1805,11 +1805,17 @@ u32 BtlParam_PortDataFlags(BtlTechChr *chr) {
     return BtlChar_GetObj(chr)->param->flags;
 }
 
+/* (part 292b) The character the fighter is now (its active member's: each form its own id), for the same rule. */
+s32 BtlParam_PortChara(BtlTechChr *chr) {
+    return BtlMember_GetActive(chr)->chara;
+}
+
 /* BT3_TEST_ARMORDUMP=1|2 (testing, part 292; read only): at fight frame 30 each fighter prints its character's armour
    data once: the parameter words (+0x00, +0x02, +0x10, +0x14, +0x18; +0x2C / +0x3C the ki-exhausted goal / rate), the
    abilities the armour levels read (0x45, 0x46, 0x47, 0x70), every attack record (id: flags, armour-break byte +0x2C,
    throw drains +0x0C / +0x0E) and the 13 ki blast records (flags, type, reaction, push, hits). =2: the program ends once
-   every fighter has printed (a data dump of 4 characters per run). Nothing is written. */
+   every fighter has printed (a data dump of 4 characters per run); =3 (part 292b): the DP of the 161 characters, then the
+   end. Nothing is written. */
 void BtlTech_PortArmorDump(BtlTechChr *chr) {
     extern char *getenv(const char *);
     extern int atoi(const char *);
@@ -1836,6 +1842,13 @@ void BtlTech_PortArmorDump(BtlTechChr *chr) {
         return;
     }
     done |= 1 << me;
+    if (mode == 3) { /* (part 292b) =3: every character's DP (the select's cost, view_b_b.c ChrTbl_GetCost), then the end */
+        extern s32 ChrTbl_GetCost(s32 chara);
+        for (i = 0; i < 161; i++) {
+            printf("armordump: chara %d dp %d%c", (int)i, (int)ChrTbl_GetCost(i), 10);
+        }
+        exit(0);
+    }
     p = BtlChar_GetObj(chr)->param;
     a = BtlChar_GetObj(chr)->atk;
     printf("armordump: fighter %d chara %d unk0 0x%X unk2 %d flags 0x%X flags2 0x%X flags3 0x%X kiGoal %d kiRecover %d ab45 %d ab46 %d ab47 %d ab70 %d%c",

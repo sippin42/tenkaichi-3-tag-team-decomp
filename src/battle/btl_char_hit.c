@@ -1691,9 +1691,10 @@ void BtlHit_ApplyHit(HitChr *atk) {
                 }
             }
         }
-        {   /* (part 292, New mechanics' armour rule, the user's balance point 1: the victim's own ARMOR bit counts 0, so an
-               attack of armour-break 0 -- Goku (Early)'s, the yardstick -- moves every armoured character; off: 0) */
-            s32 cut = Bt3NewMech_ArmorCut(def);
+        {   /* (part 292b, New mechanics' armour rule, the owner's balance point 1: an attacker of the DP table -- DP 6 or
+               more, port/src/bt3_newmech.c kArmorMover -- does not count the victim's own ARMOR bit, so its plain blows
+               move it; anyone else: the original level; off: 0) */
+            s32 cut = Bt3NewMech_ArmorCut(def, atk);
             lvl -= cut;
             if (Bt3NewMech_Trace() && (af & 4) && (BtlParam_GetFlags(def) & 4)) { /* BT3_TRACE_NEWMECH: each such hit */
                 extern int printf(const char *, ...);

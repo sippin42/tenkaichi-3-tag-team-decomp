@@ -51,8 +51,8 @@ int Bt3NewMech_Trace(void);                 /* BT3_TRACE_NEWMECH=1 (testing) */
 int Bt3NewMech_FreshAfterFreeze(void);      /* mechanic 7 (part 107) */
 int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical move takes the post-hit wind-up, given
                                                the fighter's +0xFF0 countdown (the original: countdown > 0) */
-int Bt3NewMech_ArmorCut(void *def);         /* mechanic 8 (part 292): armour levels taken from that victim's own ARMOR
-                                               bit (0 or 1; 0 when off) */
+int Bt3NewMech_ArmorCut(void *def, void *atk); /* mechanic 8 (part 292b): armour levels the attacker ignores of that victim's own ARMOR
+                                               bit (0 or 1: 1 for an attacker of the DP table; 0 when off) */
 int Bt3NewMech_KiShield(void *victim);      /* mechanics 9 / 10 (part 292): 1 when that fighter, in the ki-exhausted
                                                state (flag 0xBE), must lose no ki to an opponent (0 when off) */
 int Bt3NewMech_GiantBlastNoFlinch(void *victim, int kind); /* mechanic 11 (part 292): 1 when an uncharged ki blast of

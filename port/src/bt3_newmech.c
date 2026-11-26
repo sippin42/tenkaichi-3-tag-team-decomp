@@ -14,8 +14,8 @@
  *      victim's "no recovery" flag 0x1D (btl_act_h_b.c BtlAct_Thrown), and the landing of a combo with a ground throw in
  *      it accepts the Circle get-up like a combo of 10+ hits (btl_act_c.c BtlAct_DownHandler).
  *   (6 vertical move without wind-up, part 78; 7 fresh pad after a freeze, part 107: below.)
- *   8. (part 292, balance) the characters' passive armour is one level lower: Goku (Early)'s melee moves every armoured
- *      character (Bt3NewMech_ArmorCut; NEWMECH_BALANCE_RECON.md has the parameter and the table).
+ *   8. (part 292b, balance) an armoured character keeps its armour, but the characters of DP 6 or more (a table)
+ *      move it with the plain blows (Bt3NewMech_ArmorCut; NEWMECH_BALANCE_RECON.md has the parameter and the table).
  *   9. (part 292) a fighter recovering from a guard break with no ki (flag 0xBE) loses no ki to a grab's ki drain
  *      (Android 19, Dr. Gero, Cell 1st / 2nd form, Babidi; btl_char_member.c BtlMembers_UpdateQueuedDamage).
  *  10. (part 292) an armoured fighter in that state pays no ki (2000) for a hit its armour absorbs (btl_char_hit.c
@@ -279,21 +279,193 @@ int Bt3NewMech_GroundThrowRise(void *chr, int throws) {
     return 1;
 }
 
-/* Mechanic 8 (part 292, the user's balance point 1, NEWMECH_BALANCE_RECON.md): the character's passive armour. A melee
-   hit whose attack record is "armourable" (flag 4: the same 30 attack ids for every character) does not make its victim
-   flinch when the armour level (btl_char_hit.c BtlHit_ApplyHit) is above 0: +1 for the victim's ARMOR bit (parameter
-   word +0x10 bit 4: Legendary Broly and the 13 armoured giants), minus the attack's armour-break byte (+0x2C: 0 for 101
-   characters, Goku (Early) included; 1..3 for the rest, e.g. 1 for Goku (End) Super Saiyan 3), +/- the other terms (bit
-   8 = a light character, temporary skills, abilities). On: the ARMOR bit of the character's own data counts 0 instead
-   of 1, so an attack of break 0 (Goku (Early)'s, the user's yardstick) moves every armoured character; the lone
-   fighter's armour of a 1 vs 2 (its -10, part 76) and the skills' and abilities' levels are unchanged. Returns the
-   levels to take away from the victim's armour (0 or 1); also read by the AI's armour test (btl_capi_b.c). */
-int Bt3NewMech_ArmorCut(void *def) {
+/* Mechanic 8 (part 292b, the owner's rule of 2026-11-26, NEWMECH_BALANCE_RECON.md): who may move an armoured character
+   with the plain blows. A melee hit whose attack record is "armourable" (flag 4: the same 30 attack ids for every
+   character) does not make its victim flinch when the armour level (btl_char_hit.c BtlHit_ApplyHit) is above 0: +1 for
+   the victim's ARMOR bit (parameter word +0x10 bit 4: Legendary Broly and the 13 armoured giants), -1 for the
+   attacker's own ARMOR bit, minus the attack's armour-break byte (+0x2C, 0..3 per character), +/- the other terms (bit 8
+   = Mr Satan, temporary skills, abilities, the lone fighter of a 1 vs 2). On: the victim keeps its armour, but an
+   attacker marked in kArmorMover (below) does not count the victim's own ARMOR bit, so its plain blows move it. The
+   table is seeded with the characters of DP 6 or more (the select's cost, view_b_b.c ChrTbl_GetCost: 71 of 161; the
+   owner may add or take out characters by hand: 1 = moves armour, 0 = the original rule). The original rule still
+   applies to everyone (a blow of break 1+, an armoured attacker): the 12 of DP 5 or less that could already move it
+   keep that (the 10 armoured of DP <= 5, Android 16 on some blows, Arale); Goku (Early) (DP 5) cannot. The lone
+   fighter's, the skills' and abilities' levels, Mr Satan's and the ki blasts: unchanged. Returns the levels to take
+   away (0 or 1) for that victim and attacker; also read by the AI's armour test (btl_capi_b.c). Off: 0.
+   (A const table: read-only data, not game state; the same on every copy of a match.) */
+static const unsigned char kArmorMover[161] = {
+    0, /*   0 Goku (Early) (DP 5) */
+    1, /*   1 Goku (Med) (DP 6) */
+    1, /*   2 Goku (Med) Super Saiyan (DP 7) */
+    1, /*   3 Goku (End) (DP 6) */
+    1, /*   4 Goku (End) Super Saiyan (DP 7) */
+    1, /*   5 Goku (End) Super Saiyan 2 (DP 8) */
+    1, /*   6 Goku (End) Super Saiyan 3 (DP 8) */
+    1, /*   7 Goku (GT) (DP 6) */
+    1, /*   8 Goku (GT) Super Saiyan (DP 7) */
+    1, /*   9 Goku (GT) Super Saiyan 3 (DP 8) */
+    1, /*  10 Goku (GT) Super Saiyan 4 (DP 9) */
+    0, /*  11 Kid Goku (DP 4) */
+    0, /*  12 Great Ape (DP 4) */
+    0, /*  13 Kid Gohan (DP 4) */
+    0, /*  14 Teen Gohan (DP 5) */
+    1, /*  15 Teen Gohan Super Saiyan (DP 7) */
+    1, /*  16 Teen Gohan Super Saiyan 2 (DP 8) */
+    0, /*  17 Gohan (DP 5) */
+    1, /*  18 Gohan Super Saiyan (DP 7) */
+    1, /*  19 Gohan Super Saiyan 2 (DP 8) */
+    0, /*  20 Great Saiyaman (DP 4) */
+    1, /*  21 Ultimate Gohan (DP 8) */
+    0, /*  22 Piccolo (Early) (DP 4) */
+    0, /*  23 Piccolo (End) (DP 5) */
+    0, /*  24 Nail (DP 5) */
+    0, /*  25 Krillin (DP 4) */
+    0, /*  26 Yamcha (DP 4) */
+    0, /*  27 Tien (DP 4) */
+    0, /*  28 Chiaotzu (DP 3) */
+    0, /*  29 Vegeta (Scouter) (DP 5) */
+    0, /*  30 Vegeta (Scouter) Great Ape (DP 5) */
+    0, /*  31 Vegeta (DP 5) */
+    1, /*  32 Vegeta Super Saiyan (DP 7) */
+    1, /*  33 Super Vegeta (DP 7) */
+    0, /*  34 Vegeta (2nd Form) (DP 5) */
+    1, /*  35 Vegeta (2nd Form) Super Saiyan (DP 7) */
+    1, /*  36 Vegeta (2nd Form) Super Saiyan 2 (DP 8) */
+    1, /*  37 Majin Vegeta (DP 8) */
+    1, /*  38 Vegeta (2nd Form) Super Saiyan 4 (DP 9) */
+    0, /*  39 Trunks (Sword) (DP 5) */
+    1, /*  40 Trunks (Sword) Super Saiyan (DP 7) */
+    0, /*  41 Trunks (DP 5) */
+    1, /*  42 Trunks Super Saiyan (DP 7) */
+    1, /*  43 Super Trunks (DP 7) */
+    0, /*  44 Kid Trunks (DP 5) */
+    1, /*  45 Kid Trunks Super Saiyan (DP 7) */
+    0, /*  46 Goten (DP 5) */
+    1, /*  47 Goten Super Saiyan (DP 7) */
+    1, /*  48 Gotenks (DP 7) */
+    1, /*  49 Gotenks Super Saiyan (DP 8) */
+    1, /*  50 Gotenks Super Saiyan 3 (DP 9) */
+    1, /*  51 Vegito (DP 8) */
+    1, /*  52 Super Vegito (DP 9) */
+    1, /*  53 Super Gogeta (DP 9) */
+    1, /*  54 Gogeta Super Saiyan 4 (DP 10) */
+    0, /*  55 Mr Satan (DP 1) */
+    0, /*  56 Videl (DP 2) */
+    0, /*  57 Great Saiyaman 2 (DP 2) */
+    0, /*  58 Supreme Kai (DP 4) */
+    0, /*  59 Kibito Kai (DP 4) */
+    0, /*  60 Yajirobe (DP 2) */
+    1, /*  61 Paikuhan (DP 7) */
+    0, /*  62 Tapion (DP 4) */
+    0, /*  63 Pan (DP 4) */
+    0, /*  64 Uub (DP 5) */
+    1, /*  65 Majuub (DP 7) */
+    0, /*  66 Master Roshi (DP 2) */
+    0, /*  67 Master Roshi Full Power (DP 2) */
+    0, /*  68 Grandpa Gohan (DP 2) */
+    0, /*  69 Namu (DP 2) */
+    0, /*  70 Hatchan (DP 2) */
+    0, /*  71 King Vegeta (DP 5) */
+    0, /*  72 King Vegeta Great Ape (DP 5) */
+    0, /*  73 Bardock (DP 5) */
+    0, /*  74 Bardock Great Ape (DP 5) */
+    0, /*  75 Celipa (DP 4) */
+    0, /*  76 Celipa Great Ape (DP 4) */
+    0, /*  77 Raditz (DP 3) */
+    0, /*  78 Raditz Great Ape (DP 3) */
+    0, /*  79 Saibamen (DP 2) */
+    0, /*  80 Nappa (DP 4) */
+    0, /*  81 Nappa Great Ape (DP 4) */
+    0, /*  82 Zarbon (DP 4) */
+    0, /*  83 Zarbon Transformed (DP 4) */
+    0, /*  84 Dodoria (DP 4) */
+    0, /*  85 Cui (DP 3) */
+    0, /*  86 Ginyu (DP 4) */
+    0, /*  87 Recoome (DP 4) */
+    0, /*  88 Burter (DP 4) */
+    0, /*  89 Jeice (DP 4) */
+    0, /*  90 Guldo (DP 3) */
+    1, /*  91 Frieza 1st Form (DP 6) */
+    1, /*  92 Frieza 2nd Form (DP 6) */
+    1, /*  93 Frieza 3rd Form (DP 6) */
+    1, /*  94 Frieza Final Form (DP 7) */
+    1, /*  95 Frieza 100% Power (DP 8) */
+    1, /*  96 Mecha Frieza (DP 7) */
+    0, /*  97 King Cold (DP 5) */
+    0, /*  98 Appule (DP 2) */
+    0, /*  99 Frieza Soldier (DP 2) */
+    0, /* 100 Android 16 (DP 5) */
+    0, /* 101 Android 17 (DP 5) */
+    0, /* 102 Android 18 (DP 5) */
+    0, /* 103 Android 19 (DP 3) */
+    0, /* 104 Android 2 (DP 4) */
+    1, /* 105 Cell 1st Form (DP 6) */
+    1, /* 106 Cell 2nd Form (DP 6) */
+    1, /* 107 Perfect Cell (DP 7) */
+    1, /* 108 Super Perfect Cell (DP 8) */
+    0, /* 109 Cell Jr (DP 3) */
+    0, /* 110 Babidi (DP 4) */
+    1, /* 111 Dabura (DP 7) */
+    1, /* 112 Majin Buu (DP 7) */
+    1, /* 113 Evil Buu (DP 7) */
+    1, /* 114 Super Buu (DP 7) */
+    1, /* 115 Super Buu Gotenks Absorbed (DP 8) */
+    1, /* 116 Super Buu Gohan Absorbed (DP 8) */
+    1, /* 117 Kid Buu (DP 8) */
+    0, /* 118 Garlic Jr (DP 4) */
+    0, /* 119 Super Garlic Jr (DP 4) */
+    0, /* 120 Wheelo (DP 4) */
+    0, /* 121 Turles (DP 5) */
+    0, /* 122 Turles Great Ape (DP 5) */
+    0, /* 123 Slug (DP 5) */
+    1, /* 124 Slug Giant (DP 7) */
+    0, /* 125 Sauza (DP 5) */
+    1, /* 126 Cooler (DP 7) */
+    1, /* 127 Cooler Final Form (DP 8) */
+    1, /* 128 Metal Cooler (DP 8) */
+    0, /* 129 Android 13 (DP 5) */
+    1, /* 130 Android 13 Fusion (DP 8) */
+    0, /* 131 Broly (DP 4) */
+    1, /* 132 Broly Super Saiyan (DP 7) */
+    1, /* 133 Broly Legendary Super Saiyan (DP 9) */
+    0, /* 134 Zangya (DP 4) */
+    0, /* 135 Bojack (DP 5) */
+    1, /* 136 Bojack 100% Power (DP 8) */
+    0, /* 137 Janemba (DP 5) */
+    1, /* 138 Super Janemba (DP 8) */
+    1, /* 139 Hildegarn (DP 7) */
+    1, /* 140 Baby Vegeta (DP 6) */
+    1, /* 141 Super Baby 1 (DP 7) */
+    1, /* 142 Super Baby 2 (DP 8) */
+    1, /* 143 Super Baby Great Ape (DP 8) */
+    1, /* 144 Super 17 (DP 9) */
+    1, /* 145 Nuova Shenron (DP 8) */
+    1, /* 146 Shin Shenron (DP 9) */
+    1, /* 147 Omega Shenron (DP 9) */
+    0, /* 148 Taopaipai (DP 3) */
+    0, /* 149 Cyborg Tao (DP 3) */
+    0, /* 150 General Blue (DP 2) */
+    0, /* 151 Akuman (DP 2) */
+    0, /* 152 Pilaf Machine (DP 2) */
+    0, /* 153 Pilaf Machine Fusion (DP 2) */
+    0, /* 154 Tambourine (DP 3) */
+    0, /* 155 Demon King Piccolo (DP 4) */
+    0, /* 156 Arale (DP 5) */
+    0, /* 157 Chichi (DP 2) */
+    0, /* 158 Spopovich (DP 2) */
+    0, /* 159 Future Gohan (DP 5) */
+    1, /* 160 Future Gohan Super Saiyan (DP 7) */
+};
+
+int Bt3NewMech_ArmorCut(void *def, void *atk) {
     extern unsigned BtlParam_PortDataFlags(void *chr);
-    if (!sRules.on || def == 0) {
+    extern int BtlParam_PortChara(void *chr);
+    int c;
+    if (!sRules.on || def == 0 || atk == 0 || !(BtlParam_PortDataFlags(def) & 4)) {
         return 0;
     }
-    return (BtlParam_PortDataFlags(def) & 4) != 0;
+    c = BtlParam_PortChara(atk);
+    return c >= 0 && c < (int)sizeof(kArmorMover) && kArmorMover[c] != 0;
 }
 
 /* Mechanics 9 and 10 (part 292, the user's balance points 2 and 3): a fighter whose guard broke with no ki left is in the
