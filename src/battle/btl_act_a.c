@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "battle/btl_act_a.h"
 
 /*
@@ -3287,6 +3290,9 @@ s32 BtlAct_BlowAwayHandler(BtlActBChr *chr, s32 phase) {
             if (BtlAct_QueueFlag21Action(chr)) {
                 BtlAct_Request(chr, BtlAct_GetQueued(chr));
             } else {
+#ifdef PORT
+                Bt3MatchStats_DmgByLast(*(s32 *)((u8 *)chr + 8), 1); /* (part 291: the crash is the last foe's) */
+#endif
                 BtlMember_Damage(chr, 500, 0);
                 BtlCharApi_ShakeCamsNear(&BtlChar_GetPos(chr)->pos, 100.0f, 1000.0f, 3.0f, 0.4f);
                 BtlCharApi_RumbleNear(&BtlChar_GetPos(chr)->pos, 100.0f, 1000.0f, 0.8f, 0.2f);
@@ -3305,6 +3311,9 @@ s32 BtlAct_BlowAwayHandler(BtlActBChr *chr, s32 phase) {
             } else if (BtlAct_QueueFlag21ActionB(chr)) {
                 BtlAct_Request(chr, BtlAct_GetQueued(chr));
             } else {
+#ifdef PORT
+                Bt3MatchStats_DmgByLast(*(s32 *)((u8 *)chr + 8), 1); /* (part 291: the crash is the last foe's) */
+#endif
                 BtlMember_Damage(chr, 500, 0);
                 BtlCharApi_ShakeCamsNear(&BtlChar_GetPos(chr)->pos, 100.0f, 1000.0f, 3.0f, 0.4f);
                 BtlCharApi_RumbleNear(&BtlChar_GetPos(chr)->pos, 100.0f, 1000.0f, 0.8f, 0.2f);

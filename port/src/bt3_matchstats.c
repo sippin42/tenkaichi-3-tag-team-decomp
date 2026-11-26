@@ -27,6 +27,31 @@
  * nothing is printed or written (the counters still run: they are state). The emission to the server (when the result
  * is sure, gs/net.c) is part M3; attribution (damage dealt per player) is part M2: per-fighter blocks leave room for it.
  *
+ * Part M2 (291): ATTRIBUTION, what each player did to the others ("v":2; v1's keys stay first, unchanged):
+ *  - Damage dealt: the caller of BtlMember_Damage names the attacker right before the call (bt3_matchstats.h; one line
+ *    each: a blow / its guard chip / a grab's queued damage / a drain, btl_char_hit.c, btl_char_member.c; a ki blast,
+ *    a skill, a technique and their guard chips, btl_char_coll_b.c; a beam struggle's loser and its assistant, the
+ *    clashes of blows, btl_char_flag_clash.c / btl_act_e.c; the Tag Team's connection-cinematic extras; a crash into
+ *    the ground / a wall, btl_char_coll_b.c / btl_act_a.c / btl_act_h_b.c, to the last foe that touched the fighter
+ *    within MS_V2_CRASH_FRAMES), BtlMember_Damage takes it on entry and credits the health it really took (its return
+ *    value) on exit. A damage with no foe behind it (own techniques' costs and recoils, the test hooks, a crash long
+ *    after the last touch) is nobody's ("un", in the log only); one from a teammate likewise ("mate", log only).
+ *  - The other counts at the point the game decides them: BtlHit_ApplyHit (a blow connected), BtlHit_ApplyGuard (its
+ *    result), BtlHit_CheckDodge / BtlColl_TryDodge / BtlHit_CheckRush (a dodge that worked), BtlHit_CheckThrowBreak /
+ *    BtlHit_CheckRush (flag 0x79), BtlClash_UpdateA / B / C (winner, loser), BtlRevive_Run (a revive given).
+ *  - The same rules as M1: only while the fight counts (not practice, not closed), only the player's own deeds (from
+ *    the frame the CPU takes a fighter that was a player's, nothing more is credited to it).
+ * v2 keys behind cpu, per fighter: do damage dealt (= dm + dk + d2 + du + dx), dm melee (blows and their guard chips,
+ *   grabs / throws), dk ki blasts, d2 Blast 2, du Ultimates (by the technique's slot, or the class of the action the
+ *   attacker is in), dx other (Blast 1 skills, clashes of blows, crashes after a foe's touch, connection-cinematic
+ *   extras), hl light blows connected (the Square rush chain, actions 0x44..0x46), hh heavy blows connected (0x47..0x66:
+ *   smashes, dash smashes, flying kick / lift strike, vanish attacks, rush finishers), mc its best run of hits inside one
+ *   combo of the game's counter on one victim, kd knock-outs dealt (its damage took the last health), gg timed guards
+ *   (guard results 2..4), zc counters Z (guard result 8: flag 0x7B, Up + Square in time, also the New mechanics' war
+ *   counter), ev dodges that worked (melee vanish / dodge, a technique dodged, a rush dodged), tb grabs broken (a throw
+ *   or a rush technique's catch: flag 0x79), cw / cl clashes won / lost (beam struggle, clash of blows, chase clash),
+ *   rm revives given to a teammate.
+ *
  * Format v1 (key list of MATCH_ANALYSIS_RECON.md 3.4 / M1, without the per-team block: the owner's decision 2 of
  * 2026-11-25, "sin el bloque por equipo (que se deduce de los jugadores)"):
  *   {"v":1,"fr":<fight frames to the close>,"sec":<battle clock seconds>,"end":<0 other, 1 K.O., 2 time up, 3 ring out /
@@ -46,10 +71,22 @@
 #include <stdio.h>
 #include <string.h>
 #include "port_host.h"
+#include "bt3_matchstats.h"
 
 #define MS_FIGHTERS 6
 #define MS_V1_COMBO_MIN 3 /* (v1, provisional, unused in M1: a "combo" for M2's counts = 3 hits or more) */
 #define MS_EMIT_BLANKS 60 /* live blanks the close must stand before the summary is written (rollback window: 8) */
+/* (M2) kinds of damage dealt: by the action / slot that dealt it, as the game says (bt3_matchstats.h) */
+#define MS_BYACT 0 /* (the caller's argument: the kind from the attacker's current action) */
+#define MS_DM 1    /* melee: blows, guard chips of blows, grabs / throws */
+#define MS_DK 2    /* ki blasts (the character's ki blast records) */
+#define MS_D2 3    /* Blast 2 (technique slots 2 / 3) */
+#define MS_DU 4    /* Ultimate (technique slot 4) */
+#define MS_DX 5    /* other: Blast 1 skills (slots 0 / 1), clashes of blows, crashes into the ground / a wall after a foe's
+                      touch, the Tag Team's connection-cinematic extras (D5 / second victim) */
+#define MS_KINDS 6
+#define MS_V2_CRASH_FRAMES 180 /* (v2, provisional) a crash's damage is the last foe's who touched the fighter at most 6 s
+                                  before (the game's knockback / launch); later: nobody's */
 
 extern char *getenv(const char *name);
 extern int atoi(const char *s);
@@ -83,6 +120,13 @@ typedef struct {
     int hpWas, kiWas, blWas, hitsWas, actWas, assistWas;
     int di, hi, ko, rv, kis, kig, bls, kb, b1, b2, ul, tr, fu, sp, kx, gd, ds, vn, th, bs, as;
     int ticks, airTicks, nearTicks;
+    /* part M2 (291): what it DID to the others (attribution) */
+    int dmg[MS_KINDS]; /* damage dealt by kind (MS_DM..MS_DX; [0] unused): do = the sum */
+    int hl, hh, mc, kd, gg, zc, ev, tb, cw, cl, rm;
+    int run[MS_FIGHTERS]; /* (as a victim) the hits each fighter landed in its current combo (mc) */
+    int lastBy, lastAt;   /* (as a victim) the last foe that touched it and the fight frame (crash damage's owner) */
+    int un, mate;         /* (as a victim; log only, not in the summary) health lost with no foe behind it (its own
+                             techniques' costs and recoils, test hooks, a crash long after the last touch) / to a teammate */
 } MsFighter;
 
 /* GAME STATE (make_state.py PORT_STATE): the counters of the fight in progress or just closed. */
@@ -92,13 +136,20 @@ static struct {
     int practice;  /* a training mode / the demo: nothing counts, no summary */
     int closed;
     int fr, sec, end, win, cb[2][2];
+    int srcF, srcKind;   /* (M2) who the damage about to be dealt is from (set by the caller, -1 none) */
+    int curF, curKind;   /* (M2) the same, taken by BtlMember_Damage on entry (the pending one is then cleared) */
+    int curHits;         /* (M2) the victim's combo hits on entry */
     MsFighter f[MS_FIGHTERS];
 } sMS;
 
 void Bt3MatchStats_Reset(void) {
-    int serial = sMS.serial + 1;
+    int serial = sMS.serial + 1, i;
     memset(&sMS, 0, sizeof sMS);
     sMS.serial = serial;
+    sMS.srcF = sMS.curF = -1;
+    for (i = 0; i < MS_FIGHTERS; i++) {
+        sMS.f[i].lastBy = -1;
+    }
 }
 
 static int in(int a, int lo, int hi) {
@@ -260,6 +311,210 @@ void Bt3MatchStats_Tick(void *chr, int objId) {
     m->assistWas = assist;
 }
 
+/* ---- Part M2 (291): attribution, who did what to whom. Called from the game's code at the points it decides (one line
+   each, read only, bt3_matchstats.h); they count also in a re-simulation, as the observer. ---- */
+
+static int fid(void *chr) {
+    return chr != NULL ? *(int *)((char *)chr + 8) : -1;
+}
+
+/* Fighter f's deeds count now: a counted fight not closed, f seen, and still its player's (part 266: not taken by the
+   CPU; the input check covers the frame before the observer has seen the take). */
+static int counts(int f) {
+    const MsFighter *m;
+    int ctrl;
+    if (f < 0 || f >= MS_FIGHTERS || !sMS.used || sMS.closed) {
+        return 0;
+    }
+    m = &sMS.f[f];
+    if (!m->seen || m->cpu != 0) {
+        return 0;
+    }
+    ctrl = BtlChar_PortRecCtrl(f);
+    return !(m->human && ctrl >= 0 && (ctrl & 0x100));
+}
+
+static int foes(int a, int b) {
+    return a >= 0 && a < MS_FIGHTERS && b >= 0 && b < MS_FIGHTERS && a != b && Bt3TagTeam_Team(a) != Bt3TagTeam_Team(b);
+}
+
+/* The kind of damage by the attacker's current action (BtlAct_GetIdClass): Ultimate 0x105 / class 4, Blast 2 class 2 / 3
+   (0x106..0x13B), Blast 1 0xFD..0x102 (other), anything else melee. */
+static int kind_of_action(void *chr) {
+    int act = BtlAct_GetCurrent(chr);
+    if (act == 0x105) {
+        return MS_DU;
+    }
+    if (in(act, 0xFD, 0x102)) {
+        return MS_DX;
+    }
+    if (in(act, 0x106, 0x13B)) {
+        return (act - 0x106) % 3 + 2 == 4 ? MS_DU : MS_D2;
+    }
+    return MS_DM;
+}
+
+/* The damage the caller deals next (its BtlMember_Damage) is attacker's, of this kind (MS_BYACT: by its action). */
+void Bt3MatchStats_DmgBy(void *attacker, int kind) {
+    sMS.srcF = fid(attacker);
+    sMS.srcKind = kind == MS_BYACT && attacker != NULL ? kind_of_action(attacker) : kind;
+}
+
+/* The same for a technique's slot (BtlCollOwner.slot): 0 / 1 Blast 1 (other), 2 / 3 Blast 2, 4 Ultimate. */
+void Bt3MatchStats_DmgBySlot(void *attacker, int slot) {
+    Bt3MatchStats_DmgBy(attacker, slot == 4 ? MS_DU : slot >= 2 ? MS_D2 : MS_DX);
+}
+
+/* The same for a fighter index. */
+void Bt3MatchStats_DmgByIdx(int f, int kind) {
+    sMS.srcF = f;
+    sMS.srcKind = kind;
+}
+
+/* The damage fighter f takes next is from the last foe that touched it (other): a crash into the ground / a wall
+   (window 1: only within MS_V2_CRASH_FRAMES of that touch) or the end of a connection cinematic (window 0). */
+void Bt3MatchStats_DmgByLast(int f, int window) {
+    sMS.srcF = -1;
+    sMS.srcKind = MS_DX;
+    if (f >= 0 && f < MS_FIGHTERS && sMS.f[f].lastBy >= 0 &&
+        (!window || BtlChar_GetFrame() - sMS.f[f].lastAt <= MS_V2_CRASH_FRAMES)) {
+        sMS.srcF = sMS.f[f].lastBy;
+    }
+}
+
+static void touched(int v, int a) {
+    if (foes(a, v)) {
+        sMS.f[v].lastBy = a;
+        sMS.f[v].lastAt = BtlChar_GetFrame();
+    }
+}
+
+/* btl_char_member.c BtlMember_Damage, on entry (before any of its early returns): takes the pending owner. */
+void Bt3MatchStats_DmgEnter(void *victim) {
+    sMS.curF = sMS.srcF;
+    sMS.curKind = sMS.srcKind;
+    sMS.srcF = -1;
+    sMS.curHits = *(int *)((char *)victim + 0xD44); /* (BtlMemberCombo.hits) */
+}
+
+PORT_HOST static int sTraceDmg = -1; /* BT3_TRACE_MSDMG (testing): every counted damage and whose it was */
+
+/* btl_char_member.c BtlMember_Damage, after the health is taken (lost = health before - after, as its return). */
+void Bt3MatchStats_DmgExit(void *victim, int lost) {
+    int v = fid(victim), a = sMS.curF, kind = sMS.curKind, hits = *(int *)((char *)victim + 0xD44), g[6], k;
+    MsFighter *mv;
+    sMS.curF = -1;
+    if (v < 0 || v >= MS_FIGHTERS || !sMS.used || sMS.closed || !sMS.f[v].seen) {
+        return;
+    }
+    if (sTraceDmg < 0) {
+        sTraceDmg = getenv("BT3_TRACE_MSDMG") != NULL;
+    }
+    if (sTraceDmg && lost != 0) {
+        printf("bt3: msdmg: fighter %d lost %d: %s %d, kind %d%s, fight frame %d%c", v, lost,
+               foes(a, v) ? "from foe" : a >= 0 && a < MS_FIGHTERS && a != v ? "from TEAMMATE" : "nobody's", a, kind,
+               foes(a, v) && !counts(a) ? " (not counted: the attacker's deeds stopped)" : "", BtlChar_GetFrame(), 10);
+    }
+    mv = &sMS.f[v];
+    if (hits != sMS.curHits && hits == 1) { /* (a new combo on it: every fighter's run starts again) */
+        for (k = 0; k < MS_FIGHTERS; k++) {
+            mv->run[k] = 0;
+        }
+    }
+    if (!foes(a, v)) {
+        if (a >= 0 && a < MS_FIGHTERS && a != v) {
+            mv->mate += lost;
+        } else {
+            mv->un += lost;
+        }
+        return;
+    }
+    touched(v, a);
+    if (!counts(a)) {
+        return;
+    }
+    if (kind < MS_DM || kind > MS_DX) {
+        kind = MS_DX;
+    }
+    sMS.f[a].dmg[kind] += lost;
+    if (hits != sMS.curHits && hits > 0) { /* (a hit of the game's combo counter: the attacker's own run in it) */
+        if (++mv->run[a] > sMS.f[a].mc) {
+            sMS.f[a].mc = mv->run[a];
+        }
+    }
+    BtlMember_PortGauges(victim, g);
+    if (lost > 0 && g[0] <= 0) { /* (this damage knocked it out) */
+        sMS.f[a].kd++;
+    }
+}
+
+/* btl_char_hit.c BtlHit_ApplyHit: a blow of attacker connected on victim (not avoided, not guarded). Light = the Square
+   rush chain (actions 0x44..0x46), heavy = smashes, dash smashes, flying kick / lift strike, vanish attacks and rush
+   finishers (0x47..0x66); other blows (grabs, vanish-war blows, ...) are neither. */
+void Bt3MatchStats_Blow(void *attacker, void *victim) {
+    int a = fid(attacker), v = fid(victim), act;
+    touched(v, a);
+    if (!foes(a, v) || !counts(a)) {
+        return;
+    }
+    act = BtlAct_GetCurrent(attacker);
+    if (in(act, 0x44, 0x46)) {
+        sMS.f[a].hl++;
+    } else if (in(act, 0x47, 0x66)) {
+        sMS.f[a].hh++;
+    }
+}
+
+/* btl_char_hit.c BtlHit_ApplyGuard: the defender's guard result (2..4 the timed guards, 8 the counter Z: flag 0x7B). */
+void Bt3MatchStats_Guard(void *attacker, void *defender, int result) {
+    int a = fid(attacker), d = fid(defender);
+    if (!foes(a, d) || !counts(d)) {
+        return;
+    }
+    if (result >= 2 && result <= 4) {
+        sMS.f[d].gg++;
+    } else if (result == 8) {
+        sMS.f[d].zc++;
+    }
+}
+
+/* A dodge that worked (melee vanish / dodge, a power dodged, a rush dodged): the defender's. */
+void Bt3MatchStats_Evade(void *attacker, void *defender) {
+    int a = fid(attacker), d = fid(defender);
+    if (foes(a, d) && counts(d)) {
+        sMS.f[d].ev++;
+    }
+}
+
+/* A grab broken by the defender (flag 0x79: a throw, or a rush technique's catch). */
+void Bt3MatchStats_ThrowBreak(void *attacker, void *defender) {
+    int a = fid(attacker), d = fid(defender);
+    if (foes(a, d) && counts(d)) {
+        sMS.f[d].tb++;
+    }
+}
+
+/* btl_char_flag_clash.c: a clash decided (A beam struggle, B clash of blows, C chase): winner and loser of the pair. */
+void Bt3MatchStats_Clash(void *winner, void *loser) {
+    int w = fid(winner), l = fid(loser);
+    if (!foes(w, l)) {
+        return;
+    }
+    if (counts(w)) {
+        sMS.f[w].cw++;
+    }
+    if (counts(l)) {
+        sMS.f[l].cl++;
+    }
+}
+
+/* btl_char_action.c BtlRevive_Run: fighter f revived its teammate t (the revive was paid and given). */
+void Bt3MatchStats_Revive(int f, int t) {
+    if (f != t && t >= 0 && t < MS_FIGHTERS && counts(f) && !foes(f, t)) {
+        sMS.f[f].rm++;
+    }
+}
+
 /* ---- HOST side: the summary's text, its hash and (testing) its output. Nothing here writes the game's state. ---- */
 
 static int put(char *out, int at, int size, const char *fmt, int a, int b) {
@@ -278,7 +533,7 @@ static int permille(int part, int whole) {
 /* The canonical JSON of the closed summary (a pure function of the state): its length, -1 when it did not fit. */
 int Bt3MatchStats_Json(char *out, int size) {
     int at = 0, i, first = 1;
-    at = put(out, at, size, "{\"v\":1,\"fr\":%d,\"sec\":%d", sMS.fr, sMS.sec);
+    at = put(out, at, size, "{\"v\":2,\"fr\":%d,\"sec\":%d", sMS.fr, sMS.sec);
     at = put(out, at, size, ",\"end\":%d,\"win\":%d", sMS.end, sMS.win);
     at = put(out, at, size, ",\"cb\":[[%d,%d],", sMS.cb[0][0], sMS.cb[0][1]);
     at = put(out, at, size, "[%d,%d]],\"p\":[", sMS.cb[1][0], sMS.cb[1][1]);
@@ -302,7 +557,18 @@ int Bt3MatchStats_Json(char *out, int size) {
         at = put(out, at, size, ",\"ds\":%d,\"vn\":%d", m->ds, m->vn);
         at = put(out, at, size, ",\"th\":%d,\"bs\":%d", m->th, m->bs);
         at = put(out, at, size, ",\"as\":%d,\"air\":%d", m->as, permille(m->airTicks, m->ticks));
-        at = put(out, at, size, ",\"near\":%d,\"cpu\":%d}", permille(m->nearTicks, m->ticks), m->cpu);
+        at = put(out, at, size, ",\"near\":%d,\"cpu\":%d", permille(m->nearTicks, m->ticks), m->cpu);
+        /* v2 (part M2): attribution, behind v1's keys (v1's keys, their order and meaning unchanged) */
+        at = put(out, at, size, ",\"do\":%d,\"dm\":%d", m->dmg[MS_DM] + m->dmg[MS_DK] + m->dmg[MS_D2] + m->dmg[MS_DU] +
+                 m->dmg[MS_DX], m->dmg[MS_DM]);
+        at = put(out, at, size, ",\"dk\":%d,\"d2\":%d", m->dmg[MS_DK], m->dmg[MS_D2]);
+        at = put(out, at, size, ",\"du\":%d,\"dx\":%d", m->dmg[MS_DU], m->dmg[MS_DX]);
+        at = put(out, at, size, ",\"hl\":%d,\"hh\":%d", m->hl, m->hh);
+        at = put(out, at, size, ",\"mc\":%d,\"kd\":%d", m->mc, m->kd);
+        at = put(out, at, size, ",\"gg\":%d,\"zc\":%d", m->gg, m->zc);
+        at = put(out, at, size, ",\"ev\":%d,\"tb\":%d", m->ev, m->tb);
+        at = put(out, at, size, ",\"cw\":%d,\"cl\":%d", m->cw, m->cl);
+        at = put(out, at, size, ",\"rm\":%d}", m->rm, 0);
     }
     if (at < 0 || at + 3 > size) {
         return -1;
@@ -367,6 +633,33 @@ void Bt3MatchStats_HostBlank(void) {
            (unsigned)(h >> 32), (unsigned)h, n,
            sEnv == 2 ? " -> " : "", sEnv == 2 ? sPath : "", 10);
     printf("bt3: summary json: %s%c", sText, 10);
+    {   /* (M2, testing) the attribution's check: per team the damage its players dealt (do) against what the other
+           team's players lost (di), the part of it with no foe behind it (un: own technique costs / recoils, test
+           hooks, late crashes) and from a teammate (mate); log only, not in the summary */
+        int t, i, sum[2][4];
+        memset(sum, 0, sizeof sum);
+        for (i = 0; i < MS_FIGHTERS; i++) {
+            const MsFighter *m = &sMS.f[i];
+            int tm = Bt3TagTeam_Team(i) & 1, k, d = 0;
+            if (!m->seen) {
+                continue;
+            }
+            for (k = MS_DM; k <= MS_DX; k++) {
+                d += m->dmg[k];
+            }
+            sum[tm][0] += d;
+            sum[tm][1] += m->di;
+            sum[tm][2] += m->un;
+            sum[tm][3] += m->mate;
+            printf("bt3: summary m2: fighter %d (team %d): do %d, di %d, un %d, mate %d%c", i, tm, d, m->di, m->un, m->mate, 10);
+        }
+        for (t = 0; t < 2; t++) {
+            int o = t ^ 1;
+            printf("bt3: summary check: team %d do %d; team %d di %d - un %d - mate %d = %d: difference %d%c", t, sum[t][0], o,
+                   sum[o][1], sum[o][2], sum[o][3], sum[o][1] - sum[o][2] - sum[o][3],
+                   sum[t][0] - (sum[o][1] - sum[o][2] - sum[o][3]), 10);
+        }
+    }
     if (sEnv == 2) {
         FILE *fp = fopen(sPath, "ab");
         if (fp != NULL) {

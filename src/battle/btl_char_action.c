@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 #include "battle/btl_char_action.h"
 #ifdef PORT
@@ -2349,6 +2352,7 @@ static void BtlRevive_Run(BtlActChr *chr) {
                 BtlRevive_Gauges(t, g1);
                 BtlMember_SubBlast(chr, BT3_REVIVE_COST);
                 BtlMember_PortRevive(body, BT3_REVIVE_HEALTH_DIV, BT3_REVIVE_GRANT_KI, BT3_REVIVE_GRANT_BLAST);
+                Bt3MatchStats_Revive(f, t); /* (part 291: the revive done, the reviver's; reads only) */
                 if (BtlRevive_Trace()) {
                     BtlRevive_Gauges(t, g2);
                     printf("bt3: revive: fighter %d's TAUNT ENDED at revive frame %d: fighter %d REVIVED; reviver before %s; revived before %s%c",

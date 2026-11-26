@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "battle/btl_char_flag.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
@@ -567,6 +570,9 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
             BtlChar_SetHeldFlag(winner, 0xC1);
             BtlChar_SetHeldFlag(winner, 0xC3);
             BtlChar_SetHeldFlag(loser, 0xC2);
+#ifdef PORT
+            Bt3MatchStats_Clash(winner, loser); /* (part 291: the beam struggle's winner and loser; reads only) */
+#endif
             if (BtlSuper_IsThrow(winner, cls)) {
                 BtlColl_StartThrow(winner, loser, cls, BtlSuper_GetFlags(winner, cls));
                 BtlChar_SetHeldFlag(winner, 0xA0);
@@ -609,6 +615,7 @@ s32 BtlClash_UpdateA(s32 state, s32 lo, s32 hi, s32 slot) {
                     }
                 }
                 damage = damage * (2 + BtlClash_PortAssistCount(lo, hi)) / 2;
+                Bt3MatchStats_DmgBySlot(winner, cls); /* (part 291: the struggle's winner's technique) */
 #endif
                 BtlMember_Damage(loser, damage, flags);
                 BtlChar_PlayVoice(loser, 0x16);
@@ -707,6 +714,9 @@ s32 BtlClash_UpdateB(s32 state, s32 lo, s32 hi, s32 slot) {
             loser = win == 0 ? chr1 : chr0;
             BtlChar_SetFlag(winner, 0xBF);
             BtlChar_SetFlag(loser, 0xC0);
+#ifdef PORT
+            Bt3MatchStats_Clash(winner, loser); /* (part 291: the clash of blows' winner and loser; reads only) */
+#endif
             BtlChar_PlayVoice(winner, 0x19);
             BtlChar_RaiseFirstClash(winner);
             ChrCam_EndCut(chr0);
@@ -773,6 +783,9 @@ s32 BtlClash_UpdateC(s32 state, s32 lo, s32 hi, s32 slot) {
                 BtlChar_SetFlag(winner, 0xC7);
                 state++;
                 BtlChar_SetFlag(loser, 0xC8);
+#ifdef PORT
+                Bt3MatchStats_Clash(winner, loser); /* (part 291: the chase clash's winner and loser; reads only) */
+#endif
             } else {
                 c->hold--;
                 if (c->hold <= 0) {
@@ -1141,6 +1154,7 @@ static void BtlClash_PortResolveAssists(s32 won, s32 lost, s32 damage, s32 flags
         }
         Bt3TagTeam_FinishAssist(a);
         if (m == lost) {
+            Bt3MatchStats_DmgBySlot(BtlChar_Get(won), BtlAct_GetCurrentClass(BtlChar_Get(won))); /* (part 291: the winner's) */
             BtlClash_PortAssistLoss(a, damage, flags);
         } else {
             BtlAct_Request(chr, 0xB);
@@ -1263,6 +1277,7 @@ void BtlClash_PortCineVictimLeft(s32 m) {
     took = sPortCineHp0[m] - hp;
     extra = took > 0 ? took * sPortCineN[m] / 2 : 0;
     if (extra > 0) {
+        Bt3MatchStats_DmgByLast(m, 0); /* (part 291: the cinematic's extra, its owner's: the last foe that hit m, other) */
         ((s32 (*)(BtlFlagChr *, s32, s32))BtlMember_Damage)(BtlChar_Get(m), extra, 0x1C3 /* exact, no defense / scaling / halving */);
     }
     if (BtlClash_PortAssistTrace()) {
@@ -1310,6 +1325,7 @@ void BtlClash_PortSecondVictimEnd(s32 a, s32 m) {
         BtlFlagChr *chr = BtlChar_Get(a);
         s32 hp0 = BtlCharApi_GetHp(chr->objId);
         if (took > 0) {
+            Bt3MatchStats_DmgByLast(m, 0); /* (part 291: the second victim's share, the owner of m's cinematic, other) */
             ((s32 (*)(BtlFlagChr *, s32, s32))BtlMember_Damage)(chr, took, 0);
         }
         if (BtlClash_PortAssistTrace()) {

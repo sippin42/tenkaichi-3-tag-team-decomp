@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "battle/btl_act_e.h"
 
 /*
@@ -1430,6 +1433,12 @@ void BtlAct_ClashBlowsHandler(BtlActEChr *chr, s32 phase) {
                     BtlAct_Request(chr, 0xD5);
                 }
                 if (BtlAnim_PassedRatio(chr, 0.5f)) {
+#ifdef PORT
+                    {   /* (part 291: the clash of blows' damage is the winner's, the opponent; other) */
+                        extern s32 BtlOpp_GetPlayer(BtlActEChr *chr);
+                        Bt3MatchStats_DmgByIdx(BtlOpp_GetPlayer(chr), BT3MS_DX);
+                    }
+#endif
                     BtlMember_Damage(chr, BtlOpp_GetClashCountB(chr) * 60, 8);
                     BtlChar_PlayVoice(chr, 0x1A);
                 }
@@ -1626,6 +1635,12 @@ s32 BtlAct_ClashExchangeHandler(BtlActEChr *chr, s32 phase) {
                     BtlAct_Request(chr, 0xD5);
                 }
                 if (BtlAnim_PassedRatio(chr, 0.5f)) {
+#ifdef PORT
+                    {   /* (part 291: the clash of blows' damage is the winner's, the opponent; other) */
+                        extern s32 BtlOpp_GetPlayer(BtlActEChr *chr);
+                        Bt3MatchStats_DmgByIdx(BtlOpp_GetPlayer(chr), BT3MS_DX);
+                    }
+#endif
                     BtlMember_Damage(chr, BtlOpp_GetClashCountB(chr) * 600, 8);
                     BtlChar_PlayVoice(chr, 0x1A);
                 }

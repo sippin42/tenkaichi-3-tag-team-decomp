@@ -1,5 +1,8 @@
 #include "common.h"
 #ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
+#ifdef PORT
 /* Phase 1 sub-step 6b (PHASE1_PLAN.md): who owns a character-change request. The queue (btl_char_ctl_b.c) was
    keyed by the team (offset 0, 0 / 1), which with Tag Team pairs is shared by two fighters; it is keyed by the
    fighter itself (offset 8, 0..3, the same value as the team for fighters 0 / 1), as the throw code's thr.atkSide / defSide
@@ -500,6 +503,9 @@ s32 BtlAct_DraggedDown(BtlActHChr *chr, s32 phase) {
     if (phase == 2) {
         if (BtlChar_TestFlag(chr, 0x1F) || BtlChar_TestFlag(chr, 0xF)) {
             BtlAct_Request(chr, 0xDE);
+#ifdef PORT
+            Bt3MatchStats_DmgByLast(*(s32 *)((u8 *)chr + 8), 1); /* (part 291: the crash is the last foe's) */
+#endif
             BtlMember_Damage(chr, 500, 0);
             BtlCharApi_ShakeCamsNear(&BtlChar_GetPos(chr)->pos, 100.0f, 1000.0f, 5.0f, 0.5f);
             BtlCharApi_RumbleNear(&BtlChar_GetPos(chr)->pos, 100.0f, 1000.0f, 0.8f, 0.2f);

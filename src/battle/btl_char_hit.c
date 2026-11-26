@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "bt3_tagteam.h" /* (part 127: TT_FIGHTER_MAX) */
 #include "battle/btl_char_hit.h"
 #ifdef PORT
@@ -224,6 +227,9 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
     }
     BtlChar_ClearFlag(atk, 0x8A);
     BtlChar_SetHeldFlag(atk, 0x5D);
+#ifdef PORT
+    Bt3MatchStats_Guard(atk, def, (s32)result); /* (part 291: timed guards 2..4, the counter Z 8; reads only) */
+#endif
     switch (result) {
     case 1:
         BtlChar_SetFxBit(atk, 0x22);
@@ -753,6 +759,7 @@ s32 BtlHit_CheckDodge(HitChr *atk, HitChr *def) {
         }
         if (done) {
 #ifdef PORT
+            Bt3MatchStats_Evade(atk, def); /* (part 291: the blow was dodged; reads only) */
             if (Bt3NewMech_Trace()) { /* (testing: every dodge of a war / Dragon Homing blow) */
                 s32 a = BtlAct_GetCurrent(atk);
                 if (BtlHit_PortWarBlow(atk) || (u32)(a - 0x53) <= 4 || (u32)(a - 0x5A) <= 3) {
@@ -1010,6 +1017,7 @@ s32 BtlHit_CheckThrowBreak(HitChr *atk, HitChr *def) {
         BtlChar_PlayVoice(def, 0x11);
 #ifdef PORT
         Bt3Trainer_Contact(BT3T_THROW, atk, def, 1, 0); /* (part 206: the throw break; read only) */
+        Bt3MatchStats_ThrowBreak(atk, def); /* (part 291; reads only) */
 #endif
         return 1;
     }
@@ -1186,6 +1194,7 @@ s32 BtlHit_CheckRush(void) {
                     BtlChar_PlayVoice(b, 0x11);
 #ifdef PORT
                     Bt3Trainer_Contact(BT3T_RUSH, a, b, 1, 0); /* (part 206: the rush technique broken; read only) */
+                    Bt3MatchStats_ThrowBreak(a, b); /* (part 291: the rush technique's catch broken; reads only) */
 #endif
                     continue;
                 }
@@ -1203,6 +1212,7 @@ s32 BtlHit_CheckRush(void) {
                     }
 #ifdef PORT
                     Bt3Trainer_Contact(BT3T_RUSH, a, b, 1, 0); /* (part 206: the rush dodged; read only) */
+                    Bt3MatchStats_Evade(a, b); /* (part 291; reads only) */
 #endif
                     continue;
                 }
@@ -1244,6 +1254,9 @@ s32 BtlHit_CheckRush(void) {
                 if (n1) {
                     BtlChar_SetFlag(b, 0x77);
                 }
+#ifdef PORT
+                Bt3MatchStats_Evade(a, b); /* (part 291: the rush avoided by a dodge counter; reads only) */
+#endif
                 switch (b->unkE0C) {
                 case 0:
                     BtlChar_SetFlag(b, 0xDE);
@@ -1446,6 +1459,9 @@ void BtlHit_TestHit(HitChr *chr) {
                 BtlChar_SetHeldFlag(chr, 0x5C);
             } else if (BtlHit_CheckGuard(chr, opp, &full)) {
                 if (full) {
+#ifdef PORT
+                    Bt3MatchStats_DmgBy(chr, BT3MS_BYACT); /* (part 291: the striker's guard chip) */
+#endif
                     BtlMember_Damage(opp, BtlAtk_GetGuardDamage(chr), 0xC);
                 }
             } else if (!BtlHit_CheckThrowBreak(chr, opp)) {
@@ -1537,6 +1553,7 @@ static void BtlHit_PortApplyArea(HitChr *atk) {
         }
         if (BtlHit_CheckGuard(atk, def, &full)) {
             if (full) {
+                Bt3MatchStats_DmgBy(atk, BT3MS_BYACT); /* (part 291: the wave owner's guard chip) */
                 BtlMember_Damage(def, BtlAtk_GetGuardDamage(atk), 0xC);
             }
             continue;
@@ -1696,6 +1713,9 @@ void BtlHit_ApplyHit(HitChr *atk) {
         BtlChar_SetHeldFlag(atk, 0x5C);
         return;
     }
+#ifdef PORT
+    Bt3MatchStats_Blow(atk, def); /* (part 291: the blow connected; light / heavy; reads only) */
+#endif
     if (react == 0x14) {
         if (BtlParam_GetFlags(atk) & 0x200) {
             react = 0x25;
@@ -1881,6 +1901,9 @@ void BtlHit_ApplyHit(HitChr *atk) {
             type = 0x200000 + atk->unkE0C;
             break;
         }
+#ifdef PORT
+        Bt3MatchStats_DmgBy(atk, BT3MS_BYACT); /* (part 291: the striker's) */
+#endif
         BtlMember_Damage(def, dmg, type);
         break;
     }

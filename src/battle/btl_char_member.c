@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "battle/btl_char_member.h"
 #ifdef PORT
 #include "bt3_trainer.h" /* (part 213: a training scenario's rules, Bt3Trainer_Rule; the game's own test without one) */
@@ -398,6 +401,9 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
     s32 before = g->health;
     s32 health;
 
+#ifdef PORT
+    Bt3MatchStats_DmgEnter(chr); /* (part 291: the match summary takes this damage's owner, set by the caller; reads only) */
+#endif
     if (!(flags & BTL_DMG_NO_HALVE)) {
         if (BtlAnim_GetFlags(BtlAnim_GetId(chr)) & 0x800) {
             amount /= 2;
@@ -516,6 +522,7 @@ s32 BtlMember_Damage(BtlMemberChr *chr, s32 amount, s32 flags) {
         health = 0;
     }
 #ifdef PORT
+    Bt3MatchStats_DmgExit(chr, before - health); /* (part 291: the health it lost, to its owner; reads only) */
     {   /* BT3_TRACE_DMG=1 (testing, part 164): every damage taken, by fighter: amount, health before / after, flags */
         extern char *getenv(const char *);
         extern int printf(const char *, ...);
@@ -849,11 +856,17 @@ void BtlMembers_UpdateQueuedDamage(void) {
         other = BtlChar_Get(BtlOpp_GetPlayer(chr));
         if (BtlAnim_TestAttr(chr, 0x200000000)) {
             if (chr->queue.hits >= 2) {
+#ifdef PORT
+                Bt3MatchStats_DmgBy(chr, BT3MS_BYACT); /* (part 291: the thrower's) */
+#endif
                 BtlMember_Damage(other, chr->queue.perHit, chr->queue.flags);
                 chr->queue.total -= chr->queue.perHit;
                 BtlChar_Vibrate(chr, 1.0f, 0.1f);
                 BtlChar_Vibrate(other, 1.0f, 0.1f);
             } else {
+#ifdef PORT
+                Bt3MatchStats_DmgBy(chr, BT3MS_BYACT); /* (part 291: the thrower's) */
+#endif
                 BtlMember_Damage(other, chr->queue.total, chr->queue.flags);
                 chr->queue.total = 0;
                 BtlChar_Vibrate(chr, 1.0f, 0.3f);
@@ -894,6 +907,9 @@ void BtlMembers_UpdateQueuedDamage(void) {
                 } else {
                     flags |= BTL_DMG_NO_DEFENSE | BTL_DMG_EXACT | BTL_DMG_NO_HIT;
                 }
+#ifdef PORT
+                Bt3MatchStats_DmgBy(chr, BT3MS_BYACT); /* (part 291: the drainer's) */
+#endif
                 lost = BtlMember_Damage(other, amount, flags);
                 if (!BtlChar_TestFlag(chr, 0x13C)) {
                     BtlMember_AddHealth(chr, lost);
@@ -920,6 +936,9 @@ void BtlMembers_UpdateQueuedDamage(void) {
         }
         if (BtlChar_TestFlag(chr, 0x8C)) {
             if (chr->queue.total > 0) {
+#ifdef PORT
+                Bt3MatchStats_DmgBy(chr, BT3MS_BYACT); /* (part 291: the thrower's) */
+#endif
                 BtlMember_Damage(other, chr->queue.total, chr->queue.flags);
             }
             chr->queue.unk0 = 0;

@@ -1,4 +1,7 @@
 #include "common.h"
+#ifdef PORT
+#include "bt3_matchstats.h" /* (part 291: the match summary's attribution hooks, read only) */
+#endif
 #include "battle/btl_char_coll.h"
 #ifdef PORT
 #include "bt3_tagteam.h"
@@ -431,6 +434,9 @@ s32 BtlColl_GuardBlast(BtlCollChr *chr, BtlCollHit *hit) {
         return 0;
     }
     BtlChar_SetFlag(chr, 0x66);
+#ifdef PORT
+    Bt3MatchStats_DmgBy(BtlChar_Get(hit->atk->side), BT3MS_DK); /* (part 291: the ki blast shooter's guard chip) */
+#endif
     BtlMember_Damage(chr, dmg, 0xC);
     switch (BtlKiBlast_GetTypeOfHit(hit)) {
     case 2:
@@ -483,6 +489,9 @@ s32 BtlColl_GuardStrike(BtlCollChr *chr, BtlCollHit *hit) {
         return 0;
     }
     BtlChar_SetFlag(chr, 0x66);
+#ifdef PORT
+    Bt3MatchStats_DmgBySlot(atk, slot); /* (part 291: the skill user's guard chip) */
+#endif
     BtlMember_Damage(chr, dmg, 0xC);
     time = 0.2f;
     BtlColl_PlayHitSound(NULL, hit, BtlSkill_GetHitSound(atk, slot));
@@ -559,6 +568,9 @@ s32 BtlColl_GuardRush(BtlCollChr *chr, BtlCollHit *hit) {
         BtlChar_SetFlag(chr, 0x67);
         break;
     }
+#ifdef PORT
+    Bt3MatchStats_DmgBySlot(atk, slot); /* (part 291: the technique user's guard chip) */
+#endif
     BtlMember_Damage(chr, BtlSuper_GetDamage(atk, slot, 1, 0), 0xC);
     BtlColl_PlayHitSound(NULL, hit, BtlSuper_GetHitSound(atk, slot, alt));
     if (alt) {
@@ -697,6 +709,9 @@ s32 BtlColl_HitByBlast(BtlCollChr *chr, BtlCollHit *hit) {
         dmg /= hit->atk->hits;
     }
     time = 0.1f;
+#ifdef PORT
+    Bt3MatchStats_DmgBy(atk, BT3MS_DK); /* (part 291: the ki blast shooter's) */
+#endif
     BtlMember_Damage(chr, dmg, 0);
     ChrCam_AddShake(chr, 3.0f, time);
     BtlChar_Vibrate(chr, 1.0f, time);
@@ -794,6 +809,9 @@ s32 BtlColl_HitByStrike(BtlCollChr *chr, BtlCollHit *hit) {
         fl = 0x400000;
         break;
     }
+#ifdef PORT
+    Bt3MatchStats_DmgBySlot(atk, slot); /* (part 291: the skill user's) */
+#endif
     BtlMember_Damage(chr, dmg, fl);
     ChrCam_AddShake(chr, 3.0f, 0.2f);
     BtlChar_Vibrate(chr, 1.0f, 0.2f);
@@ -849,6 +867,9 @@ void BtlColl_ApplyRushHit(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit, s32
         fl = 0x2000100;
         break;
     }
+#ifdef PORT
+    Bt3MatchStats_DmgBySlot(atk, slot); /* (part 291: the technique user's) */
+#endif
     BtlMember_Damage(chr, dmg, fl);
     BtlCharApi_ShakeCamsNear(&hit->pos, 100.0f, 1500.0f, 5.0f, 0.3f);
     BtlCharApi_RumbleNear(&hit->pos, 100.0f, 1000.0f, 1.0f, 0.3f);
@@ -913,6 +934,9 @@ void BtlColl_ApplyRushNoFlinch(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit
         fl = 0x2000100;
         break;
     }
+#ifdef PORT
+    Bt3MatchStats_DmgBySlot(atk, slot); /* (part 291: the technique user's) */
+#endif
     BtlMember_Damage(chr, dmg, fl);
     n = BtlSuper_GetRecoilDamage(atk, slot);
     if (n > 0) {
@@ -1209,6 +1233,9 @@ s32 BtlColl_TryDodge(s32 objId, BtlCollHit *hit) {
         BtlChar_SetFlag(chr, 0x75);
         break;
     }
+#ifdef PORT
+    Bt3MatchStats_Evade(atk, chr); /* (part 291: the power was dodged; reads only) */
+#endif
     BtlChar_PlayVoice(chr, 0x1F);
     if (rush) {
         if (!BtlChar_TestFlag(chr, 0x80)) {
@@ -1661,12 +1688,21 @@ void BtlColl_UpdateGround(BtlCollChr *chr) {
         BtlChar_ClearFlag(chr, 0xF);
         if (BtlChar_TestFlag(chr, 0xA)) {
             if (obj->work->hitFlags & 0x80) {
+#ifdef PORT
+                Bt3MatchStats_DmgByLast(*(s32 *)((u8 *)chr + 8), 1); /* (part 291: the crash is the last foe's) */
+#endif
                 BtlMember_Damage(chr, 200, 0);
             }
             if (obj->work->hitFlags & 0x100) {
+#ifdef PORT
+                Bt3MatchStats_DmgByLast(*(s32 *)((u8 *)chr + 8), 1); /* (part 291) */
+#endif
                 BtlMember_Damage(chr, 600, 0);
             }
             if (obj->work->hitFlags & 0x200) {
+#ifdef PORT
+                Bt3MatchStats_DmgByLast(*(s32 *)((u8 *)chr + 8), 1); /* (part 291) */
+#endif
                 BtlMember_Damage(chr, 1000, 0);
             }
         }
