@@ -20,6 +20,7 @@
  *      (Android 19, Dr. Gero, Cell 1st / 2nd form, Babidi; btl_char_member.c BtlMembers_UpdateQueuedDamage).
  *  10. (part 292) an armoured fighter in that state pays no ki (2000) for a hit its armour absorbs (btl_char_hit.c
  *      BtlHit_ApplyHit).
+ *  11. (part 292) an uncharged ki blast does not move a giant (btl_char_coll_b.c BtlColl_HitByBlast).
  * Off: every caller takes the original path. This file's statics are game state (port/tools/make_state.py PORT_STATE).
  * Presentation never reads or writes them. */
 #include "bt3_newmech.h"
@@ -307,6 +308,20 @@ int Bt3NewMech_KiShield(void *victim) {
         return 0;
     }
     return BtlChar_TestFlag(victim, 0xBE) != 0;
+}
+
+/* Mechanic 11 (part 292, the user's balance point 4): a giant -- the character parameter's size class +0x02 = 4, the
+   game's own "giant" mark (exempt from throws and rushes): the 8 Great Apes, Wheelo, Slug Giant, Janemba, Hildegarn,
+   Super Baby Great Ape and Pilaf Machine Fusion -- is not moved by an uncharged ki blast (kinds 0, 4, 8: a plain
+   Triangle). The blast hits as the game's own "no flinch" skill makes every blast hit (fighter +0xE18, reaction 2):
+   damage kept, no push, no reaction, in any state. Charged ki blasts (kinds 1..3, 5..7, 9..11), the action-0x95 blast
+   (kind 12), Blasts, supers and melee: unchanged. 1 when that applies; 0 when off. */
+int Bt3NewMech_GiantBlastNoFlinch(void *victim, int kind) {
+    extern int BtlParam_GetUnk2(void *chr);
+    if (!sRules.on || victim == 0 || (kind != 0 && kind != 4 && kind != 8)) {
+        return 0;
+    }
+    return BtlParam_GetUnk2(victim) == 4;
 }
 
 int Bt3NewMech_Trace(void) {

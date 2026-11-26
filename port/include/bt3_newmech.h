@@ -55,6 +55,8 @@ int Bt3NewMech_ArmorCut(void *def);         /* mechanic 8 (part 292): armour lev
                                                bit (0 or 1; 0 when off) */
 int Bt3NewMech_KiShield(void *victim);      /* mechanics 9 / 10 (part 292): 1 when that fighter, in the ki-exhausted
                                                state (flag 0xBE), must lose no ki to an opponent (0 when off) */
+int Bt3NewMech_GiantBlastNoFlinch(void *victim, int kind); /* mechanic 11 (part 292): 1 when an uncharged ki blast of
+                                               that kind must not move that giant victim (0 when off) */
 
 /* Part 94, the ally revive (its OWN option, not under "New mechanics": ROADMAP_NEXT §1 "its own way to switch it off").
    Settings: revive=1 (default) / 0; BT3_REVIVE=0 / 1 overrides it for one run (tests). Taken once per fight with the

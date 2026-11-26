@@ -18,6 +18,7 @@
    owner's softlock (Goku (Early)'s ultimate on Freezer as fighter 3). With Tag Team off: the team, as before. */
 extern int Bt3TagTeam_Enabled(void);
 #define BTLCOLL_WHO(c) (Bt3TagTeam_Enabled() ? (c)->unk8 : (c)->side)
+extern int Bt3NewMech_GiantBlastNoFlinch(void *victim, int kind); /* (part 292, bt3_newmech.c) */
 #else
 #define BTLCOLL_PAIR(a, b)
 #define BTLCOLL_WHO(c) ((c)->side)
@@ -628,6 +629,12 @@ s32 BtlColl_HitByBlast(BtlCollChr *chr, BtlCollHit *hit) {
     front = BtlColl_IsFacing(chr, yaw);
     if (chr->noFlinch > 0) {
         react = BTL_REACT_NOFLINCH;
+#ifdef PORT
+    } else if (Bt3NewMech_GiantBlastNoFlinch(chr, hit->atk->kind)) {
+        /* (part 292, New mechanics, the user's balance point 4: an uncharged ki blast -- kinds 0, 4, 8 -- does not move a giant,
+           parameter size class 4; as the game's own no-flinch skill above: damage kept, no push or reaction; off: as before) */
+        react = BTL_REACT_NOFLINCH;
+#endif
     } else if ((stFlags & 0x4000) || BtlAct_GetCurrent(chr) == 0xDF) {
         react = BtlKiBlast_GetReactS4000OfHit(hit);
     } else if (stFlags & 0x800) {
@@ -681,6 +688,19 @@ s32 BtlColl_HitByBlast(BtlCollChr *chr, BtlCollHit *hit) {
             react = BtlKiBlast_GetReactOfHit(hit);
         }
     }
+#ifdef PORT
+    {   /* (part 292, BT3_TRACE_NEWMECH: each ki blast that hits a giant, size class 4) */
+        extern int Bt3NewMech_Trace(void);
+        extern s32 BtlParam_GetUnk2(BtlCollChr *chr);
+        if (Bt3NewMech_Trace() && BtlParam_GetUnk2(chr) == 4) {
+            extern int printf(const char *, ...);
+            extern s32 BtlChar_GetFrame(void);
+            printf("bt3: newmech: ki blast kind %d of fighter %d hits giant %d (state flags 0x%X): %s, fight frame %d%c",
+                   (int)hit->atk->kind, (int)hit->atk->side, (int)chr->unk8, (unsigned)stFlags,
+                   react == BTL_REACT_NOFLINCH ? "no flinch" : "MOVED (reaction)", (int)BtlChar_GetFrame(), 10);
+        }
+    }
+#endif
     if (react == BTL_REACT_NOFLINCH) {
         BtlCollReact *g = &chr->react;
 
