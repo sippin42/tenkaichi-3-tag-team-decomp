@@ -1797,3 +1797,69 @@ s32 BtlParam_GetMaxPowerDrain(BtlTechChr *chr) {
     }
     return 30000 / (s32)(t * 30.0f);
 }
+
+#ifdef PORT
+/* (part 292) Parameter +0x10 as the character's data has it: without the lone fighter's ARMOR bit that
+   BtlParam_GetFlags adds (part 76). For New mechanics' armour rule (port/src/bt3_newmech.c Bt3NewMech_ArmorCut). */
+u32 BtlParam_PortDataFlags(BtlTechChr *chr) {
+    return BtlChar_GetObj(chr)->param->flags;
+}
+
+/* BT3_TEST_ARMORDUMP=1|2 (testing, part 292; read only): at fight frame 30 each fighter prints its character's armour
+   data once: the parameter words (+0x00, +0x02, +0x10, +0x14, +0x18; +0x2C / +0x3C the ki-exhausted goal / rate), the
+   abilities the armour levels read (0x45, 0x46, 0x47, 0x70), every attack record (id: flags, armour-break byte +0x2C,
+   throw drains +0x0C / +0x0E) and the 13 ki blast records (flags, type, reaction, push, hits). =2: the program ends once
+   every fighter has printed (a data dump of 4 characters per run). Nothing is written. */
+void BtlTech_PortArmorDump(BtlTechChr *chr) {
+    extern char *getenv(const char *);
+    extern int atoi(const char *);
+    extern int printf(const char *, ...);
+    extern void exit(int);
+    extern s32 BtlChar_GetFrame(void);
+    extern s32 BtlChar_GetCount(void);
+    extern s32 BtlKiBlast_GetFlagsOf(BtlTechChr *chr, u32 kind);
+    extern s32 BtlKiBlast_GetTypeOf(BtlTechChr *chr, u32 kind);
+    extern s32 BtlKiBlast_GetReactOf(BtlTechChr *chr, u32 kind);
+    extern f32 BtlKiBlast_GetPushOf(BtlTechChr *chr, u32 kind);
+    extern s32 BtlKiBlast_GetHitsOf(BtlTechChr *chr, u32 kind);
+    static s32 mode = -1, done;
+    s32 me = *(s32 *)((u8 *)chr + 8), i;
+    BtlParam *p;
+    BtlAtkRecord *a;
+    char line[1200];
+    s32 n;
+
+    if (mode < 0) {
+        mode = getenv("BT3_TEST_ARMORDUMP") != NULL ? atoi(getenv("BT3_TEST_ARMORDUMP")) : 0;
+    }
+    if (mode <= 0 || me < 0 || me >= 31 || (done >> me) & 1 || BtlChar_GetFrame() != 30) {
+        return;
+    }
+    done |= 1 << me;
+    p = BtlChar_GetObj(chr)->param;
+    a = BtlChar_GetObj(chr)->atk;
+    printf("armordump: fighter %d chara %d unk0 0x%X unk2 %d flags 0x%X flags2 0x%X flags3 0x%X kiGoal %d kiRecover %d ab45 %d ab46 %d ab47 %d ab70 %d%c",
+           (int)me, (int)BtlMember_GetActive(chr)->chara, (unsigned)p->unk0, (int)p->unk2, (unsigned)p->flags, (unsigned)p->flags2,
+           (unsigned)p->flags3, (int)p->kiRecoverGoal, (int)p->kiRecover, (int)BtlMember_HasAbility(chr, 0x45),
+           (int)BtlMember_HasAbility(chr, 0x46), (int)BtlMember_HasAbility(chr, 0x47), (int)BtlMember_HasAbility(chr, 0x70), 10);
+    for (i = 0; i < BTL_ATK_COUNT; i += 8) {
+        s32 j;
+        n = 0;
+        for (j = i; j < i + 8 && j < BTL_ATK_COUNT; j++) {
+            extern int sprintf(char *, const char *, ...);
+            n += sprintf(line + n, " %02X:%X:%d:%d:%d:%d", (unsigned)j, (unsigned)a[j].flags, (int)a[j].armorIgnore, (int)a[j].throwC,
+                         (int)a[j].throwE, (int)a[j].damage);
+        }
+        printf("armordump: fighter %d atk%s%c", (int)me, line, 10);
+    }
+    for (i = 0; i < 13; i++) {
+        printf("armordump: fighter %d kiblast %d flags 0x%X type %d react %d push %d hits %d%c", (int)me, (int)i,
+               (unsigned)BtlKiBlast_GetFlagsOf(chr, i), (int)BtlKiBlast_GetTypeOf(chr, i), (int)BtlKiBlast_GetReactOf(chr, i),
+               (int)BtlKiBlast_GetPushOf(chr, i), (int)BtlKiBlast_GetHitsOf(chr, i), 10);
+    }
+    if (mode == 2 && done == (1 << BtlChar_GetCount()) - 1) {
+        printf("armordump: done%c", 10);
+        exit(0);
+    }
+}
+#endif

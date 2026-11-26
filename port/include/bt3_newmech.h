@@ -51,6 +51,8 @@ int Bt3NewMech_Trace(void);                 /* BT3_TRACE_NEWMECH=1 (testing) */
 int Bt3NewMech_FreshAfterFreeze(void);      /* mechanic 7 (part 107) */
 int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical move takes the post-hit wind-up, given
                                                the fighter's +0xFF0 countdown (the original: countdown > 0) */
+int Bt3NewMech_ArmorCut(void *def);         /* mechanic 8 (part 292): armour levels taken from that victim's own ARMOR
+                                               bit (0 or 1; 0 when off) */
 
 /* Part 94, the ally revive (its OWN option, not under "New mechanics": ROADMAP_NEXT §1 "its own way to switch it off").
    Settings: revive=1 (default) / 0; BT3_REVIVE=0 / 1 overrides it for one run (tests). Taken once per fight with the

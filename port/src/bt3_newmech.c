@@ -271,6 +271,23 @@ int Bt3NewMech_GroundThrowRise(void *chr, int throws) {
     return 1;
 }
 
+/* Mechanic 8 (part 292, the user's balance point 1, NEWMECH_BALANCE_RECON.md): the character's passive armour. A melee
+   hit whose attack record is "armourable" (flag 4: the same 30 attack ids for every character) does not make its victim
+   flinch when the armour level (btl_char_hit.c BtlHit_ApplyHit) is above 0: +1 for the victim's ARMOR bit (parameter
+   word +0x10 bit 4: Legendary Broly and the 13 armoured giants), minus the attack's armour-break byte (+0x2C: 0 for 101
+   characters, Goku (Early) included; 1..3 for the rest, e.g. 1 for Goku (End) Super Saiyan 3), +/- the other terms (bit
+   8 = a light character, temporary skills, abilities). On: the ARMOR bit of the character's own data counts 0 instead
+   of 1, so an attack of break 0 (Goku (Early)'s, the user's yardstick) moves every armoured character; the lone
+   fighter's armour of a 1 vs 2 (its -10, part 76) and the skills' and abilities' levels are unchanged. Returns the
+   levels to take away from the victim's armour (0 or 1); also read by the AI's armour test (btl_capi_b.c). */
+int Bt3NewMech_ArmorCut(void *def) {
+    extern unsigned BtlParam_PortDataFlags(void *chr);
+    if (!sRules.on || def == 0) {
+        return 0;
+    }
+    return (BtlParam_PortDataFlags(def) & 4) != 0;
+}
+
 int Bt3NewMech_Trace(void) {
     static int on = -1;
     if (on < 0) {

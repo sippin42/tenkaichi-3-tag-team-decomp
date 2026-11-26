@@ -1691,6 +1691,18 @@ void BtlHit_ApplyHit(HitChr *atk) {
                 }
             }
         }
+        {   /* (part 292, New mechanics' armour rule, the user's balance point 1: the victim's own ARMOR bit counts 0, so an
+               attack of armour-break 0 -- Goku (Early)'s, the yardstick -- moves every armoured character; off: 0) */
+            s32 cut = Bt3NewMech_ArmorCut(def);
+            lvl -= cut;
+            if (Bt3NewMech_Trace() && (af & 4) && (BtlParam_GetFlags(def) & 4)) { /* BT3_TRACE_NEWMECH: each such hit */
+                extern int printf(const char *, ...);
+                printf("bt3: newmech: armour: fighter %d hits %d, attack 0x%X (break %d), armour level %d (cut %d), ki %d: %s, fight frame %d%c",
+                       (int)atk->side, (int)atk->status.target, (int)kind, (int)BtlAtk_GetUnk2C(atk), (int)lvl, (int)cut,
+                       (int)BtlMember_GetActiveGauge(def)->ki, lvl > 0 ? "ABSORBED (no flinch)" : "moved",
+                       (int)BtlChar_GetFrame(), 10);
+            }
+        }
 #endif
         if (lvl > 0 && (af & 4)) {
             react = 2;

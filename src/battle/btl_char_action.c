@@ -1074,6 +1074,8 @@ void BtlAct_CheckForced(BtlActChr *chr) {
     {   /* BT3_TEST_ACTION=<fighter> BT3_TEST_ACTION_ID=<action, decimal> BT3_TEST_ACTION_EVERY=<n> (testing): that action
            is requested every n frames of the fight (e.g. 66 = 0x42, the counter wave) */
         extern s32 BtlChar_GetFrame(void);
+        extern void BtlTech_PortArmorDump(void *chr); /* (part 292, BT3_TEST_ARMORDUMP: a read-only data dump) */
+        BtlTech_PortArmorDump(chr);
         static s32 ta = -2, tid, tev;
         if (ta == -2) {
             ta = getenv("BT3_TEST_ACTION") != NULL ? atoi(getenv("BT3_TEST_ACTION")) : -1;
