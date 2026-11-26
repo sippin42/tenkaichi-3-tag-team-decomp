@@ -147,6 +147,10 @@ int __wrap_main(int argc, char **argv) {
         extern int Match_SignTest(void);
         return Match_SignTest();
     }
+    if (getenv("BT3_LOGIN") != NULL) { /* (part 295) only the Tag Team sign-in on the console (gs/net_login.c): login, status, logout */
+        extern int Port_Login_Tool(void);
+        return Port_Login_Tool();
+    }
     if (getenv("BT3_CRASH_TEST") != NULL) { /* testing the crash report */
         *(volatile int *)(uintptr_t)8 = 0;
     }
@@ -330,6 +334,10 @@ int __wrap_main(int argc, char **argv) {
     if (getenv("BT3_SIGN_TEST") != NULL) { /* testing the build key's signature (gs/net_match.c): prints and ends */
         extern int Match_SignTest(void);
         return Match_SignTest();
+    }
+    if (getenv("BT3_LOGIN") != NULL) { /* (part 295) only the Tag Team sign-in on the console (gs/net_login.c): login, status, logout */
+        extern int Port_Login_Tool(void);
+        return Port_Login_Tool();
     }
     pthread_attr_init(&attr);
     pthread_attr_setstack(&attr, (void *)(uintptr_t)STACK_BASE, STACK_SIZE);

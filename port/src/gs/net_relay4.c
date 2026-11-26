@@ -8,7 +8,7 @@
  * passes on to BTLeague.
  *
  * Asked for with BT3_NET_PEERS=4 + BT3_NET_SESSION=1 + BT3_LOBBY=create | join:<code> (+ BT3_TT_TOKEN, the player's Tag
- * Team session token; BT3_RELAY_URL another meeting point, default below; BT3_STUN_SERVERS=host:port[,host:port] the STUN
+ * Team session token, for test copies; without it, part 295: the game's own sign-in, gs/net_login.c; BT3_RELAY_URL another meeting point, default below; BT3_STUN_SERVERS=host:port[,host:port] the STUN
  * servers to ask, by default Cloudflare's (stun.cloudflare.com:3478 and :53; set and empty: none); BT3_NET_PORT this copy's UDP port, default any). Without them nothing here runs.
  *
  *  1. The control channel: a WebSocket (text JSON, one message a frame) to the Worker. Windows: the system's WinHTTP
@@ -56,6 +56,7 @@
 #include "../../third_party/monocypher/monocypher.h"
 #include "../port_release.h"
 #include "net_relay4.h"
+#include "net_login.h"
 
 #define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
 #define STUN_DEFAULT "stun.cloudflare.com:3478,stun.cloudflare.com:53" /* (the code lobby's default, the owner's decision of 2026-11-26) */
@@ -918,7 +919,7 @@ static unsigned parse_peers(const char *s, const JTok *t, int arr) {
 
 static const char *err_text(const char *code) {
     static const struct { const char *code, *text; } k[] = {
-        {"bad_session", "the Tag Team session token (BT3_TT_TOKEN) is not valid, has expired or was revoked: get a new one"},
+        {"bad_session", "the Tag Team session token (BT3_TT_TOKEN, or the game's own sign-in) is not valid, has expired or was revoked: get a new one"},
         {"banned", "this account is banned"},
         {"version_mismatch", "the lobby's creator has another version of the game"},
         {"disc_mismatch", "the lobby's creator has other game data (another disc image or mods): all 4 need the same"},
@@ -1702,6 +1703,14 @@ static void links_send(unsigned mask) {
     r_send(msg);
 }
 
+/* (part 295) the sign-in's waits: the window alive, the banner the sign-in asks for (the code to approve) */
+static char sLoginToken[4200];
+static void login_wait(const char *banner) {
+    Port_UiBanner(banner, 0);
+    Gs_HoldFrame();
+    SDL_Delay(20);
+}
+
 static int parse_url(const char *url, WsUrl *u) {
     const char *p = url, *slash;
     char hostport[300], *colon;
@@ -1763,9 +1772,12 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
         code[5] = '\0';
     }
     if (token == NULL) {
-        fprintf(stderr, "bt3: relay4: BT3_TT_TOKEN is not set: the meeting point needs the player's Tag Team session token (until the game logs in by "
-                        "itself: decomp/wt_p273/tools/relay/client/token.mjs gives one; \"guest\" only on a test meeting point)\n");
-        exit(2);
+        /* (part 295, L1) no BT3_TT_TOKEN: the player's own Tag Team session (gs/net_login.c), saved or signed in now */
+        if (!Port_Login_ForRelay(sLoginToken, sizeof(sLoginToken), login_wait)) {
+            fprintf(stderr, "bt3: relay4: no Tag Team session: the meeting point needs one (sign in, or BT3_TT_TOKEN for a test copy)\n");
+            exit(2);
+        }
+        token = sLoginToken;
     }
     for (i = 0; token[i] != '\0'; i++) {
         char c = token[i];
@@ -1844,6 +1856,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     R.m = SDL_CreateMutex();
     R.slot = -1;
     SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"}}", token, version, fp);
+    Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
             code[0] != '\0' ? "joining lobby" : "creating a lobby", code[0] != '\0' ? code : "", sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, version, fp,
