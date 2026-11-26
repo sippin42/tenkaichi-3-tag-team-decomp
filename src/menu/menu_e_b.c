@@ -695,6 +695,42 @@ static struct {
     s32 trace, frame;             /* BT3_TRACE_SELPAR */
 } sTsPar;
 
+/* (part 285) THE MAP VOTE of the online session (ONLINE_DECISIONS.md "Fondo del selector online = mapa elegido; votación de
+   mapa"; the user, 2026-11-26: "cada uno ve su propio mapa, los 4 jugadores eligen mapa por su cuenta separado a los demás, y
+   después si hay empate en la selección de mapa se elige aleatorio entre esos mapas y sino se elige el más votado"). Only in a
+   session of 4 copies in the session mode (gs/net.c BT3_NET_PEERS=4 + BT3_NET_SESSION=1; Port_NetSession): once the 4 are
+   confirmed, EACH slot has its own map and music select, driven by its own pad (the game's Map / BGM Select: the same movie,
+   chips, names, picture, music list and sounds), and each copy SHOWS only its own player's (gTeamSel->stage mirrors my slot's:
+   the drawing, the stage picture, View 2's stage behind the four). Confirming a stage casts the slot's vote (stage + the
+   music chosen on its music plate; Random is one more option); cancel takes the vote back while the others still vote;
+   cancel on the grid does nothing (online the screen is not left from here). With the 4 votes in: the stage most voted
+   wins, in a tie one of the tied ones is drawn, and Random winning draws one of all the stages offered (the Tag Team list:
+   no 4 / 27; the stages added from outside the disc, ids >= 0x24, are never offered in the session nor voted); the music
+   the same way (Random winning stays the game's own draw at the end). The draws use the game's generator (Rand_Range),
+   which is shared state: slot 0's copy and the others draw the same. Then the winner is shown on every copy for
+   TS_MAP_SHOW frames (its chip, name, picture or View 2 stage, music line and a line saying how it won) and the game's "VS"
+   follows. SHARED state (the same on every copy, made only from the pads; in the selection hash and so in the session's
+   checks): the slots' cursors, states and votes, the result. PRESENTATION (differs between copies by design, as part 191's
+   reels): movie 0's clips and labels, gTeamSel->stage while voting, the stage picture loader, IconWin, the preview music;
+   so the stage phase no longer waits on movie 0's "pad" mark after its first opening (TeamSel_PortMapInput). */
+#define TS_MAP_GRID 0
+#define TS_MAP_BGM 1
+#define TS_MAP_VOTED 2
+#define TS_MAP_SHOW 120 /* frames the winner is shown before the "VS" (2 s) */
+#define TS_MAP_TEXT_MID 226.0f /* the vote's line: its middle, page units (512 x 448): over the stage name's plate */
+static struct {
+    s32 on;                   /* the map vote runs (decided when the 4 are confirmed) */
+    s32 open;                 /* movie 0 accepted input once since the stage select began (the same blank everywhere) */
+    s32 col[TS_V1_QUADS], row[TS_V1_QUADS], stage[TS_V1_QUADS], state[TS_V1_QUADS]; /* each slot's map select */
+    s32 bgmCursor[TS_V1_QUADS], bgm[TS_V1_QUADS];
+    s32 show;                 /* > 0: the winner is shown for these frames more */
+    s32 winStage, winBgm;     /* the result: stage id, music list index */
+    s32 stageVotes, stageTied, stageDrawn; /* the winner's votes, how many options were tied, Random won (drawn of all) */
+    s32 bgmVotes, bgmTied;
+    s32 frame;
+} sTsMap;
+static void TeamSel_PortMapDraw(void);
+
 /* (part 215) VIEW 2 IN THE SELECT (SELECT_SCREEN_RECON.md "Parte 215"; the user, 2026-11-23: "ahora sí con meterlo al
    selector real"). Only where the parallel picks run (the online select: a session of 4 copies, or BT3_SEL_PAR's local
    test); the Tag Team menu's own select and every other select are untouched. SELECT (this player's own pad: his slot
@@ -838,6 +874,7 @@ static void TeamSel_PortV1Init(void) {
 
     memset(&sTsV1, 0, sizeof(sTsV1));
     memset(&sTsPar, 0, sizeof(sTsPar));
+    memset(&sTsMap, 0, sizeof(sTsMap)); /* (part 285) */
     TeamSel_PortV2End(); /* (part 215: nothing of an earlier select's View 2 can be up here; to be sure) */
     memset(&sTsV2, 0, sizeof(sTsV2));
     sTsV1.trace = TeamSel_PortV1Env("BT3_TRACE_SELV1", 0);
@@ -995,6 +1032,7 @@ static void TeamSel_PortV1Term(void) {
     }
     memset(&sTsV1, 0, sizeof(sTsV1));
     memset(&sTsPar, 0, sizeof(sTsPar));
+    memset(&sTsMap, 0, sizeof(sTsMap)); /* (part 285) */
 }
 
 /* TeamSel_Run, in place of TeamSel_UpdateFaceLoad: the loader of the 4 portraits. One quadrant at a time, in turn,
@@ -2678,6 +2716,7 @@ void TeamSel_Draw(void) {
             Ps_Button(1, 500.0f - (w > 0.0f ? w : 0.0f) - 10.0f, mid, 13.0f);
         }
     }
+    TeamSel_PortMapDraw(); /* (part 285: how the map vote goes) */
     Port_MenuPage(0);
 #endif
 }
@@ -2971,6 +3010,22 @@ u32 TeamSel_PortParHash(void) {
         v[7] = m->chara ^ (sTsPar.torn[k] << 16); /* (part 243: the battle-damaged costume too) */
         for (n = 0; n < 8; n++) {
             h = (h ^ (u32)v[n]) * 16777619u;
+        }
+    }
+    if (sTsMap.on) { /* (part 285) the map vote: each slot's map select and vote, and the result (shared state) */
+        for (k = 0; k < TS_V1_QUADS; k++) {
+            s32 n;
+            v[0] = sTsMap.col[k];
+            v[1] = sTsMap.row[k];
+            v[2] = sTsMap.stage[k];
+            v[3] = sTsMap.state[k];
+            v[4] = sTsMap.bgmCursor[k];
+            v[5] = sTsMap.bgm[k];
+            v[6] = k == 0 ? sTsMap.show | (sTsMap.open << 16) : 0;
+            v[7] = k == 0 ? sTsMap.winStage ^ (sTsMap.winBgm << 8) : 0;
+            for (n = 0; n < 8; n++) {
+                h = (h ^ (u32)v[n]) * 16777619u;
+            }
         }
     }
     return h;
@@ -3422,6 +3477,25 @@ static void TeamSel_PortParInput(void) {
     printf("bt3: selpar: frame %d: all 4 confirmed (%d %d / %d %d, costumes %d %d / %d %d): on to the stage%c",
            (int)sTsPar.frame, (int)TS_PAR_M(0).chara, (int)TS_PAR_M(2).chara, (int)TS_PAR_M(1).chara, (int)TS_PAR_M(3).chara,
            (int)TS_PAR_M(0).color, (int)TS_PAR_M(2).color, (int)TS_PAR_M(1).color, (int)TS_PAR_M(3).color, 10);
+    {   /* (part 285) the session's map vote: each slot its own map select from the screen's first cursor (the same on every
+           copy: the session reads the tt_ keys as their defaults, Random) */
+        extern int Port_NetSession(void); /* port/src/gs/net.c */
+        if (sTsPar.net && Port_NetSession()) {
+            s32 q;
+            memset(&sTsMap, 0, sizeof(sTsMap));
+            sTsMap.on = 1;
+            for (q = 0; q < TS_V1_QUADS; q++) {
+                sTsMap.col[q] = gTeamSel->stage->col;
+                sTsMap.row[q] = gTeamSel->stage->row;
+                sTsMap.stage[q] = gTeamSel->stage->stage;
+                sTsMap.bgmCursor[q] = gTeamSel->stage->bgm;
+                sTsMap.bgm[q] = gTeamSel->stage->bgm;
+                sTsMap.state[q] = TS_MAP_GRID;
+            }
+            printf("bt3: mapvote: frame %d: each player chooses his own map and music (my slot %d); cursor on stage %d, music %d%c",
+                   (int)sTsPar.frame, (int)sTsPar.me, (int)gTeamSel->stage->stage, (int)gTeamSel->bgmIds[gTeamSel->stage->bgm], 10);
+        }
+    }
 }
 
 /* The stage's cancel (pad 0): back to the teams; slot 0's confirmation undone (pad 0's own), the others stay. */
@@ -3443,6 +3517,325 @@ static void TeamSel_PortParStageBack(void) {
     sTsPar.st[0] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to slot 0's END) */
     TeamSel_PortParTrace(0, "back from the stage: confirmation undone");
 }
+
+/* ---- (part 285) the session's map vote (the notes are over sTsMap) ---- */
+
+/* My slot's map select into the screen's own (what the movie, the picture loader, View 2 and the drawing read). */
+static void TeamSel_PortMapMirror(s32 q) {
+    TeamSelStage *m = gTeamSel->stage;
+
+    m->col = sTsMap.col[q];
+    m->row = sTsMap.row[q];
+    m->stage = sTsMap.stage[q];
+    m->state = sTsMap.state[q] == TS_MAP_BGM ? TEAMSEL_STAGE_BGM : TEAMSEL_STAGE_GRID;
+    m->bgmCursor = sTsMap.bgmCursor[q];
+    m->bgm = sTsMap.bgm[q];
+}
+
+/* A stage a slot may vote for: a stage of the disc or Random (not a locked / empty cell, not a stage added from outside). */
+static s32 TeamSel_PortMapVotable(s32 id) {
+    return id >= 0 && id <= TS_STAGE_RANDOM;
+}
+
+static void TeamSel_PortMapTrace(s32 q, const char *what) {
+    printf("bt3: mapvote: frame %d slot %d %s: stage %d music %d (cell %d) | states %d %d %d %d | hash %08x%c", (int)sTsMap.frame,
+           (int)q, what, (int)sTsMap.stage[q], (int)gTeamSel->bgmIds[sTsMap.bgm[q]], (int)(sTsMap.row[q] * TS_STAGE_COLS + sTsMap.col[q]),
+           (int)sTsMap.state[0], (int)sTsMap.state[1], (int)sTsMap.state[2], (int)sTsMap.state[3], (unsigned)TeamSel_PortParHash(), 10);
+}
+
+/* Slot q's pad on its own map / music select: the game's steps of TeamSel_Input (pad 0's there) on the slot's own cursor;
+   the movie, the picture and the preview music only for my slot. */
+static void TeamSel_PortMapSlot(s32 q) {
+    Pad *pad = TeamSel_PortParPad(q);
+    s32 mine = q == sTsPar.me;
+    s32 *ids = gTeamSel->stageIds;
+
+    switch (sTsMap.state[q]) {
+    case TS_MAP_GRID:
+        if ((pad->gameRepeat & 1) || (pad->gameRepeat & 2)) {
+            if (mine) {
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
+            }
+            if (pad->gameRepeat & 1) {
+                StgGrid_MoveLeft(ids, &sTsMap.col[q], sTsMap.row[q]);
+            } else {
+                StgGrid_MoveRight(ids, &sTsMap.col[q], sTsMap.row[q]);
+            }
+            if (sTsMap.col[q] != TS_STAGE_COLS) {
+                sTsMap.stage[q] = ids[sTsMap.row[q] * TS_STAGE_COLS + sTsMap.col[q]];
+            }
+            if (mine) {
+                TeamSel_PortMapMirror(q);
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+                if (sTsMap.col[q] != TS_STAGE_COLS) {
+                    TeamSel_RequestStage();
+                }
+            }
+            Snd_PlaySe(2, 0);
+        } else if (((pad->gameRepeat & 8) || (pad->gameRepeat & 4)) && sTsMap.col[q] != TS_STAGE_COLS) {
+            s32 up = (pad->gameRepeat & 8) != 0;
+            if (mine) {
+                Flash_GotoLabel(&gTeamSel->flash[0], up ? "fl_reel_down" : "fl_reel_up", 1);
+                gTeamSel->stage->mask = 1;
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
+            }
+            if (up) {
+                StgGrid_MoveUp(ids, &sTsMap.col[q], &sTsMap.row[q], sPortStageRows);
+            } else {
+                StgGrid_MoveDown(ids, &sTsMap.col[q], &sTsMap.row[q], sPortStageRows);
+            }
+            sTsMap.stage[q] = ids[sTsMap.row[q] * TS_STAGE_COLS + sTsMap.col[q]];
+            if (mine) {
+                TeamSel_PortMapMirror(q);
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+                TeamSel_SetStageChips();
+                TeamSel_RequestStage();
+            }
+            Snd_PlaySe(2, up ? 2 : 1);
+        } else if (pad->gamePressed & 0x200) {
+            if (sTsMap.col[q] == TS_STAGE_COLS) { /* the music plate: its list */
+                sTsMap.bgmCursor[q] = sTsMap.bgm[q];
+                sTsMap.state[q] = TS_MAP_BGM;
+                if (mine) {
+                    gTeamSel->stage->mask = 0;
+                    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_ok");
+                    Flash_GotoLabel(&gTeamSel->flash[0], "fl_bgm", 1);
+                    IconWin_SetIcon(1);
+                    TeamSel_PortMapMirror(q);
+                    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_BGM, "fl_on_start");
+                }
+                Snd_PlaySe(1, 1);
+            } else if (TeamSel_PortMapVotable(sTsMap.stage[q])) { /* the vote */
+                sTsMap.state[q] = TS_MAP_VOTED;
+                if (mine) {
+                    gTeamSel->stage->mask = 0;
+                    TeamSel_PortMapMirror(q);
+                    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_ok");
+                }
+                Snd_PlaySe(1, 1);
+                TeamSel_PortMapTrace(q, "votes");
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        }
+        /* (cancel on the grid: nothing; online the screen is not left from here) */
+        break;
+    case TS_MAP_BGM:
+        if (pad->gameRepeat & 8) {
+            if (--sTsMap.bgmCursor[q] < 0) {
+                sTsMap.bgmCursor[q] = gTeamSel->bgmCount - 1;
+            }
+            Snd_PlaySe(1, 0);
+        } else if (pad->gameRepeat & 4) {
+            if (++sTsMap.bgmCursor[q] > gTeamSel->bgmCount - 1) {
+                sTsMap.bgmCursor[q] = 0;
+            }
+            Snd_PlaySe(1, 0);
+        } else if ((pad->gamePressed & 0x200) || (pad->gamePressed & 0x400)) {
+            s32 ok = (pad->gamePressed & 0x200) != 0;
+            if (ok && gTeamSel->bgmIds[sTsMap.bgmCursor[q]] == TS_BGM_LOCKED) {
+                Snd_PlaySe(1, 7);
+                break;
+            }
+            if (ok) {
+                sTsMap.bgm[q] = sTsMap.bgmCursor[q];
+            } else {
+                sTsMap.bgmCursor[q] = sTsMap.bgm[q];
+            }
+            sTsMap.state[q] = TS_MAP_GRID;
+            if (mine) {
+                s32 id = gTeamSel->bgmIds[sTsMap.bgm[q]];
+                Flash_GotoLabel(&gTeamSel->flash[0], "fl_bgm_cansel", 1);
+                IconWin_SetIcon(0);
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_BGM, "fl_off_start");
+                TeamSel_PortMapMirror(q);
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+                if (ok && id != TS_BGM_RANDOM) {
+                    Bgm_Play(PORT_BGM_FILE(id)); /* (my preview of my song only) */
+                }
+            }
+            Snd_PlaySe(1, ok ? 1 : 2);
+            if (ok) {
+                TeamSel_PortMapTrace(q, "chooses music");
+            }
+        }
+        break;
+    case TS_MAP_VOTED:
+        if (pad->gamePressed & 0x400) { /* the vote taken back, while the others still vote */
+            sTsMap.state[q] = TS_MAP_GRID;
+            if (mine) {
+                TeamSel_PortMapMirror(q);
+                TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+            }
+            Snd_PlaySe(1, 2);
+            TeamSel_PortMapTrace(q, "takes the vote back");
+        }
+        break;
+    }
+    if (mine) {
+        TeamSel_PortMapMirror(q); /* (the list cursor and the rest, for the drawing) */
+    }
+}
+
+/* The option most voted among v[0..3]; a tie drawn among the tied ones (in the order of the slots' first votes) with the game's
+   generator. *tied = how many options had the most votes. */
+static s32 TeamSel_PortMapPick(const s32 *v, s32 *votes, s32 *tied) {
+    s32 opt[TS_V1_QUADS], cnt[TS_V1_QUADS], list[TS_V1_QUADS];
+    s32 n = 0, k, j, best = 0, t = 0;
+
+    for (k = 0; k < TS_V1_QUADS; k++) {
+        for (j = 0; j < n && opt[j] != v[k]; j++) {
+        }
+        if (j < n) {
+            cnt[j]++;
+        } else {
+            opt[n] = v[k];
+            cnt[n++] = 1;
+        }
+    }
+    for (j = 0; j < n; j++) {
+        if (cnt[j] > best) {
+            best = cnt[j];
+        }
+    }
+    for (j = 0; j < n; j++) {
+        if (cnt[j] == best) {
+            list[t++] = opt[j];
+        }
+    }
+    *votes = best;
+    *tied = t;
+    return t == 1 ? list[0] : list[Rand_Range(t)];
+}
+
+/* The 4 votes are in: the result, the same on every copy, and every screen goes to the winner. */
+static void TeamSel_PortMapTally(void) {
+    s32 v[TS_V1_QUADS], q, i, cell = -1, bgmId;
+    s32 *ids = gTeamSel->stageIds;
+    TeamSelStage *m = gTeamSel->stage;
+
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        v[q] = sTsMap.stage[q];
+    }
+    sTsMap.winStage = TeamSel_PortMapPick(v, &sTsMap.stageVotes, &sTsMap.stageTied);
+    if (sTsMap.winStage == TS_STAGE_RANDOM) { /* Random won: one of all the stages offered (the game's own draw) */
+        sTsMap.stageDrawn = 1;
+        do {
+            sTsMap.winStage = ids[Rand_Range(gTeamSel->stageCount - 1)];
+        } while (sTsMap.winStage >= TS_STAGE_RANDOM);
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        v[q] = gTeamSel->bgmIds[sTsMap.bgm[q]];
+    }
+    bgmId = TeamSel_PortMapPick(v, &sTsMap.bgmVotes, &sTsMap.bgmTied);
+    sTsMap.winBgm = 0;
+    for (i = 0; i < gTeamSel->bgmCount; i++) {
+        if (gTeamSel->bgmIds[i] == bgmId) {
+            sTsMap.winBgm = i;
+            break;
+        }
+    }
+    for (i = 0; i < gTeamSel->stageCount && i < sPortStageRows * TS_STAGE_COLS; i++) {
+        if (ids[i] == sTsMap.winStage) {
+            cell = i;
+            break;
+        }
+    }
+    sTsMap.show = TS_MAP_SHOW;
+    printf("bt3: mapvote: frame %d: votes stage %d %d %d %d, music %d %d %d %d -> stage %d (%d votes, %d tied%s), music %d (%d votes, "
+           "%d tied) | hash %08x%c", (int)sTsMap.frame, (int)sTsMap.stage[0], (int)sTsMap.stage[1], (int)sTsMap.stage[2],
+           (int)sTsMap.stage[3], (int)gTeamSel->bgmIds[sTsMap.bgm[0]], (int)gTeamSel->bgmIds[sTsMap.bgm[1]],
+           (int)gTeamSel->bgmIds[sTsMap.bgm[2]], (int)gTeamSel->bgmIds[sTsMap.bgm[3]], (int)sTsMap.winStage,
+           (int)sTsMap.stageVotes, (int)sTsMap.stageTied, sTsMap.stageDrawn ? ", Random won: drawn of all" : "",
+           (int)gTeamSel->bgmIds[sTsMap.winBgm], (int)sTsMap.bgmVotes, (int)sTsMap.bgmTied, (unsigned)TeamSel_PortParHash(), 10);
+    /* every screen: the winner's chip, name and picture (View 2: its stage), the music chosen; the same from here on */
+    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
+    if (cell >= 0) {
+        s32 row = m->row;
+        m->col = cell % TS_STAGE_COLS;
+        m->row = cell / TS_STAGE_COLS;
+        if (m->row != row) {
+            TeamSel_SetStageChips();
+        }
+    }
+    m->stage = sTsMap.winStage;
+    m->state = TEAMSEL_STAGE_GRID;
+    m->bgm = sTsMap.winBgm;
+    m->bgmCursor = sTsMap.winBgm;
+    m->mask = 0;
+    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+    TeamSel_RequestStage();
+    Snd_PlaySe(1, 1);
+}
+
+/* TeamSel_Input in the stage select while the map vote runs. Its own gate: movie 0's "pad" mark only for the first opening
+   (until then every copy's movie 0 is the same), then every frame: each slot's pad, the tally, the winner shown, the "VS". */
+static void TeamSel_PortMapInput(void) {
+    s32 q;
+
+    if (!sTsMap.open) {
+        if (!(gTeamSel->flash[0].flags & MFLASH_PAD)) {
+            return;
+        }
+        sTsMap.open = 1;
+    }
+    sTsMap.frame++;
+    if (sTsMap.show > 0) {
+        if (--sTsMap.show == 0) { /* the stage is chosen: the game's "VS", the battle after 60 frames */
+            Flash_GotoLabel(&gTeamSel->flash[0], "fl_vs", 1);
+            IconWin_Close();
+            gTeamSel->faceMask = 0;
+            gTeamSel->flags |= TEAMSEL_DECIDED;
+            gTeamSel->flags |= TEAMSEL_LEAVING;
+            gTeamSel->timer = 0x3C;
+            printf("bt3: mapvote: frame %d: the fight: stage %d, music %d%c", (int)sTsMap.frame, (int)gTeamSel->stage->stage,
+                   (int)gTeamSel->bgmIds[gTeamSel->stage->bgm], 10);
+        }
+        return;
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 silent = gPortSeSilent;
+        if (q != sTsPar.me) {
+            gPortSeSilent = 1; /* (the others' sounds asked for as on their copies, with no volume: part 191) */
+        }
+        TeamSel_PortMapSlot(q);
+        gPortSeSilent = silent;
+    }
+    for (q = 0; q < TS_V1_QUADS && sTsMap.state[q] == TS_MAP_VOTED; q++) {
+    }
+    if (q == TS_V1_QUADS) {
+        TeamSel_PortMapTally();
+    }
+}
+
+/* TeamSel_Draw, last: how the vote goes, under the map's bars, in the select's letters ("Ready", the SELECT hint). Drawing
+   only. */
+static void TeamSel_PortMapDraw(void) {
+    extern int Port_TrLine(const char *original, char *out, int size);
+    extern void PortTt_SelParText(f32 x, f32 mid, const char *s, f32 k, f32 alpha);
+    char line[96], tr[128];
+    const char *tmpl;
+    s32 q, n = 0;
+
+    if (!sTsMap.on || !(gTeamSel->flags & TEAMSEL_STAGE) || (gTeamSel->flags & TEAMSEL_LEAVING) || sTsPar.me < 0) {
+        return;
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        n += sTsMap.state[q] == TS_MAP_VOTED;
+    }
+    if (sTsMap.show > 0) {
+        tmpl = sTsMap.stageTied > 1 ? "Tie: drawn among the most voted" : "Most voted map (%d votes)";
+        if (sTsMap.stageDrawn) {
+            tmpl = sTsMap.stageTied > 1 ? "Tie: Random drawn, then a map" : "Random won: a map drawn";
+        }
+        sprintf(line, Port_TrLine(tmpl, tr, sizeof(tr)) ? tr : tmpl, (int)sTsMap.stageVotes);
+    } else {
+        tmpl = sTsMap.state[sTsPar.me] == TS_MAP_VOTED ? "Vote cast  -  %d / 4 voted" : "Vote for a map  -  %d / 4 voted";
+        sprintf(line, Port_TrLine(tmpl, tr, sizeof(tr)) ? tr : tmpl, (int)n);
+    }
+    Port_MenuPage(3);
+    PortTt_SelParText(256.0f, TS_MAP_TEXT_MID, line, 0.7f, 1.0f);
+}
 #endif
 
 /*
@@ -3462,6 +3855,12 @@ f32 TeamSel_Input(s32 *result) {
     s32 chara;
     s32 idx;
 
+#ifdef PORT
+    if (sTsMap.on && (gTeamSel->flags & TEAMSEL_STAGE)) {
+        TeamSel_PortMapInput(); /* (part 285: the session's map vote; its own gate, see there) */
+        return;
+    }
+#endif
     if (!(gTeamSel->flash[0].flags & MFLASH_PAD)) {
         return;
     }

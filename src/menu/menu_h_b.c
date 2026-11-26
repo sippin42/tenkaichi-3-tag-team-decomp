@@ -2949,6 +2949,15 @@ static void V4_SelEnd(s32 trace) {
     OrbitCam_Term();
     StgFx_Term();
     BtlStage_Term();
+    if (sV4MapOrigSet) {
+        /* (part 285) a fight stage of the map select is swapped in: the viewer's own backdrop back for the scene's end.
+           BtlScene_Term resets every task first, and the stage's tasks made at the start from the backdrop (the scroll
+           sheet, eft_b.c EftStageScroll_Reset) read their data again from the stage file in place: from a fight stage
+           that has no such data (measured: Desert - Night, 32) that was garbage, and the program crashed in
+           Res_RelocateOffsets when View 2 ended (the select's end, on to the fight; since part 218). As the prototype
+           does before its end (V4_MapPutBack). */
+        *res = sV4MapOrig;
+    }
     BtlScene_Term();
     Ot_Term();
     *res = sV4SelResWas;
