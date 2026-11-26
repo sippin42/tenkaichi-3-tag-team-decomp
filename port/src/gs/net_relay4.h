@@ -1,0 +1,40 @@
+/* The session of 4 met at the Tag Team's meeting point (part 289, D3): net_relay4.c. */
+#ifndef NET_RELAY4_H
+#define NET_RELAY4_H
+
+#include <stdint.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <netinet/in.h>
+#endif
+
+enum { T_MESH_PUNCH = 18 }; /* (the mesh's packet types: 13..17 are net.c's) */
+
+/* 1 when this program meets the other 3 at the meeting point: BT3_NET_PEERS=4 and BT3_LOBBY=create or join:<code>.
+   Only the environment is read (safe from any thread, any time). */
+int Relay4_Wanted(void);
+/* 1 once Relay4_Connect has connected this copy (the session of 4 runs through the meeting point). */
+int Relay4_On(void);
+/* The connection (mesh_start, the game's thread, blocking): the lobby, the punching, the 3 links. Fills this copy's UDP
+   socket (bound, non-blocking: the mesh's own from then on), the 4 slots' addresses (this copy's own: its local one)
+   and this copy's slot. `fp` = the gameplay fingerprint (T_FPRINT's). Never returns on a failure: a clear line in the
+   log, the meeting point told, exit(2). */
+void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned long long fp);
+/* mesh_receive: a T_MESH_PUNCH datagram (MAGIC and type already seen) from `from`: checked (session, MAC) and answered. */
+void Relay4_Packet(const uint8_t *pkt, int n, const struct sockaddr_in *from);
+/* mesh_receive, each call: the links' keep-alive (a signed packet a second each way, its echo = the round trip). */
+void Relay4_Tick(void);
+/* The mesh's waits (its greeting loop): ends the program with the meeting point's reason when the session was closed
+   there (another pair's link failed, the host left...). */
+void Relay4_Check(void);
+/* The session cannot begin: `line` in the log, the meeting point told (slot 0 closes, another copy leaves), exit(2). */
+void Relay4_Fail(const char *line);
+/* Port_VBlank (bt3_matchstats.c Bt3MatchStats_HostBlank, host side): a fight's start (slot 0 tells the meeting point)
+   and its result (every copy), each once the game has stood on it 60 live blanks. */
+void Relay4_FightBlank(void);
+/* The program ends (mesh_at_exit): the last result out, then slot 0 closes the session, another copy leaves it.
+   `blank` = the blank it leaves at. */
+void Relay4_AtExit(unsigned blank);
+
+#endif

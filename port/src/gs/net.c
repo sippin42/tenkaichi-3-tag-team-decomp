@@ -73,6 +73,7 @@ static const uint32_t kVersion = NET_VERSION;
 #include "net_chat.h"
 #include "net_lobby.h"
 #include "net_update.h"
+#include "net_relay4.h"
 #include "../port_release.h"
 static int sLobbyOther;
 
@@ -2441,6 +2442,18 @@ static int sLeaveKind;             /* this copy's player leaves: 1 Find Another 
 static uint32_t sLeaveAt;          /* the blank of that choice */
 static const uint8_t kGonePad[PAD] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5A, 0xA5};
 
+/* (part 289, D3: DIRECT_CONNECTION_RECON.md "Parte 289") THE SESSION OF 4 MET AT THE MEETING POINT (gs/net_relay4.c): with
+   BT3_NET_PEERS=4 + BT3_NET_SESSION=1 + BT3_LOBBY=create | join:<code>, mesh_start gets this copy's slot, its socket and the
+   3 others' addresses from the Worker's lobby and the NAT punching instead of BT3_NET_SLOT / BT3_NET_PEER_ADDRS; the mesh
+   then runs as before on them. mesh_receive hands the signed punch packets (T_MESH_PUNCH, the links' keep-alive) to it;
+   the fights' results go to the meeting point from bt3_matchstats.c. Without BT3_LOBBY nothing of this runs. */
+static int sRelay4;
+
+/* (part 289) the checks against the other copies that differed so far (the result's "desync") */
+unsigned Port_NetMeshDiffered(void) {
+    return sMeshDiffer;
+}
+
 /* 4 while this program is a copy of a session of 4 (only the environment is read: safe from any thread). */
 int Port_NetMeshCopies(void) {
     if (sMeshCopies < 0) {
@@ -2657,6 +2670,9 @@ static int mesh_receive(void) {
     int got = 0, n, j;
 
     mesh_flush();
+    if (sRelay4) {
+        Relay4_Tick(); /* (part 289) the links' keep-alive */
+    }
     for (;;) {
         socklen_t fromLen = sizeof(from);
         uint32_t magic, type;
@@ -2669,6 +2685,10 @@ static int mesh_receive(void) {
         }
         memcpy(&magic, pkt, 4);
         memcpy(&type, pkt + 4, 4);
+        if (sRelay4 && magic == MAGIC && type == T_MESH_PUNCH) {
+            Relay4_Packet(pkt, n, &from); /* (part 289: signed; answered, measured) */
+            continue;
+        }
         for (j = 0; j < MESH_MAX && !(j != sMe && same_addr(&from, &sMeshAddr[j])); j++) {
         }
         if (magic != MAGIC || j == MESH_MAX) {
@@ -2905,6 +2925,9 @@ static void mesh_at_exit(void) {
         fprintf(stderr, "bt3: net4: slot %d: %u rollbacks (%u blanks run again, %.1f each, deepest %u; caused by slots %u %u %u %u), %u waits at the window, slowed %u ms\n", sMe,
                 sMRolls, sMRollTicks, sMRolls != 0 ? (double)sMRollTicks / sMRolls : 0.0, sMRollDeepest, sMRollWhy[0], sMRollWhy[1], sMRollWhy[2], sMRollWhy[3], sMStalls, sMSlowed);
     }
+    if (sRelay4) {
+        Relay4_AtExit(sMHave[sMe]); /* (part 289) the last result, then the session closed (slot 0) or left */
+    }
 }
 
 /* (part 277) The session mode's start (mesh_start, before the socket): the session's own save folder, emptied (the game
@@ -2961,7 +2984,26 @@ static void mesh_start(void) {
         addrs = NULL;
     }
     sMe = slot != NULL ? atoi(slot) : -1;
-    if (addrs != NULL) {
+    if (Relay4_Wanted()) {
+        /* (part 289) the meeting point gives this copy's slot, its socket and the 3 others' addresses (gs/net_relay4.c) */
+        const char *s = getenv("BT3_NET_SESSION");
+        unsigned long long fp = 0;
+        if (s == NULL || s[0] == '\0' || strcmp(s, "0") == 0) {
+            fprintf(stderr, "bt3: relay4: BT3_LOBBY=%s with BT3_NET_PEERS=4 needs the session mode (BT3_NET_SESSION=1): copies on different machines "
+                            "start from different saves\n", getenv("BT3_LOBBY"));
+            exit(2);
+        }
+        if (addrs != NULL || slot != NULL || base != NULL) {
+            fprintf(stderr, "bt3: relay4: the meeting point gives the slot and the addresses: BT3_NET_SLOT / BT3_NET_PEER_ADDRS / BT3_NET_PORT_BASE are not used\n");
+        }
+        fp_wait();
+        if (!fprint_mine(&fp)) {
+            fprintf(stderr, "bt3: relay4: this game's gameplay fingerprint is not known: the meeting point needs it\n");
+            exit(2);
+        }
+        Relay4_Connect(&sSock, sMeshAddr, &sMe, fp);
+        sRelay4 = 1;
+    } else if (addrs != NULL) {
         /* (part 272) BT3_NET_PEER_ADDRS: 4 entries "a.b.c.d:port" separated by commas, slot order, all different */
         const char *p = addrs;
         for (k = 0; k < MESH_MAX; k++) {
@@ -3063,19 +3105,21 @@ static void mesh_start(void) {
     if (getenv("BT3_NET_SCRIPT") != NULL) {
         sScript = fopen(getenv("BT3_NET_SCRIPT"), "rb");
     }
+    if (!sRelay4) { /* (part 289: the meeting point's socket is the mesh's) */
 #ifdef _WIN32
-    {
         WSADATA w;
         u_long on = 1;
         WSAStartup(MAKEWORD(2, 2), &w);
         sSock = (int)socket(AF_INET, SOCK_DGRAM, 0);
         ioctlsocket(sSock, FIONBIO, &on);
-    }
 #else
-    sSock = socket(AF_INET, SOCK_DGRAM, 0);
-    fcntl(sSock, F_SETFL, fcntl(sSock, F_GETFL, 0) | O_NONBLOCK);
+        sSock = socket(AF_INET, SOCK_DGRAM, 0);
+        fcntl(sSock, F_SETFL, fcntl(sSock, F_GETFL, 0) | O_NONBLOCK);
 #endif
-    if (addrs == NULL) {
+    }
+    if (sRelay4) {
+        local = sMeshAddr[sMe];
+    } else if (addrs == NULL) {
         for (k = 0; k < MESH_MAX; k++) {
             memset(&sMeshAddr[k], 0, sizeof(sMeshAddr[k]));
             sMeshAddr[k].sin_family = AF_INET;
@@ -3118,7 +3162,9 @@ static void mesh_start(void) {
     if (getenv("BT3_NET_ROLLBACK") != NULL && sMe != 0) {
         fprintf(stderr, "bt3: net4: BT3_NET_ROLLBACK is slot 0's to give: this copy takes its window\n");
     }
-    if (addrs == NULL) {
+    if (sRelay4) {
+        fprintf(stderr, "bt3: net4: slot %d of 4 (the meeting point's), waiting for the other 3 copies' greetings...\n", sMe);
+    } else if (addrs == NULL) {
         fprintf(stderr, "bt3: net4: slot %d of 4 on 127.0.0.1:%d, waiting for the other 3 copies (ports %d..%d)...\n", sMe, port + sMe, port, port + MESH_MAX - 1);
     } else {
         fprintf(stderr, "bt3: net4: slot %d of 4, waiting for the other 3 copies (%s)...\n", sMe, addrs);
@@ -3134,6 +3180,14 @@ static void mesh_start(void) {
         if ((sMeshHeard | 1u << sMe) == 0xFu && (sMe == 0 || sMeshCfg) && (sMeshDone | 1u << sMe) == 0xFu &&
             (!sMeshSess || (sMeshSessOk | 1u << sMe) == 0xFu)) { /* (part 277: in the session mode, every greeting checked too) */
             break;
+        }
+        if (sRelay4) { /* (part 289) the links are open already: 25 s at most, and the meeting point's word (a session it closed) */
+            Relay4_Check();
+            if (now - t0 > 25000000000ull) {
+                char line[160];
+                snprintf(line, sizeof(line), "not all 4 copies greeted each other in 25 s after the links opened (heard %x, ready %x)", sMeshHeard, sMeshDone);
+                Relay4_Fail(line);
+            }
         }
         if (now - t0 > 120000000000ull) {
             fprintf(stderr, "bt3: net4: not all 4 copies answered in two minutes (heard %x, ready %x)\n", sMeshHeard, sMeshDone);
@@ -5220,8 +5274,8 @@ void Port_LobbyAuto(void) {
         }
         return;
     }
-    if (what == NULL || begun == 2 || Port_NetSession() || strncmp(what, "lobby", 5) == 0) {
-        return; /* (BT3_LOBBY=lobby...: net_lobby.c) */
+    if (what == NULL || begun == 2 || Port_NetSession() || strncmp(what, "lobby", 5) == 0 || Relay4_Wanted()) {
+        return; /* (BT3_LOBBY=lobby...: net_lobby.c; part 289: with BT3_NET_PEERS=4 the meeting point's lobby, gs/net_relay4.c) */
     }
     if (!begun) {
         static unsigned blanks;

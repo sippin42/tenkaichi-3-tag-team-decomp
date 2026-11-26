@@ -1,0 +1,2258 @@
+/* net_relay4.c - part 289 (D3 of decomp/tagteam_pc_port/DIRECT_CONNECTION_RECON.md, its "Parte 289"): THE SESSION OF 4
+ * BETWEEN PCS OVER THE INTERNET, MET AT THE TAG TEAM'S OWN MEETING POINT, WITH NAT PUNCHING.
+ *
+ * The meeting point is the Cloudflare Worker "tagteam-relay" (decomp/wt_p273/tools/relay: PROTOCOL.md, protocol p:1). It
+ * carries no game traffic: it gives the 4 copies a 5-character lobby code, their slots (the creator is slot 0), a session
+ * key, each other's addresses and a common instant to punch; the copies then talk straight to each other by UDP (the mesh
+ * of parts 186 / 272 / 277, unchanged), and at the end of each fight every copy tells it the result, which it checks and
+ * passes on to BTLeague.
+ *
+ * Asked for with BT3_NET_PEERS=4 + BT3_NET_SESSION=1 + BT3_LOBBY=create | join:<code> (+ BT3_TT_TOKEN, the player's Tag
+ * Team session token; BT3_RELAY_URL another meeting point, default below; BT3_STUN_SERVERS=host:port[,host:port] the STUN
+ * servers to ask, none by default; BT3_NET_PORT this copy's UDP port, default any). Without them nothing here runs.
+ *
+ *  1. The control channel: a WebSocket (text JSON, one message a frame) to the Worker. Windows: the system's WinHTTP
+ *     (its WebSocket calls, Windows 8 on, loaded at run time; TLS and its certificate checked by Windows). Linux: the
+ *     system's curl library (as gs/net_match.c: loaded at run time; CONNECT_ONLY does the TCP / TLS connection, checked
+ *     certificate) with the WebSocket handshake and frames (RFC 6455) written here. No new library.
+ *  2. hello (game version, gameplay fingerprint = T_FPRINT's, token) -> welcome (code, slot) -> ready (candidates: this
+ *     machine's local-network address, and the public one the STUN servers saw; with two servers a symmetric NAT is
+ *     found: their two answers differ) -> start (slot, session key, sid32, the others' candidates, T0 in t0In ms) ->
+ *     punching from T0 (signed packets, T_MESH_PUNCH, every 50 ms to every candidate of the 3 others) -> each link's
+ *     address = the one its packets came from (the lower slot chooses, the higher follows: both ends keep the same pair)
+ *     -> links (direct ok / RTT p50 / loss, or failed: TURN is part D4) -> route -> the mesh runs on those addresses.
+ *  3. Each link's packets are signed: sid32 + an 8-byte keyed BLAKE2b (Monocypher, already in the game) of the packet with
+ *     the session's key, so a packet of another session or a forged one is never taken as a peer's. The mesh's own
+ *     packets stay as they were (signing them is D1).
+ *  4. A second each way per link (Relay4_Tick, during the whole session): a signed punch packet that the other copy echoes
+ *     (keeps the NAT's mapping open, and gives the round trip and the loss of each link for the result).
+ *  5. At the end of each fight (60 live blanks after the game closed it, as the summary of part 276): slot 0 tells the
+ *     fight's start ("fight"), every copy its result ("result": the same `r` on the 4, its links apart); when the program
+ *     ends slot 0 closes the session, another copy leaves it.
+ *
+ * Never in a log: the token, the session key, the rejoin secret. Addresses are logged as the mesh's (D6 will hide them).
+ * Nothing here is the game's state (host memory only; the game's state is read, never written). */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <SDL3/SDL.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <winhttp.h>
+#else
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#define closesocket close
+#endif
+#include "../../third_party/monocypher/monocypher.h"
+#include "../port_release.h"
+#include "net_relay4.h"
+
+#define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
+#define MAGIC4 0x4E335442u /* "BT3N", the mesh's */
+enum { PUNCH_LEN = 36, PUNCH_SIGNED = 28, MAX_CANDS = 8, RTT_RING = 256 };
+enum { F_REQ = 1, F_ECHO = 2, F_HEARD = 4, F_NOM = 8, F_NOMOK = 16 };
+#define CONNECT_LIMIT_NS 25000000000ull /* from "start" to the 3 links decided (the recon's ~25 s) */
+#define ROUND_NS 5000000000ull          /* a punching round: ~5 s of packets every 50 ms */
+#define LOBBY_LIMIT_NS 960000000000ull   /* the lobby (the Worker closes it at 15 min) */
+
+extern void Port_UiBanner(const char *text, int ms); /* ui.cpp */
+extern void Gs_HoldFrame(void);                      /* gs_draw.c */
+extern int gPortResim;                               /* gs/state.c */
+extern unsigned Port_NetSessionGoneAt(int slot);     /* gs/net.c (part 266): the blank slot k left at, 0 still here */
+
+static uint64_t now_ns(void) {
+    return SDL_GetTicksNS();
+}
+static uint32_t now_ms32(void) {
+    return (uint32_t)(SDL_GetTicksNS() / 1000000ull);
+}
+static const char *envs(const char *name) {
+    const char *v = getenv(name);
+    return v != NULL && v[0] != '\0' ? v : NULL;
+}
+static void addr_text(const struct sockaddr_in *a, char *out, size_t size) {
+    char ip[INET_ADDRSTRLEN] = "?";
+    inet_ntop(AF_INET, (void *)&a->sin_addr, ip, sizeof(ip));
+    SDL_snprintf(out, size, "%s:%u", ip, (unsigned)ntohs(a->sin_port));
+}
+static int same_addr4(const struct sockaddr_in *a, const struct sockaddr_in *b) {
+    return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
+}
+/* RFC 1918 + link-local + carrier-grade NAT (what the Worker calls private); loopback and 0.x are neither */
+static int ip_private(uint32_t hostOrder) {
+    uint32_t a = hostOrder >> 24, b = hostOrder >> 16 & 0xFF;
+    return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b >= 64 && b <= 127);
+}
+static int ip_public(uint32_t hostOrder) {
+    uint32_t a = hostOrder >> 24;
+    return !ip_private(hostOrder) && a != 0 && a != 127 && a < 224;
+}
+
+int Relay4_Wanted(void) {
+    static int wanted = -1;
+    if (wanted < 0) {
+        const char *p = getenv("BT3_NET_PEERS"), *l = getenv("BT3_LOBBY");
+        wanted = p != NULL && atoi(p) == 4 && l != NULL && (strcmp(l, "create") == 0 || strncmp(l, "join:", 5) == 0);
+    }
+    return wanted;
+}
+
+/* ================================================================================================================
+ * A small JSON reader (the Worker's messages): tokens in order, each container followed by its contents.
+ * ================================================================================================================ */
+enum { J_OBJ = 1, J_ARR, J_STR, J_NUM, J_LIT };
+typedef struct { int type, start, end, next; } JTok;
+typedef struct { const char *s; int n, at, count, max; JTok *t; } JParse;
+enum { JTOKS = 768 };
+
+static void j_ws(JParse *p) {
+    while (p->at < p->n && (p->s[p->at] == ' ' || p->s[p->at] == '\t' || p->s[p->at] == '\n' || p->s[p->at] == '\r')) {
+        p->at++;
+    }
+}
+static int j_val(JParse *p, int depth) {
+    int i;
+    char c;
+    j_ws(p);
+    if (p->at >= p->n || p->count >= p->max || depth > 12) {
+        return -1;
+    }
+    i = p->count++;
+    c = p->s[p->at];
+    p->t[i].start = p->at;
+    if (c == '{' || c == '[') {
+        char close = c == '{' ? '}' : ']';
+        p->t[i].type = c == '{' ? J_OBJ : J_ARR;
+        p->at++;
+        j_ws(p);
+        if (p->at < p->n && p->s[p->at] == close) {
+            p->at++;
+        } else {
+            for (;;) {
+                if (c == '{') {
+                    j_ws(p);
+                    if (p->at >= p->n || p->s[p->at] != '"' || j_val(p, depth + 1) < 0) {
+                        return -1;
+                    }
+                    j_ws(p);
+                    if (p->at >= p->n || p->s[p->at] != ':') {
+                        return -1;
+                    }
+                    p->at++;
+                }
+                if (j_val(p, depth + 1) < 0) {
+                    return -1;
+                }
+                j_ws(p);
+                if (p->at < p->n && p->s[p->at] == ',') {
+                    p->at++;
+                    continue;
+                }
+                if (p->at < p->n && p->s[p->at] == close) {
+                    p->at++;
+                    break;
+                }
+                return -1;
+            }
+        }
+    } else if (c == '"') {
+        p->t[i].type = J_STR;
+        p->at++;
+        p->t[i].start = p->at;
+        while (p->at < p->n && p->s[p->at] != '"') {
+            p->at += p->s[p->at] == '\\' ? 2 : 1;
+        }
+        if (p->at >= p->n) {
+            return -1;
+        }
+        p->t[i].end = p->at++;
+        p->t[i].next = p->count;
+        return i;
+    } else if (c == '-' || (c >= '0' && c <= '9')) {
+        p->t[i].type = J_NUM;
+        while (p->at < p->n && strchr("+-.eE0123456789", p->s[p->at]) != NULL) {
+            p->at++;
+        }
+    } else if (c == 't' || c == 'f' || c == 'n') {
+        p->t[i].type = J_LIT;
+        while (p->at < p->n && p->s[p->at] >= 'a' && p->s[p->at] <= 'z') {
+            p->at++;
+        }
+    } else {
+        return -1;
+    }
+    p->t[i].end = p->at;
+    p->t[i].next = p->count;
+    return i;
+}
+static int j_parse(const char *s, int n, JTok *t, int max) {
+    JParse p = {s, n, 0, 0, max, t};
+    return j_val(&p, 0) == 0 ? p.count : -1;
+}
+/* The value of `key` in object `obj`, -1 if none. */
+static int j_get(const char *s, const JTok *t, int obj, const char *key) {
+    int i, kl = (int)strlen(key);
+    if (obj < 0 || t[obj].type != J_OBJ) {
+        return -1;
+    }
+    for (i = obj + 1; i < t[obj].next;) {
+        int v = i + 1;
+        if (t[i].type == J_STR && t[i].end - t[i].start == kl && memcmp(s + t[i].start, key, (size_t)kl) == 0) {
+            return v;
+        }
+        i = t[v].next;
+    }
+    return -1;
+}
+static int j_len(const JTok *t, int arr) {
+    int i, n = 0;
+    if (arr < 0 || t[arr].type != J_ARR) {
+        return 0;
+    }
+    for (i = arr + 1; i < t[arr].next; i = t[i].next) {
+        n++;
+    }
+    return n;
+}
+static int j_at(const JTok *t, int arr, int k) {
+    int i;
+    if (arr < 0 || t[arr].type != J_ARR) {
+        return -1;
+    }
+    for (i = arr + 1; i < t[arr].next && k > 0; i = t[i].next) {
+        k--;
+    }
+    return i < t[arr].next ? i : -1;
+}
+/* A string's text (escapes undone; a \u beyond ASCII becomes '?'), 1 if it is a string. */
+static int j_str(const char *s, const JTok *t, int i, char *out, size_t size) {
+    size_t o = 0;
+    int k;
+    if (size == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (i < 0 || t[i].type != J_STR) {
+        return 0;
+    }
+    for (k = t[i].start; k < t[i].end && o + 1 < size; k++) {
+        char c = s[k];
+        if (c == '\\' && k + 1 < t[i].end) {
+            char e = s[++k];
+            c = e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e == 'b' ? '\b' : e == 'f' ? '\f' : e;
+            if (e == 'u') {
+                unsigned v = 0;
+                int d;
+                for (d = 0; d < 4 && k + 1 < t[i].end; d++) {
+                    char h = s[++k];
+                    v = v * 16 + (unsigned)(h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : 0);
+                }
+                c = v < 128 && v >= 32 ? (char)v : '?';
+            }
+        }
+        out[o++] = c;
+    }
+    out[o] = '\0';
+    return 1;
+}
+static long long j_int(const char *s, const JTok *t, int i, long long def) {
+    char tmp[40];
+    int n;
+    if (i < 0 || t[i].type != J_NUM) {
+        return def;
+    }
+    n = t[i].end - t[i].start;
+    if (n <= 0 || n >= (int)sizeof(tmp)) {
+        return def;
+    }
+    memcpy(tmp, s + t[i].start, (size_t)n);
+    tmp[n] = '\0';
+    return (long long)SDL_strtod(tmp, NULL);
+}
+static int j_bool(const char *s, const JTok *t, int i) {
+    return i >= 0 && t[i].type == J_LIT && s[t[i].start] == 't';
+}
+
+/* ================================================================================================================
+ * The WebSocket (text frames). ws_open: 1 = open; ws_recv: >0 a whole message (NUL-ended), 0 nothing within the time,
+ * -1 the connection is gone; ws_send: 1 sent.
+ * ================================================================================================================ */
+typedef struct {
+    int secure, port;
+    char host[256], path[320];
+} WsUrl;
+
+#ifdef _WIN32
+typedef HINTERNET(WINAPI *WsComplete_fn)(HINTERNET, DWORD_PTR);
+typedef DWORD(WINAPI *WsSend_fn)(HINTERNET, int, PVOID, DWORD);
+typedef DWORD(WINAPI *WsRecv_fn)(HINTERNET, PVOID, DWORD, DWORD *, int *);
+enum { WS_UTF8_MSG = 2, WS_UTF8_FRAG = 3, WS_CLOSE_T = 4, WS_UPGRADE_OPT = 114 };
+static WsComplete_fn pWsComplete;
+static WsSend_fn pWsSend;
+static WsRecv_fn pWsRecv;
+
+typedef struct {
+    HINTERNET ses, con, ws;
+    SDL_Mutex *m;
+    SDL_Condition *c;
+    char *q[32];
+    int qn, gone;
+    SDL_Thread *reader;
+} Ws;
+
+static int SDLCALL ws_reader(void *arg) {
+    Ws *w = (Ws *)arg;
+    size_t cap = 65536, used = 0;
+    char *buf = (char *)SDL_malloc(cap);
+    for (;;) {
+        DWORD got = 0;
+        int type = 0;
+        DWORD rc;
+        if (used + 1 >= cap) {
+            used = 0; /* (a message beyond 64 KB: dropped; the Worker sends nothing near that) */
+        }
+        rc = pWsRecv(w->ws, buf + used, (DWORD)(cap - 1 - used), &got, &type);
+        if (rc != 0 || type == WS_CLOSE_T) {
+            break;
+        }
+        used += got;
+        if (type == WS_UTF8_MSG) {
+            buf[used] = '\0';
+            SDL_LockMutex(w->m);
+            if (w->qn < 32) {
+                w->q[w->qn++] = SDL_strdup(buf);
+            }
+            SDL_SignalCondition(w->c);
+            SDL_UnlockMutex(w->m);
+            used = 0;
+        } else if (type != WS_UTF8_FRAG) {
+            used = 0; /* (binary: not the protocol's) */
+        }
+    }
+    SDL_free(buf);
+    SDL_LockMutex(w->m);
+    w->gone = 1;
+    SDL_SignalCondition(w->c);
+    SDL_UnlockMutex(w->m);
+    return 0;
+}
+
+static Ws *ws_open(const WsUrl *u, char *why, size_t whySize) {
+    wchar_t whost[256], wpath[320];
+    HINTERNET req = NULL;
+    DWORD status = 0, len = sizeof(status);
+    Ws *w;
+    if (pWsComplete == NULL) {
+        HMODULE lib = LoadLibraryA("winhttp.dll");
+        if (lib != NULL) {
+            pWsComplete = (WsComplete_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketCompleteUpgrade");
+            pWsSend = (WsSend_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketSend");
+            pWsRecv = (WsRecv_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketReceive");
+        }
+        if (pWsComplete == NULL || pWsSend == NULL || pWsRecv == NULL) {
+            SDL_snprintf(why, whySize, "this Windows has no WebSocket in WinHTTP (Windows 8 or newer is needed)");
+            pWsComplete = NULL;
+            return NULL;
+        }
+    }
+    if (MultiByteToWideChar(CP_UTF8, 0, u->host, -1, whost, 256) == 0 || MultiByteToWideChar(CP_UTF8, 0, u->path, -1, wpath, 320) == 0) {
+        SDL_snprintf(why, whySize, "bad address");
+        return NULL;
+    }
+    w = (Ws *)SDL_calloc(1, sizeof(Ws));
+    w->ses = WinHttpOpen(L"Tenkaichi3Decomp", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (w->ses != NULL) {
+        WinHttpSetTimeouts(w->ses, 10000, 10000, 10000, 15000);
+        w->con = WinHttpConnect(w->ses, whost, (INTERNET_PORT)u->port, 0);
+    }
+    if (w->con != NULL) {
+        req = WinHttpOpenRequest(w->con, L"GET", wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, u->secure ? WINHTTP_FLAG_SECURE : 0);
+    }
+    if (req == NULL || !WinHttpSetOption(req, WS_UPGRADE_OPT, NULL, 0) ||
+        !WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(req, NULL)) {
+        DWORD e = GetLastError();
+        SDL_snprintf(why, whySize, e == 12175 ? "the secure connection failed (WinHTTP error 12175: the certificate was not accepted)"
+                                              : e == 12029 || e == 12007 ? "cannot connect (WinHTTP error %lu: no network, or the address is wrong)"
+                                                                          : "the connection failed (WinHTTP error %lu)", (unsigned long)e);
+        goto fail;
+    }
+    WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
+    if (status != 101) {
+        char body[256];
+        DWORD got = 0, used = 0;
+        while (used + 1 < sizeof(body) && WinHttpReadData(req, body + used, (DWORD)(sizeof(body) - 1 - used), &got) && got != 0) {
+            used += got;
+        }
+        body[used] = '\0';
+        SDL_snprintf(why, whySize, "the meeting point answered HTTP %lu %s", (unsigned long)status, body);
+        goto fail;
+    }
+    w->ws = pWsComplete(req, 0);
+    WinHttpCloseHandle(req);
+    req = NULL;
+    if (w->ws == NULL) {
+        SDL_snprintf(why, whySize, "the WebSocket upgrade failed (WinHTTP error %lu)", (unsigned long)GetLastError());
+        goto fail;
+    }
+    w->m = SDL_CreateMutex();
+    w->c = SDL_CreateCondition();
+    w->reader = SDL_CreateThread(ws_reader, "relay4ws", w);
+    return w;
+fail:
+    if (req != NULL) { WinHttpCloseHandle(req); }
+    if (w->con != NULL) { WinHttpCloseHandle(w->con); }
+    if (w->ses != NULL) { WinHttpCloseHandle(w->ses); }
+    SDL_free(w);
+    return NULL;
+}
+
+static int ws_recv(Ws *w, char *out, size_t size, int ms) {
+    int r = 0;
+    SDL_LockMutex(w->m);
+    if (w->qn == 0 && !w->gone && ms > 0) {
+        SDL_WaitConditionTimeout(w->c, w->m, ms);
+    }
+    if (w->qn > 0) {
+        char *m = w->q[0];
+        memmove(w->q, w->q + 1, sizeof(w->q[0]) * (size_t)(w->qn - 1));
+        w->qn--;
+        SDL_strlcpy(out, m, size);
+        SDL_free(m);
+        r = (int)strlen(out) + 1;
+    } else if (w->gone) {
+        r = -1;
+    }
+    SDL_UnlockMutex(w->m);
+    return r;
+}
+
+static int ws_send(Ws *w, const char *text) {
+    return pWsSend(w->ws, WS_UTF8_MSG, (PVOID)text, (DWORD)strlen(text)) == 0;
+}
+
+static void ws_close(Ws *w) {
+    /* (closing the handle cancels the reader's pending receive; the reader is left to end on its own) */
+    WinHttpCloseHandle(w->ws);
+    WinHttpCloseHandle(w->con);
+    WinHttpCloseHandle(w->ses);
+    if (w->reader != NULL) {
+        SDL_DetachThread(w->reader);
+    }
+}
+#else
+/* Linux: the system's curl library (loaded at run time, as gs/net_match.c) gives the TCP / TLS connection (CONNECT_ONLY,
+   the certificate checked as curl always does); the WebSocket's handshake and frames are written here. */
+typedef void *(*cinit_fn)(void);
+typedef int (*csetopt_fn)(void *, int, ...);
+typedef int (*cperform_fn)(void *);
+typedef void (*ccleanup_fn)(void *);
+typedef int (*cgetinfo_fn)(void *, int, ...);
+typedef int (*csend_fn)(void *, const void *, size_t, size_t *);
+typedef int (*crecv_fn)(void *, void *, size_t, size_t *);
+static cinit_fn cInit;
+static csetopt_fn cSetopt;
+static cperform_fn cPerform;
+static ccleanup_fn cCleanup;
+static cgetinfo_fn cGetinfo;
+static csend_fn cSend;
+static crecv_fn cRecv;
+enum { CURLE_AGAIN_ = 81 };
+
+typedef struct {
+    void *h;
+    int fd, gone;
+    uint8_t in[65536];
+    size_t inN;
+    char msg[65536];
+    size_t msgN;
+    int msgOn;
+} Ws;
+
+static int curl_load(void) {
+    static int tried;
+    if (!tried) {
+        static const char *const names[] = {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so"};
+        SDL_SharedObject *lib = NULL;
+        size_t i;
+        tried = 1;
+        for (i = 0; lib == NULL && i < sizeof(names) / sizeof(names[0]); i++) {
+            lib = SDL_LoadObject(names[i]);
+        }
+        if (lib != NULL) {
+            cInit = (cinit_fn)SDL_LoadFunction(lib, "curl_easy_init");
+            cSetopt = (csetopt_fn)SDL_LoadFunction(lib, "curl_easy_setopt");
+            cPerform = (cperform_fn)SDL_LoadFunction(lib, "curl_easy_perform");
+            cCleanup = (ccleanup_fn)SDL_LoadFunction(lib, "curl_easy_cleanup");
+            cGetinfo = (cgetinfo_fn)SDL_LoadFunction(lib, "curl_easy_getinfo");
+            cSend = (csend_fn)SDL_LoadFunction(lib, "curl_easy_send");
+            cRecv = (crecv_fn)SDL_LoadFunction(lib, "curl_easy_recv");
+        }
+    }
+    return cInit != NULL && cSetopt != NULL && cPerform != NULL && cCleanup != NULL && cGetinfo != NULL && cSend != NULL && cRecv != NULL;
+}
+
+static int raw_send(Ws *w, const uint8_t *b, size_t n) {
+    uint64_t t0 = now_ns();
+    while (n > 0) {
+        size_t sent = 0;
+        int rc = cSend(w->h, b, n, &sent);
+        if (rc == CURLE_AGAIN_) {
+            struct pollfd p = {w->fd, POLLOUT, 0};
+            if (now_ns() - t0 > 10000000000ull) {
+                return 0;
+            }
+            poll(&p, 1, 100);
+            continue;
+        }
+        if (rc != 0) {
+            return 0;
+        }
+        b += sent;
+        n -= sent;
+    }
+    return 1;
+}
+
+/* More bytes into w->in, waiting `ms` at most. 1 got some, 0 none, -1 gone. */
+static int raw_more(Ws *w, int ms) {
+    for (;;) {
+        size_t got = 0;
+        int rc;
+        if (w->inN >= sizeof(w->in)) {
+            return -1;
+        }
+        rc = cRecv(w->h, w->in + w->inN, sizeof(w->in) - w->inN, &got);
+        if (rc == 0) {
+            if (got == 0) {
+                return -1; /* (the other side closed) */
+            }
+            w->inN += got;
+            return 1;
+        }
+        if (rc != CURLE_AGAIN_) {
+            return -1;
+        }
+        if (ms <= 0) {
+            return 0;
+        }
+        {
+            struct pollfd p = {w->fd, POLLIN, 0};
+            int r = poll(&p, 1, ms);
+            if (r <= 0) {
+                return 0;
+            }
+            ms = 0; /* (one more read after the wait) */
+        }
+    }
+}
+
+static int frame_send(Ws *w, int op, const uint8_t *data, size_t n) {
+    uint8_t head[14], mask[4], *buf;
+    size_t h = 0, i;
+    int ok;
+    head[h++] = (uint8_t)(0x80 | op);
+    if (n < 126) {
+        head[h++] = (uint8_t)(0x80 | n);
+    } else if (n < 65536) {
+        head[h++] = 0x80 | 126;
+        head[h++] = (uint8_t)(n >> 8);
+        head[h++] = (uint8_t)n;
+    } else {
+        head[h++] = 0x80 | 127;
+        for (i = 0; i < 8; i++) {
+            head[h++] = (uint8_t)((uint64_t)n >> (56 - 8 * i));
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        mask[i] = (uint8_t)SDL_rand(256);
+        head[h++] = mask[i];
+    }
+    buf = (uint8_t *)SDL_malloc(h + n + 1);
+    memcpy(buf, head, h);
+    for (i = 0; i < n; i++) {
+        buf[h + i] = data[i] ^ mask[i & 3];
+    }
+    ok = raw_send(w, buf, h + n);
+    SDL_free(buf);
+    return ok;
+}
+
+static Ws *ws_open(const WsUrl *u, char *why, size_t whySize) {
+    char url[700], req[900], key[32];
+    uint8_t rnd[16];
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    long sock = -1;
+    uint64_t t0;
+    Ws *w;
+    int i, k, rc;
+    if (!curl_load()) {
+        SDL_snprintf(why, whySize, "the curl library (libcurl.so.4) is not installed");
+        return NULL;
+    }
+    w = (Ws *)SDL_calloc(1, sizeof(Ws));
+    w->h = cInit();
+    if (w->h == NULL) {
+        SDL_free(w);
+        SDL_snprintf(why, whySize, "curl did not start");
+        return NULL;
+    }
+    SDL_snprintf(url, sizeof(url), "%s://%s:%d%s", u->secure ? "https" : "http", u->host, u->port, u->path);
+    cSetopt(w->h, 10002 /* CURLOPT_URL */, url);
+    cSetopt(w->h, 141 /* CURLOPT_CONNECT_ONLY */, 1L);
+    cSetopt(w->h, 78 /* CURLOPT_CONNECTTIMEOUT */, 10L);
+    cSetopt(w->h, 99 /* CURLOPT_NOSIGNAL */, 1L);
+    rc = cPerform(w->h);
+    if (rc != 0) {
+        SDL_snprintf(why, whySize, rc == 60 || rc == 51 || rc == 35 ? "the secure connection failed (curl error %d: the certificate was not accepted)"
+                                                                    : "cannot connect (curl error %d)", rc);
+        goto fail;
+    }
+    cGetinfo(w->h, 0x500000 + 44 /* CURLINFO_ACTIVESOCKET */, &sock);
+    w->fd = (int)sock;
+    for (i = 0; i < 16; i++) {
+        rnd[i] = (uint8_t)SDL_rand(256);
+    }
+    for (i = 0, k = 0; i < 16; i += 3) { /* base64 of the 16 bytes (24 characters) */
+        uint32_t v = (uint32_t)rnd[i] << 16 | (i + 1 < 16 ? (uint32_t)rnd[i + 1] << 8 : 0) | (i + 2 < 16 ? rnd[i + 2] : 0);
+        key[k++] = b64[v >> 18 & 63];
+        key[k++] = b64[v >> 12 & 63];
+        key[k++] = i + 1 < 16 ? b64[v >> 6 & 63] : '=';
+        key[k++] = i + 2 < 16 ? b64[v & 63] : '=';
+    }
+    key[k] = '\0';
+    {
+        char portText[12] = "";
+        if (!((u->secure && u->port == 443) || (!u->secure && u->port == 80))) {
+            SDL_snprintf(portText, sizeof(portText), ":%d", u->port);
+        }
+        SDL_snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: %s%s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
+                                       "Sec-WebSocket-Version: 13\r\nUser-Agent: Tenkaichi3Decomp\r\n\r\n",
+                     u->path, u->host, portText, key);
+    }
+    if (!raw_send(w, (const uint8_t *)req, strlen(req))) {
+        SDL_snprintf(why, whySize, "the handshake could not be sent");
+        goto fail;
+    }
+    t0 = now_ns();
+    for (;;) {
+        uint8_t *end = NULL;
+        size_t j;
+        for (j = 0; j + 3 < w->inN; j++) {
+            if (memcmp(w->in + j, "\r\n\r\n", 4) == 0) {
+                end = w->in + j + 4;
+                break;
+            }
+        }
+        if (end != NULL) {
+            size_t hl = (size_t)(end - w->in);
+            if (hl < 12 || memcmp(w->in + 9, "101", 3) != 0) {
+                char line[200];
+                size_t m = hl < sizeof(line) - 1 ? hl : sizeof(line) - 1, z;
+                for (z = 0; z < m && w->in[z] != '\r'; z++) {
+                    line[z] = (char)w->in[z];
+                }
+                line[z] = '\0';
+                SDL_snprintf(why, whySize, "the meeting point answered \"%s\"", line);
+                goto fail;
+            }
+            memmove(w->in, end, w->inN - hl);
+            w->inN -= hl;
+            return w;
+        }
+        if (now_ns() - t0 > 10000000000ull || raw_more(w, 200) < 0) {
+            SDL_snprintf(why, whySize, "no answer to the WebSocket handshake");
+            goto fail;
+        }
+    }
+fail:
+    cCleanup(w->h);
+    SDL_free(w);
+    return NULL;
+}
+
+/* One whole text message out of w->in if there is one: its length + 1, else 0; -1 the other side closed. */
+static int frame_take(Ws *w, char *out, size_t size) {
+    for (;;) {
+        size_t h = 2, n, i;
+        int fin, op;
+        if (w->inN < 2) {
+            return 0;
+        }
+        fin = w->in[0] & 0x80;
+        op = w->in[0] & 0x0F;
+        n = w->in[1] & 0x7F;
+        if (n == 126) {
+            if (w->inN < 4) { return 0; }
+            n = (size_t)w->in[2] << 8 | w->in[3];
+            h = 4;
+        } else if (n == 127) {
+            if (w->inN < 10) { return 0; }
+            for (n = 0, i = 0; i < 8; i++) {
+                n = n << 8 | w->in[2 + i];
+            }
+            h = 10;
+        }
+        if (w->in[1] & 0x80) {
+            h += 4; /* (a server never masks; taken anyway) */
+        }
+        if (n > sizeof(w->in) - 16) {
+            return -1;
+        }
+        if (w->inN < h + n) {
+            return 0;
+        }
+        if (w->in[1] & 0x80) {
+            for (i = 0; i < n; i++) {
+                w->in[h + i] ^= w->in[h - 4 + (i & 3)];
+            }
+        }
+        if (op == 8) {
+            return -1;
+        }
+        if (op == 9) {
+            frame_send(w, 10, w->in + h, n); /* ping -> pong */
+        } else if (op == 1 || op == 0) {
+            if (op == 1) {
+                w->msgN = 0;
+                w->msgOn = 1;
+            }
+            if (w->msgOn && w->msgN + n < sizeof(w->msg)) {
+                memcpy(w->msg + w->msgN, w->in + h, n);
+                w->msgN += n;
+            }
+        }
+        memmove(w->in, w->in + h + n, w->inN - h - n);
+        w->inN -= h + n;
+        if ((op == 1 || op == 0) && fin && w->msgOn) {
+            w->msgOn = 0;
+            w->msg[w->msgN] = '\0';
+            SDL_strlcpy(out, w->msg, size);
+            return (int)strlen(out) + 1;
+        }
+    }
+}
+
+static int ws_recv(Ws *w, char *out, size_t size, int ms) {
+    uint64_t until = now_ns() + (uint64_t)ms * 1000000ull;
+    for (;;) {
+        int r = frame_take(w, out, size), m;
+        uint64_t now;
+        if (r != 0) {
+            if (r < 0) {
+                w->gone = 1;
+            }
+            return r;
+        }
+        if (w->gone) {
+            return -1;
+        }
+        now = now_ns();
+        m = now >= until ? 0 : (int)((until - now) / 1000000ull);
+        r = raw_more(w, m);
+        if (r < 0) {
+            w->gone = 1;
+            return -1;
+        }
+        if (r == 0) {
+            return 0;
+        }
+    }
+}
+
+static int ws_send(Ws *w, const char *text) {
+    return frame_send(w, 1, (const uint8_t *)text, strlen(text));
+}
+
+static void ws_close(Ws *w) {
+    static const uint8_t bye[2] = {0x03, 0xE8}; /* 1000 */
+    frame_send(w, 8, bye, 2);
+    cCleanup(w->h);
+}
+#endif
+
+/* ================================================================================================================
+ * The meeting point's state (the WebSocket thread writes it, the game's thread reads it; under R.m).
+ * ================================================================================================================ */
+typedef struct {
+    struct sockaddr_in a[MAX_CANDS];
+    char kind[MAX_CANDS];
+    int n;
+} Cands;
+
+static struct {
+    SDL_Mutex *m;
+    SDL_Thread *thread;
+    int stop, ended;
+    /* the connection */
+    int open, failed, lost;
+    char failWhy[300];
+    /* hello / welcome */
+    uint64_t helloNs, welcomeNs, pingNs;
+    int rttMs;  /* the control channel's round trip (hello -> welcome, then ping -> pong): for T0 */
+    int pinged, firstPing;
+    int welcomed, slot, waits;
+    char code[8], nick[48], sessionId[48];
+    /* lobby */
+    int players, readyN, rosterGen;
+    /* start / punch rounds */
+    int started, startGen;
+    uint64_t startNs;
+    int t0In;
+    uint32_t sid32;
+    uint8_t key[16];
+    char cfg[200];
+    char pnick[4][48];
+    Cands pc[4];
+    int ptry[4]; /* 1: the meeting point asked for TURN on that link */
+    int punchGen;
+    unsigned punchMask;
+    uint64_t punchNs;
+    int punchIn;
+    int route[4]; /* 0 not decided, 1 direct, 2 TURN */
+    /* fights */
+    int fightTold, fightDone, fightStatusOk;
+    unsigned peerLeft, peerGone;
+    /* the end */
+    int closed, bye; /* (bye: this copy said close / leave: the line going is expected) */
+    char closedWhy[48];
+    int closedSlots[2];
+    char err[48], errDetail[96];
+    int errGen;
+    /* out */
+    char *out[32];
+    int outN;
+    uint64_t lastIoNs;
+} R;
+
+static int sOn;                  /* Relay4_Connect connected this copy */
+static int sSock = -1, sMe = -1;
+static struct sockaddr_in *sAddr; /* the mesh's 4 addresses (net.c sMeshAddr) */
+static WsUrl sUrl;
+static char sHello[4600];        /* (holds the token: never logged) */
+
+static void r_lock(void) {
+    SDL_LockMutex(R.m);
+}
+static void r_unlock(void) {
+    SDL_UnlockMutex(R.m);
+}
+
+/* A message to the meeting point (the thread sends it). */
+static void r_send(const char *json) {
+    r_lock();
+    if (R.outN < 32) {
+        R.out[R.outN++] = SDL_strdup(json);
+    }
+    r_unlock();
+}
+
+static void parse_cands(const char *s, const JTok *t, int arr, Cands *c) {
+    int i, n = j_len(t, arr);
+    c->n = 0;
+    for (i = 0; i < n && c->n < MAX_CANDS; i++) {
+        int e = j_at(t, arr, i);
+        char kind[12], a[40], *colon;
+        struct sockaddr_in sa;
+        if (!j_str(s, t, j_get(s, t, e, "k"), kind, sizeof(kind)) || !j_str(s, t, j_get(s, t, e, "a"), a, sizeof(a))) {
+            continue;
+        }
+        colon = strrchr(a, ':');
+        if (colon == NULL) {
+            continue;
+        }
+        *colon = '\0';
+        memset(&sa, 0, sizeof(sa));
+        sa.sin_family = AF_INET;
+        if (inet_pton(AF_INET, a, &sa.sin_addr) != 1) {
+            continue;
+        }
+        sa.sin_port = htons((uint16_t)atoi(colon + 1));
+        if (envs("BT3_TEST_RELAY_LOOPBACK") != NULL && (ntohl(sa.sin_addr.s_addr) >> 24) == 10) {
+            /* (testing: a "host" candidate 10.b.c.d is this machine's 127.b.c.d, see gather_cands) */
+            sa.sin_addr.s_addr = htonl((ntohl(sa.sin_addr.s_addr) & 0x00FFFFFFu) | 0x7F000000u);
+        }
+        c->a[c->n] = sa;
+        c->kind[c->n] = kind[0];
+        c->n++;
+    }
+}
+
+static int hex_byte(const char *p) {
+    int v = 0, i;
+    for (i = 0; i < 2; i++) {
+        char h = p[i];
+        v = v * 16 + (h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : 0);
+    }
+    return v;
+}
+
+/* The peers of "start" / "punch" (under R.m). */
+static unsigned parse_peers(const char *s, const JTok *t, int arr) {
+    unsigned mask = 0;
+    int i, n = j_len(t, arr);
+    for (i = 0; i < n; i++) {
+        int e = j_at(t, arr, i), k = (int)j_int(s, t, j_get(s, t, e, "slot"), -1);
+        char tr[12] = "";
+        if (k < 0 || k > 3) {
+            continue;
+        }
+        j_str(s, t, j_get(s, t, e, "nick"), R.pnick[k], sizeof(R.pnick[k]));
+        parse_cands(s, t, j_get(s, t, e, "cand"), &R.pc[k]);
+        j_str(s, t, j_get(s, t, e, "try"), tr, sizeof(tr));
+        R.ptry[k] = strcmp(tr, "turn") == 0;
+        mask |= 1u << k;
+    }
+    return mask;
+}
+
+static const char *err_text(const char *code) {
+    static const struct { const char *code, *text; } k[] = {
+        {"bad_session", "the Tag Team session token (BT3_TT_TOKEN) is not valid, has expired or was revoked: get a new one"},
+        {"banned", "this account is banned"},
+        {"version_mismatch", "the lobby's creator has another version of the game"},
+        {"disc_mismatch", "the lobby's creator has other game data (another disc image or mods): all 4 need the same"},
+        {"version_too_old", "this version of the game is older than the one the server asks for"},
+        {"maintenance", "the online service is in maintenance"},
+        {"tagteam_off", "the Tag Team online service is turned off"},
+        {"no_lobby", "there is no lobby with that code (wrong code, or it was closed / expired)"},
+        {"full", "the lobby is full (4 players)"},
+        {"started", "that lobby's session has already begun"},
+        {"already_in", "this account is already in that lobby (from another copy)"},
+        {"left", "this account left that session"},
+        {"guests_disabled", "the meeting point does not take guests (BT3_TT_TOKEN=guest): a real token is needed"},
+        {"server_not_configured", "the meeting point is not set up (its keys); not the player's fault"},
+        {"backend_unavailable", "the BTLeague server did not answer in 90 s"},
+        {"turn_unavailable", "the server asks for TURN only and TURN is not available"},
+        {"rate_limited", "too many messages to the meeting point"},
+        {"hello_timeout", "the greeting took too long"},
+        {"protocol_mismatch", "this game speaks another version of the meeting point's protocol"},
+        {"bad_message", "the meeting point did not understand a message"},
+        {"bad_candidates", "the meeting point refused this copy's addresses"},
+    };
+    size_t i;
+    for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        if (strcmp(k[i].code, code) == 0) {
+            return k[i].text;
+        }
+    }
+    return "";
+}
+
+/* One message of the meeting point (the WebSocket thread). */
+static void on_message(const char *s, int n) {
+    static JTok t[JTOKS];
+    char type[16] = "", text[96];
+    int cnt;
+    if (n == 4 && memcmp(s, "pong", 4) == 0) {
+        r_lock();
+        if (R.pingNs != 0) {
+            /* (the ping's round trip: answered by Cloudflare itself, it is the line's; the hello's includes the backend's check) */
+            int rtt = (int)((now_ns() - R.pingNs) / 1000000ull);
+            if (!R.pinged || rtt < R.rttMs) {
+                R.rttMs = rtt > 0 ? rtt : 1;
+            }
+            R.pinged = 1;
+            R.pingNs = 0;
+        }
+        r_unlock();
+        return;
+    }
+    cnt = j_parse(s, n, t, JTOKS);
+    if (cnt <= 0 || !j_str(s, t, j_get(s, t, 0, "t"), type, sizeof(type))) {
+        fprintf(stderr, "bt3: relay4: a message of the meeting point was not understood (%d bytes)\n", n);
+        return;
+    }
+    r_lock();
+    if (strcmp(type, "wait") == 0) {
+        R.waits++;
+        fprintf(stderr, "bt3: relay4: the BTLeague server is waking up: the meeting point waits for it (attempt %d, next in %d ms)\n",
+                (int)j_int(s, t, j_get(s, t, 0, "attempt"), 0), (int)j_int(s, t, j_get(s, t, 0, "retryInMs"), 0));
+    } else if (strcmp(type, "welcome") == 0) {
+        R.welcomeNs = now_ns();
+        R.slot = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
+        j_str(s, t, j_get(s, t, 0, "code"), R.code, sizeof(R.code));
+        j_str(s, t, j_get(s, t, 0, "nick"), R.nick, sizeof(R.nick));
+        j_str(s, t, j_get(s, t, 0, "sessionId"), R.sessionId, sizeof(R.sessionId));
+        R.players = j_len(t, j_get(s, t, 0, "players"));
+        if (R.waits == 0) { /* (a hello the backend made wait says nothing of the line) */
+            R.rttMs = (int)((R.welcomeNs - R.helloNs) / 1000000ull);
+        }
+        R.welcomed = 1;
+        fprintf(stderr, "bt3: relay4: welcome: slot %d, nick \"%s\", %d player(s) in the lobby, the meeting point's TURN: %s; control channel %d ms\n", R.slot, R.nick,
+                R.players, j_get(s, t, 0, "turn") >= 0 && t[j_get(s, t, 0, "turn")].type == J_OBJ ? "offered (not used: part D4)" : "none", R.rttMs);
+    } else if (strcmp(type, "roster") == 0) {
+        int arr = j_get(s, t, 0, "players"), i, np = j_len(t, arr), nr = 0;
+        for (i = 0; i < np; i++) {
+            nr += j_bool(s, t, j_get(s, t, j_at(t, arr, i), "ready"));
+        }
+        if (np != R.players || nr != R.readyN) {
+            fprintf(stderr, "bt3: relay4: lobby %s: %d of 4 players, %d ready\n", R.code, np, nr);
+        }
+        R.players = np;
+        R.readyN = nr;
+        R.rosterGen++;
+    } else if (strcmp(type, "start") == 0) {
+        const char *key;
+        char sid[12] = "", kx[40] = "";
+        int i;
+        R.startNs = now_ns();
+        R.slot = (int)j_int(s, t, j_get(s, t, 0, "slot"), R.slot);
+        R.t0In = (int)j_int(s, t, j_get(s, t, 0, "t0In"), 1500);
+        j_str(s, t, j_get(s, t, 0, "sid32"), sid, sizeof(sid));
+        j_str(s, t, j_get(s, t, 0, "key"), kx, sizeof(kx));
+        R.sid32 = (uint32_t)strtoul(sid, NULL, 16);
+        key = kx;
+        for (i = 0; i < 16 && strlen(key) >= 32; i++) {
+            R.key[i] = (uint8_t)hex_byte(key + 2 * i);
+        }
+        memset(kx, 0, sizeof(kx));
+        {
+            int c = j_get(s, t, 0, "cfg");
+            int len = c >= 0 ? t[c].end - t[c].start : 0;
+            SDL_snprintf(R.cfg, sizeof(R.cfg), "%.*s", len < (int)sizeof(R.cfg) - 1 ? len : (int)sizeof(R.cfg) - 1, c >= 0 ? s + t[c].start : "");
+        }
+        parse_peers(s, t, j_get(s, t, 0, "peers"));
+        R.started = 1;
+        R.startGen++;
+    } else if (strcmp(type, "punch") == 0) {
+        R.punchNs = now_ns();
+        R.punchIn = (int)j_int(s, t, j_get(s, t, 0, "t0In"), 1500);
+        R.punchMask |= parse_peers(s, t, j_get(s, t, 0, "peers"));
+        R.punchGen++;
+    } else if (strcmp(type, "route") == 0) {
+        int k = (int)j_int(s, t, j_get(s, t, 0, "peer"), -1);
+        char rt[12] = "";
+        j_str(s, t, j_get(s, t, 0, "route"), rt, sizeof(rt));
+        if (k >= 0 && k < 4) {
+            R.route[k] = strcmp(rt, "direct") == 0 ? 1 : 2;
+            fprintf(stderr, "bt3: relay4: the meeting point decided link %d-%d: %s\n", R.slot, k, rt);
+        }
+    } else if (strcmp(type, "fight") == 0) {
+        R.fightTold = (int)j_int(s, t, j_get(s, t, 0, "n"), R.fightTold);
+    } else if (strcmp(type, "fightDone") == 0) {
+        char st[16] = "";
+        R.fightDone = (int)j_int(s, t, j_get(s, t, 0, "n"), R.fightDone);
+        j_str(s, t, j_get(s, t, 0, "status"), st, sizeof(st));
+        R.fightStatusOk = strcmp(st, "ok") == 0;
+        fprintf(stderr, "bt3: relay4: fight %d closed at the meeting point: %s (%d copies reported); match %s-%d\n", R.fightDone, st,
+                (int)j_int(s, t, j_get(s, t, 0, "reporters"), 0), R.sessionId, R.fightDone);
+    } else if (strcmp(type, "peer") == 0) {
+        int k = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
+        char st[12] = "";
+        j_str(s, t, j_get(s, t, 0, "state"), st, sizeof(st));
+        if (k >= 0 && k < 4) {
+            if (strcmp(st, "left") == 0) {
+                R.peerLeft |= 1u << k;
+            } else if (strcmp(st, "gone") == 0) {
+                R.peerGone |= 1u << k;
+            } else if (strcmp(st, "back") == 0) {
+                R.peerGone &= ~(1u << k);
+            }
+            fprintf(stderr, "bt3: relay4: slot %d %s the meeting point\n", k, strcmp(st, "left") == 0 ? "left" : strcmp(st, "gone") == 0 ? "lost its connection to" : "is back at");
+        }
+    } else if (strcmp(type, "closed") == 0) {
+        int sl = j_get(s, t, 0, "slots");
+        j_str(s, t, j_get(s, t, 0, "reason"), R.closedWhy, sizeof(R.closedWhy));
+        R.closedSlots[0] = (int)j_int(s, t, j_at(t, sl, 0), -1);
+        R.closedSlots[1] = (int)j_int(s, t, j_at(t, sl, 1), -1);
+        R.closed = 1;
+        fprintf(stderr, "bt3: relay4: the meeting point closed the session: %s%s\n", R.closedWhy, strcmp(R.closedWhy, "link_failed") == 0 ? " (a link could not be opened)" : "");
+    } else if (strcmp(type, "error") == 0) {
+        j_str(s, t, j_get(s, t, 0, "code"), R.err, sizeof(R.err));
+        text[0] = '\0';
+        j_str(s, t, j_get(s, t, 0, "detail"), R.errDetail, sizeof(R.errDetail));
+        j_str(s, t, j_get(s, t, 0, "message"), text, sizeof(text));
+        R.errGen++;
+        fprintf(stderr, "bt3: relay4: the meeting point refused: %s%s%s%s%s%s\n", R.err, R.errDetail[0] ? " (" : "", R.errDetail, R.errDetail[0] ? ")" : "",
+                err_text(R.err)[0] ? ": " : "", err_text(R.err));
+        if (text[0] != '\0') {
+            fprintf(stderr, "bt3: relay4: its message: %s\n", text);
+        }
+    }
+    r_unlock();
+}
+
+/* The WebSocket's thread: connects, says hello, then takes messages and sends the queued ones until told to stop. */
+static int SDLCALL relay_thread(void *arg) {
+    static char buf[65536];
+    char why[300] = "";
+    Ws *w;
+    (void)arg;
+    w = ws_open(&sUrl, why, sizeof(why));
+    r_lock();
+    if (w == NULL) {
+        R.failed = 1;
+        SDL_strlcpy(R.failWhy, why, sizeof(R.failWhy));
+        R.ended = 1;
+        r_unlock();
+        return 0;
+    }
+    R.open = 1;
+    R.helloNs = R.lastIoNs = now_ns();
+    r_unlock();
+    ws_send(w, sHello);
+    SDL_memset(sHello, 0, sizeof(sHello)); /* (the token: not kept) */
+    for (;;) {
+        int n, i, stop;
+        char *out[32];
+        int outN;
+        uint64_t now;
+        n = ws_recv(w, buf, sizeof(buf), 100);
+        if (n > 0) {
+            r_lock();
+            R.lastIoNs = now_ns();
+            r_unlock();
+            on_message(buf, n - 1);
+        } else if (n < 0) {
+            r_lock();
+            R.lost = 1;
+            stop = R.stop || R.bye || R.closed || R.errGen > 0; /* (after a refusal the server closes: expected) */
+            r_unlock();
+            if (!stop) {
+                fprintf(stderr, "bt3: relay4: the connection to the meeting point was lost\n");
+            }
+            break;
+        }
+        r_lock();
+        outN = R.outN;
+        memcpy(out, R.out, sizeof(out[0]) * (size_t)outN);
+        R.outN = 0;
+        stop = R.stop;
+        now = now_ns();
+        if (outN < 32 && R.welcomed && R.pingNs == 0 && (now - R.lastIoNs > 60000000000ull || !R.firstPing)) {
+            /* a "ping" after the welcome (the round trip for T0) and after 60 s without a message (keeps proxies / NATs from closing it);
+               Cloudflare answers it without waking the session (PROTOCOL.md 1) */
+            out[outN++] = SDL_strdup("ping");
+            R.pingNs = now;
+            R.firstPing = 1;
+        }
+        if (R.pingNs != 0 && now - R.pingNs > 30000000000ull) {
+            R.pingNs = 0; /* (no pong: another one later) */
+        }
+        r_unlock();
+        for (i = 0; i < outN; i++) {
+            if (!ws_send(w, out[i])) {
+                fprintf(stderr, "bt3: relay4: a message to the meeting point could not be sent\n");
+            }
+            SDL_free(out[i]);
+        }
+        if (outN > 0) {
+            r_lock();
+            R.lastIoNs = now_ns();
+            r_unlock();
+        }
+        if (stop) {
+            break;
+        }
+    }
+    ws_close(w);
+    r_lock();
+    R.open = 0;
+    R.ended = 1;
+    r_unlock();
+    return 0;
+}
+
+/* ================================================================================================================
+ * UDP: this machine's addresses, STUN, the punching and the links.
+ * ================================================================================================================ */
+typedef struct {
+    int heard, adopted, ready, failed;
+    struct sockaddr_in obs, use;
+    uint64_t adoptedNs, readyNs, lastReqNs;
+    uint32_t seq;
+    uint16_t rtt[RTT_RING];
+    unsigned nrtt, rttAt;
+    unsigned reqs, echoes;      /* since the last result: the loss */
+    unsigned roundSamples;      /* round trips measured in the current round */
+    uint64_t fightNs;           /* the wall time the current fight's link time counts from */
+} Link;
+static Link L[4];
+static struct sockaddr_in sLocal;
+
+static int lan_ip(struct in_addr *out) {
+    struct sockaddr_in to, me;
+    socklen_t len = sizeof(me);
+    int s = (int)socket(AF_INET, SOCK_DGRAM, 0), ok = 0;
+    if (s < 0) {
+        return 0;
+    }
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_port = htons(9);
+    inet_pton(AF_INET, "192.0.2.1", &to.sin_addr); /* (a documentation address: nothing is sent) */
+    if (connect(s, (struct sockaddr *)&to, sizeof(to)) == 0 && getsockname(s, (struct sockaddr *)&me, &len) == 0 && me.sin_addr.s_addr != 0) {
+        *out = me.sin_addr;
+        ok = 1;
+    }
+    closesocket(s);
+    return ok;
+}
+
+static void punch_send(int k, const struct sockaddr_in *to, int flags, uint32_t echoMs, uint32_t echoSeq) {
+    uint8_t p[PUNCH_LEN];
+    uint32_t w[7];
+    w[0] = MAGIC4;
+    w[1] = T_MESH_PUNCH;
+    w[2] = R.sid32;
+    w[3] = (uint32_t)sMe | (uint32_t)k << 8 | (uint32_t)flags << 16;
+    w[4] = ++L[k].seq;
+    w[5] = now_ms32();
+    w[6] = flags & F_ECHO ? echoMs : echoSeq;
+    memcpy(p, w, sizeof(w));
+    if (flags & F_ECHO) {
+        memcpy(p + 16, &echoSeq, 4); /* (an echo carries the request's sequence in place of its own) */
+    }
+    crypto_blake2b_keyed(p + PUNCH_SIGNED, 8, R.key, 16, p, PUNCH_SIGNED);
+    sendto(sSock, (const char *)p, PUNCH_LEN, 0, (const struct sockaddr *)to, sizeof(*to));
+}
+
+static int link_flags(int k) {
+    int f = L[k].heard ? F_HEARD : 0;
+    if (sMe < k && L[k].adopted) {
+        f |= F_NOM;
+    }
+    if (sMe > k && L[k].adopted) {
+        f |= F_NOMOK;
+    }
+    return f;
+}
+
+static void rtt_add(int k, uint32_t ms) {
+    if (ms > 10000) {
+        return;
+    }
+    L[k].rtt[L[k].rttAt++ % RTT_RING] = (uint16_t)ms;
+    if (L[k].nrtt < RTT_RING) {
+        L[k].nrtt++;
+    }
+    L[k].roundSamples++;
+}
+
+static int cmp_u16(const void *a, const void *b) {
+    return (int)*(const uint16_t *)a - (int)*(const uint16_t *)b;
+}
+/* The link's round trip at percentile pc (0..100) over its recent samples; -1 none. */
+static int rtt_pct(int k, int pc) {
+    uint16_t v[RTT_RING];
+    unsigned n = L[k].nrtt, i;
+    if (n == 0) {
+        return -1;
+    }
+    for (i = 0; i < n; i++) {
+        v[i] = L[k].rtt[i];
+    }
+    qsort(v, n, sizeof(v[0]), cmp_u16);
+    i = n * (unsigned)pc / 100;
+    return v[i < n ? i : n - 1];
+}
+static double loss_pct(int k) {
+    unsigned sent = L[k].reqs > 1 ? L[k].reqs - 1 : 0; /* (the last one may be on its way) */
+    if (sent == 0 || L[k].echoes >= sent) {
+        return 0.0;
+    }
+    return (double)(sent - L[k].echoes) * 100.0 / sent;
+}
+
+/* A punch packet came (connection or mesh): checked; answered; the link's state moves on. */
+static void punch_take(const uint8_t *p, int n, const struct sockaddr_in *from) {
+    uint32_t w[7];
+    uint8_t mac[8], d = 0;
+    int k, to, flags, i;
+    char at[40];
+    if (n < PUNCH_LEN || sMe < 0) {
+        return;
+    }
+    memcpy(w, p, sizeof(w));
+    k = (int)(w[3] & 0xFF);
+    to = (int)(w[3] >> 8 & 0xFF);
+    flags = (int)(w[3] >> 16 & 0xFF);
+    if (w[0] != MAGIC4 || w[1] != T_MESH_PUNCH || w[2] != R.sid32 || to != sMe || k < 0 || k > 3 || k == sMe) {
+        return;
+    }
+    crypto_blake2b_keyed(mac, 8, R.key, 16, p, PUNCH_SIGNED);
+    for (i = 0; i < 8; i++) {
+        d |= (uint8_t)(mac[i] ^ p[PUNCH_SIGNED + i]);
+    }
+    if (d != 0) {
+        return; /* (another session's, or forged) */
+    }
+    if (flags & F_ECHO) {
+        rtt_add(k, now_ms32() - w[6]);
+        L[k].echoes++;
+    }
+    if (!L[k].heard) {
+        L[k].heard = 1;
+        L[k].obs = *from;
+        addr_text(from, at, sizeof(at));
+        fprintf(stderr, "bt3: relay4: link %d-%d: first signed packet from slot %d (%s), %u ms after the session began\n", sMe, k, k, at,
+                (unsigned)((now_ns() - R.startNs) / 1000000ull));
+    }
+    if (sOn) { /* (the mesh runs: its addresses are fixed; only answered) */
+        if (flags & F_REQ) {
+            punch_send(k, from, F_ECHO | F_HEARD, w[5], w[4]);
+        }
+        return;
+    }
+    if (sMe < k) { /* this side chooses the pair of addresses: the first one the other's packets came from */
+        if (!L[k].adopted) {
+            L[k].adopted = 1;
+            L[k].use = *from;
+            L[k].adoptedNs = now_ns();
+        }
+        if ((flags & F_NOMOK) && same_addr4(from, &L[k].use) && !L[k].ready) {
+            L[k].ready = 1;
+            L[k].readyNs = now_ns();
+            addr_text(&L[k].use, at, sizeof(at));
+            fprintf(stderr, "bt3: relay4: link %d-%d: DIRECT through %s (this side chose it, slot %d confirmed)\n", sMe, k, at, k);
+        }
+    } else { /* the other side (the lower slot) chooses: its chosen packets carry F_NOM */
+        if (!L[k].adopted) {
+            L[k].use = *from; /* (where to answer meanwhile) */
+        }
+        if (flags & F_NOM) {
+            if (!L[k].adopted || !same_addr4(from, &L[k].use)) {
+                L[k].use = *from;
+                L[k].adopted = 1;
+            }
+            if (!L[k].ready) {
+                L[k].ready = 1;
+                L[k].readyNs = now_ns();
+                addr_text(&L[k].use, at, sizeof(at));
+                fprintf(stderr, "bt3: relay4: link %d-%d: DIRECT through %s (slot %d chose it)\n", sMe, k, at, k);
+            }
+        }
+    }
+    if (flags & F_REQ) {
+        punch_send(k, from, F_ECHO | link_flags(k), w[5], w[4]);
+    }
+}
+
+/* STUN (RFC 5389) binding answers to pick out of the socket while the connection is made. */
+static uint8_t sStunTx[12];
+static int sStunGot;
+static struct sockaddr_in sStunMapped;
+
+/* Everything that came on the socket: punches answered, a STUN answer kept, the rest dropped. */
+static void pump(void) {
+    uint8_t p[1500];
+    for (;;) {
+        struct sockaddr_in from;
+        socklen_t fl = sizeof(from);
+        int n = (int)recvfrom(sSock, (char *)p, (int)sizeof(p), 0, (struct sockaddr *)&from, &fl);
+        uint32_t magic, type;
+        if (n < 0) {
+            break;
+        }
+        if (n >= 20 && p[0] == 0x01 && p[1] == 0x01 && memcmp(p + 8, sStunTx, 12) == 0) {
+            int at;
+            for (at = 20; at + 4 <= n;) {
+                int ty = p[at] << 8 | p[at + 1], len = p[at + 2] << 8 | p[at + 3];
+                if (at + 4 + len > n) {
+                    break;
+                }
+                if ((ty == 0x0020 || ty == 0x0001) && len >= 8 && p[at + 5] == 0x01) {
+                    const uint8_t *v = &p[at + 4];
+                    unsigned port = (unsigned)(v[2] << 8 | v[3]);
+                    uint8_t ip[4] = {v[4], v[5], v[6], v[7]};
+                    if (ty == 0x0020) {
+                        port ^= 0x2112;
+                        ip[0] ^= 0x21; ip[1] ^= 0x12; ip[2] ^= 0xA4; ip[3] ^= 0x42;
+                    }
+                    memset(&sStunMapped, 0, sizeof(sStunMapped));
+                    sStunMapped.sin_family = AF_INET;
+                    memcpy(&sStunMapped.sin_addr, ip, 4);
+                    sStunMapped.sin_port = htons((uint16_t)port);
+                    sStunGot = 1;
+                    break;
+                }
+                at += 4 + ((len + 3) & ~3);
+            }
+            continue;
+        }
+        if (n < 8) {
+            continue;
+        }
+        memcpy(&magic, p, 4);
+        memcpy(&type, p + 4, 4);
+        if (magic == MAGIC4 && type == T_MESH_PUNCH && R.started && envs("BT3_TEST_RELAY_DEAF") == NULL) { /* (testing: DEAF = a NAT that lets nothing in) */
+            punch_take(p, n, &from);
+        }
+    }
+}
+
+/* One STUN server's view of this socket's address ("host:port"). 1 = `out` filled. */
+static int stun_ask(const char *server, struct sockaddr_in *out) {
+    char host[200], *colon;
+    struct addrinfo hints, *res = NULL;
+    uint8_t req[20];
+    int tries, i;
+    SDL_strlcpy(host, server, sizeof(host));
+    colon = strrchr(host, ':');
+    if (colon == NULL) {
+        return 0;
+    }
+    *colon = '\0';
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(host, colon + 1, &hints, &res) != 0 || res == NULL) {
+        fprintf(stderr, "bt3: relay4: STUN server %s: its name could not be resolved\n", server);
+        return 0;
+    }
+    memset(req, 0, sizeof(req));
+    req[1] = 0x01;
+    req[4] = 0x21; req[5] = 0x12; req[6] = 0xA4; req[7] = 0x42;
+    for (i = 8; i < 20; i++) {
+        req[i] = (uint8_t)SDL_rand(256);
+    }
+    memcpy(sStunTx, req + 8, 12);
+    sStunGot = 0;
+    for (tries = 0; tries < 3 && !sStunGot; tries++) {
+        uint64_t t0 = now_ns();
+        sendto(sSock, (const char *)req, sizeof(req), 0, res->ai_addr, (int)res->ai_addrlen);
+        while (!sStunGot && now_ns() - t0 < 500000000ull) {
+            pump();
+            SDL_Delay(5);
+        }
+    }
+    freeaddrinfo(res);
+    if (sStunGot) {
+        *out = sStunMapped;
+    }
+    memset(sStunTx, 0, sizeof(sStunTx));
+    return sStunGot;
+}
+
+/* This copy's candidates: its local-network address (as "host", if private) and what the STUN servers saw ("srflx", if
+   public). `json` = the "cand" array; *symmetric: two servers saw two different ports (-1: not known). */
+static char sServers[2][200];
+static int sServerN;
+static void gather_cands(char *json, size_t size, int *symmetric, struct sockaddr_in *seen) {
+    struct in_addr lan;
+    struct sockaddr_in m[2];
+    int got[2] = {0, 0}, i, n = 0;
+    char a[40], b[40];
+    size_t at = 0;
+    *symmetric = -1;
+    memset(seen, 0, sizeof(*seen));
+    at += (size_t)SDL_snprintf(json + at, size - at, "[");
+    if (envs("BT3_TEST_RELAY_LOOPBACK") != NULL) {
+        /* (testing on one machine without the firewall's question: the socket is on 127.0.0.1 and its "host" candidate is
+           written 10.b.c.d for 127.b.c.d, which the meeting point takes as private; the other copies turn it back) */
+        uint32_t ip = ntohl(sLocal.sin_addr.s_addr);
+        at += (size_t)SDL_snprintf(json + at, size - at, "{\"k\":\"host\",\"a\":\"10.%u.%u.%u:%u\"}", ip >> 16 & 0xFF, ip >> 8 & 0xFF, ip & 0xFF,
+                                   (unsigned)ntohs(sLocal.sin_port));
+        n++;
+        fprintf(stderr, "bt3: relay4: candidates (testing, BT3_TEST_RELAY_LOOPBACK): host 10.%u.%u.%u:%u = 127.%u.%u.%u\n", ip >> 16 & 0xFF, ip >> 8 & 0xFF,
+                ip & 0xFF, (unsigned)ntohs(sLocal.sin_port), ip >> 16 & 0xFF, ip >> 8 & 0xFF, ip & 0xFF);
+    } else if (lan_ip(&lan)) {
+        struct sockaddr_in h = sLocal;
+        h.sin_addr = lan;
+        addr_text(&h, a, sizeof(a));
+        if (ip_private(ntohl(lan.s_addr))) {
+            at += (size_t)SDL_snprintf(json + at, size - at, "{\"k\":\"host\",\"a\":\"%s\"}", a);
+            n++;
+            fprintf(stderr, "bt3: relay4: candidate: this machine's local-network address %s\n", a);
+        } else if (ip_public(ntohl(lan.s_addr)) && sServerN == 0) {
+            at += (size_t)SDL_snprintf(json + at, size - at, "{\"k\":\"srflx\",\"a\":\"%s\"}", a);
+            n++;
+            fprintf(stderr, "bt3: relay4: candidate: this machine's own public address %s (no NAT)\n", a);
+        }
+    }
+    for (i = 0; i < sServerN; i++) {
+        got[i] = stun_ask(sServers[i], &m[i]);
+        if (got[i]) {
+            addr_text(&m[i], a, sizeof(a));
+            fprintf(stderr, "bt3: relay4: STUN server %s sees this copy as %s\n", sServers[i], a);
+        } else {
+            fprintf(stderr, "bt3: relay4: STUN server %s did not answer\n", sServers[i]);
+        }
+    }
+    if (got[0] && got[1]) {
+        *symmetric = !same_addr4(&m[0], &m[1]);
+        addr_text(&m[0], a, sizeof(a));
+        addr_text(&m[1], b, sizeof(b));
+        fprintf(stderr, "bt3: relay4: NAT: %s (%s / %s)\n", *symmetric ? "SYMMETRIC (each server saw another mapping): direct links may fail; TURN is part D4"
+                                                                 : "the same mapping for both servers (not symmetric)", a, b);
+    } else if (sServerN == 0) {
+        fprintf(stderr, "bt3: relay4: no STUN server is set (BT3_STUN_SERVERS): only the local-network address goes out; players behind other routers "
+                        "will not reach this copy directly (TURN is part D4)\n");
+    } else {
+        fprintf(stderr, "bt3: relay4: NAT: not known (two STUN servers are needed to find a symmetric NAT)\n");
+    }
+    for (i = 0; i < 2; i++) {
+        if (got[i]) {
+            uint32_t ip = ntohl(m[i].sin_addr.s_addr);
+            *seen = m[i];
+            if (ip_public(ip)) {
+                addr_text(&m[i], a, sizeof(a));
+                if (strstr(json, a) == NULL) {
+                    at += (size_t)SDL_snprintf(json + at, size - at, "%s{\"k\":\"srflx\",\"a\":\"%s\"}", n ? "," : "", a);
+                    n++;
+                }
+            }
+        }
+    }
+    SDL_snprintf(json + at, size - at, "]");
+}
+
+static void ready_send(const char *cands, int symmetric) {
+    char msg[1400];
+    if (R.slot == 0) {
+        /* slot 0's configuration (informative: the mesh's greeting of slot 0 carries the real one to the 3 others) */
+        const char *d = envs("BT3_NET_DELAY"), *rb = envs("BT3_NET_ROLLBACK"), *ru = envs("BT3_NET_RULES");
+        SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":false,\"cfg\":{\"mesh\":4,\"release\":%d,\"delay\":%d,"
+                                       "\"rollback\":%d,\"rules\":\"%06lx\"}}",
+                     cands, symmetric == 1 ? "true" : "false", PORT_RELEASE, d != NULL ? atoi(d) : 2, rb != NULL ? atoi(rb) : 0,
+                     ru != NULL ? strtoul(ru, NULL, 16) & 0xFFFFFFul : 0xC7ul);
+    } else {
+        SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":false}", cands, symmetric == 1 ? "true" : "false");
+    }
+    r_send(msg);
+}
+
+/* Leaves the meeting point cleanly before the program ends at a failure of the connection. */
+static void fail_exit(const char *line) {
+    uint64_t t0;
+    fprintf(stderr, "bt3: relay4: %s\n", line);
+    fprintf(stderr, "bt3: relay4: THE ONLINE SESSION COULD NOT BEGIN: this copy ends (the online menu will show this; part D3 only logs it)\n");
+    r_lock();
+    if (R.welcomed && !R.closed && R.open) {
+        R.bye = 1;
+        R.out[R.outN < 32 ? R.outN++ : 31] = SDL_strdup(R.slot == 0 ? "{\"t\":\"close\"}" : "{\"t\":\"leave\",\"frame\":0}");
+    }
+    r_unlock();
+    for (t0 = now_ns(); now_ns() - t0 < 1500000000ull;) {
+        int left;
+        r_lock();
+        left = R.outN;
+        r_unlock();
+        if (left == 0) {
+            SDL_Delay(300);
+            break;
+        }
+        SDL_Delay(20);
+    }
+    r_lock();
+    R.stop = 1;
+    r_unlock();
+    fflush(NULL);
+    exit(2);
+}
+
+/* The meeting point said no, or the line to it is gone: the end, with its reason. */
+static void check_fatal(void) {
+    char line[400];
+    int failed, lost, closed, errGen;
+    static int errSeen;
+    r_lock();
+    failed = R.failed;
+    lost = R.lost;
+    closed = R.closed;
+    errGen = R.errGen;
+    if (failed) {
+        SDL_snprintf(line, sizeof(line), "could not connect to the meeting point (%s://%s:%d): %s", sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, R.failWhy);
+    } else if (closed) {
+        if (strcmp(R.closedWhy, "link_failed") == 0) {
+            SDL_snprintf(line, sizeof(line), "the link between slot %d and slot %d could not be opened (no direct way between those two, and TURN is part D4): "
+                                             "the meeting point closed the session (link_failed)", R.closedSlots[0], R.closedSlots[1]);
+        } else {
+            SDL_snprintf(line, sizeof(line), "the meeting point closed the session (%s)", R.closedWhy);
+        }
+    } else if (errGen != errSeen && R.err[0] != '\0' && strcmp(R.err, "bad_links") != 0 && strcmp(R.err, "unknown_type") != 0) {
+        SDL_snprintf(line, sizeof(line), "the meeting point refused this copy: %s%s%s", R.err, err_text(R.err)[0] ? ": " : "", err_text(R.err));
+    } else if (lost) {
+        SDL_snprintf(line, sizeof(line), "the connection to the meeting point was lost");
+    } else {
+        line[0] = '\0';
+    }
+    errSeen = errGen;
+    r_unlock();
+    if (line[0] != '\0') {
+        fail_exit(line);
+    }
+}
+
+/* Waits a little with the window alive and the socket emptied. */
+static void idle(const char *banner) {
+    pump();
+    if (banner != NULL) {
+        Port_UiBanner(banner, 0);
+    }
+    Gs_HoldFrame();
+    SDL_Delay(10);
+}
+
+/* One punching round for the links in `mask`, from the local T0 to all of them open and measured, or ~5 s. */
+static Cands PC[4]; /* (the game's thread's copy of the others' candidates, taken under R.m at each round) */
+static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
+    uint64_t lastSpray = 0;
+    int k;
+    r_lock();
+    memcpy(PC, R.pc, sizeof(PC));
+    r_unlock();
+    for (k = 0; k < 4; k++) {
+        if (mask & 1u << k) {
+            L[k].roundSamples = 0;
+            L[k].failed = 0;
+        }
+    }
+    while (now_ns() < t0) {
+        check_fatal();
+        idle("Connecting to the other players...");
+    }
+    fprintf(stderr, "bt3: relay4: punching now (links to slots%s%s%s%s)\n", mask & 1 ? " 0" : "", mask & 2 ? " 1" : "", mask & 4 ? " 2" : "", mask & 8 ? " 3" : "");
+    for (;;) {
+        uint64_t now = now_ns();
+        int open = 1;
+        if (now - lastSpray >= 50000000ull) {
+            lastSpray = now;
+            for (k = 0; k < 4; k++) {
+                int c;
+                if (!(mask & 1u << k)) {
+                    continue;
+                }
+                if (L[k].adopted && sMe < k && !L[k].ready && now - L[k].adoptedNs > 1500000000ull) {
+                    L[k].adopted = 0; /* (chosen 1.5 s ago and never confirmed: choose again) */
+                }
+                if (L[k].ready || (L[k].adopted && sMe < k)) {
+                    punch_send(k, &L[k].use, F_REQ | link_flags(k), 0, 0);
+                    if (L[k].ready) {
+                        L[k].reqs++;
+                    }
+                } else {
+                    for (c = 0; c < PC[k].n; c++) {
+                        punch_send(k, &PC[k].a[c], F_REQ | link_flags(k), 0, 0);
+                    }
+                    if (L[k].heard) {
+                        int known = 0;
+                        for (c = 0; c < PC[k].n; c++) {
+                            known |= same_addr4(&PC[k].a[c], &L[k].obs);
+                        }
+                        if (!known) {
+                            punch_send(k, &L[k].obs, F_REQ | link_flags(k), 0, 0); /* (the address its packets come from: a NAT's own) */
+                        }
+                    }
+                }
+            }
+        }
+        pump();
+        now = now_ns(); /* (a link may have opened in pump: its time is after `now`) */
+        for (k = 0; k < 4; k++) {
+            if ((mask & 1u << k) && !(L[k].ready && (L[k].roundSamples >= 20 || now - L[k].readyNs > 1500000000ull))) {
+                open = 0;
+            }
+        }
+        if (open || now - t0 > ROUND_NS || now > limit) {
+            break;
+        }
+        check_fatal();
+        Port_UiBanner("Connecting to the other players...", 0);
+        Gs_HoldFrame();
+        SDL_Delay(2);
+    }
+    for (k = 0; k < 4; k++) {
+        if (mask & 1u << k) {
+            L[k].failed = !L[k].ready;
+            if (L[k].failed) {
+                fprintf(stderr, "bt3: relay4: link %d-%d: FAILED this round (%s; %d candidate(s) of slot %d tried)\n", sMe, k,
+                        L[k].heard ? "its packets came, but no pair of addresses was agreed" : "nothing came from it", PC[k].n, k);
+            } else {
+                fprintf(stderr, "bt3: relay4: link %d-%d: round trip p50 %d ms, p90 %d ms (%u samples)\n", sMe, k, rtt_pct(k, 50), rtt_pct(k, 90), L[k].nrtt);
+            }
+        }
+    }
+}
+
+static void links_send(unsigned mask) {
+    char msg[600];
+    size_t at = 0;
+    int k, first = 1;
+    at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "{\"t\":\"links\",\"links\":[");
+    for (k = 0; k < 4; k++) {
+        if (!(mask & 1u << k) || k == sMe) {
+            continue;
+        }
+        if (L[k].ready) {
+            int p50 = rtt_pct(k, 50);
+            at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":true,\"p50\":%d,\"loss\":%.1f},\"turn\":{\"ok\":false}}", first ? "" : ",",
+                                       k, p50 < 0 ? 0 : p50, loss_pct(k));
+        } else {
+            at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":false},\"turn\":{\"ok\":false}}", first ? "" : ",", k);
+        }
+        first = 0;
+    }
+    SDL_snprintf(msg + at, sizeof(msg) - at, "]}");
+    r_send(msg);
+}
+
+static int parse_url(const char *url, WsUrl *u) {
+    const char *p = url, *slash;
+    char hostport[300], *colon;
+    memset(u, 0, sizeof(*u));
+    if (strncmp(p, "wss://", 6) == 0 || strncmp(p, "https://", 8) == 0) {
+        u->secure = 1;
+        p += p[1] == 's' ? 6 : 8;
+    } else if (strncmp(p, "ws://", 5) == 0 || strncmp(p, "http://", 7) == 0) {
+        p += p[1] == 's' ? 5 : 7;
+    } else {
+        return 0;
+    }
+    slash = strchr(p, '/');
+    SDL_snprintf(hostport, sizeof(hostport), "%.*s", slash != NULL ? (int)(slash - p) : (int)strlen(p), p);
+    colon = strrchr(hostport, ':');
+    u->port = u->secure ? 443 : 80;
+    if (colon != NULL) {
+        u->port = atoi(colon + 1);
+        *colon = '\0';
+    }
+    SDL_strlcpy(u->host, hostport, sizeof(u->host));
+    return u->host[0] != '\0' && u->port > 0 && u->port < 65536;
+}
+
+void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned long long fp) {
+    const char *lobby = getenv("BT3_LOBBY"), *url = envs("BT3_RELAY_URL"), *token = envs("BT3_TT_TOKEN"), *stun = envs("BT3_STUN_SERVERS");
+    const char *ver = envs("BT3_RELAY_VERSION"), *portEnv = envs("BT3_NET_PORT");
+    char code[8] = "", version[40], cands[600], line[300], banner[160], at[40];
+    struct sockaddr_in seen;
+    int symmetric, i, k, port = portEnv != NULL ? atoi(portEnv) : 0, lastPlayers = -1;
+    uint64_t t0, lastStun, deadline;
+    socklen_t len = sizeof(sLocal);
+
+    if (url == NULL) {
+        url = RELAY_URL_DEFAULT;
+    }
+    if (!parse_url(url, &sUrl)) {
+        fprintf(stderr, "bt3: relay4: BT3_RELAY_URL=%s is not a ws://, wss://, http:// or https:// address\n", url);
+        exit(2);
+    }
+    if (strncmp(lobby, "join:", 5) == 0) {
+        const char *c = lobby + 5;
+        int n = 0;
+        for (; *c != '\0' && n < 6; c++) {
+            char ch = (char)(*c >= 'a' && *c <= 'z' ? *c - 32 : *c);
+            if (ch == ' ' || ch == '-') {
+                continue;
+            }
+            if (strchr("ABCDEFGHJKMNPQRSTUVWXYZ23456789", ch) == NULL) {
+                n = 9;
+                break;
+            }
+            code[n++] = ch;
+        }
+        if (n != 5) {
+            fprintf(stderr, "bt3: relay4: BT3_LOBBY=%s: a lobby code is 5 characters of ABCDEFGHJKMNPQRSTUVWXYZ23456789\n", lobby);
+            exit(2);
+        }
+        code[5] = '\0';
+    }
+    if (token == NULL) {
+        fprintf(stderr, "bt3: relay4: BT3_TT_TOKEN is not set: the meeting point needs the player's Tag Team session token (until the game logs in by "
+                        "itself: decomp/wt_p273/tools/relay/client/token.mjs gives one; \"guest\" only on a test meeting point)\n");
+        exit(2);
+    }
+    for (i = 0; token[i] != '\0'; i++) {
+        char c = token[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) {
+            break;
+        }
+    }
+    if (token[i] != '\0' || i > 4096 || (i < 16 && strcmp(token, "guest") != 0)) {
+        fprintf(stderr, "bt3: relay4: BT3_TT_TOKEN does not look like a session token (%d characters; it is not printed)\n", i);
+        exit(2);
+    }
+    if (ver != NULL) {
+        SDL_strlcpy(version, ver, sizeof(version)); /* (testing: another version) */
+    } else {
+        SDL_snprintf(version, sizeof(version), "0.%d.%d", PORT_RELEASE / 100, PORT_RELEASE % 100);
+    }
+    if (port != 0 && (port < 1024 || port > 65535)) {
+        fprintf(stderr, "bt3: relay4: BT3_NET_PORT=%s: 1024..65535 (or unset: any)\n", portEnv);
+        exit(2);
+    }
+    if (stun != NULL) {
+        const char *p = stun;
+        while (*p != '\0' && sServerN < 2) {
+            const char *e = strchr(p, ',');
+            size_t n = e != NULL ? (size_t)(e - p) : strlen(p);
+            if (n > 0 && n < sizeof(sServers[0])) {
+                memcpy(sServers[sServerN], p, n);
+                sServers[sServerN][n] = '\0';
+                sServerN++;
+            }
+            p = e != NULL ? e + 1 : p + n;
+        }
+    }
+
+    /* the socket: the mesh's from now on (STUN, punching and the game's packets, one mapping in the NAT) */
+#ifdef _WIN32
+    {
+        WSADATA wd;
+        u_long on = 1;
+        WSAStartup(MAKEWORD(2, 2), &wd);
+        sSock = (int)socket(AF_INET, SOCK_DGRAM, 0);
+        ioctlsocket(sSock, FIONBIO, &on);
+    }
+#else
+    sSock = socket(AF_INET, SOCK_DGRAM, 0);
+    fcntl(sSock, F_SETFL, fcntl(sSock, F_GETFL, 0) | O_NONBLOCK);
+#endif
+    memset(&sLocal, 0, sizeof(sLocal));
+    sLocal.sin_family = AF_INET;
+    sLocal.sin_addr.s_addr = htonl(envs("BT3_TEST_RELAY_LOOPBACK") != NULL ? INADDR_LOOPBACK : INADDR_ANY);
+    sLocal.sin_port = htons((uint16_t)port);
+    if (sSock < 0 || bind(sSock, (struct sockaddr *)&sLocal, sizeof(sLocal)) != 0) {
+        fprintf(stderr, "bt3: relay4: cannot use UDP port %d (another program has it?)\n", port);
+        exit(2);
+    }
+    getsockname(sSock, (struct sockaddr *)&sLocal, &len);
+    if (envs("BT3_TEST_RELAY_LOOPBACK") != NULL) {
+        sLocal.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    }
+
+    /* the meeting point: hello (the token goes only there, and is not kept after) */
+    R.m = SDL_CreateMutex();
+    R.slot = -1;
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"}}", token, version, fp);
+    SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
+    fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
+            code[0] != '\0' ? "joining lobby" : "creating a lobby", code[0] != '\0' ? code : "", sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, version, fp,
+            (unsigned)ntohs(sLocal.sin_port));
+    R.thread = SDL_CreateThread(relay_thread, "relay4", NULL);
+
+    gather_cands(cands, sizeof(cands), &symmetric, &seen);
+
+    for (t0 = now_ns();;) {
+        int welcomed;
+        check_fatal();
+        r_lock();
+        welcomed = R.welcomed;
+        r_unlock();
+        if (welcomed) {
+            break;
+        }
+        if (now_ns() - t0 > 150000000000ull) {
+            fail_exit("the meeting point did not answer the greeting in 150 s");
+        }
+        idle("Connecting to the online service...");
+    }
+    r_lock();
+    SDL_strlcpy(code, R.code, sizeof(code));
+    k = R.slot;
+    r_unlock();
+    fprintf(stderr, "bt3: relay4: ==============================================================\n");
+    fprintf(stderr, "bt3: relay4: LOBBY CODE: %s   (%s)\n", code, k == 0 ? "you created it: give it to the other 3 players" : "joined");
+    fprintf(stderr, "bt3: relay4: ==============================================================\n");
+    fflush(stderr);
+    ready_send(cands, symmetric);
+
+    /* the lobby: until the 4 are ready (the meeting point closes it at 15 min) */
+    lastStun = now_ns();
+    for (t0 = now_ns();;) {
+        int started, players;
+        check_fatal();
+        r_lock();
+        started = R.started;
+        players = R.players;
+        r_unlock();
+        if (started) {
+            break;
+        }
+        if (players != lastPlayers) {
+            lastPlayers = players;
+            SDL_snprintf(banner, sizeof(banner), "Lobby code %s: %d of 4 players", code, players);
+        }
+        if (sServerN > 0 && now_ns() - lastStun > 20000000000ull) {
+            /* keep the NAT's mapping of the STUN address alive while the lobby fills (they close idle UDP after 30-60 s) */
+            struct sockaddr_in m;
+            lastStun = now_ns();
+            if (stun_ask(sServers[0], &m) && seen.sin_port != 0 && !same_addr4(&m, &seen)) {
+                addr_text(&m, at, sizeof(at));
+                fprintf(stderr, "bt3: relay4: the NAT changed this copy's public address (now %s): the candidates go again\n", at);
+                gather_cands(cands, sizeof(cands), &symmetric, &seen);
+                ready_send(cands, symmetric);
+            }
+        }
+        if (now_ns() - t0 > LOBBY_LIMIT_NS) {
+            fail_exit("the lobby did not fill in 16 minutes");
+        }
+        idle(banner);
+    }
+
+    /* the session: slot, key, the others' candidates, T0 */
+    r_lock();
+    sMe = R.slot;
+    deadline = R.startNs + CONNECT_LIMIT_NS;
+    t0 = R.startNs + (uint64_t)R.t0In * 1000000ull - (uint64_t)(R.rttMs > 0 && R.rttMs < 2 * R.t0In ? R.rttMs / 2 : 0) * 1000000ull;
+    SDL_snprintf(line, sizeof(line), "%s", R.cfg);
+    r_unlock();
+    if (sMe < 0 || sMe > 3) {
+        fail_exit("the meeting point gave no slot");
+    }
+    fprintf(stderr, "bt3: relay4: the session begins: this copy is slot %d of 4 (sid32 %08x); slot 0's configuration %s; punching in %d ms (control channel %d ms)\n",
+            sMe, (unsigned)R.sid32, line[0] ? line : "none", R.t0In, R.rttMs);
+    for (k = 0; k < 4; k++) {
+        if (k == sMe) {
+            continue;
+        }
+        line[0] = '\0';
+        for (i = 0; i < R.pc[k].n; i++) {
+            addr_text(&R.pc[k].a[i], at, sizeof(at));
+            SDL_snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s %s", R.pc[k].kind[i] == 'h' ? "host" : R.pc[k].kind[i] == 's' ? "srflx" : "relay", at);
+        }
+        fprintf(stderr, "bt3: relay4: slot %d \"%s\": %d candidate(s):%s%s\n", k, R.pnick[k], R.pc[k].n, line,
+                R.ptry[k] ? " (the meeting point says TURN for this link: symmetric NAT, TURN-only or a hidden IP; TURN is part D4: the direct way is tried anyway)" : "");
+    }
+    punch_round(0xFu & ~(1u << sMe), t0, deadline);
+    links_send(0xFu & ~(1u << sMe));
+
+    /* the routes; a link both ends failed gets one more round from the meeting point ("punch"), then link_failed */
+    {
+        int punchSeen;
+        r_lock();
+        punchSeen = R.punchGen;
+        r_unlock();
+        for (;;) {
+            int done = 1, gen;
+            unsigned mask, left;
+            uint64_t pt0;
+            check_fatal();
+            r_lock();
+            for (k = 0; k < 4; k++) {
+                if (k != sMe && R.route[k] == 0) {
+                    done = 0;
+                }
+            }
+            gen = R.punchGen;
+            mask = R.punchMask & ~(1u << sMe); /* (several "punch" may come during one round: all their links in the next) */
+            if (gen != punchSeen) {
+                R.punchMask = 0;
+            }
+            pt0 = R.punchNs + (uint64_t)R.punchIn * 1000000ull - (uint64_t)(R.rttMs > 0 && R.rttMs < 2 * R.punchIn ? R.rttMs / 2 : 0) * 1000000ull;
+            left = R.peerLeft;
+            r_unlock();
+            if (left != 0) {
+                SDL_snprintf(line, sizeof(line), "a player left before the session began (slots%s%s%s%s)", left & 1 ? " 0" : "", left & 2 ? " 1" : "", left & 4 ? " 2" : "",
+                             left & 8 ? " 3" : "");
+                fail_exit(line);
+            }
+            if (done) {
+                break;
+            }
+            if (gen != punchSeen) {
+                punchSeen = gen;
+                for (k = 0; k < 4; k++) {
+                    if (mask & 1u << k) {
+                        memset(&L[k], 0, sizeof(L[k]));
+                    }
+                }
+                fprintf(stderr, "bt3: relay4: the meeting point asks for another punching round (links to slots%s%s%s%s)\n", mask & 1 ? " 0" : "", mask & 2 ? " 1" : "",
+                        mask & 4 ? " 2" : "", mask & 8 ? " 3" : "");
+                punch_round(mask, pt0, deadline);
+                links_send(mask);
+                continue;
+            }
+            for (k = 0; k < 4; k++) { /* (open links: kept alive and measured while the others finish) */
+                if (k != sMe && L[k].ready && now_ns() - L[k].lastReqNs > 250000000ull) {
+                    L[k].lastReqNs = now_ns();
+                    punch_send(k, &L[k].use, F_REQ | link_flags(k), 0, 0);
+                }
+            }
+            if (now_ns() > deadline) {
+                line[0] = '\0';
+                for (k = 0; k < 4; k++) {
+                    if (k != sMe && R.route[k] != 1) {
+                        SDL_snprintf(line + strlen(line), sizeof(line) - strlen(line), " %d (\"%s\")", k, R.pnick[k]);
+                    }
+                }
+                SDL_snprintf(banner, sizeof(banner), "could not connect with slot(s)%s in %u s: no direct way (TURN is part D4)", line,
+                             (unsigned)(CONNECT_LIMIT_NS / 1000000000ull));
+                fail_exit(banner);
+            }
+            idle("Connecting to the other players...");
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        if (k != sMe && R.route[k] != 1) {
+            fail_exit("the meeting point decided TURN for a link, and TURN is part D4");
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        addr[k] = k == sMe ? sLocal : L[k].use;
+        L[k].reqs = L[k].echoes = 0;
+        L[k].fightNs = now_ns();
+        L[k].lastReqNs = now_ns();
+    }
+    line[0] = '\0';
+    for (k = 0; k < 4; k++) {
+        addr_text(&addr[k], at, sizeof(at));
+        SDL_snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", k ? "," : "", at);
+    }
+    Port_UiBanner(NULL, 0);
+    fprintf(stderr, "bt3: relay4: the 3 links are open (%u ms after the session began); the mesh's addresses: %s\n", (unsigned)((now_ns() - R.startNs) / 1000000ull), line);
+    sAddr = addr;
+    *sock = sSock;
+    *slot = sMe;
+    sOn = 1;
+}
+
+int Relay4_On(void) {
+    return sOn;
+}
+
+void Relay4_Packet(const uint8_t *pkt, int n, const struct sockaddr_in *from) {
+    if (sOn) {
+        punch_take(pkt, n, from);
+    }
+}
+
+void Relay4_Tick(void) {
+    static uint64_t last;
+    uint64_t now;
+    int k;
+    if (!sOn) {
+        return;
+    }
+    now = now_ns();
+    if (now - last < 100000000ull) {
+        return;
+    }
+    last = now;
+    for (k = 0; k < 4; k++) {
+        if (k != sMe && Port_NetSessionGoneAt(k) == 0 && now - L[k].lastReqNs >= 1000000000ull) { /* (a slot that left: no more) */
+            L[k].lastReqNs = now;
+            punch_send(k, &sAddr[k], F_REQ | F_HEARD, 0, 0);
+            L[k].reqs++;
+        }
+    }
+}
+
+void Relay4_Check(void) {
+    if (sOn) {
+        check_fatal();
+    }
+}
+
+void Relay4_Fail(const char *line) {
+    fail_exit(line);
+}
+
+/* ================================================================================================================
+ * Fights: slot 0 tells each fight's start; every copy tells its result (part 276's summary M1 inside).
+ * ================================================================================================================ */
+extern int Bt3MatchStats_Live(void);
+extern int Bt3MatchStats_Ready(void);
+extern int Bt3MatchStats_Fighter(int i, int *team, int *c0, int *cpu);
+extern void Bt3MatchStats_Outcome(int *win, int *sec);
+extern int Bt3MatchStats_Json(char *out, int size);
+extern unsigned long long Bt3MatchStats_Hash(const char *s, int n);
+extern int Battle_GetStage(void);
+extern unsigned Port_NetMeshDiffered(void); /* gs/net.c: checks against the other copies that differed */
+
+static int sWatchLive, sLiveBlanks, sWatchReady, sReadyBlanks;
+static int sAnnouncedSerial, sResultSerial, sFightN, sResultN;
+static char *sPendingResult; /* (a result waiting for the meeting point's "fight" of its number: copies 1..3) */
+static uint64_t sPendingNs;
+
+static int fight_players(char *out, size_t size, int withLeft) {
+    size_t at = 0;
+    int i, team0 = 0;
+    at += (size_t)SDL_snprintf(out + at, size - at, "[");
+    for (i = 0; i < 4; i++) {
+        int team, c0, cpu;
+        if (!Bt3MatchStats_Fighter(i, &team, &c0, &cpu) || team < 0 || team > 1 || c0 < 0 || c0 > 160) {
+            return 0;
+        }
+        team0 += team == 0;
+        if (withLeft) {
+            at += (size_t)SDL_snprintf(out + at, size - at, "%s{\"slot\":%d,\"team\":%d,\"character\":%d,\"leftAtFrame\":", i ? "," : "", i, team, c0);
+            at += (size_t)(cpu > 0 ? SDL_snprintf(out + at, size - at, "%d}", cpu) : SDL_snprintf(out + at, size - at, "null}"));
+        } else {
+            at += (size_t)SDL_snprintf(out + at, size - at, "%s{\"slot\":%d,\"team\":%d,\"character\":%d}", i ? "," : "", i, team, c0);
+        }
+    }
+    SDL_snprintf(out + at, size - at, "]");
+    return team0 == 2;
+}
+
+static void fight_announce(int serial) {
+    char players[400], msg[600];
+    int stage = Battle_GetStage();
+    sAnnouncedSerial = serial;
+    sFightN++;
+    if (sMe != 0) {
+        return;
+    }
+    if (!fight_players(players, sizeof(players), 0) || stage < 0 || stage > 255) {
+        fprintf(stderr, "bt3: relay4: fight %d: not 4 fighters in 2 teams with known characters (or stage %d): not told to the meeting point\n", sFightN, stage);
+        return;
+    }
+    SDL_snprintf(msg, sizeof(msg), "{\"t\":\"fight\",\"n\":%d,\"map\":%d,\"players\":%s}", sFightN, stage, players);
+    r_send(msg);
+    fprintf(stderr, "bt3: relay4: fight %d began (stage %d): told to the meeting point\n", sFightN, stage);
+}
+
+static void fight_result(int serial) {
+    static char summary[4096];
+    char players[500], links[700];
+    char *msg;
+    unsigned long long h;
+    int win, sec, n, k, stage = Battle_GetStage();
+    size_t at = 0;
+    if (serial != sAnnouncedSerial) {
+        fight_announce(serial); /* (a fight too short to have been told: told now) */
+    }
+    sResultSerial = serial;
+    n = Bt3MatchStats_Json(summary, (int)sizeof(summary));
+    Bt3MatchStats_Outcome(&win, &sec);
+    if (n < 0 || !fight_players(players, sizeof(players), 1) || stage < 0 || stage > 255) {
+        fprintf(stderr, "bt3: relay4: fight %d: its result cannot be told (summary %d bytes, stage %d, the 4 fighters)\n", sFightN, n, stage);
+        return;
+    }
+    h = Bt3MatchStats_Hash(summary, n);
+    at += (size_t)SDL_snprintf(links + at, sizeof(links) - at, "[");
+    for (k = 0; k < 4; k++) {
+        int p50, p90;
+        if (k == sMe) {
+            continue;
+        }
+        p50 = rtt_pct(k, 50);
+        p90 = rtt_pct(k, 90);
+        at += (size_t)SDL_snprintf(links + at, sizeof(links) - at, "%s{\"peer\":%d,\"route\":\"direct\",\"p50\":%d,\"p90\":%d,\"loss\":%.1f,\"secDirect\":%u,\"secTurn\":0,\"switches\":0}",
+                                   at > 1 ? "," : "", k, p50 < 0 ? 0 : p50, p90 < 0 ? 0 : p90, loss_pct(k), (unsigned)((now_ns() - L[k].fightNs) / 1000000000ull));
+        L[k].reqs = L[k].echoes = 0;
+        L[k].fightNs = now_ns();
+    }
+    SDL_snprintf(links + at, sizeof(links) - at, "]");
+    msg = (char *)SDL_malloc(8192);
+    /* `r`: the same on the 4 copies (the game's state only); `hash` = FNV-1a 64 of the summary (a function of the state at the
+       fight's close); `links` = this copy's */
+    SDL_snprintf(msg, 8192, "{\"t\":\"result\",\"n\":%d,\"hash\":\"%016llx\",\"r\":{\"winnerTeam\":%d,\"durationSec\":%d,\"map\":%d,\"desync\":%s,\"players\":%s,\"summary\":%s},"
+                            "\"links\":%s}",
+                 sFightN, h, win == 0 || win == 1 ? win : -1, sec < 0 ? 0 : sec > 7200 ? 7200 : sec, stage, Port_NetMeshDiffered() != 0 ? "true" : "false", players,
+                 summary, links);
+    sResultN = sFightN;
+    fprintf(stderr, "bt3: relay4: fight %d over: winner team %d, %d s, summary %016llx (%d bytes); result %s\n", sFightN, win, sec, h, n,
+            sMe == 0 ? "told to the meeting point" : "told once the meeting point knows the fight");
+    if (sMe == 0) {
+        r_send(msg);
+        SDL_free(msg);
+    } else {
+        SDL_free(sPendingResult);
+        sPendingResult = msg;
+        sPendingNs = now_ns();
+    }
+}
+
+void Relay4_FightBlank(void) {
+    int live, ready;
+    if (!sOn) {
+        return;
+    }
+    if (sPendingResult != NULL) { /* copies 1..3: after the meeting point heard slot 0's "fight" (30 s at most) */
+        int told;
+        r_lock();
+        told = R.fightTold;
+        r_unlock();
+        if (told >= sResultN || now_ns() - sPendingNs > 30000000000ull) {
+            r_send(sPendingResult);
+            SDL_free(sPendingResult);
+            sPendingResult = NULL;
+        }
+    }
+    if (gPortResim) {
+        return;
+    }
+    live = Bt3MatchStats_Live();
+    if (live != 0 && live == sWatchLive) {
+        if (++sLiveBlanks == 60 && live != sAnnouncedSerial && live != sResultSerial) {
+            fight_announce(live);
+        }
+    } else {
+        sWatchLive = live;
+        sLiveBlanks = 0;
+    }
+    ready = Bt3MatchStats_Ready();
+    if (ready != 0 && ready == sWatchReady) {
+        if (++sReadyBlanks == 60 && ready != sResultSerial) {
+            fight_result(ready);
+        }
+    } else {
+        sWatchReady = ready;
+        sReadyBlanks = 0;
+    }
+}
+
+void Relay4_AtExit(unsigned blank) {
+    static int done;
+    uint64_t t0;
+    char msg[80];
+    int closed;
+    if (!sOn || done) {
+        return;
+    }
+    done = 1;
+    if (sPendingResult != NULL) {
+        r_send(sPendingResult);
+        SDL_free(sPendingResult);
+        sPendingResult = NULL;
+    }
+    /* the last result checked by the meeting point first (3 s at most), then the session closed (slot 0) or left */
+    for (t0 = now_ns(); now_ns() - t0 < 3000000000ull;) {
+        int busy;
+        r_lock();
+        busy = R.open && !R.closed && (R.outN > 0 || (sResultN > 0 && R.fightDone < sResultN));
+        r_unlock();
+        if (!busy) {
+            break;
+        }
+        SDL_Delay(20);
+    }
+    r_lock();
+    closed = R.closed || !R.open;
+    R.bye = !closed;
+    r_unlock();
+    if (!closed) {
+        if (sMe == 0) {
+            SDL_strlcpy(msg, "{\"t\":\"close\"}", sizeof(msg));
+        } else {
+            SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u}", blank);
+        }
+        r_send(msg);
+        for (t0 = now_ns(); now_ns() - t0 < 1500000000ull;) {
+            int busy;
+            r_lock();
+            busy = R.open && (R.outN > 0 || (sMe == 0 && !R.closed));
+            r_unlock();
+            if (!busy) {
+                break;
+            }
+            SDL_Delay(20);
+        }
+        fprintf(stderr, "bt3: relay4: %s\n", sMe == 0 ? "the session was closed at the meeting point (slot 0)" : "this copy left the session at the meeting point");
+    }
+    r_lock();
+    R.stop = 1;
+    r_unlock();
+    for (t0 = now_ns(); now_ns() - t0 < 1000000000ull;) {
+        int ended;
+        r_lock();
+        ended = R.ended;
+        r_unlock();
+        if (ended) {
+            break;
+        }
+        SDL_Delay(10);
+    }
+}

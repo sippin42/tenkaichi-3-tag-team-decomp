@@ -592,6 +592,30 @@ int Bt3MatchStats_Ready(void) {
     return sMS.closed && sMS.used && !sMS.practice ? sMS.serial : 0;
 }
 
+/* (part 289) Read-only views for the meeting point's report (gs/net_relay4.c, host side). A counted fight in progress (not
+   closed, not practice): its serial, else 0. */
+int Bt3MatchStats_Live(void) {
+    return sMS.used && !sMS.closed && !sMS.practice ? sMS.serial : 0;
+}
+
+/* Fighter i (= slot i of a session of 4) as counted: its team, its character at its first counted frame, the fight frame
+   the CPU took it (0 never). 0 = not seen in this fight. */
+int Bt3MatchStats_Fighter(int i, int *team, int *c0, int *cpu) {
+    if (i < 0 || i >= MS_FIGHTERS || !sMS.f[i].seen) {
+        return 0;
+    }
+    *team = Bt3TagTeam_Team(i);
+    *c0 = sMS.f[i].c0;
+    *cpu = sMS.f[i].cpu;
+    return 1;
+}
+
+/* The closed fight's winning team (-1 none) and battle clock seconds. */
+void Bt3MatchStats_Outcome(int *win, int *sec) {
+    *win = sMS.win;
+    *sec = sMS.sec;
+}
+
 PORT_HOST static int sEnv = -1;          /* BT3_MATCH_SUMMARY: -1 not read, 0 unset, 1 log only, 2 file */
 PORT_HOST static const char *sPath;
 PORT_HOST static int sWatchSerial, sWatchBlanks, sDoneSerial;
@@ -600,8 +624,10 @@ PORT_HOST static char sText[4096];
 /* plat_stub.c Port_VBlank, at its top (the state the last blank left): writes the summary once per fight, with
    BT3_MATCH_SUMMARY only. */
 void Bt3MatchStats_HostBlank(void) {
+    extern void Relay4_FightBlank(void); /* gs/net_relay4.c (part 289): each fight's start and result to the meeting point */
     int serial, n;
     unsigned long long h;
+    Relay4_FightBlank();
     if (sEnv < 0) {
         const char *e = getenv("BT3_MATCH_SUMMARY");
         sEnv = e == NULL || e[0] == 0 ? 0 : (e[0] == '1' && e[1] == 0) ? 1 : 2;
