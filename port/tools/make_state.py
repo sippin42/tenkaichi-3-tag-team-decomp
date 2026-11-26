@@ -22,7 +22,10 @@ PORT_STATE = {"headless", "mathf_pc", "plat_file", "plat_libm", "plat_mc", "plat
               "bt3_gameplay_rules", "bt3_zcounter2",
               # training menu T2 (part 213): the scenario runner's clip tick and samples (bt3_trainer_state.c only; the
               # validator and the rest of bt3_trainer.c are not game state)
-              "bt3_trainer_state"}
+              "bt3_trainer_state",
+              # match summary M1 (part 276): the fight's counters per fighter (bt3_matchstats.c; its writer's own
+              # variables are PORT_HOST)
+              "bt3_matchstats"}
 WRITABLE = (".data", ".bss", ".sdata", ".sbss", ".ldata", ".lbss", ".tbss", ".tdata")
 
 def is_game(obj):

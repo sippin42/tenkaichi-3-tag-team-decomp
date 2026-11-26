@@ -208,6 +208,16 @@ unsigned PortNetEnd_LeftAt(s32 k, s32 *cpuFrame, s32 *forfeitTeam) {
     return Port_NetSessionGoneAt(k);
 }
 
+/* (part 276, port/src/bt3_matchstats.c: the summary's end kind) The team that lost because both its players left, -1
+   none (also outside a session of 4). Reads only. */
+s32 PortNetEnd_ForfeitTeam(void) {
+    return Port_NetMeshCopies() == NE_SLOTS ? sNL.forfeitTeam : -1;
+}
+/* (part 276, the summary's `cpu`) The fight frame the CPU took slot k's fighter (0: never, or outside a session of 4). */
+s32 PortNetEnd_CpuFrame(s32 k) {
+    return Port_NetMeshCopies() == NE_SLOTS && k >= 0 && k < NE_SLOTS ? sNL.cpuFrame[k] : 0;
+}
+
 /* btl_seq.c BtlSeqEnd_Update, once a fight frame while the battle's end state runs its menu: 1 = the session of 4 (this
    file handled the frame: the game's result menu is not run), 0 = elsewhere. The battle ends (BattleResult_Set) when the
    four chose to stay; a player who leaves is left to his copy (gs/net.c). */

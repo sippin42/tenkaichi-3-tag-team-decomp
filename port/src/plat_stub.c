@@ -398,6 +398,10 @@ static void late_wait(void) {
 void Port_VBlank(void) {
     Port_LagMark('W'); /* (the game has come to wait for a blank) */
     {
+        extern void Bt3MatchStats_HostBlank(void); /* bt3_matchstats.c (part 276): BT3_MATCH_SUMMARY only; reads the state */
+        Bt3MatchStats_HostBlank();
+    }
+    {
         extern void Port_SessionPoll(void); /* gs/state.c: the state at the first blank is kept; an online session
                                                begins or ends here */
         Port_SessionPoll();

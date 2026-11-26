@@ -1426,6 +1426,10 @@ void BtlChar_RaiseEvents(BtlMgrChr *chr) {
         extern void Bt3Trainer_Tick(void *chr);
         Bt3Trainer_Tick(chr);
     }
+    {   /* (part 276) the match summary's counters, per fighter (port/src/bt3_matchstats.c, game state); reads only */
+        extern void Bt3MatchStats_Tick(void *chr, int objId);
+        Bt3MatchStats_Tick(chr, chr->objId);
+    }
 #endif
 }
 
@@ -1881,6 +1885,10 @@ void BtlChar_ResetAll(void) {
 
 #ifdef PORT
     Bt3ZCounter2_Reset();
+    {   /* (part 276) a new fight: the match summary's counters start again (port/src/bt3_matchstats.c) */
+        extern void Bt3MatchStats_Reset(void);
+        Bt3MatchStats_Reset();
+    }
 #endif
 
     for (i = 0; i < BtlChar_GetCount(); i++) {
