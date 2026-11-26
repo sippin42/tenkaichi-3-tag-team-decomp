@@ -13,5 +13,6 @@ void Native_Cancel(void);
 void Native_Join(void);                                            // at exit: cancel and wait
 bool Native_Installed(const std::string &root);                    // the game data is unpacked already
 bool Native_EuInstalled(const std::string &root);                  // the European disc's entries are there
+bool Native_DefaultSettings(const std::string &root);              // bt3_settings.default.txt -> bt3_settings.txt if none yet
 
 #endif

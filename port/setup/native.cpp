@@ -573,6 +573,18 @@ bool Native_Installed(const std::string &root) {
     return SDL_GetPathInfo((root + "gamedata/.installed").c_str(), &info);
 }
 
+// (part 298) A package that brings its own starting settings (bt3_settings.default.txt beside the program: the friends'
+// dev package) gets them as the player's bt3_settings.txt, once: only while there is no bt3_settings.txt, so the player's
+// own settings are never replaced. An ordinary release has no such file: nothing happens.
+bool Native_DefaultSettings(const std::string &root) {
+    std::string def = root + "bt3_settings.default.txt", own = root + "bt3_settings.txt";
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(def.c_str(), &info) || info.type != SDL_PATHTYPE_FILE || SDL_GetPathInfo(own.c_str(), &info)) {
+        return false;
+    }
+    return SDL_CopyFile(def.c_str(), own.c_str());
+}
+
 bool Native_EuInstalled(const std::string &root) {
     SDL_PathInfo info;
     if (!SDL_GetPathInfo((root + "gamedata/pzs3eu0/00001.bin").c_str(), &info)) return false;

@@ -845,6 +845,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, GAME "-setup --install works in a release folder (" GAME " and " GAME ".dat next to it).\nIn a source checkout: python3 install.py --iso <file>\n");
             return 2;
         }
+        Native_DefaultSettings(sRoot); // (part 298: a package's starting settings, never over the player's own)
         Native_Start(sRoot, argv[2], argc > 3 ? argv[3] : "");
         for (bool last = false; !last;) {
             last = !Native_Running(); // one more round after the worker has ended: nothing is left behind
@@ -946,6 +947,9 @@ int main(int argc, char **argv) {
         ImGui_ImplSDLGPU3_Init(&info);
     }
     sRoot = find_root();
+    if (sRelease) {
+        Native_DefaultSettings(sRoot); // (part 298: a package's starting settings, never over the player's own)
+    }
 #ifdef __APPLE__
     if (sRelease) {
         // A folder downloaded from the internet is marked "quarantined" by macOS, and a quarantined program started by
