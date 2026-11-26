@@ -380,12 +380,12 @@ static signed char sRuntimeTeam[TT_FIGHTER_MAX];
 static int sRuntimeTeamsOn;
 
 void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, int level) {
-    extern int Port_NetSession(void);
+    extern int Port_NetSession(void), Port_NetMeshCopies(void);
     int i;
     if (!sParsed) {
         Match_Parse();
     }
-    if ((sOn && !sRuntime) || Port_NetSession()) {
+    if ((sOn && !sRuntime) || (Port_NetSession() && !Port_NetMeshCopies())) { /* (part 277: a session of 4 sets its 2 vs 2 here) */
         return;
     }
     /* (part 139) six slots (ctrl / chara / costume of fighters 0..5; the 3 vs 3's members 2 = slots 4 / 5). Slots 4 / 5
@@ -431,10 +431,10 @@ void Bt3Match_SetRuntime(const int *ctrl, const int *chara, const int *costume, 
    slot but 0 is the COM (the menu keeps team B at 3 while team A has a second human). Refused (log line): the parity
    rule stays. The fight's team table is built from it (bt3_tagteam.c Bt3TagTeam_BuildTeams, Bt3Match_TeamOf). */
 void Bt3Match_SetRuntimeTeams(const int *team) {
-    extern int Port_NetSession(void);
+    extern int Port_NetSession(void), Port_NetMeshCopies(void);
     int i, s, t, gap, borrowed = 0;
     const char *why = 0;
-    if (!sRuntime || Port_NetSession()) {
+    if (!sRuntime || (Port_NetSession() && !Port_NetMeshCopies())) {
         return;
     }
     for (i = 0; i < TT_FIGHTER_MAX; i++) {

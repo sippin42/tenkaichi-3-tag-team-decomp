@@ -73,6 +73,7 @@ static const uint32_t kVersion = NET_VERSION;
 #include "net_chat.h"
 #include "net_lobby.h"
 #include "net_update.h"
+#include "../port_release.h"
 static int sLobbyOther;
 
 /* What the meter shows (ui.cpp): the round trip time, and per second how often the game went back, how far, and
@@ -2361,6 +2362,22 @@ static struct { int frame; unsigned sel; unsigned long long dig, f4; } sMTr[RING
 static uint32_t sMTrOut;                     /* the next blank whose trace line is printed (once it is sure) */
 static int sMeshDig;                         /* BT3_TRACE_NETDIG=1: the check value and the 4 fighters' hash, per sure blank */
 
+/* (part 277, D5: DIRECT_CONNECTION_RECON.md "Parte 277") THE SESSION OF 4 BETWEEN DIFFERENT MACHINES. BT3_NET_SESSION=1
+   with BT3_NET_PEERS=4: the copies do not need the same save folder and settings copied by hand any more. As the session
+   of 2 copies (Port_NetSession is 1): the save folder is the session's own, emptied at the start (BT3_NET_SAVES=<folder>,
+   else net_session4_<slot> beside the program: one per slot, so that two copies on one machine never share it); the
+   game's start-up is its fixed one whatever the player's settings (no "skip logos", no movie, no extra stages or songs,
+   no items, everything unlocked: part 237) and runs without picture, not held to real time and without waiting for the
+   others, with nothing pressed for the 4 pads; the 4 meet at the character select (T_MESH_ARRIVED {MAGIC, T, slot,
+   blank, asks}: each must have arrived at the same blank, else the games are not the same); the greeting carries the
+   gameplay fingerprint and the release (a copy whose data or release differ: said in the log, and no match); slot 0 gives
+   the rules, as before. Without BT3_NET_SESSION nothing of this runs: the bytes and the code paths as before. */
+enum { T_MESH_ARRIVED = 17, MESH_SESS_MARK = 0x34534553u /* "SES4" */, MESH_HELLO_SESS = 14 * 4 };
+static int sMeshSess;            /* this copy runs the session of 4 in session mode */
+static unsigned sMeshSessOk;     /* the slots whose greeting's fingerprint and release were found the same */
+static uint32_t sMArr[MESH_MAX]; /* each slot's blank of arrival at the character select (0: not known yet) */
+static int sMeshMet;             /* the 4 have met at the character select */
+
 /* (part 237) LEAVING THE SESSION. A copy whose player leaves (the end-of-fight menu's "Find Another Match" / "Back to Online
    Menu", src/menu/port_netend.c, or the program ending) tells the 3 others the first blank it will not play any more
    (T_MESH_LEAVE {MAGIC, T, slot, L}); from that blank on the other copies give its slot the "gone" pad (idle, with the
@@ -2459,14 +2476,78 @@ int Port_NetSessionRule(int which) {
 static void mesh_hello(void) {
     /* (part 225: bits 8..15 of the heard mask = the rollback window, slot 0's word; 0 in lockstep: the bytes as before)
        (part 237: the session's configuration behind it) */
-    uint32_t h[9] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay, sRules,
-                     sSessCfg};
-    int k;
+    uint32_t h[MESH_HELLO_SESS / 4] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay,
+                                       sRules, sSessCfg};
+    int k, n = 9 * 4;
+    if (sMeshSess) { /* (part 277) the session mode's mark, the gameplay fingerprint (whether known, low, high) and the release */
+        unsigned long long fp = 0;
+        h[9] = MESH_SESS_MARK;
+        h[10] = fprint_mine(&fp) ? 1u : 0u;
+        h[11] = (uint32_t)fp;
+        h[12] = (uint32_t)(fp >> 32);
+        h[13] = PORT_RELEASE;
+        n = MESH_HELLO_SESS;
+    }
     for (k = 0; k < MESH_MAX; k++) {
         if (k != sMe) {
-            mesh_send(k, h, (int)sizeof(h));
+            mesh_send(k, h, n);
         }
     }
+}
+
+/* (part 277) No match: this copy's greeting goes on to the 3 others for 10 s more, straight (past the test line), so that a
+   copy that has not heard it yet (one started later) finds the difference too and ends with its own line instead of
+   waiting its two minutes; then the end. */
+static void mesh_sess_refuse(void) {
+    uint8_t drain[2048];
+    int r;
+    sLoss = 0;
+    sLatencyMs = 0;
+    sMeshJitter = 0;
+    for (r = 0; r < 200; r++) {
+        mesh_hello();
+        while (recvfrom(sSock, (char *)drain, (int)sizeof(drain), 0, NULL, NULL) > 0) {
+        }
+        SDL_DelayNS(50000000ull);
+    }
+    fflush(NULL);
+    exit(2);
+}
+
+/* (part 277) A greeting of slot j in the session mode: the same mode, the same game data (fingerprint) and release as this
+   copy's, else no match (said in the log; the program ends). */
+static void mesh_sess_check(int j, const uint8_t *pkt, int n) {
+    uint32_t v[5] = {0, 0, 0, 0, 0};
+    unsigned long long mine = 0, theirs;
+    int have;
+    if (n >= MESH_HELLO_SESS) {
+        memcpy(v, pkt + 36, sizeof(v));
+    }
+    if ((v[0] == MESH_SESS_MARK) != (sMeshSess != 0)) {
+        fprintf(stderr, "bt3: net4: slot %d's copy is %s the session mode (BT3_NET_SESSION) and this one %s: all 4 need the same; no match\n", j,
+                v[0] == MESH_SESS_MARK ? "in" : "not in", sMeshSess ? "is" : "is not");
+        mesh_sess_refuse();
+    }
+    if (!sMeshSess || (sMeshSessOk & 1u << j)) {
+        return;
+    }
+    have = fprint_mine(&mine);
+    theirs = (unsigned long long)v[2] | (unsigned long long)v[3] << 32;
+    if (v[4] != PORT_RELEASE) {
+        fprintf(stderr, "bt3: net4: slot %d's game is another release (%u, this one %u): all 4 need the same; no match\n", j, (unsigned)v[4], (unsigned)PORT_RELEASE);
+        mesh_sess_refuse();
+    }
+    if (!have || v[1] == 0) {
+        fprintf(stderr, "bt3: net4: slot %d's gameplay fingerprint is not known (%s): no match\n", j, have ? "that copy sent none" : "this copy has none");
+        mesh_sess_refuse();
+    }
+    if (theirs != mine) {
+        fprintf(stderr, "bt3: net4: slot %d's game data are not this game's (gameplay fingerprint %016llx, this one %016llx: another disc image, or mods on one "
+                        "side): the 4 copies need the same game data; no match\n", j, theirs, mine);
+        mesh_sess_refuse();
+    }
+    sMeshSessOk |= 1u << j;
+    fprintf(stderr, "bt3: net4: slot %d has the same game data (gameplay fingerprint %016llx) and release (%u)\n", j, mine, (unsigned)PORT_RELEASE);
 }
 
 /* This copy's input of the last 16 blanks, with its newest sure check value, to each of the 3 others. */
@@ -2551,6 +2632,7 @@ static int mesh_receive(void) {
                         (unsigned)ntohs(from.sin_port), (unsigned)v[2], (unsigned)v[3], (unsigned)v[4]);
                 exit(2);
             }
+            mesh_sess_check(j, pkt, n); /* (part 277) */
             got = 1;
             sMeshHeard |= 1u << j;
             if ((v[5] & 0xFu) == 0xFu) {
@@ -2577,6 +2659,19 @@ static int mesh_receive(void) {
                 sMGone[j] = v[3];
                 got = 1;
                 fprintf(stderr, "bt3: net4: slot %d leaves the session from blank %u (blank now %u)\n", j, (unsigned)v[3], (unsigned)sTick);
+            }
+        } else if (type == T_MESH_ARRIVED && n >= 20 && sMeshSess) { /* (part 277) the meeting at the character select */
+            uint32_t v[5];
+            memcpy(v, pkt, sizeof(v));
+            if (v[2] == (uint32_t)j && v[3] != 0) {
+                got = 1;
+                if (sMArr[j] == 0) {
+                    sMArr[j] = v[3];
+                }
+                if (v[4] != 0 && sMArr[sMe] != 0) { /* it asks: this copy's own, once it has arrived */
+                    uint32_t a[5] = {MAGIC, T_MESH_ARRIVED, (uint32_t)sMe, sMArr[sMe], 0};
+                    mesh_send(j, a, (int)sizeof(a));
+                }
             }
         } else if ((type == T_MESH_INPUT && n >= MESH_HEAD) || (type == T_MESH_RINPUT && n >= MESH_RHEAD)) {
             uint32_t head[6], i, at = type == T_MESH_RINPUT ? MESH_RHEAD : MESH_HEAD; /* (where its inputs begin) */
@@ -2723,6 +2818,46 @@ static void mesh_at_exit(void) {
     }
 }
 
+/* (part 277) The session mode's start (mesh_start, before the socket): the session's own save folder, emptied (the game
+   then starts from its defaults, as the session of 2 copies); the player's voice language kept from his own save first
+   (what this copy plays, as the session of 2: Port_NetVoiceAlt); the select the session opens on (the online 2 vs 2's
+   parallel select, unless the environment names one); and this game's fingerprint known before the greetings. */
+static void put_env(const char *name, const char *value);
+static void fp_wait(void);
+static void mesh_sess_begin(void) {
+    static const char *const kFiles[] = {"BASLUS-21678DBZT3", "icon.sys", "dbzsm.ico"};
+    static char folder[512];
+    const char *e = getenv("BT3_NET_SAVES");
+    char path[700];
+    int i;
+
+    if (sVoiceAlt < 0 && getenv("BT3_NET_VOICE") == NULL) {
+        sVoiceAlt = own_voice_alt(); /* (from the player's own save, before the folder changes) */
+    }
+    if (e != NULL && e[0] != '\0') {
+        snprintf(folder, sizeof(folder), "%s", e);
+    } else {
+        snprintf(folder, sizeof(folder), "net_session4_%d", sMe);
+    }
+    for (i = 0; i < 3; i++) {
+        snprintf(path, sizeof(path), "%s/card1/BASLUS-21678DBZT3/%s", folder, kFiles[i]);
+        remove(path);
+    }
+    put_env("BT3_SAVES", folder);
+    if (getenv("BT3_MENU_MODE") == NULL) {
+        put_env("BT3_MENU_MODE", "40"); /* the team select */
+    }
+    if (getenv("BT3_SEL_TT_FIGHT") == NULL) {
+        put_env("BT3_SEL_TT_FIGHT", "3"); /* the Tag Team's "Players vs Players" 2 vs 2 */
+    }
+    if (getenv("BT3_SEL_PAR") == NULL) {
+        put_env("BT3_SEL_PAR", "1"); /* the parallel select of the 4 */
+    }
+    fprintf(stderr, "bt3: net4: session mode: the save folder is the session's own, empty (%s); the start-up is the game's own, without picture, "
+                    "up to the character select\n", folder);
+    fp_wait();
+}
+
 /* Connects the 4 copies: greetings to the 3 others until each copy has heard all the others (it says so in its
    greeting, or by sending input). Waits two minutes at most. */
 static void mesh_start(void) {
@@ -2781,6 +2916,13 @@ static void mesh_start(void) {
     } else if (sMe < 0 || sMe >= MESH_MAX || port < 1024 || port > 65535 - MESH_MAX) {
         fprintf(stderr, "bt3: net4: BT3_NET_PEERS=4 needs BT3_NET_SLOT=0..3 and BT3_NET_PORT_BASE=1024..%d\n", 65535 - MESH_MAX);
         exit(2);
+    }
+    {   /* (part 277) the session mode: before the game reads its save, and before connecting */
+        const char *s = getenv("BT3_NET_SESSION");
+        sMeshSess = s != NULL && s[0] != '\0' && strcmp(s, "0") != 0;
+        if (sMeshSess) {
+            mesh_sess_begin();
+        }
     }
     sMode = MESH_MODE;
     sTick = 0;
@@ -2899,7 +3041,8 @@ static void mesh_start(void) {
             last = now;
         }
         mesh_receive();
-        if ((sMeshHeard | 1u << sMe) == 0xFu && (sMe == 0 || sMeshCfg) && (sMeshDone | 1u << sMe) == 0xFu) {
+        if ((sMeshHeard | 1u << sMe) == 0xFu && (sMe == 0 || sMeshCfg) && (sMeshDone | 1u << sMe) == 0xFu &&
+            (!sMeshSess || (sMeshSessOk | 1u << sMe) == 0xFu)) { /* (part 277: in the session mode, every greeting checked too) */
             break;
         }
         if (now - t0 > 120000000000ull) {
@@ -2909,6 +3052,9 @@ static void mesh_start(void) {
         SDL_Delay(2);
     }
     mesh_hello(); /* (once more with every slot heard: a copy that waits for this one's word goes on) */
+    if (sMeshSess) {
+        sStartedMs = now_ms(); /* (part 277: for the log of the arrival) */
+    }
     /* the blanks before any input can have arrived (0 .. delay) are idle for all four */
     for (k = 0; k < MESH_MAX; k++) {
         for (i = 0; i <= (uint32_t)sDelay; i++) {
@@ -3210,11 +3356,93 @@ static void mesh_roll_tick(unsigned tick) {
     }
 }
 
+/* (part 277) A blank of the session mode's start-up (the logos and the card check, up to the character select: Port_NetWarp,
+   as warp_tick of the 2 copies). Nobody plays it: the 4 pads are given nothing pressed and the copy goes on without waiting
+   for the others, without picture (gPortResim), not held to real time. A greeting a second keeps the line open. */
+static void mesh_warp_tick(unsigned tick) {
+    static uint64_t last;
+    uint64_t now = SDL_GetTicksNS();
+    uint32_t at = (uint32_t)tick + (uint32_t)sDelay;
+    int k;
+
+    for (k = 0; k < MESH_MAX; k++) {
+        while (sMHave[k] <= at) {
+            memcpy(sMIn[k][sMHave[k] % RING], kIdle, PAD);
+            sMHave[k]++;
+        }
+    }
+    if (now - last > 1000000000ull) {
+        mesh_hello();
+        last = now;
+    }
+    mesh_receive();
+    gPortResim = 1;
+}
+
+/* (part 277) The first blank after the start-up: waits (a minute at most) until the other 3 have arrived too, and all 4 must
+   have arrived at the same blank, else the 4 games are not the same. A copy that has arrived answers each copy that asks
+   (mesh_receive), also after it has gone on. */
+static void mesh_meet(unsigned tick) {
+    uint64_t t0 = SDL_GetTicksNS(), last = 0;
+    int k, all;
+
+    sMArr[sMe] = tick;
+    for (;;) {
+        uint64_t now = SDL_GetTicksNS();
+        for (all = 1, k = 0; k < MESH_MAX; k++) {
+            all = all && sMArr[k] != 0;
+        }
+        if (all) {
+            break;
+        }
+        if (last == 0 || now - last > 50000000ull) {
+            uint32_t a[5] = {MAGIC, T_MESH_ARRIVED, (uint32_t)sMe, tick, 1};
+            for (k = 0; k < MESH_MAX; k++) {
+                if (k != sMe && sMArr[k] == 0) {
+                    mesh_send(k, a, (int)sizeof(a));
+                }
+            }
+            last = now;
+        }
+        if (!mesh_receive()) {
+            SDL_DelayNS(200000);
+        }
+        for (k = 0; k < MESH_MAX; k++) {
+            if (k != sMe && sMGone[k] != 0 && sMArr[k] == 0) {
+                fprintf(stderr, "bt3: net4: slot %d left before the character select: the session ends\n", k);
+                exit(2);
+            }
+        }
+        if (now - t0 > 60000000000ull) {
+            fprintf(stderr, "bt3: net4: not all 4 copies reached the character select in a minute (blanks of arrival %u %u %u %u): the session ends\n",
+                    (unsigned)sMArr[0], (unsigned)sMArr[1], (unsigned)sMArr[2], (unsigned)sMArr[3]);
+            exit(2);
+        }
+        Gs_HoldFrame(); /* (the window stays alive meanwhile: its last picture) */
+    }
+    sMeshMet = 1;
+    for (k = 0; k < MESH_MAX; k++) {
+        if (sMArr[k] != tick) {
+            fprintf(stderr, "bt3: net4: slot %d reached the character select at blank %u, this copy (slot %d) at %u: the 4 games are not the same; "
+                            "the session ends\n", k, (unsigned)sMArr[k], sMe, tick);
+            exit(2);
+        }
+    }
+    fprintf(stderr, "bt3: net4: all 4 at the character select (blank %u), %u ms after connecting\n", tick, (unsigned)(now_ms() - sStartedMs));
+}
+
 /* A blank of a copy of 4: its input out, and on only with all 4 inputs of this blank. */
 static void mesh_tick(unsigned tick) {
     uint64_t t0, last;
     int k;
 
+    if (sMeshSess && !sArrived) { /* (part 277) the session mode's start-up, then the meeting */
+        mesh_warp_tick(tick);
+        return;
+    }
+    if (sMeshSess && !sMeshMet) {
+        mesh_meet(tick);
+    }
     if (sRollMax > 0) { /* (part 225) */
         mesh_roll_tick(tick);
         return;
@@ -4104,9 +4332,9 @@ void Port_Restart(const char *language) {
     exit(2);
 }
 
-/* 1 in a session started from Dragon Net Battle. */
+/* 1 in a session started from Dragon Net Battle; (part 277) and in a session of 4 copies in the session mode. */
 int Port_NetSession(void) {
-    return Port_NetActive() && sSession;
+    return Port_NetActive() && (sSession || sMeshSess);
 }
 
 /* For the game's start-up (src/menu/menu_i_c.c, menu_a_c.c): 1 when it has to be the game's own whatever the
@@ -4207,6 +4435,12 @@ void Port_NetArrived(void) {
 /* The session is over (the game went back to the main menu, or the other side is gone): back to the game as it
    normally is. */
 void Port_NetLeave(void) {
+    if (sMode == MESH_MODE) { /* (part 277) a session of 4 in the session mode back at the main menu: this copy leaves (mesh_at_exit
+                                 tells the others, as closing the window does); there is no online menu yet to go back to */
+        fprintf(stderr, "bt3: net4: slot %d: the session has ended (the game went back to the main menu)\n", sMe);
+        fflush(NULL);
+        exit(0);
+    }
     fprintf(stderr, "bt3: net: the session has ended\n");
     Lobby_SessionLeaving(); /* (a lobby's owner: everyone back to the lobby, before the goodbyes) */
     if (sApartAt != 0) {

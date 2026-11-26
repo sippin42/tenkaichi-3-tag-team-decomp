@@ -57,6 +57,7 @@ volatile int gPortUnlockAll, gPortUnlockDone;
 extern struct SaveData GAME_PTR gSaveData;
 extern void Save_UnlockAll(void *opt);
 extern int Port_NetSession(void); /* gs/net.c */
+extern int Port_NetMeshCopies(void); /* gs/net.c (part 186): 4 in a session of 4 copies */
 extern int Port_NetWarp(void);
 extern void Port_NetArrived(void);
 extern struct { int unk0[2]; int loadPack, loadRes, loadSprites; int flags; int mode; } GAME_PTR gProgress; /* include/menu/menu_a.h */
@@ -135,7 +136,7 @@ int __wrap_Progress_Main(int arg) {
             /* An online session (gs/net.c) goes straight to the versus mode's character select, with the game's
                default save and everything in it unlocked: the same on both sides. (The overlay's first-run part, the
                logos and the memory card check, still runs first; without picture: Port_NetWarp.) */
-            if (Port_NetSession() && !sNetEntered && gProgress != NULL && gSaveData != NULL) {
+            if (Port_NetSession() && !Port_NetMeshCopies() && !sNetEntered && gProgress != NULL && gSaveData != NULL) {
                 sNetEntered = 1;
                 /* Mode 39 is the versus mode's character select. The versus menu in front of it (mode 38) only
                    leaves three choices behind, in this same record (DuelProgress, include/menu/menu_g.h): who
@@ -186,9 +187,13 @@ int __wrap_Progress_Main(int arg) {
                    there being pressed */
                 static int modeEntered;
 
-                if (!modeEntered && getenv("BT3_MENU_MODE") != NULL && !Port_NetSession() && gProgress != NULL && gSaveData != NULL) {
+                if (!modeEntered && getenv("BT3_MENU_MODE") != NULL && (!Port_NetSession() || Port_NetMeshCopies()) && gProgress != NULL &&
+                    gSaveData != NULL) {
                     modeEntered = 1;
                     gProgress->mode = atoi(getenv("BT3_MENU_MODE"));
+                    if (Port_NetSession()) {
+                        sNetEntered = 1; /* (part 277) a session of 4 in the session mode: its start-up ends at this mode (gs/net.c sets it) */
+                    }
                 }
             }
             {   /* BT3_TBO=1 (testing): the first menu is Tenkaichi Budokai Online's (src/menu/port_tbo.c), not the
