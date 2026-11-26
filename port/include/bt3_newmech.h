@@ -53,6 +53,8 @@ int Bt3NewMech_VertWindUp(int countdown);   /* mechanic 6: whether a vertical mo
                                                the fighter's +0xFF0 countdown (the original: countdown > 0) */
 int Bt3NewMech_ArmorCut(void *def);         /* mechanic 8 (part 292): armour levels taken from that victim's own ARMOR
                                                bit (0 or 1; 0 when off) */
+int Bt3NewMech_KiShield(void *victim);      /* mechanics 9 / 10 (part 292): 1 when that fighter, in the ki-exhausted
+                                               state (flag 0xBE), must lose no ki to an opponent (0 when off) */
 
 /* Part 94, the ally revive (its OWN option, not under "New mechanics": ROADMAP_NEXT §1 "its own way to switch it off").
    Settings: revive=1 (default) / 0; BT3_REVIVE=0 / 1 overrides it for one run (tests). Taken once per fight with the

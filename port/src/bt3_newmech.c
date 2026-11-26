@@ -13,6 +13,11 @@
  *      fighter knocked down by a technique or a combo of fewer than 10 hits) can be broken: the ground throw clears the
  *      victim's "no recovery" flag 0x1D (btl_act_h_b.c BtlAct_Thrown), and the landing of a combo with a ground throw in
  *      it accepts the Circle get-up like a combo of 10+ hits (btl_act_c.c BtlAct_DownHandler).
+ *   (6 vertical move without wind-up, part 78; 7 fresh pad after a freeze, part 107: below.)
+ *   8. (part 292, balance) the characters' passive armour is one level lower: Goku (Early)'s melee moves every armoured
+ *      character (Bt3NewMech_ArmorCut; NEWMECH_BALANCE_RECON.md has the parameter and the table).
+ *   9. (part 292) a fighter recovering from a guard break with no ki (flag 0xBE) loses no ki to a grab's ki drain
+ *      (Android 19, Dr. Gero, Cell 1st / 2nd form, Babidi; btl_char_member.c BtlMembers_UpdateQueuedDamage).
  * Off: every caller takes the original path. This file's statics are game state (port/tools/make_state.py PORT_STATE).
  * Presentation never reads or writes them. */
 #include "bt3_newmech.h"
@@ -286,6 +291,20 @@ int Bt3NewMech_ArmorCut(void *def) {
         return 0;
     }
     return (BtlParam_PortDataFlags(def) & 4) != 0;
+}
+
+/* Mechanics 9 and 10 (part 292, the user's balance points 2 and 3): a fighter whose guard broke with no ki left is in the
+   ki-exhausted state, flag 0xBE (btl_char_hit.c: a guard result 5 or a broken throw guard that empties the ki): action
+   0xEA, ki recovered only while its looping motion plays (motion flag 0x10000; x4 with a button pressed, btl_char_action.c
+   BtlAct_UpdateGauges) until the character's goal (parameter +0x2C, 40000 for most). On: while it is in that state the
+   opponent's grab drain (point 2) and the armour's 2000 per absorbed hit (point 3) take no ki from it, so it always gets
+   out. Off: 0. */
+int Bt3NewMech_KiShield(void *victim) {
+    extern int BtlChar_TestFlag(void *chr, int n);
+    if (!sRules.on || victim == 0) {
+        return 0;
+    }
+    return BtlChar_TestFlag(victim, 0xBE) != 0;
 }
 
 int Bt3NewMech_Trace(void) {

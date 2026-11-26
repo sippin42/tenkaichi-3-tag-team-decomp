@@ -927,9 +927,39 @@ void BtlMembers_UpdateQueuedDamage(void) {
                     amount = chr->queue.drainKi;
                     chr->queue.drainKi = 0;
                 }
-                lost = BtlMember_DrainKi(other, amount);
-                if (!BtlChar_TestFlag(chr, 0x13C)) {
-                    BtlMember_AddKi(chr, lost);
+#ifdef PORT
+                extern int Bt3NewMech_KiShield(void *victim);
+                if (Bt3NewMech_KiShield(other)) {
+                    /* (part 292, New mechanics, the user's balance point 2: a grab's ki drain takes nothing from a fighter in
+                       the ki-exhausted state of a broken guard, flag 0xBE, and gives the grabber nothing; the grab, its
+                       damage and its health drain are unchanged; off: the original drain) */
+                    extern int Bt3NewMech_Trace(void);
+                    if (Bt3NewMech_Trace()) {
+                        extern int printf(const char *, ...);
+                        extern s32 BtlChar_GetFrame(void);
+                        printf("bt3: newmech: grab ki drain of fighter %d on %d skipped (%d, ki-exhausted 0xBE, ki %d), fight frame %d%c",
+                               (int)chr->index, (int)other->index, (int)amount, (int)BtlMember_GetActiveGauge(other)->ki,
+                               (int)BtlChar_GetFrame(), 10);
+                    }
+                } else
+#endif
+                {
+                    lost = BtlMember_DrainKi(other, amount);
+                    if (!BtlChar_TestFlag(chr, 0x13C)) {
+                        BtlMember_AddKi(chr, lost);
+                    }
+#ifdef PORT
+                    {   /* (part 292, BT3_TRACE_NEWMECH: each drain step on a fighter in the ki-exhausted state) */
+                        extern int Bt3NewMech_Trace(void);
+                        if (Bt3NewMech_Trace() && BtlChar_TestFlag(other, 0xBE)) {
+                            extern int printf(const char *, ...);
+                            extern s32 BtlChar_GetFrame(void);
+                            printf("bt3: newmech: grab ki drain of fighter %d on %d took %d (ki-exhausted 0xBE, ki now %d), fight frame %d%c",
+                                   (int)chr->index, (int)other->index, (int)lost, (int)BtlMember_GetActiveGauge(other)->ki,
+                                   (int)BtlChar_GetFrame(), 10);
+                        }
+                    }
+#endif
                 }
                 other->unkFE4 = 30;
             }

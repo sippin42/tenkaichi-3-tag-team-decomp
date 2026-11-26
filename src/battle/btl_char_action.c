@@ -1076,6 +1076,28 @@ void BtlAct_CheckForced(BtlActChr *chr) {
         extern s32 BtlChar_GetFrame(void);
         extern void BtlTech_PortArmorDump(void *chr); /* (part 292, BT3_TEST_ARMORDUMP: a read-only data dump) */
         BtlTech_PortArmorDump(chr);
+        {   /* BT3_TEST_KIBREAK=<fighter> BT3_TEST_KIBREAK_AT=<fight frame> (testing, part 292): at that frame the fighter's guard
+               "breaks" with no ki, as the game's own guard break does (btl_char_hit.c: ki spent to 0, held flag 0xBE: the
+               ki-exhausted state). With BT3_TRACE_NEWMECH each fighter's entry into / exit from that state is printed with
+               its ki (read only). */
+            static s32 kb = -2, kbAt, kbWas[TT_FIGHTER_MAX];
+            s32 kme = *(s32 *)((u8 *)chr + 8);
+            extern int Bt3NewMech_Trace(void);
+            extern int printf(const char *, ...);
+            if (kb == -2) {
+                kb = getenv("BT3_TEST_KIBREAK") != NULL ? atoi(getenv("BT3_TEST_KIBREAK")) : -1;
+                kbAt = getenv("BT3_TEST_KIBREAK_AT") != NULL ? atoi(getenv("BT3_TEST_KIBREAK_AT")) : 300;
+            }
+            if (kb >= 0 && kme == kb && BtlChar_GetFrame() == kbAt) {
+                BtlMember_SpendKi(chr, 1000000, 1);
+                BtlChar_SetHeldFlag(chr, 0xBE);
+            }
+            if (Bt3NewMech_Trace() && kme >= 0 && kme < TT_FIGHTER_MAX && (BtlChar_TestFlag(chr, 0xBE) != 0) != kbWas[kme]) {
+                kbWas[kme] = BtlChar_TestFlag(chr, 0xBE) != 0;
+                printf("bt3: newmech: fighter %d %s the ki-exhausted state (0xBE), ki %d, fight frame %d%c", (int)kme,
+                       kbWas[kme] ? "ENTERS" : "LEAVES", (int)BtlMember_GetActiveGauge(chr)->gaugeB, (int)BtlChar_GetFrame(), 10);
+            }
+        }
         static s32 ta = -2, tid, tev;
         if (ta == -2) {
             ta = getenv("BT3_TEST_ACTION") != NULL ? atoi(getenv("BT3_TEST_ACTION")) : -1;
