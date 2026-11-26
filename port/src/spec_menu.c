@@ -16,6 +16,7 @@
 #include "battle/hud_0.h"
 #include "gs/net_lobby.h"
 #include <string.h>
+#include <stdlib.h>
 
 extern s32 Snd_PlaySe(u32 mask, s32 id);
 extern void BtlMenu_PortDrawMenu(BtlMenu *menu); /* src/battle/hud_0_b.c */
@@ -31,9 +32,11 @@ extern int Port_PadRead(int socket, unsigned char *data);
 extern int Port_TrLine(const char *original, char *out, int size);
 extern void PortA11y_Say(const char *text, int flags);
 extern volatile int gPortSpecMenuAsk;
+extern int Port_NetMeshCopies(void);
 
 #define PORT_SPEC_TEXT 0x7000 /* an item's text number from here on is one of ours (hud_0_b.c) */
-enum { IT_NOTE, IT_CONTINUE, IT_VIEW, IT_BACK, IT_LEAVE, IT_YES, IT_NO };
+enum { IT_NOTE, IT_CONTINUE, IT_VIEW, IT_BACK, IT_LEAVE, IT_YES, IT_NO,
+       IT_SP_CONTINUE, IT_SP_SKILLS, IT_SP_SURRENDER, IT_SP_SURE }; /* (part 284: a session of 4's own pause menu) */
 
 static BtlMenuItem sItem[5], sSureItem[3];
 static int sYes = 0; /* the yes / no box's Yes (No is the next) */
@@ -96,6 +99,18 @@ static void item_line(int kind, char *out, int size) {
     case IT_YES:
         strncpy(out, tr("Yes", a, sizeof(a)), (size_t)size - 1);
         break;
+    case IT_SP_CONTINUE:
+        strncpy(out, tr("Continue Battle", a, sizeof(a)), (size_t)size - 1);
+        break;
+    case IT_SP_SKILLS:
+        strncpy(out, tr("View Skill List", a, sizeof(a)), (size_t)size - 1);
+        break;
+    case IT_SP_SURRENDER:
+        strncpy(out, tr("Surrender", a, sizeof(a)), (size_t)size - 1);
+        break;
+    case IT_SP_SURE:
+        strncpy(out, tr("Surrender this match?", a, sizeof(a)), (size_t)size - 1);
+        break;
     default:
         strncpy(out, tr("No", a, sizeof(a)), (size_t)size - 1);
         break;
@@ -142,13 +157,14 @@ u16 *PortSpecMenu_Text(s32 k) {
 
 static void item_set(BtlMenuItem *item, int slot, int kind, int disabled) {
     char line[160];
+    int header = kind == IT_NOTE || kind == IT_SP_SURE;
     memset(item, 0, sizeof(*item));
-    item->text[0] = item->text[1] = (s16)(kind == IT_NOTE ? 0x6FFF : PORT_SPEC_TEXT + slot); /* (the note: the box's header row) */
+    item->text[0] = item->text[1] = (s16)(header ? 0x6FFF : PORT_SPEC_TEXT + slot); /* (the note: the box's header row) */
     item->id = kind;
     item->type = BTL_MENU_ITEM_RESULT;
     item->disabled = disabled;
     item_line(kind, line, sizeof(line));
-    put_text(sText[kind == IT_NOTE ? 7 : slot], 96, line);
+    put_text(sText[header ? 7 : slot], 96, line);
 }
 
 /* The menus as they are now (the view's name changes; the owner gets Back to the Lobby). The box's look (scale,
@@ -326,9 +342,13 @@ static void close_menu(void) {
 }
 
 static int frame(int vsyncs);
+static int sess_frame(int vsyncs);
 
 /* Once a frame (src/menu/port_tbo.c, PortTbo_SpecDraw). Returns 1 while the menu is up. */
 int PortSpecMenu_Frame(int vsyncs) {
+    if (Port_NetMeshCopies() == 4) { /* (part 284) a player of a session of 4: his own pause menu (below) */
+        return sess_frame(vsyncs);
+    }
     if (!Port_NetSpectating() || !BtlMenu_PortLive()) {
         sOpen = 0;
         sSaid = -1;
@@ -436,5 +456,399 @@ static int frame(int vsyncs) {
     menus_make();
     BtlMenu_PortDrawMenu(&sMain); /* (drawn by the battle's own menu engine, as BtlMenu_DrawAll draws its menus) */
     say();
+    return 1;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+   (part 284, the user: "el actor extra ... al presionar start en medio de la partida abre el menú en MI pantalla ... debe
+   abrirse en SU PC y no mostrarse a ningún otro player, y el menú debería tener 3 opciones: continue battle, view skill list
+   y surrender") A PLAYER'S OWN PAUSE MENU IN A SESSION OF 4 COPIES (BT3_NET_PEERS=4). The fight cannot stop for one player
+   (rollback: the others go on), so the game's pause menu does not open in such a session (src/battle/btl_seq.c) and this
+   menu is the copy's alone, as a spectator's above: START of this copy's player (his pad 1 / keyboard, the same buttons the
+   network sends for his slot, read in gs/net.c mesh_sample, so a test table drives it too) opens it in a fight; it is drawn
+   by the battle's own menu engine (its box, font, colours, the skill list page) on this screen only, and its sounds are
+   played straight to the mixer (gs/snd_se.c PortSe_PlayUi), never through the game. Nothing of it is the game's state
+   (this file's variables are the host's; the menu work is put back after the drawing, hud_0_b.c BtlMenu_PortDrawOwn).
+   While it is up, and after it until every button is let go, the copy sends an IDLE pad for its slot: his fighter stands
+   (it can be hit), the same on every copy because it is the input the network carries.
+   - Continue Battle: closes it (so do START, Triangle and Circle).
+   - View Skill List: the game's skill list page of his fighter (left / right pages, up / down entries; Triangle / Circle
+     back, START closes all).
+   - Surrender: a Yes / No box (No under the cursor); Yes = gs/net.c Port_NetSessionSurrender: the leave of part 237 / 266
+     (the CPU takes his fighter at the same blank on every copy; both of a team gone = that team loses; his partner sees
+     the sign of part 266b), told as a surrender, and this copy goes "Back to Online Menu" (PLACEHOLDER: the program ends).
+   Closed by itself when the fight state ends (finish, the session's end menu), or the battle's menu work goes. */
+extern int Port_NetMe(void), Port_NetOwnFighter(void);
+extern void Port_NetSessionSurrender(void);
+extern unsigned Port_NetSessionGoneAt(int slot);
+extern s32 BtlSeq_IsFighting(void);
+extern s32 PortNetEnd_On(void);
+extern s32 Pad_GetLastStatus(s32 pad);
+extern int Bt3TagTeam_Side(int f);
+extern BtlMenu *PauseMenu_PortSkillBox(void);     /* src/battle/hud_0.c */
+extern u16 *PauseMenu_PortFighterSkills(s32 f);    /* src/battle/hud_0.c */
+extern void BtlMenu_PortDrawOwn(BtlMenu *menu, u16 *script, s32 side, s32 padType, BtlMenuList *list, s32 draw);
+extern void PortSe_PlayUi(int id);                 /* gs/snd_se.c */
+extern int gPortResim;
+extern unsigned gPortVBlanks;
+extern int printf(const char *, ...);
+
+static BtlMenuItem sSpItem[4], sSpSureItem[3];
+static BtlMenu sSpMain, sSpSure, sSpSkills;
+static BtlMenuList sSpList;
+static int sSpOpen, sSpClosing, sSpLeave, sSpMask, sSpLeft, sSpSaid = -1, sSpRepeat;
+static unsigned sSpHeld, sSpPress, sSpHeldFrame;
+static int sSpShotIn; /* (testing) frames to the next picture */
+
+/* (testing) BT3_TEST_SESSPAUSE_SHOTS=1: a picture of this copy's screen (gs_gpu.c, the "asked" one; BT3_SHOT_DIR) 20 frames
+   after the menu, its skill list or its Yes / No box opened. Unset: nothing. */
+static void sp_shot_soon(void) {
+    if (getenv("BT3_TEST_SESSPAUSE_SHOTS") != NULL) {
+        sSpShotIn = 20;
+    }
+}
+
+/* gs/net.c mesh_sample, each blank this copy's input is taken (its pad 1 / keyboard, or its column of BT3_NET_SCRIPT): the
+   buttons for the menu; while the menu is up (and until every button is let go after it, so the button that closed it does
+   not reach the fight; after a surrender, to the end) the game gets an idle pad for this slot instead. */
+void PortSessPause_Sample(unsigned char *d) {
+    unsigned held = ~((unsigned)d[0] | ((unsigned)d[1] << 8)) & 0xFFFFu;
+    if (d[4] < 0x40) { held |= B_LEFT; } else if (d[4] > 0xC0) { held |= B_RIGHT; }
+    if (d[5] < 0x40) { held |= B_UP; } else if (d[5] > 0xC0) { held |= B_DOWN; }
+    sSpPress |= held & ~sSpHeld;
+    sSpHeld = held;
+    if (sSpMask && !sSpOpen && held == 0) {
+        sSpMask = 0;
+    }
+    if (sSpOpen || sSpMask || sSpLeft) {
+        static const unsigned char idle[18] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
+        memcpy(d, idle, sizeof(idle));
+    }
+}
+
+/* The buttons pressed since the last frame, and the directions again while held. */
+static unsigned sp_pad(int vsyncs) {
+    unsigned held = sSpHeld, pressed = sSpPress;
+    sSpPress = 0;
+    if ((held & B_DIRS) != 0 && (held & B_DIRS) == (sSpHeldFrame & B_DIRS)) {
+        sSpRepeat += vsyncs;
+        if (sSpRepeat >= 24) {
+            sSpRepeat -= 6;
+            pressed |= held & B_DIRS;
+        }
+    } else {
+        sSpRepeat = 0;
+    }
+    sSpHeldFrame = held;
+    return pressed;
+}
+
+/* As box_start, with the sounds played straight to the mixer. */
+static void sp_box(BtlMenu *m, f32 fw, f32 fh, int closing) {
+    s32 iw, ih;
+    f32 w, h;
+    BtlMenu_PortSize(m, &iw, &ih);
+    w = (f32)iw;
+    h = (f32)ih;
+    m->frame = 0;
+    if (!closing) {
+        m->state = BTL_MENU_STATE_OPENING;
+        m->w = fw;
+        m->h = fh;
+        m->dw = (w - fw) / 6.0f;
+        m->dh = (h - fh) / 6.0f;
+        PortSe_PlayUi(4);
+    } else {
+        m->state = BTL_MENU_STATE_CLOSING;
+        m->w = w;
+        m->h = h;
+        m->dw = (fw - w) / 6.0f;
+        m->dh = (fh - h) / 6.0f;
+        PortSe_PlayUi(5);
+    }
+}
+
+/* A box that grows from / shrinks to the main box. */
+static void sp_sub_box(BtlMenu *m, int closing) {
+    s32 w, h;
+    BtlMenu_PortSize(&sSpMain, &w, &h);
+    sp_box(m, (f32)w, (f32)h, closing);
+}
+
+/* The menu's rows: the note, Continue Battle, View Skill List (when the fighter has a list), Surrender; its Yes / No box. */
+static void sp_make(int skills) {
+    int cursor = sSpMain.cursor;
+    item_set(&sSpItem[0], 0, IT_NOTE, 1);
+    item_set(&sSpItem[1], 1, IT_SP_CONTINUE, 0);
+    item_set(&sSpItem[2], 2, IT_SP_SKILLS, !skills);
+    item_set(&sSpItem[3], 3, IT_SP_SURRENDER, 0);
+    sSpItem[2].sub = skills ? &sSpSkills : NULL;
+    sSpItem[3].sub = &sSpSure;
+    item_set(&sSpSureItem[1], 5, IT_YES, 0);
+    item_set(&sSpSureItem[2], 6, IT_NO, 0);
+    if (sSpMain.open == 3) { /* (its header row is the note's row: drawn alone while the box is up) */
+        item_set(&sSpSureItem[0], 0, IT_SP_SURE, 1);
+    } else {
+        memset(&sSpSureItem[0], 0, sizeof(sSpSureItem[0]));
+        sSpSureItem[0].text[0] = sSpSureItem[0].text[1] = 0x6FFF;
+        sSpSureItem[0].disabled = 1;
+        sSpSureItem[0].type = BTL_MENU_ITEM_RESULT;
+    }
+    sSpMain.items = sSpItem;
+    sSpMain.count = 4;
+    sSpSure.items = sSpSureItem;
+    sSpSure.count = 3;
+    sSpMain.scale = sSpSure.scale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
+    sSpMain.padX = sSpSure.padX = gPauseMenuVersus.padX;
+    sSpMain.padY = sSpSure.padY = gPauseMenuVersus.padY;
+    if (cursor < 1 || cursor > 3 || sSpItem[cursor].disabled) {
+        cursor = 1;
+    }
+    sSpMain.cursor = cursor;
+}
+
+static void sp_log(const char *what) {
+    printf("bt3: sesspause: slot %d, blank %u: %s%c", Port_NetMe(), gPortVBlanks, what, 10);
+}
+
+static void sp_say(void) {
+    char line[200], item[160];
+    int what = !sSpOpen ? -1 : sSpMain.open == 3 ? 100 + sSpSure.cursor : sSpMain.open == 2 ? 50 : sSpMain.cursor;
+    if (what == sSpSaid) {
+        return;
+    }
+    line[0] = 0;
+    if (what >= 0) {
+        if (sSpSaid < 0) {
+            item_line(IT_NOTE, line, sizeof(line));
+            strcat(line, ". ");
+        }
+        if (what >= 100) {
+            item_line(IT_SP_SURE, item, sizeof(item));
+            strncat(line, item, sizeof(line) - strlen(line) - 2);
+            strcat(line, " ");
+            item_line(sSpSure.cursor == 1 ? IT_YES : IT_NO, item, sizeof(item));
+        } else if (what >= 50) {
+            item_line(IT_SP_SKILLS, item, sizeof(item));
+        } else {
+            item_line(what == 1 ? IT_SP_CONTINUE : what == 2 ? IT_SP_SKILLS : IT_SP_SURRENDER, item, sizeof(item));
+        }
+        strncat(line, item, sizeof(line) - strlen(line) - 1);
+        PortA11y_Say(line, 1);
+    }
+    sSpSaid = what;
+}
+
+static void sp_close(void) {
+    if (sSpMain.open >= 0) {
+        sSpMain.open = -1;
+        sSpSure.state = sSpSkills.state = BTL_MENU_STATE_OPEN;
+    }
+    sp_box(&sSpMain, 0.0f, 0.0f, 1);
+    sSpClosing = 1;
+}
+
+/* One frame of the skill list page: PauseMenu_SkillListFunc's moves (hud_0.c), on this file's copy of the list. */
+static void sp_skills_input(unsigned p) {
+    s32 last = sSpList.pages - 1, page = sSpList.page, move = 0, scroll, cursor, max;
+    if (last < 0) {
+        return;
+    }
+    if (p & B_RIGHT) {
+        page++;
+        PortSe_PlayUi(0);
+    }
+    if (p & B_LEFT) {
+        page--;
+        PortSe_PlayUi(0);
+    }
+    if (page > last || page > 9) {
+        page = 0;
+    }
+    if (page < 0) {
+        page = last > 9 ? 9 : last;
+    }
+    if (p & B_UP) {
+        move = -1;
+    }
+    if (p & B_DOWN) {
+        move++;
+    }
+    scroll = sSpList.scroll[page];
+    cursor = sSpList.cursor[page];
+    max = sSpList.count[page] - 1;
+    if ((move < 0 && cursor != 0) || (move > 0 && cursor != max)) {
+        PortSe_PlayUi(0);
+    }
+    cursor += move;
+    if (cursor > max) {
+        cursor = max;
+    }
+    if (cursor < 0) {
+        cursor = 0;
+    }
+    if (cursor < scroll) {
+        scroll = cursor;
+    }
+    if (cursor > scroll + 6) {
+        scroll = cursor - 6;
+    }
+    sSpList.scroll[page] = scroll;
+    sSpList.cursor[page] = cursor;
+    sSpList.page = page;
+}
+
+/* Once a frame on a copy of a session of 4 (PortSpecMenu_Frame). Returns 1 while the menu is up. */
+static int sess_frame(int vsyncs) {
+    int me = Port_NetMe(), f = Port_NetOwnFighter(), side, skills;
+    unsigned p;
+    u16 *script;
+    BtlMenu *skillBox;
+
+    if (gPortResim) {
+        return sSpOpen;
+    }
+    if (sSpLeft || !BtlMenu_PortLive() || !BtlSeq_IsFighting() || PortNetEnd_On() || f < 0 || Port_NetSessionGoneAt(me) != 0) {
+        if (sSpOpen) {
+            sp_log("the fight state is over: the menu closes");
+            sSpMask = 1;
+        }
+        sSpOpen = 0;
+        sSpPress = 0;
+        sSpSaid = -1;
+        return 0;
+    }
+    vsyncs = vsyncs < 1 ? 1 : vsyncs > 4 ? 4 : vsyncs;
+    p = sp_pad(vsyncs);
+    script = PauseMenu_PortFighterSkills(f);
+    skillBox = PauseMenu_PortSkillBox();
+    skills = script != NULL && skillBox != NULL;
+    side = Bt3TagTeam_Side(f) & 1;
+    if (!sSpOpen) {
+        if (!(p & B_START)) {
+            return 0;
+        }
+        sSpOpen = 1;
+        sSpClosing = 0;
+        sSpLeave = 0;
+        sSpMain.cursor = 1;
+        sSpMain.open = -1;
+        sSpSure.state = sSpSkills.state = BTL_MENU_STATE_OPEN;
+        sp_make(skills);
+        sp_box(&sSpMain, 0.0f, 0.0f, 0);
+        sp_log("START: his own pause menu opens (this screen only; his slot sends an idle pad meanwhile)");
+        sp_shot_soon();
+        p = 0;
+    }
+    if (skillBox != NULL && sSpMain.open != 2) {
+        s32 state = sSpSkills.state;
+        sSpSkills = *skillBox; /* (the game's page: its items, scale and margins; this file's own box state) */
+        sSpSkills.open = -1;
+        sSpSkills.cursor = 0;
+        sSpSkills.state = state;
+    }
+    sp_make(skills);
+    if (script != NULL) {
+        BtlMenu_PortDrawOwn(NULL, script, side, Pad_GetLastStatus(me), &sSpList, 0); /* (its pages and entries) */
+    }
+    if (sSpClosing) {
+        if (box_step(&sSpMain)) {
+            sSpOpen = 0;
+            sSpClosing = 0;
+            sSpSaid = -1;
+            sSpMask = 1;
+            if (sSpLeave) {
+                sSpLeft = 1; /* (idle to the end) */
+                Port_NetSessionSurrender();
+            }
+            return 0;
+        }
+    } else if (sSpMain.open == 3) { /* the Yes / No box */
+        if (sSpSure.state == BTL_MENU_STATE_CLOSING) {
+            if (box_step(&sSpSure)) {
+                sSpMain.open = -1;
+                sSpSure.state = BTL_MENU_STATE_OPEN;
+            }
+        } else if (sSpSure.state != BTL_MENU_STATE_ACTIVE) {
+            box_step(&sSpSure);
+        } else if (p & B_START) {
+            sp_log("closed");
+            sp_close();
+        } else if (p & (B_UP | B_DOWN)) {
+            sSpSure.cursor = sSpSure.cursor == 1 ? 2 : 1;
+            PortSe_PlayUi(0);
+        } else if ((p & B_CROSS) && sSpSure.cursor == 1) {
+            PortSe_PlayUi(1);
+            sp_log("Surrender: Yes (the CPU takes his fighter; this copy goes back to the online menu)");
+            sSpLeave = 1;
+            sp_close();
+        } else if (p & (B_CROSS | B_TRIANGLE | B_CIRCLE)) {
+            sp_log("Surrender: No");
+            sp_sub_box(&sSpSure, 1);
+        }
+    } else if (sSpMain.open == 2) { /* the skill list page */
+        if (sSpSkills.state == BTL_MENU_STATE_CLOSING) {
+            if (box_step(&sSpSkills)) {
+                sSpMain.open = -1;
+                sSpSkills.state = BTL_MENU_STATE_OPEN;
+            }
+        } else if (sSpSkills.state != BTL_MENU_STATE_ACTIVE) {
+            box_step(&sSpSkills);
+        } else if (p & B_START) {
+            sp_log("closed");
+            sp_close();
+        } else if (p & (B_TRIANGLE | B_CIRCLE)) {
+            sp_log("the skill list: back");
+            sp_sub_box(&sSpSkills, 1);
+        } else {
+            sp_skills_input(p);
+        }
+    } else if (sSpMain.state != BTL_MENU_STATE_ACTIVE) {
+        box_step(&sSpMain);
+    } else if (p & B_DOWN) {
+        do {
+            sSpMain.cursor = sSpMain.cursor + 1 > 3 ? 1 : sSpMain.cursor + 1;
+        } while (sSpItem[sSpMain.cursor].disabled);
+        PortSe_PlayUi(0);
+    } else if (p & B_UP) {
+        do {
+            sSpMain.cursor = sSpMain.cursor - 1 < 1 ? 3 : sSpMain.cursor - 1;
+        } while (sSpItem[sSpMain.cursor].disabled);
+        PortSe_PlayUi(0);
+    } else if (p & B_CROSS) {
+        PortSe_PlayUi(1);
+        switch (sSpMain.cursor) {
+        case 1:
+            sp_log("Continue Battle");
+            sp_close();
+            break;
+        case 2:
+            sp_log("View Skill List");
+            sp_shot_soon();
+            sSpMain.open = 2;
+            sp_make(skills);
+            sp_sub_box(&sSpSkills, 0);
+            break;
+        default:
+            sp_log("Surrender: its Yes / No box (No under the cursor)");
+            sp_shot_soon();
+            sSpMain.open = 3;
+            sp_make(skills);
+            sSpSure.cursor = 2;
+            sp_sub_box(&sSpSure, 0);
+            break;
+        }
+    } else if (p & (B_TRIANGLE | B_CIRCLE | B_START)) {
+        sp_log("closed");
+        sp_close();
+    }
+    sp_make(skills);
+    BtlMenu_PortDrawOwn(&sSpMain, script, side, Pad_GetLastStatus(me), &sSpList, 1);
+    if (sSpShotIn > 0 && --sSpShotIn == 0) { /* (testing, above) */
+        extern volatile int gPortShotRequest; /* src/menu/menu_h_b.c */
+        gPortShotRequest = 1;
+        sp_log("test: a picture of this screen asked (BT3_TEST_SESSPAUSE_SHOTS)");
+    }
+    sp_say();
     return 1;
 }

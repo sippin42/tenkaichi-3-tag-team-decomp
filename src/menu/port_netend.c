@@ -116,6 +116,8 @@ extern s32 BtlChar_GetCount(void), BtlChar_GetFrame(void), BtlChar_PortRecCtrl(s
 extern int Bt3TagTeam_Team(int f), Bt3TagTeam_Absent(int f);
 extern void BtlAiMgr_ResetSide(s32 side), BtlAiMgr_SetLevel(s32 side, s32 cpuLevel);
 extern unsigned Port_NetSessionGoneAt(int slot);
+extern int Port_NetSessionGoneWhy(int slot);              /* (part 284) gs/net.c: why slot k left */
+extern const char *Port_NetSessionGoneWhyName(int slot);
 extern int gPortResim;
 
 void PortNetEnd_FightFrame(void) {
@@ -141,8 +143,9 @@ void PortNetEnd_FightFrame(void) {
             sNL.cpuFrame[k] = BtlChar_GetFrame() > 0 ? BtlChar_GetFrame() : 1;
             if (!sNlSaid[k]) {
                 sNlSaid[k] = 1;
-                printf("bt3: netleave: fight frame %d: slot %d has left (from blank %u): the CPU takes fighter %d (team %d), level %d%c",
-                       (int)BtlChar_GetFrame(), (int)k, Port_NetSessionGoneAt(k), (int)f, Bt3TagTeam_Team(f), NL_CPU_LEVEL, 10);
+                printf("bt3: netleave: fight frame %d: slot %d has left (from blank %u, %s): the CPU takes fighter %d (team %d), level %d%c",
+                       (int)BtlChar_GetFrame(), (int)k, Port_NetSessionGoneAt(k), Port_NetSessionGoneWhyName(k), (int)f, Bt3TagTeam_Team(f),
+                       NL_CPU_LEVEL, 10);
             }
         }
     }
@@ -217,6 +220,13 @@ s32 PortNetEnd_ForfeitTeam(void) {
 s32 PortNetEnd_CpuFrame(s32 k) {
     return Port_NetMeshCopies() == NE_SLOTS && k >= 0 && k < NE_SLOTS ? sNL.cpuFrame[k] : 0;
 }
+/* (part 284) For the same report: why slot k left (gs/net.c Port_NetSessionGoneWhy: 1 Find Another Match, 2 Back to Online
+   Menu, 3 Surrender in his own pause menu, 4 his program ended / window closed; 0 still here). Not the game's state: the
+   reason comes with the leave notice (every copy that saw the slot go has it); a leave in a fight is the one the
+   abandonment rule is about (PortNetEnd_LeftAt's cpuFrame != 0, or his team's forfeit). */
+s32 PortNetEnd_LeftWhy(s32 k) {
+    return Port_NetSessionGoneWhy(k);
+}
 
 /* btl_seq.c BtlSeqEnd_Update, once a fight frame while the battle's end state runs its menu: 1 = the session of 4 (this
    file handled the frame: the game's result menu is not run), 0 = elsewhere. The battle ends (BattleResult_Set) when the
@@ -246,8 +256,9 @@ s32 PortNetEnd_Frame(void) {
             s32 cpuFrame, forfeit;
             unsigned at = PortNetEnd_LeftAt(k, &cpuFrame, &forfeit);
             if (at != 0 && !gPortResim) {
-                printf("bt3: netleave: result: slot %d left from blank %u, the CPU played its fighter from fight frame %d (0: never)%s%c",
-                       (int)k, at, (int)cpuFrame, forfeit == (k & 1) ? "; its team lost by leaving" : "", 10);
+                printf("bt3: netleave: result: slot %d left from blank %u, the CPU played its fighter from fight frame %d (0: never)%s; why %d (%s)%c",
+                       (int)k, at, (int)cpuFrame, forfeit == (k & 1) ? "; its team lost by leaving" : "", (int)PortNetEnd_LeftWhy(k),
+                       Port_NetSessionGoneWhyName(k), 10);
             }
         }
     }

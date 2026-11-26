@@ -1800,6 +1800,14 @@ s32 BtlSeqFight_Update(BtlSeqWaitCtx *ctx) {
             Snd_SetPause(4, 1);
         }
 #endif
+#ifdef PORT
+        /* (part 284, the user: START of a player of a session of 4 opened the menu on another player's screen) In a session
+           of 4 the game's pause menu does not open: each player's own pause menu is his copy's alone (port/src/spec_menu.c,
+           not the game's state; meanwhile his copy sends an idle pad), so START does nothing here, the same on every copy. */
+        extern int Port_NetMeshCopies(void);
+        if (Port_NetMeshCopies() == 4) {
+        } else
+#endif
         if (ctx->poll != NULL && !(Battle_GetWork()->flags & BATTLE_FLAG_PAUSE_MENU) && ctx->poll()) {
             if (Battle_GetMode() == 7) {
                 BattleResult_Set(BTL_RESULT_ABORT, 0);

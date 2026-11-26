@@ -682,6 +682,53 @@ void BtlMenu_PortSize(BtlMenu *menu, s32 *w, s32 *h) {
     gBtlMenu->pad = pad;
 }
 
+/* (part 284) A session of 4's own pause menu (port/src/spec_menu.c), the player's alone: draws `menu` (its main box, or the
+   skill list page when `script` is set: the list of `list`, a copy kept by that file) with the work's owner (`side`), pad
+   type, script and list[side] swapped in for the drawing only. The work and the font icons' type and clock are put back
+   as they were after it: they are the game's state, and this menu is not. `list` gets the script's page and entry
+   counts (BtlText_CountEntries); with draw = 0 only those. */
+void BtlMenu_PortDrawOwn(BtlMenu *menu, u16 *script, s32 side, s32 padType, BtlMenuList *list, s32 draw) {
+    extern s32 gPortBtlMenuLive;
+    extern s32 gFontIconPadType, gFontIconFrame;
+    BtlMenuWork keep;
+    s32 iconType, iconFrame, first;
+    u64 *pkt;
+
+    if (!gPortBtlMenuLive || gBtlMenu == NULL || side < 0 || side > 1) {
+        return;
+    }
+    keep = *gBtlMenu;
+    iconType = gFontIconPadType;
+    iconFrame = gFontIconFrame;
+    gBtlMenu->pad = side;
+    gBtlMenu->padType = padType;
+    gBtlMenu->text = script;
+    if (list != NULL) {
+        gBtlMenu->list[side] = *list;
+        if (script != NULL) {
+            s32 i;
+
+            BtlText_CountEntries();
+            list->pages = gBtlMenu->list[side].pages;
+            for (i = 0; i < 10; i++) {
+                list->count[i] = gBtlMenu->list[side].count[i];
+            }
+        }
+    }
+    if (draw && menu != NULL) {
+        FontIcon_SetPadType(padType);
+        BtlMenu_UploadTex();
+        first = Font_GetCmdCount();
+        BtlMenu_BeginDraw(&pkt);
+        BtlMenu_Draw(&pkt, menu);
+        BtlMenu_EndDraw(&pkt);
+        Font_Flush(first);
+    }
+    *gBtlMenu = keep;
+    gFontIconPadType = iconType;
+    gFontIconFrame = iconFrame;
+}
+
 /* 1 while the battle's menu work exists. */
 s32 BtlMenu_PortLive(void) {
     extern s32 gPortBtlMenuLive;

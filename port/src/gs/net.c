@@ -2387,8 +2387,17 @@ static int sMeshMet;             /* the 4 have met at the character select */
    known: no rollback can take the choice back), and it repeats its last inputs and the notice for a moment before it
    ends, past the test line. A copy that vanishes without a notice ends the session as before (6 s without packets). */
 enum { T_MESH_LEAVE = 16 };
+/* (part 284) The notice carries why the player left, a fifth word (a copy that does not have it reads 0, "not told"):
+   1 the end menu's Find Another Match, 2 its Back to Online Menu (also the tests BT3_NET_LEAVE_AT / BT3_NET_LEAVE_FRAME),
+   3 Surrender in the player's own pause menu (port/src/spec_menu.c), 4 the program ended (its window closed). A copy cut
+   off without a notice is not a leave (the session ends for the others after 6 s, as before). Host memory: it is not the
+   game's state; every copy has it once the notice came (the notice is what makes the slot "gone" there). */
+enum { LEAVE_SEARCH = 1, LEAVE_BACK = 2, LEAVE_SURRENDER = 3, LEAVE_CLOSED = 4 };
 static uint32_t sMGone[MESH_MAX];  /* each slot: the first blank it does not play (0: still here) */
-static int sLeaveKind;             /* this copy's player leaves: 1 Find Another Match, 2 Back to Online Menu */
+static uint32_t sMGoneWhy[MESH_MAX]; /* (part 284) each slot: why it left (LEAVE_*; 0 still here or not told) */
+const char *Port_NetSessionGoneWhyName(int slot);
+extern void PortSessPause_Sample(uint8_t *pad); /* (part 284) port/src/spec_menu.c: the player's own pause menu */
+static int sLeaveKind;             /* this copy's player leaves: 1 Find Another Match, 2 Back to Online Menu, 3 Surrender */
 static uint32_t sLeaveAt;          /* the blank of that choice */
 static const uint8_t kGonePad[PAD] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5A, 0xA5};
 
@@ -2657,8 +2666,12 @@ static int mesh_receive(void) {
             memcpy(v, pkt, sizeof(v));
             if (v[2] == (uint32_t)j && sMGone[j] == 0 && v[3] != 0) {
                 sMGone[j] = v[3];
+                if (n >= 20) { /* (part 284) why */
+                    memcpy(&sMGoneWhy[j], pkt + 16, 4);
+                }
                 got = 1;
-                fprintf(stderr, "bt3: net4: slot %d leaves the session from blank %u (blank now %u)\n", j, (unsigned)v[3], (unsigned)sTick);
+                fprintf(stderr, "bt3: net4: slot %d leaves the session from blank %u (blank now %u), why %u (%s)\n", j, (unsigned)v[3],
+                        (unsigned)sTick, (unsigned)sMGoneWhy[j], Port_NetSessionGoneWhyName(j));
             }
         } else if (type == T_MESH_ARRIVED && n >= 20 && sMeshSess) { /* (part 277) the meeting at the character select */
             uint32_t v[5];
@@ -2728,6 +2741,33 @@ void Port_NetSessionLeave(int kind) {
     sLeaveAt = sTick;
 }
 
+/* (part 284) The player's own pause menu (port/src/spec_menu.c): Surrender. As the end menu's Back to Online Menu (the copy
+   goes once this blank is sure; from it on the others give its slot the "gone" pad: the CPU takes the fighter, both of a
+   team gone = that team loses), told as a surrender (why 3) for the session's result. */
+void Port_NetSessionSurrender(void) {
+    if (Port_NetMeshCopies() != MESH_MAX || sLeaveKind != 0 || gPortResim) {
+        return;
+    }
+    sLeaveKind = LEAVE_SURRENDER;
+    sLeaveAt = sTick;
+    fprintf(stderr, "bt3: net4: slot %d surrenders at blank %u (its own pause menu)\n", sMe, (unsigned)sTick);
+}
+
+/* (part 284) Why slot k left (LEAVE_*: 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 its program ended), 0
+   while it plays (or a notice without the reason). This copy's own slot: its own choice, once it is told. */
+int Port_NetSessionGoneWhy(int slot) {
+    if (Port_NetMeshCopies() != MESH_MAX || slot < 0 || slot >= MESH_MAX) {
+        return 0;
+    }
+    return (int)sMGoneWhy[slot];
+}
+
+const char *Port_NetSessionGoneWhyName(int slot) {
+    static const char *const kWhy[5] = {"not told", "find another match", "back to online menu", "surrender", "program closed"};
+    int w = Port_NetSessionGoneWhy(slot);
+    return w >= 0 && w <= 4 ? kWhy[w] : "?";
+}
+
 /* (part 266) The first blank slot k (0..3) does not play any more in this session of 4 (its "gone" pad from there on;
    this copy's own slot: the blank its leave was told at), 0 while it plays. The same on every copy once known; for the
    session's result the game keeps (src/menu/port_netend.c PortNetEnd_LeftAt) and the future report to the server. */
@@ -2740,7 +2780,7 @@ unsigned Port_NetSessionGoneAt(int slot) {
 
 /* The leave notice and the last inputs, a few times over half a second, past the test line. */
 static void mesh_leave_send(uint32_t from) {
-    uint32_t v[4] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, from};
+    uint32_t v[5] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, from, (uint32_t)sLeaveKind}; /* (part 284: why, the fifth word) */
     uint8_t pkt[MESH_HEAD + REDUNDANT * PAD];
     uint32_t head[6], n = sMHave[sMe] < REDUNDANT ? sMHave[sMe] : REDUNDANT, i;
     int k, r;
@@ -2768,15 +2808,16 @@ static void mesh_leave_send(uint32_t from) {
 
 /* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
 static void mesh_leave_due(uint32_t sure) {
-    static const char *const kWhere[3] = {"", "Find Another Match", "Back to Online Menu"};
+    static const char *const kWhere[4] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu"};
     if (sLeaveKind == 0 || sure <= sLeaveAt) {
         return;
     }
     fprintf(stderr, "bt3: net4: slot %d leaves the session at blank %u (its choice at blank %u): %s. PLACEHOLDER: there is no online menu "
                     "yet, so the program ends here; the online menu plugs in at Port_NetSessionLeave (the matchmaking search for \"%s\")\n",
-            sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind]);
+            sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind == 3 ? 2 : sLeaveKind]);
     mesh_leave_send(sMHave[sMe]);
     sMGone[sMe] = sMHave[sMe]; /* (mesh_at_exit: no second notice) */
+    sMGoneWhy[sMe] = (uint32_t)sLeaveKind;
     fflush(stderr);
     exit(0);
 }
@@ -2804,7 +2845,7 @@ static void mesh_at_exit(void) {
             if (k != sMe) {
                 mesh_raw(k, pkt, (int)(MESH_HEAD + n * PAD));
                 if (sMGone[sMe] == 0) { /* (part 237) the program ends (its window closed): the others go on without it */
-                    uint32_t v[4] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, sMHave[sMe]};
+                    uint32_t v[5] = {MAGIC, T_MESH_LEAVE, (uint32_t)sMe, sMHave[sMe], LEAVE_CLOSED}; /* (part 284: why) */
                     mesh_raw(k, v, (int)sizeof(v));
                 }
             }
@@ -3108,6 +3149,7 @@ static void mesh_sample(unsigned tick) {
     } else if (!Port_PadRead(0, mine)) {
         memcpy(mine, kIdle, PAD);
     }
+    PortSessPause_Sample(mine); /* (part 284) the player's own pause menu takes these buttons (the game gets an idle pad then) */
     memcpy(sMIn[sMe][at % RING], mine, PAD);
     sMHave[sMe] = at + 1;
 }

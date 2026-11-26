@@ -49,7 +49,7 @@ NOTES = {
     "Tb_BracketHelp": "talk box on the tournament's bracket page (%s: a player's name; keep it)",
     "Tb_BracketStart": "message on the tournament's bracket page",
     "Tb_LobbyStart": "message on the lobby's page",
-    "item_line": "an item of a spectator's own pause menu (the battle's pause menu box)",
+    "item_line": "an item of a spectator's own pause menu, or of a player's own pause menu in an online fight of 4 (the battle's pause menu box)",
     "leave_name": "an item of a spectator's own pause menu (the battle's pause menu box)",
     "view_name": "a spectator's view of the match, in its pause menu (after \"View: \")",
 }

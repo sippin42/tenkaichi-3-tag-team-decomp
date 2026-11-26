@@ -535,6 +535,32 @@ BtlMenu *PauseMenu_PortConfirmBox(void) {
     }
     return NULL;
 }
+
+/* (part 284) For a session of 4's own pause menu (port/src/spec_menu.c): the versus pause menu's skill list page (the sub
+   menu whose first item is the skill-list page), NULL when there is none; and the skill-list script of fighter f's real
+   object (as PauseMenu_PortSkillObj finds it for the player of that fighter), NULL when there is none. Read only. */
+BtlMenu *PauseMenu_PortSkillBox(void) {
+    s32 i;
+
+    for (i = 0; i < gPauseMenuVersus.count; i++) {
+        BtlMenu *sub = gPauseMenuVersus.items[i].sub;
+
+        if (sub != NULL && sub->count > 0 && sub->items[0].type == BTL_MENU_ITEM_SKILLS) {
+            return sub;
+        }
+    }
+    return NULL;
+}
+
+u16 *PauseMenu_PortFighterSkills(s32 f) {
+    extern int Bt3TagTeam_GetRealObjId(int f), Bt3TagTeam_Absent(int f);
+    extern s32 BtlChar_GetCount(void);
+
+    if (f < 0 || f >= BtlChar_GetCount() || Bt3TagTeam_Absent(f)) {
+        return NULL;
+    }
+    return BtlObj_Get(Bt3TagTeam_GetRealObjId(f))->skillText;
+}
 #endif
 
 /* Battle start: allocates the menu work. */
