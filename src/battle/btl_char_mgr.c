@@ -365,6 +365,17 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     BtlChar_SetStage(chr, BTL_CHR_STAGE_RESET);
     chr->optA = BattleSide_GetOptionA(side);
     chr->optBOff = BattleSide_GetOptionB(side) == 0;
+#ifdef PORT
+    {   /* (part 288) a session of 4 in the session mode: each fighter its own player's camera type and screen shake (the
+           side's pair is only 2), the same on every copy (port/src/gs/net.c Port_NetFighterOptions) */
+        extern int Port_NetFighterOptions(int f, int *camera, int *shake);
+        int camera, shake;
+        if (Port_NetFighterOptions(chr->index, &camera, &shake)) {
+            chr->optA = camera;
+            chr->optBOff = shake == 0;
+        }
+    }
+#endif
     chr->padFlagA = (gSaveData->flags & (2 << chr->pad)) != 0;
     chr->unk1590 = -1;
     chr->unk1594 = -1;

@@ -2378,6 +2378,46 @@ static unsigned sMeshSessOk;     /* the slots whose greeting's fingerprint and r
 static uint32_t sMArr[MESH_MAX]; /* each slot's blank of arrival at the character select (0: not known yet) */
 static int sMeshMet;             /* the 4 have met at the character select */
 
+/* (part 288) EACH PLAYER'S OWN CAMERA TYPE AND SCREEN SHAKE in the session mode of 4, as the session of 2 copies does
+   (sOpts above): the session's save is empty, so the 4 fighters had the game's defaults. Each copy reads its player's
+   own two options from his own save before the save folder changes (own_options: BT3_NET_OPTS, else the save's 0x1694 /
+   0x1698), and tells the others behind the session mode's words in its greeting (word 14, OPT_MARK | camera |
+   shake << 8). The fighter of slot k (the Tag Team's fighter k: Port_NetOwnFighter) then gets slot k's at its reset
+   (btl_char_mgr.c BtlChar_Reset: its camera distance and whether shakes are on, part of the game's state), the same on
+   every copy. Only when all 4 slots' are known (a copy without this part sends none and reads none): else all four keep
+   the game's defaults, as before, on every copy. Without the session mode nothing of this runs (the bytes as before). */
+enum { MESH_HELLO_OPTS = 15 * 4 };
+static uint32_t sMOpts[MESH_MAX]; /* each slot's options word (0: not known) */
+
+static int mesh_opts_all(void) {
+    int k;
+    for (k = 0; k < MESH_MAX; k++) {
+        if (sMOpts[k] == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* For the game (BtlChar_Reset): fighter f's camera type and screen shake in a session of 4 in the session mode, its
+   player's own; 0 = keep the game's (another kind of match, a fighter beyond the 4 slots, or not all 4 known). */
+int Port_NetFighterOptions(int f, int *camera, int *shake) {
+    static int said;
+    uint32_t o;
+    if (!Port_NetActive() || sMode != MESH_MODE || !sMeshSess || f < 0 || f >= MESH_MAX || !mesh_opts_all()) {
+        return 0;
+    }
+    o = sMOpts[f];
+    /* (another copy's word is whatever its program sent: only what the options menu can set, else the default) */
+    *camera = (int)(o & 0xFF) > 2 ? 0 : (int)(o & 0xFF);
+    *shake = (int)(o >> 8 & 0xFF) > 1 ? 0 : (int)(o >> 8 & 0xFF);
+    if (!gPortResim && said < 16) {
+        said++;
+        fprintf(stderr, "bt3: net4: fighter %d gets slot %d's own camera type %d and screen shake %d (blank %u)\n", f, f, *camera, *shake, (unsigned)sTick);
+    }
+    return 1;
+}
+
 /* (part 237) LEAVING THE SESSION. A copy whose player leaves (the end-of-fight menu's "Find Another Match" / "Back to Online
    Menu", src/menu/port_netend.c, or the program ending) tells the 3 others the first blank it will not play any more
    (T_MESH_LEAVE {MAGIC, T, slot, L}); from that blank on the other copies give its slot the "gone" pad (idle, with the
@@ -2485,7 +2525,7 @@ int Port_NetSessionRule(int which) {
 static void mesh_hello(void) {
     /* (part 225: bits 8..15 of the heard mask = the rollback window, slot 0's word; 0 in lockstep: the bytes as before)
        (part 237: the session's configuration behind it) */
-    uint32_t h[MESH_HELLO_SESS / 4] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay,
+    uint32_t h[MESH_HELLO_OPTS / 4] = {MAGIC, T_MESH_HELLO, NET_VERSION, (uint32_t)sMe, MESH_MAX, sMeshHeard | 1u << sMe | (uint32_t)sRollMax << 8, (uint32_t)sDelay,
                                        sRules, sSessCfg};
     int k, n = 9 * 4;
     if (sMeshSess) { /* (part 277) the session mode's mark, the gameplay fingerprint (whether known, low, high) and the release */
@@ -2495,7 +2535,8 @@ static void mesh_hello(void) {
         h[11] = (uint32_t)fp;
         h[12] = (uint32_t)(fp >> 32);
         h[13] = PORT_RELEASE;
-        n = MESH_HELLO_SESS;
+        h[14] = sMOpts[sMe]; /* (part 288) this player's own camera type and screen shake */
+        n = MESH_HELLO_OPTS;
     }
     for (k = 0; k < MESH_MAX; k++) {
         if (k != sMe) {
@@ -2642,6 +2683,13 @@ static int mesh_receive(void) {
                 exit(2);
             }
             mesh_sess_check(j, pkt, n); /* (part 277) */
+            if (sMeshSess && n >= MESH_HELLO_OPTS && sMOpts[j] == 0) { /* (part 288) that player's own options */
+                uint32_t o;
+                memcpy(&o, pkt + MESH_HELLO_SESS, 4);
+                if ((o & 0xFFFF0000u) == OPT_MARK) {
+                    sMOpts[j] = o;
+                }
+            }
             got = 1;
             sMeshHeard |= 1u << j;
             if ((v[5] & 0xFu) == 0xFu) {
@@ -2875,6 +2923,7 @@ static void mesh_sess_begin(void) {
     if (sVoiceAlt < 0 && getenv("BT3_NET_VOICE") == NULL) {
         sVoiceAlt = own_voice_alt(); /* (from the player's own save, before the folder changes) */
     }
+    sMOpts[sMe] = own_options(); /* (part 288: the same, his camera type and screen shake) */
     if (e != NULL && e[0] != '\0') {
         snprintf(folder, sizeof(folder), "%s", e);
     } else {
@@ -3111,6 +3160,16 @@ static void mesh_start(void) {
             (unsigned)sSessCfg, Port_NetSessionRule(0) ? "on" : "off", Port_NetSessionRule(1) ? "on" : "off", Port_NetSessionRule(2) ? "on" : "off",
             Port_NetSessionRule(3), Port_NetSessionRule(4) ? "on" : "off", Port_NetSessionRule(5) ? "on" : "off", Port_NetSessionRule(6), rules_speed(),
             Port_NetSessionRule(7) ? "ranked series" : "not ranked", Port_NetSessionRule(8));
+    if (sMeshSess) { /* (part 288) */
+        if (mesh_opts_all()) {
+            fprintf(stderr, "bt3: net4: each player's own camera type / screen shake: slot 0 %u/%u, slot 1 %u/%u, slot 2 %u/%u, slot 3 %u/%u\n",
+                    (unsigned)(sMOpts[0] & 0xFF), (unsigned)(sMOpts[0] >> 8 & 0xFF), (unsigned)(sMOpts[1] & 0xFF), (unsigned)(sMOpts[1] >> 8 & 0xFF),
+                    (unsigned)(sMOpts[2] & 0xFF), (unsigned)(sMOpts[2] >> 8 & 0xFF), (unsigned)(sMOpts[3] & 0xFF), (unsigned)(sMOpts[3] >> 8 & 0xFF));
+        } else {
+            fprintf(stderr, "bt3: net4: not every copy sent its player's camera type and screen shake (known %d%d%d%d): the game's defaults for all four\n",
+                    sMOpts[0] != 0, sMOpts[1] != 0, sMOpts[2] != 0, sMOpts[3] != 0);
+        }
+    }
     if (sRollMax > 0) {
         fprintf(stderr, "bt3: net4: the 4 copies are connected (%u ms); slot %d, input delay %d blanks, rollback up to %d blanks (slot 0's)%s\n",
                 (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull), sMe, sDelay, sRollMax, sLoss || sLatencyMs || sMeshJitter ? "; test line: loss / latency / jitter" : "");
