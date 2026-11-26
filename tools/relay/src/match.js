@@ -32,6 +32,7 @@ export const LIMITS = Object.freeze({
     SUMMARY_MAX_BYTES: 4096,
     OUTBOX_GIVE_UP_MS: 48 * 3600_000,
     OUTBOX_BACKOFF_MAX_MS: 10 * 60_000,
+    OUTBOX_LEASE_MS: 60_000,      // a flush round in progress (its POSTs can take 20 s each) keeps the alarm away
 });
 // Route rule (owner: "direct first; if direct has more latency than TURN, use TURN"), with a margin so that noise does
 // not flip a link: TURN wins only when direct p50 > TURN p50 + 10 ms or direct loss > TURN loss + 2 points.
@@ -705,30 +706,67 @@ export class Match {
     async enqueue(id, path, body) {
         const key = `ob:${id}`;
         if (await this.storage.get(key)) return; // same id = same report (idempotent)
+        // live "ended" of a fight whose "started" was never delivered: drop the "started", otherwise it could reach the
+        // backend AFTER the "ended" (retry backoff, or key order) and leave a ghost in the admin's live list for 30 min
+        const m = /^live:(.+):ended$/.exec(id);
+        if (m) await this.storage.delete(`ob:live:${m[1]}:started`);
         const now = this.now();
-        await this.storage.put(key, { id, path, body, tries: 0, next: now, firstAt: now });
-        if (!this.s.obNext || this.s.obNext > now) this.s.obNext = now;
+        this.s.obSeq = (this.s.obSeq ?? 0) + 1;
+        await this.storage.put(key, { id, path, body, tries: 0, next: now, firstAt: now, seq: this.s.obSeq });
+        // during a flush the round's own end picks the new item up (lowering obNext now would spin the alarm)
+        if (!this.flushing && (!this.s.obNext || this.s.obNext > now)) this.s.obNext = now;
         await this.save();
     }
 
+    // Sends the due reports. The POSTs run OUTSIDE the session lock: a sleeping backend (Render free: the request
+    // hangs until it wakes, up to the 20 s timeout per call) must not freeze the players' messages (ready, result,
+    // leave, close...). The first report that has to be retried ends the round: the others wait for the same instant
+    // instead of each one hanging on the same sleeping backend.
     async flushOutbox() {
-        const now = this.now();
-        const items = await this.storage.list({ prefix: "ob:" });
-        let next = null;
-        for (const [key, it] of items) {
-            if (it.next > now) { next = next === null ? it.next : Math.min(next, it.next); continue; }
-            const r = await postIngest(this.env, it.path, it.body, this.fetchFn);
-            if (r === "done" || r === "drop" || now - it.firstAt > LIMITS.OUTBOX_GIVE_UP_MS) {
-                await this.storage.delete(key);
-                if (r !== "done") this.s.obDropped = (this.s.obDropped ?? 0) + 1;
-                continue;
+        if (this.flushing) return;
+        this.flushing = true;
+        let postpone = 0;
+        try {
+            const now0 = this.now();
+            const due = await this.withLock(async () => {
+                await this.load();
+                if (!this.s) return [];
+                this.s.obNext = now0 + LIMITS.OUTBOX_LEASE_MS; // if this instance dies mid-round, the alarm comes back
+                await this.save();
+                // in the order they were queued (storage lists by key: "live:<id>:ended" would come before "...:started")
+                const items = [...(await this.storage.list({ prefix: "ob:" })).entries()].sort(([, x], [, y]) => (x.seq ?? 0) - (y.seq ?? 0));
+                return items.filter(([, it]) => it.next <= now0);
+            });
+            for (const [key, it] of due) {
+                const r = await postIngest(this.env, it.path, it.body, this.fetchFn);
+                const stop = await this.withLock(async () => {
+                    const cur = await this.storage.get(key);
+                    if (!cur) return false; // removed meanwhile (a "started" superseded by its "ended")
+                    const now = this.now();
+                    if (r === "done" || r === "drop" || now - cur.firstAt > LIMITS.OUTBOX_GIVE_UP_MS) {
+                        await this.storage.delete(key);
+                        if (r !== "done") { await this.load(); if (this.s) this.s.obDropped = (this.s.obDropped ?? 0) + 1; }
+                        return false;
+                    }
+                    cur.tries++;
+                    cur.next = now + Math.min(LIMITS.OUTBOX_BACKOFF_MAX_MS, 5000 * 2 ** (cur.tries - 1));
+                    await this.storage.put(key, cur);
+                    postpone = cur.next;
+                    return true;
+                });
+                if (stop) break;
             }
-            it.tries++;
-            it.next = now + Math.min(LIMITS.OUTBOX_BACKOFF_MAX_MS, 5000 * 2 ** (it.tries - 1));
-            await this.storage.put(key, it);
-            next = next === null ? it.next : Math.min(next, it.next);
+        } finally {
+            await this.withLock(async () => {
+                await this.load();
+                if (this.s) {
+                    const rest = [...(await this.storage.list({ prefix: "ob:" })).values()];
+                    this.s.obNext = rest.length ? Math.min(...rest.map((x) => Math.max(x.next, postpone))) : null;
+                    await this.save();
+                }
+            });
+            this.flushing = false;
         }
-        this.s.obNext = next;
     }
 
     // ---------- alarm: every deadline of the session ----------
@@ -784,9 +822,9 @@ export class Match {
                     if (s.phase !== "closed" && s.fight && !s.fight.done && s.fight.firstResultAt && now >= s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS) await this.finishFight();
                 }
             }
-            if (s.obNext && s.obNext <= this.now()) await this.flushOutbox();
             await this.save();
         });
+        if (this.s?.obNext && this.s.obNext <= this.now()) await this.flushOutbox(); // outside the lock (see there)
         await this.armAlarm();
     }
 }
@@ -819,9 +857,38 @@ function validTeamList(list) {
     return slots.size === 4 && list.filter((p) => p.team === 0).length === 2;
 }
 
-function validSummary(x) {
+// Same rules as the backend's checkSummary (bto-back src/tagteam/tt-validators.ts, TAGTEAM_API.md §2): a summary the
+// backend would refuse makes it answer 400 to the WHOLE match, which the outbox then drops; so it is refused here,
+// at "result" time, where the copy still hears about it.
+const SUMMARY_KEY_RE = /^[A-Za-z0-9_]{1,32}$/;
+export const SUMMARY_RULES = Object.freeze({ maxDepth: 4, maxKeys: 200, maxArray: 64, maxString: 200 });
+export function validSummary(x) {
     if (x === undefined || x === null) return true;
-    return typeof x === "object" && !Array.isArray(x) && canonical(x).length <= LIMITS.SUMMARY_MAX_BYTES;
+    const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+    if (!plain(x)) return false;
+    let keys = 0;
+    const walk = (v, depth) => {
+        if (v === null || typeof v === "boolean") return true;
+        if (typeof v === "number") return Number.isFinite(v);
+        if (typeof v === "string") return v.length <= SUMMARY_RULES.maxString;
+        if (depth >= SUMMARY_RULES.maxDepth) return false;
+        if (Array.isArray(v)) return v.length <= SUMMARY_RULES.maxArray && v.every((e) => walk(e, depth + 1));
+        if (plain(v)) {
+            for (const [k, e] of Object.entries(v)) {
+                if (!SUMMARY_KEY_RE.test(k) || ++keys > SUMMARY_RULES.maxKeys || !walk(e, depth + 1)) return false;
+            }
+            return true;
+        }
+        return false;
+    };
+    return walk(x, 0) && new TextEncoder().encode(JSON.stringify(x)).length <= LIMITS.SUMMARY_MAX_BYTES;
+}
+
+// Same rules as the backend's IngestSeriesDto + checkShape: bestOf 1 or 3, game 1..3 (1 when bestOf is 1).
+export function validSeries(s) {
+    if (!s || typeof s !== "object" || Array.isArray(s)) return false;
+    if (![1, 3].includes(s.bestOf) || !isInt(s.game, 1, s.bestOf) || typeof s.final !== "boolean") return false;
+    return s.winnerTeam === undefined || [0, 1, -1].includes(s.winnerTeam);
 }
 
 // The game's "result" message (see PROTOCOL.md). Returns {r, hash, links} or {err}.
@@ -836,16 +903,16 @@ export function validResult(m) {
     if (!validTeamList(r.players)) return { err: "players" };
     for (const p of r.players) if (!(p.leftAtFrame === undefined || p.leftAtFrame === null || isInt(p.leftAtFrame, 0, 10_000_000))) return { err: "leftAtFrame" };
     if (r.desync !== undefined && typeof r.desync !== "boolean") return { err: "desync" };
-    if (r.series !== undefined) {
-        const s = r.series;
-        if (!s || !isInt(s.bestOf, 1, 9) || !isInt(s.game, 1, 9) || typeof s.final !== "boolean" || ![0, 1, -1].includes(s.winnerTeam)) return { err: "series" };
-    }
+    if (r.series !== undefined && !validSeries(r.series)) return { err: "series" };
     if (!validSummary(r.summary)) return { err: "summary" };
     const clean = {
         winnerTeam: r.winnerTeam, durationSec: r.durationSec, map: r.map, desync: r.desync === true,
         players: r.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character, leftAtFrame: p.leftAtFrame ?? null })).sort((x, y) => x.slot - y.slot),
     };
-    if (r.series) clean.series = { bestOf: r.series.bestOf, game: r.series.game, final: r.series.final, winnerTeam: r.series.winnerTeam };
+    if (r.series) {
+        clean.series = { bestOf: r.series.bestOf, game: r.series.game, final: r.series.final };
+        if (r.series.winnerTeam !== undefined) clean.series.winnerTeam = r.series.winnerTeam;
+    }
     if (r.summary) clean.summary = r.summary;
     const links = [];
     if (m.links !== undefined) {

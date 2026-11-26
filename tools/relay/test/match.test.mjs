@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, FAKE } from "./fakes.mjs";
-import { LIMITS, decideRoute, judge, linkQuality } from "../src/match.js";
+import { LIMITS, decideRoute, judge, linkQuality, validResult, validSummary } from "../src/match.js";
 
 const result = (n, winnerTeam = 0, extra = {}) => ({
     t: "result", n, hash: "9f".repeat(16),
@@ -198,6 +198,7 @@ test("results that agree -> /ingest/match with the result, live started/ended, 6
     for (let i = 0; i < 4; i++) await h.msg(ws[i], linksOk(i));
     await h.msg(ws[0], fight(1));
     assert.equal(ws[2].last("fight").n, 1);
+    await h.advance(1); // the "started" goes out while the fight runs
     for (let i = 0; i < 4; i++) await h.msg(ws[i], { ...result(1), links: statsOf(i) });
     assert.deepEqual(ws[1].last("fightDone"), { t: "fightDone", n: 1, status: "ok", reporters: 4 });
     await h.advance(1);
@@ -456,4 +457,102 @@ test("linkQuality(): worst p50 and loss of both views, route by time spent", () 
         { slot: 1, links: [{ peer: 0, route: "turn", p50: 41.6, loss: 1, secDirect: 150, secTurn: 150 }] },
     ];
     assert.deepEqual(linkQuality(reps), [{ a: 0, b: 1, route: "direct", rttMs: 42, lossPct: 1 }]);
+});
+
+// ---- part 273b: against the real backend (bto-back 568c0bf) ----
+
+test("273b series: only what the backend accepts (bestOf 1 or 3, game 1..3, game 1 with bestOf 1; winnerTeam optional)", () => {
+    const r = (series) => validResult(result(1, 0, { series }));
+    for (const s of [{ bestOf: 5, game: 1, final: true, winnerTeam: 0 }, { bestOf: 3, game: 4, final: true, winnerTeam: 0 }, { bestOf: 1, game: 2, final: true, winnerTeam: 0 },
+        { bestOf: 3, game: 0, final: false }, { bestOf: 3, game: 1, final: "yes" }, { bestOf: 3, game: 1, final: true, winnerTeam: 2 }, null, [1]]) {
+        assert.equal(r(s).err, "series", JSON.stringify(s));
+    }
+    assert.equal(r({ bestOf: 3, game: 2, final: false }).err, undefined);
+    assert.deepEqual(r({ bestOf: 3, game: 2, final: false }).r.series, { bestOf: 3, game: 2, final: false });
+    assert.deepEqual(r({ bestOf: 1, game: 1, final: true, winnerTeam: 1 }).r.series, { bestOf: 1, game: 1, final: true, winnerTeam: 1 });
+});
+
+test("273b summary: the backend's checkSummary rules (keys, depth 4, 200 keys, arrays 64, texts 200, 4096 UTF-8 bytes)", () => {
+    const ok = (x) => validSummary(x);
+    assert.ok(ok({ kills: 3, per_player: [{ dmg: 1200 }], note: "ñ".repeat(200), x: null, y: true }));
+    assert.ok(ok({ a: { b: { c: { d: 1 } } } }));                // containers at depth 0..3: fine
+    assert.ok(!ok({ a: { b: { c: { d: { e: 1 } } } } }));        // a container at depth 4: the backend says "demasiado profundo"
+    assert.ok(!ok({ a: [[[[1]]]] }));
+    assert.ok(!ok({ "bad-key": 1 }));
+    assert.ok(!ok({ ["k".repeat(33)]: 1 }));
+    assert.ok(!ok({ s: "x".repeat(201) }));
+    assert.ok(!ok({ a: Array.from({ length: 65 }, () => 1) }));
+    assert.ok(!ok(Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`k${i}`, 1]))));
+    assert.ok(!ok({ n: Infinity }));
+    assert.ok(!ok([1, 2]));
+    // 2100 characters but more than 4096 bytes in UTF-8: the old check (characters) let it through, the backend refuses it
+    const big = { s: "ñ".repeat(150), t: "ñ".repeat(150), u: Array.from({ length: 60 }, () => "ñ".repeat(30)) };
+    assert.ok(JSON.stringify(big).length < 4096);
+    assert.ok(!ok(big));
+    assert.equal(validResult(result(1, 0, { summary: { "bad-key": 1 } })).err, "summary");
+});
+
+test("273b live: a fight that ends before its 'started' was delivered sends only 'ended' (no ghost in the admin's live list)", async () => {
+    const h = setup();
+    const ws = await h.four();
+    await h.msg(ws[0], fight(1));
+    for (let i = 0; i < 4; i++) await h.msg(ws[i], result(1)); // no alarm in between: "started" still queued
+    await h.advance(1);
+    const live = h.be.ingest.filter((x) => x.path === "/tagteam/ingest/live").map((x) => x.body.state);
+    assert.deepEqual(live, ["ended"]);
+    // and in a normal fight "started" goes first, "ended" after, in queue order (not storage key order)
+    const h2 = setup();
+    const w2 = await h2.four();
+    await h2.msg(w2[0], fight(1));
+    h2.be.down = 0; h2.be.ingestFail.push(503); // the "started" fails once ...
+    await h2.advance(1);
+    for (let i = 0; i < 4; i++) await h2.msg(w2[i], result(1)); // ... and the fight ends while it waits for its retry
+    await h2.advance(120_000);
+    const order = h2.be.ingest.filter((x) => x.path === "/tagteam/ingest/live" && x.status === 200).map((x) => x.body.state);
+    assert.deepEqual(order, ["ended"], "the superseded 'started' is not sent after the 'ended'");
+    const ids = h2.be.ingest.filter((x) => x.status === 200).map((x) => x.path);
+    assert.equal(ids[0], "/tagteam/ingest/match", "queue order: the match first");
+});
+
+test("273b outbox: a hanging backend (Render waking up) does not freeze the players; the round stops at the first retry", async () => {
+    const h = setup();
+    const ws = await h.four();
+    await h.msg(ws[0], fight(1));
+    await h.advance(1);
+    for (let i = 0; i < 4; i++) await h.msg(ws[i], { ...result(1), links: statsOf(i) });
+    const n0 = h.be.ingest.length; // the "started" of the fight
+    let release;
+    h.be.hang = new Promise((r) => { release = r; });
+    h.ctx.storage.alarm = null;
+    const flushing = h.m.alarm(); // POST /ingest/match now hangs
+    await new Promise((r) => setImmediate(r));
+    assert.equal(h.be.hung, 1);
+    await h.msg(ws[0], { t: "close" }); // must not wait for the backend
+    assert.equal(ws[1].last("closed").reason, "host_closed");
+    h.be.ingestFail.push(503);
+    release();
+    h.be.hang = null;
+    await flushing;
+    assert.equal(h.be.ingest.length - n0, 1, "one call while the backend does not answer, not one per report");
+    await h.advance(5 * 60_000);
+    const paths = h.be.ingest.filter((x) => x.status === 200).map((x) => x.path);
+    assert.equal(paths.filter((p) => p === "/tagteam/ingest/match").length, 1);
+    assert.equal(paths.filter((p) => p === "/tagteam/ingest/link-quality").length, 6);
+    assert.equal((await h.ctx.storage.list({ prefix: "ob:" })).size, 0);
+});
+
+test("273b outbox: the backend refusing the Worker's key (401) keeps the reports until the keys match again", async () => {
+    const h = setup();
+    const ws = await h.four();
+    await h.msg(ws[0], fight(1));
+    await h.advance(1);
+    h.env.TAGTEAM_INGEST_KEY = "rotated-on-render-not-yet-here";
+    for (let i = 0; i < 4; i++) await h.msg(ws[i], result(1));
+    await h.advance(60_000);
+    assert.ok(h.be.keyRejects >= 2);
+    assert.ok((await h.ctx.storage.list({ prefix: "ob:" })).size >= 1);
+    h.env.TAGTEAM_INGEST_KEY = FAKE.INGEST_KEY;
+    await h.advance(15 * 60_000);
+    assert.equal(h.be.ingest.filter((x) => x.path === "/tagteam/ingest/match").length, 1);
+    assert.equal((await h.ctx.storage.list({ prefix: "ob:" })).size, 0);
 });
