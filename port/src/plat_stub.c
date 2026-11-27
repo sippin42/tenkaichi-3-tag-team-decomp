@@ -414,6 +414,10 @@ void Port_VBlank(void) {
         extern void Port_LobbyAuto(void); /* gs/net.c: BT3_LOBBY, the room-code lobby without its window (tests) */
         Port_LobbyAuto();
     }
+    {
+        extern void Port_NetMenuTest(void); /* gs/net.c (part R1): BT3_TEST_MENU_LOBBY, the online menu's lobby and session without a menu screen (tests) */
+        Port_NetMenuTest();
+    }
     /* BT3_PACED=1: real-time pacing without a window too (sound tests) */
     {
         extern int Port_NetSession(void), Port_NetWarp(void); /* gs/net.c */

@@ -4727,6 +4727,138 @@ int Port_NetSessionsEnded(void) {
     return sSessionsEnded;
 }
 
+/* (part R1, testing) The online menu's lobby and its session of 4 in the same run WITHOUT a menu screen (the real online
+   menu comes in parts R2..R4): BT3_TEST_MENU_LOBBY=create | join opens the lobby at blank BT3_TEST_MENU_AT (default 600,
+   wherever the game is then: the title or the main menu) with the calls the menu makes (Relay4_MenuOpen / View / Start /
+   Leave, Port_NetMenuSessionAsk); the host starts once the 4 are there and ready, with the teams BT3_TEST_MENU_TEAMS
+   (default "ABAB" = as without teams); the session runs as from the menu and comes back to where the game was; then the
+   next lobby BT3_TEST_MENU_AGAIN blanks later (default 300), BT3_TEST_MENU_ROUNDS sessions (default 1), and the program
+   ends ("bt3: menu lobby test: done"). join: the code BT3_P297_AUTO_CODE or the file BT3_P297_AUTO_CODEFILE (as part 297's
+   test driver). Refused before any request (exit 3) unless the meeting point is a local one (BT3_RELAY_URL =
+   ws://127.0.0.1:<port>), the token a test copy's (BT3_TT_TOKEN) and STUN off (BT3_STUN_SERVERS=none): a test never
+   reaches the real meeting point, STUN or sign-in (they cost by use). A lobby that fails is said and tried again at most
+   twice; the third failure ends the program (exit 3). Unset: nothing of this runs. On the game's thread, every blank. */
+extern int Relay4_MenuTestCode(char *out, int max); /* gs/net_relay4.c (part 297's test driver's code) */
+void Port_NetMenuTest(void) {
+    static int on = -1, st, rounds, done, fails, waitBlanks, ended;
+    static unsigned at, again, blanks, mark;
+    static char teams[8];
+    const char *e;
+    Relay4MenuView v;
+
+    if (on == 0) {
+        return;
+    }
+    if (on < 0) {
+        const char *url = SDL_getenv("BT3_RELAY_URL"), *stun = SDL_getenv("BT3_STUN_SERVERS"), *tok = SDL_getenv("BT3_TT_TOKEN");
+        size_t n;
+        e = SDL_getenv("BT3_TEST_MENU_LOBBY");
+        on = e != NULL && (strcmp(e, "create") == 0 || strcmp(e, "join") == 0) ? (e[0] == 'c' ? 1 : 2) : 0;
+        if (on == 0) {
+            return;
+        }
+        n = url != NULL ? strlen(url) : 0;
+        if (url == NULL || strncmp(url, "ws://127.0.0.1:", 15) != 0 || n == 15 || n > 21 || strspn(url + 15, "0123456789") != n - 15 ||
+            stun == NULL || strcmp(stun, "none") != 0 || tok == NULL || tok[0] == '\0') {
+            fprintf(stderr, "bt3: menu lobby test: refused: it needs BT3_RELAY_URL=ws://127.0.0.1:<port> (a local meeting point), "
+                            "BT3_STUN_SERVERS=none and BT3_TT_TOKEN (a test copy's): nothing was asked of anyone\n");
+            fflush(NULL);
+            exit(3);
+        }
+        e = SDL_getenv("BT3_TEST_MENU_AT");
+        at = e != NULL && atoi(e) > 0 ? (unsigned)atoi(e) : 600u;
+        e = SDL_getenv("BT3_TEST_MENU_AGAIN");
+        again = e != NULL && atoi(e) > 0 ? (unsigned)atoi(e) : 300u;
+        e = SDL_getenv("BT3_TEST_MENU_ROUNDS");
+        rounds = e != NULL && atoi(e) > 0 ? atoi(e) : 1;
+        e = SDL_getenv("BT3_TEST_MENU_TEAMS");
+        snprintf(teams, sizeof(teams), "%s", e != NULL && strlen(e) == 4 && strspn(e, "AB") == 4 ? e : "ABAB");
+        mark = at;
+        fprintf(stderr, "bt3: menu lobby test: %s, %d session(s), the first lobby at blank %u\n", on == 1 ? "create" : "join", rounds, at);
+    }
+    blanks++;
+    switch (st) {
+    case 0: /* waiting for the blank of the next lobby */
+        if (blanks >= mark) {
+            st = 1;
+            waitBlanks = 0;
+        }
+        break;
+    case 1: { /* opening it */
+        char code[8] = "";
+        int r;
+        if (on == 2 && !Relay4_MenuTestCode(code, (int)sizeof(code))) {
+            if (++waitBlanks > 60 * 120) {
+                fprintf(stderr, "bt3: menu lobby test: no lobby code to join in 2 minutes\n");
+                fflush(NULL);
+                exit(3);
+            }
+            break;
+        }
+        r = Relay4_MenuOpen(on == 1, code);
+        if (r == 0) {
+            break; /* (the last lobby is still closing: the next blank) */
+        }
+        if (r > 0) {
+            fprintf(stderr, "bt3: menu lobby test: lobby %s (session %d of %d)\n", on == 1 ? "created" : code, done + 1, rounds);
+            st = 2;
+            break;
+        }
+        Relay4_MenuView(&v);
+        fprintf(stderr, "bt3: menu lobby test: the lobby was not opened (end %d %s)\n", v.end, v.endWord);
+        goto failed;
+    }
+    case 2: /* in the lobby */
+        Relay4_MenuView(&v);
+        if (v.phase == -1) {
+            fprintf(stderr, "bt3: menu lobby test: the lobby ended (end %d %s, slots %x)\n", v.end, v.endWord, v.endSlots);
+            Relay4_MenuLeave();
+            goto failed;
+        }
+        if (v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == 0xFu && (v.ready & 0xEu) == 0xEu) {
+            if (Relay4_MenuStart(teams)) {
+                fprintf(stderr, "bt3: menu lobby test: the host starts (teams %s)\n", teams);
+            }
+        }
+        if (v.phase == 3) {
+            ended = Port_NetSessionsEnded();
+            if (!Port_NetMenuSessionAsk()) {
+                fprintf(stderr, "bt3: menu lobby test: this program cannot begin a session from a menu\n");
+                Relay4_MenuLeave();
+                fflush(NULL);
+                exit(3);
+            }
+            st = 3;
+        }
+        break;
+    case 3: /* the session (the game's state put back to where it was asked for when it ends) */
+        if (Port_NetSessionsEnded() != ended) {
+            Relay4_MenuView(&v);
+            done++;
+            fprintf(stderr, "bt3: menu lobby test: back from session %d at blank %u of the run (end %d %s)\n", done, blanks, v.end, v.endWord);
+            if (done >= rounds) {
+                fprintf(stderr, "bt3: menu lobby test: done (%d session(s))\n", done);
+                fflush(NULL);
+                exit(0);
+            }
+            mark = blanks + again;
+            st = 0;
+        }
+        break;
+    default:
+        break;
+    }
+    return;
+failed:
+    if (++fails >= 3) {
+        fprintf(stderr, "bt3: menu lobby test: 3 lobbies failed: the test ends\n");
+        fflush(NULL);
+        exit(3);
+    }
+    mark = blanks + again;
+    st = 0;
+}
+
 void Port_NetSessionEnd(void) {
     sSessionsEnded++;
     sRivalRegion[0] = '\0';
