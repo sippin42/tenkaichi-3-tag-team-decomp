@@ -17,6 +17,7 @@
 //   DEV_ALLOW_GUESTS                  "1" = accept token "guest" (test without backend); default "0"
 //   FORCE_TURN_ONLY                   "1" = every link relayed whatever the backend says; default "0"
 //   LIVE_ROUTE_MIXED                  "1" = send route "mixed" to /ingest/live (the real backend accepts it: "1")
+//   DEV_LOBBY_RANKED                  "1" = (tests, part C1) lobby fights reported as ranked; only with a local http backend
 
 import { Match } from "./match.js";
 import { newLobbyCode, normCode } from "./util.js";

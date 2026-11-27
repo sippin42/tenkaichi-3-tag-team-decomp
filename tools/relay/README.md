@@ -8,17 +8,21 @@ Las 4 copias del juego se encuentran acá, reciben slot, clave de sesión, direc
 instante de los golpes de perforación. Después juegan directo (o por TURN). El Worker manda los resultados al backend de
 BTLeague (`bto-back`, contrato `TAGTEAM_API.md`).
 
+Parte C1: a las copias que lo piden (`caps` en el `hello`) les pasa lo que lleva puesto cada slot en cada pelea (pedido
+`/tagteam/ingest/cosmetics/session` del backend) y el Zeni que ganó cada jugador (respuesta de `/tagteam/ingest/match`).
+El juego de hoy no lo pide y sigue recibiendo lo mismo. Detalle: PROTOCOL.md sección 9.
+
 - Protocolo completo: [PROTOCOL.md](PROTOCOL.md).
 - La sonda R0 (`tools/relay_probe/`) queda aparte, sin cambios.
 
 ## Pruebas (sin red, sin cuenta)
 ```
 cd tools/relay
-node --test test/match.test.mjs test/worker.test.mjs
+npm test          # = node --test test/*.test.mjs
 ```
 Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso (con
 las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 400 de validación) y una API TURN
-falsa. Todos los secretos son sintéticos. Hoy: 37 pruebas.
+falsa. Todos los secretos son sintéticos. Hoy: 50 pruebas (37 de antes + 13 de la parte C1 en `test/c1.test.mjs`).
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```
@@ -31,10 +35,15 @@ Opciones del simulador: `--mismatch`, `--leave`, `--mixed` (un enlace por TURN),
 copia 3 distinta: tiene que ser rechazada), `--series 3`, `--summary '<json>'`, `--fight-ms N`, `--probe` (solo crea el
 lobby y dice `hello`: para ver mantenimiento, versión mínima, cuenta baneada...). Sale con código 2 si algún jugador
 recibió un `error` (lo imprime como `RESULT error <código>`).
+Parte C1: `--caps` (las 4 copias declaran `cosmetics` y `zeni`; imprime por copia y por slot lo que recibió, sin claves ni
+URLs, y el Zeni de cada una; termina con `RESULT c1 ok`), `--verify-files <origen de la API>` (con `--caps`: baja cada
+archivo de los otros slots, comprueba `sha256Cipher`, lo descifra con AES-256-GCM y comprueba `sha256`; solo imprime
+cuántos dieron bien), `--zeni-wait MS`.
 
 Contra un backend local (lo que se hizo en la parte 273b, con valores sintéticos): `--var TAGTEAM_BACKEND_URL:http://127.0.0.1:<puerto>`
 y `--var TAGTEAM_INGEST_KEY:<la misma clave sintética del backend>`; para TURN sin Cloudflare, `--var TURN_API_BASE:http://127.0.0.1:<puerto>`
-apuntando a un simulador local de la API (solo se aceptan 127.0.0.1/localhost).
+apuntando a un simulador local de la API (solo se aceptan 127.0.0.1/localhost). Para ver el Zeni de una pelea "ranked"
+contra ese backend local: `--var DEV_LOBBY_RANKED:1` (con una URL https se ignora).
 
 ---
 
@@ -108,6 +117,25 @@ Los secretos se aplican solos al Worker desplegado (no hace falta volver a despl
    - Errores posibles: `server_not_configured` (falta un secreto o la clave de ingesta no coincide con la de Render),
      `bad_session` (token vencido: sacá otro), `maintenance` / `version_too_old` (lo que dice el panel de admin).
    - Desde una misma PC se pueden crear como mucho 6 lobbies por hora (límite anti-abuso del Worker).
+
+### 4b. Actualizar a la parte C1 (cosméticos y Zeni) si el Worker ya estaba desplegado
+No hay secretos nuevos ni migración nueva (los Durable Objects son los mismos): los 4 secretos que ya cargaste siguen.
+1. En `tools\relay` de esta rama: `npm install` (si no lo hiciste en esta carpeta) y
+   ```
+   npx wrangler deploy
+   ```
+   Corta los WebSockets abiertos (hacelo sin partidas en curso).
+2. Comprobar sin ver ningún secreto:
+   - `https://tagteam-relay.<tu-subdominio>.workers.dev/v1/time` → `{"serverTime": ...}`.
+   - `npx wrangler secret list` → tienen que figurar los 4 NOMBRES (`TAGTEAM_BACKEND_URL`, `TAGTEAM_INGEST_KEY`,
+     `TURN_KEY_ID`, `TURN_KEY_API_TOKEN`); wrangler nunca muestra los valores.
+   - `npx wrangler deployments list` → el despliegue nuevo arriba, con la hora de recién.
+   - Con 4 cuentas de prueba (como el paso 4): `node client/sim4.mjs --url wss://tagteam-relay.<tu-subdominio>.workers.dev
+     --tokens <t1>,<t2>,<t3>,<t4> --caps --verify-files https://<tu-backend>.onrender.com`. Tiene que mostrar 4 líneas
+     `cosmetics` (o más) por copia (`ok` o `none`; si alguna cuenta de prueba tiene algo equipado en cualquier personaje,
+     el slot de esa cuenta muestra los ítems y `files checked: N/N`), después `fight 1: ok`, una línea `zeni` por copia (en el lobby
+     por código, casual: `applied false delta 0 balanceAfter null`) y `RESULT c1 ok`. No imprime claves ni URLs.
+   - Sin `--caps` (como el juego de hoy) todo sigue igual que antes y el backend no recibe ningún pedido de cosméticos.
 
 ### 5. Cambiar una variable
 Editar `[vars]` en `wrangler.toml` y volver a `npx wrangler deploy`:

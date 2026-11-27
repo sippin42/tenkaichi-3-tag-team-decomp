@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, FAKE } from "./fakes.mjs";
-import { COSM_LIMITS, cleanItem, parseCaps, peerMessage, readSession, zeniMessage } from "../src/cosmetics.js";
+import { COSM_LIMITS, cleanItem, parseCaps, peerMessages, readSession, zeniMessage } from "../src/cosmetics.js";
 
 const CAPS = ["cosmetics", "zeni"];
 const accOf = (h, i) => h.be.accounts.get(`token-player-${i}-xxxxxxxx`).accountId;
@@ -51,7 +51,7 @@ function wardrobe(h) {
     });
 }
 
-test("C1 cosmetics: one backend call per fight with the 4 accounts and their characters; each copy gets the other 3 with files, itself by hash only", async () => {
+test("C1 cosmetics: one backend call per fight with the 4 accounts (all their characters); each copy gets the other 3 with files, itself by hash only", async () => {
     const h = setup();
     wardrobe(h);
     const ws = await fourWith(h);
@@ -60,7 +60,7 @@ test("C1 cosmetics: one backend call per fight with the 4 accounts and their cha
     assert.equal(h.be.cosmCalls.length, 1);
     const call = h.be.cosmCalls[0];
     assert.deepEqual(call.accountIds, [0, 1, 2, 3].map((i) => accOf(h, i)));
-    assert.deepEqual(call.characters, [0, 1, 2, 3].map((i) => ({ accountId: accOf(h, i), character: 5 + i })));
+    assert.equal(call.characters, undefined, "no character filter: the forms (other character ids) must come too");
     assert.match(call.sessionId, /^cf-[a-z2-7]{12}-1$/);
     // copy 2: slot 0's hat with everything to fetch it, slot 1's skin, slot 3 none, itself (nothing equipped) ok + empty
     const got = ws[2].all("cosmetics");
@@ -235,18 +235,24 @@ test("C1 backend answer checked: foreign accounts, bad files, http URLs, extra f
     // local store mode: a backend path, passed as it is (the game puts the API origin in front)
     const local = cleanItem(item(5, "accessory", { files: [{ ...good.files[0], url: `/tagteam/files/c/${sha("c")}?exp=1&sig=abc` }] }), hexId(5));
     assert.equal(local.available, true);
-    // oversize: 24 items of ~2.5 KB do not fit in 32 KB: only part goes, with its references
-    const many = new Map();
-    const chars = { 5: { skins: {}, acc: {} } };
-    for (let k = 10; k < 34; k++) {
-        const it = cleanItem(item(k, "accessory", { accessory: { part: `p${String.fromCharCode(97 + k - 10)}`, allowChars: Array.from({ length: 161 }, (_, i) => i), denyChars: null }, files: [{ ...good.files[0], url: `https://acct.r2.cloudflarestorage.com/c/${"x".repeat(1500)}` }] }), hexId(k));
-        many.set(hexId(k), it);
-        chars[5].acc[it.accessory.part] = hexId(k);
-    }
-    const msg = peerMessage(1, 0, { ok: true, chars, items: many }, "x");
-    assert.ok(new TextEncoder().encode(JSON.stringify(msg)).length <= COSM_LIMITS.MSG_MAX_BYTES);
-    assert.equal(msg.partial, true);
-    assert.equal(Object.keys(msg.chars[5].acc).length, Object.keys(msg.items).length, "no reference to a left-out item");
+    // oversize: 24 items of ~2.5 KB (one per character) do not fit in 32 KB: 2 self-contained messages, the fight's character first
+    const big = (k) => cleanItem(item(k, "accessory", { accessory: { part: "head", allowChars: Array.from({ length: 161 }, (_, i) => i), denyChars: null }, files: [{ ...good.files[0], url: `https://acct.r2.cloudflarestorage.com/c/${"x".repeat(1500)}` }] }), hexId(k));
+    const entryOf = (count) => {
+        const items = new Map(), chars = {};
+        for (let k = 10; k < 10 + count; k++) { items.set(hexId(k), big(k)); chars[String(k)] = { skins: {}, acc: { head: hexId(k) } }; }
+        return { ok: true, chars, items };
+    };
+    const size = (m) => new TextEncoder().encode(JSON.stringify(m)).length;
+    const two = peerMessages(1, 0, entryOf(24), "x", 30);
+    assert.equal(two.length, 2);
+    assert.deepEqual(two.map((m) => [m.chunk, m.chunks]), [[1, 2], [2, 2]]);
+    assert.ok(two.every((m) => size(m) <= COSM_LIMITS.MSG_MAX_BYTES && !m.partial && m.character === 30));
+    assert.equal(two.reduce((t, m) => t + Object.keys(m.items).length, 0), 24, "nothing lost");
+    assert.deepEqual(Object.keys(two[0].items)[0], hexId(30), "the character of this fight first");
+    for (const m of two) for (const v of Object.values(m.chars)) for (const id of Object.values(v.acc)) assert.ok(m.items[id], "each message only points at its own items");
+    // more than 64 items: partial, at most 4 messages
+    const many = peerMessages(1, 0, entryOf(80), "x", 10);
+    assert.ok(many.length <= COSM_LIMITS.CHUNKS_PER_SLOT && many.every((m) => m.partial && size(m) <= COSM_LIMITS.MSG_MAX_BYTES));
 });
 
 test("C1 zeni: after the match ingest, each capable copy gets ITS OWN Zeni only; old copies and copies that left get nothing", async () => {
@@ -333,4 +339,22 @@ test("C1 DEV_LOBBY_RANKED: ranked only against a local http backend; ignored wit
     const body = h2.be.ingest.find((x) => x.path === "/tagteam/ingest/match").body;
     assert.equal(body.mode, "ranked");
     assert.equal(body.casualKind, undefined);
+});
+
+test("C1 cosmetics: the forms of the chosen character (other character ids) come too, the fight's character first", async () => {
+    const h = setup();
+    // slot 0 plays character 5 (Goku End SSJ2) and wears a hat there, glasses on character 6 (SSJ3, a form), a skin on 3
+    h.be.cosm = (body) => ({
+        expiresAt: "2026-11-25T21:10:00.000Z",
+        accounts: body.accountIds.map((a, k) => ({ accountId: a, ok: true, chars: k === 0 ? { 3: { skins: { 0: hexId(3) }, acc: {} }, 5: { skins: {}, acc: { head: hexId(1) } }, 6: { skins: {}, acc: { face: hexId(2) } } } : {} })),
+        items: { [hexId(1)]: item(1), [hexId(2)]: item(2, "accessory", { accessory: { part: "face", allowChars: null, denyChars: null } }), [hexId(3)]: item(3, "skin", { skin: { character: 3, costume: 0 } }) },
+    });
+    const ws = await fourWith(h);
+    await h.msg(ws[0], fight(1));
+    const m = ws[1].all("cosmetics").find((x) => x.slot === 0);
+    assert.equal(m.character, 5);
+    assert.deepEqual(Object.keys(m.chars).sort(), ["3", "5", "6"]);
+    assert.equal(Object.keys(m.items)[0], hexId(1), "character 5's hat first");
+    const self = ws[0].all("cosmetics").find((x) => x.slot === 0);
+    assert.deepEqual(Object.values(self.items).map((it) => [it.itemId, it.version, it.files[0].sha256]).length, 3, "self: id, version and hash of each");
 });

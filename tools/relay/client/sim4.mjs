@@ -10,6 +10,11 @@
 //            --odd-version V / --odd-fp HEX (copy 3 has another game version / disc fingerprint: it must be refused)
 //            --series B (every copy's result carries series {bestOf: B, game: 1, final: true})  --summary '<json>'
 //            --probe (only copy 0: create + hello, print the first welcome or error, exit; for server-rule checks)
+//            --caps (part C1: the 4 copies declare "caps":["cosmetics","zeni"]; prints what each copy got of each slot's
+//                    cosmetics and its own Zeni, never a key or a URL)  --verify-files <API origin> (with --caps: every
+//                    file of the other slots is downloaded, its sha256Cipher checked, decrypted with AES-256-GCM and
+//                    its sha256 checked; the origin goes in front of local-store URLs "/tagteam/files/...")
+//            --zeni-wait MS (with --caps: how long to wait for the Zeni after the fight, default 30000)
 // Prints what each player received and the number of messages each one SENT (they count against the free quota).
 // Exit code: 0 = the walk finished, 2 = a player got an "error" (its code is printed).
 
@@ -52,7 +57,52 @@ function player(i, path) {
 }
 
 const cands = (i) => [{ k: "host", a: `192.168.1.${20 + i}:7000` }, { k: "srflx", a: `198.51.100.${10 + i}:${40000 + i}` }, { k: "relay", a: `104.30.0.${i + 1}:${50000 + i}` }];
-const hello = (p) => p.send({ t: "hello", p: 1, token: tokens[p.i], game: { version: versionOf(p.i), fp: fpOf(p.i) } });
+const hello = (p) => p.send({ t: "hello", p: 1, token: tokens[p.i], game: { version: versionOf(p.i), fp: fpOf(p.i) }, ...(has("--caps") ? { caps: ["cosmetics", "zeni"] } : {}) });
+
+// part C1: one line per slot of what copy `p` got, without keys or URLs; with --verify-files, the files are checked
+async function showCosmetics(p, n) {
+    const got = [];
+    const need = new Map(); // slot -> chunks still missing (a slot's manifest may come in several messages)
+    while (need.size < 4 || [...need.values()].some((x) => x > 0)) {
+        const m = await p.wait("cosmetics", 20000);
+        got.push(m);
+        need.set(m.slot, (need.has(m.slot) ? need.get(m.slot) : (m.chunks ?? 1)) - 1);
+    }
+    got.sort((a, b) => a.slot - b.slot);
+    let bad = 0;
+    for (const m of got) {
+        if (m.n !== n) bad++;
+        const parts = Object.entries(m.chars ?? {}).map(([ch, v]) => `char ${ch}: ${[...Object.keys(v.skins).map((c) => `skin${c}`), ...Object.keys(v.acc)].join("+")}`).join("; ");
+        const items = Object.values(m.items ?? {});
+        const files = items.reduce((t, it) => t + (it.files?.length ?? 0), 0);
+        const hasKeys = items.some((it) => (it.files ?? []).some((f) => f.key));
+        let check = "";
+        if (opt("--verify-files") && hasKeys) {
+            const ok = [];
+            for (const it of items) for (const f of it.files) ok.push(await verifyFile(f));
+            check = `  files checked: ${ok.filter(Boolean).length}/${ok.length}`;
+            bad += ok.filter((x) => !x).length;
+        }
+        console.log(`  copy ${p.i} <- cosmetics n${m.n} slot ${m.slot}${m.self ? " (self)" : ""}${m.chunks ? ` [${m.chunk}/${m.chunks}]` : ""}${m.character !== undefined && m.character !== null ? ` plays ${m.character}` : ""}: ${m.state}${m.why ? " (" + m.why + ")" : ""}${m.partial ? " partial" : ""}  ${parts || "-"}  items ${items.length} (${items.map((it) => it.slug).join(",") || "-"}) files ${files}${m.self ? "" : hasKeys ? " with keys" : ""}${check}`);
+    }
+    return bad;
+}
+async function verifyFile(f) {
+    const { createHash, createDecipheriv } = await import("node:crypto");
+    try {
+        const url = f.url.startsWith("/") ? opt("--verify-files").replace(/\/+$/, "") + f.url : f.url;
+        const r = await fetch(url);
+        if (r.status !== 200) return false;
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length !== f.sizeCipher || createHash("sha256").update(buf).digest("hex") !== f.sha256Cipher) return false;
+        const d = createDecipheriv("aes-256-gcm", Buffer.from(f.key, "base64"), Buffer.from(f.iv, "base64"));
+        d.setAuthTag(buf.subarray(buf.length - 16));
+        const plain = Buffer.concat([d.update(buf.subarray(0, buf.length - 16)), d.final()]);
+        return plain.length === f.size && createHash("sha256").update(plain).digest("hex") === f.sha256;
+    } catch {
+        return false;
+    }
+}
 
 const t0 = Date.now();
 const ps = [];
@@ -84,6 +134,8 @@ for (const p of ps) for (let k = 0; k < 3; k++) { const r = await p.wait("route"
 console.log("routes: " + [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]].map(([a, b]) => `${a}-${b}:${routeOf[a][b]}`).join(" "));
 ps[0].send({ t: "fight", n: 1, map: 3, players: [0, 1, 2, 3].map((s) => ({ slot: s, team: s < 2 ? 0 : 1, character: 5 + s })) });
 for (let i = 1; i < 4; i++) await ps[i].wait("fight"); // as the game: the others fight once the host's fight is known
+let c1bad = 0;
+if (has("--caps")) for (const p of ps) c1bad += await showCosmetics(p, 1);
 await new Promise((r) => setTimeout(r, Number(opt("--fight-ms", "300")))); // the fight itself (the "started" report goes out)
 if (has("--leave")) { ps[2].send({ t: "leave", frame: 1234 }); await ps[0].wait("peer"); console.log("player 2 left; the others were told"); }
 const extra = {
@@ -100,6 +152,18 @@ for (const p of ps) {
 }
 const done = await ps[0].wait("fightDone", 90000);
 console.log(`fight 1: ${done.status} (${done.reporters} copies)  matchId ${w0.sessionId}-1`);
+if (has("--caps")) {
+    for (const p of ps) {
+        if (has("--leave") && p.i === 2) continue;
+        try {
+            const z = await p.wait("zeni", Number(opt("--zeni-wait", "30000")));
+            console.log(`  copy ${p.i} <- zeni n${z.n}: applied ${z.applied} delta ${z.delta} capLost ${z.capLost} balanceAfter ${z.balanceAfter} breakdown ${JSON.stringify(z.breakdown)}`);
+        } catch {
+            console.log(`  copy ${p.i}: no zeni message`);
+        }
+    }
+    console.log(`RESULT c1 ${c1bad === 0 ? "ok" : "bad " + c1bad}`);
+}
 ps[0].send({ t: "close" });
 await ps[1].wait("closed");
 const sent = ps.map((p) => p.sent);

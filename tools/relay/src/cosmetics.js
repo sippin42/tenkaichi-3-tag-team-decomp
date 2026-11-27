@@ -10,8 +10,9 @@ import { isInt } from "./util.js";
 
 export const CAPS = Object.freeze({ COSMETICS: "cosmetics", ZENI: "zeni" });
 export const COSM_LIMITS = Object.freeze({
-    MSG_MAX_BYTES: 32 * 1024,     // one "cosmetics" message (one slot's manifest); the old game's buffers are 64 KB
-    ITEMS_PER_SLOT: 24,           // at most 4 skins (costumes) x 1 + accessories of each character
+    MSG_MAX_BYTES: 32 * 1024,     // one "cosmetics" message; the game of today has 64 KB WebSocket buffers
+    ITEMS_PER_SLOT: 64,           // everything one account wears on all its characters (forms included), at most
+    CHUNKS_PER_SLOT: 4,           // a slot's manifest in at most 4 messages
     FILES_PER_ITEM: 2,            // main + damaged
     MIN_INTERVAL_MS: 20_000,      // at most one backend call per 20 s per session ...
     PER_SESSION: 40,              // ... and 40 per session (a session lives 4 h at most)
@@ -126,25 +127,45 @@ export function readSession(json, accountIds) {
 
 export const expiresOf = (json) => (plain(json) && typeof json.expiresAt === "string" && json.expiresAt.length <= 40 && !Number.isNaN(Date.parse(json.expiresAt)) ? json.expiresAt : null);
 
-// The "cosmetics" message about slot `slot` for a copy that is NOT that slot: everything needed to fetch and check the
-// files (URL, key, iv, hashes). At most COSM_LIMITS.MSG_MAX_BYTES: items that do not fit are left out (with their
-// references) and the message says "partial":true.
-export function peerMessage(n, slot, entry, expiresAt) {
-    if (!entry || !entry.ok) return { t: "cosmetics", n, slot, state: "none", why: entry?.why ?? "account" };
-    const base = { t: "cosmetics", n, slot, state: "ok", expiresAt, chars: {}, items: {} };
-    const ids = [...entry.items.keys()].slice(0, COSM_LIMITS.ITEMS_PER_SLOT);
-    let partial = ids.length < entry.items.size;
-    const all = build(base, entry, new Set(ids));
-    if (bytes(JSON.stringify(all)) <= COSM_LIMITS.MSG_MAX_BYTES) return partial ? { ...all, partial } : all; // the usual case
-    const keep = new Set();
+// Items of one slot in sending order: the ones of the character it plays in this fight first, then the rest (its other
+// characters: the forms it can turn into, a fusion... each form is another character id with its own model file).
+function orderedIds(entry, character) {
+    const first = [], rest = [];
+    const mine = entry.chars[String(character)];
+    const pick = mine ? new Set([...Object.values(mine.skins), ...Object.values(mine.acc)]) : new Set();
+    for (const id of entry.items.keys()) (pick.has(id) ? first : rest).push(id);
+    return [...first, ...rest];
+}
+
+// The "cosmetics" message(s) about slot `slot` for a copy that is NOT that slot: everything needed to fetch and check the
+// files (URL, key, iv, hashes). Each message is at most COSM_LIMITS.MSG_MAX_BYTES and self-contained (its "chars" only
+// point at its own "items"); a slot that does not fit in one goes in several ("chunk" 1..k of "chunks"), the character of
+// this fight first. Beyond COSM_LIMITS.ITEMS_PER_SLOT items or COSM_LIMITS.CHUNKS_PER_SLOT messages: "partial":true.
+export function peerMessages(n, slot, entry, expiresAt, character) {
+    if (!entry || !entry.ok) return [{ t: "cosmetics", n, slot, state: "none", why: entry?.why ?? "account" }];
+    const base = { t: "cosmetics", n, slot, state: "ok", character: isInt(character, 0, 160) ? character : null, expiresAt, chars: {}, items: {} };
+    const all = orderedIds(entry, character);
+    const ids = all.slice(0, COSM_LIMITS.ITEMS_PER_SLOT);
+    let partial = ids.length < all.length;
+    const groups = [];
+    let cur = [];
     for (const id of ids) {
-        keep.add(id);
-        const trial = build(base, entry, keep);
-        if (bytes(JSON.stringify(trial)) > COSM_LIMITS.MSG_MAX_BYTES) { keep.delete(id); partial = true; }
+        cur.push(id);
+        if (cur.length > 1 && bytes(JSON.stringify(build(base, entry, new Set(cur)))) > COSM_LIMITS.MSG_MAX_BYTES) {
+            cur.pop();
+            groups.push(cur);
+            cur = [id];
+        }
+        if (cur.length === 1 && bytes(JSON.stringify(build(base, entry, new Set(cur)))) > COSM_LIMITS.MSG_MAX_BYTES) { cur = []; partial = true; } // one item alone too big
     }
-    const msg = build(base, entry, keep);
-    if (partial) msg.partial = true;
-    return msg;
+    if (cur.length || !groups.length) groups.push(cur);
+    if (groups.length > COSM_LIMITS.CHUNKS_PER_SLOT) { groups.length = COSM_LIMITS.CHUNKS_PER_SLOT; partial = true; }
+    return groups.map((g, i) => {
+        const m = build(base, entry, new Set(g));
+        if (groups.length > 1) { m.chunk = i + 1; m.chunks = groups.length; }
+        if (partial) m.partial = true;
+        return m;
+    });
 }
 
 function build(base, entry, keep) {
@@ -165,7 +186,7 @@ function build(base, entry, keep) {
 export function selfMessage(n, slot, entry) {
     if (!entry || !entry.ok) return { t: "cosmetics", n, slot, self: true, state: "none", why: entry?.why ?? "account" };
     const items = {};
-    for (const [id, it] of [...entry.items.entries()].slice(0, COSM_LIMITS.ITEMS_PER_SLOT)) {
+    for (const [id, it] of [...entry.items.entries()].slice(0, COSM_LIMITS.ITEMS_PER_SLOT)) { // ~250 bytes each: one message
         items[id] = { itemId: it.itemId, slug: it.slug, type: it.type, version: it.version, available: it.available, files: it.files.map((f) => ({ role: f.role, sha256: f.sha256, size: f.size })) };
     }
     const chars = build({}, { chars: entry.chars, items: entry.items }, new Set(Object.keys(items))).chars;

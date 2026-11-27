@@ -10,7 +10,7 @@
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
 import { backendBase, cosmeticsSession, getStatus, postIngestFull, verifySession } from "./backend.js";
-import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessage, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
+import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
 import { FP_RE, VERSION_RE, canonical, cmpVersion, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
 
@@ -544,8 +544,8 @@ export class Match {
     }
 
     // ---------- cosmetics of the fight (part C1, TAGTEAM_API.md section 8) ----------
-    // Once per fight, when slot 0 tells it (the characters are known then): one call to the backend with the 4 accounts
-    // and their characters; each capable copy gets one "cosmetics" message per slot: the other 3 with what it takes to
+    // Once per fight, when slot 0 tells it: one call to the backend with the 4 accounts (all their characters: the forms
+    // of the chosen one too); each capable copy gets "cosmetics" message(s) per slot: the other 3 with what it takes to
     // download and check their files, its own by id and hash only. The answer holds file keys: it is never stored
     // (neither in storage nor in a log), only passed on. A backend that fails or is slow (5 s, one retry) means base
     // costumes ("state":"none","why":"unavailable"); the fight never waits for it.
@@ -561,12 +561,15 @@ export class Match {
             if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return { accounts, why: "rate" };
             s.cosm = { calls: c.calls + 1, last: now };
             await this.save();
-            return { accounts, characters: s.fight.players.map((p) => ({ accountId: accounts[p.slot], character: p.character })) };
+            const chosen = [0, 1, 2, 3].map((k) => s.fight.players.find((p) => p.slot === k)?.character ?? null);
+            return { accounts, chosen };
         });
         if (!plan) return;
         let answer = null;
         if (!plan.why) {
-            const r = await cosmeticsSession(this.env, { accountIds: plan.accounts, sessionId: this.matchId(n), characters: plan.characters }, this.fetchFn, this.sleep, 2, this.env.__testCosmTimeoutMs);
+            // no "characters" filter: each form (transformation, fusion) is another character id with its own model, and
+            // neither the Worker nor the contract knows a character's forms; the character of this fight goes first
+            const r = await cosmeticsSession(this.env, { accountIds: plan.accounts, sessionId: this.matchId(n) }, this.fetchFn, this.sleep, 2, this.env.__testCosmTimeoutMs);
             if (r.ok) answer = r.json;
             else plan.why = "unavailable";
         }
@@ -581,11 +584,14 @@ export class Match {
                 if (!per || !a || s.players[k]?.accountId !== a) return { ok: false, why: plan.why ?? "unavailable" };
                 return per.get(a.toLowerCase()) ?? { ok: false };
             });
-            const peerMsgs = entries.map((e, k) => peerMessage(n, k, e, expiresAt)); // the same for the 3 others
+            const peerMsgs = entries.map((e, k) => peerMessages(n, k, e, expiresAt, plan.chosen?.[k])); // the same for the 3 others
             for (let me = 0; me < 4; me++) {
                 const p = s.players[me];
                 if (!p || p.left || !p.caps?.includes(CAPS.COSMETICS)) continue;
-                for (let k = 0; k < 4; k++) this.sendSlot(me, k === me ? selfMessage(n, k, entries[k]) : peerMsgs[k]);
+                for (let k = 0; k < 4; k++) {
+                    if (k === me) this.sendSlot(me, selfMessage(n, k, entries[k]));
+                    else for (const msg of peerMsgs[k]) this.sendSlot(me, msg);
+                }
             }
         });
     }

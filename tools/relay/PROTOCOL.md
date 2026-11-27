@@ -7,10 +7,12 @@ directo por UDP (o por TURN de Cloudflare). El punto de encuentro sirve para:
 - repartir la clave de sesión, los candidatos de cada copia, las credenciales TURN efímeras y un instante común para los
   golpes de perforación (T0);
 - decidir la ruta de cada uno de los 6 enlaces;
-- juntar los resultados y avisar al backend de BTLeague.
+- juntar los resultados y avisar al backend de BTLeague;
+- (parte C1, opcional) pasarle a cada copia lo que lleva puesto cada slot (cosméticos) y el Zeni que ganó en cada pelea.
 
-Código: `src/worker.js` (rutas y límite por IP), `src/match.js` (la sesión), `src/backend.js`, `src/turn.js`, `src/util.js`.
-Versión del protocolo: **`p: 1`**.
+Código: `src/worker.js` (rutas y límite por IP), `src/match.js` (la sesión), `src/backend.js`, `src/turn.js`, `src/util.js`,
+`src/cosmetics.js` (C1).
+Versión del protocolo: **`p: 1`** (C1 no la cambia: todo lo nuevo es opcional, ver sección 9).
 
 ## 1. Conexión
 
@@ -61,6 +63,12 @@ Por jugador: `conectado` → (`gone`: se cortó; tiene 60 s para volver) → `ba
 - `version` también tiene que ser ≥ `minGameVersion` del backend.
 - **Huella del disco** (`fp`): la define el juego (D5). Propuesta: SHA-256 en hex de los datos del juego que entran en la
   simulación, el mismo valor que `T_FPRINT`.
+- `caps` (opcional, parte C1): los mensajes nuevos que entiende esta copia, p. ej. `"caps":["cosmetics","zeni"]`.
+  - Arreglo de hasta 8 textos de 1..32 caracteres; si no tiene esa forma: `error bad_message` con `detail:"caps"`.
+  - Nombres conocidos: `cosmetics` (mensaje `cosmetics`) y `zeni` (mensaje `zeni`). Los desconocidos se ignoran (un juego
+    más nuevo puede saber más que el Worker).
+  - Sin `caps` (el juego de hoy) la copia recibe **exactamente lo mismo que antes**. Un `hello` de vuelta (`resume` o el
+    mismo token) reemplaza las `caps` de ese slot.
 
 Mientras el backend despierta (Render gratis tarda ~1 min), el servidor manda `wait` y reintenta solo. Espera hasta 90 s,
 con esperas de 2, 4, 6... s (tope 15 s).
@@ -103,6 +111,8 @@ con esperas de 2, 4, 6... s (tope 15 s).
 - `n` = 1, 2, 3... en orden. No puede empezar la pelea n+1 sin cerrar la n.
 - 4 jugadores, 2 por equipo, `character` 0..160 (id de BT3 del port), `map` 0..255.
 - El servidor avisa `live started` al backend.
+- Si alguna copia declaró `caps:["cosmetics"]`, el servidor pide al backend los cosméticos de las 4 cuentas de esta
+  pelea y manda `cosmetics` (sección 9).
 
 ### `result` (cada copia, al terminar cada pelea)
 ```json
@@ -168,6 +178,8 @@ falta: duran toda la sesión (4 h + 10 min).
 | `turn` | respuesta a `turn` | `turn`, `renewed` |
 | `closed` | fin de la sesión | `reason` (`host_closed`, `host_left`, `everyone_left`, `lobby_expired`, `session_expired`, `abandoned`, `link_failed` + `slots`, `host_missing`) |
 | `error` | rechazo; si es fatal, el servidor cierra después | `code` y a veces `detail`, `need`, `minGameVersion`, `message` |
+| `cosmetics` | (C1, solo con `caps` `cosmetics`) después de cada `fight`: 4 mensajes, uno por slot | ver sección 9 |
+| `zeni` | (C1, solo con `caps` `zeni`) cuando el backend recibió el resultado de una pelea | ver sección 9 |
 
 ### `start` (uno distinto para cada jugador)
 ```json
@@ -255,6 +267,8 @@ Respuestas del backend real que el servidor distingue (TAGTEAM_API.md; bto-back 
 | `lq:<matchId>:<a>-<b>` | `/tagteam/ingest/link-quality` | pelea cerrada, hasta 6 | `{accountA, accountB, route, rttMs, lossPct, matchId}`: ruta = la de más segundos en las dos vistas; RTT y pérdida = lo peor de las dos |
 | `rep:<matchId>:leave:<cuenta>` | `/tagteam/ingest/report` | `leave`, corte sin volver en 60 s durante una pelea, o `leftAtFrame` en el resultado | `{source:"game", targetId, matchId, reason:"leave", dedupeKey}` |
 
+Al entregarse `match:<matchId>`, la respuesta del backend (con `zeni[]`, B6) se usa para el mensaje `zeni` (sección 9).
+
 - `matchId` = `<sessionId>-<n>`, por ejemplo `cf-5ppcb3bnjrdv-1` (cumple `[A-Za-z0-9_-]{8,64}`).
 - `mode` es siempre `casual` / `lobby`: el lobby por código no da puntos (ONLINE_DECISIONS: "Lobby: no cuenta puntos").
   El ranked vendrá con su emparejador.
@@ -265,6 +279,11 @@ Respuestas del backend real que el servidor distingue (TAGTEAM_API.md; bto-back 
 - El Worker no manda `heartbeat`: una pelea de más de 30 min desaparece sola del panel "en vivo" (vencimiento del
   backend) aunque siga; su resultado llega igual.
 - **Sesiones con invitados** (`DEV_ALLOW_GUESTS`): no mandan nada al backend (no tienen cuenta).
+- `DEV_LOBBY_RANKED=1` (solo pruebas, parte C1): informa las peleas del lobby como `mode:"ranked"` (sin `casualKind`) para
+  probar el Zeni de punta a punta. **Solo vale con un backend local** (`http://127.0.0.1` / `localhost`); con la URL https
+  de producción se ignora siempre.
+- **Cosméticos (C1)** NO pasan por esta cola: `POST /tagteam/ingest/cosmetics/session` es una lectura con claves dentro,
+  no se guarda ni se reintenta más tarde (sección 9).
 
 ## 7. Límites y seguridad
 
@@ -278,6 +297,8 @@ Respuestas del backend real que el servidor distingue (TAGTEAM_API.md; bto-back 
 | por IP (Durable Object `Gate`) | ≤ 6 lobbies creados por hora; ≤ 40 conexiones cada 10 min |
 | candidatos | ≤ 8; IPv4; `host` privada; `srflx`/`relay` públicas; nunca loopback, 0.x ni multicast |
 | `cfg` | ≤ 1024 bytes; `summary` ≤ 4096 bytes UTF-8 y las reglas del backend (sección 3, `result`) |
+| `caps` (C1) | ≤ 8 textos de ≤ 32 caracteres |
+| cosméticos (C1) | 1 pedido al backend por pelea (+1 reintento); como mucho 1 cada 20 s y 40 por sesión; 5 s por intento; mensaje `cosmetics` ≤ 32 KB, ≤ 64 ítems y ≤ 4 mensajes por slot, ≤ 2 archivos por ítem |
 
 Qué protege:
 - Nadie se une sin un token válido (o sin el secreto `rejoin` de su propio slot).
@@ -288,6 +309,11 @@ Qué protege:
 - Los secretos (`TAGTEAM_INGEST_KEY`, `TURN_KEY_API_TOKEN`) nunca salen en mensajes ni en errores.
 - `TURN_API_BASE` solo acepta 127.0.0.1/localhost (pruebas). `TAGTEAM_BACKEND_URL` tiene que ser https (http solo en
   local).
+- (C1) Las claves de archivo y las URLs firmadas de los cosméticos solo van a las copias de **la misma sesión**, por su
+  WebSocket (TLS); nunca a una copia sin `caps`, nunca a un log, nunca al almacenamiento del Durable Object. Cada copia
+  recibe **su propio** Zeni, nunca el de otro. Ningún mensaje nuevo lleva `accountId`, nick ni el motivo de un `ok:false`
+  (baneo) de otro jugador. No hay ningún mensaje del juego que pida cosméticos: nadie puede pedir los de otra cuenta ni de
+  otra sala; el servidor pide solo las 4 cuentas de su propia sesión, en el `fight` del slot 0.
 
 Qué NO protege:
 - La IP de un par en conexión directa: cualquier capturador la ve (recon sección 4).
@@ -315,3 +341,111 @@ Sesión típica: lobby + 1 pelea + cierre. **Medido** con `client/sim4.mjs` cont
 - **`ping`**: si el juego hace ping cada 60 s en silencio, son ~4 por minuto de sesión. Cloudflare los contesta sin
   despertar al objeto. **[NV] si cuentan como pedidos**: medir en R5 con el panel. Si cuentan, se pasa a 1 cada 2 min o a
   ninguno.
+- **Parte C1** (medido con `client/sim4.mjs --caps` contra `wrangler dev --local` y el backend real local):
+  - mensajes entrantes: **+0** (siguen 18 por sesión de una pelea: los mensajes nuevos son todos del servidor);
+  - pedidos al Worker y a los Durable Objects: **+0**;
+  - subpedidos al backend: **+1 por pelea** (`/ingest/cosmetics/session`), +1 más solo si el primero falla por red/5xx/429,
+    y **0** si ninguna copia declaró `cosmetics` (el juego de hoy). El Zeni no agrega ninguno: viene en la respuesta de
+    `/ingest/match`, que ya existía;
+  - mensajes salientes: +4 `cosmetics` y +1 `zeni` por copia con `caps` y por pelea (no cuentan en la cuota).
+
+## 9. Cosméticos y Zeni (parte C1; opcionales)
+
+Solo para copias que declararon `caps` en su `hello` (sección 3). El juego de hoy no manda `caps`: no recibe nada de esto
+y su sesión no hace ningún pedido nuevo al backend.
+
+### Por qué la capacidad (compatibilidad con el juego de hoy, `port/src/gs/net_relay4.c`)
+- Un `t` desconocido se ignora sin error (la cadena de `if` de `on_message` no tiene rama final) y los campos de más
+  también. Pero los búferes del WebSocket son de 64 KB: en Windows un mensaje más grande se parte y se pierde; en
+  **Linux una trama de más de ~64 KB cierra la conexión**. Además, el juego viejo descartaría claves de archivo que no
+  puede usar. Con la capacidad, el juego viejo recibe lo de siempre y nadie paga un pedido al backend que nadie usa.
+
+### `cosmetics` (servidor → juego, uno o más por slot, después de cada `fight`)
+Cuándo: en el `fight` del slot 0, el servidor hace **un** pedido `POST /tagteam/ingest/cosmetics/session`
+(TAGTEAM_API.md sección 8) con las 4 cuentas y `sessionId` = el `matchId` de la pelea, **sin `characters`**: cada forma de
+un personaje (transformaciones, fusión) es otro id de personaje con su propio archivo de modelo, y ni el Worker ni el
+contrato saben qué formas tiene cada uno; así llega lo equipado en todos los personajes de cada cuenta. Cada copia con
+`caps` `cosmetics` recibe, por cada slot 0..3, uno o más mensajes, después del `fight` (o después de mandar su propio
+`fight`, si es el slot 0):
+
+Otro slot, con todo lo necesario para bajar y comprobar sus archivos:
+```json
+{"t":"cosmetics","n":1,"slot":0,"state":"ok","character":5,"expiresAt":"2026-11-26T21:10:00.000Z",
+ "chars":{"5":{"skins":{},"acc":{"head":"<itemId>","face":"<itemId>"}}},
+ "items":{"<itemId>":{"itemId":"<itemId>","slug":"c1-hat","type":"accessory","version":1,"skin":null,
+   "accessory":{"part":"head","allowChars":null,"denyChars":null},"available":true,
+   "files":[{"role":"main","sha256":"<archivo en claro>","size":19072,"sha256Cipher":"<objeto cifrado>","sizeCipher":19088,
+             "alg":"AES-256-GCM","iv":"<12 bytes base64>","key":"<32 bytes base64>","url":"https://...r2... | /tagteam/files/c/..."}]}}}
+```
+El propio slot (lo que el servidor deja ver de él a los otros; sin URL ni clave: sus archivos los saca de
+`GET /tagteam/me/cosmetics`):
+```json
+{"t":"cosmetics","n":1,"slot":2,"self":true,"state":"ok","chars":{...},
+ "items":{"<itemId>":{"itemId":"...","slug":"...","type":"accessory","version":1,"available":true,"files":[{"role":"main","sha256":"...","size":19072}]}}}
+```
+Sin cosméticos (traje base):
+```json
+{"t":"cosmetics","n":1,"slot":3,"state":"none","why":"account"}
+```
+- `chars`: por personaje (texto "0".."160"), `skins` (traje base "0".."3" → ítem) y `acc` (parte → ítem). Solo lo que esa
+  cuenta lleva puesto **y realmente tiene**, validado por el backend, en TODOS sus personajes (el de la pelea y sus formas
+  incluidos). Cada copia aplica lo del personaje que esté en pantalla en cada momento (al transformarse, el de la forma).
+- `character`: el personaje que ese slot eligió para esta pelea (del `fight`). Sus ítems van primero.
+- `chunk` / `chunks` (solo si un slot no entra en un mensaje de 32 KB): el manifiesto de ese slot va en `chunks` mensajes
+  (hasta 4); cada uno es completo en sí (su `chars` apunta solo a sus `items`); el juego junta los `chars` y los `items`
+  de todos los de ese `n` y ese `slot`.
+- `items`: solo los ítems a los que apunta `chars`, con los campos del contrato y nada más. El servidor comprueba cada
+  campo (hashes de 64 hex, tamaños, `AES-256-GCM`, `iv` de 16 caracteres base64, `key` de 44, URL `https://` o
+  `/tagteam/files/...`); un archivo que no pasa deja el ítem con `available:false` y sin `files` (traje base para esa pieza).
+- URL que empieza con `/tagteam/files/` (backend en modo local, solo pruebas): el juego le antepone el origen de la API
+  del backend que ya conoce (el del login). En producción son URLs prefirmadas de R2.
+- `expiresAt`: las URLs vencen a los 10 minutos (las claves no cambian). Si una copia no alcanzó a bajar un archivo, en la
+  pelea siguiente llega un manifiesto nuevo; hoy no hay forma de pedirlo de nuevo a mitad de pelea.
+- `partial:true`: no entró todo (más de 64 ítems, o más de 4 mensajes de 32 KB); faltan ítems (y sus referencias en
+  `chars`), nunca los del personaje de la pelea antes que los demás.
+- `why` (solo con `state:"none"`): `account` (cuenta desconocida o baneada para el backend: no se dice cuál),
+  `unavailable` (el backend no contestó en 5 s dos veces, dio 5xx, 4xx o falta configuración), `rate` (más de un pedido
+  cada 20 s o más de 40 en la sesión).
+- La pelea **nunca espera** a los cosméticos: el `fight` sale antes; si el backend tarda, los `cosmetics` llegan después
+  (o llegan `none`). Una respuesta que llega con la sesión cerrada o con otra pelea empezada se descarta.
+- Una copia que vuelve a mitad de pelea no los recibe otra vez (el servidor no guarda la respuesta: tiene claves).
+
+### `zeni` (servidor → juego, uno por pelea)
+Cuando la cola de informes entrega `/tagteam/ingest/match` y la respuesta trae `zeni[]` (TAGTEAM_API.md secciones 2 y 7),
+cada copia con `caps` `zeni`, **conectada y que no se fue**, recibe SOLO su entrada:
+```json
+{"t":"zeni","n":1,"applied":true,"delta":180,"capLost":0,"balanceAfter":4380,"breakdown":{"base":100,"perfect":50,"mech":10,"dodge":10,"revive":10}}
+```
+- `applied` = `zeniApplied` de la respuesta (la pelea dio Zeni). `delta` = lo acreditado de verdad (tope 50.000, piso 0;
+  puede ser negativo con la penalización `noRevive`), `capLost` = lo perdido por el tope, `balanceAfter` = saldo después
+  (`null` si no hubo movimiento: casual, abandono, cuenta dev), `breakdown` = lo pedido por concepto (`null` si no dio).
+- Lobby por código = casual: el backend contesta `applied:false`, `delta:0`, `balanceAfter:null`. El servidor no inventa
+  nada: pasa lo que dice el backend.
+- Sale **una sola vez**, cuando el informe se entrega (aunque haya hecho falta reintentarlo; puede llegar minutos después
+  si el backend estaba dormido). Si la respuesta no trae `zeni[]` (`status:"duplicate"`, backend viejo) o la copia ya se
+  fue o la sesión se cerró: no sale nada. Sin reintentos propios.
+
+### Decisiones y huecos del contrato (sección 8 de TAGTEAM_API.md)
+- **Un pedido por pelea, no dos.** El contrato propone pedir al armar la sesión y otra vez al cerrar la selección (con
+  `characters`). El Worker pide una sola vez por pelea, en el `fight`: 1 subpedido por pelea, y las URLs (10 min) recién
+  firmadas cuando empieza la pelea.
+- **Formas (transformaciones, fusión) y `characters`.** Filtrar con `characters` = solo el personaje elegido perdería las
+  skins y accesorios de sus formas (cada forma es otro id con su propio modelo). El contrato no permite pedir "el
+  personaje y sus formas": el backend no tiene la tabla de formas, y `characters` admite como mucho 12 entradas (4
+  jugadores × hasta 4+ formas no entra siempre). Por eso el Worker **no filtra**: llega todo lo equipado de cada cuenta,
+  con el personaje de la pelea primero, partido en mensajes de 32 KB (hasta 64 ítems por slot). Propuesta de backend (si el
+  tamaño llega a molestar): que `characters` acepte `withForms: true` y el backend expanda cada personaje a su cadena de
+  formas con una tabla sacada de los datos del juego (la misma que usa la simulación), o subir el tope de 12 a 4 × la
+  cadena más larga.
+- **El Worker ve las claves en claro.** El contrato hace que el backend le dé al Worker la `key` de cada archivo de los 4
+  jugadores, y el Worker la reenvía. No se guarda ni se loguea, pero pasa por la memoria del Worker (y por Cloudflare). Si
+  se quiere que el Worker no pueda leerlas, hace falta un cambio de backend; propuesta: que `/ingest/cosmetics/session`
+  devuelva, en lugar de las claves, un **ticket firmado** por el backend (cuentas de la sesión + `matchId` + vencimiento
+  corto), el Worker lo pase a las 4 copias, y cada copia pida `GET /tagteam/me/cosmetics/session?ticket=...` con su propio
+  `Bearer`: el backend comprueba que la cuenta está en el ticket y le da a ella las URLs y claves de los otros 3. Costo:
+  4 pedidos más al backend por pelea (desde los juegos, no desde el Worker).
+- **Traje base.** `fight` no dice qué traje base (0..3) usa cada luchador; llegan las skins de los 4 trajes y cada copia
+  elige `skins["<traje>"]` (lo sabe por la simulación).
+- **Sin pedido de nuevo.** No hay mensaje para volver a pedir los cosméticos (URLs vencidas, copia que vuelve a mitad de
+  pelea): a propósito, para no abrir un camino de pedidos al backend desde los clientes. Si hace falta, sería un mensaje
+  `cosmetics` del juego, una vez por pelea y por slot, con el mismo límite por sesión.

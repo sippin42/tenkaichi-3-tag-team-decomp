@@ -21,3 +21,4 @@ new_sqlite_classes = ["Match", "Gate"]
 DEV_ALLOW_GUESTS = "0"   # "1" only for a test without accounts; never in normal use
 FORCE_TURN_ONLY = "0"    # emergency switch; the normal one is turnOnly in the admin panel
 LIVE_ROUTE_MIXED = "1"   # the real backend accepts route "mixed" on /tagteam/ingest/live (checked locally, part 273b)
+DEV_LOBBY_RANKED = "0"   # part C1, tests only: "1" reports lobby fights as ranked, ONLY with a local http backend (ignored in production)
