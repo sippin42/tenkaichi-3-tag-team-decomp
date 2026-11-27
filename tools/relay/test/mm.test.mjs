@@ -22,6 +22,9 @@ test("W1 config: the approved defaults (window 500/1000/1500/2240/4480/none at 0
     assert.equal(o.maxFights, 3, "out of range: default kept");
     assert.deepEqual(o.ranks, MM_DEFAULTS.ranks, "thresholds not in order: default kept");
     assert.deepEqual(readConfig({ windows: [[5, 100]] }).windows, MM_DEFAULTS.windows, "a window must start at 0 s");
+    // the real backend's shape (B8, bto-back eda40be): window objects, its own names, ranks beside the block
+    const b8 = readConfig({ matchmaking: { windows: [{ afterS: 0, maxDiff: 400 }, { afterS: 15, maxDiff: null }], acceptMissLimit: 4, acceptMissCooldownS: 600, maxFightsPerMatch: 2 }, ranks: { C: 3000, B: 5000, A: 7000, S: 9000, zMinPoints: 1, zTopN: 20 } });
+    assert.deepEqual([b8.windows, b8.missLimit, b8.missCooldownS, b8.maxFights, b8.ranks.C], [[[0, 400], [15, null]], 4, 600, 2, 3000]);
 });
 
 test("W1 letter by points (P6: also under 5 ranked games, starting at D); Z only from the backend", () => {

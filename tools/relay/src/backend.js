@@ -152,7 +152,9 @@ export async function mmProfile(env, accountIds, fetchFn, timeoutMs = MM_PROFILE
             banned: a.banned === true,
             dev: a.dev === true,
             cooldownUntil: ISO_OR_NULL(a.cooldownUntil),
-            history: a.history && typeof a.history === "object" ? { opponents: hist(a.history.opponents), partners: hist(a.history.partners) } : null,
+            // B8 (bto-back 51afbe6): recentOpponents / recentMates; the first proposal: history {opponents, partners}
+            history: Array.isArray(a.recentOpponents) || Array.isArray(a.recentMates) ? { opponents: hist(a.recentOpponents), partners: hist(a.recentMates) }
+                : a.history && typeof a.history === "object" ? { opponents: hist(a.history.opponents), partners: hist(a.history.partners) } : null,
         });
     }
     return { ok: true, byId };

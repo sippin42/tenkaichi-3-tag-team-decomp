@@ -60,10 +60,10 @@ test("W1 room: pass enters once (reuse refused), start carries the server's rule
     const mi = h.ingest("/tagteam/ingest/match")[0].body;
     assert.equal(mi.mode, "ranked");
     assert.equal(mi.winnerTeam, 0);
-    assert.equal(mi.mm.fight, 1);
-    assert.equal(mi.mm.maxFights, 3);
-    assert.deepEqual(mi.mm.teamOrigin, ["solo", "solo"]);
-    assert.equal(mi.mm.soloPairs.length, 2);
+    assert.equal(mi.sessionId, [...h.rooms.values()][0].m.s.sessionId);
+    assert.match(mi.sessionId, /^cf-/);
+    assert.equal(mi.fightIndex, 1);
+    assert.ok(mi.players.every((p) => p.exit === undefined), "nobody left");
 });
 
 test("W1 room: at most 3 fights (the Worker's cap, not the game's); quick match reported as casual / quick without points", async () => {
@@ -83,7 +83,7 @@ test("W1 room: at most 3 fights (the Worker's cap, not the game's); quick match 
     const mi = h.ingest("/tagteam/ingest/match").map((x) => x.body);
     assert.equal(mi.length, 3);
     assert.ok(mi.every((b) => b.mode === "casual" && b.casualKind === "quick"));
-    assert.ok(mi.every((b) => b.mm === undefined), "a backend without the matchmaker routes never gets the mm block");
+    assert.ok(mi.every((b) => b.sessionId === undefined && b.fightIndex === undefined), "a backend without the matchmaker routes never gets the B8 fields");
 });
 
 test("W1 judge: a result needs copies of BOTH teams; 2 copies of one team only count when the whole other team left and lost", async () => {
@@ -111,7 +111,7 @@ test("W1 judge: a result needs copies of BOTH teams; 2 copies of one team only c
     assert.equal(h.ingest("/tagteam/ingest/report").length, 2, "the 2 abandons are reported");
 });
 
-test("W1 surrender (leave why 3) is a normal defeat: no leave report, mm.surrendered for the backend; closing the game (why 4) is an abandon", async () => {
+test("W1 surrender (leave why 3) is a normal defeat: no leave report, exit surrender for the backend; closing the game (why 4) is an abandon", async () => {
     const h = mmSetup();
     h.be.mmConfig = {};
     const ws = await fourSearching(h, "ranked");
@@ -124,7 +124,7 @@ test("W1 surrender (leave why 3) is a normal defeat: no leave report, mm.surrend
     await h.advance(1000);
     assert.equal(h.ingest("/tagteam/ingest/report").length, 0);
     const mi = h.ingest("/tagteam/ingest/match")[0].body;
-    assert.deepEqual(mi.mm.surrendered, [2]);
+    assert.equal(mi.players[2].exit, "surrender");
     assert.equal(mi.players[2].leftAtFrame, 500);
     // another room: closing the game in the middle of the fight (why 4) is an abandon
     const h2 = mmSetup();
@@ -140,7 +140,7 @@ test("W1 surrender (leave why 3) is a normal defeat: no leave report, mm.surrend
     const rep = h2.ingest("/tagteam/ingest/report");
     assert.equal(rep.length, 1);
     assert.equal(rep[0].body.targetId, accOf(ws2.find((w) => w.last("matched").slot === 3).i));
-    assert.deepEqual(h2.ingest("/tagteam/ingest/match")[0].body.mm.surrendered, []);
+    assert.equal(h2.ingest("/tagteam/ingest/match")[0].body.players[3].exit, "quit");
 });
 
 test("W1 queues never mix: ranked / quick, game version, disc fingerprint, dev accounts only with dev; quick 'any' joins on or off and 'on' wins", async () => {

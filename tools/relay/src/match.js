@@ -798,13 +798,16 @@ export class Match {
             };
             if (base.series) body.series = base.series;
             if (base.summary) body.summary = base.summary;
-            // (W1) only to a backend that has the matchmaker routes (its config answered): older ones refuse unknown fields
+            // (W1) the fields of B8 (bto-back eda40be), only to a backend that has the matchmaker routes (its config
+            // answered): older ones refuse unknown fields with 400 and the outbox would drop the whole match
             if (s.mm?.backendMm) {
-                body.mm = {
-                    ref: s.mm.ref, fight: f.n, maxFights: s.mm.maxFights, queue: s.mm.mode === "ranked" ? "ranked" : `quick:${s.mm.nm}`,
-                    teamOrigin: s.mm.teamOrigin, soloPairs: s.mm.soloPairs,
-                    surrendered: Object.keys(f.surrendered ?? {}).map(Number).sort(), singleTeamReport: verdict.singleTeamReport === true,
-                };
+                body.sessionId = s.mm.ref;
+                body.fightIndex = f.n;
+                for (const p of body.players) {
+                    if (p.leftAtFrame === null) continue;
+                    const why = f.leftIn?.[p.slot];
+                    p.exit = f.surrendered?.[p.slot] ? "surrender" : why === 4 ? "quit" : why === 0 || why === undefined ? "disconnect" : "abandon";
+                }
             }
             await this.enqueue(`match:${mid}`, "/tagteam/ingest/match", body);
         }
