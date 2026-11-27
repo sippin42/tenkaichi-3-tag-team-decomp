@@ -786,6 +786,7 @@ export class Match {
         }
         await this.save();
         this.broadcast({ t: "fightDone", n: f.n, status: verdict.status, reporters: reps.length });
+        if (s.mm) await this.tellHubProgress(s.mm.ref, f.n); // (part Q) the admin panel's "fights so far"
         if (!this.reporting()) return;
         const base = verdict.r;
         if (base) {
@@ -989,6 +990,15 @@ export class Match {
             const stub = this.env.HUB.get(this.env.HUB.idFromName(HUB_NAME));
             await stub.fetch(new Request("https://hub/outcome", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(outcome) }));
         } catch { /* the players can search again by themselves */ }
+    }
+
+    // (part Q) one internal request per finished fight, only in matchmaker rooms; a failure changes nothing for the game
+    async tellHubProgress(ref, fightsDone) {
+        if (!this.env.HUB) return;
+        try {
+            const stub = this.env.HUB.get(this.env.HUB.idFromName(HUB_NAME));
+            await stub.fetch(new Request("https://hub/progress", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref, fightsDone }) }));
+        } catch { /* only the panel's counter */ }
     }
 
     async closeSession(reason, extra = {}, info = {}) {

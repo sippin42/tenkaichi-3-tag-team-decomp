@@ -109,6 +109,19 @@ niega con un backend https). Necesita, todo con valores sintéticos y sin `.env`
    una marca vencida a propósito y `ttlMonitorSleepSecs` 1 **solo en el Mongo descartable**). Se niega a correr si
    `--api` no es `http://127.0.0.1:<puerto>` o `--url` no es `ws://127.0.0.1:<puerto>`. Resultados: "Parte W1d".
 
+### Panel de admin de la cola (parte Q; solo lectura)
+`GET /v1/hub/admin/queue` con `X-TagTeam-Key: <TAGTEAM_INGEST_KEY>` devuelve una foto de la cola en vivo (colas, esperas,
+ventana vigente, entradas con nick / puntos / letra, partidas esperando aceptar, salas en curso con sus peleas), sin ids
+de cuenta, IP, tokens ni pases (PROTOCOL.md sección 12). Solo la llama el backend (`GET /tagteam/admin/mm/queue`), que
+cachea 5 s; la URL del Worker se carga en el panel de configuración del emparejador (`matchmaking.relayUrl`). **No
+necesita secretos ni variables nuevas**: usa la `TAGTEAM_INGEST_KEY` que el Worker ya tiene. Probar en local:
+```
+npx wrangler dev --local --port 8787 --var TAGTEAM_BACKEND_URL:http://127.0.0.1:8796 --var TAGTEAM_INGEST_KEY:fake-ingest-key-w1-0001
+curl -H "x-tagteam-key: fake-ingest-key-w1-0001" http://127.0.0.1:8787/v1/hub/admin/queue
+```
+Costo: 1 pedido al Worker + 1 al Hub por consulta, y +1 pedido interno al Hub por pelea de una sala del emparejador
+(el contador de peleas del panel).
+
 ---
 
 ## Despliegue (lo hace el dueño; ningún agente)

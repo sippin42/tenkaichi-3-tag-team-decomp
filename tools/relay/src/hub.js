@@ -12,7 +12,7 @@
 //   - The backend applies every penalty: the Hub only reports the accept misses (POST /tagteam/ingest/penalty).
 // Cost (free plan): nothing runs on a clock; an alarm only at the next deadline (a window step, an accept deadline,
 // a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
-// Protocol: PROTOCOL.md section 10.
+// Protocol: PROTOCOL.md section 10. (part Q) /admin/queue: read-only snapshot for the BTLeague admin panel (section 12).
 
 import { backendBase, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
 import { CAPS, parseCaps } from "./cosmetics.js";
@@ -43,6 +43,9 @@ export const HUB_LIMITS = Object.freeze({
     INVITES_PENDING_MAX: 3,         // open at once per inviting account
     INVITE_DECLINE_COOL_MS: 5 * 60_000, // after a "no" the same inviter cannot reach the same account for 5 min (silent)
 });
+
+// (part Q) size cap of the admin snapshot (GET /v1/hub/admin/queue): the counts are always complete, the lists are cut
+export const ADMIN_LIMITS = Object.freeze({ ENTRIES: 200, FOUND: 50, LIVE: 100 });
 
 const flag = (v) => v === "1" || v === "true" || v === true;
 const RANK_PREFS = ["similar", "higher", "any"];
@@ -124,6 +127,18 @@ export class Hub {
             const s = this.s;
             const body = { ...s.stats, tickets: Object.keys(s.tickets).length, foundOpen: Object.keys(s.found).length, live: Object.keys(s.live).length, sockets: this.sockets().length, alarm: await this.storage.getAlarm() };
             return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
+        // (part Q) read-only snapshot for the admin panel; the Worker only forwards here after checking the ingest key
+        if (url.pathname === "/admin/queue" && request.method === "GET") {
+            const body = await this.adminQueue();
+            return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
+        // (part Q) a matchmaker room tells how many fights it has finished (one internal request per fight)
+        if (url.pathname === "/progress" && request.method === "POST") {
+            let body = null;
+            try { body = await request.json(); } catch { /* */ }
+            await this.onProgress(body);
+            return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
         }
         if (url.pathname !== "/connect" || request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("not found", { status: 404 });
         const ip = request.headers.get("cf-connecting-ip") ?? "";
@@ -516,7 +531,7 @@ export class Hub {
             }
             const t = {
                 id: hex(randomBytes(8)), mode, nm: mode === "quick" ? nm : "on", rankPref: mode === "ranked" ? rankPref : "any",
-                capMs: conn === "any" ? null : cfg.connMs[conn], version: a.version, fp: a.fp, dev: atts.some((x) => x.dev),
+                capMs: conn === "any" ? null : cfg.connMs[conn], conn, version: a.version, fp: a.fp, dev: atts.some((x) => x.dev),
                 members: atts.map((x) => ({ acc: x.acc, nick: x.nick, points: x.prof?.points ?? 1000, rank: x.prof?.rank ?? null, geo: x.geo ?? null, guest: x.guest === true, history: x.prof?.history ?? null })),
                 leader: acc, joinedAt: now, seq: (s.seq = (s.seq ?? 0) + 1), state: "queued", found: null, suggested: false, step: 0, party: code ?? null,
             };
@@ -776,6 +791,96 @@ export class Hub {
         await this.armAlarm();
         return res;
     }
+    // ---------- (part Q) the admin panel's live view of the queue: read only, no account ids, no keys ----------
+    async onProgress(o) {
+        if (!o || typeof o.ref !== "string" || !Number.isInteger(o.fightsDone) || o.fightsDone < 0 || o.fightsDone > 1000) return;
+        await this.withLock(async () => {
+            await this.load();
+            const L = this.s.live[o.ref];
+            if (!L || (L.fightsDone ?? 0) >= o.fightsDone) return;
+            L.fightsDone = o.fightsDone;
+            await this.save();
+        });
+    }
+
+    async adminQueue() {
+        await this.load();
+        const cfg = await this.cfg();
+        const s = this.s, now = this.now(), lim = ADMIN_LIMITS;
+        const nick = (v) => (typeof v === "string" ? v.slice(0, 32) : null);
+        const person = (m) => (m.guest
+            ? { nick: nick(m.nick), points: null, letter: null, guest: true }
+            : { nick: nick(m.nick), points: Number.isFinite(m.points) ? m.points : null, letter: letterFor(m.points ?? 0, cfg.ranks, m.rank), guest: false });
+        const capName = (t) => t.conn ?? (t.capMs === null || t.capMs === undefined ? "any" : t.capMs <= cfg.connMs.best ? "best" : "good");
+        const median = (xs) => {
+            if (!xs.length) return null;
+            const a = xs.slice().sort((x, y) => x - y), k = a.length >> 1;
+            return a.length % 2 ? a[k] : Math.round((a[k - 1] + a[k]) / 2);
+        };
+        const fin = (w) => (w === Infinity || w === null ? null : w);
+        const queues = new Map();
+        for (const t of Object.values(s.tickets)) {
+            if (t.state !== "queued") continue;
+            const k = `${t.mode}|${t.version}|${t.fp}|${t.dev ? 1 : 0}`;
+            if (!queues.has(k)) queues.set(k, { mode: t.mode, version: String(t.version), fp: String(t.fp).slice(0, 8), dev: t.dev === true, list: [] });
+            queues.get(k).list.push(t);
+        }
+        const entries = [];
+        const out = [...queues.values()].map((q) => {
+            const waits = q.list.map((t) => Math.max(0, Math.floor((now - t.joinedAt) / 1000)));
+            const minWait = waits.length ? Math.min(...waits) : 0;
+            // the window that rules a match = the one of the entry that waited LEAST (mm.js planRanked)
+            const window = q.mode === "ranked" ? fin(windowAt(cfg.windows, minWait)) : null;
+            for (const t of q.list) {
+                const waitS = Math.max(0, Math.floor((now - t.joinedAt) / 1000));
+                entries.push({
+                    queue: `${q.mode}|${q.version}|${q.fp}|${q.dev ? 1 : 0}`, waitS, since: t.joinedAt,
+                    kind: t.members.length === 2 ? "group" : "solo", members: t.members.map(person),
+                    rankPref: q.mode === "ranked" ? t.rankPref : null, conn: capName(t), nm: q.mode === "quick" ? t.nm : "on",
+                    window: q.mode === "ranked" ? (t.rankPref === "any" ? null : fin(windowAt(cfg.windows, waitS))) : null,
+                });
+            }
+            return {
+                queue: `${q.mode}|${q.version}|${q.fp}|${q.dev ? 1 : 0}`, mode: q.mode, version: q.version, fp: q.fp, dev: q.dev,
+                entries: q.list.length, accounts: q.list.reduce((n, t) => n + t.members.length, 0),
+                groups: q.list.filter((t) => t.members.length === 2).length,
+                nm: q.mode === "quick" ? { on: q.list.filter((t) => t.nm === "on").length, off: q.list.filter((t) => t.nm === "off").length, any: q.list.filter((t) => t.nm === "any").length } : null,
+                longestWaitS: waits.length ? Math.max(...waits) : 0, medianWaitS: median(waits), window,
+            };
+        });
+        out.sort((a, b) => (a.dev - b.dev) || (a.mode === b.mode ? 0 : a.mode === "ranked" ? -1 : 1) || cmpVersion(b.version, a.version) || (a.fp < b.fp ? -1 : 1));
+        entries.sort((a, b) => b.waitS - a.waitS);
+        const member = (acc) => {
+            for (const t of Object.values(s.tickets)) for (const m of t.members) if (m.acc === acc) return m;
+            return null;
+        };
+        const found = Object.values(s.found).sort((a, b) => a.deadline - b.deadline).map((f) => ({
+            mode: f.mode, nm: f.mode === "quick" ? f.nm : null, acceptInS: Math.max(0, Math.ceil((f.deadline - now) / 1000)),
+            accepted: f.accepted.length, of: 4, diff: Number.isFinite(f.diff) ? f.diff : null,
+            teams: f.teams.map((team) => team.map((acc) => { const m = member(acc); return m ? { ...person(m), accepted: f.accepted.includes(acc) } : { nick: null, points: null, letter: null, guest: false, accepted: f.accepted.includes(acc) }; })),
+        }));
+        const live = Object.values(s.live).sort((a, b) => a.at - b.at).map((L) => {
+            const snap = (acc) => { for (const t of L.tickets ?? []) for (const m of t.members) if (m.acc === acc) return m; return null; };
+            return {
+                mode: L.mode, nm: L.mode === "quick" ? L.nm : null, ageS: Math.max(0, Math.floor((now - L.at) / 1000)),
+                fightsDone: Number.isInteger(L.fightsDone) ? L.fightsDone : 0, maxFights: L.mode === "ranked" ? cfg.maxFights : null,
+                teams: L.teams.map((team) => team.map((acc) => { const m = snap(acc); return m ? person(m) : { nick: null, points: null, letter: null, guest: false }; })),
+            };
+        });
+        return {
+            v: 1, serverTime: now,
+            config: { rankedEnabled: cfg.rankedEnabled, quickEnabled: cfg.quickEnabled, windows: cfg.windows, acceptS: cfg.acceptS, ranks: cfg.ranks, maxFights: cfg.maxFights },
+            totals: {
+                queues: out.length, entries: entries.length, accounts: out.reduce((n, q) => n + q.accounts, 0),
+                found: found.length, live: live.length, connected: this.sockets().filter((w) => this.att(w).acc).length,
+            },
+            queues: out,
+            entries: entries.slice(0, lim.ENTRIES), found: found.slice(0, lim.FOUND), live: live.slice(0, lim.LIVE),
+            truncated: { entries: Math.max(0, entries.length - lim.ENTRIES), found: Math.max(0, found.length - lim.FOUND), live: Math.max(0, live.length - lim.LIVE) },
+            limits: { entries: lim.ENTRIES, found: lim.FOUND, live: lim.LIVE },
+        };
+    }
+
     queueAgain(t, reason) {
         const s = this.s;
         s.tickets[t.id] = t;

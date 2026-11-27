@@ -478,6 +478,7 @@ modo "sala del emparejador" de `src/match.js`.
 | `GET /v1/hub` (WebSocket) | el emparejador. Límite por IP (DO `Gate`, tipo `hub`): **30 conexiones cada 10 min** |
 | `GET /v1/match/<ID>` (WebSocket) | una sala que creó el Hub; `ID` = 32 hex (no se escribe a mano: llega en `matched.url`) |
 | `GET /v1/hub/stats` | contadores del Hub (sin datos de cuentas) solo con `DEV_HUB_STATS=1` (pruebas); si no, 404 |
+| `GET /v1/hub/admin/queue` | (parte Q) foto de solo lectura de la cola para el panel de admin; exige `X-TagTeam-Key` (sección 12) |
 
 - El Worker le pasa al Hub la ubicación que da Cloudflare (`request.cf.latitude/longitude`) redondeada a 1 grado en
   `x-tt-geo`; un `x-tt-geo` que mande el cliente se borra. Se usa solo para estimar latencia mientras dura la búsqueda.
@@ -710,3 +711,52 @@ POST /tagteam/ingest/friends/invite-check        (X-TagTeam-Key)
   por invitación, 2 salas ranked a la vez): **3,5 mensajes al Hub por copia** (antes 3) y la sala igual (5 por copia, +1 el
   slot 0).
 - Un grupo deja de buscar en conjunto si uno se corta más de 20 s (la gracia de siempre).
+
+## 12. Panel de admin de la cola (parte Q; solo lectura)
+
+Para la pantalla "Cola" del panel de admin de BTLeague (fila EMPAREJADOR). **Solo la llama el backend**
+(`GET /tagteam/admin/mm/queue`, `bto-back/TAGTEAM_API.md`); el navegador nunca habla con el Worker.
+
+```
+GET /v1/hub/admin/queue          X-TagTeam-Key: <TAGTEAM_INGEST_KEY>   (el mismo encabezado que ya usa el backend)
+-> 200 foto (abajo)
+ | 401 {"error":"unauthorized"}          sin clave o clave incorrecta
+ | 403 {"error":"admin_not_configured"}  el Worker no tiene TAGTEAM_INGEST_KEY
+ | 404                                   otro método
+```
+- La clave se compara en **tiempo constante** (SHA-256 de las dos y comparación de todos los bytes) y se recorta como en
+  el backend. Ninguna variable `DEV_*` la abre ni la reemplaza. Sin secretos ni variables nuevas.
+- **Solo lectura**: no saca cuentas, no cancela búsquedas, no cambia nada.
+- Un rechazo (401 / 403 / 404) lo contesta el Worker sin despertar al Hub.
+
+Respuesta (`cache-control: no-store`):
+```
+{ v:1, serverTime,
+  config:  {rankedEnabled, quickEnabled, windows:[[seg, puntos|null], ...], acceptS, ranks:{C,B,A,S}, maxFights},
+  totals:  {queues, entries, accounts, found, live, connected},          // SIEMPRE completos
+  queues:  [{queue:"ranked|0.1.0|abababab|0", mode, version, fp (8 primeros hex de la huella), dev,
+             entries, accounts, groups, nm:{on, off, any} | null (solo quick), longestWaitS, medianWaitS,
+             window}],  // ranked: la ventana de la entrada que MENOS esperó (la que manda al armar); null = sin límite
+  entries: [{queue, waitS, since, kind:"solo"|"group", members:[{nick, points, letter, guest}],
+             rankPref (ranked; null en quick), conn:"best"|"good"|"any", nm, window (ranked: la de esa entrada)}],
+             // mayor espera primero
+  found:   [{mode, nm, acceptInS, accepted, of:4, diff, teams:[[{nick, points, letter, guest, accepted}, ...], [...]]}],
+  live:    [{mode, nm, ageS, fightsDone, maxFights (ranked; null en quick), teams:[[{nick, points, letter, guest}, ...], [...]]}],
+  truncated: {entries, found, live}, limits: {entries:200, found:50, live:100} }
+```
+- Colas: las mismas que nunca se mezclan (modo, versión, huella; dev aparte; ranked primero, dev al final). Una entrada
+  con "Match found" ya no cuenta como buscando: está en `found`.
+- **Tope de tamaño**: 200 entradas (las de mayor espera), 50 partidas esperando aceptar, 100 salas; los conteos de
+  `totals` y `queues` son siempre completos y `truncated` dice cuántas quedaron afuera (250 entradas ≈ 60 KB).
+- **Privacidad**: nick (≤ 32), puntos, letra, preferencias y espera. **Nunca**: id de cuenta, correo, IP, ubicación,
+  token, id de ticket, `key` de "Match found", id / `ref` de sala ni pases. Invitado: `points` / `letter` en `null`.
+- `fightsDone`: cada sala del emparejador le avisa al Hub al terminar cada pelea (`POST /progress {ref, fightsDone}`,
+  pedido interno entre Durable Objects; nunca baja; si falla, el juego no se entera).
+
+### Costo
+- Cada consulta = **1 pedido al Worker + 1 pedido al Hub** (y, como mucho 1 vez por minuto, el `mm/config` del backend
+  que el Hub ya cachea 60 s). El backend cachea la respuesta **5 s** y la web consulta solo con el botón "Actualizar" y,
+  con la pestaña visible, **cada 30 s como máximo** (se frena con la pestaña oculta): un admin mirando el panel 1 hora =
+  ≤ 120 consultas = ≤ 240 pedidos (0,24 % de los 100.000 diarios gratis). Varios admins dentro de los mismos 5 s = 1 sola.
+- `progress`: **+1 pedido al Hub por pelea** en las salas del emparejador (+1 escritura de la clave `s`). Una partida de
+  1 pelea pasa de ≈ 55 a ≈ 56 pedidos de Durable Objects (sección 10, "Costo").

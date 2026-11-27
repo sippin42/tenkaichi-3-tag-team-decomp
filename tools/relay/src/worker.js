@@ -7,6 +7,7 @@
 //   GET /v1/hub                   (WebSocket) -> (part W1) the matchmaker: search ranked / quick match, accept, matched
 //   GET /v1/match/<ID>            (WebSocket) -> (part W1) a room the matchmaker made (32 hex; entered with a pass)
 //   GET /v1/hub/stats             -> (part W1, only with DEV_HUB_STATS=1) the Hub's counters, for the cost simulator
+//   GET /v1/hub/admin/queue       -> (part Q) read-only snapshot of the queues for the admin panel; X-TagTeam-Key required
 //
 // Durable Objects (SQLite storage, the only kind on the free plan):
 //   Match  one per lobby code (idFromName(code)): the session itself (match.js)
@@ -59,6 +60,15 @@ async function gate(env, ip, kind) {
     return { ok: false, retryAfterS: j.retryAfterS ?? 60 };
 }
 
+// (part Q) constant-time comparison of two secrets: both hashed (same length whatever the input), then every byte looked at
+export async function sameSecret(a, b) {
+    const enc = new TextEncoder();
+    const [x, y] = await Promise.all([a, b].map(async (v) => new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(String(v))))));
+    let d = 0;
+    for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+    return d === 0;
+}
+
 function forward(request, path, code) {
     const req = new Request(`https://match${path}`, request);
     const h = new Headers(req.headers);
@@ -77,6 +87,16 @@ export default {
         if (path === "/v1/hub/stats" && request.method === "GET") {
             if (!(env.DEV_HUB_STATS === "1") || !env.HUB) return json({ error: "not_found" }, 404);
             return env.HUB.get(env.HUB.idFromName(HUB_NAME)).fetch("https://hub/stats");
+        }
+        if (path === "/v1/hub/admin/queue") {
+            // (part Q) read-only snapshot of the matchmaker for the BTLeague admin panel. Only the backend calls it, with
+            // the same X-TagTeam-Key it already shares with the Worker; no DEV_* variable opens it. 1 request to the Hub.
+            if (request.method !== "GET") return json({ error: "not_found" }, 404);
+            const want = String(env.TAGTEAM_INGEST_KEY ?? "").trim();
+            if (!want || !env.HUB) return json({ error: "admin_not_configured" }, 403);
+            const got = request.headers.get("x-tagteam-key");
+            if (!got || !(await sameSecret(got.trim(), want))) return json({ error: "unauthorized" }, 401);
+            return env.HUB.get(env.HUB.idFromName(HUB_NAME)).fetch(new Request("https://hub/admin/queue"));
         }
         if (path === "/v1/hub" || /^\/v1\/match\/[^/]+$/.test(path)) {
             if (request.method !== "GET") return json({ error: "not_found" }, 404);
