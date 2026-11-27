@@ -1,0 +1,60 @@
+{
+ "files": [
+  {
+   "name": "skin_max",
+   "file": {
+    "role": "main",
+    "sha256": "311673f4884ef272763c1404ff903760ce980bafc8fdfe3eadb7b52ec02cb369",
+    "size": 843776,
+    "sha256Cipher": "8193369919fd214ea00cb5a4be5806ce3d36683c64d059607f47d2901f86d9e4",
+    "sizeCipher": 843792,
+    "alg": "AES-256-GCM",
+    "iv": "PTByZT8XSYr5KO/y",
+    "key": "zX+0VxljqXlPBkiJ6oFaKJ5C25HS8NJf0CbhKehnTAc=",
+    "url": "/tagteam/files/c/8193369919fd214ea00cb5a4be5806ce3d36683c64d059607f47d2901f86d9e4?exp=1&sig=x"
+   }
+  },
+  {
+   "name": "skin_850k",
+   "file": {
+    "role": "main",
+    "sha256": "0cf9111f01556363765bc5b16ddf7cca14e17b578028a78948ff69c85d741b6b",
+    "size": 870400,
+    "sha256Cipher": "7347e9ca6a194e4bf6e63375ddcf669b575df7caf48dcac2235e430f9777326c",
+    "sizeCipher": 870416,
+    "alg": "AES-256-GCM",
+    "iv": "TCg3UsGHWCuDWsM/",
+    "key": "k59gQS9qiUrzYvdqHR+S+PSKjVwTYG13krXQEzefdWQ=",
+    "url": "/tagteam/files/c/7347e9ca6a194e4bf6e63375ddcf669b575df7caf48dcac2235e430f9777326c?exp=1&sig=x"
+   }
+  },
+  {
+   "name": "acc_max",
+   "file": {
+    "role": "main",
+    "sha256": "5fe1bb879f6794ae7286fd30a618ae1f68d3c5ad7fb6b688d564afc24dc3370f",
+    "size": 99456,
+    "sha256Cipher": "47267e3aecce74866d5ed6caa0b2575d56667d1012e6fd9ead904b619d6a0033",
+    "sizeCipher": 99472,
+    "alg": "AES-256-GCM",
+    "iv": "vFQsmf6dxRPI/2VU",
+    "key": "y5xsOhOkpEnbSOhhPKgsTk7Nunsqg+Xnl7fdWyL62SA=",
+    "url": "/tagteam/files/c/47267e3aecce74866d5ed6caa0b2575d56667d1012e6fd9ead904b619d6a0033?exp=1&sig=x"
+   }
+  },
+  {
+   "name": "tiny",
+   "file": {
+    "role": "main",
+    "sha256": "6da43b944e494e885e69af021f93c6d9331c78aa228084711429160a5bbd15b5",
+    "size": 1,
+    "sha256Cipher": "4ffddedcca0334f54e5f265c5d105da8f73e2b3c80fb7566585fc52c3bf0fd92",
+    "sizeCipher": 17,
+    "alg": "AES-256-GCM",
+    "iv": "EwZ+SBCcJKY02nCc",
+    "key": "RSPSuGmOQXgSALG+7gnGRDK2n3jAUBbUEgzJub27o9U=",
+    "url": "/tagteam/files/c/4ffddedcca0334f54e5f265c5d105da8f73e2b3c80fb7566585fc52c3bf0fd92?exp=1&sig=x"
+   }
+  }
+ ]
+}
