@@ -789,16 +789,43 @@ void BtlObjDraw_DrawModel(ObjDrawObj *obj) {
    node's world matrix x the character's fit (part 264: scale, then an offset in the anchor's own axes; thousandths), the owner's
    light, view colour, camera and scissor. `chain`, `pix` and `clut` are game addresses (the port's region below 4 GB).
    Nothing but these packets in this frame's DMA list: no VU0 register, no random number, nothing the fight reads.
-   Returns 1 if queued, 0 if the model has no such node or it is not shown this frame. */
+   Returns 1 if queued (2: queued on an anchor without a mesh, see below), 0 if the model has no such node or it is not
+   shown this frame.
+   (part 300b) "Shown": a node's `active` is set only by BtlObj_UpdateBounds, and only for nodes that carry an enabled
+   mesh record of the model; a node with no mesh of its own (the waist 0x03 of Goku (End), Teen Gohan and 40 more: their
+   sash is the mesh of another node) is never active, although its world matrix is made every frame like every node's
+   (BtlObjPose_CalcMatrices; the game itself reads node 3's for the light, ObjDraw_SetLight). Such an anchor counts as
+   shown when BtlObj_IsNodeShown says so (the same test UpdateBounds makes); an anchor WITH a mesh still needs `active`
+   (its mesh is hidden this frame: so is the piece). Only reads. */
+extern s32 BtlObj_IsNodeShown(ObjDrawObj *obj, s32 node);
+
+static s32 Port_AccNodeHasMesh(ObjDrawObj *obj, s32 node) {
+    ObjDrawPart *part = obj->mdl.parts;
+
+    while (1) {
+        if (part->enabled && part->node == node) {
+            return 1;
+        }
+        if (part->last) {
+            return 0;
+        }
+        part = (ObjDrawPart *)((u8 *)part + part->next);
+    }
+}
+
 s32 Port_AccQueueMesh(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, u32 chain, u32 pix, s32 pixSize, u32 clut,
                       s32 clutSize, s32 scaleMilli, s32 dxMilli, s32 dyMilli, s32 dzMilli) {
     ObjDrawNode *anchor = BtlObj_GetNode(obj, anchorNode);
     ObjDrawPkt *pkt;
     f32 s = scaleMilli / 1000.0f;
     f32 d[3];
-    s32 i, j;
+    s32 i, j, bare;
 
-    if (anchor == NULL || !anchor->active || s <= 0.0f) {
+    if (anchor == NULL || s <= 0.0f) {
+        return 0;
+    }
+    bare = !anchor->active;
+    if (bare && (Port_AccNodeHasMesh(obj, anchorNode) || BtlObj_IsNodeShown(obj, anchorNode) != 1)) {
         return 0;
     }
     d[0] = dxMilli / 1000.0f;
@@ -830,7 +857,7 @@ s32 Port_AccQueueMesh(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, u32 ch
     pkt->k = D_002C3440;
     Vu0Screen_StoreMtx(&pkt->screen);
     Vu0Clip_StoreMtx(&pkt->clip);
-    return 1;
+    return bare ? 2 : 1;
 }
 
 /* (part 251) The object's row of the alpha table (ObjMdlFile.alphaRow, model header + 0x28, claimed when the model
