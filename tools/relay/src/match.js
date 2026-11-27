@@ -802,7 +802,10 @@ export class Match {
             // answered): older ones refuse unknown fields with 400 and the outbox would drop the whole match
             if (s.mm?.backendMm) {
                 body.sessionId = s.mm.ref;
+                body.sessionAt = new Date(s.createdAt).toISOString();
                 body.fightIndex = f.n;
+                // per team (0, 1): a formed group or two solos (the backend's partner history and collusion marks)
+                if (Array.isArray(s.mm.teamOrigin) && s.mm.teamOrigin.length === 2 && s.mm.teamOrigin.every((x) => x === "group" || x === "solo")) body.teamOrigin = s.mm.teamOrigin;
                 for (const p of body.players) {
                     if (p.leftAtFrame === null) continue;
                     const why = f.leftIn?.[p.slot];

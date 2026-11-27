@@ -63,6 +63,8 @@ test("W1 room: pass enters once (reuse refused), start carries the server's rule
     assert.equal(mi.sessionId, [...h.rooms.values()][0].m.s.sessionId);
     assert.match(mi.sessionId, /^cf-/);
     assert.equal(mi.fightIndex, 1);
+    assert.deepEqual(mi.teamOrigin, ["solo", "solo"]);
+    assert.ok(Number.isFinite(Date.parse(mi.sessionAt)));
     assert.ok(mi.players.every((p) => p.exit === undefined), "nobody left");
 });
 

@@ -579,8 +579,9 @@ de un pase por copia. Después es el protocolo de siempre (`ready`, `start`, `pu
   fue en plena pelea sin rendirse recibe `penalty {kind:"abandon"}` (si no, escaparía del -100).
 - `close` en una sala del emparejador = esa copia se va (nadie es dueño de la sala).
 - Informes: `live` / `match` con `mode:"ranked"` o `mode:"casual", casualKind:"quick"`; si el backend tiene las rutas
-  del emparejador (contestó `mm/config`), `match` lleva además `sessionId` (= el `ref` de la sala, `cf-...`) y
-  `fightIndex` (1..3) y `players[].exit` (campos de B8). Con un backend viejo no se mandan (rechaza campos desconocidos).
+  del emparejador (contestó `mm/config`), `match` lleva además `sessionId` (= el `ref` de la sala, `cf-...`),
+  `sessionAt` (creación de la sala), `fightIndex` (1..3), `teamOrigin` (por equipo 0 / 1: `"group"` o `"solo"`) y
+  `players[].exit` (campos de B8). Con un backend viejo no se mandan (rechaza campos desconocidos).
 - Al cerrarse, la sala le cuenta al Hub cómo terminó (`outcome`: si alguna pelea contó → historial; si hay que volver a la
   cola; a quién no; par incompatible).
 
@@ -606,7 +607,8 @@ Todos con `X-TagTeam-Key`.
 - `POST /tagteam/ingest/penalty {accountId, kind, matchRef, idemKey}`, `kind`: `selector_timeout`, `selector_back`,
   `abandon`, `accept_miss`. Idempotente por `idemKey` (`<ref>:<kind>:<cuenta>`; `mf-<key>:accept_miss:<cuenta>`). Desde la
   cola persistente (reintento en red / 5xx / 429 / 401, hasta 48 h).
-- `POST /tagteam/ingest/match`: `sessionId`, `fightIndex`, `players[].exit` (arriba).
+- `POST /tagteam/ingest/match`: `sessionId`, `sessionAt`, `fightIndex`, `teamOrigin`, `players[].exit` (arriba); con
+  eso el backend escribe los historiales (`recentOpponents` / `recentMates`) y las marcas de colusión.
 
 ### Límites nuevos
 | qué | valor |
