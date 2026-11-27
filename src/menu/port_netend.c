@@ -762,6 +762,14 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
             break;
         }
     }
+    {   /* a short menu (one item once the cap of fights is reached, two once somebody left): when even the smallest scale
+           does not fit its height, the box grows (same width, same centre) rather than letting a line out of it */
+        s32 need = 2 * padY + 42 + (s32)(pitch * lines + (no - 1) * 8 * s + (gapAt > 0 ? 10 * s : 0)) + 4;
+        if (need > h) {
+            y0 -= (need - h) / 2;
+            h = need;
+        }
+    }
     top = y0 + padY;
     {   /* the header: the menu's own row (its orange, centred, the time left) */
         BtlPortText *L = &sAwLine[nl++];
