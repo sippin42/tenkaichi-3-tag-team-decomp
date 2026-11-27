@@ -777,7 +777,9 @@ static void TeamSel_PortMapDraw(void);
    the session's word switches it on (gs/net.c Port_NetSessionRule(10): BT3_SELECT_CLOCK=1 = 45 s, BT3_SELECT_CLOCK_S=<s>
    a short one for testing; the online menu will switch it on there). Off: nothing of this runs, the hash as before. */
 #define TS_CLK_NOTICE 240        /* frames the time-up notice is shown before the session closes (4 s) */
-#define TS_CLK_MID 62.0f         /* my seconds left: their middle, page units, over the portraits (they start at line 86) */
+#define TS_CLK_MID 15.0f         /* my seconds left: their middle, page units: the screen's top, over the roster bar (seen:
+                                    at 62 they covered the roster's middle chips) */
+#define TS_CLK_K 0.9f            /* ... and their size */
 static struct {
     s32 on;                  /* the clock runs in this select */
     s32 total;               /* frames each slot has (45 s = 2700) */
@@ -4093,7 +4095,7 @@ static void TeamSel_PortClkDraw(void) {
         return;
     }
     sprintf(line, "%d", (int)((sTsClk.left[me] + 59) / 60));
-    PortTt_SelParText(256.0f, TS_CLK_MID, line, 1.2f, sTsPar.st[me] == TS_PAR_DONE ? 0.5f : 1.0f);
+    PortTt_SelParText(256.0f, TS_CLK_MID, line, TS_CLK_K, sTsPar.st[me] == TS_PAR_DONE ? 0.5f : 1.0f);
 }
 
 /* TeamSel_Draw, last: how the vote goes, under the map's bars, in the select's letters ("Ready", the SELECT hint). Drawing
