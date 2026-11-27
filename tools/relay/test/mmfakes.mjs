@@ -67,6 +67,11 @@ export function mmBackend(be, c) {
         if (u.origin === FAKE.BACKEND && u.pathname === "/tagteam/ingest/penalty" && init.headers?.["x-tagteam-key"] === FAKE.INGEST_KEY) {
             const body = JSON.parse(init.body);
             if (!be.penalties.some((x) => x.idemKey === body.idemKey)) be.penalties.push({ ...body, at: c.t });
+            // like B8: the answer carries the account's cooldown (3 accept misses in 15 min = 5 min)
+            const misses = be.penalties.filter((x) => x.accountId === body.accountId && x.kind === "accept_miss" && c.t - x.at < 15 * 60_000);
+            const cooldownUntil = misses.length >= 3 ? new Date(misses[misses.length - 1].at + 5 * 60_000).toISOString() : null;
+            be.ingest.push({ path: u.pathname, body, status: 200 });
+            return res({ applied: body.kind !== "accept_miss", delta: body.kind === "accept_miss" ? 0 : -40, pointsAfter: 0, cooldownUntil, skipped: body.kind === "accept_miss" ? "zero" : null, duplicate: false });
         }
         return inner(url, init);
     };

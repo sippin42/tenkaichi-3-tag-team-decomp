@@ -819,7 +819,13 @@ export class Hub {
             const now0 = this.now();
             const items = [...(await this.storage.list({ prefix: "ob:" })).entries()].sort(([, x], [, y]) => x.seq - y.seq).filter(([, it]) => it.next <= now0);
             for (const [key, it] of items) {
-                const r = (await postIngestFull(this.env, it.path, it.body, this.fetchFn)).verdict;
+                const res = await postIngestFull(this.env, it.path, it.body, this.fetchFn), r = res.verdict;
+                // (W1c) the backend answers the account's cooldown (3rd accept miss in 15 min): the next ranked search
+                // of that account sees it at once, without waiting for its profile to be read again
+                if (r === "done" && it.path === "/tagteam/ingest/penalty" && res.json && "cooldownUntil" in res.json) {
+                    const until = res.json.cooldownUntil === null ? null : Date.parse(res.json.cooldownUntil);
+                    for (const w of this.socketsOf(it.body.accountId)) { const a = this.att(w); if (a.prof) this.setAtt(w, { ...a, prof: { ...a.prof, cooldownUntil: Number.isFinite(until) ? until : null } }); }
+                }
                 const now = this.now();
                 if (r === "done" || r === "drop" || now - it.firstAt > 48 * 3600_000) { await this.storage.delete(key); continue; }
                 it.tries++;

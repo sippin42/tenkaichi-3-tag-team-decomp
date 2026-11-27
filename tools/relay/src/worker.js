@@ -24,6 +24,7 @@
 //   LIVE_ROUTE_MIXED                  "1" = send route "mixed" to /ingest/live (the real backend accepts it: "1")
 //   DEV_LOBBY_RANKED                  "1" = (tests, part C1) lobby fights reported as ranked; only with a local http backend
 //   DEV_HUB_STATS                     "1" = (tests, part W1) GET /v1/hub/stats answers the Hub's counters; default "0"
+//   DEV_NO_GATE                       "1" = (tests, part W1c) no per-IP limit; only with a local http backend
 
 import { Hub, HUB_NAME } from "./hub.js";
 import { Match } from "./match.js";
@@ -42,8 +43,14 @@ function json(body, status = 200) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 
+// DEV_NO_GATE=1 (tests only, part W1c): no per-IP limit, honoured ONLY with a local http backend (a local run comes from
+// 127.0.0.1 for every simulated player); production's backend URL is https, so there it is always ignored.
+function gateOff(env) {
+    return (env.DEV_NO_GATE === "1") && /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(String(env.TAGTEAM_BACKEND_URL ?? "").trim());
+}
+
 async function gate(env, ip, kind) {
-    if (!env.GATE) return { ok: true };
+    if (!env.GATE || gateOff(env)) return { ok: true };
     const stub = env.GATE.get(env.GATE.idFromName(`ip:${ip || "unknown"}`));
     const r = await stub.fetch(`https://gate/hit?kind=${kind}`, { method: "POST" });
     if (r.status === 200) return { ok: true };

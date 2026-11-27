@@ -31,4 +31,5 @@ DEV_ALLOW_GUESTS = "0"   # "1" only for a test without accounts; never in normal
 FORCE_TURN_ONLY = "0"    # emergency switch; the normal one is turnOnly in the admin panel
 LIVE_ROUTE_MIXED = "1"   # the real backend accepts route "mixed" on /tagteam/ingest/live (checked locally, part 273b)
 DEV_HUB_STATS = "0"      # part W1, tests only: "1" makes GET /v1/hub/stats answer the Hub's counters (no account data)
+DEV_NO_GATE = "0"        # part W1c, tests only: "1" = no per-IP limit, honoured ONLY with a local http backend
 DEV_LOBBY_RANKED = "0"   # part C1, tests only: "1" reports lobby fights as ranked, ONLY with a local http backend (ignored in production)

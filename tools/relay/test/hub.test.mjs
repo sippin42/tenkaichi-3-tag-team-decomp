@@ -321,6 +321,18 @@ test("W1 accept: who does not accept in 10 s leaves the queue (no points), the m
     const e = ws[3].last("error");
     assert.equal(e.code, "cooldown");
     assert.ok(e.untilS > 0 && e.untilS <= 300);
+    // W1c: the 3rd miss answers the cooldown and the Hub uses it at once (no wait for the profile to be read again)
+    const k = mmSetup();
+    const ks = await fourSearching(k, "ranked", {}, [0, 1, 2, 3]);
+    const extra = [];
+    for (let i = 4; i < 7; i++) { const w = await k.player(i); extra.push(w); }
+    for (let round = 0; round < 3; round++) {
+        await k.msg(ks[3], { t: "decline", key: ks[3].last("found").key });
+        await k.advance(100); // the outbox delivers the miss
+        if (round < 2) { await k.search(ks[3], "ranked"); }
+    }
+    await k.search(ks[3], "ranked");
+    assert.equal(ks[3].last("error").code, "cooldown", "seen right after the third miss");
     // quick match: not accepting is not a miss
     const q = mmSetup();
     const qs = await fourSearching(q, "quick");
@@ -577,4 +589,14 @@ test("W1 Worker routes: /v1/hub (gate per IP, Cloudflare location passed rounded
     assert.equal((await worker.fetch(new Request("https://relay.example/v1/hub"), env)).status, 426);
     assert.equal((await worker.fetch(new Request("https://relay.example/v1/hub/stats"), env)).status, 404);
     assert.equal((await worker.fetch(new Request("https://relay.example/v1/hub/stats"), { ...env, DEV_HUB_STATS: "1" })).status, 101);
+    // W1c: DEV_NO_GATE only with a local http backend
+    const { GATE_LIMITS } = await import("../src/worker.js");
+    let hits = 0;
+    const gateNs = { idFromName: (n) => n, get: () => ({ fetch: async () => { hits++; return new Response("{}", { status: 429 }); } }) };
+    const g1 = await worker.fetch(req("/v1/hub"), { ...env, GATE: gateNs, DEV_NO_GATE: "1", TAGTEAM_BACKEND_URL: "https://backend.example" });
+    assert.equal(g1.status, 429, "ignored with an https backend");
+    const g2 = await worker.fetch(req("/v1/hub"), { ...env, GATE: gateNs, DEV_NO_GATE: "1", TAGTEAM_BACKEND_URL: "http://127.0.0.1:3251" });
+    assert.equal(g2.status, 101);
+    assert.equal(hits, 1);
+    assert.ok(GATE_LIMITS.hub.n === 30);
 });
