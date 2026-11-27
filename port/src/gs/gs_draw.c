@@ -527,6 +527,44 @@ static GsTex tbo_text_texture(uint32_t id) {
     return tex;
 }
 
+/* (shop client, part G4) The shop's card pictures (gs/tbo_card.c), the same way: a place's texture made again when
+   what it holds changes, given back when the place is emptied (never in the frame it was drawn in). */
+#include "../../../include/menu/tbo_card.h"
+extern uint32_t TboCard_Version(uint32_t id);
+extern uint32_t *TboCard_Pixels(uint32_t id, uint32_t *version, uint32_t *w, uint32_t *h);
+static struct {
+    GsTex tex;
+    uint32_t version, frame;
+} sTboCard[TBO_CARD_SLOTS];
+
+static GsTex tbo_card_texture(uint32_t id) {
+    uint32_t slot = id - TBO_CARD_BASE, version = TboCard_Version(id), w = 0, h = 0, *px;
+    GsTex tex;
+
+    if (sTboCard[slot].version == version || (sTboCard[slot].tex != 0 && sTboCard[slot].frame == gGsFrame)) {
+        if (sTboCard[slot].tex != 0) {
+            sTboCard[slot].frame = gGsFrame;
+            return sTboCard[slot].tex;
+        }
+        return gsWhite; /* (an empty place: the game's side does not draw one) */
+    }
+    if (sBackend->texSlotsLeft() <= 0) {
+        return sTboCard[slot].tex != 0 ? sTboCard[slot].tex : gsWhite;
+    }
+    px = TboCard_Pixels(id, &version, &w, &h);
+    tex = px != NULL ? tbo_upload(px, w, h) : 0;
+    if (px != NULL && tex == 0) {
+        return sTboCard[slot].tex != 0 ? sTboCard[slot].tex : gsWhite; /* (no texture now: tried again next frame) */
+    }
+    if (sTboCard[slot].tex != 0) {
+        sBackend->texDestroy(sTboCard[slot].tex);
+    }
+    sTboCard[slot].tex = tex;
+    sTboCard[slot].version = version;
+    sTboCard[slot].frame = gGsFrame;
+    return tex != 0 ? tex : gsWhite;
+}
+
 static GsTex tbo_texture(uint32_t id) {
     char path[1024] = {0};
     SDL_Surface *png = NULL, *rgba = NULL;
@@ -541,6 +579,9 @@ static GsTex tbo_texture(uint32_t id) {
 
     if (id >= TBO_TEXT_BASE && id < TBO_TEXT_BASE + TBO_TEXT_SLOTS) {
         return tbo_text_texture(id);
+    }
+    if (id >= TBO_CARD_BASE && id < TBO_CARD_BASE + TBO_CARD_SLOTS) {
+        return tbo_card_texture(id);
     }
     if (id >= TBO_ART_COUNT && !languageArt) {
         return gsWhite;

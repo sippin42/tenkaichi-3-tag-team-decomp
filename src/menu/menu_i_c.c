@@ -183,6 +183,10 @@ s32 FirstRun_Main(void) {
 
 #ifdef PORT
     PortLanguage_Run(); /* first choose a language in the game window, before loading the game partition */
+    {
+        extern void PortCards_TestRun(void);
+        PortCards_TestRun(); /* (shop client G4) only with BT3_TEST_CARDS=<folder>: the card grid's test screen */
+    }
 #endif
     File_LoadPartitionNw(2);
     FirstRun_WaitPad(0, 0);
