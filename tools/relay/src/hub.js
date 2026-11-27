@@ -6,12 +6,15 @@
 //     version + disc fingerprint, dev accounts only with dev accounts.
 //   - Ranked: balanced by points with the window that widens with time; rival / partner histories, the connection
 //     choice and the incompatible pairs are never opened. Quick: by order of arrival (no balance, owner P12).
+//   - (W1b) invitation to a group by nick: invite / invited / inviteReply / inviteResult / inviteExpired; delivered only
+//     to an account connected to the Hub (presence = its WebSocket open in the online menu); the inviter never learns
+//     whether a nick exists, is offline or blocked it (the same "no_answer" after 60 s).
 //   - The backend applies every penalty: the Hub only reports the accept misses (POST /tagteam/ingest/penalty).
 // Cost (free plan): nothing runs on a clock; an alarm only at the next deadline (a window step, an accept deadline,
 // a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
 // Protocol: PROTOCOL.md section 10.
 
-import { backendBase, getStatus, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
 import { CAPS, parseCaps } from "./cosmetics.js";
 import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
@@ -35,6 +38,10 @@ export const HUB_LIMITS = Object.freeze({
     CANDIDATES: 16,                 // tickets looked at per anchor
     HIST_KEEP_MS: 30 * 86400_000,   // the Hub's own copy of the histories (the backend has the durable one)
     PARTY_CODE_LEN: 6,
+    INVITE_TTL_MS: 60_000,          // (W1b) an invitation waits 60 s for its answer
+    INVITES_PER_MIN: 5,             // per inviting account
+    INVITES_PENDING_MAX: 3,         // open at once per inviting account
+    INVITE_DECLINE_COOL_MS: 5 * 60_000, // after a "no" the same inviter cannot reach the same account for 5 min (silent)
 });
 
 const flag = (v) => v === "1" || v === "true" || v === true;
@@ -66,11 +73,14 @@ export class Hub {
     // ---------- state ----------
     fresh() {
         return { v: 1, tickets: {}, byAcc: {}, found: {}, live: {}, parked: {}, parties: {}, partyOf: {}, gone: {}, incompat: [],
-            hist: { opponents: {}, partners: {} }, obSeq: 0, obNext: null,
+            hist: { opponents: {}, partners: {} }, obSeq: 0, obNext: null, invites: {}, invRate: {}, invCool: {},
             stats: { connects: 0, messages: 0, alarms: 0, searches: 0, found: 0, launched: 0, misses: 0, requeued: 0, outcomes: 0 } };
     }
     async load() {
-        if (this.s === undefined) this.s = (await this.storage.get("s")) ?? this.fresh();
+        if (this.s === undefined) {
+            this.s = (await this.storage.get("s")) ?? this.fresh();
+            this.s.invites ??= {}; this.s.invRate ??= {}; this.s.invCool ??= {}; // state saved before W1b
+        }
         return this.s;
     }
     async save() { await this.storage.put("s", this.s); }
@@ -152,6 +162,9 @@ export class Hub {
             case "accept": return this.onAccept(ws, m);
             case "decline": return this.onDecline(ws, m);
             case "party": return this.onParty(ws, m);
+            case "invite": return this.onInvite(ws, m);
+            case "inviteReply": return this.onInviteReply(ws, m);
+            case "inviteCancel": return this.onInviteCancel(ws, m);
             default: return this.err(ws, "unknown_type", { type: m.t.slice(0, 16) });
         }
     }
@@ -309,6 +322,148 @@ export class Hub {
             for (const x of p.members) this.sendAcc(x, { ...this.partyMsg(p, x), why: why === "gone" ? "partner_gone" : "partner_left" });
         }
         this.sendAcc(acc, { t: "party", code: null, members: [] });
+    }
+
+
+    // ---------- (W1b) invitation to a group by nick ----------
+    // invite {nick} -> at once inviteSent {id, nick, expiresInS} (always the same, whatever the nick is); then
+    // inviteResult {id, result: "accepted" | "declined" | "no_answer" | "cancelled"}. "no_answer" after 60 s covers an
+    // unknown nick, an account that is not connected, one that blocked the inviter, a banned one, one already in a full
+    // group or searching, and one that simply did not answer: the inviter cannot tell them apart.
+    async onInvite(ws, m) {
+        const a0 = this.att(ws), acc = a0.acc, now0 = this.now();
+        const nick = typeof m.nick === "string" ? m.nick.trim() : "";
+        if (!nick || nick.length > 32 || /[\u0000-\u001f]/.test(nick)) return this.err(ws, "bad_invite");
+        if (a0.guest) return this.err(ws, "invite_needs_account");
+        if (a0.nick && nick.toLowerCase() === String(a0.nick).toLowerCase()) return this.err(ws, "invite_self");
+        const pre = await this.withLock(async () => {
+            await this.load();
+            const s = this.s, now = this.now();
+            const rate = (s.invRate[acc] ?? []).filter((t) => now - t < 60_000);
+            if (rate.length >= HUB_LIMITS.INVITES_PER_MIN) { this.err(ws, "invite_rate", { retryInMs: 60_000 - (now - rate[0]) }); return null; }
+            if (s.byAcc[acc]) { this.err(ws, "already_searching"); return null; }
+            const code = s.partyOf[acc], p = code ? s.parties[code] : null;
+            if (p && p.leader !== acc) { this.err(ws, "not_leader"); return null; }
+            if (p && p.members.length >= 2) { this.err(ws, "party_full"); return null; }
+            const mine = Object.values(s.invites).filter((x) => x.from === acc);
+            if (mine.some((x) => x.nickKey === nick.toLowerCase())) { this.err(ws, "invite_pending"); return null; }
+            if (mine.length >= HUB_LIMITS.INVITES_PENDING_MAX) { this.err(ws, "invite_rate", { retryInMs: Math.max(0, Math.min(...mine.map((x) => x.until)) - now) }); return null; }
+            s.invRate[acc] = [...rate, now];
+            const inv = { id: hex(randomBytes(6)), from: acc, fromNick: a0.nick ?? null, nickKey: nick.toLowerCase(), to: null, at: now, until: now + HUB_LIMITS.INVITE_TTL_MS, delivered: false };
+            s.invites[inv.id] = inv;
+            s.stats.invites = (s.stats.invites ?? 0) + 1;
+            await this.save();
+            this.send(ws, { t: "inviteSent", id: inv.id, nick, expiresInS: HUB_LIMITS.INVITE_TTL_MS / 1000 });
+            return inv;
+        });
+        if (!pre) return this.armAlarm();
+        // who is that nick (the backend: exists, blocked); outside the lock (a sleeping backend must not freeze the Hub)
+        let target = null;
+        const r = backendBase(this.env) ? await inviteCheck(this.env, acc, nick, this.fetchFn) : { ok: false, code: "no_route" };
+        if (r.ok && r.found && !r.blocked) target = r.accountId;
+        else if (!r.ok && r.code === "no_route") {
+            // a backend without the route (or none at all, tests): only the nicks connected right now; no block list
+            for (const w of this.sockets()) { const b = this.att(w); if (b.acc && !b.guest && String(b.nick ?? "").toLowerCase() === nick.toLowerCase()) { target = b.acc; break; } }
+        }
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, now = this.now(), inv = s.invites[pre.id];
+            if (!inv) return; // cancelled meanwhile
+            if (!target || target === acc) return; // silent: "no_answer" at the deadline
+            inv.to = target;
+            // the other one had already invited this one: both want it -> the group is formed (its first inviter leads)
+            const cross = Object.values(s.invites).find((x) => x.from === target && x.to === acc && x.delivered);
+            if (cross) {
+                delete s.invites[inv.id];
+                this.send(ws, { t: "inviteResult", id: inv.id, result: "accepted" });
+                await this.acceptInvite(cross);
+                await this.save();
+                return;
+            }
+            if (Object.values(s.invites).some((x) => x !== inv && x.from === acc && x.to === target)) return; // the same pair twice
+            if (!this.online(target) || s.gone[target]) return;
+            if ((s.invCool[`${acc}>${target}`] ?? 0) > now) return; // said no a moment ago
+            if (s.byAcc[target]) return;
+            const tp = s.partyOf[target] ? s.parties[s.partyOf[target]] : null;
+            if (tp && tp.members.length >= 2) return;
+            inv.delivered = true;
+            const prof = this.att(ws).prof;
+            const cfg = await this.cfg();
+            this.sendAcc(target, { t: "invited", id: inv.id, from: { nick: inv.fromNick, letter: letterFor(prof?.points ?? 0, cfg.ranks, prof?.rank) }, expiresInS: Math.max(0, Math.ceil((inv.until - now) / 1000)) });
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    // inviteReply {id, accept: true|false} from the invited account
+    async onInviteReply(ws, m) {
+        const acc = this.att(ws).acc;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, inv = s.invites[m.id];
+            if (!inv || inv.to !== acc || !inv.delivered) return this.err(ws, "no_such_invite");
+            if (m.accept === true) await this.acceptInvite(inv);
+            else {
+                s.invCool[`${inv.from}>${inv.to}`] = this.now() + HUB_LIMITS.INVITE_DECLINE_COOL_MS;
+                this.endInvite(inv, "declined", null); // decided: the inviter is told (ONLINE_DECISIONS l.240)
+            }
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    async onInviteCancel(ws, m) {
+        const acc = this.att(ws).acc;
+        await this.withLock(async () => {
+            await this.load();
+            const inv = this.s.invites[m.id];
+            if (!inv || inv.from !== acc) return this.err(ws, "no_such_invite");
+            this.endInvite(inv, "cancelled", "cancelled");
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    // closes one invitation: the inviter hears `result`, the invited account (if it was told) hears inviteExpired `why`
+    endInvite(inv, result, why) {
+        delete this.s.invites[inv.id];
+        if (result) this.sendAcc(inv.from, { t: "inviteResult", id: inv.id, result });
+        if (why && inv.delivered && inv.to) this.sendAcc(inv.to, { t: "inviteExpired", id: inv.id, why });
+    }
+    // everything pending that involves `acc` as inviter (and, with alsoTo, as invited)
+    cancelInvites(acc, why, alsoTo = false, except = null) {
+        for (const x of Object.values(this.s.invites ?? {})) {
+            if (x === except) continue;
+            if (x.from === acc) this.endInvite(x, "cancelled", why);
+            else if (alsoTo && x.to === acc) this.endInvite(x, x.delivered ? "no_answer" : null, why);
+        }
+    }
+
+    async acceptInvite(inv) {
+        const s = this.s, A = inv.from, B = inv.to;
+        const pa = s.partyOf[A] ? s.parties[s.partyOf[A]] : null, pb = s.partyOf[B] ? s.parties[s.partyOf[B]] : null;
+        const ok = this.online(A) && !s.gone[A] && !s.byAcc[A] && !s.byAcc[B] && (!pa || (pa.leader === A && pa.members.length === 1)) && (!pb || pb.members.length === 1);
+        if (!ok) {
+            this.endInvite(inv, "no_answer", "unavailable");
+            return;
+        }
+        delete s.invites[inv.id];
+        if (pb) await this.leaveParty(B, "left"); // B's own empty group goes away
+        let p = pa;
+        if (!p) {
+            let code = partyCode();
+            while (s.parties[code]) code = partyCode();
+            p = s.parties[code] = { code, leader: A, members: [A], at: this.now() };
+            s.partyOf[A] = code;
+        }
+        p.members.push(B);
+        s.partyOf[B] = p.code;
+        s.stats.invitesAccepted = (s.stats.invitesAccepted ?? 0) + 1;
+        this.sendAcc(A, { t: "inviteResult", id: inv.id, result: "accepted" });
+        for (const x of p.members) this.sendAcc(x, this.partyMsg(p, x));
+        // the group is full: the rest of the pending invitations of both are over
+        this.cancelInvites(A, "cancelled", true);
+        this.cancelInvites(B, "cancelled", true);
     }
 
     // ---------- search ----------
@@ -642,6 +797,7 @@ export class Hub {
             if (this.socketsOf(a.acc).some((w) => w !== ws)) return;
             this.setAtt(ws, { ...a, acc: null });
             this.s.gone[a.acc] = this.now();
+            this.cancelInvites(a.acc, "cancelled"); // (W1b) an inviter that leaves the online menu takes its invitations along
             await this.save();
         });
         await this.armAlarm();
@@ -696,6 +852,7 @@ export class Hub {
         for (const at of Object.values(s.gone)) d.push(at + HUB_LIMITS.TICKET_GRACE_MS);
         for (const p of Object.values(s.parked)) d.push(p.until);
         for (const L of Object.values(s.live)) d.push(L.at + HUB_LIMITS.LIVE_TTL_MS);
+        for (const inv of Object.values(s.invites ?? {})) d.push(inv.until);
         for (const w of this.sockets()) { const a = this.att(w); if (!a.acc && !a.helloBusy && !a.replaced) d.push((a.at ?? 0) + HUB_LIMITS.AUTH_TIMEOUT_MS); }
         return d.length ? Math.min(...d) : null;
     }
@@ -729,6 +886,9 @@ export class Hub {
             }
             for (const [acc, p] of Object.entries(s.parked)) if (p.until <= now) delete s.parked[acc];
             for (const [ref, L] of Object.entries(s.live)) if (now >= L.at + HUB_LIMITS.LIVE_TTL_MS) delete s.live[ref];
+            for (const inv of Object.values(s.invites)) if (now >= inv.until) this.endInvite(inv, "no_answer", "timeout");
+            for (const [k, until] of Object.entries(s.invCool)) if (until <= now) delete s.invCool[k];
+            for (const [k, list] of Object.entries(s.invRate)) { const r = list.filter((t) => now - t < 60_000); if (r.length) s.invRate[k] = r; else delete s.invRate[k]; }
             for (const side of ["opponents", "partners"]) for (const [acc, rec] of Object.entries(s.hist[side])) {
                 if (!(rec?.entries ?? []).some((e) => now - e.at < HUB_LIMITS.HIST_KEEP_MS)) delete s.hist[side][acc];
             }

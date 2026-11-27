@@ -5,6 +5,7 @@
 //   POST /tagteam/ingest/verify-session      token "tok-<n>" -> account n (synthetic ids), nick "sim<n>"
 //   POST /tagteam/ingest/mm/profile          points 1000 + 37 * n (or --points a,b,c...), accept-miss cooldown rule,
 //                                            the shape of bto-back B8 (recentOpponents / recentMates, empty here)
+//   POST /tagteam/ingest/friends/invite-check  (W1b) nick "sim<n>" -> account n, nothing blocked
 //   GET  /tagteam/ingest/mm/config           {matchmaking:{}} = the Worker's defaults (or --no-mm: 404 = old backend)
 //   POST /tagteam/ingest/penalty | match | live | link-quality | report   recorded, 200
 //   GET  /__stats                            what it received (counts per route, penalties), for the simulator
@@ -56,6 +57,11 @@ const server = http.createServer((req, res) => {
                 return { accountId: a, ok: true, nick: `sim${n}`, points: pointsList[n] ?? 1000 + 37 * n, rank: null, rankedPlayedSeason: 0, banned: false, dev: false, recentOpponents: [], recentMates: [],
                     cooldownUntil: misses.length >= 3 ? new Date(misses[misses.length - 1].at + 5 * 60_000).toISOString() : null };
             }) });
+        }
+        if (path === "/tagteam/ingest/friends/invite-check") { // W1b: nick "sim<n>" = account n; nothing blocked
+            const m = /^sim(\d{1,4})$/i.exec(String(body?.nick ?? ""));
+            if (!m) return send(res, 200, { ok: false });
+            return send(res, 200, { ok: true, accountId: acc(Number(m[1])), nick: `sim${Number(m[1])}`, friends: false, blocked: false });
         }
         if (path === "/tagteam/ingest/penalty") {
             if (!stats.penalties.some((p) => p.idemKey === body?.idemKey)) stats.penalties.push({ ...body, at: Date.now() });

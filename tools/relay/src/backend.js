@@ -178,3 +178,19 @@ export async function mmConfigRaw(env, fetchFn, now = Date.now()) {
     mmCfgCache.at = now;
     return mmCfgCache.value;
 }
+
+// ---------- part W1b: invitation to a group by nick (contract asked of B1: PROTOCOL.md section 11) ----------
+// POST /tagteam/ingest/friends/invite-check {fromAccountId, nick} -> 200
+//   {ok:true, accountId, nick, friends, blocked}   the nick is an account that can be invited by fromAccountId
+//   {ok:false}                                     no such nick, banned, or anything else: never says which
+// "blocked" = one of the two blocked the other. The answer never reaches a client: the Hub answers the inviter the same
+// way whatever it says. Returns {ok:true, found:false} | {ok:true, found:true, accountId, nick, friends, blocked} |
+// {ok:false, code:"no_route"|"unavailable"}.
+export async function inviteCheck(env, fromAccountId, nick, fetchFn, timeoutMs = 8000) {
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/friends/invite-check", { fromAccountId, nick }, true, timeoutMs);
+    if (r.status === 404) return { ok: false, code: "no_route" };
+    if (r.status !== 200 || !r.json || typeof r.json !== "object") return { ok: false, code: "unavailable" };
+    const j = r.json;
+    if (j.ok !== true || typeof j.accountId !== "string" || !/^[0-9a-f]{24}$/i.test(j.accountId)) return { ok: true, found: false };
+    return { ok: true, found: true, accountId: j.accountId.toLowerCase(), nick: typeof j.nick === "string" ? j.nick.slice(0, 32) : null, friends: j.friends === true, blocked: j.blocked === true };
+}

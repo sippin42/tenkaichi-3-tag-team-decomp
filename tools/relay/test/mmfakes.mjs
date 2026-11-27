@@ -27,6 +27,8 @@ export function mmBackend(be, c) {
     be.noMm = false;
     be.mmConfig = null;
     be.penalties = [];
+    be.blocks = new Set(); // "<who blocks>><whom>"
+    be.noInvite = false;
     for (let i = 0; i < 16; i++) {
         be.accounts.set(tokOf(i), { accountId: accOf(i), nick: `M${i}`, banned: false, dev: false });
         be.profiles.set(accOf(i), { points: 1000, rank: null, rankedPlayedSeason: 0, banned: false, dev: false, history: null });
@@ -51,6 +53,16 @@ export function mmBackend(be, c) {
                     return { accountId: a, ok: true, nick: be.accounts.get(tokOf(Number.parseInt(a.slice(2, 4), 16)))?.nick, ...p, cooldownUntil: p.cooldownUntil ?? cd };
                 }) });
             }
+        }
+        // W1b: invite-check (exact nick, case-insensitive; blocked either way; banned / unknown = ok:false)
+        if (u.origin === FAKE.BACKEND && u.pathname === "/tagteam/ingest/friends/invite-check" && init.headers?.["x-tagteam-key"] === FAKE.INGEST_KEY) {
+            be.inviteChecks = (be.inviteChecks ?? 0) + 1;
+            if (be.noInvite) return res({ statusCode: 404, message: "Cannot POST" }, 404);
+            const body = JSON.parse(init.body);
+            const hit = [...be.accounts.values()].find((x) => x.nick.toLowerCase() === String(body.nick).toLowerCase());
+            if (!hit || hit.banned) return res({ ok: false });
+            const blocked = be.blocks.has(`${hit.accountId}>${body.fromAccountId}`) || be.blocks.has(`${body.fromAccountId}>${hit.accountId}`);
+            return res({ ok: true, accountId: hit.accountId, nick: hit.nick, friends: false, blocked });
         }
         if (u.origin === FAKE.BACKEND && u.pathname === "/tagteam/ingest/penalty" && init.headers?.["x-tagteam-key"] === FAKE.INGEST_KEY) {
             const body = JSON.parse(init.body);
