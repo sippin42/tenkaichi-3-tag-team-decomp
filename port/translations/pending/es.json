@@ -7,16 +7,6 @@
   "name": "Español",
   "order": 2,
   "labels": {
-    "training/enter": {
-      "original": "Enter",
-      "text": "Entrar",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/back": {
-      "original": "Back",
-      "text": "Volver",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
     "tbo/5af65acd": {
       "original": "Quick Match",
       "text": "Partida rápida",
@@ -37,10 +27,20 @@
       "text": "Perfil",
       "note": "main list of the online menu"
     },
+    "tbo/c2954bc2": {
+      "original": "Back",
+      "text": "Volver",
+      "note": "in Tb_BlockUpdate"
+    },
     "tbo/35afca3b": {
       "original": "Cancel",
       "text": "Cancelar",
       "note": "in Tb_WaitUpdate"
+    },
+    "tbo/aff863ad": {
+      "original": "Enter",
+      "text": "Entrar",
+      "note": "in Tb_HubUpdate"
     },
     "tbo/5797ea6a": {
       "original": "Delete",
