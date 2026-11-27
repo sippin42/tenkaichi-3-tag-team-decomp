@@ -14,6 +14,7 @@
 //          its first "found": it leaves the queue and the others go back with their time; use --n 5)
 //          --slow (the first room's link 0-3 measures 400 ms; with --conn best or good the room closes "latency", its 4
 //                  go back to the queue with their time, then cancel)
+//          --invite (W1b: copy 2k invites copy 2k+1 by nick, it accepts, the 2 search as a group: 2 groups per room)
 //          --conn best|good|any  --tokens a,b,... (real tokens instead of the fake backend's "tok-<n>-...")
 // Exit code: 0 = every room played its fight "ok"; 2 = an error (printed as RESULT error <code>).
 
@@ -69,8 +70,27 @@ async function copy(i) {
     const wel = await hub.wait("welcome", 120000);
     if (mode === "ranked" && !wel.ranked.enabled) { console.log(`RESULT error ranked_${wel.ranked.why}`); process.exit(2); }
     const t1 = Date.now();
-    hub.send({ t: "search", mode, prefs: { rank: "similar", conn, nm: "any" } });
-    await hub.wait("queued");
+    if (has("--invite")) {
+        // W1b: even copies invite the next one by nick and lead the group; odd copies accept and let the leader search
+        if (i % 2 === 0) {
+            await new Promise((r) => setTimeout(r, 400)); // the partner says hello first
+            hub.send({ t: "invite", nick: `sim${i + 1}` });
+            await hub.wait("inviteSent");
+            const res = await hub.wait("inviteResult", 70000);
+            if (res.result !== "accepted") { console.log(`RESULT error invite_${res.result}`); process.exit(2); }
+            await hub.wait("party", 10000);
+            c.party = true;
+            hub.send({ t: "search", mode, prefs: { rank: "any", conn, nm: "any" } });
+        } else {
+            const inv = await hub.wait("invited", 30000);
+            hub.send({ t: "inviteReply", id: inv.id, accept: true });
+            await hub.wait("party", 10000);
+            c.party = true;
+        }
+    } else {
+        hub.send({ t: "search", mode, prefs: { rank: "similar", conn, nm: "any" } });
+    }
+    await hub.wait("queued", 30000);
     let matched = null;
     for (let round = 0; !matched; round++) {
         const m = await hub.wait(["found", "dropped"], 300000);
@@ -127,6 +147,7 @@ async function copy(i) {
         c.roomSent += room.sent;
         break;
     }
+    if (c.party && i % 2 === 0) hub.send({ t: "party", op: "leave" }); // leave the group (a quick rerun would find it still there)
     c.hubSent = hub.sent;
     await new Promise((r) => setTimeout(r, 300));
     hub.ws.close();
@@ -135,7 +156,7 @@ async function copy(i) {
 
 const all = await Promise.all(Array.from({ length: N }, (_, i) => new Promise((r) => setTimeout(r, i * 60)).then(() => copy(i))));
 for (const c of all) {
-    console.log(`copy ${c.i}: ${c.status}${c.room ? ` room ${c.room} slot ${c.slot}` : ""}  sent hub ${c.hubSent} room ${c.roomSent}  search->matched ${c.waitMs ?? "-"} ms${c.requeued.length ? `  requeued: ${c.requeued.join(", ")}` : ""}`);
+    console.log(`copy ${c.i}: ${c.status}${c.party ? " (group)" : ""}${c.room ? ` room ${c.room} slot ${c.slot}` : ""}  sent hub ${c.hubSent} room ${c.roomSent}  search->matched ${c.waitMs ?? "-"} ms${c.requeued.length ? `  requeued: ${c.requeued.join(", ")}` : ""}`);
 }
 const played = all.filter((c) => c.status === "ok");
 const hubMsgs = all.reduce((t, c) => t + c.hubSent, 0), roomMsgs = all.reduce((t, c) => t + c.roomSent, 0);
