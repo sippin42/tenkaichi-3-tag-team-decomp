@@ -12,9 +12,12 @@
 //     checked against the server's, a result needs copies of BOTH teams, at most maxFights fights in ranked (quick: no cap), the room closes
 //     without blame on bad latency / no-show, selector penalties (-40) come from the culprit or from copies of both
 //     teams and are reported to the backend, a surrender (leave why 3) is a normal defeat; the Hub hears the outcome.
+//   - (part C-T) freezes the end-of-match awards rules (backend's /public/tags, cached 60 s) when the session starts:
+//     the same table goes in "start" to every copy that asked for it (hello caps "tags") and its version goes with each
+//     fight to /ingest/match (tagsVersion). No table (backend away, none cached) = no "tags" and no tagsVersion.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
-import { backendBase, cosmeticsSession, getStatus, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, cosmeticsSession, getStatus, getTags, postIngestFull, verifySession } from "./backend.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
@@ -497,6 +500,12 @@ export class Match {
         }
         const st = backendBase(this.env) ? await getStatus(this.env, this.fetchFn, this.now()) : { status: { turnOnly: false } };
         const turnOnly = st.status?.turnOnly === true || flag(this.env.FORCE_TURN_ONLY);
+        // (C-T) the awards rules, read before the lock (cached 60 s; a failure is not repeated for 60 s): they are frozen
+        // for the whole session if this "ready" starts it. Never an error: without them the session goes on as before.
+        let tags = null;
+        if (this.s?.phase === "lobby" && backendBase(this.env)) {
+            try { tags = (await getTags(this.env, this.fetchFn, this.now())).tags; } catch { tags = null; }
+        }
         await this.withLock(async () => {
             await this.load();
             const s = this.s, p = s.players[slot];
@@ -511,6 +520,7 @@ export class Match {
                 if (full) {
                     s.phase = "started";
                     s.turnOnly = turnOnly;
+                    s.tags = tags; // (C-T) frozen for the session: every fight's tagsVersion and every start/session message
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
                     for (const [x, y] of PAIRS) s.links[linkKey(x, y)] = this.planLink(x, y);
@@ -560,6 +570,8 @@ export class Match {
         const peers = [0, 1, 2, 3].filter((k) => k !== me).map((k) => ({ slot: k, nick: s.players[k]?.nick ?? null, cand: s.players[k] ? this.candsFor(me, k) : [], ...this.linkHint(me, k) }));
         const out = { t, slot: me, sessionId: s.sessionId, sid32: s.sid32, key: s.key, cfg: s.mm ? s.mm.rules : (s.host?.cfg ?? null), turnOnly: s.turnOnly, peers, serverTime: now };
         if (s.mm) out.mm = this.mmInfo();
+        // (C-T) the frozen awards rules, only to a copy that declared it reads them (the game of today counts JSON tokens)
+        if (s.tags && s.players[me]?.caps?.includes(CAPS.TAGS)) out.tags = s.tags;
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
     }
@@ -803,6 +815,9 @@ export class Match {
             };
             if (base.series) body.series = base.series;
             if (base.summary) body.summary = base.summary;
+            // (C-T) the rules version frozen at the start of the session (outside the summary); only when the backend gave
+            // a table, i.e. it has /public/tags (and with it, the field: an older backend refuses unknown fields with 400)
+            if (Number.isSafeInteger(s.tags?.v)) body.tagsVersion = s.tags.v;
             // (W1) the fields of B8 (bto-back eda40be), only to a backend that has the matchmaker routes (its config
             // answered): older ones refuse unknown fields with 400 and the outbox would drop the whole match
             if (s.mm?.backendMm) {

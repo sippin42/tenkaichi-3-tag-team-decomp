@@ -68,8 +68,9 @@ Por jugador: `conectado` → (`gone`: se cortó; tiene 60 s para volver) → `ba
   simulación, el mismo valor que `T_FPRINT`.
 - `caps` (opcional, parte C1): los mensajes nuevos que entiende esta copia, p. ej. `"caps":["cosmetics","zeni"]`.
   - Arreglo de hasta 8 textos de 1..32 caracteres; si no tiene esa forma: `error bad_message` con `detail:"caps"`.
-  - Nombres conocidos: `cosmetics` (mensaje `cosmetics`) y `zeni` (mensaje `zeni`). Los desconocidos se ignoran (un juego
-    más nuevo puede saber más que el Worker).
+  - Nombres conocidos: `cosmetics` (mensaje `cosmetics`), `zeni` (mensaje `zeni`), `mm` (sección 10) y `tags` (parte C-T:
+    reglas de las etiquetas en `start`, sección 13). Los desconocidos se ignoran (un juego más nuevo puede saber más que
+    el Worker).
   - Sin `caps` (el juego de hoy) la copia recibe **exactamente lo mismo que antes**. Un `hello` de vuelta (`resume` o el
     mismo token) reemplaza las `caps` de ese slot.
 
@@ -204,6 +205,9 @@ falta: duran toda la sesión (4 h + 10 min).
   "Ocultar mi IP" o NAT simétrico).
 - `mode`: `"b"` = TURN de un lado, el de `relayOf`: el otro manda desde su IP real a la reserva de `relayOf`, y
   `relayOf` le da permiso. `"a"` = TURN de los dos lados (`relayOf:"both"`).
+- `tags` (parte C-T, solo a copias con `caps` `tags`, y solo si el Worker tiene una tabla): reglas de las etiquetas de fin
+  de partida, congeladas para toda la sesión, en forma compacta (sección 13). Sin `tags` la copia usa la tabla de su build.
+  Va igual en `welcome.session` cuando una copia vuelve a una sesión empezada.
 
 ## 5. Reglas que aplica el servidor
 
@@ -265,7 +269,7 @@ Respuestas del backend real que el servidor distingue (TAGTEAM_API.md; bto-back 
 | id | ruta | cuándo | cuerpo |
 |---|---|---|---|
 | `live:<matchId>:started` | `/tagteam/ingest/live` | `fight` | `{matchId, state:"started", mode:"casual", casualKind:"lobby", map, players:[{accountId,slot,team,character}], route}` |
-| `match:<matchId>` | `/tagteam/ingest/match` | pelea cerrada | contrato completo: `players[].ip` = IP con que el jugador llegó al Worker; `gameVersion` = la del lobby; `flags`, `hashes`, `series`, `summary` |
+| `match:<matchId>` | `/tagteam/ingest/match` | pelea cerrada | contrato completo: `players[].ip` = IP con que el jugador llegó al Worker; `gameVersion` = la del lobby; `flags`, `hashes`, `series`, `summary`; `tagsVersion` (C-T, sección 13) si la sesión tiene reglas de etiquetas |
 | `live:<matchId>:ended` | `/tagteam/ingest/live` | pelea cerrada (o sesión cerrada en plena pelea) | `{matchId, state:"ended"}` |
 | `lq:<matchId>:<a>-<b>` | `/tagteam/ingest/link-quality` | pelea cerrada, hasta 6 | `{accountA, accountB, route, rttMs, lossPct, matchId}`: ruta = la de más segundos en las dos vistas; RTT y pérdida = lo peor de las dos |
 | `rep:<matchId>:leave:<cuenta>` | `/tagteam/ingest/report` | `leave`, corte sin volver en 60 s durante una pelea, o `leftAtFrame` en el resultado | `{source:"game", targetId, matchId, reason:"leave", dedupeKey}` |
@@ -760,3 +764,65 @@ Respuesta (`cache-control: no-store`):
   ≤ 120 consultas = ≤ 240 pedidos (0,24 % de los 100.000 diarios gratis). Varios admins dentro de los mismos 5 s = 1 sola.
 - `progress`: **+1 pedido al Hub por pelea** en las salas del emparejador (+1 escritura de la clave `s`). Una partida de
   1 pelea pasa de ≈ 55 a ≈ 56 pedidos de Durable Objects (sección 10, "Costo").
+
+## 13. Etiquetas de fin de partida: reglas en `start` y `tagsVersion` (parte C-T; opcional)
+
+Especificación: `tagteam_pc_port/TAGS_RECON.md` (secciones 2 y 6, fila C-T) y `bto-back/TAGTEAM_API.md` sección 11.
+
+### Lectura de la tabla
+- `GET /tagteam/public/tags` del backend (ruta pública: **sin** `X-TagTeam-Key`), mismo origen que las demás rutas
+  (`TAGTEAM_BACKEND_URL`: `https://` o `http://127.0.0.1` / `localhost`; otra cosa = no se pide nada).
+- Caché de **60 s** por instancia. Plazo de 5 s por pedido. Un pedido fallido (red, 5xx, 404 de un backend sin la ruta,
+  tabla inválida o demasiado grande) **no se repite durante 60 s**: como mucho 1 pedido por minuto por instancia, empiecen
+  las sesiones que empiecen.
+- Backend que no contesta: se usa la **última tabla buena** (no importa su edad). Sin ninguna: no hay reglas.
+- Se pide en el `ready` de una sala todavía en `lobby` (fuera del candado de la sesión); la del `ready` que llena la sala
+  queda **congelada para toda la sesión** (todas sus peleas), aunque el dueño guarde reglas nuevas en el medio.
+- Las etiquetas **nunca** frenan ni rompen una sesión: cualquier problema = `start` sin `tags` e ingesta sin `tagsVersion`.
+
+### `start.tags` (forma compacta)
+Solo a las copias que declararon `"caps":["tags"]` en el `hello` (el juego de hoy no manda `caps`: su `start` no cambia).
+Todas las copias con la capacidad reciben **los mismos bytes**.
+```json
+"tags":{"v":2,"b":180,"m":30,"f":60,"x":2,"t":[
+  ["contra",190,2,1,"zc","","zc",">=",10],
+  ["intocable",180,2,1,"hi","","hi","<=",5,"di_pm","<",100,"do",">=",3000],
+  ["francotirador",40,1,1,"kb","kb","kb",">=",20,"near","<",350], ...]}
+```
+| compacto | backend (`/public/tags`) |
+|---|---|
+| `v` `b` `m` `f` `x` | `version` `baseSec` `minSec` `scaleFloorSec` `maxPerPlayer` |
+| `t[i]` = `[id, rarity, need, scale, show, family, k1, op1, n1, k2, op2, n2, ...]` | una etiqueta, en el orden del backend |
+| `scale` | `1` = true, `0` = false |
+| `family` | `""` = sin familia (null) |
+| condiciones | `all` aplanado de a 3: `[clave, ">=" \| "<=" \| "<", entero]`, de 1 a 4 |
+
+No se pierde nada: de la forma compacta se reconstruye la tabla del backend (lo comprueba `test/tags.test.mjs`). El juego
+(G-T2) la lee con el mismo algoritmo que `bt3_tags.c` usa con la tabla del build.
+
+### Por qué compacta: el tope de tokens del juego (medido)
+El lector JSON del juego (`port/src/gs/net_relay4.c`, `JTOKS = 768`) tiene 768 tokens para **todo** un mensaje (cada valor
+y cada clave = 1). Si un mensaje no entra, el juego no lo entiende entero (un `start` perdido = la sesión no arranca).
+Medido con `test/tags.test.mjs` (tabla v2, 19 etiquetas):
+
+| | tokens | bytes |
+|---|---|---|
+| `tags` en la forma del backend | 399 | 2130 |
+| `tags` compacto | **222** | **934** |
+| `start` sin reglas, 8 candidatos por par y `cfg` del host | 210 | 1454 |
+| el mismo `start` con `tags` compacto | **432** | 2389 |
+| el mismo `start` con la forma del backend | 609 | — |
+| `start` de una sala del emparejador (3 candidatos por par, bloque `mm`), sin reglas | 154 | 1056 |
+
+Presupuesto del Worker para `tags`: **320 tokens y 2048 bytes** (`TAGS_WIRE_MAX_TOKENS` / `TAGS_WIRE_MAX_BYTES` en
+`src/backend.js`). La v2 usa 222. Una tabla más grande (el panel admite hasta 40 etiquetas con 4 condiciones) se trata como
+"sin tabla": `start` sin `tags`, ingesta sin `tagsVersion`, el juego usa la de su build y el backend la vigente. Con la
+forma compacta, cada etiqueta cuesta 7 tokens + 3 por condición: sobre la v2 entran unas 9 etiquetas más de una
+condición. Si algún día hace falta más, el juego puede subir su `JTOKS` (y este presupuesto con él).
+
+### `tagsVersion` en `/ingest/match`
+- Campo de primer nivel del cuerpo (fuera de `summary`, no le suma claves): la `v` de la tabla congelada de la sesión.
+- Solo si la sesión tiene tabla, o sea si el backend contestó `/public/tags`. Un backend sin esa ruta tampoco conoce el
+  campo (rechazaría el cuerpo con 400 y el informe se descartaría); por eso **el backend con C-T (bto-back, DTO con
+  `tagsVersion`) se despliega antes o junto con este Worker**.
+- Va en el informe encolado (sección 6): un reintento manda los mismos bytes (la ingesta es idempotente por `matchId`).

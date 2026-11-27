@@ -1,7 +1,7 @@
 // Part W1: the Hub and its Match rooms driven message by message, with the fakes of fakes.mjs (no network, synthetic
 // secrets) plus a fake backend that speaks the matchmaker contract proposed to B1 (mm/profile, mm/config, penalty).
 import { Hub } from "../src/hub.js";
-import { _resetMmConfigCache, _resetStatusCache } from "../src/backend.js";
+import { _resetMmConfigCache, _resetStatusCache, _resetTagsCache } from "../src/backend.js";
 import { FAKE, FakeWS, TestMatch, clock, fakeBackend, fakeCtx } from "./fakes.mjs";
 
 export class TestHub extends Hub {
@@ -81,6 +81,7 @@ export function mmBackend(be, c) {
 export function mmSetup(envExtra = {}) {
     _resetStatusCache();
     _resetMmConfigCache();
+    _resetTagsCache();
     const c = clock();
     const be = mmBackend(fakeBackend(), c);
     const rooms = new Map();

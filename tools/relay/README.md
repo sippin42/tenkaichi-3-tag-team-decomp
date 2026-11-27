@@ -19,6 +19,12 @@ partida rápida (orden de llegada), grupos de 2 (por código o por invitación p
 hoy no las usa y sus salas por código siguen igual. Detalle: PROTOCOL.md sección 10; diseño y decisiones:
 `tagteam_pc_port/MATCHMAKER_RECON.md` ("Parte W1").
 
+Parte C-T: reglas de las etiquetas de fin de partida. El Worker lee `GET /tagteam/public/tags` del backend (caché 60 s,
+última tabla buena si el backend no contesta), las congela al empezar cada sesión, las pone en `start` (forma compacta,
+solo a copias con `caps` `tags`: el juego de hoy recibe el mismo `start` de siempre) y manda su versión con cada pelea
+(`tagsVersion` en `/ingest/match`). Sin tabla, nada de eso y la sesión sigue igual. Detalle y tamaños medidos contra el
+tope de tokens del juego: PROTOCOL.md sección 13.
+
 - Protocolo completo: [PROTOCOL.md](PROTOCOL.md).
 - La sonda R0 (`tools/relay_probe/`) queda aparte, sin cambios.
 
@@ -29,12 +35,15 @@ npm test          # = node --test test/*.test.mjs
 ```
 Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso (con
 las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 400 de validación) y una API TURN
-falsa. Todos los secretos son sintéticos. Hoy: **128 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
+falsa. Todos los secretos son sintéticos. Hasta W1b, 128 pruebas: 51 de antes (273/273b/C1), 43 del módulo de historiales
 (`test/ranked_history.test.mjs`, copiado de `tagteam_pc_port/ranked_history`), 6 de las reglas puras del emparejador
 (`test/mm.test.mjs`) 22 del Hub y sus salas (`test/hub.test.mjs`; W1d: tope de 3 peleas en ranked, sin tope en quick y
 `maxFights` ausente en quick) y 6 de la invitación por apodo (`test/invite.test.mjs`), con
 `test/mmfakes.mjs` ( un backend falso que cumple el
-contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min e `invite-check`).
+contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min e `invite-check`). Después: 7 del panel de la cola
+(parte Q, 135 en total) y **11 de las etiquetas** (parte C-T, `test/tags.test.mjs`: forma compacta y tamaños, `start` con
+y sin capacidad, caché, backend caído / sin la ruta, versión congelada, `tagsVersion` en la ingesta, sala del
+emparejador): **146 pruebas**.
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```
@@ -239,6 +248,13 @@ sin ellas el emparejador anda igual pero **ranked queda apagado** y quick sigue)
    - Las salas por código siguen igual: `node client/sim4.mjs --url wss://... --tokens <t1>,<t2>,<t3>,<t4>` como en el paso 4.
 3. Configuración del emparejador: en el panel de admin (B8, `tt_config.matchmaking`): ventana, aceptar, faltas, peleas por
    match, ranked / quick apagables. El Worker la lee cada 60 s.
+
+### 4d. Actualizar a la parte C-T (etiquetas) si el Worker ya estaba desplegado
+Hace falta el backend con la parte C-T desplegado **antes o junto** (bto-back: `GET /tagteam/public/tags` y el campo
+`tagsVersion` de `/ingest/match`). Si el backend tiene la ruta pero no el campo, rechazaría cada partida con 400 y el
+Worker la descartaría (regla del contrato: un 4xx no se reintenta). Sin secretos, variables ni migraciones nuevas.
+`npx wrangler deploy` y comprobar: `https://<backend>/tagteam/public/tags` contesta la tabla; una partida de prueba aparece
+en el libro mayor del panel con su versión de reglas. El juego de hoy no manda `caps` `tags`: su `start` no cambia.
 
 ### 5. Cambiar una variable
 Editar `[vars]` en `wrangler.toml` y volver a `npx wrangler deploy`:

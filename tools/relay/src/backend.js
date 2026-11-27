@@ -94,6 +94,78 @@ export async function getStatus(env, fetchFn, now = Date.now()) {
     return { unavailable: true, status: r.status };
 }
 
+// ---------- part C-T: rules of the end-of-match awards (TAGTEAM_API.md section 11, PROTOCOL.md section 13) ----------
+// GET /tagteam/public/tags -> {version, baseSec, minSec, scaleFloorSec, maxPerPlayer, tags:[{id, rarity, need, scale,
+// all:[[key, op, n]], show, family}]}. Read with a 60 s per-isolate cache; the answer is checked and turned into the
+// compact form that goes in "start" (tagsWire). When the backend does not answer (or answers something unusable), the
+// last good table is used however old it is; with none, there are no rules (start goes without "tags", the ingest without
+// tagsVersion): the awards never stop a session. A failed read is not repeated for 60 s (one request per minute per
+// isolate at most, whatever the number of sessions starting). Short timeout: the start of a session waits for it.
+export const TAGS_TTL_MS = 60 * 1000;
+export const TAGS_TIMEOUT_MS = 5000;
+// The game reads each relay message with a fixed table of JSON tokens (net_relay4.c JTOKS = 768 for the WHOLE message);
+// a "start" without rules uses ~200-330 of them. The rules travel compact (one array per award) and never above this:
+export const TAGS_WIRE_MAX_TOKENS = 320;
+export const TAGS_WIRE_MAX_BYTES = 2048;
+const TAG_ID_RE = /^[a-z][a-z0-9_]{1,23}$/;
+const TAG_KEY_RE = /^[a-z][a-z0-9_]{0,23}$/;
+const TAG_OPS = new Set([">=", "<=", "<"]);
+const intIn = (x, lo, hi) => Number.isSafeInteger(x) && x >= lo && x <= hi;
+
+// JSON tokens as the game's reader counts them: every value and every object key is one.
+export function jsonTokens(v) {
+    if (v === null || typeof v !== "object") return 1;
+    if (Array.isArray(v)) return 1 + v.reduce((a, x) => a + jsonTokens(x), 0);
+    return 1 + Object.values(v).reduce((a, x) => a + 1 + jsonTokens(x), 0);
+}
+
+// The backend's table -> the compact form of "start" (PROTOCOL.md 13), or null when the table is not usable. Nothing is
+// lost: {v: version, b: baseSec, m: minSec, f: scaleFloorSec, x: maxPerPlayer, t: [[id, rarity, need, scale 1|0, show,
+// family ("" = none), key, op, n, key, op, n, ...] ...]} in the backend's order.
+export function tagsWire(j) {
+    if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+    if (!intIn(j.version, 1, 1e9) || !intIn(j.baseSec, 30, 3600) || !intIn(j.minSec, 0, j.baseSec)
+        || !intIn(j.scaleFloorSec, j.minSec, j.baseSec) || !intIn(j.maxPerPlayer, 1, 5)) return null;
+    if (!Array.isArray(j.tags) || j.tags.length < 1 || j.tags.length > 40) return null;
+    const t = [];
+    for (const x of j.tags) {
+        if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+        if (typeof x.id !== "string" || !TAG_ID_RE.test(x.id) || !intIn(x.rarity, 1, 10000) || !intIn(x.need, 1, 9)
+            || typeof x.scale !== "boolean" || typeof x.show !== "string" || !TAG_KEY_RE.test(x.show)) return null;
+        const fam = x.family ?? null;
+        if (fam !== null && (typeof fam !== "string" || !TAG_KEY_RE.test(fam))) return null;
+        if (!Array.isArray(x.all) || x.all.length < 1 || x.all.length > 4) return null;
+        const row = [x.id, x.rarity, x.need, x.scale ? 1 : 0, x.show, fam ?? ""];
+        for (const c of x.all) {
+            if (!Array.isArray(c) || c.length !== 3 || typeof c[0] !== "string" || !TAG_KEY_RE.test(c[0]) || !TAG_OPS.has(c[1]) || !intIn(c[2], 0, 1e9)) return null;
+            row.push(c[0], c[1], c[2]);
+        }
+        t.push(row);
+    }
+    const w = { v: j.version, b: j.baseSec, m: j.minSec, f: j.scaleFloorSec, x: j.maxPerPlayer, t };
+    if (jsonTokens(w) > TAGS_WIRE_MAX_TOKENS || JSON.stringify(w).length > TAGS_WIRE_MAX_BYTES) return null;
+    return w;
+}
+
+const tagsCache = { at: 0, value: null, failedAt: 0 };
+export function _resetTagsCache() { tagsCache.at = 0; tagsCache.value = null; tagsCache.failedAt = 0; }
+
+// -> the compact table ({v, ...}) or null. `stale` when it is an old copy kept while the backend is away.
+export async function getTags(env, fetchFn, now = Date.now()) {
+    if (tagsCache.value && now - tagsCache.at < TAGS_TTL_MS) return { tags: tagsCache.value };
+    if (tagsCache.failedAt && now - tagsCache.failedAt < TAGS_TTL_MS) return { tags: tagsCache.value, stale: tagsCache.value !== null };
+    const r = await call(env, fetchFn, "GET", "/tagteam/public/tags", undefined, false, TAGS_TIMEOUT_MS);
+    const w = r.status === 200 ? tagsWire(r.json) : null;
+    if (w) {
+        tagsCache.value = w;
+        tagsCache.at = now;
+        tagsCache.failedAt = 0;
+        return { tags: w };
+    }
+    tagsCache.failedAt = now;
+    return { tags: tagsCache.value, stale: tagsCache.value !== null };
+}
+
 // One ingest POST. Returns "done" | "retry" | "drop" (4xx other than 429: the contract says do not retry).
 // Exception: 401 = the backend refused the Worker's key (ingest routes have no other 401). That is a configuration
 // error on one side (key changed on Render and not yet on the Worker, or the reverse): the reports stay in the outbox

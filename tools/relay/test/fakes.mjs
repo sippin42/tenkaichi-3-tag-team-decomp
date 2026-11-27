@@ -1,7 +1,7 @@
 // In-memory stand-ins for the Durable Object runtime (storage, alarms, hibernatable WebSockets), a fake clock and a
 // fake backend + TURN API. No network, no account, no real secret.
 import { Match } from "../src/match.js";
-import { _resetStatusCache } from "../src/backend.js";
+import { _resetStatusCache, _resetTagsCache } from "../src/backend.js";
 
 export const FAKE = {
     INGEST_KEY: "fake-ingest-key-SECRET-0001",
@@ -68,6 +68,9 @@ export function fakeBackend() {
         down: 0, statusDown: 0, ingestFail: [], // ingestFail: list of statuses answered in order by ingest routes
         ingest: [], turnCalls: 0, verifyCalls: 0, statusCalls: 0, keyHeaders: new Set(),
         cosmCalls: [], cosmFail: [], cosm: null, cosmHang: null, matchAnswer: null,
+        // part C-T: b.tags = the answer of GET /tagteam/public/tags (null = a backend without the route: 404);
+        // b.tagsFail = statuses answered first (0 = network error)
+        tags: null, tagsFail: [], tagsCalls: 0,
     };
     b.fetch = async (url, init = {}) => {
         const u = new URL(url);
@@ -83,6 +86,14 @@ export function fakeBackend() {
             b.statusCalls++;
             if (b.statusDown > 0) { b.statusDown--; return res({}, 503); }
             return res(b.status);
+        }
+        if (u.pathname === "/tagteam/public/tags") {
+            b.tagsCalls++;
+            if (init.headers?.["x-tagteam-key"] !== undefined) throw new Error("the ingest key went to a public route");
+            const st = b.tagsFail.length ? b.tagsFail.shift() : 200;
+            if (st === 0) throw new TypeError("network");
+            if (st !== 200) return res({ statusCode: st }, st);
+            return b.tags ? res(b.tags) : res({ statusCode: 404, message: "Cannot GET" }, 404);
         }
         // same bodies as the real backend (TtIngestKeyGuard / TtAuthService.verifySession, NestJS error shape)
         if (init.headers?.["x-tagteam-key"] !== FAKE.INGEST_KEY) { b.keyRejects = (b.keyRejects ?? 0) + 1; return res({ message: "Clave de ingesta inválida", error: "Unauthorized", statusCode: 401 }, 401); }
@@ -128,6 +139,7 @@ export class TestMatch extends Match {
 
 export function setup(envExtra = {}) {
     _resetStatusCache();
+    _resetTagsCache();
     const c = clock();
     const be = fakeBackend();
     const ctx = fakeCtx(c);
