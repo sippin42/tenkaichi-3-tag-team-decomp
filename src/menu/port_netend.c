@@ -23,6 +23,12 @@
  *    Rematch and Character Select disappear for everybody; whoever had taken one chooses again between the two leaves.
  *  - Ranked (the session's configuration, gs/net.c Port_NetSessionRule: the flag and the fights already played): after
  *    the 3rd finished fight only the two leaves are offered. The REAL authority for that cap will be the server.
+ *    (part 294b, the user 2026-11-27: "cuando termina la tercera pelea [en ranked] no te debe ni dar la opción de revancha
+ *    ni de selección de personaje; la única opción que tenés es volver al menú online"; quick: "revanchas ilimitadas")
+ *    The cap is now the session's word's cap of fights (Port_NetSessionRule(9): the matchmaker's mm.maxFights, ranked
+ *    only; absent = no cap; BT3_MAX_FIGHTS / BT3_NET_RANKED when testing without the Worker). Once that many fights of
+ *    the match are over the menu offers ONE item, Back to Online Menu (no Rematch, no Character Select, no Find Another
+ *    Match). No cap (quick, lobby): the four items after every fight, as before.
  *  - Rematch (same teams, same rules, a new fight: the game's "Fight Again", reason 0x8000) when all four chose Rematch;
  *    the 4-player select (reason 0x10) when all four chose Rematch or Character Select and at least one Character Select
  *    (decided: the select is the bigger choice: the same characters can be taken again there).
@@ -53,7 +59,6 @@ enum { NE_NONE, NE_REMATCH, NE_SELECT, NE_SEARCH, NE_BACK, NE_GONE };
 enum { NE_GROUP_NONE, NE_GROUP_READY, NE_GROUP_CANCEL }; /* (stub, see above) */
 #define NE_SECONDS 30
 #define NE_FRAMES_PER_SECOND 30 /* (the end state runs once a fight frame: 2 blanks) */
-#define NE_SERIES_CAP 3
 #define NE_SLOTS 4
 
 /* Game state (the same on the four copies). */
@@ -72,10 +77,30 @@ static s32 ne_leave(s32 pick) {
     return pick == NE_SEARCH || pick == NE_BACK || pick == NE_GONE;
 }
 
+/* (part 294b) The match's cap of fights is reached: only Back to Online Menu is offered. */
+static s32 ne_capped(void) {
+    s32 cap = Port_NetSessionRule(9);
+    return cap > 0 && sNE.played >= cap;
+}
+
+/* (part 294b) The items offered now and how many: the four; the two leaves once somebody left; Back to Online Menu alone
+   once the cap of fights is reached. */
+static const s32 *ne_items(s32 stays, s32 *count) {
+    static const s32 kStay[4] = {NE_REMATCH, NE_SELECT, NE_SEARCH, NE_BACK};
+    static const s32 kLeave[2] = {NE_SEARCH, NE_BACK};
+    static const s32 kLast[1] = {NE_BACK};
+    if (ne_capped()) {
+        *count = 1;
+        return kLast;
+    }
+    *count = stays ? 4 : 2;
+    return stays ? kStay : kLeave;
+}
+
 /* Rematch and Character Select still on offer for everybody. */
 static s32 ne_stays(void) {
     s32 k;
-    if (Port_NetSessionRule(7) > 0 && sNE.played >= NE_SERIES_CAP) {
+    if (ne_capped()) {
         return 0;
     }
     for (k = 0; k < NE_SLOTS; k++) {
@@ -233,6 +258,7 @@ s32 PortNetEnd_LeftWhy(s32 k) {
    four chose to stay; a player who leaves is left to his copy (gs/net.c). */
 s32 PortNetEnd_Frame(void) {
     s32 k, stays, all, anySelect, count, me, silent;
+    const s32 *list;
 
     if (Port_NetMeshCopies() != NE_SLOTS) {
         return 0;
@@ -252,6 +278,10 @@ s32 PortNetEnd_Frame(void) {
         }
         printf("bt3: netend: blank %u: fight %d of the session over%s: each player's own menu%c", gPortVBlanks, (int)sNE.played,
                Port_NetSessionRule(7) > 0 ? " (ranked series)" : "", 10);
+        if (Port_NetSessionRule(9) > 0) { /* (part 294b) */
+            printf("bt3: netend: cap of fights %d: %s%c", (int)Port_NetSessionRule(9),
+                   ne_capped() ? "reached, the only item is Back to Online Menu" : "not reached", 10);
+        }
         for (k = 0; k < NE_SLOTS; k++) { /* (part 266) the session's result: who left in the fight (for the report, later) */
             s32 cpuFrame, forfeit;
             unsigned at = PortNetEnd_LeftAt(k, &cpuFrame, &forfeit);
@@ -285,7 +315,7 @@ s32 PortNetEnd_Frame(void) {
             sNE.pick[k] = NE_NONE; /* (somebody left: choose again between the two leaves) */
             sNE.cur[k] = 0;
         }
-        count = stays ? 4 : 2;
+        list = ne_items(stays, &count); /* (part 294b) */
         if (sNE.cur[k] >= count) {
             sNE.cur[k] = 0;
         }
@@ -297,7 +327,7 @@ s32 PortNetEnd_Frame(void) {
                 sNE.cur[k] = sNE.cur[k] - 1 < 0 ? count - 1 : sNE.cur[k] - 1;
                 Snd_PlaySe(1, 0);
             } else if (press & PADG_CROSS) {
-                sNE.pick[k] = stays ? NE_REMATCH + sNE.cur[k] : NE_SEARCH + sNE.cur[k];
+                sNE.pick[k] = list[sNE.cur[k]];
                 Snd_PlaySe(1, 1);
                 printf("bt3: netend: blank %u frame %d slot %d chose %d%c", gPortVBlanks, (int)sNE.frames, (int)k, (int)sNE.pick[k], 10);
             }
@@ -417,18 +447,23 @@ void PortNetEnd_Draw(void) {
     stays = ne_stays();
     secs = NE_SECONDS - sNE.frames / NE_FRAMES_PER_SECOND;
     secs = secs < 0 ? 0 : secs;
-    if (Port_NetSessionRule(7) > 0) {
+    if (Port_NetSessionRule(9) > 0 || Port_NetSessionRule(7) > 0) { /* (part 294b: "of <the cap>", the cap's own number) */
+        s32 cap = Port_NetSessionRule(9);
         ne_line(9, "Ranked  -  fight ", "");
         n = 0;
         while (sNeText[9][n] != 0) {
             n++;
         }
         sNeText[9][n++] = (u16)('0' + (sNE.played > 9 ? 9 : sNE.played));
-        {
-            const char *t = " of 3";
+        if (cap > 0) {
+            const char *t = " of ";
             while (*t) {
                 sNeText[9][n++] = (u16)*t++;
             }
+            if (cap > 9) {
+                sNeText[9][n++] = (u16)('0' + cap / 10);
+            }
+            sNeText[9][n++] = (u16)('0' + cap % 10);
         }
         sNeText[9][n] = 0;
     } else {
@@ -457,10 +492,8 @@ void PortNetEnd_Draw(void) {
     sNeItem[rows].disabled = 1;
     rows++;
     {
-        static const s32 kStay[4] = {NE_REMATCH, NE_SELECT, NE_SEARCH, NE_BACK};
-        static const s32 kLeave[2] = {NE_SEARCH, NE_BACK};
-        const s32 *list = stays ? kStay : kLeave;
-        s32 count = stays ? 4 : 2;
+        s32 count;
+        const s32 *list = ne_items(stays, &count); /* (part 294b: Back to Online Menu alone once the cap is reached) */
         for (k = 0; k < count; k++) {
             ne_put(rows - 1, ne_choice(list[k]));
             sNeItem[rows].text[0] = sNeItem[rows].text[1] = (s16)(NE_TEXT + rows - 1);

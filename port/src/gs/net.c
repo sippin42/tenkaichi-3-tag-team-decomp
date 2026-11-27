@@ -2433,7 +2433,9 @@ enum { T_MESH_LEAVE = 16 };
    3 Surrender in the player's own pause menu (port/src/spec_menu.c), 4 the program ended (its window closed). A copy cut
    off without a notice is not a leave (the session ends for the others after 6 s, as before). Host memory: it is not the
    game's state; every copy has it once the notice came (the notice is what makes the slot "gone" there). */
-enum { LEAVE_SEARCH = 1, LEAVE_BACK = 2, LEAVE_SURRENDER = 3, LEAVE_CLOSED = 4 };
+enum { LEAVE_SEARCH = 1, LEAVE_BACK = 2, LEAVE_SURRENDER = 3, LEAVE_CLOSED = 4, LEAVE_SELECT_TIME = 5 };
+/* (part 294b) 5 = the session closed because the character select's clock ran out (src/menu/menu_e_b.c sTsClk): every copy
+   leaves at the same blank (Port_NetSessionClose); with the meeting point, slot 0's leave closes the session there. */
 static uint32_t sMGone[MESH_MAX];  /* each slot: the first blank it does not play (0: still here) */
 static uint32_t sMGoneWhy[MESH_MAX]; /* (part 284) each slot: why it left (LEAVE_*; 0 still here or not told) */
 const char *Port_NetSessionGoneWhyName(int slot);
@@ -2508,7 +2510,13 @@ static void mesh_send(int to, const void *buf, int n) {
    BT3_NET_RANKED=1 a ranked series, BT3_NET_SERIES=<n> fights of the series already played (testing the cap).
      bit 0 New mechanics   bit 1 revive   bit 2 fusion   bits 4..5 fusion time (0: 30 s, 1: 60 s, 2: none)
      bit 6 fusion buffs    bit 7 2 vs 1 buffs            bits 8..11 time (0..4: 180, 240, 360, 480, none)
-     bit 12 ranked         bits 16..19 fights of the series played before this session's first   bits 24..31 SESSCFG_MARK */
+     bit 12 ranked         bits 16..19 fights of the series played before this session's first   bits 24..31 SESSCFG_MARK
+   (part 294b) bits 13..15 the character select's clock (0 OFF, the default; 7 = 45 s, the online rule; 1..6 = 5..30 s,
+     testing): BT3_SELECT_CLOCK=1 turns it on (45 s), BT3_SELECT_CLOCK_S=<seconds> a short one (rounded up to 5 s; 45 or more
+     = 45); the online menu will switch it on here (one place) once it exists.
+     bits 20..23 the cap of fights of the match (0 = none): the matchmaker's "start" mm.maxFights (Relay4_MaxFights: ranked
+     only, the field absent in quick = no cap); without a word of the Worker, BT3_MAX_FIGHTS=<n> (testing); else 3 when
+     BT3_NET_RANKED=1 (the cap of part 237), else none. All of it slot 0's word: the same on every copy. */
 #define SESSCFG_MARK 0xA7000000u
 #define SESSCFG_DEFAULT (SESSCFG_MARK | 1u | 2u | 4u | 0u << 4 | 64u | 128u | 2u << 8)
 static uint32_t sSessCfg = SESSCFG_DEFAULT;
@@ -2531,6 +2539,8 @@ int Port_NetSessionRule(int which) {
     case 6: return kTime[(c >> 8 & 15u) < 5 ? (c >> 8 & 15u) : 2];
     case 7: return (int)(c >> 12 & 1u);
     case 8: return (int)(c >> 16 & 15u);
+    case 9: return (int)(c >> 20 & 15u); /* (part 294b) the cap of fights, 0 none */
+    case 10: return (c >> 13 & 7u) == 7u ? 45 : (int)(c >> 13 & 7u) * 5; /* (part 294b) the select clock's seconds, 0 off */
     default: return -1;
     }
 }
@@ -2809,6 +2819,18 @@ void Port_NetSessionLeave(int kind) {
     sLeaveAt = sTick;
 }
 
+/* (part 294b) The character select's clock ran out (src/menu/menu_e_b.c, game state: every copy calls this at the same
+   blank): the session is closed. This copy goes as with Back to Online Menu, told as why 5 (LEAVE_SELECT_TIME); with every
+   copy gone, the meeting point's session is closed by slot 0 (Relay4_AtExit: no fight going on). */
+void Port_NetSessionClose(void) {
+    if (Port_NetMeshCopies() != MESH_MAX || sLeaveKind != 0 || gPortResim) {
+        return;
+    }
+    sLeaveKind = LEAVE_SELECT_TIME;
+    sLeaveAt = sTick;
+    fprintf(stderr, "bt3: net4: slot %d: the character select's time ran out at blank %u: the session is closed\n", sMe, (unsigned)sTick);
+}
+
 /* (part 284) The player's own pause menu (port/src/spec_menu.c): Surrender. As the end menu's Back to Online Menu (the copy
    goes once this blank is sure; from it on the others give its slot the "gone" pad: the CPU takes the fighter, both of a
    team gone = that team loses), told as a surrender (why 3) for the session's result. */
@@ -2831,9 +2853,10 @@ int Port_NetSessionGoneWhy(int slot) {
 }
 
 const char *Port_NetSessionGoneWhyName(int slot) {
-    static const char *const kWhy[5] = {"not told", "find another match", "back to online menu", "surrender", "program closed"};
+    static const char *const kWhy[6] = {"not told", "find another match", "back to online menu", "surrender", "program closed",
+                                        "select time up: session closed"};
     int w = Port_NetSessionGoneWhy(slot);
-    return w >= 0 && w <= 4 ? kWhy[w] : "?";
+    return w >= 0 && w <= 5 ? kWhy[w] : "?";
 }
 
 /* (part 266) The first blank slot k (0..3) does not play any more in this session of 4 (its "gone" pad from there on;
@@ -2876,13 +2899,14 @@ static void mesh_leave_send(uint32_t from) {
 
 /* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
 static void mesh_leave_due(uint32_t sure) {
-    static const char *const kWhere[4] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu"};
+    static const char *const kWhere[6] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",
+                                          "The character select's time ran out: the session is closed. Back to Online Menu"};
     if (sLeaveKind == 0 || sure <= sLeaveAt) {
         return;
     }
     fprintf(stderr, "bt3: net4: slot %d leaves the session at blank %u (its choice at blank %u): %s. PLACEHOLDER: there is no online menu "
                     "yet, so the program ends here; the online menu plugs in at Port_NetSessionLeave (the matchmaking search for \"%s\")\n",
-            sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind == 3 ? 2 : sLeaveKind]);
+            sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind == 1 ? 1 : 2]);
     mesh_leave_send(sMHave[sMe]);
     sMGone[sMe] = sMHave[sMe]; /* (mesh_at_exit: no second notice) */
     sMGoneWhy[sMe] = (uint32_t)sLeaveKind;
@@ -3101,6 +3125,20 @@ static void mesh_start(void) {
         if (getenv("BT3_NET_SERIES") != NULL) {
             sSessCfg = (sSessCfg & ~(15u << 16)) | ((uint32_t)atoi(getenv("BT3_NET_SERIES")) & 15u) << 16;
         }
+        {   /* (part 294b) the cap of fights and the select clock (above) */
+            int mf = Relay4_MaxFights(), clk = 0;
+            if (mf < 0) {
+                mf = getenv("BT3_MAX_FIGHTS") != NULL ? atoi(getenv("BT3_MAX_FIGHTS")) : (sSessCfg >> 12 & 1u) ? 3 : 0;
+            }
+            mf = mf < 0 ? 0 : mf > 15 ? 15 : mf;
+            if (getenv("BT3_SELECT_CLOCK_S") != NULL && atoi(getenv("BT3_SELECT_CLOCK_S")) > 0) {
+                int sec = atoi(getenv("BT3_SELECT_CLOCK_S"));
+                clk = sec >= 45 ? 7 : (sec + 4) / 5 > 6 ? 6 : (sec + 4) / 5;
+            } else if (getenv("BT3_SELECT_CLOCK") != NULL && atoi(getenv("BT3_SELECT_CLOCK")) != 0) {
+                clk = 7;
+            }
+            sSessCfg = (sSessCfg & ~(15u << 20 | 7u << 13)) | (uint32_t)mf << 20 | (uint32_t)clk << 13;
+        }
     }
     if (getenv("BT3_NET_SCRIPT") != NULL) {
         sScript = fopen(getenv("BT3_NET_SCRIPT"), "rb");
@@ -3214,6 +3252,9 @@ static void mesh_start(void) {
             (unsigned)sSessCfg, Port_NetSessionRule(0) ? "on" : "off", Port_NetSessionRule(1) ? "on" : "off", Port_NetSessionRule(2) ? "on" : "off",
             Port_NetSessionRule(3), Port_NetSessionRule(4) ? "on" : "off", Port_NetSessionRule(5) ? "on" : "off", Port_NetSessionRule(6), rules_speed(),
             Port_NetSessionRule(7) ? "ranked series" : "not ranked", Port_NetSessionRule(8));
+    fprintf(stderr, "bt3: net4: cap of fights of this match: %d (0 = none; from %s); the character select's clock: %d s (0 = off)\n",
+            Port_NetSessionRule(9), sMe != 0 ? "slot 0's word" : Relay4_MaxFights() >= 0 ? "the matchmaker's mm.maxFights" : "BT3_MAX_FIGHTS / BT3_NET_RANKED",
+            Port_NetSessionRule(10));
     if (sMeshSess) { /* (part 288) */
         if (mesh_opts_all()) {
             fprintf(stderr, "bt3: net4: each player's own camera type / screen shake: slot 0 %u/%u, slot 1 %u/%u, slot 2 %u/%u, slot 3 %u/%u\n",

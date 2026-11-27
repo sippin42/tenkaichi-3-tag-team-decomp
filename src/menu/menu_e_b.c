@@ -732,7 +732,8 @@ static struct {
      buzzes). After a cancel the select and the next vote no longer wait on movie 0's "pad" mark (each copy's movie 0 went
      through its own player's map screen, so the mark could differ between copies): they wait a fixed count of frames. */
 #define TS_MAP_TIME 1200      /* frames to vote (20 s) */
-#define TS_MAP_BACKS 2        /* times a slot may go back to the characters from the vote, per select */
+#define TS_MAP_BACKS 4        /* times a slot may go back to the characters from the vote, per select (part 294b, the user
+                                 2026-11-26: "dejémoslo en 4 al tope"; was 2) */
 #define TS_MAP_NOTICE 180     /* frames the notice "X went back to choose a character" is shown (3 s) */
 #define TS_MAP_BACK_WAIT 30   /* frames the select ignores the pads after a cancel (movie 0's way back from the map) */
 #define TS_MAP_REOPEN_WAIT 30 /* frames a new vote waits before taking input (movie 0's way in to the map) */
@@ -760,6 +761,32 @@ static struct {
     s32 notice, noticeMask;   /* the notice's frames left and the slots that went back */
 } sTsMap;
 static void TeamSel_PortMapDraw(void);
+
+/* (part 294b; the user, 2026-11-26) THE CHARACTER SELECT'S CLOCK of the online session: 45 s to choose a character, a clock
+   of its own, apart from the map vote's 20 s. "la selección arranca con 45 s; si confirmás con 30 s restantes y en la
+   votación de mapa apretás Triángulo, volvés a la selección con esos 30 s (no con 45)": EACH SLOT has its own count
+   (sTsClk.left[q], frames of the game), which runs down while that slot has not confirmed (grid, forms, Select Color, END)
+   and the select takes input (TeamSel_PortParInput: not in the map vote, not in the fixed wait after a cancelled vote);
+   a confirmed slot's count stands, and goes on from there if he undoes his confirmation or goes back from the vote. A new
+   select (e.g. Character Select from the end menu) starts with the full time again. When a slot's count reaches 0
+   without his confirmation: the select stops taking input on every copy, the notice "<who> did not choose a character in
+   time" + "The session is closed" (the select's own letters, the game's style) is shown TS_CLK_NOTICE frames, then every
+   copy leaves the session (gs/net.c Port_NetSessionClose; with the meeting point slot 0's leave closes it there). Points
+   or penalties: never here (the server's). SHARED state (made only from the blanks and the pads, in the selection hash
+   while the clock is on). OFF BY DEFAULT: only in the session mode (BT3_NET_PEERS=4 + BT3_NET_SESSION=1) and only when
+   the session's word switches it on (gs/net.c Port_NetSessionRule(10): BT3_SELECT_CLOCK=1 = 45 s, BT3_SELECT_CLOCK_S=<s>
+   a short one for testing; the online menu will switch it on there). Off: nothing of this runs, the hash as before. */
+#define TS_CLK_NOTICE 240        /* frames the time-up notice is shown before the session closes (4 s) */
+#define TS_CLK_MID 62.0f         /* my seconds left: their middle, page units, over the portraits (they start at line 86) */
+static struct {
+    s32 on;                  /* the clock runs in this select */
+    s32 total;               /* frames each slot has (45 s = 2700) */
+    s32 left[TS_V1_QUADS];   /* each slot's frames left */
+    s32 over;                /* > 0: the time is up, the notice is shown for these frames more; then the session closes */
+    s32 mask;                /* the slots that did not choose in time */
+    s32 closing;             /* the notice is over: the session is being closed (each frame until the copy goes) */
+} sTsClk;
+static void TeamSel_PortClkDraw(void);
 
 /* (part 215) VIEW 2 IN THE SELECT (SELECT_SCREEN_RECON.md "Parte 215"; the user, 2026-11-23: "ahora sí con meterlo al
    selector real"). Only where the parallel picks run (the online select: a session of 4 copies, or BT3_SEL_PAR's local
@@ -905,6 +932,7 @@ static void TeamSel_PortV1Init(void) {
     memset(&sTsV1, 0, sizeof(sTsV1));
     memset(&sTsPar, 0, sizeof(sTsPar));
     memset(&sTsMap, 0, sizeof(sTsMap)); /* (part 285) */
+    memset(&sTsClk, 0, sizeof(sTsClk)); /* (part 294b) */
     TeamSel_PortV2End(); /* (part 215: nothing of an earlier select's View 2 can be up here; to be sure) */
     memset(&sTsV2, 0, sizeof(sTsV2));
     sTsV1.trace = TeamSel_PortV1Env("BT3_TRACE_SELV1", 0);
@@ -993,8 +1021,18 @@ static void TeamSel_PortV1Init(void) {
         sTsPar.on = 1;
         sTsPar.me = getenv("BT3_SEL_V1_ME") != NULL ? sTsV1.me : -1;
         if (Port_NetMeshCopies() == 4) { /* (part 191) the per-player view and the END step */
+            extern int Port_NetSession(void), Port_NetSessionRule(int which); /* port/src/gs/net.c */
             sTsPar.net = 1;
             sTsPar.me = sTsV1.me;
+            if (Port_NetSession() && Port_NetSessionRule(10) > 0) { /* (part 294b) the select's clock, when switched on */
+                sTsClk.on = 1;
+                sTsClk.total = Port_NetSessionRule(10) * 60;
+                for (k = 0; k < TS_V1_QUADS; k++) {
+                    sTsClk.left[k] = sTsClk.total;
+                }
+                printf("bt3: selclock: on: %d s (%d frames) for each player to choose a character%c", (int)Port_NetSessionRule(10),
+                       (int)sTsClk.total, 10);
+            }
         }
         sTsPar.trace = TeamSel_PortV1Env("BT3_TRACE_SELPAR", 0);
         for (s = 0; s < TEAMSEL_SIDES; s++) {
@@ -1063,6 +1101,7 @@ static void TeamSel_PortV1Term(void) {
     memset(&sTsV1, 0, sizeof(sTsV1));
     memset(&sTsPar, 0, sizeof(sTsPar));
     memset(&sTsMap, 0, sizeof(sTsMap)); /* (part 285) */
+    memset(&sTsClk, 0, sizeof(sTsClk)); /* (part 294b) */
 }
 
 /* TeamSel_Run, in place of TeamSel_UpdateFaceLoad: the loader of the 4 portraits. One quadrant at a time, in turn,
@@ -2747,6 +2786,7 @@ void TeamSel_Draw(void) {
         }
     }
     TeamSel_PortMapDraw(); /* (part 285: how the map vote goes) */
+    TeamSel_PortClkDraw(); /* (part 294b: the select's clock and its notice) */
     Port_MenuPage(0);
 #endif
 }
@@ -3057,6 +3097,12 @@ u32 TeamSel_PortParHash(void) {
                 h = (h ^ (u32)v[n]) * 16777619u;
             }
         }
+    }
+    if (sTsClk.on) { /* (part 294b) the select's clock (only while switched on: off, the hash as before) */
+        for (k = 0; k < TS_V1_QUADS; k++) {
+            h = (h ^ (u32)sTsClk.left[k]) * 16777619u;
+        }
+        h = (h ^ (u32)(sTsClk.over | sTsClk.mask << 16 | sTsClk.closing << 20)) * 16777619u;
     }
     return h;
 }
@@ -3455,12 +3501,58 @@ static void TeamSel_PortParSlot(s32 q) {
     }
 }
 
+/* (part 294b) The select's clock while the time is up: the notice's frames, then the session's close (every frame, until
+   this copy goes). 1 = the select takes no input. */
+static s32 TeamSel_PortClkOver(void) {
+    extern void Port_NetSessionClose(void); /* port/src/gs/net.c */
+
+    if (sTsClk.over == 0 && !sTsClk.closing) {
+        return 0;
+    }
+    if (sTsClk.over > 0 && --sTsClk.over == 0) {
+        sTsClk.closing = 1;
+        printf("bt3: selclock: frame %d: the notice is over: the session is closed%c", (int)sTsPar.frame, 10);
+    }
+    if (sTsClk.closing) {
+        Port_NetSessionClose();
+    }
+    return 1;
+}
+
+/* (part 294b) The select's clock after this frame's presses: each slot not confirmed loses a frame; a slot at 0 without
+   its confirmation = the time is up for everybody (the notice, then the close). */
+static void TeamSel_PortClkTick(void) {
+    s32 q;
+
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (sTsPar.st[q] != TS_PAR_DONE && sTsClk.left[q] > 0) {
+            sTsClk.left[q]--;
+        }
+    }
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (sTsPar.st[q] != TS_PAR_DONE && sTsClk.left[q] == 0) {
+            sTsClk.mask |= 1 << q;
+        }
+    }
+    if (sTsClk.mask != 0) {
+        sTsClk.over = TS_CLK_NOTICE;
+        Snd_PlaySe(1, 7); /* (the game's buzzer, as a refused press) */
+        printf("bt3: selclock: frame %d: the time is up: slots %s%s%s%sdid not choose a character (left %d %d %d %d) | hash %08x%c",
+               (int)sTsPar.frame, (sTsClk.mask & 1) ? "0 " : "", (sTsClk.mask & 2) ? "1 " : "", (sTsClk.mask & 4) ? "2 " : "",
+               (sTsClk.mask & 8) ? "3 " : "", (int)sTsClk.left[0], (int)sTsClk.left[1], (int)sTsClk.left[2], (int)sTsClk.left[3],
+               (unsigned)TeamSel_PortParHash(), 10);
+    }
+}
+
 /* TeamSel_Input while the teams are chosen: the 4 slots in turn (the leaders first: in one frame the leader wins), each
    side's movies after, and with the 4 confirmed on to the stage (the game's step: pad 0 chooses it). */
 static void TeamSel_PortParInput(void) {
     s32 q, s, k;
 
     sTsPar.frame++;
+    if (sTsClk.on && TeamSel_PortClkOver()) {
+        return; /* (part 294b) the time is up */
+    }
     for (q = 0; q < TS_V1_QUADS; q++) {
         s32 silent = gPortSeSilent;
         if (sTsPar.net && q != sTsPar.me) {
@@ -3474,6 +3566,12 @@ static void TeamSel_PortParInput(void) {
     }
     for (q = 0; q < TS_V1_QUADS; q++) {
         sTsPar.vdir[q] = 0; /* (part 182: this frame's presses only) */
+    }
+    if (sTsClk.on) {
+        TeamSel_PortClkTick(); /* (part 294b) */
+        if (sTsClk.over > 0) {
+            return;
+        }
     }
     for (q = 0; q < TS_V1_QUADS && sTsPar.st[q] == TS_PAR_DONE; q++) {
     }
@@ -3954,6 +4052,48 @@ static void TeamSel_PortMapInput(void) {
     if (q == TS_V1_QUADS) {
         TeamSel_PortMapTally();
     }
+}
+
+/* (part 294b) TeamSel_Draw, last: while the characters are chosen, MY seconds left to choose (the select's letters, as the
+   vote's seconds; standing, dimmed, once I confirmed); the time up, on every copy the notice who did not choose and that
+   the session is closed. Drawing only. */
+static void TeamSel_PortClkDraw(void) {
+    extern int Port_TrLine(const char *original, char *out, int size);
+    extern const char *Bt3HudInfo_Name(int f);
+    char line[96], tr[128], who[48];
+    const char *tmpl;
+    s32 q, me = sTsPar.me;
+
+    if (!sTsClk.on || me < 0 || me >= TS_V1_QUADS || (gTeamSel->flags & (TEAMSEL_STAGE | TEAMSEL_LEAVING))) {
+        return;
+    }
+    Port_MenuPage(3);
+    if (sTsClk.over > 0 || sTsClk.closing) {
+        for (q = 0; q < TS_V1_QUADS && !(sTsClk.mask & (1 << q)); q++) {
+        }
+        if (q >= TS_V1_QUADS) {
+            return;
+        }
+        {
+            const char *name = Bt3HudInfo_Name(q);
+            if (name != NULL && name[0] != '\0') {
+                sprintf(who, "%.24s", name);
+            } else {
+                sprintf(who, "P%d", (int)q + 1);
+            }
+        }
+        tmpl = (sTsClk.mask & ~(1 << q)) ? "%s and others did not choose a character in time" : "%s did not choose a character in time";
+        if (!Port_TrLine(tmpl, tr, sizeof(tr)) || strlen(tr) > 60) {
+            strcpy(tr, tmpl);
+        }
+        sprintf(line, tr, who);
+        PortTt_SelParText(256.0f, TS_MAP_NOTICE_MID - 12.0f, line, 0.7f, 1.0f);
+        tmpl = "The session is closed";
+        PortTt_SelParText(256.0f, TS_MAP_NOTICE_MID + 12.0f, Port_TrLine(tmpl, tr, sizeof(tr)) ? tr : tmpl, 0.7f, 1.0f);
+        return;
+    }
+    sprintf(line, "%d", (int)((sTsClk.left[me] + 59) / 60));
+    PortTt_SelParText(256.0f, TS_CLK_MID, line, 1.2f, sTsPar.st[me] == TS_PAR_DONE ? 0.5f : 1.0f);
 }
 
 /* TeamSel_Draw, last: how the vote goes, under the map's bars, in the select's letters ("Ready", the SELECT hint). Drawing

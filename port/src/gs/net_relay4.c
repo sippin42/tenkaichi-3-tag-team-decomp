@@ -813,6 +813,7 @@ static struct {
     uint32_t sid32;
     uint8_t key[16];
     char cfg[200];
+    int maxFights; /* (part 294b) "start"'s mm.maxFights: -1 no "mm" object, 0 "mm" without it (no cap), N the cap */
     char pnick[4][48];
     Cands pc[4];
     int ptry[4]; /* 1: the meeting point asked for TURN on that link */
@@ -1022,6 +1023,15 @@ static void on_message(const char *s, int n) {
             int c = j_get(s, t, 0, "cfg");
             int len = c >= 0 ? t[c].end - t[c].start : 0;
             SDL_snprintf(R.cfg, sizeof(R.cfg), "%.*s", len < (int)sizeof(R.cfg) - 1 ? len : (int)sizeof(R.cfg) - 1, c >= 0 ? s + t[c].start : "");
+        }
+        {   /* (part 294b) the matchmaker's room: mm.maxFights = the fights a match may have (ranked only: the Worker leaves the
+               field OUT in quick = no cap; never 0 / null). Anything but a whole number >= 1 there counts as absent. */
+            int mm = j_get(s, t, 0, "mm"), mf = j_get(s, t, mm, "maxFights");
+            R.maxFights = mm < 0 || t[mm].type != J_OBJ ? -1 : 0;
+            if (mf >= 0 && t[mf].type == J_NUM && memchr(s + t[mf].start, '.', (size_t)(t[mf].end - t[mf].start)) == NULL &&
+                j_int(s, t, mf, 0) >= 1) {
+                R.maxFights = (int)j_int(s, t, mf, 0);
+            }
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
         R.started = 1;
@@ -2041,6 +2051,17 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
 
 int Relay4_On(void) {
     return sOn;
+}
+
+int Relay4_MaxFights(void) {
+    int n;
+    if (!sOn) {
+        return -1;
+    }
+    r_lock();
+    n = R.maxFights;
+    r_unlock();
+    return n;
 }
 
 void Relay4_Packet(const uint8_t *pkt, int n, const struct sockaddr_in *from) {

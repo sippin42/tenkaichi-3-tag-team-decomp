@@ -16,6 +16,9 @@ enum { T_MESH_PUNCH = 18 }; /* (the mesh's packet types: 13..17 are net.c's) */
 int Relay4_Wanted(void);
 /* 1 once Relay4_Connect has connected this copy (the session of 4 runs through the meeting point). */
 int Relay4_On(void);
+/* (part 294b) The matchmaker's cap of fights for this match, from "start"'s mm.maxFights: N (>= 1) the cap (ranked);
+   0 an "mm" object without the field (quick: no cap); -1 no "mm" object or not connected (the Worker said nothing). */
+int Relay4_MaxFights(void);
 /* The connection (mesh_start, the game's thread, blocking): the lobby, the punching, the 3 links. Fills this copy's UDP
    socket (bound, non-blocking: the mesh's own from then on), the 4 slots' addresses (this copy's own: its local one)
    and this copy's slot. `fp` = the gameplay fingerprint (T_FPRINT's). Never returns on a failure: a clear line in the
