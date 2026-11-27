@@ -2519,6 +2519,23 @@ static void mesh_send(int to, const void *buf, int n) {
     mesh_raw(to, buf, n);
 }
 
+/* (part cfg) Testing only: the links' keep-alive of the session met at the meeting point (net_relay4.c punch_send, once the
+   mesh runs) is held back by the test line's latency too (BT3_NET_LATENCY only: no jitter, no loss, no rand()), so that
+   the round trip it measures, the ping shown to the player, is the simulated line's. 1: held back here; 0 (no latency,
+   another address, the queue full): the caller sends it as before. */
+int Port_NetMeshTestLine(int to, const void *buf, int n, const struct sockaddr_in *addr) {
+    if (sLatencyMs <= 0 || to < 0 || to >= MESH_MAX || to == sMe || addr == NULL || !same_addr(addr, &sMeshAddr[to]) ||
+        n > (int)sizeof(sMQ[0].data) || sMQn >= MESH_QUEUE) {
+        return 0;
+    }
+    sMQ[sMQn].due = SDL_GetTicksNS() + (uint64_t)sLatencyMs * 1000000ull;
+    sMQ[sMQn].to = to;
+    sMQ[sMQn].n = n;
+    memcpy(sMQ[sMQn].data, buf, (size_t)n);
+    sMQn++;
+    return 1;
+}
+
 /* (part 237) THE SESSION'S CONFIGURATION: the fight rules of the session of 4, slot 0's word, the same on every copy (the
    others take it from slot 0's greeting, as the delay and the speed); never a copy's own settings (before: new mechanics
    off, revive off and fusion off, because the 2 copies' rules were taken for every online fight: Bt3NewMech_BeginFight's

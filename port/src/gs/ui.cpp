@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <time.h> // (part 200: the Lab slots' dates)
+#include <algorithm> // (part cfg: std::sort, the ping's median)
 #include "imgui.h"
 #include "imgui_internal.h" // ImGuiTabBar: the settings window as wide as its tabs
 #include "imgui_impl_sdl3.h"
@@ -25,6 +26,8 @@
 
 static int sMeter = -1; // the meter (frame rate, connection): -1 not read yet
 static bool meter_on(void);
+static int sShowFps = -1, sShowPing = -1, sStatsCorner = -1, sPingCompact = -1; // (part cfg) the FPS / ping box: -1 not read yet
+static void stats_read(void);
 static int sGL; // 1: the OpenGL back end draws the window (ImGui's OpenGL3 backend, no SDL GPU device)
 static char sGpuName[256];
 
@@ -57,6 +60,8 @@ int Port_NetActive(void);
 int Port_NetMe(void);                          // gs/net.c: this copy's side, 0 or 1
 void *BtlChar_FindByObjId(int objId);          // the game: the fighter of a side, NULL outside a fight
 int Port_NetStats(int *out);                   // gs/net.c: the meter's numbers of an online match
+int Relay4_PingMs(void);                       // gs/net_relay4.c (part cfg): the worst link's round trip, session of 4
+int Relay4_On(void);
 int Port_LobbyOther(void);
 extern unsigned gPortLiveBlanks;               // plat_stub.c: vertical blanks the game has gone through
 int Port_RollCan(void);                        // gs/state.c
@@ -635,7 +640,7 @@ int Ui_Init(SDL_Window *window, SDL_GPUDevice *device, void *gl_context, const c
         }
         sFontBold = panel_font_load(0);
         { // (part 97) the Battle font chosen in F1 > UI, or the list's first Battle font when "Original" is chosen
-            int bc = MenuText_FontChoice(Port_Setting("battle_font_id", 0));
+            int bc = MenuText_FontChoice(MenuText_SavedFontId("battle_font_id", MENU_TEXT_BATTLE));
             if (bc <= 0 || !MenuText_FontAvailable(bc, MENU_TEXT_BATTLE)) {
                 bc = MenuText_FontChoice(MenuText_FirstFontId(MENU_TEXT_BATTLE));
             }
@@ -1703,6 +1708,39 @@ static void video_tab(PortVideo &v) {
         if (ImGui::Checkbox("Show frame rate, and the connection in an online match", &on)) {
             sMeter = on;
             Port_SettingSave("meter", sMeter);
+            Port_SettingsWrite();
+        }
+    }
+    { // (part cfg) the player's FPS / ping box (stats_draw): in the game's style, in a corner of the picture
+        stats_read();
+        bool fps = sShowFps != 0, ping = sShowPing != 0, compact = sPingCompact != 0;
+        if (ImGui::Checkbox("Show FPS", &fps)) {
+            sShowFps = fps;
+            Port_SettingSave("show_fps", sShowFps);
+            Port_SettingsWrite();
+        }
+        ImGui::SetItemTooltip("The frames shown per second, in a corner of the picture.");
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Show ping", &ping)) {
+            sShowPing = ping;
+            Port_SettingSave("show_ping", sShowPing);
+            Port_SettingsWrite();
+        }
+        ImGui::SetItemTooltip("The connection's round trip in an online session (in a session of 4: the slowest link),\n"
+                              "in the same corner. Steadied over the last 5 seconds.");
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Short ping", &compact)) {
+            sPingCompact = compact;
+            Port_SettingSave("ping_compact", sPingCompact);
+            Port_SettingsWrite();
+        }
+        ImGui::SetItemTooltip("The ping as \"45 ms\" only.");
+        static const char *const kCorner[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+        int corner = sStatsCorner;
+        ImGui::SetNextItemWidth(U(160.0f));
+        if (ImGui::Combo("FPS / ping corner", &corner, kCorner, 4) && corner != sStatsCorner) {
+            sStatsCorner = corner;
+            Port_SettingSave("stats_corner", sStatsCorner);
             Port_SettingsWrite();
         }
     }
@@ -2934,6 +2972,134 @@ static void meter_count(void) { // once per frame shown
     }
 }
 
+// (part cfg) THE FPS / PING BOX for the player (the owner, 2026-11-27): one box in the game's own style (the Battle font,
+// outlined, as the fusion's countdown; no window), inside the game's picture (gUiPresent*: 4:3, 16:9 and Stretched alike),
+// in one of its 4 corners. Two switches of their own: the frame rate, and the ping of an online session (1 vs 1: the
+// connection's, Port_NetStats; the session of 4 met at the meeting point: the worst of this copy's links, Relay4_PingMs),
+// and a short form of the ping ("45 ms"). The ping is the median of the last ~5 s (a sample every 250 ms). Settings
+// (F1 > Video): show_fps, show_ping (0 / 1, off unless chosen), stats_corner (0 top left, 1 top right (default), 2 bottom
+// left, 3 bottom right), ping_compact (0 / 1). Drawing and reading only: no game state, nothing a rollback sees. The
+// meter above (the diagnostics window) is as it was. BT3_TEST_PING_MS=<ms> (testing) shows that ping without a session;
+// BT3_TEST_STATS_FILE=<file> (testing, pictures) takes the four settings from that file, "fps ping corner compact" (four
+// numbers), read again every 200 ms.
+// (its settings: declared at the top of this file)
+static void stats_read(void) {
+    const char *file = SDL_getenv("BT3_TEST_STATS_FILE");
+    if (file != NULL && file[0] != '\0') {
+        static Uint64 last;
+        Uint64 now = SDL_GetTicks();
+        if (last == 0 || now - last >= 200) {
+            int f = 0, p = 0, c = 1, k = 0;
+            FILE *fp = fopen(file, "rb");
+            last = now;
+            if (fp != NULL) {
+                if (fscanf(fp, "%d %d %d %d", &f, &p, &c, &k) == 4) {
+                    sShowFps = f != 0;
+                    sShowPing = p != 0;
+                    sStatsCorner = c < 0 || c > 3 ? 1 : c;
+                    sPingCompact = k != 0;
+                }
+                fclose(fp);
+            }
+        }
+        if (sShowFps >= 0) {
+            return;
+        }
+    }
+    if (sShowFps < 0) {
+        sShowFps = Port_Setting("show_fps", 0) != 0;
+        sShowPing = Port_Setting("show_ping", 0) != 0;
+        sStatsCorner = Port_Setting("stats_corner", 1);
+        sStatsCorner = sStatsCorner < 0 || sStatsCorner > 3 ? 1 : sStatsCorner;
+        sPingCompact = Port_Setting("ping_compact", 0) != 0;
+    }
+}
+static bool stats_on(void) {
+    stats_read();
+    return sShowFps != 0 || sShowPing != 0;
+}
+// The ping now: >= 0 ms; -2 online but not measured yet; -1 not in an online session.
+static int ping_now(void) {
+    int n[10];
+    const char *t = SDL_getenv("BT3_TEST_PING_MS");
+    if (t != NULL && t[0] != '\0') {
+        return atoi(t);
+    }
+    if (Port_NetStats(n)) {
+        return n[0] >= 0 ? n[0] : -2;
+    }
+    int r = Relay4_PingMs();
+    return r >= 0 ? r : Relay4_On() ? -2 : -1;
+}
+static int ping_shown(void) { // the median of the last 20 samples (5 s); -1 / -2 as ping_now
+    static int ring[20], count, at;
+    static Uint64 last;
+    static int shown = -1;
+    Uint64 now = SDL_GetTicks();
+    if (last != 0 && now - last < 250) {
+        return shown;
+    }
+    last = now;
+    int p = ping_now();
+    if (p < 0) {
+        count = at = 0;
+        shown = p;
+        return shown;
+    }
+    ring[at] = p;
+    at = (at + 1) % 20;
+    count = count < 20 ? count + 1 : 20;
+    int v[20];
+    for (int i = 0; i < count; i++) {
+        v[i] = ring[i];
+    }
+    std::sort(v, v + count);
+    shown = v[count / 2];
+    return shown;
+}
+static void stats_draw(void) {
+    char lines[2][32];
+    int nl = 0;
+    if (gUiPresentW <= 0 || gUiPresentH <= 0) {
+        return;
+    }
+    if (sShowFps) {
+        snprintf(lines[nl++], sizeof(lines[0]), "%.0f FPS", sFps);
+    }
+    if (sShowPing) {
+        int p = ping_shown();
+        if (p >= 0) {
+            snprintf(lines[nl++], sizeof(lines[0]), sPingCompact ? "%d ms" : "Ping %d ms", p);
+        } else if (p == -2) {
+            snprintf(lines[nl++], sizeof(lines[0]), "%s", sPingCompact ? "-- ms" : "Ping -- ms");
+        }
+    }
+    if (nl == 0) {
+        return;
+    }
+    float px = (float)gUiPresentX, py = (float)gUiPresentY, pw = (float)gUiPresentW, ph = (float)gUiPresentH;
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *font = sFontBattle != NULL ? sFontBattle : ImGui::GetFont();
+    float size = ph * 0.034f;
+    size = size < 14.0f ? 14.0f : size;
+    float o = size * 0.06f < 1.0f ? 1.0f : size * 0.06f;
+    float margin = size * 0.6f, step = size * 1.05f;
+    bool right = sStatsCorner == 1 || sStatsCorner == 3, bottom = sStatsCorner >= 2;
+    for (int i = 0; i < nl; i++) {
+        ImVec2 ext = font->CalcTextSizeA(size, FLT_MAX, 0.0f, lines[i]);
+        float x = right ? px + pw - margin - ext.x : px + margin;
+        float y = bottom ? py + ph - margin - (float)(nl - i) * step : py + margin + (float)i * step;
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oy = -1; oy <= 1; oy++) {
+                if (ox != 0 || oy != 0) {
+                    dl->AddText(font, size, ImVec2(x + (float)ox * o, y + (float)oy * o), IM_COL32(0, 0, 0, 235), lines[i]);
+                }
+            }
+        }
+        dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 236, 120, 255), lines[i]);
+    }
+}
+
 static void meter_draw(void) {
     int n[10];
     ImGui::SetNextWindowPos(ImVec2(U(8.0f), U(8.0f)), ImGuiCond_Always);
@@ -3895,6 +4061,7 @@ static bool frame_build(void) {
     bool songOn = gUiSongReady != 0 && gUiSongIdx >= 0 && gUiSongIdx < PortSongs_Count(); // (the same for an added song)
     bool overlay = nameOn || songOn;
     bool meter = sReady && meter_on();
+    bool stats = sReady && stats_on(); // (part cfg) the player's FPS / ping box
     // (part 238) the players' names of an online fight are drawn in the fight's own HUD now, in the game's style (Battle
     // font, the HUD's colours: port/src/bt3_hudinfo.c), no longer here
     bool bars = sReady && bars_on();
@@ -3940,7 +4107,7 @@ static bool frame_build(void) {
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !stats && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
@@ -3999,6 +4166,9 @@ static bool frame_build(void) {
     }
     if (meter) {
         meter_draw();
+    }
+    if (stats) {
+        stats_draw();
     }
     if (chat) {
         chat_draw();

@@ -1,7 +1,13 @@
 # Menu fonts
 
-Three settings in F1 > UI draw text from a TrueType font instead of the game's own lettering. All three start on
-"Original" and can be changed independently.
+Three settings in F1 > UI draw text from a TrueType font instead of the game's own lettering. They can be changed
+independently, and each can be put on "Original" (the game's own lettering). They start on (the owner's choice,
+2026-11-27): Menu font **DejaVu Sans Condensed Bold**, Battle font **Anton**, Dialogue / UI font **DejaVu Sans
+Condensed**. The start applies only where `bt3_settings.txt` does not have the setting (`menu_font_id`,
+`battle_font_id`, `text_font_id`) or has the id of a font no longer listed: a saved choice, "Original" (0) included,
+is kept. The defaults are found by file path in `fonts.tsv` (`MenuText_DefaultFontId`); a list without that file
+gives "Original". Choosing a language other than English at the first start, with the Menu or Battle font on
+"Original", sets them to these defaults (translated labels cannot be drawn in the disc's lettering).
 
 | setting | what it replaces |
 |---|---|

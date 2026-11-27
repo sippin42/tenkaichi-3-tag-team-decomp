@@ -2797,9 +2797,9 @@ int GsGpu_Init(void) {
     /* (one strength for both until 2026-10-21: a saved "glow" is the glare's too until it has its own) */
     gsGlarePercent = getenv("BT3_GLARE") != NULL ? atoi(getenv("BT3_GLARE")) : Port_Setting("glare", gsGlowPercent);
     gsSharpBlur = (getenv("BT3_SHARP_BLUR") != NULL ? atoi(getenv("BT3_SHARP_BLUR")) : Port_Setting("sharp_blur", 1)) != 0;
-    MenuText_SetFontId(Port_Setting("menu_font_id", 0));
-    MenuText_SetBattleFontId(Port_Setting("battle_font_id", 0));
-    MenuText_SetSharedFontId(Port_Setting("text_font_id", 0));
+    MenuText_SetFontId(MenuText_SavedFontId("menu_font_id", MENU_TEXT_MENU));
+    MenuText_SetBattleFontId(MenuText_SavedFontId("battle_font_id", MENU_TEXT_BATTLE));
+    MenuText_SetSharedFontId(MenuText_SavedFontId("text_font_id", MENU_TEXT_DIALOGUE));
     sTexPackOn = Port_Setting("texture_pack", 1) != 0;
     sSmooth2d = getenv("BT3_2D_SMOOTH") != NULL ? atoi(getenv("BT3_2D_SMOOTH")) != 0 : Port_Setting("smooth_2d", 1) != 0;
     gPortMusicPercent = Port_Setting("music", 100);

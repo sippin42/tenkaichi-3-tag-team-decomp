@@ -918,8 +918,17 @@ void MenuTranslation_SaveChoice(const char *locale) {
     Port_SettingTextSave("menu_lang", locale);
     __atomic_store_n(&sBootChoiceMade, 1, __ATOMIC_RELEASE);
     if (strcmp(locale, "en") != 0) {
-        if (Port_Setting("menu_font_id", 0) == 0) Port_SettingSave("menu_font_id", MenuText_FirstFontId(MENU_TEXT_MENU));
-        if (Port_Setting("battle_font_id", 0) == 0) Port_SettingSave("battle_font_id", MenuText_FirstFontId(MENU_TEXT_BATTLE));
+        /* ("Original" cannot draw translated labels: the default font, DejaVu Sans Condensed Bold / Anton (the
+           owner, 2026-11-27; the list's first one only when the list lacks it)) */
+        static const char *const keys[] = {"menu_font_id", "battle_font_id"};
+        static const int settings[] = {MENU_TEXT_MENU, MENU_TEXT_BATTLE};
+        int k;
+        for (k = 0; k < 2; k++) {
+            if (MenuText_SavedFontId(keys[k], settings[k]) == 0) {
+                int id = MenuText_DefaultFontId(settings[k]);
+                Port_SettingSave(keys[k], id != 0 ? id : MenuText_FirstFontId(settings[k]));
+            }
+        }
     }
     Port_SettingsWrite();
 }

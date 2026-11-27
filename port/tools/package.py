@@ -44,8 +44,9 @@ With the European languages added, the first launch shows a language list in the
 Saves are kept in saves/. A file placed in gamedata/mods/<same path as the original> replaces the original.
 Texture packs (PCSX2 naming, .dds or .png) go into textures/, stages and music from outside the disc into
 stages/ and songs/: see the note in each folder. Script mods (Lua) go into mods/: see mods/README.txt.
-F1 > UI has three font settings, all starting on "Original": "Menu font" draws menu labels, "Battle font" draws
-announcements and HUD text, and "Dialogue / UI font" draws the game's ordinary text. Their fonts and licences are
+F1 > UI has three font settings: "Menu font" draws menu labels (starts on DejaVu Sans Condensed Bold), "Battle font"
+draws announcements and HUD text (starts on Anton), and "Dialogue / UI font" draws the game's ordinary text (starts
+on DejaVu Sans Condensed); "Original" in each is the game's own lettering. Their fonts and licences are
 in fonts/. To add a .ttf, put it there and list it in fonts.tsv. The third column says where it can be used:
 1 = Menu, 2 = Dialogue / UI, 4 = Battle, added up for several (3 = Menu and Dialogue / UI, 7 = all three).
 The game makes the menu and battle label list from your disc data on its first start (gamedata/game-text/, in the

@@ -16,6 +16,9 @@ enum { T_MESH_PUNCH = 18 }; /* (the mesh's packet types: 13..17 are net.c's) */
 int Relay4_Wanted(void);
 /* 1 once Relay4_Connect has connected this copy (the session of 4 runs through the meeting point). */
 int Relay4_On(void);
+/* (part cfg) Read only, any thread: the worst round trip in ms of this copy's links to the slots still in the session
+   (each link's last keep-alive echo, one a second); -1 when not connected or nothing measured yet. For the ping shown. */
+int Relay4_PingMs(void);
 /* (part 294b) The matchmaker's cap of fights for this match, from "start"'s mm.maxFights: N (>= 1) the cap (ranked);
    0 an "mm" object without the field (quick: no cap); -1 no "mm" object or not connected (the Worker said nothing). */
 int Relay4_MaxFights(void);

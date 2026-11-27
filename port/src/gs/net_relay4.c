@@ -1224,6 +1224,10 @@ typedef struct {
     uint64_t fightNs;           /* the wall time the current fight's link time counts from */
 } Link;
 static Link L[4];
+/* (part cfg) each link's last round trip in ms (-1 none yet), written by the mesh's thread (rtt_add), read by the UI's
+   (Relay4_PingMs): a plain copy, so the UI never sorts the ring the other thread writes */
+static int sLinkLastMs[4] = {-1, -1, -1, -1};
+extern int Port_NetMeshTestLine(int to, const void *buf, int n, const struct sockaddr_in *addr); /* gs/net.c (testing) */
 static struct sockaddr_in sLocal;
 
 static int lan_ip(struct in_addr *out) {
@@ -1260,6 +1264,9 @@ static void punch_send(int k, const struct sockaddr_in *to, int flags, uint32_t 
         memcpy(p + 16, &echoSeq, 4); /* (an echo carries the request's sequence in place of its own) */
     }
     crypto_blake2b_keyed(p + PUNCH_SIGNED, 8, R.key, 16, p, PUNCH_SIGNED);
+    if (sOn && Port_NetMeshTestLine(k, p, PUNCH_LEN, to)) {
+        return; /* (testing: BT3_NET_LATENCY holds it back as the mesh's packets) */
+    }
     sendto(sSock, (const char *)p, PUNCH_LEN, 0, (const struct sockaddr *)to, sizeof(*to));
 }
 
@@ -1279,6 +1286,7 @@ static void rtt_add(int k, uint32_t ms) {
         return;
     }
     L[k].rtt[L[k].rttAt++ % RTT_RING] = (uint16_t)ms;
+    __atomic_store_n(&sLinkLastMs[k], (int)ms, __ATOMIC_RELAXED);
     if (L[k].nrtt < RTT_RING) {
         L[k].nrtt++;
     }
@@ -2260,6 +2268,22 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
 
 int Relay4_On(void) {
     return sOn;
+}
+
+/* (part cfg) Read only: the worst of this copy's links to the slots still in the session, by each one's last round trip;
+   -1 when not connected or none measured yet. */
+int Relay4_PingMs(void) {
+    int k, worst = -1, me = __atomic_load_n(&sMe, __ATOMIC_RELAXED);
+    if (!__atomic_load_n(&sOn, __ATOMIC_ACQUIRE)) {
+        return -1;
+    }
+    for (k = 0; k < 4; k++) {
+        int ms = __atomic_load_n(&sLinkLastMs[k], __ATOMIC_RELAXED);
+        if (k != me && ms >= 0 && Port_NetSessionGoneAt(k) == 0 && ms > worst) {
+            worst = ms;
+        }
+    }
+    return worst;
 }
 
 int Relay4_MaxFights(void) {

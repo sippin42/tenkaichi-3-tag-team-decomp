@@ -848,6 +848,38 @@ static int font_by_id(int id) {
     return 0;
 }
 
+/* The font a setting starts on (the owner, 2026-11-27): Menu DejaVu Sans Condensed Bold, Dialogue / UI DejaVu Sans
+   Condensed, Battle Anton; found by file in the list, as a saved choice (0 = "Original" when the list lacks it). */
+int MenuText_DefaultFontId(int setting) {
+    static const char *const files[] = {"dejavu/DejaVuSansCondensed-Bold.ttf", "dejavu/DejaVuSansCondensed.ttf",
+                                        "anton/Anton-Regular.ttf"};
+    static const int roles[] = {FONT_MENU, FONT_DIALOGUE, FONT_BATTLE};
+    int i, id = 0;
+    if (setting < MENU_TEXT_MENU || setting > MENU_TEXT_BATTLE) return 0;
+    pthread_mutex_lock(&sLock);
+    menu_text_fonts();
+    for (i = 0; i < sFontCount; i++) {
+        if (strcmp(sFonts[i].file, files[setting]) == 0 && sFonts[i].uses[roles[setting]]) { id = sFonts[i].id; break; }
+    }
+    pthread_mutex_unlock(&sLock);
+    return id;
+}
+
+/* The font id a setting's key asks for: the default above when the key is not in the settings file, or when it
+   names a font the list no longer has (the owner's choice: such a key goes to the new default, not to "Original");
+   0 ("Original") written in the file stays 0. */
+int MenuText_SavedFontId(const char *key, int setting) {
+    int id = Port_Setting(key, -1), known;
+    if (id == 0) return 0;
+    if (id > 0) {
+        pthread_mutex_lock(&sLock);
+        known = font_by_id(id);
+        pthread_mutex_unlock(&sLock);
+        if (known) return id;
+    }
+    return MenuText_DefaultFontId(setting);
+}
+
 /* The choice of the list a saved font id names (0: none of them). */
 int MenuText_FontChoice(int id) {
     int r;
@@ -1461,8 +1493,8 @@ void MenuText_BootLanguageChosen(void) {
     }
     __atomic_store_n(&sBootAwaitLanguage, 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&sLock);
-    MenuText_SetFontId(Port_Setting("menu_font_id", 0));
-    MenuText_SetBattleFontId(Port_Setting("battle_font_id", 0));
+    MenuText_SetFontId(MenuText_SavedFontId("menu_font_id", MENU_TEXT_MENU));
+    MenuText_SetBattleFontId(MenuText_SavedFontId("battle_font_id", MENU_TEXT_BATTLE));
 }
 
 /* Decode strictly, skipping characters absent from the selected font. Malformed UTF-8 keeps the original row. */

@@ -29,6 +29,11 @@ int MenuText_FontAvailable(int choice, int setting);
 const char *MenuText_FontName(int choice);
 int MenuText_FontId(int choice);
 int MenuText_FirstFontId(int setting); /* first listed font for a setting, even before labels.tsv exists */
+/* The font a setting starts on (by file: Menu DejaVu Sans Condensed Bold, Dialogue / UI DejaVu Sans Condensed, Battle
+   Anton; 0 when the list lacks it), and the id a setting key asks for: that default when the key is missing or names
+   a font no longer listed; 0 ("Original") when the file says 0. */
+int MenuText_DefaultFontId(int setting);
+int MenuText_SavedFontId(const char *key, int setting);
 /* For drawing in a listed font elsewhere (the fight panels): its file once checked (0: not usable); the choice a
    saved id names (0: none). */
 int MenuText_FontFile(int choice, char *out, int size);
