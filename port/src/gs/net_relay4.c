@@ -2612,7 +2612,7 @@ static int SDLCALL menu_thread(void *arg) {
         goto out;
     }
     game_version(version, sizeof(version));
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"}}", token, version, fp);
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"}}", token, version, (Uint64)fp);
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
