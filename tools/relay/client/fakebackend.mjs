@@ -3,7 +3,7 @@
 // It speaks the routes the Worker calls, with the matchmaker contract proposed to B1 (PROTOCOL.md section 10):
 //   GET  /tagteam/public/status
 //   POST /tagteam/ingest/verify-session      token "tok-<n>" -> account n (synthetic ids), nick "sim<n>"
-//   POST /tagteam/ingest/mm/profile          points 1000 + 37 * n (or --points a,b,c...),
+//   POST /tagteam/ingest/mm/profile          points 1000 + 37 * n (or --points a,b,c...), accept-miss cooldown rule,
 //                                            the shape of bto-back B8 (recentOpponents / recentMates, empty here)
 //   GET  /tagteam/ingest/mm/config           {matchmaking:{}} = the Worker's defaults (or --no-mm: 404 = old backend)
 //   POST /tagteam/ingest/penalty | match | live | link-quality | report   recorded, 200
@@ -49,10 +49,12 @@ const server = http.createServer((req, res) => {
         if (path.startsWith("/tagteam/ingest/mm/") && noMm) return send(res, 404, { statusCode: 404, message: `Cannot ${req.method} ${path}` });
         if (path === "/tagteam/ingest/mm/config") return send(res, 200, { matchmaking: {} });
         if (path === "/tagteam/ingest/mm/profile") {
+            const now = Date.now();
             return send(res, 200, { accounts: (body?.accounts ?? []).map((a) => {
                 const n = numOf(a);
+                const misses = stats.penalties.filter((p) => p.accountId === a && p.kind === "accept_miss" && now - p.at < 15 * 60_000);
                 return { accountId: a, ok: true, nick: `sim${n}`, points: pointsList[n] ?? 1000 + 37 * n, rank: null, rankedPlayedSeason: 0, banned: false, dev: false, recentOpponents: [], recentMates: [],
-                    cooldownUntil: null };
+                    cooldownUntil: misses.length >= 3 ? new Date(misses[misses.length - 1].at + 5 * 60_000).toISOString() : null };
             }) });
         }
         if (path === "/tagteam/ingest/penalty") {

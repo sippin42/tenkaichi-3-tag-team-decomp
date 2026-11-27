@@ -10,8 +10,7 @@ const ctx = (o = {}) => ({ now: o.now ?? T0, cfg: readConfig(o.cfg ?? null), his
 test("W1 config: the approved defaults (window 500/1000/1500/2240/4480/none at 0/10/20/30/60/120 s), overridable and checked", () => {
     const c = readConfig(null);
     assert.deepEqual(c.windows, [[0, 500], [10, 1000], [20, 1500], [30, 2240], [60, 4480], [120, null]]);
-    assert.deepEqual([c.acceptS, c.maxFights, c.connMs.best, c.connMs.good], [10, 3, 150, 250]);
-    assert.equal(c.missLimit, undefined, "no accept-miss rule (owner, 2026-11-27)");
+    assert.deepEqual([c.acceptS, c.missLimit, c.missWindowS, c.missCooldownS, c.maxFights, c.connMs.best, c.connMs.good], [10, 3, 900, 300, 3, 150, 250]);
     assert.deepEqual([windowAt(c.windows, 0), windowAt(c.windows, 9.9), windowAt(c.windows, 10), windowAt(c.windows, 45), windowAt(c.windows, 120)], [500, 500, 1000, 2240, Infinity]);
     assert.equal(nextStepAt(c.windows, T0, T0), T0 + 10_000);
     assert.equal(nextStepAt(c.windows, T0, T0 + 65_000), T0 + 120_000);
@@ -25,7 +24,7 @@ test("W1 config: the approved defaults (window 500/1000/1500/2240/4480/none at 0
     assert.deepEqual(readConfig({ windows: [[5, 100]] }).windows, MM_DEFAULTS.windows, "a window must start at 0 s");
     // the real backend's shape (B8, bto-back eda40be): window objects, its own names, ranks beside the block
     const b8 = readConfig({ matchmaking: { windows: [{ afterS: 0, maxDiff: 400 }, { afterS: 15, maxDiff: null }], acceptMissLimit: 4, acceptMissCooldownS: 600, maxFightsPerMatch: 2 }, ranks: { C: 3000, B: 5000, A: 7000, S: 9000, zMinPoints: 1, zTopN: 20 } });
-    assert.deepEqual([b8.windows, b8.missLimit, b8.maxFights, b8.ranks.C], [[[0, 400], [15, null]], undefined, 2, 3000], "the backend's accept-miss fields are ignored");
+    assert.deepEqual([b8.windows, b8.missLimit, b8.missCooldownS, b8.maxFights, b8.ranks.C], [[[0, 400], [15, null]], 4, 600, 2, 3000]);
 });
 
 test("W1 letter by points (P6: also under 5 ranked games, starting at D); Z only from the backend", () => {

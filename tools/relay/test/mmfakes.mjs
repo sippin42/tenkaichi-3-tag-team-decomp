@@ -18,7 +18,8 @@ export const accOf = (i) => "bb" + i.toString(16).padStart(2, "0") + "0".repeat(
 export const tokOf = (i) => `token-mm-${i}-xxxxxxxx`;
 const GEO = { ba: "-35,-58", scl: "-33,-71", mia: "26,-80", mad: "40,-4" };
 
-// The fake backend's side of the contract: profiles (with a cooldown the admin may set by hand), config, penalties.
+// The fake backend's side of the contract: profiles, config, and the accept-miss rule (3 in 15 min = 5 min without
+// ranked) applied by the BACKEND from the penalties the Hub reports, as B1 is asked to do.
 export function mmBackend(be, c) {
     be.profiles = new Map();
     be.profileCalls = 0;
@@ -41,10 +42,13 @@ export function mmBackend(be, c) {
                 be.profileCalls++;
                 if (be.profileDown > 0) { be.profileDown--; return res({}, 503); }
                 const body = JSON.parse(init.body);
+                const now = c.t;
                 return res({ accounts: body.accounts.map((a) => {
                     const p = be.profiles.get(a);
                     if (!p) return { accountId: a, ok: false };
-                    return { accountId: a, ok: true, nick: be.accounts.get(tokOf(Number.parseInt(a.slice(2, 4), 16)))?.nick, ...p, cooldownUntil: p.cooldownUntil ?? null };
+                    const misses = be.penalties.filter((x) => x.accountId === a && x.kind === "accept_miss" && now - x.at < 15 * 60_000);
+                    const cd = misses.length >= 3 ? new Date(misses[misses.length - 1].at + 5 * 60_000).toISOString() : null;
+                    return { accountId: a, ok: true, nick: be.accounts.get(tokOf(Number.parseInt(a.slice(2, 4), 16)))?.nick, ...p, cooldownUntil: p.cooldownUntil ?? cd };
                 }) });
             }
         }
