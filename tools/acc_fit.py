@@ -28,6 +28,9 @@ NONHUMAN = {120: "Wheelo (no forearms / wrists shown)", 137: "Janemba (giant, od
 # Manual corrections after looking at the sheet: (chara, part) -> dict of s / dx / dy / dz (game units) to REPLACE the
 # automatic value, with the reason. Empty at first; filled from the user's / agent's review of the sheet.
 MANUAL = {
+    (27, "waist"): {"s": 1.02, "dy": 0.05, "why": "Tien: the hip joints are close, the automatic 0.63 left the belt inside his sash"},
+    (7, "waist"): {"s": 0.72, "dy": 0.29, "why": "Kid Goku (GT): a little larger, as loose as on the others"},
+    (137, "waist"): {"s": 9.5, "dy": 9.6, "dz": -1.5, "why": "Janemba: the automatic 5.0 (the clamp) left it inside his belly; now around its lower part, over the shorts"},
 }
 
 
