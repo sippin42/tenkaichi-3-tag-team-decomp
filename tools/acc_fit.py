@@ -25,12 +25,37 @@ SKULL_K = 2.13   # skull top above the face centre, in face heights (Goku (Early
 NONHUMAN = {120: "Wheelo (no forearms / wrists shown)", 137: "Janemba (giant, odd head)", 139: "Hildegarn (giant)",
             152: "Pilaf Machine (no head: a machine)", 153: "Pilaf Machine Fusion (machine)"}
 
+# (part accfit) Manual head / face SIZE: the face-mesh rule over-sizes a few heads (Tien's face mesh holds his third eye):
+# chara -> (scale for head and face, reason). The heights and depths are then computed with that scale, as usual.
+HEAD_SCALE = {
+    27: (1.0, "Tien: the face mesh is tall (third eye): 1.23 made hats and glasses far too big; 1.0 = the width of his eyes' band"),
+}
+
 # Manual corrections after looking at the sheet: (chara, part) -> dict of s / dx / dy / dz (game units) to REPLACE the
 # automatic value, with the reason. Empty at first; filled from the user's / agent's review of the sheet.
 MANUAL = {
     (27, "waist"): {"s": 1.02, "dy": 0.05, "why": "Tien: the hip joints are close, the automatic 0.63 left the belt inside his sash"},
     (7, "waist"): {"s": 0.72, "dy": 0.29, "why": "Kid Goku (GT): a little larger, as loose as on the others"},
     (137, "waist"): {"s": 9.5, "dy": 9.6, "dz": -1.5, "why": "Janemba: the automatic 5.0 (the clamp) left it inside his belly; now around its lower part, over the shorts"},
+    # (part accfit) back: the distance to the back, from the real back surface (the spine band of the torso meshes 0x10-0x12,
+    # 1 u under .. 1.5 u over the chest joint, |x| < 0.8 u; the reference's is 2.12 u behind the joint), where the automatic
+    # chest-box value left a back piece floating or sunk by more than ~0.4 u and the viewer showed it
+    (24, "back"): {"dz": -0.31, "why": "Nail: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (70, "back"): {"dz": -0.86, "why": "Hatchan: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (87, "back"): {"dz": -1.09, "why": "Recoome: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (88, "back"): {"dz": -1.07, "why": "Burter: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (107, "back"): {"dz": 0.42, "why": "Perfect Cell: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
+    (108, "back"): {"dz": 0.42, "why": "Super Perfect Cell: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
+    (109, "back"): {"dz": 0.55, "why": "Cell Jr: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
+    (110, "back"): {"dz": 0.03, "why": "Babidi: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
+    (113, "back"): {"dz": -0.37, "why": "Evil Buu: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (118, "back"): {"dz": 1.16, "why": "Garlic Jr: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
+    (119, "back"): {"dz": 0.23, "why": "Super Garlic Jr: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
+    (127, "back"): {"dz": -0.81, "why": "Cooler Final Form: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (130, "back"): {"dz": -0.81, "why": "Android 13 Fusion: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (140, "back"): {"dz": -0.33, "why": "Baby Vegeta: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (151, "back"): {"dz": -0.58, "why": "Akuman: the back piece floated away from the back (shop batch v1 review); dz = the measured spine surface"},
+    (156, "back"): {"dz": 0.86, "why": "Arale: the back piece sank into the back (shop batch v1 review); dz = the measured spine surface"},
 }
 
 
@@ -127,6 +152,9 @@ def fit(c, m, ref, body):
     else:
         sh = clamp(body)
         flags.append("no head mesh: body scale")
+    if c in HEAD_SCALE:
+        sh = HEAD_SCALE[c][0]
+        flags.append("head / face: manual size (%s)" % HEAD_SCALE[c][1])
     top, top_ref = m.skull_top(), ref.skull_top()
     if m.head is not None and m.head_top() < top - 0.05:
         flags.append("hair: skull top estimated from the face (%.2f over the head node's mesh)" % (top - m.head_top()))
