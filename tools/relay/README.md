@@ -74,6 +74,26 @@ la primera vez wrangler baja `cf.json` (la ubicación falsa de `request.cf`) y l
 `fakebackend.mjs --no-mm` simula un backend sin las rutas del emparejador (ranked se niega con `ranked_unavailable`, quick
 sigue y la ingesta no lleva los campos de B8).
 
+### Emparejador contra el backend REAL compilado en local (parte W1c)
+`client/e2e_real.mjs` recorre el emparejador de punta a punta contra **bto-back compilado en local** (nunca producción: se
+niega con un backend https). Necesita, todo con valores sintéticos y sin `.env`:
+1. Un Mongo descartable en Docker en replica set (`docker run -d --name bt3-<algo>-mongo -p 127.0.0.1:<puerto>:27017
+   mongo:6.0 --replSet rs0 --bind_ip_all` + `rs.initiate`).
+2. El backend (`git archive` de bto-back, `tsc -p tsconfig.build.json`, `src/tagteam/data/*.json` copiados a `dist`, una
+   carpeta con un enlace `src` → `dist` en `NODE_PATH`) con `TAGTEAM_MONGO_URI`, `MONGO_URI`, `TAGTEAM_INGEST_KEY`,
+   `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `FRONTURL` y el admin inicial (`ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_EMAIL`),
+   todos inventados.
+3. El Worker: `npx wrangler dev --local --port 8787 --var TAGTEAM_BACKEND_URL:http://127.0.0.1:<puerto del backend>
+   --var TAGTEAM_INGEST_KEY:<la misma> --var DEV_NO_GATE:1 --var DEV_HUB_STATS:1` (`DEV_NO_GATE` porque todas las copias
+   simuladas salen de 127.0.0.1; solo vale con un backend http local).
+4. `node client/e2e_real.mjs --url ws://127.0.0.1:8787 --api http://127.0.0.1:<puerto> --key <clave> --jwt-secret
+   <JWT_SECRET> --admin <usuario>:<clave> --mongo-container <contenedor> --db <base del Tag Team> [--only s1,s4]`.
+   Crea 37 cuentas por la API de admin (4 con el flujo de dispositivo real), siembra puntos en `tt_stats` y sesiones en
+   `tt_sessions` con `docker exec ... mongosh`, y corre 9 escenarios: s1 ranked 4 con 3 peleas y tope, s2 ranked 8, s3 quick
+   8, s4 grupo por código y por invitación por apodo (bloqueo, baneada, amistad), s5 faltas de aceptar y cooldown, s6
+   penalizaciones del selector y latencia, s7 rendirse contra abandono, s8 cuentas dev, s9 "tu top" y mínimo de 5. Sale 0
+   si pasan todos los chequeos. Resultados de la parte W1c: `tagteam_pc_port/MATCHMAKER_RECON.md` "Parte W1c".
+
 ---
 
 ## Despliegue (lo hace el dueño; ningún agente)
@@ -199,7 +219,8 @@ Editar `[vars]` en `wrangler.toml` y volver a `npx wrangler deploy`:
 - `FORCE_TURN_ONLY = "1"`: todo por TURN sin tocar el backend. Para emergencias; el interruptor normal es `turnOnly`
   del panel de admin (tarda hasta ~45 s en aplicarse: 30 s de caché del Worker + 15 s del backend).
 - `LIVE_ROUTE_MIXED`: dejar en `"1"`.
-- `DEV_HUB_STATS`: dejar en `"0"` (solo pruebas locales).
+- `DEV_HUB_STATS` y `DEV_NO_GATE`: dejar en `"0"` (solo pruebas locales; `DEV_NO_GATE` además se ignora con un backend
+  https).
 
 ### Avisos
 - Un despliegue corta los WebSockets abiertos. Las partidas siguen por UDP, pero los clientes tienen que reconectar el
