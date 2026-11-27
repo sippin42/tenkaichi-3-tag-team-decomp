@@ -28,10 +28,13 @@ namespace {
 const char *kRomSha1 = "caee6c2269bba89fc51eea9e7beac3adbec9dc52";
 const char *kDbzpSha1 = "4f910969e05d9b25c83af7642b60da9949a4348b";
 const Uint32 kRomBase = 0x100000, kRomEnd = 0x2FF180;
+#ifndef BT3_SETUP_GAME // (the program's name, as in setup.cpp)
+#define BT3_SETUP_GAME "Tenkaichi3Decomp"
+#endif
 #ifdef _WIN32
-const char *kGame = "Tenkaichi3Decomp.exe";
+const char *kGame = BT3_SETUP_GAME ".exe";
 #else
-const char *kGame = "Tenkaichi3Decomp";
+const char *kGame = BT3_SETUP_GAME;
 #endif
 
 std::mutex sLock;

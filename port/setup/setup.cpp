@@ -24,7 +24,10 @@
 #include "native.h"
 #include "ui.h" // UiA11y_*: the focused control said to the screen reader (port/src/gs/ui_a11y.cpp)
 
-#define GAME "Tenkaichi3Decomp" /* the program this sets up: GAME, GAME.dat; this program is GAME-setup */
+#ifndef BT3_SETUP_GAME // (another name for a package that renames the program: BT3_SETUP_GAME=<name> port/setup/build.sh)
+#define BT3_SETUP_GAME "Tenkaichi3Decomp"
+#endif
+#define GAME BT3_SETUP_GAME /* the program this sets up: GAME, GAME.dat; this program is GAME-setup */
 
 // The screen reader, as in the game: through Prism when prism.dll is beside this program (port/src/gs/a11y.c, with
 // its settings in bt3_settings.txt when there is one: a11y=0 turns it off). ui_a11y.cpp says the focused control;

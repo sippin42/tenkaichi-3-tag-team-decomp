@@ -28,12 +28,16 @@ else
 fi
 CC=$(echo "$CXX" | sed 's/clang++/clang/; s/g++/gcc/') # (the C compiler beside it, same flags: gcc, clang)
 mkdir -p $O
+# BT3_SETUP_GAME=<name>: the setup of a package that renames the game (<name>.exe, <name>.dat; unset: Tenkaichi3Decomp).
+# native.o and setup.o are built again when it changes.
+GAMEDEF=""; [ -n "$BT3_SETUP_GAME" ] && GAMEDEF="-DBT3_SETUP_GAME=\"$BT3_SETUP_GAME\""
+[ "$(cat $O/game_name 2>/dev/null)" = "$BT3_SETUP_GAME" ] || { rm -f $O/native.o $O/setup.o; echo "$BT3_SETUP_GAME" > $O/game_name; }
 # The screen reader (port/src/gs/ui_a11y.cpp, a11y.c, plat_settings.c) needs Dear ImGui's item hooks:
 # IMGUI_ENABLE_TEST_ENGINE. An object older than this script is built again (one from before lacks them).
 for f in $I/imgui.cpp $I/imgui_draw.cpp $I/imgui_tables.cpp $I/imgui_widgets.cpp $I/imgui_impl_sdl3.cpp $I/imgui_impl_sdlgpu3.cpp $I/imgui_impl_opengl3.cpp port/setup/native.cpp port/setup/setup.cpp port/src/gs/ui_a11y.cpp; do
     o=$O/$(basename "$f" .cpp).o
     if [ ! -f "$o" ] || [ "$f" -nt "$o" ] || [ port/setup/native.h -nt "$o" ] || [ port/src/gs/ui.h -nt "$o" ] || [ port/setup/build.sh -nt "$o" ]; then
-        $CXX -std=c++17 -O2 -w -DIMGUI_ENABLE_TEST_ENGINE -I$I -Iport/src/gs $SDL -c "$f" -o "$o" || exit 1
+        $CXX -std=c++17 -O2 -w -DIMGUI_ENABLE_TEST_ENGINE -I$I -Iport/src/gs $SDL $GAMEDEF -c "$f" -o "$o" || exit 1
     fi
 done
 for f in port/src/gs/a11y.c port/src/plat_settings.c; do
