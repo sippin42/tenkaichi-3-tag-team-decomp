@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "gs/fight_panels.h"
+#include "gs/movelist_lang.h" /* (the technique names in the menu's language) */
 #include "port_addr.h" /* (Port_Ptr: a game address as a pointer) */
 extern void Port_Yield(void); /* plat_stub.c: give the processor to another thread for a moment */
 
@@ -208,7 +209,8 @@ static void read_side(FpState *st, int side) {
     {
         uint8_t GAME_PTR obj = (uint8_t GAME_PTR)BtlChar_GetObj(chr);
         uint32_t at = obj != NULL ? (uint32_t)rd(obj, OBJ_NAMES) : 0;
-        const uint16_t *names = at != 0 ? (const uint16_t *)Port_Ptr(at) : NULL;
+        /* (in the menu's language when the disc has it: gs/movelist_lang.c; the same entries in the same order) */
+        const uint16_t *names = PortMoveList_Localize(at != 0 ? (const uint16_t *)Port_Ptr(at) : NULL);
         for (i = 0; i < FP_MOVES; i++) {
             entry_name(names, i, s->moves[i].name, (int)sizeof(s->moves[i].name));
             s->moves[i].cost = s->moves[i].name[0] == '\0' ? 0 : i < 2 ? BtlSkill_GetBlastCost(chr, i) : BtlSuper_GetKiCost(chr, i);

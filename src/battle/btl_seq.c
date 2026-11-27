@@ -200,6 +200,14 @@ void BtlText_DrawList(void *pkt, s32 x0, s32 x1, s32 y0, s32 y1, s32 mode) {
     entry = 0;
     list = &work->list[side];
     p = BtlMenu_GetScript();
+#ifdef PORT
+    {
+        /* the same script in the menu's language, drawn only (gs/movelist_lang.c): the pages and entries were counted
+           on the English one (BtlText_CountEntries), which gBtlMenu keeps; English and other languages: p itself */
+        extern const u16 *PortMoveList_Localize(const u16 *en);
+        p = (u16 *)PortMoveList_Localize(p);
+    }
+#endif
     lineH = Font_GetGlyphHeight() * 20;
     if (p == NULL) {
         return;
@@ -495,9 +503,44 @@ u16 *BtlText_FindEntry(s32 n) {
     return ret;
 }
 
+#ifdef PORT
+/* BtlText_FindEntry over a given script (the second script in the menu's language, gs/movelist_lang.c): the same walk,
+   the same lines in the same order, so entry n is the same technique. Reads only. */
+static u16 *BtlText_PortFindEntryIn(u16 *p, s32 n) {
+    if (p == NULL) {
+        return NULL;
+    }
+    p += 1;
+    while (*p != 0) {
+        p += 2;
+        BtlText_CheckUnlock(&p);
+        switch (*p) {
+        case '*':
+            if (n <= 0) {
+                return p + 4;
+            }
+            n--;
+            break;
+        case '@':
+            return NULL;
+        }
+        p = BtlText_NextLine(p);
+    }
+    return NULL;
+}
+#endif
+
 /* Draws the name of entry n at (x, y); align 0 / 1 / other picks the font alignment 0 / 2 / 1. */
 void BtlText_DrawEntryName(s32 x, s32 y, s32 n, s32 align, f32 alpha) {
+#ifdef PORT
+    /* the name in the menu's language (drawing only); English and other languages: BtlText_FindEntry as before */
+    extern const u16 *PortMoveList_Localize(const u16 *en);
+    u16 *script2 = BtlMenu_GetScript2();
+    u16 *local = (u16 *)PortMoveList_Localize(script2);
+    u16 *str = local != script2 ? BtlText_PortFindEntryIn(local, n) : BtlText_FindEntry(n);
+#else
     u16 *str = BtlText_FindEntry(n);
+#endif
 
     if (str != NULL) {
         s32 font = Font_GetCmdCount();
