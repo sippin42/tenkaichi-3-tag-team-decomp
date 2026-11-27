@@ -9,7 +9,7 @@
 //     /ingest/cosmetics/session, once per fight) and each player's own Zeni of the fight (answer of /ingest/match).
 //   - (part W1) a MATCHMAKER room ("mm"): created by the Hub with everything fixed by the server (the 4 accounts, slots,
 //     teams, mode ranked / quick, rules) and entered with a one-use pass per copy instead of a code; the fight's teams are
-//     checked against the server's, a result needs copies of BOTH teams, at most maxFights fights, the room closes
+//     checked against the server's, a result needs copies of BOTH teams, at most maxFights fights in ranked (quick: no cap), the room closes
 //     without blame on bad latency / no-show, selector penalties (-40) come from the culprit or from copies of both
 //     teams and are reported to the backend, a surrender (leave why 3) is a normal defeat; the Hub hears the outcome.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
@@ -199,7 +199,8 @@ export class Match {
                     ref: b.ref, mode: b.mode, nm: b.nm === "off" ? "off" : "on", rules: b.rules && typeof b.rules === "object" ? b.rules : {},
                     teams: [0, 0, 1, 1], slots: b.slots.map((x) => ({ accountId: x.accountId, nick: typeof x.nick === "string" ? x.nick.slice(0, 32) : null, guest: x.guest === true, passHash: x.passHash, used: false, hubAcc: typeof x.hubAcc === "string" ? x.hubAcc.slice(0, 32) : null })),
                     capMs: Number.isFinite(b.capMs) ? b.capMs : null, marginMs: Number.isFinite(b.marginMs) ? b.marginMs : 20,
-                    maxFights: isInt(b.maxFights, 1, 10) ? b.maxFights : 3, selectMaxMs: (isInt(b.selectMaxS, 60, 900) ? b.selectMaxS : 240) * 1000,
+                    // (W1d) the fight cap is ranked only (points: the first + 2 rematches); quick has unlimited rematches (null = no cap)
+                    maxFights: b.mode === "ranked" ? (isInt(b.maxFights, 1, 10) ? b.maxFights : 3) : null, selectMaxMs: (isInt(b.selectMaxS, 60, 900) ? b.selectMaxS : 240) * 1000,
                     backendMm: b.backendMm === true, teamOrigin: Array.isArray(b.teamOrigin) ? b.teamOrigin.slice(0, 2) : null,
                     soloPairs: Array.isArray(b.soloPairs) ? b.soloPairs : [], votes: {}, fightsDone: 0, anyCounted: false, selectBy: null,
                     latencyChecked: false, told: false,
@@ -454,10 +455,12 @@ export class Match {
         return this.s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left }));
     }
 
-    // (W1) what a matchmaker room tells its copies (in welcome, start and session): fixed by the server, not by slot 0
+    // (W1) what a matchmaker room tells its copies (in welcome, start and session): fixed by the server, not by slot 0.
+    // (W1d) maxFights: an integer in ranked only; in quick the key is ABSENT (undefined is dropped by JSON), not 0 nor null.
     mmInfo() {
         const m = this.s.mm;
-        return { mode: m.mode, nm: m.mode === "quick" ? m.nm : undefined, rules: m.rules, teams: m.teams, maxFights: m.maxFights, fightsDone: m.fightsDone, nicks: m.slots.map((x) => x.nick) };
+        const ranked = m.mode === "ranked";
+        return { mode: m.mode, nm: m.mode === "quick" ? m.nm : undefined, rules: m.rules, teams: m.teams, maxFights: ranked ? m.maxFights : undefined, fightsDone: m.fightsDone, nicks: m.slots.map((x) => x.nick) };
     }
 
     freeSlot(slot) {
@@ -643,8 +646,9 @@ export class Match {
             if (s.phase !== "started") { this.send(ws, { t: "error", code: "not_started" }); return false; }
             if (m.n !== s.nextFight || (s.fight && !s.fight.done)) { this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight }); return false; }
             if (s.mm) {
-                // (W1) the teams are the server's, and at most maxFights fights per match (the game's own cap is not trusted)
-                if (m.n > s.mm.maxFights) { this.send(ws, { t: "error", code: "fight_limit", max: s.mm.maxFights }); return false; }
+                // (W1) the teams are the server's, and in RANKED at most maxFights fights per match (the game's own cap is not
+                // trusted). (W1d) quick has no cap: unlimited rematches, there are no points
+                if (s.mm.mode === "ranked" && m.n > s.mm.maxFights) { this.send(ws, { t: "error", code: "fight_limit", max: s.mm.maxFights }); return false; }
                 if (m.players.some((p) => p.team !== s.mm.teams[p.slot])) { this.send(ws, { t: "error", code: "bad_fight", detail: "teams", teams: s.mm.teams }); return false; }
             }
             s.fight = { n: m.n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };

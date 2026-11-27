@@ -707,7 +707,8 @@ export class Hub {
         const id = hex(randomBytes(16)), ref = newSessionId();
         const v = tickets[0];
         const body = {
-            id, ref, mode: f.mode, nm: f.nm, version: v.version, fp: v.fp, maxFights: cfg.maxFights, capMs: f.capMs, marginMs: cfg.latencyMarginMs,
+            // (W1d) fight cap only in ranked; quick: key absent = no cap (unlimited rematches)
+            id, ref, mode: f.mode, nm: f.nm, version: v.version, fp: v.fp, maxFights: f.mode === "ranked" ? cfg.maxFights : undefined, capMs: f.capMs, marginMs: cfg.latencyMarginMs,
             selectMaxS: cfg.selectMaxS, backendMm: this.backendMm === true,
             rules: { ...cfg.rules, newMechanics: f.mode === "ranked" ? true : f.nm === "on" },
             teamOrigin: teams.map((tm) => (ticketOf(tm[0]) === ticketOf(tm[1]) ? "group" : "solo")), soloPairs: f.soloPairs,
@@ -732,7 +733,7 @@ export class Hub {
         s.stats.launched++;
         slotsAcc.forEach((acc, k) => this.sendAcc(acc, {
             t: "matched", key: f.key, url: `/v1/match/${id}`, pass: passes[k], slot: k, team: k < 2 ? 0 : 1, mode: f.mode,
-            nm: f.mode === "quick" ? f.nm : undefined, rules: body.rules, maxFights: cfg.maxFights,
+            nm: f.mode === "quick" ? f.nm : undefined, rules: body.rules, maxFights: f.mode === "ranked" ? cfg.maxFights : undefined,
         }));
     }
 

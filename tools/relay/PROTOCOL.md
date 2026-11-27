@@ -503,7 +503,7 @@ búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva
 | `t` | cuándo | campos |
 |---|---|---|
 | `wait` | backend despertando | como en una sala |
-| `welcome` | `hello` aceptado | `nick`, `serverTime`, `me:{points, rank, letter, rankedPlayedSeason, dev, cooldownUntil}`, `ranked:{enabled, why?}` (`why`: `ranked_off`, `backend_unavailable`, `guest`), `quick:{enabled}`, `cfg:{acceptS, windows, suggestQuickS, maxFights, connMs}`, `limits`. Si ya tenía búsqueda o grupo: además `queued`/`found` y `party` |
+| `welcome` | `hello` aceptado | `nick`, `serverTime`, `me:{points, rank, letter, rankedPlayedSeason, dev, cooldownUntil}`, `ranked:{enabled, why?}` (`why`: `ranked_off`, `backend_unavailable`, `guest`), `quick:{enabled}`, `cfg:{acceptS, windows, suggestQuickS, maxFights, connMs}` (`maxFights` acá = el tope de **ranked**; quick no tiene tope), `limits`. Si ya tenía búsqueda o grupo: además `queued`/`found` y `party` |
 | `party` | cambia el grupo | `code` (o `null` = sin grupo), `leader`, `members:[{nick, leader}]`, `why?` (`partner_left`, `partner_gone`) |
 | `queued` | búsqueda aceptada y en cada escalón de la ventana (ranked) | `mode`, `nm` (quick), `since` (hora del servidor en que empezó a esperar), `waitS`, `window` (puntos; `null` = sin límite), `group` |
 | `suggest` | ranked, a los 300 s | `quick:true`, `waitS` (la búsqueda sigue) |
@@ -511,7 +511,7 @@ búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva
 | `foundStatus` | alguien aceptó | `key`, `accepted`, `of` |
 | `requeued` | volvió a la cola **con su tiempo de espera** | `reason` (`other_not_accepted`, `latency`, `link_failed`, `no_show`, `select_abort`, `select_stall`, `server_busy`), `since`, `waitS` |
 | `dropped` | su búsqueda terminó | `reason`: `cancelled`, `not_accepted`, `partner_not_accepted`, `party_left`, `partner_left`, `gone`, `partner_gone` |
-| `matched` | aceptaron los 4 | `key`, `url:"/v1/match/<ID>"`, `pass` (32 hex, **un solo uso**), `slot`, `team`, `mode`, `nm`, `rules`, `maxFights` |
+| `matched` | aceptaron los 4 | `key`, `url:"/v1/match/<ID>"`, `pass` (32 hex, **un solo uso**), `slot`, `team`, `mode`, `nm`, `rules`, `maxFights` (**solo en ranked**: entero; en quick la clave **no está**) |
 | `error` | rechazo | `code`, `fatal:false` cuando el socket sigue abierto: `bad_search`, `search_rate` (+`retryInMs`), `already_searching`, `not_searching`, `not_leader`, `party_incomplete`, `party_version`, `ranked_off`, `quick_off`, `ranked_needs_account`, `ranked_unavailable`, `cooldown` (+`untilS`, `who:"self"\|"partner"`), `group_rank_gap` (+`letters`), `no_such_found`, `party_already`, `no_such_party`, `no_party`, `bad_party`, `unknown_type`, `already_hello`. Fatales (y se cierra): los del `hello` de una sala (`bad_session`, `banned`, `version_too_old`, `maintenance`, `backend_unavailable`...), `hello_first`, `hello_timeout`, `rate_limited`, `too_big`, `bad_message` |
 
 ### Colas y reglas (decisiones del dueño, 2026-11-27)
@@ -545,18 +545,23 @@ búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva
 
 ### La sala del emparejador (Match "mm:<ID>")
 Al aceptar los 4, el Hub crea la sala con todo fijado por el servidor: las 4 cuentas, slots (equipo 0 = slots 0 y 1,
-equipo 1 = 2 y 3; el líder del grupo, o el de más puntos, primero), modo, reglas, tope de conexión, `maxFights` y el hash
-de un pase por copia. Después es el protocolo de siempre (`ready`, `start`, `punch`, `links`, `route`, `fight`, `result`,
+equipo 1 = 2 y 3; el líder del grupo, o el de más puntos, primero), modo, reglas, tope de conexión, `maxFights` (solo ranked) y el
+hash de un pase por copia. Después es el protocolo de siempre (`ready`, `start`, `punch`, `links`, `route`, `fight`, `result`,
 `leave`) con estas diferencias:
 - `hello {p:1, pass, game, caps?}` en lugar de `token`. El pase se gasta al entrar (`pass_used` si se repite,
   `bad_pass` si no existe, `pass_required` sin pase). Para volver tras un corte: `resume` (el `rejoin` de `welcome`), como
   siempre. No llama a `verify-session` ni espera al backend.
-- `welcome`, `start` y `session` llevan `mm:{mode, nm, rules, teams:[0,0,1,1], maxFights, fightsDone, nicks}` y
+- `welcome`, `start` y `session` llevan `mm:{mode, nm, rules, teams:[0,0,1,1], maxFights (solo ranked), fightsDone, nicks}` y
   `cfg` = las reglas del servidor (`rules`: `newMechanics`, `revive`, `fusion`, `fusionSec` 30, `fusionBuffs`,
   `twoVsOneBuffs`, `timeSec` 360). El `cfg` del `ready` del slot 0 se ignora. El juego tiene que usar estas reglas y, si la
   palabra de la malla no coincide, mandar `result.r.desync = true`.
-- `fight`: los equipos tienen que ser los del servidor (`error bad_fight detail:"teams"`) y `n ≤ maxFights` (3; si no,
-  `error fight_limit`).
+- **`maxFights` (W1d, contrato con el juego)**: en **ranked** es un entero (3: la primera + 2 revanchas); en **quick** la
+  clave está **AUSENTE** (no `0`, no `null`) en `matched`, `welcome.mm`, `start.mm` y `session.mm`: quick no tiene tope
+  (revanchas ilimitadas, no hay puntos). El juego: si `maxFights` no está, no hay tope; si está, al terminar la pelea
+  número `maxFights` no ofrece revancha ni selección de personaje, solo volver al menú online.
+- `fight`: los equipos tienen que ser los del servidor (`error bad_fight detail:"teams"`) y, **solo en ranked**,
+  `n ≤ maxFights` (3; si no, `error fight_limit`). En quick no hay tope. El backend tampoco deja existir una 4.ª pelea
+  ranked de la misma sesión (si llegara, contesta `skippedReason:"fight_limit"` y no suma nada).
 - Resultado (`fightDone.status`): `ok` solo si las copias que coinciden incluyen **los dos equipos**. Dos copias del mismo
   equipo **no** alcanzan (`single_team`, sin ganador), salvo que el servidor haya visto irse a los 2 del otro equipo y el
   resultado diga que ganó el equipo que quedó. Equipos del resultado distintos de los del servidor = `mismatch`.

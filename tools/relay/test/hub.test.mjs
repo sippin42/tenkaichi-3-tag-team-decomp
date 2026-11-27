@@ -68,11 +68,13 @@ test("W1 room: pass enters once (reuse refused), start carries the server's rule
     assert.ok(mi.players.every((p) => p.exit === undefined), "nobody left");
 });
 
-test("W1 room: at most 3 fights (the Worker's cap, not the game's); quick match reported as casual / quick without points", async () => {
+test("W1d ranked room: at most 3 fights (the Worker's cap, not the game's); maxFights 3 in matched, start and session", async () => {
     const h = mmSetup();
-    const ws = await fourSearching(h, "quick");
+    const ws = await fourSearching(h, "ranked");
     await h.acceptAll(ws);
+    assert.ok(ws.every((w) => w.last("matched").maxFights === 3), "matched carries the ranked cap");
     const mws = await h.enterAll(ws);
+    assert.ok(mws.every((w) => w.last("start").mm.maxFights === 3), "start carries the ranked cap");
     await h.links(mws);
     for (let n = 1; n <= 3; n++) {
         await h.rmsg(mws[0], h.fight(n));
@@ -83,7 +85,36 @@ test("W1 room: at most 3 fights (the Worker's cap, not the game's); quick match 
     assert.deepEqual([mws[0].last("error").code, mws[0].last("error").max], ["fight_limit", 3]);
     await h.advance(1000);
     const mi = h.ingest("/tagteam/ingest/match").map((x) => x.body);
-    assert.equal(mi.length, 3);
+    assert.equal(mi.length, 3, "the 4th ranked fight never reaches the backend");
+    assert.ok(mi.every((b) => b.mode === "ranked"));
+});
+
+test("W1d quick room: no fight cap (unlimited rematches), the maxFights field is ABSENT (not 0, not null) in matched, start and session; reported as casual / quick without points", async () => {
+    const h = mmSetup();
+    const ws = await fourSearching(h, "quick");
+    await h.acceptAll(ws);
+    for (const w of ws) {
+        const m = w.last("matched");
+        assert.equal(m.mode, "quick");
+        assert.equal(Object.prototype.hasOwnProperty.call(m, "maxFights"), false, "matched: no maxFights key in quick");
+    }
+    const mws = await h.enterAll(ws);
+    await h.links(mws);
+    const N = 6;
+    for (let n = 1; n <= N; n++) {
+        await h.rmsg(mws[0], h.fight(n));
+        for (const w of mws) await h.rmsg(w, h.result(n, n % 2));
+        assert.equal(mws[0].last("fightDone").n, n, `quick fight ${n} accepted`);
+    }
+    assert.ok(mws.every((w) => w.all("error").every((e) => e.code !== "fight_limit")), "no fight_limit in quick");
+    // every mm block a copy got (welcome / start / session): no maxFights key at all
+    const blocks = mws.flatMap((w) => w.sent.filter((x) => x && x.mm).map((x) => x.mm));
+    assert.ok(blocks.length >= 4, "the copies got mm blocks");
+    assert.ok(blocks.every((b) => b.mode === "quick" && !Object.prototype.hasOwnProperty.call(b, "maxFights")), "mm block: no maxFights key in quick");
+    assert.ok(!mws.some((w) => JSON.stringify(w.sent).includes("maxFights")), "the word maxFights never reaches a quick copy from the room");
+    await h.advance(1000);
+    const mi = h.ingest("/tagteam/ingest/match").map((x) => x.body);
+    assert.equal(mi.length, N);
     assert.ok(mi.every((b) => b.mode === "casual" && b.casualKind === "quick"));
     assert.ok(mi.every((b) => b.sessionId === undefined && b.fightIndex === undefined), "a backend without the matchmaker routes never gets the B8 fields");
 });
