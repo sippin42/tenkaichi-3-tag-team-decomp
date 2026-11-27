@@ -2846,6 +2846,77 @@ static u64 sV4SelPauseWas V4_HOST; /* the battle work's pause bit before */
 static void *sV4SelWas[6] V4_HOST; /* the modules' pointers before */
 static s32 sV4SelStretch V4_HOST;  /* (testing, BT3_SEL_V2_STRETCH=1: the 3D drawn as the prototype draws it in widescreen) */
 
+/* (part viewfix) THE LIGHT'S TEXTURE FILE IS VIEW 2'S OWN COPY. BtlObj_Init's BtlObjLight_Init takes the light's texture
+   file inside common file 2 (gCommonRes->data[0], in the GAME'S HEAP) and relocates it IN PLACE (Res_RelocateOffsets
+   writes its entry pointer, header + 0x10, and each entry's pixel / CLUT pointers): bytes of the game's state that a boot
+   which has had no fight yet holds unrelocated (the entry pointer 0). A rollback to a blank saved before View 2 started
+   (the session of 4 copies with rollback: a late input right after the select opens or after a SELECT to View 2) put
+   those bytes back, View 2 (its light block in the port's view region) still pointed at the file, and its next drawing
+   read the entry table at 0: 0xC0000005 reading 0 in TexFile_UploadOne <- BtlObjDraw_Draw (BtlObjLight_FindRes0) <-
+   Port_View4SelDraw (the user, 2026-11-27, 4 players over the internet: "justo antes de entrar al selector" and "al querer
+   cambiar la vista"). Now the bytes the relocation would write are kept before BtlObj_Init, the relocated header and
+   entries are copied to this host buffer (the light block points there; the pixels and CLUTs it points at are the file's
+   own, never written), and the game's heap gets its bytes back: View 2 leaves nothing of the light in the game's state,
+   as a copy showing View 1. A file larger than the buffer keeps the old way (a line says so). */
+#define V4_LIGHT_ENTS 16
+static u8 sV4SelLight[0x20 + V4_LIGHT_ENTS * 0x40] V4_HOST __attribute__((aligned(16)));
+static u8 sV4SelLightWas[0x20 + V4_LIGHT_ENTS * 0x40] V4_HOST __attribute__((aligned(16)));
+static u32 sV4SelLightAt V4_HOST, sV4SelLightEnt V4_HOST, sV4SelLightN V4_HOST;
+extern u8 *Port_V4Light(void) __asm__("BtlObjLight_Get");
+
+/* Before BtlObj_Init: the light file's header and entries as the game's heap holds them. */
+static void V4_LightKeep(void) {
+    u32 d0 = gCommonRes != NULL ? *(u32 *)((u8 *)gCommonRes + 4) : 0, lf, n;
+
+    sV4SelLightAt = 0;
+    if (d0 == 0) {
+        return;
+    }
+    lf = d0 + ((((u32 *)d0)[1] >> 2) << 2); /* (as BtlObjLight_Init) */
+    n = ((u32 *)lf)[0];
+    if (n == 0 || n > V4_LIGHT_ENTS) {
+        printf("bt3: selv2: the light's texture file has %u textures (room for %d): relocated in the game's heap as before%c",
+               (unsigned)n, V4_LIGHT_ENTS, 10);
+        return;
+    }
+    sV4SelLightAt = lf;
+    sV4SelLightEnt = lf + ((u32 *)lf)[1] * 4;
+    sV4SelLightN = n;
+    memcpy(sV4SelLightWas, (void *)lf, 0x14);
+    memcpy(sV4SelLightWas + 0x20, (void *)sV4SelLightEnt, n * 0x40);
+}
+
+/* After BtlObj_Init: the relocated file to View 2's copy, the light block pointed there, the game's bytes back. */
+static void V4_LightOwn(void) {
+    u8 *light = Port_V4Light();
+
+    if (sV4SelLightAt == 0 || *(u32 *)(light + 0x30) != sV4SelLightAt) {
+        return;
+    }
+    memcpy(sV4SelLight, (void *)sV4SelLightAt, 0x14);
+    memcpy(sV4SelLight + 0x20, (void *)sV4SelLightEnt, sV4SelLightN * 0x40);
+    *(u32 *)(sV4SelLight + 0x10) = (u32)(sV4SelLight + 0x20);
+    *(u32 *)(light + 0x30) = (u32)sV4SelLight;
+    memcpy((void *)sV4SelLightEnt, sV4SelLightWas + 0x20, sV4SelLightN * 0x40);
+    memcpy((void *)sV4SelLightAt, sV4SelLightWas, 0x14);
+}
+
+/* (part viewfix, defence) The light's file can be drawn from: its entry table is there. Otherwise the 3D of that frame is
+   not drawn (the 2D is), with one line, instead of the crash. */
+static s32 V4_LightOk(void) {
+    static s32 said V4_HOST;
+    u32 lf = sV4gObjWork != NULL ? *(u32 *)(Port_V4Light() + 0x30) : 0;
+
+    if (lf != 0 && ((u32 *)lf)[4] != 0) {
+        return 1;
+    }
+    if (!said) {
+        said = 1;
+        printf("bt3: selv2: the light's texture file is not there (%08x): the models are not drawn this frame%c", (unsigned)lf, 10);
+    }
+    return 0;
+}
+
 /* 1 = started. `me` = this copy's slot (my model in front of my team, turned by my right stick; my partner dimmed). */
 static s32 V4_SelBegin(s32 me, s32 trace) {
     u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
@@ -2879,7 +2950,9 @@ static s32 V4_SelBegin(s32 me, s32 trace) {
     sV4SelWas[5] = (void *)gBtlStage;
     *flags &= ~(u64)0x100; /* (as ChrView_Init) */
     gPortHeapToView = 1;
+    V4_LightKeep(); /* (part viewfix) */
     BtlObj_Init(0);
+    V4_LightOwn();
     BtlObj_SetUnk44FC4(1.0f);
     OrbitCam_Init();
     *res = sV4SelStage;
@@ -3037,7 +3110,7 @@ static void V4_SelFrame(f32 turn) {
    sides): the page keeps its shape, so the 4:3 projection stays. */
 static void V4_SelDraw(void) {
     s32 was = gPortMenuMode;
-    if (!sV4Sel) {
+    if (!sV4Sel || !V4_LightOk()) {
         return;
     }
     if (!sV4SelStretch && Port_IsWide() && !Port_Menus43()) {
