@@ -126,6 +126,20 @@ typedef struct BtlMenuWork {
     /* 0x20 */ BtlMenuList list[2];
 } BtlMenuWork; /* size 0x120 */
 
+#ifdef PORT
+/* (part G-T2) One line of letters of BtlMenu_PortDrawBox (hud_0_b.c): where (512 x 448 screen), how aligned (0 left,
+   1 centre, 2 right), its colour (0..255) and scale. */
+typedef struct BtlPortText {
+    u16 *text;
+    s32 x, y, align;
+    u8 r, g, b;
+    f32 scale;
+} BtlPortText;
+void BtlMenu_PortDrawBox(s32 x0, s32 y0, s32 x1, s32 y1, const BtlPortText *t, s32 n);
+s32 BtlMenu_PortTextWidth(u16 *text, f32 scale);
+s32 BtlMenu_PortHasGlyph(u16 ch);
+#endif
+
 /* hud_0.c */
 void BtlGame_Draw(void);
 s32 BtlGame_IsFighting(void);

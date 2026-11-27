@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "labels_version": 3,
+  "translation_version": 1,
+  "labels_count": 42,
+  "locale": "es",
+  "name": "Español",
+  "order": 2,
+  "labels": {
+    "tbo/0b07d123": {
+      "original": "%s (you)",
+      "text": "%s (vos)",
+      "note": "end-of-fight awards (online 2 vs 2): this player's own name (%s: the nick; keep it)"
+    },
+    "tbo/760ebb6a": {
+      "original": "Left the match",
+      "text": "Se fue de la partida",
+      "note": "end-of-fight awards (online 2 vs 2): in place of the award of a player who left"
+    },
+    "tbo/8d6bfa5c": {
+      "original": "Highlights",
+      "text": "Destacados",
+      "note": "end-of-fight awards (online 2 vs 2): after the L1 / R1 buttons: the other view (the awards / the end menu)"
+    },
+    "tbo/00c6075a": {
+      "original": "Menu",
+      "text": "Menú",
+      "note": "end-of-fight awards (online 2 vs 2): after the L1 / R1 buttons: the other view (the awards / the end menu)"
+    },
+    "tbo/2b023daf": {
+      "original": "Counter Master",
+      "text": "Maestro de la contra",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/51e5ff3d": {
+      "original": "Untouchable",
+      "text": "Intocable",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/37c74638": {
+      "original": "Low Battery",
+      "text": "Batería baja",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/e2215c8c": {
+      "original": "Phoenix",
+      "text": "Fénix",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/9db2bf05": {
+      "original": "Finisher",
+      "text": "Rematador",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/314d6c59": {
+      "original": "Best Partner",
+      "text": "Mejor compañero",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/46b5bd8e": {
+      "original": "Good Samaritan",
+      "text": "Samaritano",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/d101e1c1": {
+      "original": "Shapeshifter",
+      "text": "Metamorfo",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/1dfb7570": {
+      "original": "Ghost",
+      "text": "Fantasma",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/2a10a2ba": {
+      "original": "Sticky",
+      "text": "Pegajoso",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/fba80a18": {
+      "original": "Showman",
+      "text": "Showman",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/57718c28": {
+      "original": "Monkey",
+      "text": "Mono",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/4409253b": {
+      "original": "Steamroller",
+      "text": "Aplanadora",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/de1e9d59": {
+      "original": "Charger",
+      "text": "Cargador",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/5d6960c3": {
+      "original": "Human Shield",
+      "text": "Escudo humano",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/bc45e956": {
+      "original": "Sniper",
+      "text": "Francotirador",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/423b7cb8": {
+      "original": "Machine Gun",
+      "text": "Ametralladora",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/795683ab": {
+      "original": "Super King",
+      "text": "Rey de los supers",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/b854f3ff": {
+      "original": "Punching Bag",
+      "text": "Imán de golpes",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
+    },
+    "tbo/ff82c84a": {
+      "original": "The one who landed the most Z-Counters",
+      "text": "El que más Contra Z hizo",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/7f491ff8": {
+      "original": "The one who barely got hit",
+      "text": "El que casi no recibió golpes",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/cacfbb14": {
+      "original": "The one who ran out of ki the most",
+      "text": "El que más veces se quedó sin ki",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/9d5d4e3a": {
+      "original": "Came back to life and won",
+      "text": "Revivió y ganó",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/3a2ecd24": {
+      "original": "The one who finished off the most rivals",
+      "text": "El que más rivales remató",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/75be9d4a": {
+      "original": "The one who helped his partner the most",
+      "text": "El que más ayudó a su compañero",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/8c2d85dd": {
+      "original": "The one who revived his partner",
+      "text": "El que revivió a su compañero",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/cdbb2f8d": {
+      "original": "The one who transformed the most",
+      "text": "El que más se transformó",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/bbfe3020": {
+      "original": "The one who vanished the most",
+      "text": "El que más se esfumó",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/b59d4ff0": {
+      "original": "The one who stuck closest to his rival",
+      "text": "El que más se pegó al rival",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/bf24b8a8": {
+      "original": "The one who threw an Ultimate",
+      "text": "El que tiró un Ultimate",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/a6ccab19": {
+      "original": "The one who grabbed the most",
+      "text": "El que más agarres hizo",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/3455f201": {
+      "original": "The one who dealt the most damage",
+      "text": "El que más daño hizo",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/4bc5af45": {
+      "original": "The one who reached Sparking the most",
+      "text": "El que más veces llegó a Sparking",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/4d3d86e2": {
+      "original": "The one who guarded the most",
+      "text": "El que más se cubrió",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/7bf39852": {
+      "original": "The one who shot the most from afar",
+      "text": "El que más disparó de lejos",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/565be8a9": {
+      "original": "The one who fired the most ki blasts",
+      "text": "El que más ki blasts tiró",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/b9aa8433": {
+      "original": "The one who used the most supers",
+      "text": "El que más supers usó",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/060a0813": {
+      "original": "The one who took the most hits",
+      "text": "El que más golpes recibió",
+      "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    }
+  }
+}

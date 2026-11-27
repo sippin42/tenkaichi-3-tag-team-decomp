@@ -38,7 +38,8 @@
  *    menu or matchmaking yet, so it ends the program (a clear line in its log says so): the online menu plugs in there.
  *  - Group search (a group of two: leader and partner, ONLINE_DECISIONS.md): when the leader of a group takes Find
  *    Another Match, his partner's menu would show "Ready" / "Cancel". STUB: the lobby that knows the groups does not exist
- *    yet; NE_GROUP_* is kept apart and never entered (sNE.group stays 0).
+ *    yet; NE_GROUP_* is kept apart and never entered. (part G-T2: its word, never set, now holds the players' views,
+ *    sNE.view below; a group search will need a word of its own.)
  *  - Square: friend request to the partner. Hidden (the user: "si no se puede pedir amistad ... NO aparece"): no accounts
  *    exist yet, so it is never possible; Port side hook: PortNetEnd_FriendPossible.
  */
@@ -60,16 +61,45 @@ enum { NE_GROUP_NONE, NE_GROUP_READY, NE_GROUP_CANCEL }; /* (stub, see above) */
 #define NE_SECONDS 30
 #define NE_FRAMES_PER_SECOND 30 /* (the end state runs once a fight frame: 2 blanks) */
 #define NE_SLOTS 4
+#define NE_AWARDS_SECONDS 6 /* (part G-T2) the awards are shown first, this long (TAGS_RECON.md section 4: 6 s) */
 
 /* Game state (the same on the four copies). */
 static struct {
     s32 init, on, frames, played, result;
     s32 cur[NE_SLOTS], pick[NE_SLOTS];
-    s32 group; /* (stub) */
+    s32 view; /* (part G-T2) 2 bits a slot: 0 auto (the awards for NE_AWARDS_SECONDS, then the menu), 1 the menu, 2 the awards */
 } sNE;
+
+/*
+ * (part G-T2, testing: the owner's launcher only) BT3_TEST_AWARDS_LOCAL=1: an OFFLINE fight (no session of 4, no 2-copy
+ * match) ends in this menu instead of the game's result menu, so the awards box (below) can be seen with one window and one
+ * pad after a fight against the CPU. This copy's player is slot 0; the other three never choose ("Choosing..."). Slot 0's
+ * choice ends it at once: Rematch = the game's Fight Again (0x8000), anything else (or the 30 s) = Return to Character
+ * Select (0x10). Unset (always, outside that launcher): nothing changes. Read once; the same answer on every blank.
+ */
+extern int Port_NetActive(void);
+static s32 sNeDemo __attribute__((section(".porthst"))) = -1;
+static s32 ne_demo(void) {
+    if (sNeDemo < 0) {
+        char *e = getenv("BT3_TEST_AWARDS_LOCAL");
+        sNeDemo = e != 0 && e[0] == '1' && e[1] == 0;
+    }
+    return sNeDemo && Port_NetMeshCopies() != NE_SLOTS && !Port_NetActive();
+}
+/* The end menu runs: the session of 4 (or the test above). */
+static s32 ne_mesh(void) {
+    return Port_NetMeshCopies() == NE_SLOTS || ne_demo();
+}
+/* This copy's player's slot. */
+static s32 ne_me(void) {
+    return ne_demo() ? 0 : Port_NetMe() & 3;
+}
 
 static s32 ne_gone(s32 k) {
     Pad *p = PAD_AT(k);
+    if (ne_demo()) {
+        return 0;
+    }
     return p->data[16] == 0x5A && p->data[17] == 0xA5; /* gs/net.c kGonePad */
 }
 
@@ -111,8 +141,15 @@ static s32 ne_stays(void) {
     return 1;
 }
 
+/* (part G-T2) Slot k is looking at the end-of-fight awards (not at the menu): game state, the same on every copy (the
+   view decides which buttons count). */
+static s32 ne_awards_shown(s32 k) {
+    s32 v = sNE.view >> (2 * k) & 3;
+    return v == 2 || (v == 0 && sNE.frames < NE_AWARDS_SECONDS * NE_FRAMES_PER_SECOND);
+}
+
 s32 PortNetEnd_On(void) {
-    return Port_NetMeshCopies() == NE_SLOTS && sNE.on;
+    return ne_mesh() && sNE.on;
 }
 
 /*
@@ -260,7 +297,7 @@ s32 PortNetEnd_Frame(void) {
     s32 k, stays, all, anySelect, count, me, silent;
     const s32 *list;
 
-    if (Port_NetMeshCopies() != NE_SLOTS) {
+    if (!ne_mesh()) {
         return 0;
     }
     if (!sNE.init) {
@@ -271,6 +308,7 @@ s32 PortNetEnd_Frame(void) {
         sNE.on = 1;
         sNE.frames = 0;
         sNE.result = 0;
+        sNE.view = 0;
         sNE.played++;
         for (k = 0; k < NE_SLOTS; k++) {
             sNE.cur[k] = 0;
@@ -302,7 +340,7 @@ s32 PortNetEnd_Frame(void) {
         }
     }
     stays = ne_stays();
-    me = Port_NetMe() & 3;
+    me = ne_me();
     silent = gPortSeSilent;
     for (k = 0; k < NE_SLOTS; k++) {
         Pad *p = PAD_AT(k);
@@ -314,6 +352,16 @@ s32 PortNetEnd_Frame(void) {
         if (!stays && (sNE.pick[k] == NE_REMATCH || sNE.pick[k] == NE_SELECT)) {
             sNE.pick[k] = NE_NONE; /* (somebody left: choose again between the two leaves) */
             sNE.cur[k] = 0;
+        }
+        if (press & (PADG_L1 | PADG_R1)) { /* (part G-T2) L1 / R1: this player switches between the awards and the menu */
+            sNE.view = (sNE.view & ~(3 << (2 * k))) | ((ne_awards_shown(k) ? 1 : 2) << (2 * k));
+            Snd_PlaySe(1, 0);
+            printf("bt3: netend: blank %u frame %d slot %d: L1 / R1, now %s%c", gPortVBlanks, (int)sNE.frames, (int)k,
+                   ne_awards_shown(k) ? "the awards" : "the menu", 10);
+            continue;
+        }
+        if (ne_awards_shown(k)) {
+            continue; /* (the menu's controls act only while it is shown) */
         }
         list = ne_items(stays, &count); /* (part 294b) */
         if (sNE.cur[k] >= count) {
@@ -348,6 +396,14 @@ s32 PortNetEnd_Frame(void) {
         if (sNE.frames == NE_SECONDS * NE_FRAMES_PER_SECOND) {
             printf("bt3: netend: time is up: everybody still here leaves for the online menu%c", 10);
         }
+    }
+    if (ne_demo() && sNE.pick[me] != NE_NONE) { /* (part G-T2, testing: BT3_TEST_AWARDS_LOCAL, above) */
+        sNE.result = sNE.pick[me] == NE_REMATCH ? 0x8000 : 0x10;
+        printf("bt3: netend: (BT3_TEST_AWARDS_LOCAL) frame %d: %s%c", (int)sNE.frames,
+               sNE.result == 0x8000 ? "fight again" : "return to character select", 10);
+        BattleResult_Set(BTL_RESULT_ABORT, sNE.result);
+        sNE.on = 0;
+        return 1;
     }
     stays = ne_stays();
     all = 1;
@@ -432,6 +488,367 @@ static void ne_line(s32 row, const char *a, const char *b) {
     ne_put(row, line);
 }
 
+/*
+ * (part G-T2) THE END-OF-FIGHT AWARDS ("etiquetas", decomp/tagteam_pc_port/TAGS_RECON.md "Parte G-T2"), the owner's design
+ * (2026-11-27): a view of its own IN THE END MENU'S PLACE AND SIZE (a box of the same battle menu engine), shown first for
+ * NE_AWARDS_SECONDS, then the menu as always; L1 / R1 switch between the two at any time (each player's view is game state,
+ * sNE.view: the menu's buttons count only while it is shown); the menu's header with the 30 s clock shows in both; a hint
+ * with the game's L1 / R1 pictures names the other view. The four players, this player's team first and his row marked,
+ * each with ONE award: its name and a short phrase ("Mono  El que más agarres hizo"), no numbers, no title: the first of
+ * port/src/bt3_tags.c's result (the rarest), which still computes up to the rules' maxPerPlayer, as the backend. Nicks are never translated; every other line goes through
+ * the online menus' translation file (Port_TrLine: port/translations/port/en.json, pending/es.json).
+ *
+ * Computed ONCE per fight, the first time the menu is drawn (the summary closed blanks before, out of the rollback's
+ * reach): host side only, from the summary's own text (Bt3MatchStats_Json) and the rules of PortNetEnd_AwardRules. A player
+ * who left the session (gone at that moment, or his fighter played by the CPU: the summary's cpu) gets none. Nothing here is
+ * the game's state; nothing of the game is written.
+ *
+ * EXTENSION POINT (the Worker's rules, a later part, C-T + G-T2b): PortNetEnd_SetAwardRules(rules) gives the rules the
+ * meeting point sent in its `start` message (gs/net_relay4.c, once a session, before its first fight: frozen for the
+ * session); NULL (or never called) = the build's default table gBt3TagRulesDefault (port/src/bt3_tags_table.c). Today
+ * nothing calls it. A rule whose id has no phrase below shows its id.
+ */
+#include "bt3_tags.h"
+extern int Bt3MatchStats_Ready(void);
+extern int Bt3MatchStats_Json(char *out, int size);
+extern int Bt3MatchStats_Fighter(int i, int *team, int *c0, int *cpu);
+extern const char *Bt3HudInfo_Name(int f);
+extern int Port_TrLine(const char *original, char *out, int size);
+extern int sprintf(char *dst, const char *fmt, ...);
+
+#define AW_ROWS 12  /* 4 players x (nick, award name, phrase) */
+#define AW_CH 72
+#define AW_LINES 20 /* the lines drawn: the header, per player a bullet, a nick, a name and a phrase, the hint */
+
+static const Bt3TagRules *sAwRules NE_HOST;
+static struct {
+    s32 key;  /* the fight (sNE.played) the awards are of; 0 none */
+    s32 n;
+    s32 slot[NE_SLOTS], left[NE_SLOTS];
+    Bt3TagSlot out[NE_SLOTS];
+} sAw NE_HOST;
+static char sAwJson[4096] NE_HOST;
+static u16 sAwText[AW_ROWS][AW_CH] NE_HOST;
+static u16 sAwBullet[2] NE_HOST;
+static u16 sAwHint[AW_CH] NE_HOST;
+static BtlPortText sAwLine[AW_LINES] NE_HOST;
+static s32 sAwSaid NE_HOST;
+
+void PortNetEnd_SetAwardRules(const Bt3TagRules *rules) {
+    sAwRules = rules;
+}
+
+const Bt3TagRules *PortNetEnd_AwardRules(void) {
+    return sAwRules != 0 ? sAwRules : &gBt3TagRulesDefault;
+}
+
+/* Each award's name (TAGS_RECON.md section 1, the web's too) and its short phrase, in English: the translation file's keys
+   (port/translations/port/en.json; the Spanish in pending/es.json). */
+static const struct {
+    const char *id, *name, *say;
+} kAwSay[] = {
+    {"contra", "Counter Master", "The one who landed the most Z-Counters"},
+    {"intocable", "Untouchable", "The one who barely got hit"},
+    {"bateria", "Low Battery", "The one who ran out of ki the most"},
+    {"fenix", "Phoenix", "Came back to life and won"},
+    {"rematador", "Finisher", "The one who finished off the most rivals"},
+    {"companero", "Best Partner", "The one who helped his partner the most"},
+    {"samaritano", "Good Samaritan", "The one who revived his partner"},
+    {"metamorfo", "Shapeshifter", "The one who transformed the most"},
+    {"fantasma", "Ghost", "The one who vanished the most"},
+    {"pegajoso", "Sticky", "The one who stuck closest to his rival"},
+    {"showman", "Showman", "The one who threw an Ultimate"},
+    {"mono", "Monkey", "The one who grabbed the most"},
+    {"aplanadora", "Steamroller", "The one who dealt the most damage"},
+    {"cargador", "Charger", "The one who reached Sparking the most"},
+    {"escudo", "Human Shield", "The one who guarded the most"},
+    {"francotirador", "Sniper", "The one who shot the most from afar"},
+    {"ametralladora", "Machine Gun", "The one who fired the most ki blasts"},
+    {"supers", "Super King", "The one who used the most supers"},
+    {"iman", "Punching Bag", "The one who took the most hits"},
+};
+
+static s32 aw_same(const char *a, const char *b) {
+    while (*a != 0 && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static const char *aw_tr(const char *english, char *buf, s32 size) {
+    return Port_TrLine(english, buf, size) ? buf : english;
+}
+
+/* UTF-8 into the font's 16-bit letters (as port/src/spec_menu.c put_text). */
+static void aw_put(u16 *dst, const char *s) {
+    const unsigned char *p = (const unsigned char *)s;
+    s32 n = 0;
+    while (*p && n < AW_CH - 1) {
+        unsigned c = *p++;
+        if (c >= 0xC0 && c < 0xE0 && *p) {
+            c = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+        } else if (c >= 0xE0 && c < 0xF0 && p[0] && p[1]) {
+            c = ((c & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F);
+            p += 2;
+        }
+        dst[n++] = (u16)(c == '<' ? '(' : c == '>' ? ')' : c);
+    }
+    dst[n] = 0;
+}
+
+/* The awards of this fight's summary, once per fight (see above). */
+static void aw_compute(void) {
+    Bt3TagPlayer pl[NE_SLOTS];
+    s32 k, len, n = 0, team, c0, cpu;
+    const Bt3TagRules *r = PortNetEnd_AwardRules();
+    if (sAw.key == sNE.played || Bt3MatchStats_Ready() == 0) {
+        return;
+    }
+    len = Bt3MatchStats_Json(sAwJson, sizeof sAwJson);
+    if (len < 0) {
+        return;
+    }
+    for (k = 0; k < NE_SLOTS; k++) {
+        if (Bt3MatchStats_Fighter(k, &team, &c0, &cpu)) {
+            sAw.slot[n] = k;
+            sAw.left[n] = ne_gone(k) || cpu > 0;
+            pl[n].slot = k;
+            pl[n].left = sAw.left[n];
+            n++;
+        }
+    }
+    sAw.n = Bt3Tags_Evaluate(r, sAwJson, len, pl, n, sAw.out);
+    sAw.key = sNE.played;
+    for (k = 0; k < sAw.n; k++) {
+        char line[300];
+        s32 a, at = sprintf(line, "bt3: awards box: fight %d (rules v%d): slot %d%s:", (int)sNE.played, r->version, (int)sAw.slot[k],
+                            sAw.left[k] ? " (left: none)" : "");
+        for (a = 0; a < sAw.out[k].nAwards && at < 240; a++) {
+            at += sprintf(line + at, " %s %d", r->tags[sAw.out[k].awards[a].rule].id, (int)sAw.out[k].awards[a].value);
+        }
+        if (sAw.out[k].nAwards == 0) {
+            at += sprintf(line + at, " -");
+        }
+        if (!sAw.left[k] && sAw.out[k].nAwards > 0) {
+            sprintf(line + at, " (shown: %s)", r->tags[sAw.out[k].awards[0].rule].id);
+        }
+        printf("%s%c", line, 10);
+    }
+}
+
+/* The first letter of `cands` the menu's font has (the bullet, the dash of "no award"), else `last`. */
+static u16 aw_glyph(const u16 *cands, s32 n, u16 last) {
+    s32 i;
+    for (i = 0; i < n; i++) {
+        if (BtlMenu_PortHasGlyph(cands[i])) {
+            return cands[i];
+        }
+    }
+    return last;
+}
+
+/* The L1 / R1 hint: the game's own button pictures (the font's "<PAD=...>" tag, fullwidth letters as the skill list's)
+   and the name of the other view. */
+static void aw_hint(u16 *dst, s32 toAwards) {
+    static const u16 kIcons[] = {'<', 'P', 'A', 'D', '=', 0xFF2C, 0xFF11, '>', '<', 'P', 'A', 'D', '=', 0xFF32, 0xFF11, '>', ' ', 0};
+    char tr[200];
+    s32 n = 0;
+    while (kIcons[n] != 0) {
+        dst[n] = kIcons[n];
+        n++;
+    }
+    aw_put(dst + n, aw_tr(toAwards ? "Highlights" : "Menu", tr, sizeof tr));
+}
+
+/* (part G-T2) The awards, in the end menu's own place and size: its box (x0, y0, w, h), its header row (the time left, as
+   the menu has it: `head`), the four players, and the L1 / R1 hint at the foot. */
+static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
+    static const u16 kBullet[3] = {0x25CF, 0x25A0, 0x2022}, kDash[2] = {0x2014, 0x2013};
+    const Bt3TagRules *r = PortNetEnd_AwardRules();
+    s32 order[NE_SLOTS], no = 0, i, j, t, nl = 0, gapAt = -1, myTeam, teams[2], padX, padY, bulletW = 0, nameW[NE_SLOTS];
+    s32 split = 0, top, lines;
+    f32 s, menuScale, pitch;
+    char tr[200], line[260];
+
+    aw_compute();
+    menuScale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
+    padX = gPauseMenuVersus.padX;
+    padY = gPauseMenuVersus.padY;
+    if (sAw.key == sNE.played) {
+        myTeam = Bt3TagTeam_Team(me);
+        myTeam = myTeam == 0 || myTeam == 1 ? myTeam : (me & 1);
+        teams[0] = myTeam;
+        teams[1] = 1 - myTeam;
+        for (j = 0; j < sAw.n; j++) { /* the players: me, my team, then the other team */
+            if (sAw.slot[j] == me) {
+                order[no++] = j;
+            }
+        }
+        for (t = 0; t < 2; t++) {
+            for (j = 0; j < sAw.n; j++) {
+                if (sAw.slot[j] != me && Bt3TagTeam_Team(sAw.slot[j]) == teams[t] && no < NE_SLOTS) {
+                    order[no++] = j;
+                }
+            }
+        }
+    }
+    sAwBullet[0] = aw_glyph(kBullet, 3, '*');
+    sAwBullet[1] = 0;
+    /* the letters: per player [3i] his nick, [3i + 1] his award's name, [3i + 2] its phrase */
+    for (i = 0; i < no; i++) {
+        const char *nick = Bt3HudInfo_Name(sAw.slot[order[i]]);
+        char def[4];
+        u16 *name = sAwText[3 * i + 1], *say = sAwText[3 * i + 2];
+        j = order[i];
+        if (gapAt < 0 && i > 0 && Bt3TagTeam_Team(sAw.slot[j]) == teams[1]) {
+            gapAt = i;
+        }
+        if (nick == 0 || nick[0] == 0) { /* (no name known: P1..P4, the end menu's own) */
+            def[0] = 'P';
+            def[1] = (char)('1' + sAw.slot[j]);
+            def[2] = 0;
+            nick = def;
+        }
+        if (sAw.slot[j] == me) {
+            sprintf(line, aw_tr("%s (you)", tr, sizeof tr), nick);
+        } else {
+            sprintf(line, "%s", nick);
+        }
+        aw_put(sAwText[3 * i], line);
+        name[0] = say[0] = 0;
+        if (sAw.left[j]) {
+            aw_put(say, aw_tr("Left the match", tr, sizeof tr));
+        } else if (sAw.out[j].nAwards == 0) {
+            say[0] = aw_glyph(kDash, 2, '-');
+            say[1] = 0;
+        } else {
+            const char *id = r->tags[sAw.out[j].awards[0].rule].id; /* (the rarest: bt3_tags.c's order) */
+            s32 q;
+            for (q = 0; q < (s32)(sizeof kAwSay / sizeof kAwSay[0]) && !aw_same(kAwSay[q].id, id); q++) {
+            }
+            if (q < (s32)(sizeof kAwSay / sizeof kAwSay[0])) {
+                aw_put(name, aw_tr(kAwSay[q].name, tr, sizeof tr));
+                aw_put(say, aw_tr(kAwSay[q].say, tr, sizeof tr));
+            } else {
+                aw_put(name, id);
+            }
+        }
+    }
+    aw_hint(sAwHint, 0);
+    /* the scale: the largest (0.8 of the menu's down to 0.5) at which each player's award name and phrase fit on one row
+       (else the phrase goes on a row of its own) and every row fits the box's height (the header keeps the menu's row) */
+    for (s = menuScale * 0.8f;; s -= 0.05f) {
+        s32 inner = w - 2 * padX, fits = 1;
+        bulletW = BtlMenu_PortTextWidth(sAwBullet, s) + (s32)(8 * s);
+        for (split = 0; split < 2; split++) {
+            fits = 1;
+            for (i = 0; i < no; i++) {
+                s32 wn = BtlMenu_PortTextWidth(sAwText[3 * i + 1], s), ws = BtlMenu_PortTextWidth(sAwText[3 * i + 2], s);
+                nameW[i] = wn;
+                if (bulletW + BtlMenu_PortTextWidth(sAwText[3 * i], s) > inner ||
+                    (!split && bulletW + wn + (wn > 0 ? (s32)(14 * s) : 0) + ws > inner) || (split && bulletW + (wn > ws ? wn : ws) > inner)) {
+                    fits = 0;
+                }
+            }
+            if (fits) {
+                break;
+            }
+        }
+        split = split > 1 ? 1 : split;
+        lines = no * (split ? 3 : 2) + 1; /* (+ the hint) */
+        pitch = 24 * s;
+        if ((fits && 42 + pitch * lines + (no - 1) * 8 * s + (gapAt > 0 ? 10 * s : 0) <= h - 2 * padY) || s < 0.55f) {
+            break;
+        }
+    }
+    top = y0 + padY;
+    {   /* the header: the menu's own row (its orange, centred, the time left) */
+        BtlPortText *L = &sAwLine[nl++];
+        L->text = head;
+        L->x = x0 + w / 2;
+        L->y = top + 0xE;
+        L->scale = menuScale;
+        L->align = 1;
+        L->r = 0xFF, L->g = 0xB0, L->b = 0x40;
+    }
+    for (i = 0; i < no && nl + 4 <= AW_LINES; i++) {
+        s32 y = top + 42 + (s32)(pitch * i * (split ? 3 : 2) + s * (8 * i + (gapAt > 0 && i >= gapAt ? 10 : 0))), tm, x = x0 + padX + bulletW;
+        BtlPortText *L;
+        j = order[i];
+        tm = Bt3TagTeam_Team(sAw.slot[j]);
+        L = &sAwLine[nl++]; /* the bullet, in the team's colour (A red, B blue) */
+        L->text = sAwBullet;
+        L->x = x0 + padX;
+        L->y = y;
+        L->scale = s;
+        L->align = 0;
+        if (tm == 1) {
+            L->r = 0x40, L->g = 0x9C, L->b = 0xFF;
+        } else {
+            L->r = 0xFF, L->g = 0x5A, L->b = 0x3C;
+        }
+        L = &sAwLine[nl++]; /* the nick: mine in the menu's cursor yellow, the others' white */
+        L->text = sAwText[3 * i];
+        L->x = x;
+        L->y = y;
+        L->scale = s;
+        L->align = 0;
+        if (sAw.slot[j] == me) {
+            L->r = 0xF4, L->g = 0xFF, L->b = 0x3F;
+        } else {
+            L->r = 0xFF, L->g = 0xFF, L->b = 0xFF;
+        }
+        L = &sAwLine[nl++]; /* the award's name, in the menu's orange */
+        L->text = sAwText[3 * i + 1];
+        L->x = x;
+        L->y = y + (s32)pitch;
+        L->scale = s;
+        L->align = 0;
+        L->r = 0xFF, L->g = 0xC8, L->b = 0x60;
+        L = &sAwLine[nl++]; /* its phrase, in the menu's blue (grey: none / left), right of the name or under it */
+        L->text = sAwText[3 * i + 2];
+        L->x = split || nameW[i] == 0 ? x : x + nameW[i] + (s32)(14 * s);
+        L->y = y + (s32)(pitch * (split && nameW[i] > 0 ? 2 : 1));
+        L->scale = s;
+        L->align = 0;
+        if (sAw.left[j] || sAw.out[j].nAwards == 0) {
+            L->r = 0x98, L->g = 0x98, L->b = 0x98;
+        } else {
+            L->r = 0x89, L->g = 0xC3, L->b = 0xE5;
+        }
+    }
+    if (nl < AW_LINES) { /* the hint, at the foot */
+        BtlPortText *L = &sAwLine[nl++];
+        L->text = sAwHint;
+        L->x = x0 + padX;
+        L->y = y0 + h - padY - (s32)(26 * s);
+        L->scale = s;
+        L->align = 0;
+        L->r = 0xD0, L->g = 0xD0, L->b = 0xD0;
+    }
+    if (sAwSaid != sNE.played && sAw.key == sNE.played) { /* (once a fight: the layout, for the tests' logs) */
+        sAwSaid = sNE.played;
+        printf("bt3: awards box: layout: the menu's box %d x %d at (%d, %d), scale %d/100 (menu %d/100), %s%c", (int)w, (int)h, (int)x0,
+               (int)y0, (int)(s * 100 + 0.5f), (int)(menuScale * 100 + 0.5f), split ? "name and phrase on two rows" : "name and phrase on one row", 10);
+    }
+    BtlMenu_PortDrawBox(x0, y0, x0 + w, y0 + h, sAwLine, nl);
+}
+
+/* (part G-T2) The hint under the end menu's box while the menu is shown: L1 / R1 and "Highlights" (no frame of its own). */
+static void ne_menu_hint(s32 x0, s32 y1) {
+    f32 s = (gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f) * 0.7f;
+    BtlPortText *L = &sAwLine[0];
+    aw_hint(sAwHint, 1);
+    L->text = sAwHint;
+    L->x = x0 + gPauseMenuVersus.padX;
+    L->y = y1 + 4;
+    L->scale = s;
+    L->align = 0;
+    L->r = 0xD0, L->g = 0xD0, L->b = 0xD0;
+    BtlMenu_PortDrawBox(0, 0, 0, 0, sAwLine, 1);
+}
+
 /* src/menu/port_tbo.c PortTbo_SpecDraw (Gfx_EndFrame, over every screen): the menu box, while the menu is up. */
 void PortNetEnd_Draw(void) {
     static const char *const kWho[4] = {"P1 (Team A leader): ", "P2 (Team B leader): ", "P3 (Team A partner): ", "P4 (Team B partner): "};
@@ -443,7 +860,7 @@ void PortNetEnd_Draw(void) {
         sNeCursorWas = -1;
         return;
     }
-    me = Port_NetMe() & 3;
+    me = ne_me();
     stays = ne_stays();
     secs = NE_SECONDS - sNE.frames / NE_FRAMES_PER_SECOND;
     secs = secs < 0 ? 0 : secs;
@@ -524,6 +941,7 @@ void PortNetEnd_Draw(void) {
     sNeMenu.cursor = 1 + sNE.cur[me];
     sNeMenu.open = -1;
     sNeMenu.state = BTL_MENU_STATE_ACTIVE;
+    sNeShown = 1; /* (part G-T2: before its size is measured: the engine reads its rows' letters through PortNetEnd_Text) */
     {
         s32 iw, ih;
         extern void BtlMenu_PortSize(BtlMenu *menu, s32 *w, s32 *h);
@@ -532,7 +950,15 @@ void PortNetEnd_Draw(void) {
         sNeMenu.h = (f32)ih;
     }
     sNeCursorWas = sNeMenu.cursor;
-    sNeShown = 1;
-    BtlMenu_PortDrawMenu(&sNeMenu);
+    {   /* (part G-T2) the awards in the menu's own place and size (BtlMenu_Draw: centred on the 512 x 448 screen), or the
+           menu as always with the L1 / R1 hint under it */
+        s32 w = (s32)sNeMenu.w, h = (s32)sNeMenu.h;
+        if (ne_awards_shown(me)) {
+            ne_awards_draw(me, (512 - w) >> 1, (448 - h) >> 1, w, h, sNeText[9]);
+        } else {
+            BtlMenu_PortDrawMenu(&sNeMenu);
+            ne_menu_hint((512 - w) >> 1, ((448 - h) >> 1) + h);
+        }
+    }
 }
 #endif

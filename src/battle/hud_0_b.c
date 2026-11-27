@@ -57,6 +57,10 @@ extern void Font_PushCursor(void);
 extern void Font_PopCursor(void);
 extern void Font_SetHome(s32 x, s32 y);
 extern void Font_SetScale(f32 scale);
+#ifdef PORT
+extern void Font_SetScaleXY(f32 x, f32 y);
+extern void Font_SetColor2RGBA(s32 r, s32 g, s32 b, s32 a);
+#endif
 extern void Font_SetSpacing(s32 x, s32 y);
 extern void Font_SetAlign(s32 align);
 extern void Font_SetShadowMode(s32 mode);
@@ -680,6 +684,70 @@ void BtlMenu_PortSize(BtlMenu *menu, s32 *w, s32 *h) {
     *w = BtlMenu_GetWidth(menu);
     *h = BtlMenu_GetHeight(menu);
     gBtlMenu->pad = pad;
+}
+
+/* (part G-T2) A box of the battle menu's engine (its frame, from its sprite sheet) from (x0, y0) to (x1, y1) of the 512 x
+   448 screen, with n lines of letters in the menu's font and shadow, each at its own place, alignment (0 left, 1 centre,
+   2 right), colour and scale: the end-of-fight awards box (src/menu/port_netend.c); x1 <= x0: no frame, the lines only.
+   Drawing only, as BtlMenu_PortDrawMenu. */
+void BtlMenu_PortDrawBox(s32 x0, s32 y0, s32 x1, s32 y1, const BtlPortText *t, s32 n) {
+    extern s32 gPortBtlMenuLive;
+    extern void Font_PrintAt(s32 x, s32 y, u16 *str);
+    u64 *pkt;
+    s32 first, i;
+
+    if (!gPortBtlMenuLive || gBtlMenu == NULL || Font_GetCmdCount() + n > 0x78 - 16) {
+        return; /* (the font's queue has room for 120 commands, Font_Init, and no check of its own) */
+    }
+    BtlMenu_UploadTex();
+    first = Font_GetCmdCount();
+    BtlMenu_BeginDraw(&pkt);
+    if (x1 > x0) {
+        BtlMenu_DrawFrame(&pkt, x0, x1, y0, y1, 0);
+    }
+    Font_PushStyle();
+    Font_PushCursor();
+    Font_SetSpacing(0, 0);
+    Font_SetScaleXY(1.0f, 1.0f);
+    Font_SetShadowMode(2);
+    Font_SetShadowColorRGBA(0, 0, 0, 0x40);
+    Font_SetShadowOffset(1, 2);
+    Font_SetColor2RGBA(0x80, 0x80, 0x80, 0x80); /* (the colour of the button pictures of a "<PAD=...>" tag) */
+    for (i = 0; i < n; i++) {
+        if (t[i].text == NULL || t[i].text[0] == 0) {
+            continue;
+        }
+        Font_SetScale(t[i].scale);
+        Font_SetAlign(t[i].align);
+        Font_SetColorRGBA(t[i].r, t[i].g, t[i].b, 0x80);
+        Font_PrintAt(t[i].x, t[i].y, t[i].text);
+    }
+    Font_PopCursor();
+    Font_PopStyle();
+    BtlMenu_EndDraw(&pkt);
+    Font_Flush(first);
+}
+
+/* (part G-T2) The width of a line in the menu's font at a scale (as BtlMenu_GetWidth measures an item), and whether the
+   font has a letter (0 when the battle's menu work does not exist). */
+s32 BtlMenu_PortTextWidth(u16 *text, f32 scale) {
+    extern s32 gPortBtlMenuLive;
+    s32 w;
+    if (!gPortBtlMenuLive || gBtlMenu == NULL || text == NULL) {
+        return 0;
+    }
+    Font_PushStyle(); /* (measured at the style's scale 1: what is left set when this runs is someone else's) */
+    Font_SetScale(1.0f);
+    Font_SetScaleXY(1.0f, 1.0f);
+    w = Font_GetWidth(text);
+    Font_PopStyle();
+    return (s32)(w * scale);
+}
+
+s32 BtlMenu_PortHasGlyph(u16 ch) {
+    extern s32 gPortBtlMenuLive;
+    extern void *Font_FindGlyph(u16 ch, void **slotOut);
+    return gPortBtlMenuLive && gBtlMenu != NULL && Font_FindGlyph(ch, NULL) != NULL;
 }
 
 /* (part 284) A session of 4's own pause menu (port/src/spec_menu.c), the player's alone: draws `menu` (its main box, or the

@@ -330,6 +330,174 @@
     "training/page_speed": {
       "original": "Replay speed",
       "text": "Replay speed"
+    },
+    "tbo/0b07d123": {
+      "original": "%s (you)",
+      "text": "%s (you)"
+    },
+    "tbo/760ebb6a": {
+      "original": "Left the match",
+      "text": "Left the match"
+    },
+    "tbo/8d6bfa5c": {
+      "original": "Highlights",
+      "text": "Highlights"
+    },
+    "tbo/00c6075a": {
+      "original": "Menu",
+      "text": "Menu"
+    },
+    "tbo/2b023daf": {
+      "original": "Counter Master",
+      "text": "Counter Master"
+    },
+    "tbo/51e5ff3d": {
+      "original": "Untouchable",
+      "text": "Untouchable"
+    },
+    "tbo/37c74638": {
+      "original": "Low Battery",
+      "text": "Low Battery"
+    },
+    "tbo/e2215c8c": {
+      "original": "Phoenix",
+      "text": "Phoenix"
+    },
+    "tbo/9db2bf05": {
+      "original": "Finisher",
+      "text": "Finisher"
+    },
+    "tbo/314d6c59": {
+      "original": "Best Partner",
+      "text": "Best Partner"
+    },
+    "tbo/46b5bd8e": {
+      "original": "Good Samaritan",
+      "text": "Good Samaritan"
+    },
+    "tbo/d101e1c1": {
+      "original": "Shapeshifter",
+      "text": "Shapeshifter"
+    },
+    "tbo/1dfb7570": {
+      "original": "Ghost",
+      "text": "Ghost"
+    },
+    "tbo/2a10a2ba": {
+      "original": "Sticky",
+      "text": "Sticky"
+    },
+    "tbo/fba80a18": {
+      "original": "Showman",
+      "text": "Showman"
+    },
+    "tbo/57718c28": {
+      "original": "Monkey",
+      "text": "Monkey"
+    },
+    "tbo/4409253b": {
+      "original": "Steamroller",
+      "text": "Steamroller"
+    },
+    "tbo/de1e9d59": {
+      "original": "Charger",
+      "text": "Charger"
+    },
+    "tbo/5d6960c3": {
+      "original": "Human Shield",
+      "text": "Human Shield"
+    },
+    "tbo/bc45e956": {
+      "original": "Sniper",
+      "text": "Sniper"
+    },
+    "tbo/423b7cb8": {
+      "original": "Machine Gun",
+      "text": "Machine Gun"
+    },
+    "tbo/795683ab": {
+      "original": "Super King",
+      "text": "Super King"
+    },
+    "tbo/b854f3ff": {
+      "original": "Punching Bag",
+      "text": "Punching Bag"
+    },
+    "tbo/ff82c84a": {
+      "original": "The one who landed the most Z-Counters",
+      "text": "The one who landed the most Z-Counters"
+    },
+    "tbo/7f491ff8": {
+      "original": "The one who barely got hit",
+      "text": "The one who barely got hit"
+    },
+    "tbo/cacfbb14": {
+      "original": "The one who ran out of ki the most",
+      "text": "The one who ran out of ki the most"
+    },
+    "tbo/9d5d4e3a": {
+      "original": "Came back to life and won",
+      "text": "Came back to life and won"
+    },
+    "tbo/3a2ecd24": {
+      "original": "The one who finished off the most rivals",
+      "text": "The one who finished off the most rivals"
+    },
+    "tbo/75be9d4a": {
+      "original": "The one who helped his partner the most",
+      "text": "The one who helped his partner the most"
+    },
+    "tbo/8c2d85dd": {
+      "original": "The one who revived his partner",
+      "text": "The one who revived his partner"
+    },
+    "tbo/cdbb2f8d": {
+      "original": "The one who transformed the most",
+      "text": "The one who transformed the most"
+    },
+    "tbo/bbfe3020": {
+      "original": "The one who vanished the most",
+      "text": "The one who vanished the most"
+    },
+    "tbo/b59d4ff0": {
+      "original": "The one who stuck closest to his rival",
+      "text": "The one who stuck closest to his rival"
+    },
+    "tbo/bf24b8a8": {
+      "original": "The one who threw an Ultimate",
+      "text": "The one who threw an Ultimate"
+    },
+    "tbo/a6ccab19": {
+      "original": "The one who grabbed the most",
+      "text": "The one who grabbed the most"
+    },
+    "tbo/3455f201": {
+      "original": "The one who dealt the most damage",
+      "text": "The one who dealt the most damage"
+    },
+    "tbo/4bc5af45": {
+      "original": "The one who reached Sparking the most",
+      "text": "The one who reached Sparking the most"
+    },
+    "tbo/4d3d86e2": {
+      "original": "The one who guarded the most",
+      "text": "The one who guarded the most"
+    },
+    "tbo/7bf39852": {
+      "original": "The one who shot the most from afar",
+      "text": "The one who shot the most from afar"
+    },
+    "tbo/565be8a9": {
+      "original": "The one who fired the most ki blasts",
+      "text": "The one who fired the most ki blasts"
+    },
+    "tbo/b9aa8433": {
+      "original": "The one who used the most supers",
+      "text": "The one who used the most supers"
+    },
+    "tbo/060a0813": {
+      "original": "The one who took the most hits",
+      "text": "The one who took the most hits"
     }
   }
 }
