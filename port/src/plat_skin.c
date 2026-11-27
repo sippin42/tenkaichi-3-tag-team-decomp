@@ -333,12 +333,86 @@ static void where(const Buf *b, size_t off, char *out, size_t n) {
     snprintf(out, n, "the bytes after the last entry (byte 0x%X)", (unsigned)off);
 }
 
+/* What each byte of the game's file `base` is to the check (A_NO: must stay; A_TEXTURE, A_TEX0, A_UV, A_FACE: drawn, may
+   change) into `allow` (base->n bytes, zeroed by the caller). NULL, or why the game's file cannot be read as a model. */
+static const char *drawn_mask(const Buf *base, uint8_t *allow, char *why, size_t whySize) {
+    size_t o, len;
+    uint32_t N, k;
+    const char *bad;
+
+    if (base->n < 0x80 || base->n > MODEL_MAX) {
+        return "the game's model file has an unexpected size";
+    }
+    N = rd32(base->d);
+    if (N < MESH_LAST + 1 || N > 4096 || (uint64_t)4 * (N + 2) > base->n) {
+        return "the game's file is not a character model";
+    }
+    for (k = 1; k <= N; k++) { /* the original's table, in order and inside the file (the skin's must be the same) */
+        if (!entry(base, k, &o, &len)) {
+            return "the game's file has an entry table this check does not know";
+        }
+    }
+    /* the body mesh: the header byte 0x4C, the TEX0 values and the s / t of every node record's mesh */
+    entry(base, BODY, &o, &len);
+    if (len != 0) {
+        const uint8_t *eb = base->d + o;
+        size_t rb;
+        int r, last = 0;
+        if (len < 0x70 || memcmp(eb, "pmdl", 4) != 0) {
+            return "the game's body mesh (entry 3) is not a model";
+        }
+        allow[o + 0x4C] = A_FACE;
+        rb = rd32(eb + 0x6C);
+        for (r = 0; r < 4096 && !last; r++) {
+            int32_t next;
+            if (rb < 0x70 || rb + 0x60 > len) {
+                return "the game's body mesh has a node record outside it";
+            }
+            next = (int32_t)rd32(eb + rb);
+            last = (rd32(eb + rb + 4) >> 16) != 0;
+            if (next > 0x60) {
+                if (rb + (size_t)next > len) {
+                    return "the game's body mesh has a node record past its end";
+                }
+                bad = mesh_allow(base->d, o + rb + 0x60, o + rb + (size_t)next, allow);
+                if (bad != NULL) {
+                    snprintf(why, whySize, "node record %d of the game's body mesh: %s", r, bad);
+                    return why;
+                }
+            } else if (!last && next != 0x40 && next != 0x60) {
+                return "the game's body mesh has a node record of unexpected length";
+            }
+            if (!last) {
+                rb += (size_t)next;
+            }
+        }
+        if (!last) {
+            return "the game's body mesh's node list does not end";
+        }
+    }
+    /* entries 4..0x11: textures whole, meshes by their TEX0 values and s / t */
+    for (k = MESH_FIRST; k <= MESH_LAST; k++) {
+        uint32_t c;
+        int64_t t, cl;
+        entry(base, k, &o, &len);
+        if (len == 0) {
+            continue;
+        }
+        if (tex_shape(base->d + o, len, &c, &t, &cl)) {
+            memset(allow + o, A_TEXTURE, len);
+        } else if (mesh_allow(base->d, o, o + len, allow) != NULL) {
+            memset(allow + o, A_NO, len); /* not a mesh this check reads: the original's byte for byte (the comparison below) */
+        }
+    }
+    return NULL;
+}
+
 /* The strict check of `skin` against the game's file `base`. NULL (and what it changes in `note`) or why it is refused. */
 static const char *skin_check(const Buf *base, const Buf *skin, char *note, size_t noteSize) {
     static char why[320];
     uint8_t *allow;
     size_t o, len, so, sl, i, tex = 0, uv = 0, diff = 0, texEntries = 0;
-    uint32_t N, k;
+    uint32_t k;
     const char *bad = NULL;
     int face = -1;
 
@@ -365,87 +439,29 @@ static const char *skin_check(const Buf *base, const Buf *skin, char *note, size
         }
         return why;
     }
-    N = rd32(base->d);
-    if (N < MESH_LAST + 1 || N > 4096 || (uint64_t)4 * (N + 2) > base->n) {
-        return "the game's file is not a character model";
-    }
-    for (k = 1; k <= N; k++) { /* the original's table, in order and inside the file (the skin's must be the same) */
-        if (!entry(base, k, &o, &len)) {
-            return "the game's file has an entry table this check does not know";
-        }
-    }
     allow = calloc(base->n, 1);
     if (allow == NULL) {
         return "out of memory";
     }
-
-    /* the body mesh: the header byte 0x4C, the TEX0 values and the s / t of every node record's mesh */
+    bad = drawn_mask(base, allow, why, sizeof(why));
+    if (bad != NULL) {
+        goto out;
+    }
     entry(base, BODY, &o, &len);
     if (len != 0) {
-        const uint8_t *eb = base->d + o;
-        size_t rb;
-        int r, last = 0;
-        if (len < 0x70 || memcmp(eb, "pmdl", 4) != 0) {
-            bad = "the game's body mesh (entry 3) is not a model";
-            goto out;
-        }
-        allow[o + 0x4C] = A_FACE;
-        rb = rd32(eb + 0x6C);
-        for (r = 0; r < 4096 && !last; r++) {
-            int32_t next;
-            if (rb < 0x70 || rb + 0x60 > len) {
-                bad = "the game's body mesh has a node record outside it";
-                goto out;
-            }
-            next = (int32_t)rd32(eb + rb);
-            last = (rd32(eb + rb + 4) >> 16) != 0;
-            if (next > 0x60) {
-                if (rb + (size_t)next > len) {
-                    bad = "the game's body mesh has a node record past its end";
-                    goto out;
-                }
-                bad = mesh_allow(base->d, o + rb + 0x60, o + rb + (size_t)next, allow);
-                if (bad != NULL) {
-                    snprintf(why, sizeof(why), "node record %d of the game's body mesh: %s", r, bad);
-                    bad = why;
-                    goto out;
-                }
-            } else if (!last && next != 0x40 && next != 0x60) {
-                bad = "the game's body mesh has a node record of unexpected length";
-                goto out;
-            }
-            if (!last) {
-                rb += (size_t)next;
-            }
-        }
-        if (!last) {
-            bad = "the game's body mesh's node list does not end";
-            goto out;
-        }
         face = skin->d[o + 0x4C];
     }
-
-    /* entries 4..0x11: textures whole, meshes by their TEX0 values and s / t */
+    /* a texture entry the skin changes must have the original's shape */
     for (k = MESH_FIRST; k <= MESH_LAST; k++) {
-        uint32_t c;
-        int64_t t, cl;
         entry(base, k, &o, &len);
-        if (len == 0) {
-            continue;
-        }
-        if (tex_shape(base->d + o, len, &c, &t, &cl)) {
-            if (memcmp(base->d + o, skin->d + o, len) != 0) {
-                const char *w = tex_fits(base->d + o, skin->d + o, len);
-                if (w != NULL) {
-                    snprintf(why, sizeof(why), "entry 0x%02X: %s", (unsigned)k, w);
-                    bad = why;
-                    goto out;
-                }
-                texEntries++;
+        if (len != 0 && allow[o] == A_TEXTURE && memcmp(base->d + o, skin->d + o, len) != 0) {
+            const char *w = tex_fits(base->d + o, skin->d + o, len);
+            if (w != NULL) {
+                snprintf(why, sizeof(why), "entry 0x%02X: %s", (unsigned)k, w);
+                bad = why;
+                goto out;
             }
-            memset(allow + o, A_TEXTURE, len);
-        } else if (mesh_allow(base->d, o, o + len, allow) != NULL) {
-            memset(allow + o, A_NO, len); /* not a mesh this check reads: the original's byte for byte (the comparison below) */
+            texEntries++;
         }
     }
 
@@ -500,6 +516,24 @@ static const char *skin_check(const Buf *base, const Buf *skin, char *note, size
 out:
     free(allow);
     return bad;
+}
+
+/* (part S1b, the skin tool: plat_skin_tool.c) The check and the map of drawn bytes, on bytes already in memory. */
+const char *Port_Skin_CheckBytes(const void *base, size_t baseSize, const void *skin, size_t skinSize, char *note, size_t noteSize) {
+    Buf b, s;
+    b.d = base;
+    b.n = baseSize;
+    s.d = skin;
+    s.n = skinSize;
+    return skin_check(&b, &s, note, noteSize);
+}
+
+const char *Port_Skin_DrawnMask(const void *base, size_t baseSize, unsigned char *mask, char *why, size_t whySize) {
+    Buf b;
+    b.d = base;
+    b.n = baseSize;
+    memset(mask, A_NO, baseSize);
+    return drawn_mask(&b, mask, why, whySize);
 }
 
 /* ===================================================================================================== the tables */
