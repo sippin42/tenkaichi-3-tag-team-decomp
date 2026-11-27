@@ -8,11 +8,13 @@ directo por UDP (o por TURN de Cloudflare). El punto de encuentro sirve para:
   golpes de perforación (T0);
 - decidir la ruta de cada uno de los 6 enlaces;
 - juntar los resultados y avisar al backend de BTLeague;
-- (parte C1, opcional) pasarle a cada copia lo que lleva puesto cada slot (cosméticos) y el Zeni que ganó en cada pelea.
+- (parte C1, opcional) pasarle a cada copia lo que lleva puesto cada slot (cosméticos) y el Zeni que ganó en cada pelea;
+- (parte W1, rutas nuevas) emparejar ranked y partida rápida (`/v1/hub`) y crear la sala de cada partida con todo fijado
+  por el servidor (`/v1/match/<ID>`, sección 10).
 
 Código: `src/worker.js` (rutas y límite por IP), `src/match.js` (la sesión), `src/backend.js`, `src/turn.js`, `src/util.js`,
-`src/cosmetics.js` (C1).
-Versión del protocolo: **`p: 1`** (C1 no la cambia: todo lo nuevo es opcional, ver sección 9).
+`src/cosmetics.js` (C1), `src/hub.js` + `src/mm.js` + `src/ranked_history.mjs` (W1).
+Versión del protocolo: **`p: 1`** (C1 y W1 no la cambian: todo lo nuevo es opcional, ver secciones 9 y 10).
 
 ## 1. Conexión
 
@@ -21,6 +23,7 @@ Versión del protocolo: **`p: 1`** (C1 no la cambia: todo lo nuevo es opcional, 
 | `GET /v1/session/new` (WebSocket) | crea un lobby con un código nuevo; quien conecta es el creador (slot 0) |
 | `GET /v1/session/<CÓDIGO>` (WebSocket) | se une al lobby, o vuelve a una sesión empezada; el código no distingue mayúsculas, ignora espacios y guiones |
 | `GET /v1/time` | `{"serverTime": <ms>}` (opcional) |
+| `GET /v1/hub`, `GET /v1/match/<ID>` | (W1) el emparejador y sus salas: sección 10 |
 
 - URL de producción: `wss://tagteam-relay.<subdominio>.workers.dev/v1/session/...`; en local:
   `ws://127.0.0.1:8787/v1/session/...`.
@@ -318,7 +321,8 @@ Qué protege:
 Qué NO protege:
 - La IP de un par en conexión directa: cualquier capturador la ve (recon sección 4).
 - Un jugador legítimo que manda un `result` falso: se detecta solo si no coincide con las otras copias.
-- El reparto de las 4 copias en dos equipos lo informa el slot 0 (`fight`); el resultado lo confirman las 4.
+- En una sala por código, el reparto de las 4 copias en dos equipos lo informa el slot 0 (`fight`); el resultado lo
+  confirman las 4. (En una sala del emparejador los equipos son del servidor: sección 10.)
 
 ## 8. Recuento de mensajes por sesión (cuota del plan gratis)
 
@@ -449,3 +453,186 @@ cada copia con `caps` `zeni`, **conectada y que no se fue**, recibe SOLO su entr
 - **Sin pedido de nuevo.** No hay mensaje para volver a pedir los cosméticos (URLs vencidas, copia que vuelve a mitad de
   pelea): a propósito, para no abrir un camino de pedidos al backend desde los clientes. Si hace falta, sería un mensaje
   `cosmetics` del juego, una vez por pelea y por slot, con el mismo límite por sesión.
+
+## 10. Emparejador: ranked y partida rápida (parte W1; opcional, nada cambia para el juego de hoy)
+
+Diseño: `tagteam_pc_port/MATCHMAKER_RECON.md` (secciones 4-5 y "Parte W1"). Código: `src/hub.js` (Durable Object `Hub`,
+**una sola instancia global** `idFromName("hub:v1")`), `src/mm.js` (reglas puras: ventana, letra, latencia estimada, los
+dos planificadores), `src/ranked_history.mjs` (historiales, copiado tal cual de `tagteam_pc_port/ranked_history`) y el
+modo "sala del emparejador" de `src/match.js`.
+
+### Compatibilidad
+- Rutas **nuevas**: el juego de hoy (y p297) no las conoce. Las salas por código (`/v1/session/...`) siguen idénticas:
+  sin `pass`, sin bloque `mm`, mismo `cfg` del slot 0, mismo informe `casual / lobby`; `abort` en una sala por código =
+  `error not_mm` (no fatal).
+- Protocolo: sigue **`p: 1`**. Todo lo nuevo son mensajes nuevos o campos opcionales:
+  - `hello` puede declarar `"caps":["mm"]` (reconocido; en el Hub y en la sala del emparejador no hace falta: entrar con
+    `pass` ya implica la capacidad);
+  - `leave` puede llevar `why` (1..4, ver abajo); un juego viejo no lo manda y nada cambia.
+- En una sala del emparejador todas las copias vienen del Hub (tienen `pass`), así que todas son "nuevas": ahí sí se mandan
+  `start.mm`, `closed` con razones nuevas y `abortSeen`.
+
+### Rutas
+| ruta | qué hace |
+|---|---|
+| `GET /v1/hub` (WebSocket) | el emparejador. Límite por IP (DO `Gate`, tipo `hub`): **30 conexiones cada 10 min** |
+| `GET /v1/match/<ID>` (WebSocket) | una sala que creó el Hub; `ID` = 32 hex (no se escribe a mano: llega en `matched.url`) |
+| `GET /v1/hub/stats` | contadores del Hub (sin datos de cuentas) solo con `DEV_HUB_STATS=1` (pruebas); si no, 404 |
+
+- El Worker le pasa al Hub la ubicación que da Cloudflare (`request.cf.latitude/longitude`) redondeada a 1 grado en
+  `x-tt-geo`; un `x-tt-geo` que mande el cliente se borra. Se usa solo para estimar latencia mientras dura la búsqueda.
+- Nadie puede llegar desde afuera a las rutas internas: el Worker solo reenvía `/connect` al Hub y `/join` a la sala;
+  `POST /mm-create` (Hub → sala) y `POST /outcome` (sala → Hub) son pedidos entre Durable Objects.
+- `ping` → `pong` en el Hub también lo contesta Cloudflare sin despertar al objeto.
+
+### Juego → Hub
+Mismas reglas que una sala: texto JSON con `t`, ≤ 4096 bytes, ≤ 20 mensajes cada 10 s por conexión (si no, `error` fatal).
+| `t` | campos | notas |
+|---|---|---|
+| `hello` | `p:1`, `token`, `game:{version, fp}`, `caps` opcional | como en una sala: `verify-session`, reglas de `/public/status` (mantenimiento, versión mínima, Tag Team apagado), espera al backend dormido con `wait` hasta 90 s. Después `mm/profile` de la cuenta y la configuración (`mm/config`, caché 60 s). Plazo: 30 s. La misma cuenta conectada de nuevo **reemplaza** el socket viejo (se cierra con 4001 `replaced`) y conserva su búsqueda |
+| `search` | `mode:"ranked"\|"quick"`, `prefs:{rank:"similar"\|"higher"\|"any", conn:"best"\|"good"\|"any", nm:"any"\|"on"\|"off"}` | todos opcionales salvo `mode` (por defecto `similar`, `any`, `any`). `nm` solo cuenta en quick (ranked es siempre New mechanics ON). En grupo lo manda **el líder** y la búsqueda es de las 2 cuentas |
+| `cancel` | — | sale de la cola (en "Match found" cuenta como no aceptar) |
+| `accept` / `decline` | `key` (de `found`) | aceptar con X dentro de `acceptInS` (10 s) |
+| `party` | `op:"create"` / `op:"join", code` / `op:"leave"` | grupo de 2 amigos (ver "Grupos") |
+
+Límites: **6 `search` por minuto por cuenta**, **3 s entre `cancel` y el siguiente `search`**, una cuenta en una sola
+búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva la búsqueda **20 s**.
+
+### Hub → juego
+| `t` | cuándo | campos |
+|---|---|---|
+| `wait` | backend despertando | como en una sala |
+| `welcome` | `hello` aceptado | `nick`, `serverTime`, `me:{points, rank, letter, rankedPlayedSeason, dev, cooldownUntil}`, `ranked:{enabled, why?}` (`why`: `ranked_off`, `backend_unavailable`, `guest`), `quick:{enabled}`, `cfg:{acceptS, windows, suggestQuickS, maxFights, connMs}`, `limits`. Si ya tenía búsqueda o grupo: además `queued`/`found` y `party` |
+| `party` | cambia el grupo | `code` (o `null` = sin grupo), `leader`, `members:[{nick, leader}]`, `why?` (`partner_left`, `partner_gone`) |
+| `queued` | búsqueda aceptada y en cada escalón de la ventana (ranked) | `mode`, `nm` (quick), `since` (hora del servidor en que empezó a esperar), `waitS`, `window` (puntos; `null` = sin límite), `group` |
+| `suggest` | ranked, a los 300 s | `quick:true`, `waitS` (la búsqueda sigue) |
+| `found` | se armó una partida | `key`, `mode`, `nm`, `acceptInS`, `accepted`, `of:4`, `teams:[[{nick, letter}, ...], [...]]` |
+| `foundStatus` | alguien aceptó | `key`, `accepted`, `of` |
+| `requeued` | volvió a la cola **con su tiempo de espera** | `reason` (`other_not_accepted`, `latency`, `link_failed`, `no_show`, `select_abort`, `select_stall`, `server_busy`), `since`, `waitS` |
+| `dropped` | su búsqueda terminó | `reason`: `cancelled`, `not_accepted`, `partner_not_accepted`, `party_left`, `partner_left`, `gone`, `partner_gone` |
+| `matched` | aceptaron los 4 | `key`, `url:"/v1/match/<ID>"`, `pass` (32 hex, **un solo uso**), `slot`, `team`, `mode`, `nm`, `rules`, `maxFights` |
+| `error` | rechazo | `code`, `fatal:false` cuando el socket sigue abierto: `bad_search`, `search_rate` (+`retryInMs`), `already_searching`, `not_searching`, `not_leader`, `party_incomplete`, `party_version`, `ranked_off`, `quick_off`, `ranked_needs_account`, `ranked_unavailable`, `cooldown` (+`untilS`, `who:"self"\|"partner"`), `group_rank_gap` (+`letters`), `no_such_found`, `party_already`, `no_such_party`, `no_party`, `bad_party`, `unknown_type`, `already_hello`. Fatales (y se cierra): los del `hello` de una sala (`bad_session`, `banned`, `version_too_old`, `maintenance`, `backend_unavailable`...), `hello_first`, `hello_timeout`, `rate_limited`, `too_big`, `bad_message` |
+
+### Colas y reglas (decisiones del dueño, 2026-11-27)
+- **Colas que nunca se mezclan**: modo (`ranked`, `quick:on`, `quick:off`), versión del juego, huella del disco (`fp`, la
+  de `T_FPRINT`), y **cuentas dev solo con dev** (una búsqueda con alguna cuenta dev es dev). Quick `any` está en las dos
+  colas; se prueba primero `on`: si chocan, **gana on**.
+- **Ranked** (balance por puntos): ventana = diferencia permitida entre los promedios de los dos equipos según la espera
+  del ticket que **menos** esperó: **500 / 1000 / 1500 / 2240 / 4480 / sin límite a los 0 / 10 / 20 / 30 / 60 / 120 s**
+  (P2; editable en el backend). Además la dispersión de los 4 ≤ 2 × ventana. `rank:"any"` = sin límite desde el principio;
+  `"higher"` = prioridad (no filtro) a rivales con promedio ≥ el propio. Equipos: **4 solos = el mejor con el peor contra
+  los dos del medio**; si un historial bloquea ese reparto, el siguiente con menor diferencia; grupo + 2 solos = el grupo
+  es un equipo; grupo contra grupo = un reparto.
+- **Quick** (P12): **sin balance**, por **orden de llegada** (el que más espera toma a los siguientes que entran); sin
+  historiales (ONLINE_RANKED_HISTORY §5) ni penalizaciones; mismas colas, misma conexión elegida.
+- **Filtros que nunca se abren**: historiales de rivales y compañeros (ranked; `ranked_history.mjs`: los del backend en el
+  perfil + la copia propia del Hub; una sala formada y sin terminar cuenta como "sin resolver"), la conexión elegida
+  (`best` 150 ms, `good` 250 ms; el tope de la sala es el más estricto de los 4), los pares incompatibles (10 min tras un
+  cierre por latencia), versión / huella / dev.
+- **Grupo** (ranked): letra por puntos (P6: también con < 5 ranked, empieza en D; Z solo si el backend lo dice),
+  diferencia ≤ 2 rangos (`group_rank_gap`). Quick no tiene esa regla.
+- **Ranked exige cuenta** (P7, P9: en la prueba privada todos con cuenta) y el perfil del backend: si el backend no lo da
+  (caído, ruta que todavía no existe), ranked no empieza (`ranked_unavailable`) y quick sigue.
+- **Aceptar** (P1): 10 s. Quien no acepta (o declina, o cancela) sale de la cola sin perder puntos; en ranked el Hub manda
+  `POST /tagteam/ingest/penalty {kind:"accept_miss"}` (cola persistente con reintentos) y **el backend** aplica 3 faltas
+  en 15 min = 5 min sin ranked (llega en `cooldownUntil` del perfil: `error cooldown`). Los que aceptaron vuelven a la cola
+  delante (conservan `since`).
+- **Latencia**: antes de conectar, estimación por ubicación (20 ms + 0,02 ms/km, modelo propio sin medir); al conectar
+  vale la medición real (`links`): si el **peor de los 6 enlaces** supera tope + 20 ms, la sala se cierra
+  `closed {reason:"latency", worstMs, capMs}` antes del selector, **sin castigo**, y los 4 vuelven a la cola con su tiempo
+  (P3; nunca se abre).
+
+### La sala del emparejador (Match "mm:<ID>")
+Al aceptar los 4, el Hub crea la sala con todo fijado por el servidor: las 4 cuentas, slots (equipo 0 = slots 0 y 1,
+equipo 1 = 2 y 3; el líder del grupo, o el de más puntos, primero), modo, reglas, tope de conexión, `maxFights` y el hash
+de un pase por copia. Después es el protocolo de siempre (`ready`, `start`, `punch`, `links`, `route`, `fight`, `result`,
+`leave`) con estas diferencias:
+- `hello {p:1, pass, game, caps?}` en lugar de `token`. El pase se gasta al entrar (`pass_used` si se repite,
+  `bad_pass` si no existe, `pass_required` sin pase). Para volver tras un corte: `resume` (el `rejoin` de `welcome`), como
+  siempre. No llama a `verify-session` ni espera al backend.
+- `welcome`, `start` y `session` llevan `mm:{mode, nm, rules, teams:[0,0,1,1], maxFights, fightsDone, nicks}` y
+  `cfg` = las reglas del servidor (`rules`: `newMechanics`, `revive`, `fusion`, `fusionSec` 30, `fusionBuffs`,
+  `twoVsOneBuffs`, `timeSec` 360). El `cfg` del `ready` del slot 0 se ignora. El juego tiene que usar estas reglas y, si la
+  palabra de la malla no coincide, mandar `result.r.desync = true`.
+- `fight`: los equipos tienen que ser los del servidor (`error bad_fight detail:"teams"`) y `n ≤ maxFights` (3; si no,
+  `error fight_limit`).
+- Resultado (`fightDone.status`): `ok` solo si las copias que coinciden incluyen **los dos equipos**. Dos copias del mismo
+  equipo **no** alcanzan (`single_team`, sin ganador), salvo que el servidor haya visto irse a los 2 del otro equipo y el
+  resultado diga que ganó el equipo que quedó. Equipos del resultado distintos de los del servidor = `mismatch`.
+- Cierres sin culpa (vuelven a la cola los que estaban): `no_show` (alguien no entró / no mandó `ready` en 45 s, o se fue
+  antes de que se midieran los 6 enlaces; el que faltó no vuelve), `latency`, `link_failed`, `select_stall` (sin pelea 1 a
+  los 4 min de `start`).
+- **Selector** (antes de la pelea 1), en `closed {reason:"select_abort", slot, why, penalty}`:
+  - `abort {n:1, slot, reason:"select_timeout"|"select_back"}` (nuevo, juego → sala): vale si lo manda **el propio
+    culpable**, o copias **de los dos equipos** (el compañero del culpable + un rival); mientras no, la copia recibe
+    `abortSeen {slot, reason, votes}`. Dos rivales solos no alcanzan.
+  - `leave` en el selector (o 60 s cortado ahí) = `select_back` del que se fue. Una copia que ya había denunciado a otro y
+    se va no carga con la culpa.
+  - En **ranked**: `POST /tagteam/ingest/penalty {accountId, kind:"selector_timeout"|"selector_back", matchRef, idemKey}`
+    (cola persistente; el backend resta los 40). En **quick**: sin penalización (`penalty:false`). En los dos casos la sala
+    se deshace y los otros 3 vuelven a la cola con su tiempo; el culpable no.
+  - Después de la pelea 1 (selector de una revancha) salir no tiene castigo (la revancha es voluntaria) [decisión W1].
+- **`leave.why`** (aviso de salida del juego, p284): 1 Find Another Match, 2 Back to Online Menu, 3 **Surrender**, 4
+  program closed. En plena pelea: `why 3` = **derrota normal** (no se manda el reporte `leave`; al backend
+  `players[].exit:"surrender"`, sin el -100); `why 4` = `exit:"quit"`, 1/2 = `"abandon"`, corte sin volver = `"disconnect"`
+  (abandono: reporte `leave` y el -100 del backend). Si una pelea ranked termina **sin resultado válido**, cada uno que se
+  fue en plena pelea sin rendirse recibe `penalty {kind:"abandon"}` (si no, escaparía del -100).
+- `close` en una sala del emparejador = esa copia se va (nadie es dueño de la sala).
+- Informes: `live` / `match` con `mode:"ranked"` o `mode:"casual", casualKind:"quick"`; si el backend tiene las rutas
+  del emparejador (contestó `mm/config`), `match` lleva además `sessionId` (= el `ref` de la sala, `cf-...`) y
+  `fightIndex` (1..3) y `players[].exit` (campos de B8). Con un backend viejo no se mandan (rechaza campos desconocidos).
+- Al cerrarse, la sala le cuenta al Hub cómo terminó (`outcome`: si alguna pelea contó → historial; si hay que volver a la
+  cola; a quién no; par incompatible).
+
+### Grupos de 2 amigos (base de M-F)
+- Diseño elegido: **cada miembro tiene su propio WebSocket del Hub** (cada uno con su token verificado, su ubicación, su
+  "Match found" y su propio pase). El líder crea el grupo (`party {op:"create"}` → `party {code}`: 6 caracteres del
+  alfabeto de los códigos) y el compañero entra con ese código (`party {op:"join", code}`). El líder busca; la búsqueda es
+  de las 2 cuentas, los 2 reciben `queued` / `found` / `matched` y **los 2 tienen que aceptar**. Si uno se va del grupo, se
+  cae o no acepta, la búsqueda del grupo termina (`dropped`).
+- Para M-F: la invitación por nick (`invite {nick}` → al invitado conectado le llega `invited {code, from}`; aviso abajo a
+  la izquierda) y la lista de amigos del backend se montan sobre esto: el código del grupo es el "pase del compañero" y
+  nunca hace falta que un cliente presente el token de otro.
+
+### Contrato con el backend (lo implementa B1; bto-back B8 eda40be / 51afbe6 ya trae config y penalty)
+Todos con `X-TagTeam-Key`.
+- `POST /tagteam/ingest/mm/profile {accounts:[accountId, ...]}` → `{accounts:[{accountId, ok, nick, points, rank,
+  rankedPlayedSeason, banned, dev, cooldownUntil, recentOpponents:[{team, four, sessionId, at}], recentMates:[{partner,
+  sessionId, at}]}]}`. Una cuenta con `ok:false` o baneada no busca ranked. 8 s de plazo.
+- `GET /tagteam/ingest/mm/config` → `{matchmaking:{rankedEnabled, quickEnabled, windows:[{afterS, maxDiff}], acceptS,
+  acceptMissLimit, acceptMissWindowS, acceptMissCooldownS, maxFightsPerMatch, suggestQuickS, maxGroupRankGap,
+  historyLength, partnerHistoryLength}, ranks:{C,B,A,S,...}, ...}`. Caché 60 s; 404 o sin respuesta = los valores por
+  defecto aprobados (y entonces la ingesta no lleva los campos de B8).
+- `POST /tagteam/ingest/penalty {accountId, kind, matchRef, idemKey}`, `kind`: `selector_timeout`, `selector_back`,
+  `abandon`, `accept_miss`. Idempotente por `idemKey` (`<ref>:<kind>:<cuenta>`; `mf-<key>:accept_miss:<cuenta>`). Desde la
+  cola persistente (reintento en red / 5xx / 429 / 401, hasta 48 h).
+- `POST /tagteam/ingest/match`: `sessionId`, `fightIndex`, `players[].exit` (arriba).
+
+### Límites nuevos
+| qué | valor |
+|---|---|
+| conexiones al Hub por IP | 30 cada 10 min |
+| mensaje al Hub | ≤ 4096 bytes; ≤ 20 cada 10 s |
+| búsquedas | 6 por minuto por cuenta; 3 s después de `cancel`; una por cuenta |
+| aceptar | 10 s; entrar a la sala: 45 s; selector sin pelea 1: 4 min |
+| corte mientras busca | 20 s; ticket devuelto a la cola con el jugador ausente: espera 60 s su `hello` |
+| par lento | 10 min sin volver a juntarse |
+
+### Costo (plan gratis) — medido con `client/simmm.mjs` contra `wrangler dev --local` y `client/fakebackend.mjs`
+- Mensajes **entrantes** por copia: Hub **3** (`hello`, `search`, `accept`), sala **5** (`hello`, `ready`, `links`,
+  `result`, `leave`; el slot 0 +1 `fight`). Por partida de 4 con 1 pelea: **12 al Hub + 21 a la sala**. Cada revancha +5.
+  Un rechazo de "Match found" +1 por copia que vuelve a aceptar.
+- Pedidos a Durable Objects por partida (1:1): Hub ≈ 4 conexiones + 12 mensajes + 0-2 alarmas + 1 `outcome` ≈ **18**;
+  `Gate` 8 (4 al Hub, 4 a la sala); sala ≈ 4 conexiones + 21 mensajes + 1 `mm-create` + ~3 alarmas ≈ **29**: **≈ 55 por
+  partida** (más ~8 pedidos al Worker). Con 100.000 pedidos de DO por día gratis: **~1.800 partidas de 1 pelea por día**
+  (~1.500 con 2 revanchas cada una), es decir ~5 búsquedas por minuto de promedio todo el día. Ahí deja de alcanzar: el
+  paso siguiente es Workers Paid (5 USD/mes, ≈ 0,00001 USD por partida).
+- Alarmas del Hub: **ninguna con reloj fijo**; un ticket ranked que espera solo despierta al Hub en cada escalón de la
+  ventana y a los 300 s (≤ 6); quick, ninguna. Medido: 8 copias, 2 salas a la vez: 0-1 alarma en total.
+- El Hub hiberna entre mensajes (estado en la clave `s`, ~1 fila escrita por mensaje que cambia algo). `ping` contestado
+  por Cloudflare: [NV] si cuenta en la cuota (medir en M-G); el juego no necesita ping mientras busca (el Hub manda
+  `queued` en cada escalón) salvo NAT muy agresivos: 1 cada 60 s de silencio como en la sala.
+- Subpedidos al backend por copia: `verify-session` + `mm/profile` (+ `status` y `mm/config` en caché). Ranked vuelve a
+  pedir el perfil si tiene más de 60 s.
+- [NV] Cloudflare real: cuota real, hibernación real, CPU del planificador con muchos tickets (mira como mucho 16
+  candidatos por ticket: ≤ 560 combinaciones por ancla).

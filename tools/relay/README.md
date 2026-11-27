@@ -1,8 +1,9 @@
 # tagteam-relay: punto de encuentro de la sesión online de 4 (parte 273, D2; probado contra el backend real en 273b)
 
-Worker de Cloudflare con dos Durable Objects (SQLite, plan gratis):
-- **`Match`**: una sesión por código de lobby de 5 caracteres;
-- **`Gate`**: límites por IP.
+Worker de Cloudflare con tres Durable Objects (SQLite, plan gratis):
+- **`Match`**: una sesión por código de lobby de 5 caracteres, o una sala que armó el emparejador (parte W1);
+- **`Gate`**: límites por IP;
+- **`Hub`** (parte W1): el emparejador de ranked y partida rápida, una sola instancia global.
 
 Las 4 copias del juego se encuentran acá, reciben slot, clave de sesión, direcciones de los otros, credenciales TURN y el
 instante de los golpes de perforación. Después juegan directo (o por TURN). El Worker manda los resultados al backend de
@@ -11,6 +12,12 @@ BTLeague (`bto-back`, contrato `TAGTEAM_API.md`).
 Parte C1: a las copias que lo piden (`caps` en el `hello`) les pasa lo que lleva puesto cada slot en cada pelea (pedido
 `/tagteam/ingest/cosmetics/session` del backend) y el Zeni que ganó cada jugador (respuesta de `/tagteam/ingest/match`).
 El juego de hoy no lo pide y sigue recibiendo lo mismo. Detalle: PROTOCOL.md sección 9.
+
+Parte W1: emparejador (`/v1/hub`): colas de ranked (balance por puntos con la ventana que se abre con el tiempo) y de
+partida rápida (orden de llegada), grupos de 2, "Match found" con aceptar en 10 s, y la sala de cada partida
+(`/v1/match/<ID>`) con equipos, modo y reglas del servidor y un pase de un solo uso por copia. Rutas nuevas: el juego de
+hoy no las usa y sus salas por código siguen igual. Detalle: PROTOCOL.md sección 10; diseño y decisiones:
+`tagteam_pc_port/MATCHMAKER_RECON.md` ("Parte W1").
 
 - Protocolo completo: [PROTOCOL.md](PROTOCOL.md).
 - La sonda R0 (`tools/relay_probe/`) queda aparte, sin cambios.
@@ -22,7 +29,10 @@ npm test          # = node --test test/*.test.mjs
 ```
 Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso (con
 las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 400 de validación) y una API TURN
-falsa. Todos los secretos son sintéticos. Hoy: 50 pruebas (37 de antes + 13 de la parte C1 en `test/c1.test.mjs`).
+falsa. Todos los secretos son sintéticos. Hoy: **121 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
+(`test/ranked_history.test.mjs`, copiado de `tagteam_pc_port/ranked_history`), 6 de las reglas puras del emparejador
+(`test/mm.test.mjs`) y 21 del Hub y sus salas (`test/hub.test.mjs`, con `test/mmfakes.mjs`: un backend falso que cumple el
+contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min).
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```
@@ -44,6 +54,23 @@ Contra un backend local (lo que se hizo en la parte 273b, con valores sintético
 y `--var TAGTEAM_INGEST_KEY:<la misma clave sintética del backend>`; para TURN sin Cloudflare, `--var TURN_API_BASE:http://127.0.0.1:<puerto>`
 apuntando a un simulador local de la API (solo se aceptan 127.0.0.1/localhost). Para ver el Zeni de una pelea "ranked"
 contra ese backend local: `--var DEV_LOBBY_RANKED:1` (con una URL https se ignora).
+
+### Emparejador en local (parte W1; sin cuenta, sin login, backend falso)
+```
+node client/fakebackend.mjs --port 8796                     # backend FALSO solo en 127.0.0.1 (clave sintética)
+npx wrangler dev --local --port 8787 --var TAGTEAM_BACKEND_URL:http://127.0.0.1:8796 ^
+     --var TAGTEAM_INGEST_KEY:fake-ingest-key-w1-0001 --var DEV_HUB_STATS:1
+node client/simmm.mjs --url ws://127.0.0.1:8787 --n 4 --mode ranked --backend http://127.0.0.1:8796
+node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode quick                  # 2 salas a la vez
+node client/simmm.mjs --url ws://127.0.0.1:8787 --n 5 --mode ranked --decline 3     # no acepta: falta + vuelta a la cola
+node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode ranked --slow --conn good   # sala cerrada por latencia
+```
+Termina con `RESULT mm ok`. Imprime por copia los mensajes que mandó al Hub y a la sala, la espera, los contadores del Hub
+(`/v1/hub/stats`, solo con `DEV_HUB_STATS=1`) y lo que recibió el backend falso (penalizaciones, partidas con
+`sessionId` / `fightIndex`). Avisos: desde una misma IP el Hub acepta 30 conexiones cada 10 min (cada corrida de 8 usa 8);
+la primera vez wrangler baja `cf.json` (la ubicación falsa de `request.cf`) y la primera conexión puede tardar.
+`fakebackend.mjs --no-mm` simula un backend sin las rutas del emparejador (ranked se niega con `ranked_unavailable`, quick
+sigue y la ingesta no lleva los campos de B8).
 
 ---
 
@@ -137,6 +164,32 @@ No hay secretos nuevos ni migración nueva (los Durable Objects son los mismos):
      por código, casual: `applied false delta 0 balanceAfter null`) y `RESULT c1 ok`. No imprime claves ni URLs.
    - Sin `--caps` (como el juego de hoy) todo sigue igual que antes y el backend no recibe ningún pedido de cosméticos.
 
+### 4c. Actualizar a la parte W1 (emparejador) si el Worker ya estaba desplegado
+Hace falta el backend con la parte **B8** desplegado antes (rutas `/tagteam/ingest/mm/profile`, `/mm/config`, `/penalty`;
+sin ellas el emparejador anda igual pero **ranked queda apagado** y quick sigue). No hay secretos nuevos. Hay una
+**migración nueva** (`v2`: crea el Durable Object `Hub`), que wrangler aplica sola al desplegar.
+1. En `toolselay` de esta rama (`mm`): `npm install` (si hace falta) y
+   ```
+   npx wrangler deploy
+   ```
+   Al final tiene que listar los tres Durable Objects (`MATCH`, `GATE`, `HUB`). Corta los WebSockets abiertos: hacelo sin
+   partidas en curso.
+2. Comprobar sin ver ningún secreto:
+   - `https://tagteam-relay.<tu-subdominio>.workers.dev/v1/time` → `{"serverTime": ...}`.
+   - `npx wrangler deployments list` → el despliegue nuevo arriba. `npx wrangler secret list` → los mismos 4 nombres.
+   - `https://tagteam-relay.<tu-subdominio>.workers.dev/v1/hub/stats` → `{"error":"not_found"}` (los contadores están
+     apagados en producción: `DEV_HUB_STATS = "0"`).
+   - Con 4 cuentas de prueba (tokens con `client/token.mjs`, como en el paso 4), antes de que pasen 10 minutos:
+     ```
+     node client/simmm.mjs --url wss://tagteam-relay.<tu-subdominio>.workers.dev --tokens <t1>,<t2>,<t3>,<t4> --mode quick
+     ```
+     Tiene que terminar con `RESULT mm ok` (4 copias `ok room 1`). En el panel de admin aparece la partida casual / quick.
+     Con `--mode ranked` aparece como ranked **y da puntos y Zeni de verdad** a esas 4 cuentas: usá cuentas de prueba
+     marcadas dev si no querés eso (dev solo empareja con dev, y una partida dev no da puntos).
+   - Las salas por código siguen igual: `node client/sim4.mjs --url wss://... --tokens <t1>,<t2>,<t3>,<t4>` como en el paso 4.
+3. Configuración del emparejador: en el panel de admin (B8, `tt_config.matchmaking`): ventana, aceptar, faltas, peleas por
+   match, ranked / quick apagables. El Worker la lee cada 60 s.
+
 ### 5. Cambiar una variable
 Editar `[vars]` en `wrangler.toml` y volver a `npx wrangler deploy`:
 - `DEV_ALLOW_GUESTS = "1"`: permite entrar sin cuenta (token `guest`, no se informa nada al backend). Solo para una
@@ -144,6 +197,7 @@ Editar `[vars]` en `wrangler.toml` y volver a `npx wrangler deploy`:
 - `FORCE_TURN_ONLY = "1"`: todo por TURN sin tocar el backend. Para emergencias; el interruptor normal es `turnOnly`
   del panel de admin (tarda hasta ~45 s en aplicarse: 30 s de caché del Worker + 15 s del backend).
 - `LIVE_ROUTE_MIXED`: dejar en `"1"`.
+- `DEV_HUB_STATS`: dejar en `"0"` (solo pruebas locales).
 
 ### Avisos
 - Un despliegue corta los WebSockets abiertos. Las partidas siguen por UDP, pero los clientes tienen que reconectar el
