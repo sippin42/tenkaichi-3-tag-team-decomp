@@ -365,8 +365,9 @@ static const struct {
     /* v2 (M2) */
     {"do", 2}, {"dm", 2}, {"dk", 2}, {"d2", 2}, {"du", 2}, {"dx", 2}, {"hl", 2}, {"hh", 2}, {"mc", 2}, {"kd", 2},
     {"gg", 2}, {"zc", 2}, {"ev", 2}, {"tb", 2}, {"cw", 2}, {"cl", 2}, {"rm", 2},
-    /* v3 (M3): times the ki reached 0 (the block's or the root array's k0[slot]) */
-    {"k0", 3},
+    /* M3: times the ki reached 0 (the block's or the root array's k0[slot]); the game sends it in summary v2, read from v2
+       since rules v3 (bto-back tt-tags.ts TAG_SUMMARY_KEYS; it asked for v3 before, which the game never sends) */
+    {"k0", 2},
 };
 #define NSUM ((int)(sizeof kSummary / sizeof kSummary[0]))
 enum { K_WON = NSUM, K_DIPM, K_SUP, K_TRFU, K_DOTOP, K_HITOP, NKEYS };

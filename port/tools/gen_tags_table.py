@@ -21,7 +21,7 @@ OUT = ROOT / "port/src/bt3_tags_table.c"
 
 SUMMARY_KEYS = {k: 1 for k in "hp hpm di hi ko rv kis kig bls kb b1 b2 ul tr fu sp kx gd ds vn th bs as air near".split()}
 SUMMARY_KEYS.update({k: 2 for k in "do dm dk d2 du dx hl hh mc kd gg zc ev tb cw cl rm".split()})
-SUMMARY_KEYS["k0"] = 3
+SUMMARY_KEYS["k0"] = 2  # (rules v3: k0 comes in summary v2, as tt-tags.ts TAG_SUMMARY_KEYS)
 DERIVED = ["won", "di_pm", "sup", "trfu", "do_top", "hi_top"]
 OPS = {">=": "BT3_TAG_GE", "<=": "BT3_TAG_LE", "<": "BT3_TAG_LT"}
 MAX_NEED = 3
