@@ -126,3 +126,53 @@ export async function cosmeticsSession(env, body, fetchFn, sleep, attempts = 2, 
         await sleep(COSMETICS_RETRY_GAP_MS);
     }
 }
+
+// ---------- part W1: matchmaker (contract proposed to B1; TAGTEAM_API.md gets it from B1, PROTOCOL.md section 10) ----------
+// POST /tagteam/ingest/mm/profile {accounts:[accountId...]} -> 200 {accounts:[{accountId, ok, nick?, points, rank,
+// rankedPlayedSeason, banned, dev, cooldownUntil, history?:{opponents:[...], partners:[...]}}]} (an array, or an object
+// keyed by accountId: both are read). Short timeout: the search waits for it. Returns {ok:true, byId:Map} | {ok:false, code}.
+export const MM_PROFILE_TIMEOUT_MS = 8000;
+const ISO_OR_NULL = (v) => (v === null || v === undefined ? null : Number.isFinite(Date.parse(v)) ? Date.parse(v) : null);
+export async function mmProfile(env, accountIds, fetchFn, timeoutMs = MM_PROFILE_TIMEOUT_MS) {
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/mm/profile", { accounts: accountIds }, true, timeoutMs);
+    if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return { ok: false, code: "not_configured" };
+    if (r.status !== 200 || !r.json || typeof r.json !== "object") return { ok: false, code: r.status === 0 ? "unreachable" : `http_${r.status}` };
+    const list = Array.isArray(r.json.accounts) ? r.json.accounts : Array.isArray(r.json) ? r.json
+        : r.json.accounts && typeof r.json.accounts === "object" ? Object.entries(r.json.accounts).map(([k, v]) => ({ accountId: k, ...v })) : [];
+    const byId = new Map();
+    for (const a of list) {
+        if (!a || typeof a.accountId !== "string" || !/^[0-9a-f]{24}$/i.test(a.accountId)) continue;
+        const hist = (x) => (Array.isArray(x) ? x.filter((e) => e && typeof e === "object").slice(0, 10) : []);
+        byId.set(a.accountId.toLowerCase(), {
+            ok: a.ok !== false,
+            nick: typeof a.nick === "string" ? a.nick.slice(0, 32) : null,
+            points: Number.isFinite(a.points) ? Math.max(0, Math.round(a.points)) : null,
+            rank: typeof a.rank === "string" && /^[ZSABCD]$/.test(a.rank) ? a.rank : null,
+            rankedPlayedSeason: Number.isInteger(a.rankedPlayedSeason) ? a.rankedPlayedSeason : 0,
+            banned: a.banned === true,
+            dev: a.dev === true,
+            cooldownUntil: ISO_OR_NULL(a.cooldownUntil),
+            history: a.history && typeof a.history === "object" ? { opponents: hist(a.history.opponents), partners: hist(a.history.partners) } : null,
+        });
+    }
+    return { ok: true, byId };
+}
+
+// GET /tagteam/ingest/mm/config (X-TagTeam-Key) -> {matchmaking:{...}} or the block itself. A short per-isolate cache;
+// a 404 (backend without the route) or no answer = the approved defaults (mm.js MM_DEFAULTS), with "fromBackend":false.
+const mmCfgCache = { at: 0, value: null };
+export function _resetMmConfigCache() { mmCfgCache.at = 0; mmCfgCache.value = null; }
+export const MM_CONFIG_TTL_MS = 60 * 1000;
+export async function mmConfigRaw(env, fetchFn, now = Date.now()) {
+    if (mmCfgCache.value && now - mmCfgCache.at < MM_CONFIG_TTL_MS) return mmCfgCache.value;
+    const r = await call(env, fetchFn, "GET", "/tagteam/ingest/mm/config", undefined, true, 8000);
+    if (r.status === 200 && r.json && typeof r.json === "object") {
+        mmCfgCache.value = { json: r.json, fromBackend: true };
+        mmCfgCache.at = now;
+        return mmCfgCache.value;
+    }
+    if (mmCfgCache.value?.fromBackend) { mmCfgCache.at = now; return mmCfgCache.value; } // keep the last good copy while the backend is away
+    mmCfgCache.value = { json: null, fromBackend: false }; // defaults, asked again in 60 s (not on every hello)
+    mmCfgCache.at = now;
+    return mmCfgCache.value;
+}
