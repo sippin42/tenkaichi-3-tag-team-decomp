@@ -2419,6 +2419,13 @@ static void fight_result(int serial) {
     }
     sResultSerial = serial;
     n = Bt3MatchStats_Json(summary, (int)sizeof(summary));
+    {   /* (part M3) the summary is a 2 vs 2's (198 keys; the backend takes 200): a fight with a 5th / 6th fighter (3 vs 3:
+           289 keys and more) is never told, here (the session of 4 has 4 fighters: this only guards that rule) */
+        int t5, c5, p5;
+        if (Bt3MatchStats_Fighter(4, &t5, &c5, &p5) || Bt3MatchStats_Fighter(5, &t5, &c5, &p5)) {
+            n = -1;
+        }
+    }
     Bt3MatchStats_Outcome(&win, &sec);
     if (n < 0 || !fight_players(players, sizeof(players), 1) || stage < 0 || stage > 255) {
         fprintf(stderr, "bt3: relay4: fight %d: its result cannot be told (summary %d bytes, stage %d, the 4 fighters)\n", sFightN, n, stage);

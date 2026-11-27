@@ -52,6 +52,11 @@
  *   or a rush technique's catch: flag 0x79), cw / cl clashes won / lost (beam struggle, clash of blows, chase clash),
  *   rm revives given to a teammate.
  *
+ * Part M3 (decomp/tagteam_pc_port/TAGS_RECON.md "Parte M3"): three root arrays behind "p", one value per slot, still
+ *   "v":2: rnd (Random character picked: 0, the session's select refuses Random), x1 (the last 1 vs 2 stretch:
+ *   one_vs_two) and k0 (times the ki went from > 0 to 0: gauges). 2 vs 2 = 198 keys. fu measured: one fusion = 1, to the
+ *   fighter that asked (action 0xF1 the dance OR 0xF2 Potara: one of the two per fusion), 0 to the merged teammate.
+ *
  * Format v1 (key list of MATCH_ANALYSIS_RECON.md 3.4 / M1, without the per-team block: the owner's decision 2 of
  * 2026-11-25, "sin el bloque por equipo (que se deduce de los jugadores)"):
  *   {"v":1,"fr":<fight frames to the close>,"sec":<battle clock seconds>,"end":<0 other, 1 K.O., 2 time up, 3 ring out /
@@ -72,6 +77,8 @@
 #include <string.h>
 #include "port_host.h"
 #include "bt3_matchstats.h"
+#include "bt3_newmech.h" /* (M3: BT3_REVIVE_COST, Bt3NewMech_ReviveOn) */
+#include "bt3_tags.h"    /* (G-T1: BT3_TEST_TAGS, the awards in the log) */
 
 #define MS_FIGHTERS 6
 #define MS_V1_COMBO_MIN 3 /* (v1, provisional, unused in M1: a "combo" for M2's counts = 3 hits or more) */
@@ -127,6 +134,10 @@ typedef struct {
     int lastBy, lastAt;   /* (as a victim) the last foe that touched it and the fight frame (crash damage's owner) */
     int un, mate;         /* (as a victim; log only, not in the summary) health lost with no foe behind it (its own
                              techniques' costs and recoils, test hooks, a crash long after the last touch) / to a teammate */
+    /* part M3: root arrays of the summary (one value per slot) */
+    int k0;               /* times its ki went from > 0 to 0 ("Bateria baja") */
+    int x1;               /* its last 1 vs 2 stretch: 0 none, 1 alone with no chance to revive, 2 had the chance, 3 revived */
+    int alone, gone;      /* in a 1 vs 2 stretch now; its teammate's body was disintegrated in it (revive blocked) */
 } MsFighter;
 
 /* GAME STATE (make_state.py PORT_STATE): the counters of the fight in progress or just closed. */
@@ -167,6 +178,9 @@ static void gauges(MsFighter *m, void *chr) {
         m->ko++;
     } else if (m->hpWas <= 0 && g[0] > 0) {
         m->rv++;
+    }
+    if (m->kiWas > 0 && g[2] <= 0) { /* (M3: k0, the ki emptied) */
+        m->k0++;
     }
     if (g[2] < m->kiWas) {
         m->kis += m->kiWas - g[2];
@@ -214,6 +228,53 @@ static void close_fight(void) {
         sMS.cb[i][1] = res[7 + i];  /* (+0x1C: damage) */
     }
     sMS.closed = 1;
+}
+
+/* (part M3) x1, the 1 vs 2 stretch (bto-back TAGTEAM_API.md 7, the owner's rule of ONLINE_DECISIONS 2026-11-25: "para
+   revivir al companero hacen falta 4 PUNTOS DE BLAST..."). Fighter f (alive, its deeds counting) is ALONE when every
+   teammate present in the fight (not merged in a fusion) is knocked out; the stretch starts only against 2 or more living
+   foes (a 1 vs 1 after both sides lost one is not a 1 vs 2) and lasts while f lives and its teammates stay down. A new
+   stretch sets x1 = 1 (the last stretch is the one told); in it: the body disintegrated (action 0xEB / flag 0xB, the revive
+   code's own test) or the revive option off -> stays 1 (no chance); else f holding 4 skill points (BT3_REVIVE_COST) at any
+   frame -> 2 (had the chance); f's revive given in it (Bt3MatchStats_Revive) -> 3. Reads only. */
+static void one_vs_two(int f, MsFighter *m) {
+    extern int BtlChar_IsDead(void *chr);
+    int k, n = BtlChar_GetCount(), mates = 0, down = 0, foes = 0, gone = 0;
+    if (BtlChar_IsDead(BtlChar_Get(f))) {
+        m->alone = m->gone = 0;
+        return;
+    }
+    for (k = 0; k < n && k < MS_FIGHTERS; k++) {
+        void *c = BtlChar_Get(k);
+        if (k == f || Bt3TagTeam_Absent(k)) {
+            continue;
+        }
+        if (Bt3TagTeam_Team(k) == Bt3TagTeam_Team(f)) {
+            mates++;
+            if (BtlChar_IsDead(c)) {
+                down++;
+                gone |= BtlAct_GetCurrent(c) == 0xEB || BtlChar_TestFlag(c, 0xB);
+            }
+        } else if (!BtlChar_IsDead(c)) {
+            foes++;
+        }
+    }
+    if (mates == 0 || down < mates) {
+        m->alone = m->gone = 0;
+        return;
+    }
+    if (!m->alone) {
+        if (foes < 2) {
+            return;
+        }
+        m->alone = 1;
+        m->gone = 0;
+        m->x1 = 1;
+    }
+    m->gone |= gone || !Bt3NewMech_ReviveOn();
+    if (m->x1 == 1 && !m->gone && m->blWas >= BT3_REVIVE_COST) { /* (4 skill points) */
+        m->x1 = 2;
+    }
 }
 
 /* btl_char_mgr.c BtlChar_RaiseEvents, after the original code: one fighter's fight frame. Reads only. */
@@ -271,6 +332,7 @@ void Bt3MatchStats_Tick(void *chr, int objId) {
         return;
     }
     gauges(m, chr);
+    one_vs_two(f, m);
     m->sp += BtlChar_IsFlagRaised(chr, 6) != 0;
     m->kx += BtlChar_IsFlagRaised(chr, 0xBE) != 0;
     if (BtlChar_TestFlag(chr, 8)) { /* (an action entered this frame) */
@@ -512,6 +574,9 @@ void Bt3MatchStats_Clash(void *winner, void *loser) {
 void Bt3MatchStats_Revive(int f, int t) {
     if (f != t && t >= 0 && t < MS_FIGHTERS && counts(f) && !foes(f, t)) {
         sMS.f[f].rm++;
+        if (sMS.f[f].alone) { /* (M3: x1, revived in its 1 vs 2 stretch) */
+            sMS.f[f].x1 = 3;
+        }
     }
 }
 
@@ -570,6 +635,25 @@ int Bt3MatchStats_Json(char *out, int size) {
         at = put(out, at, size, ",\"cw\":%d,\"cl\":%d", m->cw, m->cl);
         at = put(out, at, size, ",\"rm\":%d}", m->rm, 0);
     }
+    /* part M3: three root arrays, one value per slot 0..the last fighter seen (a fighter not seen: 0), behind "p"; still
+       "v":2 (the backend accepts only v 1 / 2 today, bto-back tt-game-stats.ts GAME_SUMMARY_VERSIONS; rnd / x1 are read at
+       any v, k0 counts for the awards only from v 3: TAGS_RECON.md "Parte M3"). 2 vs 2: 195 + 3 = 198 keys (limit 200).
+       rnd: 1 = that slot picked the Random character. The select of the session of 4 refuses Random (menu_e_b.c, "Random /
+       custom: not in this select"), so it is 0 for every slot; x1: its last 1 vs 2 stretch (one_vs_two); k0: times its ki
+       went from > 0 to 0. */
+    {
+        int last = -1, a;
+        for (i = 0; i < MS_FIGHTERS; i++) {
+            last = sMS.f[i].seen ? i : last;
+        }
+        for (a = 0; a < 3; a++) {
+            at = put(out, at, size, a == 0 ? "],\"rnd\":[" : a == 1 ? "],\"x1\":[" : "],\"k0\":[", 0, 0);
+            for (i = 0; i <= last; i++) {
+                const MsFighter *m = &sMS.f[i];
+                at = put(out, at, size, i ? ",%d" : "%d", a == 0 ? 0 : !m->seen ? 0 : a == 1 ? m->x1 : m->k0, 0);
+            }
+        }
+    }
     if (at < 0 || at + 3 > size) {
         return -1;
     }
@@ -620,9 +704,46 @@ PORT_HOST static int sEnv = -1;          /* BT3_MATCH_SUMMARY: -1 not read, 0 un
 PORT_HOST static const char *sPath;
 PORT_HOST static int sWatchSerial, sWatchBlanks, sDoneSerial;
 PORT_HOST static char sText[4096];
+PORT_HOST static int sTags = -1;         /* BT3_TEST_TAGS=1 (testing, part G-T1): -1 not read */
+
+/* (part G-T1, testing) BT3_TEST_TAGS=1: the awards of the closed fight (port/src/bt3_tags.c, the default rules built in,
+   gBt3TagRulesDefault) computed from the summary's own text, one log line per fighter of the summary. Host side, reads
+   only the text. Players = the fighters of the summary (none marked "left": its cpu > 0 says it). */
+static void tags_log(int serial, int n) {
+    const Bt3TagRules *r = &gBt3TagRulesDefault;
+    Bt3TagPlayer pl[MS_FIGHTERS];
+    Bt3TagSlot out[MS_FIGHTERS];
+    int i, k, np = 0;
+    for (i = 0; i < MS_FIGHTERS; i++) {
+        if (sMS.f[i].seen) {
+            pl[np].slot = i;
+            pl[np].left = 0;
+            np++;
+        }
+    }
+    Bt3Tags_Evaluate(r, sText, n, pl, np, out);
+    printf("bt3: tags: fight %d: rules v%d, %d s, %d fighters%c", serial, r->version, sMS.sec, np, 10);
+    for (i = 0; i < np; i++) {
+        char line[400];
+        int at = snprintf(line, sizeof line, "bt3: tags: slot %d (team %d):", out[i].slot, Bt3TagTeam_Team(out[i].slot));
+        for (k = 0; k < out[i].nAwards && at < (int)sizeof line; k++) {
+            at += snprintf(line + at, sizeof line - at, " %s %lld", r->tags[out[i].awards[k].rule].id, out[i].awards[k].value);
+        }
+        if (out[i].nAwards == 0 && at < (int)sizeof line) {
+            at += snprintf(line + at, sizeof line - at, " -");
+        }
+        if (at < (int)sizeof line) {
+            at += snprintf(line + at, sizeof line - at, " | qualified%s", out[i].evaluated ? ":" : ": not evaluated");
+        }
+        for (k = 0; k < out[i].nQualified && at < (int)sizeof line; k++) {
+            at += snprintf(line + at, sizeof line - at, " %s", r->tags[out[i].qualified[k]].id);
+        }
+        printf("%s%c", line, 10);
+    }
+}
 
 /* plat_stub.c Port_VBlank, at its top (the state the last blank left): writes the summary once per fight, with
-   BT3_MATCH_SUMMARY only. */
+   BT3_MATCH_SUMMARY only (and BT3_TEST_TAGS=1: the awards, tags_log). */
 void Bt3MatchStats_HostBlank(void) {
     extern void Relay4_FightBlank(void); /* gs/net_relay4.c (part 289): each fight's start and result to the meeting point */
     int serial, n;
@@ -633,7 +754,11 @@ void Bt3MatchStats_HostBlank(void) {
         sEnv = e == NULL || e[0] == 0 ? 0 : (e[0] == '1' && e[1] == 0) ? 1 : 2;
         sPath = e;
     }
-    if (sEnv == 0) {
+    if (sTags < 0) {
+        const char *e = getenv("BT3_TEST_TAGS");
+        sTags = e != NULL && e[0] == '1' && e[1] == 0;
+    }
+    if (sEnv == 0 && sTags == 0) {
         return;
     }
     serial = Bt3MatchStats_Ready();
@@ -652,6 +777,13 @@ void Bt3MatchStats_HostBlank(void) {
     n = Bt3MatchStats_Json(sText, sizeof sText);
     if (n < 0) {
         printf("bt3: summary: fight %d: does not fit in %d bytes%c", serial, (int)sizeof sText, 10);
+        return;
+    }
+    if (sTags) {
+        tags_log(serial, n);
+    }
+    if (sEnv == 0) {
+        fflush(stdout);
         return;
     }
     h = Bt3MatchStats_Hash(sText, n);

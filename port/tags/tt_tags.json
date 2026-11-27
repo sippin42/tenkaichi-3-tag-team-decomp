@@ -1,0 +1,38 @@
+{
+  "_doc": [
+    "Etiquetas de fin de partida, reglas v1 (TAGS_RECON.md 3.5 + decisiones del dueño 2026-11-26/27). Fuente de verdad: el backend (tt_config.tags; este archivo es el valor por defecto). El juego y el Worker leen la misma tabla.",
+    "Evaluación (tt-tags.ts computeAwards, mismo algoritmo en C): D = sec del resumen. D < minSec -> nadie recibe etiquetas. Ds = max(D, scaleFloorSec). Si la etiqueta tiene scale = true y Ds < baseSec, cada mínimo N sobre una clave de CONTEO se escala: '>=' y '<' -> max(1, ceil(N*Ds/baseSec)) = max(1, (N*Ds + baseSec - 1) / baseSec) (división entera); '<=' -> floor(N*Ds/baseSec). Nunca se escalan las claves de proporción o sí/no: near, air, di_pm, won, do_top, hi_top. Peleas de más de baseSec no suben los mínimos.",
+    "Una condición con una clave AUSENTE (o no entera, o negativa) NO se cumple. need = versión mínima del resumen (v); con un resumen más viejo la etiqueta no se evalúa.",
+    "Derivados (enteros): won = (win == t); di_pm = di*1000/hpm (ausente si hpm falta o es 0); sup = b2 + ul; trfu = tr + fu (ausentes si falta algún sumando); do_top = 1 si do es el máximo do entre los jugadores que reciben etiquetas (cpu = 0 y no se fueron), 0 si no; empate = todos los que lo tienen. hi_top = lo mismo con hi (golpes recibidos).",
+    "k0 (v3, parte M3 del juego): veces que el ki llegó a 0. Se lee del bloque del jugador (p[i].k0) o del arreglo raíz k0[slot] (como rnd / x1). Con resúmenes v1/v2 no existe y Batería baja no se otorga.",
+    "No reciben etiquetas: quien se fue de la pelea (cpu > 0 en su bloque, o left = true en la partida) ni slots sin bloque.",
+    "Selección por jugador: calificadas -> por familia queda solo la de mayor rarity (Francotirador oculta Ametralladora, familia kb) -> orden por rarity descendente (mayor = más rara; únicas) -> las primeras maxPerPlayer. value = el valor de la clave show (sin escalar).",
+    "Versión 2 (2026-11-27): Imán de golpes = al menos 120 golpes recibidos (escalado en peleas cortas) Y ser el que más golpes recibió entre los que reciben etiquetas (hi_top; empate = todos los empatados). Versión 1 tenía solo el mínimo de 120. Intocable: además do >= 3000 (algo de daño dado), por eso necesita v2. Escudo humano = gd; Fantasma = vn."
+  ],
+  "version": 2,
+  "baseSec": 180,
+  "minSec": 30,
+  "scaleFloorSec": 60,
+  "maxPerPlayer": 2,
+  "tags": [
+    { "id": "contra", "rarity": 190, "need": 2, "scale": true, "all": [["zc", ">=", 10]], "show": "zc" },
+    { "id": "intocable", "rarity": 180, "need": 2, "scale": true, "all": [["hi", "<=", 5], ["di_pm", "<", 100], ["do", ">=", 3000]], "show": "hi" },
+    { "id": "bateria", "rarity": 170, "need": 3, "scale": true, "all": [["k0", ">=", 6]], "show": "k0" },
+    { "id": "fenix", "rarity": 160, "need": 1, "scale": false, "all": [["rv", ">=", 1], ["won", ">=", 1]], "show": "rv" },
+    { "id": "rematador", "rarity": 150, "need": 2, "scale": false, "all": [["kd", ">=", 2]], "show": "kd" },
+    { "id": "companero", "rarity": 140, "need": 1, "scale": true, "all": [["as", ">=", 2]], "show": "as" },
+    { "id": "samaritano", "rarity": 130, "need": 2, "scale": false, "all": [["rm", ">=", 1]], "show": "rm" },
+    { "id": "metamorfo", "rarity": 120, "need": 1, "scale": true, "all": [["trfu", ">=", 2]], "show": "trfu" },
+    { "id": "fantasma", "rarity": 110, "need": 1, "scale": true, "all": [["vn", ">=", 8]], "show": "vn" },
+    { "id": "pegajoso", "rarity": 100, "need": 1, "scale": false, "all": [["near", ">=", 600]], "show": "near" },
+    { "id": "showman", "rarity": 90, "need": 1, "scale": false, "all": [["ul", ">=", 1]], "show": "ul" },
+    { "id": "mono", "rarity": 80, "need": 1, "scale": true, "all": [["th", ">=", 7]], "show": "th" },
+    { "id": "aplanadora", "rarity": 70, "need": 2, "scale": true, "all": [["do", ">=", 12000], ["do_top", ">=", 1]], "show": "do" },
+    { "id": "cargador", "rarity": 60, "need": 1, "scale": true, "all": [["sp", ">=", 2]], "show": "sp" },
+    { "id": "escudo", "rarity": 50, "need": 1, "scale": true, "all": [["gd", ">=", 10]], "show": "gd" },
+    { "id": "francotirador", "rarity": 40, "need": 1, "scale": true, "all": [["kb", ">=", 20], ["near", "<", 350]], "show": "kb", "family": "kb" },
+    { "id": "ametralladora", "rarity": 30, "need": 1, "scale": true, "all": [["kb", ">=", 25]], "show": "kb", "family": "kb" },
+    { "id": "supers", "rarity": 20, "need": 1, "scale": true, "all": [["sup", ">=", 3]], "show": "sup" },
+    { "id": "iman", "rarity": 10, "need": 1, "scale": true, "all": [["hi", ">=", 120], ["hi_top", ">=", 1]], "show": "hi" }
+  ]
+}
