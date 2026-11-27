@@ -19,6 +19,10 @@
  * texts, lip tracks, another size, another character's file, a cut file) refuses the WHOLE skin, with the first place
  * that differs named in the log. Every offset is checked against the file before it is read. A skin that passes is
  * therefore the game's file with only drawn bytes changed: it is put over the fighter's copy as it is.
+ *
+ * Testing: BT3_FIGHT_SKINS=<fighter>:<character>:<costume>:<file>[,...] (also ';' between items; the file is the rest of
+ * the item, so a Windows path with its drive letter is fine; costume 0..3, "0d".."3d" or 4..7 = its torn-clothes
+ * model). Items of the same fighter make one skin. Read and checked at the first fight's freeze; unset: nothing.
  * BT3_TRACE_SKINS=1: a line also for each bind that wears no skin (another file, already bound).
  * (Its variables are not part of the game's saved state: port/tools/make_state.py lists the files that are.)
  */
@@ -523,7 +527,7 @@ typedef struct Skin {
 
 static Skin *sPending[PORT_SKIN_FIGHTERS]; /* what the callers assigned */
 static Skin *sActive[PORT_SKIN_FIGHTERS];  /* the fight's, frozen at its load */
-static int sFrozen, sActiveAny, sOwner = -1, sTrace = -1;
+static int sFrozen, sActiveAny, sOwner = -1, sEnvDone, sTrace = -1;
 static volatile int sLock;
 
 static void lock(void) {
@@ -555,10 +559,15 @@ static void unref(Skin *s) {
 
 /* ===================================================================================================== the fight */
 
+static void load_env(void); /* (testing, below) */
 
 void Port_Skin_Freeze(void) {
     int f, was;
 
+    if (!sEnvDone) {
+        sEnvDone = 1;
+        load_env();
+    }
     lock();
     was = sFrozen;
     if (!sFrozen) {
@@ -712,3 +721,201 @@ const char *Port_Skin_Check(int chara, int costume, int damaged, const void *dat
     }
     return w;
 }
+
+int Port_Skin_AssignFighter(int fighter, int baseChara, int baseCostume, const PortSkinFile *files, int count, const char *label,
+                            char *report, size_t reportSize) {
+    Skin *s, *old;
+    int i, accepted;
+    size_t used = 0;
+
+    if (report != NULL && reportSize != 0) {
+        report[0] = '\0';
+    }
+    if (fighter < 0 || fighter >= PORT_SKIN_FIGHTERS) {
+        return 0;
+    }
+    s = calloc(1, sizeof(Skin));
+    if (s == NULL) {
+        return 0;
+    }
+    s->refs = 1;
+    s->baseChara = baseChara;
+    s->baseCostume = baseCostume;
+    snprintf(s->label, sizeof(s->label), "%s", label != NULL ? label : "skin");
+    for (i = 0; files != NULL && i < count; i++) {
+        const PortSkinFile *f = &files[i];
+        SkinFile *sf = &s->file[s->count < PORT_SKIN_FILES ? s->count : PORT_SKIN_FILES - 1];
+        int id = file_id(f->chara, f->costume, f->damaged), k, dup = 0;
+        const char *why = NULL;
+        char note[160];
+        Buf base = { NULL, 0 }, skin;
+        for (k = 0; k < s->count; k++) {
+            dup |= s->file[k].fileId == id;
+        }
+        if (s->count >= PORT_SKIN_FILES) {
+            why = "too many files in one skin";
+        } else if (dup) {
+            why = "a second file for the same model";
+        } else if (f->chara < 0 || f->chara > 160 || f->costume < 0 || f->costume > 3) {
+            why = "no such character / costume";
+        } else if (f->data == NULL || f->size == 0 || f->size > MODEL_MAX) {
+            why = f->size > MODEL_MAX ? "larger than the model buffer (843776 bytes)" : "empty";
+        } else if (!read_game(id, &base)) {
+            why = "the game's model file cannot be read";
+        } else {
+            skin.d = f->data;
+            skin.n = f->size;
+            why = skin_check(&base, &skin, note, sizeof(note));
+        }
+        if (why == NULL && ((sf->skin = malloc(f->size)) == NULL)) {
+            why = "out of memory";
+        }
+        if (why == NULL) {
+            memcpy(sf->skin, f->data, f->size);
+            sf->base = (uint8_t *)base.d;
+            sf->n = base.n;
+            sf->fileId = id;
+            snprintf(sf->note, sizeof(sf->note), "%s", note);
+            s->count++;
+            fprintf(stderr, "bt3: skins: fighter %d, '%s' (for character %d costume %d): model file 0x%X (character %d costume %d%s) accepted: %s\n",
+                    fighter, s->label, baseChara, baseCostume, (unsigned)id, f->chara, f->costume, f->damaged ? ", torn clothes" : "", note);
+        } else {
+            free((void *)base.d);
+            fprintf(stderr, "bt3: skins: fighter %d, '%s': model file 0x%X (character %d costume %d%s) REFUSED: %s; that model is drawn as the game's\n",
+                    fighter, s->label, (unsigned)id, f->chara, f->costume, f->damaged ? ", torn clothes" : "", why);
+        }
+        if (report != NULL && used + 1 < reportSize) {
+            int w = snprintf(report + used, reportSize - used, "%s0x%X %s%s", used != 0 ? "; " : "", (unsigned)id, why == NULL ? "ok" : "refused: ",
+                             why == NULL ? "" : why);
+            used = w < 0 ? used : used + (size_t)w >= reportSize ? reportSize - 1 : used + (size_t)w;
+        }
+    }
+    accepted = s->count;
+    if (accepted == 0) {
+        unref(s);
+        s = NULL;
+    }
+    lock();
+    old = sPending[fighter];
+    sPending[fighter] = s;
+    unref(old);
+    unlock();
+    return accepted;
+}
+
+void Port_Skin_ClearFighter(int fighter) {
+    if (fighter < 0 || fighter >= PORT_SKIN_FIGHTERS) {
+        return;
+    }
+    lock();
+    unref(sPending[fighter]);
+    sPending[fighter] = NULL;
+    unlock();
+}
+
+void Port_Skin_ClearAll(void) {
+    int f;
+    for (f = 0; f < PORT_SKIN_FIGHTERS; f++) {
+        Port_Skin_ClearFighter(f);
+    }
+}
+
+/* BT3_FIGHT_SKINS (testing): <fighter>:<character>:<costume>:<file>[,...] */
+/* ===================================================================================================== testing */
+
+static void load_env(void) {
+    const char *v = getenv("BT3_FIGHT_SKINS");
+    static char tmp[4096];
+    static PortSkinFile files[PORT_SKIN_FIGHTERS][PORT_SKIN_FILES];
+    static void *data[PORT_SKIN_FIGHTERS][PORT_SKIN_FILES];
+    static char label[PORT_SKIN_FIGHTERS][64];
+    int n[PORT_SKIN_FIGHTERS] = {0}, f, i;
+    char *item, *next;
+
+    if (v == NULL || v[0] == '\0') {
+        return;
+    }
+    if (strlen(v) >= sizeof(tmp)) {
+        fprintf(stderr, "bt3: skins: BT3_FIGHT_SKINS is too long: no skins\n");
+        return;
+    }
+    strcpy(tmp, v);
+    for (item = tmp; item != NULL && *item != '\0'; item = next) {
+        char *p[3], *path;
+        int k, fighter, chara, costume, damaged = 0;
+        FILE *fp;
+        long size;
+        void *d;
+        next = strpbrk(item, ",;");
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        p[0] = item;
+        for (k = 1; k < 3; k++) {
+            p[k] = strchr(p[k - 1], ':');
+            if (p[k] == NULL) {
+                break;
+            }
+            *p[k]++ = '\0';
+        }
+        path = k == 3 ? strchr(p[2], ':') : NULL;
+        if (path == NULL) {
+            fprintf(stderr, "bt3: skins: BT3_FIGHT_SKINS item '%s' not understood (<fighter>:<character>:<costume>:<file>)\n", item);
+            continue;
+        }
+        *path++ = '\0';
+        fighter = atoi(p[0]);
+        chara = atoi(p[1]);
+        costume = atoi(p[2]);
+        if (strchr(p[2], 'd') != NULL || costume >= 4) {
+            damaged = 1;
+            costume &= 3;
+        }
+        if (fighter < 0 || fighter >= PORT_SKIN_FIGHTERS || n[fighter] >= PORT_SKIN_FILES) {
+            fprintf(stderr, "bt3: skins: BT3_FIGHT_SKINS item for fighter %s left out\n", p[0]);
+            continue;
+        }
+        fp = fopen(path, "rb");
+        size = -1;
+        if (fp != NULL && fseek(fp, 0, SEEK_END) == 0) {
+            size = ftell(fp);
+            fseek(fp, 0, SEEK_SET);
+        }
+        d = fp != NULL && size > 0 && size <= MODEL_MAX + 1 ? malloc((size_t)size) : NULL;
+        if (d == NULL || fread(d, 1, (size_t)size, fp) != (size_t)size) {
+            fprintf(stderr, "bt3: skins: %s cannot be read (or is larger than the model buffer): fighter %d left without it\n", path, fighter);
+            free(d);
+            if (fp != NULL) {
+                fclose(fp);
+            }
+            continue;
+        }
+        fclose(fp);
+        if (n[fighter] == 0) {
+            const char *slash = strrchr(path, '/'), *bslash = strrchr(path, '\\'), *base = path;
+            if (slash != NULL && slash + 1 > base) {
+                base = slash + 1;
+            }
+            if (bslash != NULL && bslash + 1 > base) {
+                base = bslash + 1;
+            }
+            snprintf(label[fighter], sizeof(label[0]), "%s", base);
+        }
+        data[fighter][n[fighter]] = d;
+        files[fighter][n[fighter]].chara = chara;
+        files[fighter][n[fighter]].costume = costume;
+        files[fighter][n[fighter]].damaged = damaged;
+        files[fighter][n[fighter]].data = d;
+        files[fighter][n[fighter]].size = (size_t)size;
+        n[fighter]++;
+    }
+    for (f = 0; f < PORT_SKIN_FIGHTERS; f++) {
+        if (n[f] != 0) {
+            Port_Skin_AssignFighter(f, files[f][0].chara, files[f][0].costume, files[f], n[f], label[f], NULL, 0);
+            for (i = 0; i < n[f]; i++) {
+                free(data[f][i]);
+            }
+        }
+    }
+}
+
