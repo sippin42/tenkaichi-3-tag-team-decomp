@@ -1,0 +1,31 @@
+/* The skin tool (port/src/plat_skin_tool.c, part S1b) without the game, under ASan / UBSan:
+ *   cc -g -O1 -fsanitize=address,undefined -Iport/src port/tests/skins/test_skin_tool.c port/src/plat_skin.c port/src/plat_skin_tool.c port/src/gs/net_sign.c -lm -o skin_tool
+ *   ./skin_tool <game data folder> <glTF folder | .zip | .gltf | .glb | .pak> <out .pak> <report .txt> [chara costume damaged]
+ * Exit 0 = a skin was made (and passed the game's check), 1 = refused (the report says why). */
+#define MINIZ_NO_ARCHIVE_WRITING_APIS
+#define MINIZ_NO_STDIO
+#define MINIZ_NO_TIME
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#include "../../third_party/miniz/miniz.h"
+#include "../../third_party/miniz/miniz.c"
+#include <stdio.h>
+#include <stdlib.h>
+unsigned gPortVBlanks;
+static const char *gData;
+long Port_GameFileSize(int id) {
+    char p[600]; FILE *f; long s;
+    snprintf(p, sizeof(p), "%s/pzs3us1/%05d.bin", gData, id - 1);
+    if ((f = fopen(p, "rb")) == NULL) return -1;
+    fseek(f, 0, SEEK_END); s = ftell(f); fclose(f); return s;
+}
+int Port_GameFileReadAt(int id, long offset, void *buf, int bytes) {
+    char p[600]; FILE *f; int got;
+    snprintf(p, sizeof(p), "%s/pzs3us1/%05d.bin", gData, id - 1);
+    if ((f = fopen(p, "rb")) == NULL) return 0;
+    fseek(f, offset, SEEK_SET); got = (int)fread(buf, 1, (size_t)bytes, f); fclose(f); return got;
+}
+extern int Port_Skin_ToolRun(const char *in, const char *outPath, const char *repPath, int chara, int costume, int damaged);
+int main(int argc, char **argv) {
+    gData = argv[1];
+    return Port_Skin_ToolRun(argv[2], argv[3], argv[4], argc > 5 ? atoi(argv[5]) : -1, argc > 6 ? atoi(argv[6]) : 0, argc > 7 ? atoi(argv[7]) : 0);
+}
