@@ -814,6 +814,7 @@ static void t_cards(const char *dir) {
     char why[96], hex[65];
     int i, n = 0, ids[20];
     printf("cards:\n");
+    CHECK(getenv("BT3_TEST_CARDS") != NULL || PortCards_TestLoad() == -1, "without BT3_TEST_CARDS the test screen must not open");
     { /* refused: not a PNG, too large by its header, too many bytes */
         uint8_t fake[64];
         memset(fake, 0, sizeof(fake));

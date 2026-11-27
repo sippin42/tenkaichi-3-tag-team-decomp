@@ -328,7 +328,7 @@ int PortCards_TestLoad(void) {
     Listing *l;
     int i;
     if (dir == NULL || dir[0] == '\0') {
-        return 0;
+        return -1; /* (no test: the game's side goes straight on with the boot) */
     }
     if (T.loaded) {
         return T.count;
