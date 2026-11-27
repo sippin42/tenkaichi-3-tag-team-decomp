@@ -1,0 +1,748 @@
+// Hub Durable Object (part W1, MATCHMAKER_RECON.md M-A): the matchmaker. ONE global instance (idFromName(HUB_NAME)).
+//   - WebSocket /v1/hub: hello (token verified by the backend + the account's matchmaking profile), parties of 2
+//     friends, search / cancel, "Match found" with accept within 10 s, matched (a Match DO with everything fixed by the
+//     server and a one-use pass per copy), back to the queue keeping the waiting time.
+//   - Queues never mixed: mode (ranked / quick on / quick off; "any" is in both quick queues and "on" wins), game
+//     version + disc fingerprint, dev accounts only with dev accounts.
+//   - Ranked: balanced by points with the window that widens with time; rival / partner histories, the connection
+//     choice and the incompatible pairs are never opened. Quick: by order of arrival (no balance, owner P12).
+//   - The backend applies every penalty: the Hub only reports the accept misses (POST /tagteam/ingest/penalty).
+// Cost (free plan): nothing runs on a clock; an alarm only at the next deadline (a window step, an accept deadline,
+// a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
+// Protocol: PROTOCOL.md section 10.
+
+import { backendBase, getStatus, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { CAPS, parseCaps } from "./cosmetics.js";
+import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
+import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
+import { CODE_ALPHABET, FP_RE, VERSION_RE, cmpVersion, hex, newSessionId, randomBytes, sha256hex } from "./util.js";
+
+export const HUB_NAME = "hub:v1";
+export const HUB_PROTO = 1;
+export const HUB_LIMITS = Object.freeze({
+    MSG_MAX_BYTES: 4096,
+    MSG_RATE_N: 20,                 // like a session: 20 messages per 10 s per connection
+    MSG_RATE_WINDOW_MS: 10_000,
+    AUTH_TIMEOUT_MS: 30_000,        // hello within 30 s (plus the backend wait)
+    BACKEND_WAIT_MS: 90_000,        // a sleeping backend (Render free) gets 90 s, as in a session
+    SEARCHES_PER_MIN: 6,            // per account
+    CANCEL_GAP_MS: 3000,            // 3 s between a cancel and the next search
+    TICKET_GRACE_MS: 20_000,        // a searching player whose socket dropped keeps its ticket 20 s
+    PARK_MS: 60_000,                // a ticket sent back to the queue while its player is away waits 60 s for it
+    LIVE_TTL_MS: 4 * 3600_000,      // a match the Hub created is forgotten after 4 h even without an outcome
+    INCOMPAT_MS: 10 * 60_000,       // a pair whose measured link was too slow is not put together again for 10 min
+    PROFILE_TTL_MS: 60_000,         // a ranked search re-reads the profile when it is older than this
+    CANDIDATES: 16,                 // tickets looked at per anchor
+    HIST_KEEP_MS: 30 * 86400_000,   // the Hub's own copy of the histories (the backend has the durable one)
+    PARTY_CODE_LEN: 6,
+});
+
+const flag = (v) => v === "1" || v === "true" || v === true;
+const RANK_PREFS = ["similar", "higher", "any"];
+const CONN_PREFS = ["best", "good", "any"];
+const NM_PREFS = ["any", "on", "off"];
+
+function partyCode() {
+    let out = "";
+    while (out.length < HUB_LIMITS.PARTY_CODE_LEN) for (const x of randomBytes(8)) if (x < 248 && out.length < HUB_LIMITS.PARTY_CODE_LEN) out += CODE_ALPHABET[x % 31];
+    return out;
+}
+
+export class Hub {
+    constructor(ctx, env) {
+        this.ctx = ctx;
+        this.env = env;
+        this.storage = ctx.storage;
+        this.s = undefined;
+        this.lockTail = Promise.resolve();
+        this.fetchFn = env.__testFetch ?? ((u, i) => fetch(u, i));
+        this.sleep = env.__testSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+        this.now = env.__testNow ?? (() => Date.now());
+        try {
+            if (typeof WebSocketRequestResponsePair === "function") ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+        } catch { /* tests */ }
+    }
+
+    // ---------- state ----------
+    fresh() {
+        return { v: 1, tickets: {}, byAcc: {}, found: {}, live: {}, parked: {}, parties: {}, partyOf: {}, gone: {}, incompat: [],
+            hist: { opponents: {}, partners: {} }, obSeq: 0, obNext: null,
+            stats: { connects: 0, messages: 0, alarms: 0, searches: 0, found: 0, launched: 0, misses: 0, requeued: 0, outcomes: 0 } };
+    }
+    async load() {
+        if (this.s === undefined) this.s = (await this.storage.get("s")) ?? this.fresh();
+        return this.s;
+    }
+    async save() { await this.storage.put("s", this.s); }
+    withLock(fn) {
+        const run = this.lockTail.then(fn, fn);
+        this.lockTail = run.catch(() => {});
+        return run;
+    }
+    async cfg() {
+        const raw = await mmConfigRaw(this.env, this.fetchFn, this.now());
+        this.backendMm = raw.fromBackend;
+        return readConfig(raw.json);
+    }
+
+    // ---------- sockets ----------
+    att(ws) { try { return ws.deserializeAttachment() ?? {}; } catch { return {}; } }
+    setAtt(ws, a) { try { ws.serializeAttachment(a); } catch { /* closed */ } }
+    sockets() { return this.ctx.getWebSockets(); }
+    socketsOf(acc) { return this.sockets().filter((w) => this.att(w).acc === acc); }
+    online(acc) { return this.socketsOf(acc).length > 0; }
+    send(ws, obj) { try { ws.send(JSON.stringify(obj)); } catch { /* closed */ } }
+    sendAcc(acc, obj) { for (const w of this.socketsOf(acc)) this.send(w, obj); }
+    sendTicket(t, obj) { for (const m of t.members) this.sendAcc(m.acc, obj); }
+    fail(ws, code, extra = {}) {
+        this.send(ws, { t: "error", code, ...extra });
+        try { ws.close(4000, code); } catch { /* */ }
+    }
+    err(ws, code, extra = {}) { this.send(ws, { t: "error", code, fatal: false, ...extra }); } // the socket stays open
+
+    // ---------- HTTP from the Worker (WebSocket) and from Match objects (outcome) ----------
+    async fetch(request) {
+        const url = new URL(request.url);
+        if (url.pathname === "/outcome" && request.method === "POST") {
+            let body = null;
+            try { body = await request.json(); } catch { /* */ }
+            const r = await this.onOutcome(body);
+            return new Response(JSON.stringify(r), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (url.pathname === "/stats" && request.method === "GET") {
+            await this.load();
+            const s = this.s;
+            const body = { ...s.stats, tickets: Object.keys(s.tickets).length, found: Object.keys(s.found).length, live: Object.keys(s.live).length, sockets: this.sockets().length, alarm: await this.storage.getAlarm() };
+            return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+        }
+        if (url.pathname !== "/connect" || request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("not found", { status: 404 });
+        const ip = request.headers.get("cf-connecting-ip") ?? "";
+        const [lat, lon] = String(request.headers.get("x-tt-geo") ?? "").split(",");
+        const [client, server] = this.newPair();
+        this.ctx.acceptWebSocket(server);
+        this.setAtt(server, { at: this.now(), ip, geo: roundGeo(lat, lon), acc: null, w: this.now(), n: 0 });
+        await this.load();
+        this.s.stats.connects++;
+        await this.armAlarm();
+        return this.upgradeResponse(client);
+    }
+    newPair() { const p = new WebSocketPair(); return [p[0], p[1]]; }
+    upgradeResponse(client) { return new Response(null, { status: 101, webSocket: client }); }
+
+    // ---------- messages ----------
+    async webSocketMessage(ws, data) {
+        const a = this.att(ws);
+        const now = this.now();
+        if (now - (a.w ?? 0) > HUB_LIMITS.MSG_RATE_WINDOW_MS) { a.w = now; a.n = 0; }
+        a.n = (a.n ?? 0) + 1;
+        this.setAtt(ws, a);
+        if (a.n > HUB_LIMITS.MSG_RATE_N) return this.fail(ws, "rate_limited");
+        if (typeof data !== "string") return this.fail(ws, "bad_message", { detail: "text JSON only" });
+        if (data.length > HUB_LIMITS.MSG_MAX_BYTES) return this.fail(ws, "too_big", { max: HUB_LIMITS.MSG_MAX_BYTES });
+        let m;
+        try { m = JSON.parse(data); } catch { return this.fail(ws, "bad_message", { detail: "not JSON" }); }
+        if (!m || typeof m !== "object" || typeof m.t !== "string") return this.fail(ws, "bad_message", { detail: "no t" });
+        await this.load();
+        this.s.stats.messages++; // kept with the next save (no extra write per message)
+        if (m.t === "hello") return this.onHello(ws, m);
+        if (!a.acc) return this.fail(ws, "hello_first");
+        switch (m.t) {
+            case "search": return this.onSearch(ws, m);
+            case "cancel": return this.onCancel(ws);
+            case "accept": return this.onAccept(ws, m);
+            case "decline": return this.onDecline(ws, m);
+            case "party": return this.onParty(ws, m);
+            default: return this.err(ws, "unknown_type", { type: m.t.slice(0, 16) });
+        }
+    }
+    async webSocketClose(ws) { await this.onDrop(ws); }
+    async webSocketError(ws) { await this.onDrop(ws); }
+
+    // ---------- hello ----------
+    async onHello(ws, m) {
+        const a = this.att(ws);
+        if (a.acc || a.helloBusy) return this.err(ws, "already_hello");
+        a.helloBusy = true;
+        this.setAtt(ws, a);
+        const g = m.game ?? {};
+        if (m.p !== HUB_PROTO) return this.fail(ws, "protocol_mismatch", { need: HUB_PROTO });
+        if (!VERSION_RE.test(String(g.version ?? ""))) return this.fail(ws, "bad_message", { detail: "game.version" });
+        if (!FP_RE.test(String(g.fp ?? ""))) return this.fail(ws, "bad_message", { detail: "game.fp" });
+        const caps = parseCaps(m.caps);
+        if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
+        const guestMode = flag(this.env.DEV_ALLOW_GUESTS), wantsGuest = m.token === "guest";
+        if (!wantsGuest && (typeof m.token !== "string" || m.token.length < 16 || m.token.length > 4096)) return this.fail(ws, "bad_message", { detail: "token" });
+        const deadline = this.now() + HUB_LIMITS.BACKEND_WAIT_MS;
+        const backendOn = backendBase(this.env) !== null;
+        let status;
+        if (backendOn) {
+            for (let attempt = 1; ; attempt++) {
+                const st = await getStatus(this.env, this.fetchFn, this.now());
+                if (!st.unavailable) { status = st.status; break; }
+                if (this.now() >= deadline) return this.fail(ws, "backend_unavailable");
+                const wait = Math.min(15_000, 2000 * attempt);
+                this.send(ws, { t: "wait", reason: "backend", attempt, retryInMs: wait });
+                await this.sleep(wait);
+            }
+        } else {
+            if (!guestMode) return this.fail(ws, "server_not_configured");
+            status = { enabled: true, maintenance: false, minGameVersion: "0" };
+        }
+        if (!status.enabled) return this.fail(ws, "tagteam_off");
+        if (status.maintenance) return this.fail(ws, "maintenance", { message: status.maintenanceMessage });
+        if (cmpVersion(String(g.version), status.minGameVersion) < 0) return this.fail(ws, "version_too_old", { minGameVersion: status.minGameVersion });
+
+        let account;
+        if (wantsGuest) {
+            if (!guestMode) return this.fail(ws, "guests_disabled");
+            const b = randomBytes(2);
+            account = { accountId: "g" + hex(randomBytes(11)) + "0", nick: `guest-${1000 + ((b[0] << 8) | b[1]) % 9000}`, dev: true, guest: true };
+        } else {
+            for (let attempt = 1; ; attempt++) {
+                const v = await verifySession(this.env, m.token, this.fetchFn);
+                if (v.ok) { account = { ...v.account, accountId: v.account.accountId.toLowerCase(), guest: false }; break; }
+                if (!v.retry) return this.fail(ws, v.code);
+                if (this.now() >= deadline) return this.fail(ws, "backend_unavailable");
+                const wait = Math.min(15_000, 2000 * attempt);
+                this.send(ws, { t: "wait", reason: "backend", attempt, retryInMs: wait });
+                await this.sleep(wait);
+            }
+            if (account.banned) return this.fail(ws, "banned");
+        }
+        const cfg = await this.cfg();
+        const prof = account.guest ? null : await this.readProfile(account.accountId);
+        if (prof?.banned) return this.fail(ws, "banned");
+
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, acc = account.accountId, now = this.now();
+            for (const old of this.socketsOf(acc)) if (old !== ws) { this.setAtt(old, { ...this.att(old), acc: null, replaced: true }); try { old.close(4001, "replaced"); } catch { /* */ } }
+            delete s.gone[acc];
+            this.setAtt(ws, { ...this.att(ws), acc, nick: prof?.nick ?? account.nick, guest: account.guest, dev: account.dev || prof?.dev === true, version: String(g.version), fp: String(g.fp).toLowerCase(), caps, prof, helloBusy: false, srch: [], lastCancel: 0 });
+            this.restoreParked(acc);
+            await this.save();
+            const me = this.att(ws);
+            const rankedWhy = !cfg.rankedEnabled ? "ranked_off" : account.guest ? "guest" : !prof ? "backend_unavailable" : null;
+            this.send(ws, {
+                t: "welcome", nick: me.nick, serverTime: now,
+                me: { points: prof?.points ?? null, rank: prof?.rank ?? null, letter: letterFor(prof?.points ?? 0, cfg.ranks, prof?.rank), rankedPlayedSeason: prof?.rankedPlayedSeason ?? 0, dev: me.dev, cooldownUntil: prof?.cooldownUntil ?? null },
+                ranked: { enabled: rankedWhy === null, ...(rankedWhy ? { why: rankedWhy } : {}) }, quick: { enabled: cfg.quickEnabled },
+                cfg: { acceptS: cfg.acceptS, windows: cfg.windows, suggestQuickS: cfg.suggestQuickS, maxFights: cfg.maxFights, connMs: cfg.connMs },
+                limits: { msgMaxBytes: HUB_LIMITS.MSG_MAX_BYTES, msgRate: `${HUB_LIMITS.MSG_RATE_N}/${HUB_LIMITS.MSG_RATE_WINDOW_MS / 1000}s`, searchesPerMin: HUB_LIMITS.SEARCHES_PER_MIN },
+            });
+            const code = s.partyOf[acc];
+            if (code && s.parties[code]) this.send(ws, this.partyMsg(s.parties[code], acc));
+            const t = s.tickets[s.byAcc[acc]];
+            if (t) {
+                if (t.state === "found" && s.found[t.found]) this.send(ws, this.foundMsg(s.found[t.found], cfg));
+                else this.send(ws, this.queuedMsg(t, cfg));
+            }
+            await this.plan(cfg);
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    async readProfile(acc) {
+        const r = await mmProfile(this.env, [acc], this.fetchFn, this.env.__testProfileTimeoutMs);
+        if (!r.ok) return null;
+        const p = r.byId.get(acc);
+        if (!p || !p.ok) return null;
+        return { ...p, at: this.now() };
+    }
+
+    // ---------- parties of 2 (the base of M-F: an invitation by nick will hand the party code to the invitee) ----------
+    partyMsg(p, acc) {
+        return { t: "party", code: p.code, leader: p.leader === acc, members: p.members.map((x) => ({ nick: this.nickOf(x), leader: x === p.leader })) };
+    }
+    nickOf(acc) {
+        for (const w of this.socketsOf(acc)) return this.att(w).nick ?? null;
+        for (const t of Object.values(this.s.tickets)) for (const m of t.members) if (m.acc === acc) return m.nick;
+        return null;
+    }
+    async onParty(ws, m) {
+        const a = this.att(ws), acc = a.acc;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (m.op === "create") {
+                if (s.partyOf[acc]) return this.err(ws, "party_already");
+                if (s.byAcc[acc]) return this.err(ws, "already_searching");
+                let code = partyCode();
+                while (s.parties[code]) code = partyCode();
+                s.parties[code] = { code, leader: acc, members: [acc], at: this.now() };
+                s.partyOf[acc] = code;
+                this.send(ws, this.partyMsg(s.parties[code], acc));
+            } else if (m.op === "join") {
+                const code = String(m.code ?? "").toUpperCase().replace(/[\s-]/g, "");
+                const p = s.parties[code];
+                if (s.partyOf[acc]) return this.err(ws, "party_already");
+                if (!p || p.members.length !== 1) return this.err(ws, "no_such_party");
+                if (s.byAcc[acc] || s.byAcc[p.leader]) return this.err(ws, "already_searching");
+                p.members.push(acc);
+                s.partyOf[acc] = code;
+                for (const x of p.members) this.sendAcc(x, this.partyMsg(p, x));
+            } else if (m.op === "leave") {
+                if (!s.partyOf[acc]) return this.err(ws, "no_party");
+                await this.leaveParty(acc, "left");
+            } else {
+                return this.err(ws, "bad_party");
+            }
+            await this.save();
+        });
+    }
+    async leaveParty(acc, why) {
+        const s = this.s, code = s.partyOf[acc], p = s.parties[code];
+        delete s.partyOf[acc];
+        if (!p) return;
+        const t = s.tickets[s.byAcc[acc]];
+        if (t && t.members.length === 2) {
+            if (t.state === "found") await this.resolveFound(t.found, new Set([acc])); // leaving a found match = not accepting
+            const t2 = s.tickets[t.id];
+            if (t2) this.dropTicket(t2, "party_left");
+        }
+        p.members = p.members.filter((x) => x !== acc);
+        if (p.leader === acc || !p.members.length) {
+            for (const x of p.members) { delete s.partyOf[x]; this.sendAcc(x, { t: "party", code: null, why: why === "gone" ? "partner_gone" : "partner_left", members: [] }); }
+            delete s.parties[code];
+        } else {
+            for (const x of p.members) this.sendAcc(x, { ...this.partyMsg(p, x), why: why === "gone" ? "partner_gone" : "partner_left" });
+        }
+        this.sendAcc(acc, { t: "party", code: null, members: [] });
+    }
+
+    // ---------- search ----------
+    async onSearch(ws, m) {
+        const a0 = this.att(ws), acc = a0.acc, now0 = this.now();
+        const mode = m.mode, pr = m.prefs ?? {};
+        if (!["ranked", "quick"].includes(mode) || (pr !== null && typeof pr !== "object")) return this.err(ws, "bad_search");
+        const rankPref = pr.rank ?? "similar", conn = pr.conn ?? "any", nm = pr.nm ?? "any";
+        if (!RANK_PREFS.includes(rankPref) || !CONN_PREFS.includes(conn) || !NM_PREFS.includes(nm)) return this.err(ws, "bad_search");
+        const recent = (a0.srch ?? []).filter((t) => now0 - t < 60_000);
+        if (recent.length >= HUB_LIMITS.SEARCHES_PER_MIN) return this.err(ws, "search_rate", { retryInMs: 60_000 - (now0 - recent[0]) });
+        if (now0 - (a0.lastCancel ?? 0) < HUB_LIMITS.CANCEL_GAP_MS) return this.err(ws, "search_rate", { retryInMs: HUB_LIMITS.CANCEL_GAP_MS - (now0 - a0.lastCancel) });
+        const cfg = await this.cfg();
+        // ranked: fresh profiles (points, cooldown) of the 1 or 2 accounts, read outside the lock (one backend call)
+        if (mode === "ranked" && cfg.rankedEnabled) {
+            await this.load();
+            const code = this.s.partyOf[acc], members = code && this.s.parties[code] ? this.s.parties[code].members : [acc];
+            const stale = members.filter((x) => { const w = this.socketsOf(x)[0]; const p = w && this.att(w).prof; return w && !this.att(w).guest && (!p || now0 - p.at > HUB_LIMITS.PROFILE_TTL_MS); });
+            if (stale.length) {
+                const r = await mmProfile(this.env, stale, this.fetchFn, this.env.__testProfileTimeoutMs);
+                for (const x of stale) {
+                    const p = r.ok ? r.byId.get(x) : null;
+                    for (const w of this.socketsOf(x)) this.setAtt(w, { ...this.att(w), prof: p && p.ok ? { ...p, at: this.now() } : null });
+                }
+            }
+        }
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, now = this.now(), a = this.att(ws);
+            if (!a.acc) return;
+            const code = s.partyOf[acc], party = code ? s.parties[code] : null;
+            if (party && party.leader !== acc) return this.err(ws, "not_leader");
+            const members = party ? party.members : [acc];
+            const atts = members.map((x) => { const w = this.socketsOf(x)[0]; return w ? this.att(w) : null; });
+            if (atts.some((x) => !x) || members.some((x) => s.gone[x])) return this.err(ws, "party_incomplete");
+            if (members.some((x) => s.byAcc[x])) return this.err(ws, "already_searching");
+            if (atts.some((x) => x.version !== a.version || x.fp !== a.fp)) return this.err(ws, "party_version");
+            if (mode === "ranked") {
+                if (!cfg.rankedEnabled) return this.err(ws, "ranked_off");
+                if (atts.some((x) => x.guest)) return this.err(ws, "ranked_needs_account");
+                if (atts.some((x) => !x.prof)) return this.err(ws, "ranked_unavailable");
+                const cd = atts.find((x) => x.prof.cooldownUntil && x.prof.cooldownUntil > now);
+                if (cd) return this.err(ws, "cooldown", { untilS: Math.ceil((cd.prof.cooldownUntil - now) / 1000), who: cd.acc === acc ? "self" : "partner" });
+                if (members.length === 2) {
+                    const l = atts.map((x) => letterFor(x.prof.points, cfg.ranks, x.prof.rank));
+                    if (rankGap(l[0], l[1]) > cfg.maxGroupRankGap) return this.err(ws, "group_rank_gap", { letters: l });
+                }
+            } else if (!cfg.quickEnabled) {
+                return this.err(ws, "quick_off");
+            }
+            const t = {
+                id: hex(randomBytes(8)), mode, nm: mode === "quick" ? nm : "on", rankPref: mode === "ranked" ? rankPref : "any",
+                capMs: conn === "any" ? null : cfg.connMs[conn], version: a.version, fp: a.fp, dev: atts.some((x) => x.dev),
+                members: atts.map((x) => ({ acc: x.acc, nick: x.nick, points: x.prof?.points ?? 1000, rank: x.prof?.rank ?? null, geo: x.geo ?? null, guest: x.guest === true, history: x.prof?.history ?? null })),
+                leader: acc, joinedAt: now, seq: (s.seq = (s.seq ?? 0) + 1), state: "queued", found: null, suggested: false, step: 0, party: code ?? null,
+            };
+            s.tickets[t.id] = t;
+            for (const x of members) s.byAcc[x] = t.id;
+            this.setAtt(ws, { ...a, srch: [...recent, now] });
+            s.stats.searches++;
+            this.sendTicket(t, this.queuedMsg(t, cfg));
+            await this.plan(cfg);
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    queuedMsg(t, cfg) {
+        const waitS = Math.max(0, Math.floor((this.now() - t.joinedAt) / 1000));
+        const w = t.mode === "ranked" ? windowAt(cfg.windows, waitS) : null;
+        return { t: "queued", mode: t.mode, nm: t.mode === "quick" ? t.nm : undefined, since: t.joinedAt, waitS, window: w === null || w === Infinity ? null : w, group: t.members.length === 2 };
+    }
+
+    dropTicket(t, reason, perAcc = null) {
+        const s = this.s;
+        delete s.tickets[t.id];
+        for (const m of t.members) if (s.byAcc[m.acc] === t.id) delete s.byAcc[m.acc];
+        for (const m of t.members) this.sendAcc(m.acc, { t: "dropped", reason: perAcc?.(m.acc) ?? reason });
+    }
+
+    async onCancel(ws) {
+        const acc = this.att(ws).acc;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, t = s.tickets[s.byAcc[acc]];
+            this.setAtt(ws, { ...this.att(ws), lastCancel: this.now() });
+            if (!t) return this.err(ws, "not_searching");
+            if (t.state === "found") await this.resolveFound(t.found, new Set([acc]));
+            else this.dropTicket(t, "cancelled");
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    // ---------- planning ----------
+    histFor(tickets) {
+        // the Hub's own histories + what the backend sent with each profile (union by session, newest first)
+        const s = this.s, opp = {}, par = {};
+        for (const t of tickets) for (const m of t.members) {
+            const mine = (rec, extra) => {
+                const seen = new Set(), out = [];
+                for (const e of [...(rec?.[m.acc]?.entries ?? []), ...(extra ?? [])]) if (e && e.sessionId && !seen.has(e.sessionId)) { seen.add(e.sessionId); out.push(e); }
+                return out;
+            };
+            const o = mine(s.hist.opponents, m.history?.opponents), p = mine(s.hist.partners, m.history?.partners);
+            if (o.length) opp[m.acc] = { entries: o };
+            if (p.length) par[m.acc] = { entries: p };
+        }
+        return { opponents: opp, partners: par };
+    }
+
+    async plan(cfg) {
+        const s = this.s, now = this.now();
+        cfg ??= await this.cfg();
+        s.incompat = s.incompat.filter((x) => x.until > now);
+        const incompat = new Set(s.incompat.map((x) => x.k));
+        const queued = Object.values(s.tickets).filter((t) => t.state === "queued");
+        const keys = new Map();
+        for (const t of queued) {
+            const k = `${t.mode}|${t.version}|${t.fp}|${t.dev ? 1 : 0}`;
+            if (!keys.has(k)) keys.set(k, []);
+            keys.get(k).push(t);
+        }
+        const view = (t) => ({
+            id: t.id, joinedAt: t.joinedAt, seq: t.seq, accounts: t.members.map((m) => m.acc), rankPref: t.rankPref, capMs: t.capMs, nm: t.nm,
+            points: Object.fromEntries(t.members.map((m) => [m.acc, m.points])), geo: Object.fromEntries(t.members.map((m) => [m.acc, m.geo])),
+        });
+        for (const [k, list] of keys) {
+            if (k.startsWith("ranked|")) {
+                // a valid history needs real account ids: dev / guest queues run without histories
+                const withHist = list.every((t) => t.members.every((m) => /^[0-9a-f]{24}$/.test(m.acc)));
+                const unresolved = Object.values(s.live).filter((L) => L.mode === "ranked").map((L) => ({ sessionId: L.ref, teamA: L.teams[0], teamB: L.teams[1], soloPairs: L.soloPairs }));
+                const ctx = { now, cfg, hist: withHist ? this.histFor(list) : {}, unresolved: withHist ? unresolved : [], incompat, candidates: HUB_LIMITS.CANDIDATES };
+                for (const mt of planRanked(list.map(view), ctx)) await this.makeFound(mt, "ranked", "on", cfg);
+            } else {
+                const taken = new Set();
+                for (const nm of ["on", "off"]) { // "any" is in both; "on" first: when they clash, "on" wins
+                    const sub = list.filter((t) => !taken.has(t.id) && s.tickets[t.id]?.state === "queued" && (t.nm === nm || t.nm === "any"));
+                    for (const mt of planQuick(sub.map(view), { now, cfg, incompat })) {
+                        mt.tickets.forEach((id) => taken.add(id));
+                        await this.makeFound(mt, "quick", nm, cfg);
+                    }
+                }
+            }
+        }
+    }
+
+    foundMsg(f, cfg) {
+        const member = (acc) => {
+            for (const id of f.tickets) for (const m of this.s.tickets[id]?.members ?? []) if (m.acc === acc) return m;
+            return null;
+        };
+        return {
+            t: "found", key: f.key, mode: f.mode, nm: f.mode === "quick" ? f.nm : undefined,
+            acceptInS: Math.max(0, Math.ceil((f.deadline - this.now()) / 1000)), accepted: f.accepted.length, of: 4,
+            teams: f.teams.map((team) => team.map((acc) => { const m = member(acc); return { nick: m?.nick ?? null, letter: letterFor(m?.points ?? 0, cfg.ranks, m?.rank) }; })),
+        };
+    }
+
+    async makeFound(mt, mode, nm, cfg) {
+        const s = this.s, now = this.now();
+        const f = { key: hex(randomBytes(8)), mode, nm, tickets: mt.tickets, teams: mt.teams, soloPairs: mt.soloPairs, capMs: mt.capMs, estMs: mt.estMs, diff: mt.diff, deadline: now + cfg.acceptS * 1000, accepted: [], createdAt: now };
+        s.found[f.key] = f;
+        for (const id of f.tickets) { s.tickets[id].state = "found"; s.tickets[id].found = f.key; }
+        s.stats.found++;
+        const msg = this.foundMsg(f, cfg);
+        for (const id of f.tickets) this.sendTicket(s.tickets[id], msg);
+    }
+
+    // ---------- accept / decline ----------
+    async onAccept(ws, m) {
+        const acc = this.att(ws).acc;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, f = s.found[m.key];
+            const accs = f ? f.teams.flat() : [];
+            if (!f || !accs.includes(acc)) return this.err(ws, "no_such_found");
+            if (!f.accepted.includes(acc)) f.accepted.push(acc);
+            for (const x of accs) this.sendAcc(x, { t: "foundStatus", key: f.key, accepted: f.accepted.length, of: 4 });
+            if (f.accepted.length === 4) await this.launch(f);
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    async onDecline(ws, m) {
+        const acc = this.att(ws).acc;
+        await this.withLock(async () => {
+            await this.load();
+            const f = this.s.found[m.key];
+            if (!f || !f.teams.flat().includes(acc)) return this.err(ws, "no_such_found");
+            await this.resolveFound(f.key, new Set([acc]));
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    // Whoever did not accept leaves the queue (no points); in ranked the miss is reported to the backend (3 in 15 min =
+    // 5 min without ranked, applied there). The others go back to the queue with their original waiting time.
+    async resolveFound(key, missing) {
+        const s = this.s, f = s.found[key];
+        if (!f) return;
+        delete s.found[key];
+        for (const id of f.tickets) {
+            const t = s.tickets[id];
+            if (!t) continue;
+            const miss = t.members.filter((m) => missing.has(m.acc));
+            if (miss.length) {
+                this.dropTicket(t, "partner_not_accepted", (x) => (missing.has(x) ? "not_accepted" : "partner_not_accepted"));
+                if (f.mode === "ranked") {
+                    for (const m of miss) {
+                        if (!/^[0-9a-f]{24}$/.test(m.acc)) continue;
+                        s.stats.misses++;
+                        await this.enqueue(`pen:${key}:${m.acc}`, "/tagteam/ingest/penalty", { accountId: m.acc, kind: "accept_miss", matchRef: `mf-${key}`, idemKey: `mf-${key}:accept_miss:${m.acc}` });
+                    }
+                }
+            } else {
+                t.state = "queued";
+                t.found = null;
+                s.stats.requeued++;
+                this.sendTicket(t, { t: "requeued", reason: "other_not_accepted", since: t.joinedAt, waitS: Math.floor((this.now() - t.joinedAt) / 1000) });
+            }
+        }
+        await this.plan();
+    }
+
+    // All 4 accepted: the Match object is created with everything fixed by the server, each copy gets its pass.
+    async launch(f) {
+        const s = this.s, now = this.now(), cfg = await this.cfg();
+        const tickets = f.tickets.map((id) => s.tickets[id]);
+        const memberOf = (acc) => tickets.flatMap((t) => t.members).find((m) => m.acc === acc);
+        const ticketOf = (acc) => tickets.find((t) => t.members.some((m) => m.acc === acc));
+        const order = (team) => team.slice().sort((x, y) => {
+            const tx = ticketOf(x), ty = ticketOf(y);
+            if (tx === ty && tx.members.length === 2) return tx.leader === x ? -1 : 1; // the group's leader leads its team
+            return (memberOf(y).points - memberOf(x).points) || (x < y ? -1 : 1);
+        });
+        const teams = [order(f.teams[0]), order(f.teams[1])];
+        const slotsAcc = [...teams[0], ...teams[1]];
+        const passes = slotsAcc.map(() => hex(randomBytes(16)));
+        const id = hex(randomBytes(16)), ref = newSessionId();
+        const v = tickets[0];
+        const body = {
+            id, ref, mode: f.mode, nm: f.nm, version: v.version, fp: v.fp, maxFights: cfg.maxFights, capMs: f.capMs, marginMs: cfg.latencyMarginMs,
+            selectMaxS: cfg.selectMaxS, backendMm: this.backendMm === true,
+            rules: { ...cfg.rules, newMechanics: f.mode === "ranked" ? true : f.nm === "on" },
+            teamOrigin: teams.map((tm) => (ticketOf(tm[0]) === ticketOf(tm[1]) ? "group" : "solo")), soloPairs: f.soloPairs,
+            slots: await Promise.all(slotsAcc.map(async (acc, k) => { const m = memberOf(acc); return { accountId: m.guest ? null : acc, hubAcc: acc, guest: m.guest, nick: m.nick, team: k < 2 ? 0 : 1, passHash: await sha256hex(passes[k]) }; })),
+        };
+        let ok = false;
+        try {
+            const stub = this.env.MATCH.get(this.env.MATCH.idFromName(`mm:${id}`));
+            const r = await stub.fetch(new Request("https://match/mm-create", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+            ok = r.status === 200;
+        } catch { ok = false; }
+        delete s.found[f.key];
+        if (!ok) {
+            for (const t of tickets) { t.state = "queued"; t.found = null; this.sendTicket(t, { t: "requeued", reason: "server_busy", since: t.joinedAt, waitS: Math.floor((now - t.joinedAt) / 1000) }); }
+            return;
+        }
+        for (const t of tickets) { delete s.tickets[t.id]; for (const m of t.members) delete s.byAcc[m.acc]; }
+        s.live[ref] = {
+            ref, id, mode: f.mode, nm: f.nm, teams, soloPairs: f.soloPairs, at: now, accounts: slotsAcc,
+            tickets: tickets.map((t) => ({ ...t, state: "queued", found: null })),
+        };
+        s.stats.launched++;
+        slotsAcc.forEach((acc, k) => this.sendAcc(acc, {
+            t: "matched", key: f.key, url: `/v1/match/${id}`, pass: passes[k], slot: k, team: k < 2 ? 0 : 1, mode: f.mode,
+            nm: f.mode === "quick" ? f.nm : undefined, rules: body.rules, maxFights: cfg.maxFights,
+        }));
+    }
+
+    // ---------- the Match object tells how it ended (match.js tellHub) ----------
+    // {ref, reason, counted, requeue, drop:[acc], incompat:[a,b]|null}
+    async onOutcome(o) {
+        if (!o || typeof o.ref !== "string") return { ok: false };
+        const res = await this.withLock(async () => {
+            await this.load();
+            const s = this.s, L = s.live[o.ref], now = this.now();
+            if (!L) return { ok: false, why: "unknown" };
+            delete s.live[o.ref];
+            s.stats.outcomes++;
+            const cfg = await this.cfg();
+            if (o.counted === true && L.mode === "ranked" && L.accounts.every((a) => /^[0-9a-f]{24}$/.test(a))) {
+                s.hist = applySessionOutcome(s.hist, { sessionId: L.ref, teamA: L.teams[0], teamB: L.teams[1], at: L.at, soloPairs: L.soloPairs }, "finished",
+                    { historyLength: cfg.historyLength, partnerHistoryLength: cfg.partnerHistoryLength });
+            }
+            if (Array.isArray(o.incompat) && o.incompat.length === 2 && o.incompat.every((a) => L.accounts.includes(a))) s.incompat.push({ k: pairKey(o.incompat[0], o.incompat[1]), until: now + HUB_LIMITS.INCOMPAT_MS });
+            const drop = new Set(Array.isArray(o.drop) ? o.drop : []);
+            if (o.requeue === true) {
+                for (const snap of L.tickets) {
+                    if (snap.members.some((m) => drop.has(m.acc))) {
+                        for (const m of snap.members) if (!drop.has(m.acc)) this.sendAcc(m.acc, { t: "dropped", reason: "partner_left" });
+                        continue;
+                    }
+                    if (snap.members.some((m) => s.byAcc[m.acc])) continue; // already searching again by itself
+                    const t = { ...snap, state: "queued", found: null, requeueReason: String(o.reason ?? "") };
+                    if (t.members.every((m) => this.online(m.acc) && !s.gone[m.acc])) {
+                        this.queueAgain(t, String(o.reason ?? ""));
+                    } else {
+                        for (const m of t.members) s.parked[m.acc] = { t, until: now + HUB_LIMITS.PARK_MS, reason: String(o.reason ?? "") };
+                    }
+                }
+                await this.plan(cfg);
+            }
+            await this.save();
+            return { ok: true };
+        });
+        await this.armAlarm();
+        return res;
+    }
+    queueAgain(t, reason) {
+        const s = this.s;
+        s.tickets[t.id] = t;
+        for (const m of t.members) { s.byAcc[m.acc] = t.id; delete s.parked[m.acc]; }
+        s.stats.requeued++;
+        this.sendTicket(t, { t: "requeued", reason, since: t.joinedAt, waitS: Math.floor((this.now() - t.joinedAt) / 1000) });
+    }
+    restoreParked(acc) {
+        const s = this.s, p = s.parked[acc];
+        if (!p || p.until <= this.now()) { delete s.parked[acc]; return; }
+        if (p.t.members.every((m) => m.acc === acc || this.online(m.acc)) && !p.t.members.some((m) => s.byAcc[m.acc])) this.queueAgain(p.t, p.reason);
+    }
+
+    // ---------- disconnects ----------
+    async onDrop(ws) {
+        const a = this.att(ws);
+        if (!a.acc) return;
+        await this.withLock(async () => {
+            await this.load();
+            if (this.socketsOf(a.acc).some((w) => w !== ws)) return;
+            this.setAtt(ws, { ...a, acc: null });
+            this.s.gone[a.acc] = this.now();
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    // ---------- persistent outbox (accept misses) ----------
+    async enqueue(id, path, body) {
+        const key = `ob:${id}`;
+        if (await this.storage.get(key)) return;
+        const now = this.now();
+        this.s.obSeq = (this.s.obSeq ?? 0) + 1;
+        await this.storage.put(key, { id, path, body, tries: 0, next: now, firstAt: now, seq: this.s.obSeq });
+        if (!this.s.obNext || this.s.obNext > now) this.s.obNext = now;
+    }
+    async flushOutbox() {
+        if (this.flushing) return;
+        this.flushing = true;
+        try {
+            const now0 = this.now();
+            const items = [...(await this.storage.list({ prefix: "ob:" })).entries()].sort(([, x], [, y]) => x.seq - y.seq).filter(([, it]) => it.next <= now0);
+            for (const [key, it] of items) {
+                const r = (await postIngestFull(this.env, it.path, it.body, this.fetchFn)).verdict;
+                const now = this.now();
+                if (r === "done" || r === "drop" || now - it.firstAt > 48 * 3600_000) { await this.storage.delete(key); continue; }
+                it.tries++;
+                it.next = now + Math.min(10 * 60_000, 5000 * 2 ** (it.tries - 1));
+                await this.storage.put(key, it);
+                break;
+            }
+        } finally {
+            await this.withLock(async () => {
+                await this.load();
+                const rest = [...(await this.storage.list({ prefix: "ob:" })).values()];
+                this.s.obNext = rest.length ? Math.min(...rest.map((x) => x.next)) : null;
+                await this.save();
+            });
+            this.flushing = false;
+        }
+    }
+
+    // ---------- alarm: every deadline ----------
+    nextDeadline(cfg) {
+        const s = this.s, now = this.now(), d = [];
+        if (s.obNext) d.push(s.obNext);
+        for (const f of Object.values(s.found)) d.push(f.deadline);
+        for (const t of Object.values(s.tickets)) {
+            if (t.state !== "queued" || t.mode !== "ranked") continue;
+            const n = nextStepAt(cfg.windows, t.joinedAt, now);
+            if (n) d.push(n);
+            if (!t.suggested) d.push(t.joinedAt + cfg.suggestQuickS * 1000);
+        }
+        for (const at of Object.values(s.gone)) d.push(at + HUB_LIMITS.TICKET_GRACE_MS);
+        for (const p of Object.values(s.parked)) d.push(p.until);
+        for (const L of Object.values(s.live)) d.push(L.at + HUB_LIMITS.LIVE_TTL_MS);
+        for (const w of this.sockets()) { const a = this.att(w); if (!a.acc && !a.helloBusy && !a.replaced) d.push((a.at ?? 0) + HUB_LIMITS.AUTH_TIMEOUT_MS); }
+        return d.length ? Math.min(...d) : null;
+    }
+    async armAlarm() {
+        await this.load();
+        const cfg = await this.cfg();
+        const t = this.nextDeadline(cfg);
+        if (t === null) { try { await this.storage.deleteAlarm(); } catch { /* */ } return; }
+        const cur = await this.storage.getAlarm();
+        if (cur === null || cur === undefined || cur > t || cur < this.now()) await this.storage.setAlarm(Math.max(t, this.now()));
+    }
+    async alarm() {
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, now = this.now(), cfg = await this.cfg();
+            s.stats.alarms++;
+            for (const w of this.sockets()) {
+                const a = this.att(w);
+                if (!a.acc && !a.helloBusy && !a.replaced && now - (a.at ?? 0) >= HUB_LIMITS.AUTH_TIMEOUT_MS) this.fail(w, "hello_timeout");
+            }
+            for (const f of Object.values(s.found)) {
+                if (now >= f.deadline) await this.resolveFound(f.key, new Set(f.teams.flat().filter((x) => !f.accepted.includes(x))));
+            }
+            for (const [acc, at] of Object.entries(s.gone)) {
+                if (now < at + HUB_LIMITS.TICKET_GRACE_MS) continue;
+                delete s.gone[acc];
+                if (this.online(acc)) continue;
+                const t = s.tickets[s.byAcc[acc]];
+                if (t && t.state === "queued") this.dropTicket(t, "partner_gone", (x) => (x === acc ? "gone" : "partner_gone"));
+                if (s.partyOf[acc]) await this.leaveParty(acc, "gone");
+            }
+            for (const [acc, p] of Object.entries(s.parked)) if (p.until <= now) delete s.parked[acc];
+            for (const [ref, L] of Object.entries(s.live)) if (now >= L.at + HUB_LIMITS.LIVE_TTL_MS) delete s.live[ref];
+            for (const side of ["opponents", "partners"]) for (const [acc, rec] of Object.entries(s.hist[side])) {
+                if (!(rec?.entries ?? []).some((e) => now - e.at < HUB_LIMITS.HIST_KEEP_MS)) delete s.hist[side][acc];
+            }
+            for (const t of Object.values(s.tickets)) {
+                if (t.state !== "queued" || t.mode !== "ranked") continue;
+                const waitS = (now - t.joinedAt) / 1000;
+                const step = cfg.windows.filter(([sec]) => waitS >= sec).length - 1;
+                if (step !== t.step) { t.step = step; this.sendTicket(t, this.queuedMsg(t, cfg)); }
+                if (!t.suggested && waitS >= cfg.suggestQuickS) { t.suggested = true; this.sendTicket(t, { t: "suggest", quick: true, waitS: Math.floor(waitS) }); }
+            }
+            await this.plan(cfg);
+            await this.save();
+        });
+        if (this.s?.obNext && this.s.obNext <= this.now()) await this.flushOutbox();
+        await this.armAlarm();
+    }
+}

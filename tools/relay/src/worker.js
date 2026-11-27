@@ -4,10 +4,15 @@
 //   GET /v1/time                  -> {serverTime}: clock check (optional; "welcome"/"start" also carry serverTime)
 //   GET /v1/session/new           (WebSocket) -> creates a lobby with a fresh 5-character code, then speaks the protocol
 //   GET /v1/session/<CODE>        (WebSocket) -> joins (or rejoins) the lobby / session with that code
+//   GET /v1/hub                   (WebSocket) -> (part W1) the matchmaker: search ranked / quick match, accept, matched
+//   GET /v1/match/<ID>            (WebSocket) -> (part W1) a room the matchmaker made (32 hex; entered with a pass)
+//   GET /v1/hub/stats             -> (part W1, only with DEV_HUB_STATS=1) the Hub's counters, for the cost simulator
 //
 // Durable Objects (SQLite storage, the only kind on the free plan):
 //   Match  one per lobby code (idFromName(code)): the session itself (match.js)
 //   Gate   one per caller IP (idFromName("ip:" + ip)): anti-abuse counters (lobbies created, connections opened)
+//   Hub    ONE global instance (idFromName("hub:v1")): the matchmaker's queues (hub.js); its rooms are Match objects
+//          named "mm:<ID>" that only the Hub creates
 //
 // Secrets (the owner loads them with `npx wrangler secret put NAME`; never in this repository):
 //   TURN_KEY_ID, TURN_KEY_API_TOKEN   Cloudflare Realtime TURN key
@@ -18,16 +23,20 @@
 //   FORCE_TURN_ONLY                   "1" = every link relayed whatever the backend says; default "0"
 //   LIVE_ROUTE_MIXED                  "1" = send route "mixed" to /ingest/live (the real backend accepts it: "1")
 //   DEV_LOBBY_RANKED                  "1" = (tests, part C1) lobby fights reported as ranked; only with a local http backend
+//   DEV_HUB_STATS                     "1" = (tests, part W1) GET /v1/hub/stats answers the Hub's counters; default "0"
 
+import { Hub, HUB_NAME } from "./hub.js";
 import { Match } from "./match.js";
 import { newLobbyCode, normCode } from "./util.js";
 
-export { Match };
+export { Hub, Match };
 
 export const GATE_LIMITS = Object.freeze({
     create: { n: 6, windowMs: 60 * 60_000 },  // lobbies created per IP per hour
     join: { n: 40, windowMs: 10 * 60_000 },   // connections per IP per 10 min (joins, rejoins)
+    hub: { n: 30, windowMs: 10 * 60_000 },    // (W1) matchmaker connections per IP per 10 min
 });
+export const MM_ID_RE = /^[0-9a-f]{32}$/;
 
 function json(body, status = 200) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -58,6 +67,33 @@ export default {
             return new Response("Tag Team session meeting point (part 273): see PROTOCOL.md\n", { headers: { "cache-control": "no-store" } });
         }
         if (path === "/v1/time" && request.method === "GET") return json({ serverTime: Date.now() });
+        if (path === "/v1/hub/stats" && request.method === "GET") {
+            if (!(env.DEV_HUB_STATS === "1") || !env.HUB) return json({ error: "not_found" }, 404);
+            return env.HUB.get(env.HUB.idFromName(HUB_NAME)).fetch("https://hub/stats");
+        }
+        if (path === "/v1/hub" || /^\/v1\/match\/[^/]+$/.test(path)) {
+            if (request.method !== "GET") return json({ error: "not_found" }, 404);
+            if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "websocket_required" }, 426);
+            if (!env.HUB || !env.MATCH) return json({ error: "server_not_configured" }, 500);
+            const ip = request.headers.get("cf-connecting-ip") ?? "";
+            if (path === "/v1/hub") {
+                const g = await gate(env, ip, "hub");
+                if (!g.ok) return json({ error: "too_many_connections", retryAfterS: g.retryAfterS }, 429);
+                // Cloudflare's location of the caller, rounded to 1 degree: the latency estimate before connecting
+                const cf = request.cf ?? {};
+                const lat = Number(cf.latitude), lon = Number(cf.longitude);
+                const req = new Request("https://hub/connect", request);
+                const h = new Headers(req.headers);
+                if (Number.isFinite(lat) && Number.isFinite(lon)) h.set("x-tt-geo", `${Math.round(lat)},${Math.round(lon)}`);
+                else h.delete("x-tt-geo");
+                return env.HUB.get(env.HUB.idFromName(HUB_NAME)).fetch(new Request(req, { headers: h }));
+            }
+            const id = path.slice("/v1/match/".length).toLowerCase();
+            if (!MM_ID_RE.test(id)) return json({ error: "bad_code" }, 400);
+            const g = await gate(env, ip, "join");
+            if (!g.ok) return json({ error: "too_many_connections", retryAfterS: g.retryAfterS }, 429);
+            return env.MATCH.get(env.MATCH.idFromName(`mm:${id}`)).fetch(forward(request, "/join", `mm:${id}`));
+        }
 
         const m = /^\/v1\/session\/([^/]+)$/.exec(path);
         if (!m || request.method !== "GET") return json({ error: "not_found" }, 404);
