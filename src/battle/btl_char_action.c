@@ -2587,6 +2587,11 @@ s32 BtlFuse_PortMerged(s32 f) {
 s32 BtlFuse_PortChanging(s32 f) {
     return f >= 0 && f < TT_FIGHTER_MAX && sFuseState[f] == BTL_FUSE_CHANGING;
 }
+/* (part S1, battle_load.c: the partner object of the dance wears its teammate's skin) while fighter f's fusion action runs,
+   the teammate whose model plays its half of the dance; -1 otherwise. Reading only. */
+s32 BtlFuse_PortPartnerOf(s32 f) {
+    return f >= 0 && f < TT_FIGHTER_MAX && sFuseState[f] == BTL_FUSE_CHANGING ? sFusePartner[f] : -1;
+}
 /* (part 103, bt3_tagteam.c: a CPU does not change its target meanwhile) 1 while fighter f's team fusion is asked, danced or
    undone (f or its teammate in ASKING / CHANGING / UNCHANGING). */
 s32 BtlFuse_PortBusy(s32 f) {

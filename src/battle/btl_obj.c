@@ -671,6 +671,33 @@ u8 *BtlObj_GetCharaWork(u32 id) {
 
 /* Binds an object to a loaded model and fills its header. */
 void BtlObj_Setup(BtlObj *obj, s32 type, BtlResSlot *res, s32 id, s32 active) {
+#ifdef PORT
+    {   /* (part S1) Skins per fighter (port/src/plat_skin.c): the fighter whose resource slot this is wears its skin for this
+           model on its own copy, before the first bind rewrites the copy's texture words; the fusion dance's partner
+           object (battle_load.c BtlLoad_StepObject) wears its teammate's. Drawing only: nothing the fight computes reads
+           the bytes a skin may change. No skin in this fight's table: nothing at all. */
+        extern int Port_Skin_Active(void);
+        extern int Port_Skin_ObjectOwner(void);
+        extern void Port_Skin_Apply(int fighter, int fileId, void *buf, int size);
+        extern s32 BattleSide_GetModelSlot(s32 side);
+        extern int Bt3TagTeam_GetSlot2ModelSlot(int f);
+        if (Port_Skin_Active() && res != NULL && res->file[0].buf != NULL) {
+            s32 f = -1, k, n = Bt3TagTeam_RealFighterCount();
+            if (type == BTL_OBJ_TYPE_CHARA) {
+                for (k = 0; k < n && f < 0; k++) {
+                    if ((k >= 2 ? Bt3TagTeam_GetSlot2ModelSlot(k) : BattleSide_GetModelSlot(k)) == res->number) {
+                        f = k;
+                    }
+                }
+            } else {
+                f = Port_Skin_ObjectOwner();
+            }
+            if (f >= 0) {
+                Port_Skin_Apply(f, res->file[0].id, res->file[0].buf, res->file[0].size);
+            }
+        }
+    }
+#endif
     BtlObjMdl_Destroy(obj);
     BtlObjMdl_Create(type, obj, res);
     obj->active = active;

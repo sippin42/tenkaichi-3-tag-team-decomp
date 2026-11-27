@@ -441,7 +441,21 @@ s32 BtlLoad_StepObject(BtlJob *job) {
             BtlObjAnim_PlayModel(BtlObj_Get(gBtlLoadObj), 0, 2);
             break;
         case BTL_JOB_KIND_OBJECT:
+#ifdef PORT
+            {   /* (part S1) the fusion dance's partner object wears the skin its teammate wears for that model (plat_skin.c;
+                   drawing only) */
+                extern void Port_Skin_SetObjectOwner(int fighter);
+                extern s32 BtlFuse_PortPartnerOf(s32 f);
+                Port_Skin_SetObjectOwner(BtlFuse_PortPartnerOf(job->side));
+            }
+#endif
             gBtlLoadObj = BtlObj_Create(job->costume, BtlRes_GetSlot(gBtlLoadHandle), 1);
+#ifdef PORT
+            {
+                extern void Port_Skin_SetObjectOwner(int fighter);
+                Port_Skin_SetObjectOwner(-1);
+            }
+#endif
             BtlCtrl_AttachPartner(job->side, gBtlLoadHandle, gBtlLoadObj);
             break;
         }

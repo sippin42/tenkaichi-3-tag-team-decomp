@@ -103,6 +103,12 @@ s32 Battle_Load(void) {
     s32 ttSide, ttSlot;
 #endif
 
+#ifdef PORT
+    {   /* (part S1) this fight's skins are decided now and stay until it is unloaded (port/src/plat_skin.c) */
+        extern void Port_Skin_Freeze(void);
+        Port_Skin_Freeze();
+    }
+#endif
     BtlObj_Init(1);
     Gsc_InitDefault(gBtlScriptCommands);
     BtlScript_Init();
@@ -130,6 +136,12 @@ s32 Battle_Load(void) {
 /* Frees everything Battle_Load made. */
 s32 Battle_Unload(void) {
     BtlObj_Term();
+#ifdef PORT
+    {
+        extern void Port_Skin_Thaw(void);
+        Port_Skin_Thaw();
+    }
+#endif
     BtlLoad_FreeAll();
     BtlScript_Free();
     Gsc_Exit();
