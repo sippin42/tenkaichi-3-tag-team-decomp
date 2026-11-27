@@ -44,6 +44,12 @@ for f in port/src/gs/a11y.c port/src/plat_settings.c; do
 done
 # -Wl,-Bdynamic for SDL3 only: the rest (C++ runtime, threads) is linked in
 if [ "$1" = win ]; then
+    # (part 298) the program's icon (port/release/tagteam.ico) as a Windows resource, as the game has it (link.py)
+    rm -f $O/icon.res.o
+    if [ -f port/release/tagteam.ico ]; then
+        echo '1 ICON "port/release/tagteam.ico"' > $O/icon.rc
+        $(echo "$CXX" | sed 's/g++$/windres/') -O coff -i $O/icon.rc -o $O/icon.res.o || exit 1
+    fi
     $CXX -o $OUT $O/*.o $SDL -Wl,-Bdynamic -lSDL3 -Wl,-Bstatic -lstdc++ -lwinpthread -static-libgcc -mwindows && echo "built $OUT"
 else
     $CXX -o $OUT $O/*.o $LIBS && echo "built ./$OUT"

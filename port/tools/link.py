@@ -82,6 +82,15 @@ def link(objs, extra):
         # 32-bit addresses in its data tables depend on it), the game's main() wrapped for a low stack (plat_mem.c),
         # the compiler's own libraries linked in, SDL3 as SDL3.dll next to the program.
         lib = [f"-L{sdl3() / 'lib'}"] if sdl3() else []
+        # (part 298) the program's icon (port/release/tagteam.ico) as a Windows resource: the Explorer, the taskbar and
+        # the window (SDL takes the program's first icon for its window class) show it. Only a .rsrc section is added.
+        ico = ROOT / "port/release/tagteam.ico"
+        if ico.exists():
+            (B / "icon.rc").write_text(f'1 ICON "{ico.as_posix()}"\n')
+            r = subprocess.run([PREFIX + "windres", "-O", "coff", "-i", str(B / "icon.rc"), "-o", str(B / "icon.o")], capture_output=True, text=True)
+            if r.returncode:
+                return r
+            objs = objs + [str(B / "icon.o")]
         cmd = [PREFIX + "gcc", "-w", "-o", str(EXE)] + extra + objs + lib + \
               ["-lSDL3", "-lm", "-lwinmm", "-lws2_32", "-lwinhttp", "-static-libgcc", "-Wl,-Bstatic", "-lstdc++", "-lwinpthread", "-Wl,-Bdynamic",
                "-Wl,--image-base,0x20000000", "-Wl,--disable-dynamicbase", "-Wl,--disable-reloc-section", "-Wl,--disable-high-entropy-va", "-Wl,--wrap=main",
