@@ -1,33 +1,60 @@
 #!/usr/bin/env python3
-"""Makes (or brings up to date) a translation file of the online menus for translators.
+"""Makes (or brings up to date) the translation file of the port's own menus for translators.
 
 Usage:
-    python3 port/tools/tbo_strings.py <locale> [--out FILE] [--name NAME] [--bt4]
+    python3 port/tools/tbo_strings.py <locale> [--out FILE] [--name NAME] [--order N] [--bt4]
 
-Collects the English lines of the Tenkaichi Budokai Online screens (src/menu/port_tbo.c) and of the port's own
-text (port/translations/port/en.json) into translations/port/<locale>.json's shape: one entry per line, "original"
-the English, "text" what is shown in that language. A new entry's text is its English, as a placeholder: a line
-left as its English is shown in English. When FILE exists already, the lines it has translated are kept, so the
-tool can be run again after the menus change (lines no longer in the menus are dropped; new ones come in English).
+Collects the English lines of the port's own screens into translations/port/<locale>.json's shape: one entry per
+line, "original" the English, "text" what is shown in that language. A new entry's text is its English, as a
+placeholder: a line left as its English is shown in English (that is the "not translated yet" mark). When FILE
+exists already, the lines it has translated are kept, so the tool can be run again after the menus change (lines no
+longer in the menus are dropped; new ones come in English).
+
+Where the lines come from (part kit; the game looks every one of them up by its English text, "tbo/<hash>" ids,
+except the fixed ids and the training menu's "training/<key>" ids, which come from port/translations/port/en.json):
+  - src/menu/port_tbo.c, port/src/spec_menu.c   the online menus (Tenkaichi Budokai Online) and a spectator's menu
+  - src/menu/port_ttmenu.c                       the Tag Team menu (its rows, options, prompts, the join notices)
+  - src/menu/menu_a.c                            the main menu's Tag Team item: its four lines in the message window
+  - src/menu/port_trainmenu.c                    the training menu (its lines are the "training/<key>" ids)
+  - src/battle/port_trainpage.c                  the technique page of the training menu
+  - src/menu/port_screen.c, port_language.c      the PC screens' frame and the language screen (test screens and the
+                                                 screen reader's lines are left out: the reader has its own files)
+Strings that are not shown are left out: settings' and clips' names (the arguments of Ps_CopyRaw, which never
+translates; except the Tag Team join notice, which is translated where it is drawn), file names, logs.
+
+Each entry may carry, besides "original" / "text" (the only keys the game reads):
+  "note"     where the line is shown, for the translator;
+  "draw"     which letters draw it, for port/tools/translation_check.py: "menu" (the Menu font), "window" (the game's
+             message window / text font), "window_latin" (the message window, accents up to U+07FF only),
+             "port" (the port's own messages);
+  "keep"     pieces the translation must keep as they are (the join notice's "0", the player's number);
+  "pending"  set when the game does not look the line up yet (it stays English whatever the file says).
 
 What a translator has to keep: %d, %02d, %% and the like (the numbers the game puts in; in the same order) and
 {name} (moved anywhere in the line). A translation without them is not used; the game says so on its console.
+port/tools/translation_check.py checks a file (docs/port/como_agregar_un_idioma.md).
 
 The game reads the file from translations/port/<locale>.json beside the program, for the language chosen in the
-first-run language screen or F1 (docs/port/translations.md). Only the lines are looked at: "id" and "note" are for
-the translator.
+first-run language screen or F1 (docs/port/translations.md).
 """
 import argparse
 import json
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SOURCES = [ROOT / "src/menu/port_tbo.c", ROOT / "port/src/spec_menu.c"]
 
-# Calls whose strings are not shown: settings' names, file names, comparisons, logs.
+# Calls whose strings are not shown: settings' names, file names, comparisons, logs, test switches; the screen
+# reader's own lines (PortA11y_Say: a11y_<code>.txt, not this file); Ps_CopyRaw (never translated: clips' and
+# settings' names; see RAW_SHOWN for the one exception).
 NOT_SHOWN = {"Port_Setting", "Port_SettingSave", "Port_SettingText", "Port_SettingTextSave", "strncmp", "strcmp",
-             "getenv", "fopen", "fprintf", "printf", "Port_LagMark", "SDL_SetClipboardText"}
+             "getenv", "fopen", "fprintf", "printf", "Port_LagMark", "SDL_SetClipboardText", "Ps_CopyRaw",
+             "Port_ViewEnv", "Port_HeapCheck", "PortA11y_Say"}
+# Ps_CopyRaw into these buffers IS shown, translated where it is drawn (port_ttmenu.c PortTt_JoinShown: the line with
+# 0 in the player's number's place is looked up, and the number put in place of its first 0).
+RAW_SHOWN = {"sTtJoinText": ("the notice when a player joins or leaves the Tag Team team select (the first 0 is "
+                             "replaced by the player's number: keep one 0)", ["0"])}
 # Tables whose strings are not words.
 NOT_SHOWN_TABLES = {"sTbKeys", "sTbNameKeys", "sTbAddrKeys", "sTbRegionArea"}
 # Where a line is shown, for the translator's note (the function it is in).
@@ -52,11 +79,60 @@ NOTES = {
     "item_line": "an item of a spectator's own pause menu, or of a player's own pause menu in an online fight of 4 (the battle's pause menu box)",
     "leave_name": "an item of a spectator's own pause menu (the battle's pause menu box)",
     "view_name": "a spectator's view of the match, in its pause menu (after \"View: \")",
+    # (part kit) the Tag Team menu
+    "PortTt_OptValue": "a value of the Tag Team options (On / Off, a time)",
+    "PortTt_TitleOver": "the Tag Team menu's title",
+    "PortTt_Options": "the Tag Team options screen (its title and buttons)",
+    "PortTt_TeamOverlay": "the Tag Team team select: the prompt to join with START",
+    "PortTt_SelViewHint": "the character select's prompt to change the view (the SELECT button)",
+    "TpPage_Draw": "a button or a line of the training technique page",
 }
+TABLE_NOTES = {
+    "sTbNames": NOTES["Tb_Fighter"], "sTbHubName": "main list of the online menu",
+    "sTbLobbyLines": "a line of the lobby: what happened, or why it closed (talk box or a window)",
+    "sTbLobbyNamed": "a line of the lobby with a player's name in it (%s: the name; keep it)",
+    "sTbBattleName": "a battle type (the lobby's rules)", "sTbRuleName": "a rule of the lobby",
+    "sTbViewName": "a spectator's view of the match",
+    "sTbHubSay": "talk box at the foot of the screen (two lines at most), for the main list's entries",
+    "sTbTime": "a time limit's name",
+    "sTbRoundName": "a round of a tournament, after \"Next: A vs B\" in brackets",
+    # (part kit)
+    "kTtModes": "a mode of the Tag Team menu (a row)",
+    "kTtOptLabel": "an option of the Tag Team options screen",
+    "kTtPlateSay": "the Tag Team menu's message window ('|' = a new line in the window)",
+    "kTtOptSay": "the Tag Team options' message window ('|' = a new line in the window)",
+    "kPortTtSay": "the main menu's message window while \"Tag Team\" is chosen (one of four lines shown in turn; \\n = a new line; at most 157 letters)",
+    "kTpIcons": "a pad button's name on the training technique page (shown only when the font has no picture of the button)",
+}
+PENDING_STEP3 = "not looked up by the game yet: it stays English (translation plan step 3, TRANSLATION_RECON.md)"
+
+
+def source(path, area, **rules):
+    return dict(path=path, area=area, **rules)
+
+
+# Where the port's own lines are. Rules: skip_tables (lines that are not this file's: the training menu's lines are
+# the catalog's "training/<key>" ids), skip_functions (test screens), draw (which letters draw a line, by default
+# "menu"), draw_tables, pending_* (lines the game does not look up yet: a whole file, tables, a field of a table's
+# rows, an assignment to a variable that ends in the message window).
+SOURCES = [
+    source("src/menu/port_tbo.c", "a table of the online menu"),
+    source("port/src/spec_menu.c", "a table of the online menu"),
+    source("src/menu/port_ttmenu.c", "the Tag Team menu",
+           pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
+           pending_draw="window"),
+    source("src/menu/menu_a.c", "the main menu", draw_tables={"kPortTtSay": "window_latin"}),
+    source("src/menu/port_trainmenu.c", "the training menu", skip_tables={"kTrnText"}),
+    source("src/battle/port_trainpage.c", "the training technique page", pending_all=True, pending_draw="window"),
+    source("src/menu/port_screen.c", "the PC screens", skip_functions={"PsRanks_TestRun"}),
+    source("src/menu/port_language.c", "the language screen"),
+]
 # Not words: the name keypad's case key (its rows are the table sTbKeys).
 NOT_WORDS = re.compile(r"Aa")
-# A number the game puts in: %d, %02d, %s... (not "100% Power")
+# A number the game puts in: %d, %s... (not "100% Power")
 SLOT = re.compile(r"%[-+#0-9.]*l?[dsuxX]")
+# Which letters draw a line, the strictest first (a line drawn in two places gets the stricter one).
+DRAW_ORDER = ["window_latin", "window", "port", "menu"]
 
 
 def strip_comments(src):
@@ -119,7 +195,40 @@ def enclosing_function(spans, pos):
     return None
 
 
-def collect(path, bt4=False):
+def field_index(src, pos):
+    """Which field of the innermost { ... } initializer the string at `pos` is (0 the first), or -1 outside one."""
+    depth, i = 0, pos - 1
+    while i >= 0:  # back to the unclosed brace (strings before pos may hold braces: none in these tables)
+        c = src[i]
+        if c == "}":
+            depth += 1
+        elif c == "{":
+            if depth == 0:
+                break
+            depth -= 1
+        i -= 1
+    if i < 0:
+        return -1
+    field, j, depth = 0, i + 1, 0
+    while j < pos:
+        c = src[j]
+        if c == '"':  # skip a string (its commas are not fields)
+            j += 1
+            while j < pos and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+        elif c in "{(":
+            depth += 1
+        elif c in "})":
+            depth -= 1
+        elif c == "," and depth == 0:
+            field += 1
+        j += 1
+    return field
+
+
+def collect(path, bt4=False, rules=None):
+    """The shown lines of a source: (text, note, extra) with extra = {"draw": ..., "keep": [...], "pending": ...}."""
+    rules = rules or {}
     raw = path.read_text(encoding="utf-8")
     src = strip_comments(raw)
     spans = function_spans(src)
@@ -132,31 +241,55 @@ def collect(path, bt4=False):
             continue
         if re.fullmatch(r"[a-z0-9_./]+", text) or NOT_WORDS.fullmatch(text):  # a setting's or a file's name
             continue
+        if re.fullmatch(r"[A-Za-z0-9_./%]+", text) and "_" in text:  # a clip's name ("mc_ch_a_db_%d"), a switch's
+            continue
         before = src[max(0, m.start() - 300):m.start()]
         call = re.findall(r"(\w+)\s*\((?![^()]*\))", before)
+        extra = {"draw": rules.get("draw", "menu")}
         if call and call[-1] in NOT_SHOWN:
-            continue
+            target = re.search(r"Ps_CopyRaw\s*\(\s*(\w+)\s*,[^;]*$", before) if call[-1] == "Ps_CopyRaw" else None
+            if target is None or target.group(1) not in RAW_SHOWN:
+                continue
+            note, keep = RAW_SHOWN[target.group(1)]
+            if any(k not in text for k in keep):  # ("Team full": no number in it)
+                note = note.split(" (")[0]
+            else:
+                extra["keep"] = keep
+        else:
+            note = None
         table = re.findall(r"(\w+)\s*\[[^\]]*\]\s*(?:\[[^\]]*\]\s*)*=\s*\{[^;]*$", before)
         if table and table[-1] in NOT_SHOWN_TABLES:
             continue
         where = enclosing_function(spans, m.start())
-        note = NOTES.get(where, f"in {where}" if where else "a table of the online menu")
+        if where in rules.get("skip_functions", ()):
+            continue
+        table_name = ""
         if where is None:  # in a table outside the functions: which one
             tables = re.findall(r"(\w+)\s*(?:\[[^\]]*\]\s*)+=\s*\{", src[:m.start()])
             table_name = tables[-1] if tables else ""
             if table_name in NOT_SHOWN_TABLES or (bt4 and table_name == "sTbNames"):
                 continue  # (BT4's fighters are named in tbo/fighters.txt, not by the original's table)
-            note = {"sTbNames": NOTES["Tb_Fighter"], "sTbHubName": "main list of the online menu",
-                    "sTbLobbyLines": "a line of the lobby: what happened, or why it closed (talk box or a window)",
-                    "sTbLobbyNamed": "a line of the lobby with a player's name in it (%s: the name; keep it)",
-                    "sTbBattleName": "a battle type (the lobby's rules)", "sTbRuleName": "a rule of the lobby",
-                    "sTbViewName": "a spectator's view of the match",
-                    "sTbHubSay": "talk box at the foot of the screen (two lines at most), for the main list's entries",
-                    "sTbTime": "a time limit's name",
-                    "sTbRoundName": "a round of a tournament, after \"Next: A vs B\" in brackets"}.get(table_name, note)
+            if table_name in rules.get("skip_tables", ()):
+                continue
+        if note is None:
+            note = NOTES.get(where, f"in {where}" if where else rules.get("area", "a table of the online menu"))
+            if where is None:
+                note = TABLE_NOTES.get(table_name, note)
+        if table_name in rules.get("draw_tables", {}):
+            extra["draw"] = rules["draw_tables"][table_name]
+        pending = rules.get("pending_all") or table_name in rules.get("pending_tables", ()) or (
+            table_name in rules.get("pending_fields", {}) and field_index(src, m.start()) == rules["pending_fields"][table_name]) or (
+            any(re.search(r"\b%s\s*=[^;=]*$" % v, before) for v in rules.get("pending_assign", ())))
+        if pending:
+            extra["pending"] = PENDING_STEP3
+            extra["draw"] = rules.get("pending_draw", extra["draw"])
+            if table_name == "kTtModes":
+                note = "the Tag Team menu's message window, for a mode ('|' = a new line in the window)"
+            elif where is not None and table_name == "" and "pending_assign" in rules and note.startswith("in "):
+                note = "the Tag Team menu's message window"
         if SLOT.search(text):
             note += "; keep the %d / %02d parts, in this order (and %% for a % sign)"
-        lines.append((text, note))
+        lines.append((text, note, extra))
     return lines
 
 
@@ -167,17 +300,74 @@ def line_id(text):
     return f"tbo/{h:08x}"
 
 
+def training_lines():
+    """The training menu's lines as its source has them (src/menu/port_trainmenu.c kTrnText): {key: English}."""
+    src = (ROOT / "src/menu/port_trainmenu.c").read_text(encoding="utf-8")
+    return {k: c_unescape(v) for k, v in re.findall(r'\{\s*TRN_TX_\w+\s*,\s*"(\w+)"\s*,\s*"((?:[^"\\\n]|\\.)*)"\s*\}', src)}
+
+
+def stricter(a, b):
+    return a if DRAW_ORDER.index(a) <= DRAW_ORDER.index(b) else b
+
+
+def template(bt4=False, warn=None):
+    """Every entry of the port's file, in English: {id: {"original", "note", "draw", ...}} (no "text")."""
+    labels = {}
+    en = json.loads((ROOT / "port/translations/port/en.json").read_text(encoding="utf-8"))
+    training = training_lines()
+    for key, row in en["labels"].items():
+        if key.startswith("training/"):  # (part 227: Ultimate Training > Square, src/menu/port_trainmenu.c)
+            if warn is not None and training.get(key[9:]) != row["original"]:
+                warn(f"{key}: port/translations/port/en.json has \"{row['original']}\", port_trainmenu.c "
+                     f"\"{training.get(key[9:])}\" (the game shows the source's English)")
+            labels[key] = {"original": row["original"], "note": "the training menu ('|' = a new line in the message window)",
+                           "draw": "window"}
+        else:
+            labels[key] = {"original": row["original"], "note": "shown by the PC port", "draw": "port"}
+    if warn is not None:
+        for key in sorted(set(training) - {k[9:] for k in en["labels"] if k.startswith("training/")}):
+            warn(f"training/{key}: in port_trainmenu.c but not in port/translations/port/en.json")
+    seen = {}
+    for rules in SOURCES:
+        for text, note, extra in collect(ROOT / rules["path"], bt4, rules):
+            key = line_id(text)
+            if key in seen:  # one line drawn in two places: looked up if either looks it up, the stricter letters
+                row = labels[key]
+                row["draw"] = stricter(row["draw"], extra["draw"])
+                if "pending" in row and "pending" not in extra:
+                    del row["pending"]
+                    row["note"] = note
+                for k in extra.get("keep", []):
+                    row.setdefault("keep", [])
+                    if k not in row["keep"]:
+                        row["keep"].append(k)
+                continue
+            seen[key] = text
+            row = {"original": text, "note": note, "draw": extra["draw"]}
+            if extra.get("keep"):
+                row["keep"] = list(extra["keep"])
+            if extra.get("pending"):
+                row["pending"] = extra["pending"]
+            labels[key] = row
+    return labels
+
+
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("locale", help="the language's code: es, de, fr, it, pt...")
+    ap.add_argument("locale", help="the language's code: es, de, fr, it, pt-BR...")
     ap.add_argument("--out", help="the file to make or bring up to date (default: translations/port/<locale>.json here)")
     ap.add_argument("--name", help="the language's own name, as the language screen shows it (Español...)")
+    ap.add_argument("--order", type=int, help="its place in the language lists (smaller first; English is 1; default: "
+                                               "the file's own, else 2)")
     ap.add_argument("--bt4", action="store_true", help="for the mod Budokai Tenkaichi 4: without the original's fighter names")
     a = ap.parse_args()
     out = pathlib.Path(a.out or f"translations/port/{a.locale}.json")
 
     old = {}
     old_id = {}  # (part 227) the training menu's lines are kept by their id: two may share an English line ("Back")
+    order = None
     if out.exists():
         data = json.loads(out.read_text(encoding="utf-8"))
         for key, row in data.get("labels", {}).items():
@@ -185,29 +375,26 @@ def main():
                 old[row["original"]] = row["text"]
                 old_id[key] = row["text"]
         a.name = a.name or data.get("name")
+        order = data.get("order") if isinstance(data.get("order"), int) else None
 
     labels = {}
-    # the port's own lines (quit question, the start of an online match), with their fixed ids
-    en = json.loads((ROOT / "port/translations/port/en.json").read_text(encoding="utf-8"))
-    for key, row in en["labels"].items():
-        training = key.startswith("training/")  # (part 227: Ultimate Training > Square, src/menu/port_trainmenu.c)
-        labels[key] = {"original": row["original"],
-                       "text": old_id.get(key, row["original"]) if training else old.get(row["original"], row["original"]),
-                       "note": "the training menu ('|' = a new line in the message window)" if training else "shown by the PC port"}
-    seen = set()
-    for path in SOURCES:
-        for text, note in collect(path, a.bt4):
-            if text in seen:
-                continue
-            seen.add(text)
-            labels[line_id(text)] = {"original": text, "text": old.get(text, text), "note": note}
+    for key, row in template(a.bt4, warn=lambda s: print("warning: " + s, file=sys.stderr)).items():
+        text = old_id.get(key, row["original"]) if key.startswith("training/") else old.get(row["original"], row["original"])
+        entry = {"original": row["original"], "text": text, "note": row["note"], "draw": row["draw"]}
+        for k in ("keep", "pending"):
+            if k in row:
+                entry[k] = row[k]
+        labels[key] = entry
 
     doc = {"schema_version": 1, "labels_version": 1, "translation_version": 1, "labels_count": len(labels),
-           "locale": a.locale, "name": a.name or a.locale, "order": 2, "labels": labels}
+           "locale": a.locale, "name": a.name or a.locale, "order": a.order if a.order is not None else order or 2,
+           "labels": labels}
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    out.write_bytes((json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     done = sum(1 for r in labels.values() if r["text"] != r["original"])
-    print(f"{out}: {len(labels)} lines, {done} translated, {len(labels) - done} still in English")
+    pending = sum(1 for r in labels.values() if "pending" in r)
+    print(f"{out}: {len(labels)} lines, {done} translated, {len(labels) - done} still in English"
+          + (f" ({pending} not looked up by the game yet: \"pending\")" if pending else ""))
 
 
 if __name__ == "__main__":

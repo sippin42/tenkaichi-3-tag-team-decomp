@@ -128,6 +128,28 @@ parts; one that does not is not used, and the console says so. The file goes in
 `translations/port/` beside the program; its language is then offered in the
 first-run language screen and F1 even without menu labels of its own.
 
+## Translator kit
+
+A step-by-step guide for translators (in Spanish): [Cómo agregar un idioma](como_agregar_un_idioma.md). The tools,
+all in `port/tools/`, need only Python 3:
+
+- `tbo_strings.py <locale> --out FILE`: every line of the port's own menus that the game looks up, not only the
+  online menus: the Tag Team menu (`src/menu/port_ttmenu.c`), the main menu's Tag Team lines (`menu_a.c`), the training
+  menu's `training/<key>` ids and technique page, the spectator menu. Clip and setting names (`Ps_CopyRaw`), logs and
+  test screens are left out. Entries carry `note`, `draw` (which letters draw the line), `keep` and `pending` (a line
+  the game does not look up yet); the game reads only `original` and `text`.
+- `ui_lines.py exportar <ui/en.json> FILE.csv` / `importar FILE.csv <locale> --nombre NAME`: the disc text as a sheet
+  of its distinct lines (6,758 of the 47,533 rows), each with every ID that has it, and back into a complete
+  `ui/<locale>.json` (every ID, so each table is still recognised). The sheet is self-contained: importing needs no
+  disc data. Sheets and UI catalogs hold the disc's English: never commit them.
+- `translation_check.py FILE...`: checks a `port/` or `ui/` catalog or a sheet: what the game would refuse or show
+  wrongly (lost `%d` / `{name}` / `<PAD=...>` tags / line breaks, letters the default fonts lack, sizes, broken
+  headers, repeated IDs) is an error (exit code 1); longer lines (`--factor`, default 1.4), letters only an optional
+  font lacks and inconsistent duplicates are warnings.
+
+Tests: `python3 -I port/tests/translations/test_kit.py` (a made-up catalog; with a C compiler it also builds the game's
+own readers, `port/tests/translations/reader.c`, and checks they find every translated line).
+
 Adding an ID to a JSON file alone cannot translate an arbitrary hardcoded
 string: the code or data that displays it must use the corresponding
 translation system.
