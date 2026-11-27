@@ -1597,7 +1597,9 @@ static void end_from_state(void) {
     if (sFailHint != 0) {
         end_note(sFailHint, sEndWord, sEndSlots);
     } else if (R.failed) {
-        end_note(R4END_CONNECT, "", 0);
+        fprintf(stderr, "bt3: relay4: could not connect to the meeting point (%s://%s:%d): %s\n", sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, R.failWhy);
+        /* (the meeting point refuses more lobbies / connections from one address for a while: HTTP 429) */
+        end_note(strstr(R.failWhy, "HTTP 429") != NULL ? R4END_REFUSED : R4END_CONNECT, strstr(R.failWhy, "HTTP 429") != NULL ? "rate_limited" : "", 0);
     } else if (R.closed) {
         unsigned m = 0;
         if (R.closedSlots[0] >= 0 && R.closedSlots[0] < 4) {
