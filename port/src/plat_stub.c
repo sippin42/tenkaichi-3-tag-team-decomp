@@ -418,6 +418,10 @@ void Port_VBlank(void) {
         extern void Port_NetMenuTest(void); /* gs/net.c (part R1): BT3_TEST_MENU_LOBBY, the online menu's lobby and session without a menu screen (tests) */
         Port_NetMenuTest();
     }
+    {
+        extern void Port_HubTest(void); /* gs/net_hub.c (part R3): BT3_TEST_HUB, the matchmaker's Hub client without a screen (tests) */
+        Port_HubTest();
+    }
     /* BT3_PACED=1: real-time pacing without a window too (sound tests) */
     {
         extern int Port_NetSession(void), Port_NetWarp(void); /* gs/net.c */

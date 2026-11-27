@@ -302,10 +302,12 @@ typedef struct {
 typedef HINTERNET(WINAPI *WsComplete_fn)(HINTERNET, DWORD_PTR);
 typedef DWORD(WINAPI *WsSend_fn)(HINTERNET, int, PVOID, DWORD);
 typedef DWORD(WINAPI *WsRecv_fn)(HINTERNET, PVOID, DWORD, DWORD *, int *);
+typedef DWORD(WINAPI *WsCloseStatus_fn)(HINTERNET, USHORT *, PVOID, DWORD, DWORD *);
 enum { WS_UTF8_MSG = 2, WS_UTF8_FRAG = 3, WS_CLOSE_T = 4, WS_UPGRADE_OPT = 114 };
 static WsComplete_fn pWsComplete;
 static WsSend_fn pWsSend;
 static WsRecv_fn pWsRecv;
+static WsCloseStatus_fn pWsCloseStatus; /* (part R3: the close code, for gs/net_hub.c; may be missing) */
 
 typedef struct {
     HINTERNET ses, con, ws;
@@ -313,6 +315,7 @@ typedef struct {
     SDL_Condition *c;
     char *q[32];
     int qn, gone;
+    int closeCode; /* (part R3) the other side's close code, 0 none */
     SDL_Thread *reader;
 } Ws;
 
@@ -328,6 +331,16 @@ static int SDLCALL ws_reader(void *arg) {
             used = 0; /* (a message beyond 64 KB: dropped; the Worker sends nothing near that) */
         }
         rc = pWsRecv(w->ws, buf + used, (DWORD)(cap - 1 - used), &got, &type);
+        if (rc == 0 && type == WS_CLOSE_T && pWsCloseStatus != NULL) {
+            USHORT code = 0;
+            DWORD rl = 0;
+            char reason[124];
+            if (pWsCloseStatus(w->ws, &code, reason, sizeof(reason), &rl) == 0) {
+                SDL_LockMutex(w->m);
+                w->closeCode = code;
+                SDL_UnlockMutex(w->m);
+            }
+        }
         if (rc != 0 || type == WS_CLOSE_T) {
             break;
         }
@@ -364,6 +377,7 @@ static Ws *ws_open(const WsUrl *u, char *why, size_t whySize) {
             pWsComplete = (WsComplete_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketCompleteUpgrade");
             pWsSend = (WsSend_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketSend");
             pWsRecv = (WsRecv_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketReceive");
+            pWsCloseStatus = (WsCloseStatus_fn)(void *)GetProcAddress(lib, "WinHttpWebSocketQueryCloseStatus");
         }
         if (pWsComplete == NULL || pWsSend == NULL || pWsRecv == NULL) {
             SDL_snprintf(why, whySize, "this Windows has no WebSocket in WinHTTP (Windows 8 or newer is needed)");
@@ -482,6 +496,7 @@ typedef struct {
     char msg[65536];
     size_t msgN;
     int msgOn;
+    int closeCode; /* (part R3) the other side's close code, 0 none */
 } Ws;
 
 static int curl_load(void) {
@@ -723,6 +738,9 @@ static int frame_take(Ws *w, char *out, size_t size) {
             }
         }
         if (op == 8) {
+            if (n >= 2) {
+                w->closeCode = w->in[h] << 8 | w->in[h + 1]; /* (part R3: for gs/net_hub.c) */
+            }
             return -1;
         }
         if (op == 9) {
@@ -2996,4 +3014,48 @@ int Relay4_MenuTestCode(char *out, int max) {
     }
     SDL_strlcpy(out, code, (size_t)max);
     return 1;
+}
+
+/* ================================================================================================================
+ * (part R3) The same WebSocket for another client of the meeting point (gs/net_hub.c, the matchmaker's Hub): a
+ * connection of its own, used from that client's own thread. Nothing of the session above is touched.
+ * ================================================================================================================ */
+void *Relay4_WsOpen(const char *origin, const char *path, char *why, size_t whySize) {
+    WsUrl u;
+    if (origin == NULL || path == NULL || path[0] != '/' || strlen(path) >= sizeof(u.path) || !parse_url(origin, &u)) {
+        SDL_snprintf(why, whySize, "not a ws://, wss://, http:// or https:// address");
+        return NULL;
+    }
+    SDL_strlcpy(u.path, path, sizeof(u.path));
+    return ws_open(&u, why, whySize);
+}
+int Relay4_WsRecv(void *w, char *out, size_t size, int ms) {
+    return ws_recv((Ws *)w, out, size, ms);
+}
+int Relay4_WsSend(void *w, const char *text) {
+    return ws_send((Ws *)w, text);
+}
+int Relay4_WsCloseCode(void *w) {
+    Ws *x = (Ws *)w;
+    int code;
+#ifdef _WIN32
+    SDL_LockMutex(x->m);
+    code = x->closeCode;
+    SDL_UnlockMutex(x->m);
+#else
+    code = x->closeCode;
+#endif
+    return code;
+}
+void Relay4_WsClose(void *w) {
+    ws_close((Ws *)w);
+#ifndef _WIN32
+    SDL_free(w); /* (Windows: the reader thread may still look at it while it ends: left, as the session's) */
+#endif
+}
+void Relay4_GameVersion(char *out, size_t size) {
+    game_version(out, size);
+}
+const char *Relay4_DefaultUrl(void) {
+    return RELAY_URL_DEFAULT;
 }

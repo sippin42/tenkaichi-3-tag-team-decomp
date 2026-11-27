@@ -2,6 +2,7 @@
 #ifndef NET_RELAY4_H
 #define NET_RELAY4_H
 
+#include <stddef.h>
 #include <stdint.h>
 #ifdef _WIN32
 #include <winsock2.h>
@@ -42,6 +43,19 @@ void Relay4_FightBlank(void);
 /* The program ends (mesh_at_exit): the last result out, then slot 0 closes the session, another copy leaves it.
    `blank` = the blank it leaves at. */
 void Relay4_AtExit(unsigned blank);
+
+/* (part R3) The meeting point's WebSocket for another client (gs/net_hub.c), any one thread at a time per connection.
+   Open: `origin` = ws:// wss:// http:// https:// host[:port] (its own path ignored), `path` = "/v1/..."; NULL = failed
+   (`why`). Recv: > 0 a whole text message (its length + 1, NUL-ended, cut to `size`), 0 nothing within `ms`, -1 the
+   connection is gone. Send: 1 sent. CloseCode: the other side's close code once it is gone (0 none / not known).
+   Close: closes and forgets it. GameVersion: what the session's hello says (BT3_RELAY_VERSION or the release). */
+void *Relay4_WsOpen(const char *origin, const char *path, char *why, size_t whySize);
+int Relay4_WsRecv(void *w, char *out, size_t size, int ms);
+int Relay4_WsSend(void *w, const char *text);
+int Relay4_WsCloseCode(void *w);
+void Relay4_WsClose(void *w);
+void Relay4_GameVersion(char *out, size_t size);
+const char *Relay4_DefaultUrl(void); /* the owner's meeting point (BT3_RELAY_URL unset) */
 
 #include "net_relay4_menu.h"
 
