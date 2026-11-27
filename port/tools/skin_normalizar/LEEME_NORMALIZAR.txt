@@ -1,0 +1,47 @@
+NORMALIZADOR DE SKINS - Tag Team (parte S1b)
+============================================
+
+Para que sirve
+--------------
+El modder manda su skin como un paquete glTF (el .gltf o .glb, su .bin, las texturas .png y,
+si su herramienta lo hace, un .json "mapa"). El juego solo acepta una skin que sea EXACTAMENTE
+el modelo del disco con cambios de dibujo (texturas, que textura usa cada tira, UV). Esta
+herramienta arma esa skin a partir del paquete del modder y del modelo de TU disco, y la
+revisa con el mismo chequeo que usa el juego. Si el chequeo no pasa, no escribe nada.
+
+Como se usa (paso a paso)
+-------------------------
+1. Esta carpeta (skin_normalizar) va DENTRO de la carpeta del juego (al lado de
+   Tenkaichi3Decomp.exe y de gamedata). La herramienta es el mismo exe del juego en un modo
+   especial: no abre ventana ni toca tus partidas.
+2. Recibis el paquete del modder (carpeta o .zip). Descomprimilo o dejalo como .zip.
+3. Arrastra la CARPETA (o el .zip, o el .gltf/.glb) sobre normalizar_skin.cmd.
+4. Lee el informe que aparece (queda tambien en <nombre>_informe.txt):
+     - "modelo del disco": que personaje y traje detecto.
+     - "SE CONSERVO": que texturas tomo (las EDITADAS) y cuantas tiras usan cada una.
+     - "ADVERTENCIA": lo que el modder cambio y una skin no puede cambiar (geometria, UV en
+       esta version, mas de 16 colores en una textura, etc.). Eso se descarta.
+     - RESULTADO OK / NO, y el sha256 del archivo hecho.
+5. Si dice OK: subi <nombre>_skin.pak desde el panel de la tienda, con el personaje y traje
+   que dice el informe (y el sha256, si el panel lo pide).
+6. Si dice NO: el informe dice por que (por ejemplo una textura editada de otro tamano, o un
+   paquete de otro personaje). Pedile al modder lo que diga ahi.
+
+Que NO hace
+-----------
+- No cambia la forma del personaje (vertices, huesos, cajas): eso decide golpes y no puede
+  variar entre jugadores. Si el glTF lo cambia, se descarta y se avisa.
+- No toma UV editadas en esta version (se avisa cuantas).
+- No agrega texturas ni cambia su tamano: una textura editada tiene que tener el mismo tamano
+  que la del juego que reemplaza.
+- El servidor NO puede hacer esto (no tiene, ni debe tener, los datos del disco): se hace en
+  tu PC y se sube el resultado.
+
+Tambien acepta una skin .pak ya hecha por la herramienta del modder: toma solo lo de dibujo y
+descarta el resto (textos, nombres de tecnica, labios, cajas de nodo), y lo lista.
+
+Avanzado (variables, desde una consola)
+---------------------------------------
+  BT3_SKIN_NORMALIZE=<entrada>  BT3_DATA=<carpeta gamedata>  BT3_SKIN_OUT=<salida .pak>
+  BT3_SKIN_REPORT=<informe .txt>  BT3_SKIN_CHARA=<0..160> BT3_SKIN_COSTUME=<0..3> BT3_SKIN_DAMAGED=1
+  (las tres ultimas: forzar el personaje / traje / ropa rota si la deteccion no alcanza)
