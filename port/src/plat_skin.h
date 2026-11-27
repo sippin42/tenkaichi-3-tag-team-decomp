@@ -15,6 +15,10 @@
 
 enum { PORT_SKIN_FIGHTERS = 6, PORT_SKIN_FILES = 16 };
 
+/* The check alone (nothing assigned): NULL when `data` is a skin of that model file (character, costume 0..3, torn
+   clothes), else why not. It reads the game's own file (the disc's, or mods/). */
+const char *Port_Skin_Check(int chara, int costume, int damaged, const void *data, size_t size, char *why, size_t whySize);
+
 /* The game's side (fight load / unload; btl_obj.c; battle_load.c). */
 void Port_Skin_Freeze(void);
 void Port_Skin_Thaw(void);
