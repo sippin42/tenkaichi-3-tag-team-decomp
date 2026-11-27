@@ -7,10 +7,16 @@
 //   - collects the 4 copies' results, checks they agree and reports to the backend with persistent retries,
 //   - (part C1) passes on to the copies that ask for it (hello "caps") what the other players wear (backend's
 //     /ingest/cosmetics/session, once per fight) and each player's own Zeni of the fight (answer of /ingest/match).
+//   - (part W1) a MATCHMAKER room ("mm"): created by the Hub with everything fixed by the server (the 4 accounts, slots,
+//     teams, mode ranked / quick, rules) and entered with a one-use pass per copy instead of a code; the fight's teams are
+//     checked against the server's, a result needs copies of BOTH teams, at most maxFights fights, the room closes
+//     without blame on bad latency / no-show, selector penalties (-40) come from the culprit or from copies of both
+//     teams and are reported to the backend, a surrender (leave why 3) is a normal defeat; the Hub hears the outcome.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
 import { backendBase, cosmeticsSession, getStatus, postIngestFull, verifySession } from "./backend.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
+import { HUB_NAME } from "./hub.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
 import { FP_RE, VERSION_RE, canonical, cmpVersion, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
 
@@ -36,7 +42,14 @@ export const LIMITS = Object.freeze({
     OUTBOX_GIVE_UP_MS: 48 * 3600_000,
     OUTBOX_BACKOFF_MAX_MS: 10 * 60_000,
     OUTBOX_LEASE_MS: 60_000,      // a flush round in progress (its POSTs can take 20 s each) keeps the alarm away
+    MM_JOIN_MS: 45_000,           // (W1) a matchmaker room waits 45 s for the 4 hellos + readies, then closes "no_show"
 });
+// leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
+export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed" });
+export const ABORT_REASONS = Object.freeze(["select_timeout", "select_back"]);
+const PENALTY_KIND = Object.freeze({ select_timeout: "selector_timeout", select_back: "selector_back" });
+const MM_REQUEUE = new Set(["latency", "link_failed", "no_show", "select_abort", "select_stall"]);
+const ACC_RE = /^[0-9a-f]{24}$/;
 // Route rule (owner: "direct first; if direct has more latency than TURN, use TURN"), with a margin so that noise does
 // not flip a link: TURN wins only when direct p50 > TURN p50 + 10 ms or direct loss > TURN loss + 2 points.
 export const ROUTE_RTT_MARGIN_MS = 10;
@@ -83,6 +96,12 @@ export class Match {
         if (flag(this.env.DEV_LOBBY_RANKED) && b && b.startsWith("http://")) return { mode: "ranked" };
         return MODE;
     }
+    // (W1) the mode reported to the backend: a matchmaker room's (ranked, or casual / quick), otherwise the lobby's
+    fightMode() {
+        const m = this.s?.mm;
+        if (!m) return this.lobbyMode();
+        return m.mode === "ranked" ? { mode: "ranked" } : { mode: "casual", casualKind: "quick" };
+    }
     reporting() {
         // guest sessions (DEV_ALLOW_GUESTS) have no accounts: nothing goes to the backend
         return this.s && !this.s.guests && backendBase(this.env) !== null;
@@ -122,6 +141,7 @@ export class Match {
     // /create (header x-tt-code) or /join. The Worker has already checked the per-IP gate.
     async fetch(request) {
         const url = new URL(request.url);
+        if (url.pathname === "/mm-create" && request.method === "POST") return this.mmCreate(request); // from the Hub only
         if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("websocket only", { status: 426 });
         const code = request.headers.get("x-tt-code") ?? "";
         const ip = request.headers.get("cf-connecting-ip") ?? "";
@@ -155,6 +175,44 @@ export class Match {
         else await this.armAlarm();
         return this.upgradeResponse(client);
     }
+    // ---------- (W1) a matchmaker room, created by the Hub (never reachable from a client: the Worker only forwards
+    // /create and /join here) ----------
+    async mmCreate(request) {
+        let b = null;
+        try { b = await request.json(); } catch { /* */ }
+        const okSlots = b && Array.isArray(b.slots) && b.slots.length === 4 && b.slots.every((x, k) => x && (x.accountId === null || ACC_RE.test(x.accountId)) &&
+            /^[0-9a-f]{64}$/.test(x.passHash) && x.team === (k < 2 ? 0 : 1));
+        if (!okSlots || !/^[0-9a-f]{32}$/.test(String(b.id)) || !/^[A-Za-z0-9_-]{8,64}$/.test(String(b.ref)) || !["ranked", "quick"].includes(b.mode) ||
+            !VERSION_RE.test(String(b.version)) || !FP_RE.test(String(b.fp))) return new Response(JSON.stringify({ error: "bad_mm" }), { status: 400 });
+        const res = await this.withLock(async () => {
+            await this.load();
+            if (this.s) return "busy";
+            const now = this.now();
+            this.s = {
+                v: 1, code: b.id, phase: "lobby", createdAt: now, sessionId: b.ref,
+                key: hex(randomBytes(16)), sid32: hex(randomBytes(4)), host: { version: String(b.version), fp: String(b.fp).toLowerCase(), cfg: null },
+                guests: b.slots.some((x) => x.guest === true),
+                lobbyExpiresAt: now + LIMITS.MM_JOIN_MS, sessionExpiresAt: now + LIMITS.SESSION_TTL_MS,
+                players: [null, null, null, null], links: {}, fight: null, nextFight: 1, turnOnly: false,
+                t0: null, closedReason: null, allGoneAt: null, obNext: null,
+                mm: {
+                    ref: b.ref, mode: b.mode, nm: b.nm === "off" ? "off" : "on", rules: b.rules && typeof b.rules === "object" ? b.rules : {},
+                    teams: [0, 0, 1, 1], slots: b.slots.map((x) => ({ accountId: x.accountId, nick: typeof x.nick === "string" ? x.nick.slice(0, 32) : null, guest: x.guest === true, passHash: x.passHash, used: false, hubAcc: typeof x.hubAcc === "string" ? x.hubAcc.slice(0, 32) : null })),
+                    capMs: Number.isFinite(b.capMs) ? b.capMs : null, marginMs: Number.isFinite(b.marginMs) ? b.marginMs : 20,
+                    maxFights: isInt(b.maxFights, 1, 10) ? b.maxFights : 3, selectMaxMs: (isInt(b.selectMaxS, 60, 900) ? b.selectMaxS : 240) * 1000,
+                    backendMm: b.backendMm === true, teamOrigin: Array.isArray(b.teamOrigin) ? b.teamOrigin.slice(0, 2) : null,
+                    soloPairs: Array.isArray(b.soloPairs) ? b.soloPairs : [], votes: {}, fightsDone: 0, anyCounted: false, selectBy: null,
+                    latencyChecked: false, told: false,
+                },
+            };
+            await this.save();
+            return "ok";
+        });
+        if (res !== "ok") return new Response(JSON.stringify({ error: "busy" }), { status: 409 });
+        await this.armAlarm();
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
     newPair() {
         const p = new WebSocketPair();
         return [p[0], p[1]];
@@ -188,6 +246,7 @@ export class Match {
             case "leave": return this.onLeave(ws, a.slot, m);
             case "close": return this.onClose(ws, a.slot);
             case "turn": return this.onTurn(ws, a.slot);
+            case "abort": return this.onAbort(ws, a.slot, m);
             default: return this.send(ws, { t: "error", code: "unknown_type", type: m.t.slice(0, 16) });
         }
     }
@@ -213,8 +272,12 @@ export class Match {
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
         const version = String(g.version), fp = String(g.fp).toLowerCase();
         const guestMode = flag(this.env.DEV_ALLOW_GUESTS);
-        const wantsGuest = m.token === "guest";
-        if (!wantsGuest && (typeof m.token !== "string" || m.token.length < 16 || m.token.length > 4096) && typeof m.resume !== "string") {
+        await this.load();
+        const mm = Boolean(this.s?.mm); // (W1) a matchmaker room: entered with the pass the Hub gave, not with a token
+        const wantsGuest = !mm && m.token === "guest";
+        const hasPass = mm && typeof m.pass === "string";
+        if (mm && !hasPass && typeof m.resume !== "string") return this.fail(ws, "pass_required");
+        if (!mm && !wantsGuest && (typeof m.token !== "string" || m.token.length < 16 || m.token.length > 4096) && typeof m.resume !== "string") {
             return this.fail(ws, "bad_message", { detail: "token" });
         }
         const deadline = this.now() + LIMITS.BACKEND_WAIT_MS;
@@ -222,7 +285,11 @@ export class Match {
 
         // 1) server rules: min version, maintenance, Tag Team off (cached 30 s)
         let status = null;
-        if (backendOn) {
+        if (mm) {
+            // the Hub checked them a moment ago: one look at the cache, never a wait (a quick match goes on without backend)
+            const st = backendOn ? await getStatus(this.env, this.fetchFn, this.now()) : { unavailable: true };
+            status = st.unavailable ? { enabled: true, maintenance: false, maintenanceMessage: "", minGameVersion: "0", turnOnly: false } : st.status;
+        } else if (backendOn) {
             for (let attempt = 1; ; attempt++) {
                 const st = await getStatus(this.env, this.fetchFn, this.now());
                 if (!st.unavailable) { status = st.status; break; }
@@ -241,13 +308,23 @@ export class Match {
 
         // 2) identity
         await this.load();
-        let account = null, resumeSlot = -1;
+        let account = null, resumeSlot = -1, mmSlot = -1;
         if (typeof m.resume === "string" && this.s) {
             resumeSlot = this.s.players.findIndex((p) => p && p.rejoin === m.resume);
             if (resumeSlot >= 0) {
                 const p = this.s.players[resumeSlot];
                 account = { accountId: p.accountId, nick: p.nick, dev: p.dev, guest: p.guest };
             }
+        }
+        if (!account && hasPass) {
+            const h = /^[0-9a-f]{32}$/.test(m.pass) ? await sha256hex(m.pass) : null;
+            mmSlot = h ? this.s.mm.slots.findIndex((x) => x.passHash === h) : -1;
+            if (mmSlot < 0) return this.fail(ws, "bad_pass");
+            if (this.s.mm.slots[mmSlot].used) return this.fail(ws, "pass_used");
+            const x = this.s.mm.slots[mmSlot];
+            account = { accountId: x.accountId, nick: x.nick, dev: false, guest: x.guest };
+        } else if (!account && mm) {
+            return this.fail(ws, "bad_resume");
         }
         if (!account) {
             if (wantsGuest) {
@@ -282,6 +359,18 @@ export class Match {
                 if (fp !== s.host.fp) return { err: "disc_mismatch" };
             }
             let slot = resumeSlot;
+            if (mmSlot >= 0) {
+                // the pass is spent here, under the lock: a second hello with it is refused
+                if (!s.mm || s.mm.slots[mmSlot].used) return { err: "pass_used" };
+                if (s.phase !== "lobby") return { err: "started" };
+                s.mm.slots[mmSlot].used = true;
+                s.players[mmSlot] = this.newPlayer(mmSlot, account, cur.ip, caps);
+                if (account.guest) s.guests = true;
+                s.allGoneAt = null;
+                this.setAtt(ws, { ...cur, slot: mmSlot, helloBusy: false });
+                await this.save();
+                return { slot: mmSlot, reconnect: false };
+            }
             if (slot < 0 && account.accountId) {
                 slot = s.players.findIndex((p) => p && p.accountId === account.accountId);
                 if (slot >= 0 && s.players[slot].connected && !s.players[slot].left) return { err: "already_in" };
@@ -301,11 +390,7 @@ export class Match {
                 slot = s.players.findIndex((p) => p === null);
                 if (slot < 0) return { err: "full" };
                 if (slot === 0 && !cur.creator) return { err: "no_lobby" };
-                s.players[slot] = {
-                    slot, accountId: account.accountId, nick: account.nick, dev: account.dev, guest: account.guest, ip: cur.ip,
-                    connected: true, left: false, ready: false, cand: [], nat: {}, hideIp: false, rejoin: hex(randomBytes(16)),
-                    goneAt: null, turn: null, turnAt: 0, caps,
-                };
+                s.players[slot] = this.newPlayer(slot, account, cur.ip, caps);
                 if (account.guest) s.guests = true;
                 if (slot === 0) s.host = { version, fp, cfg: null };
             }
@@ -331,12 +416,21 @@ export class Match {
                 host: s.host ? { version: s.host.version, fp: s.host.fp } : null, players: this.roster(), turn: turn ?? null,
                 limits: { msgMaxBytes: LIMITS.MSG_MAX_BYTES, msgRate: `${LIMITS.MSG_RATE_N}/${LIMITS.MSG_RATE_WINDOW_MS / 1000}s` },
             };
+            if (s.mm) welcome.mm = this.mmInfo();
             if (out.reconnect && s.phase === "started") welcome.session = this.sessionFor(out.slot, null);
             this.send(ws, welcome);
             if (out.reconnect && s.phase === "started") this.broadcast({ t: "peer", slot: out.slot, state: "back" }, out.slot);
             else this.broadcast({ t: "roster", players: this.roster() }, out.slot);
         });
         await this.armAlarm();
+    }
+
+    newPlayer(slot, account, ip, caps) {
+        return {
+            slot, accountId: account.accountId, nick: account.nick, dev: account.dev, guest: account.guest, ip,
+            connected: true, left: false, ready: false, cand: [], nat: {}, hideIp: false, rejoin: hex(randomBytes(16)),
+            goneAt: null, turn: null, turnAt: 0, caps,
+        };
     }
 
     async turnFor(slot, turnOnly) {
@@ -360,9 +454,16 @@ export class Match {
         return this.s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left }));
     }
 
+    // (W1) what a matchmaker room tells its copies (in welcome, start and session): fixed by the server, not by slot 0
+    mmInfo() {
+        const m = this.s.mm;
+        return { mode: m.mode, nm: m.mode === "quick" ? m.nm : undefined, rules: m.rules, teams: m.teams, maxFights: m.maxFights, fightsDone: m.fightsDone, nicks: m.slots.map((x) => x.nick) };
+    }
+
     freeSlot(slot) {
         const s = this.s;
         if (!s.players[slot]) return;
+        if (s.mm) s.mm.slots[slot].used = false; // TURN refused at hello: the pass can be used again
         s.players[slot] = null;
         if (slot === 0) s.host = null;
     }
@@ -401,13 +502,14 @@ export class Match {
             p.nat = { symmetric: m.nat?.symmetric === true };
             p.hideIp = m.hideIp === true;
             p.ready = true;
-            if (cfg && s.host) s.host.cfg = cfg;
+            if (cfg && s.host && !s.mm) s.host.cfg = cfg; // (W1) a matchmaker room's rules are the server's (start.mm)
             if (s.phase === "lobby") {
                 const full = s.players.every((q) => q && q.ready && q.connected);
                 if (full) {
                     s.phase = "started";
                     s.turnOnly = turnOnly;
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
+                    if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
                     for (const [x, y] of PAIRS) s.links[linkKey(x, y)] = this.planLink(x, y);
                     await this.save();
                     for (let k = 0; k < 4; k++) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
@@ -453,7 +555,8 @@ export class Match {
     sessionFor(me, t0, t = "session") {
         const s = this.s, now = this.now();
         const peers = [0, 1, 2, 3].filter((k) => k !== me).map((k) => ({ slot: k, nick: s.players[k]?.nick ?? null, cand: s.players[k] ? this.candsFor(me, k) : [], ...this.linkHint(me, k) }));
-        const out = { t, slot: me, sessionId: s.sessionId, sid32: s.sid32, key: s.key, cfg: s.host?.cfg ?? null, turnOnly: s.turnOnly, peers, serverTime: now };
+        const out = { t, slot: me, sessionId: s.sessionId, sid32: s.sid32, key: s.key, cfg: s.mm ? s.mm.rules : (s.host?.cfg ?? null), turnOnly: s.turnOnly, peers, serverTime: now };
+        if (s.mm) out.mm = this.mmInfo();
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
     }
@@ -514,6 +617,18 @@ export class Match {
             }
             await this.save();
             if (abort) await this.closeSession("link_failed", { slots: abort });
+            else if (s.mm && !s.mm.latencyChecked && Object.keys(s.links).length === 6 && Object.values(s.links).every((L) => L.route)) {
+                // (W1, P3) the worst of the 6 measured links against the strictest connection choice; never opened.
+                // Over it: the room closes before the selector, without blame, and the 4 go back to the queue.
+                s.mm.latencyChecked = true;
+                let worst = null;
+                for (const L of Object.values(s.links)) if (Number.isFinite(L.rtt) && (!worst || L.rtt > worst.rtt)) worst = L;
+                s.mm.worstMs = worst ? worst.rtt : null;
+                await this.save();
+                if (worst && s.mm.capMs !== null && worst.rtt > s.mm.capMs + s.mm.marginMs) {
+                    await this.closeSession("latency", { worstMs: Math.round(worst.rtt), capMs: s.mm.capMs }, { incompatSlots: [worst.a, worst.b] });
+                }
+            }
         });
         await this.armAlarm();
     }
@@ -527,11 +642,16 @@ export class Match {
             const s = this.s;
             if (s.phase !== "started") { this.send(ws, { t: "error", code: "not_started" }); return false; }
             if (m.n !== s.nextFight || (s.fight && !s.fight.done)) { this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight }); return false; }
+            if (s.mm) {
+                // (W1) the teams are the server's, and at most maxFights fights per match (the game's own cap is not trusted)
+                if (m.n > s.mm.maxFights) { this.send(ws, { t: "error", code: "fight_limit", max: s.mm.maxFights }); return false; }
+                if (m.players.some((p) => p.team !== s.mm.teams[p.slot])) { this.send(ws, { t: "error", code: "bad_fight", detail: "teams", teams: s.mm.teams }); return false; }
+            }
             s.fight = { n: m.n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };
             await this.save();
             if (this.reporting()) {
                 await this.enqueue(`live:${this.matchId(m.n)}:started`, "/tagteam/ingest/live", {
-                    matchId: this.matchId(m.n), state: "started", ...this.lobbyMode(), map: m.map,
+                    matchId: this.matchId(m.n), state: "started", ...this.fightMode(), map: m.map,
                     players: s.fight.players.map((p) => ({ accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character })),
                     route: this.liveRoute(),
                 });
@@ -653,16 +773,20 @@ export class Match {
         f.done = true;
         s.nextFight = f.n + 1;
         const reps = Object.entries(f.results).map(([k, x]) => ({ slot: Number(k), ...x }));
-        const verdict = judge(reps);
+        const verdict = s.mm ? judgeMm(reps, s.mm.teams, s.players.map((p) => Boolean(p?.left))) : judge(reps);
         const mid = this.matchId(f.n);
         const ended = new Date(this.now()).toISOString();
+        if (s.mm) {
+            s.mm.fightsDone = f.n;
+            if (verdict.status === "ok") s.mm.anyCounted = true;
+        }
         await this.save();
         this.broadcast({ t: "fightDone", n: f.n, status: verdict.status, reporters: reps.length });
         if (!this.reporting()) return;
         const base = verdict.r;
         if (base) {
             const body = {
-                matchId: mid, ...this.lobbyMode(), startedAt: new Date(f.startedAt).toISOString(), endedAt: ended,
+                matchId: mid, ...this.fightMode(), startedAt: new Date(f.startedAt).toISOString(), endedAt: ended,
                 durationSec: base.durationSec, map: base.map, gameVersion: s.host.version,
                 players: base.players.map((p) => ({
                     accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character,
@@ -674,6 +798,14 @@ export class Match {
             };
             if (base.series) body.series = base.series;
             if (base.summary) body.summary = base.summary;
+            // (W1) only to a backend that has the matchmaker routes (its config answered): older ones refuse unknown fields
+            if (s.mm?.backendMm) {
+                body.mm = {
+                    ref: s.mm.ref, fight: f.n, maxFights: s.mm.maxFights, queue: s.mm.mode === "ranked" ? "ranked" : `quick:${s.mm.nm}`,
+                    teamOrigin: s.mm.teamOrigin, soloPairs: s.mm.soloPairs,
+                    surrendered: Object.keys(f.surrendered ?? {}).map(Number).sort(), singleTeamReport: verdict.singleTeamReport === true,
+                };
+            }
             await this.enqueue(`match:${mid}`, "/tagteam/ingest/match", body);
         }
         await this.enqueue(`live:${mid}:ended`, "/tagteam/ingest/live", { matchId: mid, state: "ended" });
@@ -682,7 +814,20 @@ export class Match {
             if (!A?.accountId || !B?.accountId) continue;
             await this.enqueue(`lq:${mid}:${lq.a}-${lq.b}`, "/tagteam/ingest/link-quality", { accountA: A.accountId, accountB: B.accountId, route: lq.route, rttMs: lq.rttMs, lossPct: lq.lossPct, matchId: mid });
         }
-        for (const p of base?.players ?? []) if (p.leftAtFrame !== null && p.leftAtFrame !== undefined) await this.reportLeave(p.slot, mid);
+        for (const p of base?.players ?? []) {
+            if (p.leftAtFrame === null || p.leftAtFrame === undefined) continue;
+            if (s.mm && f.surrendered?.[p.slot]) continue; // (W1) a surrender is a normal defeat, not an abandon
+            await this.reportLeave(p.slot, mid);
+        }
+        // (W1) a ranked fight that ends WITHOUT a valid result: whoever left in the middle (not a surrender) would escape
+        // the -100 of leftAtFrame (no result = no points); the backend gets an "abandon" penalty instead (idempotent)
+        if (s.mm?.mode === "ranked" && verdict.status !== "ok") {
+            for (const k of Object.keys(f.leftIn ?? {}).map(Number)) {
+                const acc = s.players[k]?.accountId;
+                if (!acc || f.surrendered?.[k]) continue;
+                await this.enqueue(`pen:${mid}:abandon:${acc}`, "/tagteam/ingest/penalty", { accountId: acc, kind: "abandon", matchRef: mid, idemKey: `${mid}:abandon:${acc}` });
+            }
+        }
     }
 
     async reportLeave(slot, mid) {
@@ -693,9 +838,12 @@ export class Match {
 
     // ---------- leaving, dropping, closing ----------
     async onLeave(ws, slot, m) {
+        const why = isInt(m.why, 1, 4) ? m.why : null; // optional (W1): the game's reason; old games send none
         await this.withLock(async () => {
             await this.load();
-            await this.markLeft(slot, isInt(m.frame, 0, 10_000_000) ? m.frame : null);
+            const s = this.s;
+            if (s.mm && why === 3 && s.fight && !s.fight.done) s.fight.surrendered = { ...(s.fight.surrendered ?? {}), [slot]: true };
+            await this.markLeft(slot, isInt(m.frame, 0, 10_000_000) ? m.frame : null, { why, by: "leave" });
             await this.save();
         });
         this.setAtt(ws, { ...this.att(ws), slot: -2 });
@@ -703,9 +851,10 @@ export class Match {
         await this.armAlarm();
     }
 
-    async markLeft(slot, frame) {
+    async markLeft(slot, frame, info = {}) {
         const s = this.s, p = s.players[slot];
         if (!p) return;
+        if (s.phase === "lobby" && s.mm) return this.closeSession("no_show", { slot }, { dropSlots: [slot] }); // before start: no blame
         if (s.phase === "lobby") {
             if (slot === 0) return this.closeSession("host_left");
             this.freeSlot(slot);
@@ -713,11 +862,27 @@ export class Match {
             return;
         }
         if (p.left) return;
+        if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !(s.fight && !s.fight.done)) {
+            // (W1) leaving the character select / map vote of fight 1 (or dropping there for 60 s): the room dissolves.
+            // A copy that had reported another slot (abort) leaves because of that one: no blame for it.
+            p.left = true;
+            p.connected = false;
+            // still connecting (the 6 links not decided yet): nobody was in the selector, no blame
+            if (!s.mm.latencyChecked) return this.closeSession("no_show", { slot }, { dropSlots: [slot] });
+            const v = Object.entries(s.mm.votes).find(([, voters]) => voters.includes(slot));
+            if (v) {
+                const [accused, reason] = v[0].split(":");
+                return this.closeSession("select_abort", { slot: Number(accused), why: reason, penalty: false }, { dropSlots: [slot] });
+            }
+            const pen = await this.mmPenalty(slot, "selector_back");
+            return this.closeSession("select_abort", { slot, why: "select_back", penalty: pen }, { dropSlots: [slot] });
+        }
         p.left = true;
         p.connected = false;
         this.broadcast({ t: "peer", slot, state: "left", frame }, slot);
         if (s.fight && !s.fight.done) {
-            await this.reportLeave(slot, this.matchId(s.fight.n));
+            s.fight.leftIn = { ...(s.fight.leftIn ?? {}), [slot]: info.why ?? 0 };
+            if (!(s.mm && s.fight.surrendered?.[slot])) await this.reportLeave(slot, this.matchId(s.fight.n));
             if (this.expectedReporters().every((k) => s.fight.results[k]) && Object.keys(s.fight.results).length) await this.finishFight();
         }
         if (s.players.every((q) => !q || q.left)) await this.closeSession("everyone_left");
@@ -733,7 +898,7 @@ export class Match {
             const p = s.players[a.slot];
             if (!p || !p.connected) return;
             if (this.socketOf(a.slot).some((w) => w !== ws)) return; // already replaced by a reconnection
-            if (s.phase === "lobby" && a.slot !== 0) {
+            if (s.phase === "lobby" && a.slot !== 0 && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
                 this.freeSlot(a.slot);
                 this.broadcast({ t: "roster", players: this.roster() });
             } else {
@@ -748,6 +913,8 @@ export class Match {
     }
 
     async onClose(ws, slot) {
+        await this.load();
+        if (this.s?.mm) return this.onLeave(ws, slot, {}); // (W1) nobody owns a matchmaker room: "close" = this copy leaves
         if (slot !== 0) return this.send(ws, { t: "error", code: "close_host_only" });
         await this.withLock(async () => {
             await this.load();
@@ -756,9 +923,68 @@ export class Match {
         await this.armAlarm();
     }
 
-    async closeSession(reason, extra = {}) {
+    // ---------- (W1) selector reports and penalties of a matchmaker room ----------
+    // abort {n, slot, reason: "select_timeout"|"select_back"}: a copy says that `slot` let the 45 s run out or went back.
+    // Accepted when it comes from the culprit itself, or from copies of BOTH teams (the culprit's partner + an
+    // opponent). Then the room dissolves; in ranked, before fight 1, the backend gets the -40 (penalty).
+    async onAbort(ws, slot, m) {
+        await this.load();
+        if (!this.s?.mm) return this.send(ws, { t: "error", code: "not_mm" });
+        if (!isInt(m.slot, 0, 3) || !ABORT_REASONS.includes(m.reason) || !(m.n === undefined || isInt(m.n, 1, 100))) return this.send(ws, { t: "error", code: "bad_abort" });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase !== "started") return this.send(ws, { t: "error", code: "not_started" });
+            if (s.fight && !s.fight.done) return this.send(ws, { t: "error", code: "in_fight" });
+            if (s.players[m.slot]?.left) return;
+            const key = `${m.slot}:${m.reason}`;
+            const voters = s.mm.votes[key] ?? [];
+            if (!voters.includes(slot)) voters.push(slot);
+            s.mm.votes[key] = voters;
+            const others = voters.filter((k) => k !== m.slot);
+            const accepted = voters.includes(m.slot) || new Set(others.map((k) => s.mm.teams[k])).size === 2;
+            if (!accepted) {
+                await this.save();
+                return this.send(ws, { t: "abortSeen", slot: m.slot, reason: m.reason, votes: others.length });
+            }
+            const pen = s.mm.fightsDone === 0 ? await this.mmPenalty(m.slot, PENALTY_KIND[m.reason]) : false;
+            if (s.players[m.slot]) { s.players[m.slot].left = true; s.players[m.slot].connected = false; }
+            await this.closeSession("select_abort", { slot: m.slot, why: m.reason, penalty: pen }, { dropSlots: [m.slot] });
+        });
+        await this.armAlarm();
+    }
+
+    async mmPenalty(slot, kind) {
+        const s = this.s, acc = s.mm.slots[slot]?.accountId;
+        if (!acc || s.mm.mode !== "ranked" || !this.reporting()) return false;
+        await this.enqueue(`pen:${s.mm.ref}:${kind}:${acc}`, "/tagteam/ingest/penalty", { accountId: acc, kind, matchRef: s.mm.ref, idemKey: `${s.mm.ref}:${kind}:${acc}` });
+        return true;
+    }
+
+    // What the Hub needs to know when a matchmaker room closes: whether a fight counted (histories), whether the 4 go
+    // back to the queue (closed before fight 1 without blame for them) and who does not (the culprit, a no-show).
+    mmOutcome(reason, info) {
+        const s = this.s, m = s.mm;
+        const drop = new Set(info.dropSlots ?? []);
+        if (reason === "no_show") for (let k = 0; k < 4; k++) { const p = s.players[k]; if (!p || !p.connected || !p.ready || p.left) drop.add(k); }
+        const hubAcc = (k) => m.slots[k]?.hubAcc ?? m.slots[k]?.accountId ?? null;
+        return {
+            ref: m.ref, reason, counted: m.anyCounted, fightsDone: m.fightsDone, requeue: m.fightsDone === 0 && MM_REQUEUE.has(reason),
+            drop: [...drop].map(hubAcc).filter(Boolean), incompat: info.incompatSlots ? info.incompatSlots.map(hubAcc) : null,
+        };
+    }
+    async tellHub(outcome) {
+        if (!this.env.HUB) return;
+        try {
+            const stub = this.env.HUB.get(this.env.HUB.idFromName(HUB_NAME));
+            await stub.fetch(new Request("https://hub/outcome", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(outcome) }));
+        } catch { /* the players can search again by themselves */ }
+    }
+
+    async closeSession(reason, extra = {}, info = {}) {
         const s = this.s;
         if (!s || s.phase === "closed") return;
+        const outcome = s.mm && !s.mm.told ? this.mmOutcome(reason, info) : null;
         if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
         else if (s.fight && !s.fight.done && this.reporting()) await this.enqueue(`live:${this.matchId(s.fight.n)}:ended`, "/tagteam/ingest/live", { matchId: this.matchId(s.fight.n), state: "ended" });
         s.phase = "closed";
@@ -771,7 +997,9 @@ export class Match {
         // keep only what still has to reach the backend; the code is free once the outbox is empty
         s.players = s.players.map((p) => (p ? { slot: p.slot, accountId: p.accountId, nick: p.nick, left: true, connected: false } : null));
         s.key = null;
+        if (outcome) s.mm.told = true;
         await this.save();
+        if (outcome) await this.tellHub(outcome);
     }
 
     async onTurn(ws, slot) {
@@ -865,7 +1093,8 @@ export class Match {
             if (s.allGoneAt) d.push(s.allGoneAt + LIMITS.ALL_GONE_MS);
             if (s.fight && !s.fight.done && s.fight.firstResultAt) d.push(s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS);
             for (const w of this.sockets()) { const a = this.att(w); if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy) d.push((a.at ?? 0) + LIMITS.AUTH_TIMEOUT_MS); }
-            if (!s.players[0]) d.push(s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS);
+            if (!s.players[0] && !s.mm) d.push(s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS);
+            if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !s.fight && s.mm.selectBy) d.push(s.mm.selectBy);
         }
         return d.length ? Math.min(...d) : null;
     }
@@ -894,13 +1123,14 @@ export class Match {
                     if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy && now - (a.at ?? 0) >= LIMITS.AUTH_TIMEOUT_MS) this.fail(w, "hello_timeout");
                 }
                 if (now >= s.sessionExpiresAt) await this.closeSession("session_expired");
-                else if (s.phase === "lobby" && now >= s.lobbyExpiresAt) await this.closeSession("lobby_expired");
-                else if (!s.players[0] && now >= s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS) await this.closeSession("host_missing");
+                else if (s.phase === "lobby" && now >= s.lobbyExpiresAt) await this.closeSession(s.mm ? "no_show" : "lobby_expired");
+                else if (!s.mm && !s.players[0] && now >= s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS) await this.closeSession("host_missing");
+                else if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !s.fight && s.mm.selectBy && now >= s.mm.selectBy) await this.closeSession("select_stall");
                 else if (s.allGoneAt && now >= s.allGoneAt + LIMITS.ALL_GONE_MS) await this.closeSession("abandoned");
                 else {
                     for (const p of s.players) if (p && p.goneAt && !p.left && now >= p.goneAt + LIMITS.GRACE_MS) {
-                        if (s.phase === "lobby") await this.closeSession("host_left");
-                        else await this.markLeft(p.slot, null);
+                        if (s.phase === "lobby" && !s.mm) await this.closeSession("host_left");
+                        else await this.markLeft(p.slot, null, { by: "drop" });
                     }
                     if (s.phase !== "closed" && s.fight && !s.fight.done && s.fight.firstResultAt && now >= s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS) await this.finishFight();
                 }
@@ -1021,6 +1251,23 @@ export function judge(reps) {
     const desync = reps.some((x) => x.r.desync);
     const status = resultMismatch || hashMismatch || desync ? "mismatch" : reps.length < 2 ? "single" : "ok";
     return { status, r: groups[0][0].r, desync, hashMismatch, resultMismatch };
+}
+
+// (W1) a matchmaker room: the copies' result counts only when the agreeing copies include BOTH teams. Two copies of the
+// same team are not enough, except when the server saw the WHOLE other team leave and the result says the team that
+// stayed won (the decided "both of a team leave = that team loses"). A result whose teams are not the server's is a
+// mismatch. status: "ok" | "mismatch" | "single" | "single_team" | "none".
+export function judgeMm(reps, teams, leftBySlot) {
+    const v = judge(reps);
+    if (!v.r) return v;
+    if (v.r.players.some((p) => p.team !== teams[p.slot])) return { ...v, status: "mismatch", resultMismatch: true };
+    if (v.status !== "ok") return v;
+    const sides = new Set(reps.map((x) => teams[x.slot]));
+    if (sides.size === 2) return v;
+    const only = [...sides][0], other = 1 - only;
+    const otherGone = [0, 1, 2, 3].filter((k) => teams[k] === other).every((k) => leftBySlot[k]);
+    if (otherGone && v.r.winnerTeam === only) return { ...v, singleTeamReport: true };
+    return { ...v, status: "single_team" };
 }
 
 // Both ends' stats of each link -> one link-quality report: dominant route (by time), worst p50, worst loss.
