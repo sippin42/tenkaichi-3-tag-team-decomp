@@ -112,7 +112,7 @@ export class Hub {
         if (url.pathname === "/stats" && request.method === "GET") {
             await this.load();
             const s = this.s;
-            const body = { ...s.stats, tickets: Object.keys(s.tickets).length, found: Object.keys(s.found).length, live: Object.keys(s.live).length, sockets: this.sockets().length, alarm: await this.storage.getAlarm() };
+            const body = { ...s.stats, tickets: Object.keys(s.tickets).length, foundOpen: Object.keys(s.found).length, live: Object.keys(s.live).length, sockets: this.sockets().length, alarm: await this.storage.getAlarm() };
             return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
         }
         if (url.pathname !== "/connect" || request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("not found", { status: 404 });
