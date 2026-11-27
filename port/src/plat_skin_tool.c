@@ -422,12 +422,39 @@ static int jval(J *v) {
     } else if (strncmp(jp, "null", 4) == 0) {
         jp += 4;
         ok = 1;
-    } else {
-        char *e;
+    } else { /* a number, read here: the game's program has its own strtod (the PS2's), which does not read these */
+        const char *s = jp;
+        double x = 0.0, f = 0.1;
+        int neg = 0, ex = 0, eneg = 0;
         v->t = 2;
-        v->num = strtod(jp, &e);
-        ok = e != jp;
-        jp = e;
+        if (*jp == '-') {
+            neg = 1;
+            jp++;
+        }
+        while (*jp >= '0' && *jp <= '9') {
+            x = x * 10.0 + (*jp++ - '0');
+        }
+        if (*jp == '.') {
+            jp++;
+            while (*jp >= '0' && *jp <= '9') {
+                x += (*jp++ - '0') * f;
+                f *= 0.1;
+            }
+        }
+        if (*jp == 'e' || *jp == 'E') {
+            jp++;
+            if (*jp == '-' || *jp == '+') {
+                eneg = *jp++ == '-';
+            }
+            while (*jp >= '0' && *jp <= '9' && ex < 400) {
+                ex = ex * 10 + (*jp++ - '0');
+            }
+            while (ex-- > 0) {
+                x = eneg ? x / 10.0 : x * 10.0;
+            }
+        }
+        v->num = neg ? -x : x;
+        ok = jp != s && !(jp == s + 1 && neg);
     }
     jdepth--;
     return ok;
