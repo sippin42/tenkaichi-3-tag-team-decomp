@@ -29,8 +29,9 @@ const MONGO = opt("--mongo-container");
 const DB = opt("--db", "tagteam");
 const ONLY = opt("--only") ? new Set(opt("--only").split(",")) : null;
 const TAG = opt("--tag", "w" + Math.random().toString(36).slice(2, 6));
-if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(API) || !KEY || !SECRET || !MONGO) {
-    console.log("usage: see the header (local http backend only)");
+// (W1d) both origins must be local before the first request: backend http://127.0.0.1:<port>, Worker ws://127.0.0.1:<port>
+if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(API) || !/^ws:\/\/127\.0\.0\.1:\d+$/.test(WS) || !KEY || !SECRET || !MONGO) {
+    console.log("usage: see the header (local only: --api http://127.0.0.1:<port>, --url ws://127.0.0.1:<port>)");
     process.exit(2);
 }
 const game = { version: "0.1.0", fp: "ab".repeat(16) };
@@ -52,8 +53,15 @@ async function http(method, path, body, headers = {}) {
     }
     return http1(method, path, body, headers);
 }
-async function http1(method, path, body, headers = {}) {
-    const r = await fetch(API + path, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function http1(method, path, body, headers = {}, retry = 2) {
+    let r;
+    try {
+        r = await fetch(API + path, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (e) {
+        // (W1d) a kept-alive socket the backend closed while the script waited on docker exec: "fetch failed"; new socket
+        if (retry > 0) { await sleep(300); return http1(method, path, body, headers, retry - 1); }
+        throw e;
+    }
     let j = await r.text();
     try { j = JSON.parse(j); } catch { /* text */ }
     return { s: r.status, j };
@@ -79,6 +87,15 @@ async function profiles(list) {
     return out;
 }
 const ledger = async (matchId) => (await admin("GET", `/matches/${matchId}`)).j?.ledger ?? null;
+// (W1d) everything a fight could touch for these accounts: ranked / total counters, season, wins, points, Zeni, recent list
+function statSnap(ids) {
+    return JSON.parse(mongo(`const out = {}; for (const id of ${JSON.stringify(ids)}) {
+        const s = db.tt_stats.findOne({accountId: ObjectId(id)}) || {}; const w = db.tt_wallets.findOne({accountId: ObjectId(id)}) || {};
+        const r = db.tt_match_recent.findOne({accountId: ObjectId(id)}) || {};
+        out[id] = {totalPlayed: s.totalPlayed ?? 0, rankedPlayed: s.rankedPlayed ?? 0, seasonRankedPlayed: s.seasonRankedPlayed ?? 0, rankedWins: s.rankedWins ?? 0,
+            rankedLosses: s.rankedLosses ?? 0, points: s.points ?? null, zeni: w.balance ?? 0, recent: (r.matches || []).length,
+            lastRecent: (r.matches || []).length ? r.matches[r.matches.length - 1].matchId : null}; } print(JSON.stringify(out))`));
+}
 
 // ---------- accounts ----------
 const A = {};
@@ -237,6 +254,8 @@ SC.s1 = async () => { // ranked 4: balance, 3 fights with points each, the Worke
     const before = await profiles([A.n0, A.n1, A.n2, A.n3]);
     const room = await enterRoom(hs);
     check("s1", "start.mm carries the server's teams and rules", room.every((r) => r.start.mm?.mode === "ranked" && r.start.cfg?.newMechanics === true));
+    check("s1", "W1d: ranked: maxFights 3 in matched and in start.mm", hs.every((h) => h.last("matched")?.maxFights === 3) && room.every((r) => r.start.mm?.maxFights === 3),
+        `${hs.map((h) => h.last("matched")?.maxFights)} / ${room.map((r) => r.start.mm?.maxFights)}`);
     const deltas = [];
     for (let n = 1; n <= 3; n++) {
         const f = await fight(room, n, { winner: n === 2 ? 1 : 0 });
@@ -253,9 +272,19 @@ SC.s1 = async () => { // ranked 4: balance, 3 fights with points each, the Worke
     const extra = await ingest("/match", { matchId: `${room.ref}-x4`, mode: "ranked", endedAt: new Date().toISOString(), durationSec: 60, map: 3, gameVersion: "0.1.0",
         players: l1.players.map((p) => ({ accountId: p.accountId, slot: p.slot, team: p.team, character: p.character, leftAtFrame: null })), winnerTeam: 0, sessionId: room.ref, fightIndex: 3 });
     check("s1", "backend: the same (sessionId, fightIndex) with another matchId = 409 fight_already_reported", extra.s === 409, `${extra.s} ${extra.j?.code ?? ""}`);
+    const ids4 = l1.players.map((p) => p.accountId);
+    const snapBefore = statSnap(ids4);
     const extra2 = await ingest("/match", { matchId: `${room.ref}-x5`, mode: "ranked", endedAt: new Date().toISOString(), durationSec: 60, map: 3, gameVersion: "0.1.0",
         players: l1.players.map((p) => ({ accountId: p.accountId, slot: p.slot, team: p.team, character: p.character, leftAtFrame: null })), winnerTeam: 0, sessionId: room.ref, fightIndex: 4 });
     check("s1", "backend: a 4th fight of the session = no points, skippedReason fight_limit", extra2.s === 200 && extra2.j?.pointsApplied === false && extra2.j?.skippedReason === "fight_limit", `${extra2.s} ${extra2.j?.skippedReason}`);
+    // (W1d) the 4th ranked fight does not exist: nothing a fight touches changed for the 4 (counters, season, wins, points, Zeni, recent list)
+    const snapAfter = statSnap(ids4);
+    const changed = ids4.filter((id) => JSON.stringify(snapBefore[id]) !== JSON.stringify(snapAfter[id]));
+    check("s1", "W1d backend: the 4th ranked fight touches NO stat (ranked, season, totals, wins, points, Zeni, recent matches)", changed.length === 0,
+        changed.length ? `changed ${JSON.stringify(changed.map((id) => [snapBefore[id], snapAfter[id]]))}` : `season ${snapAfter[ids4[0]].seasonRankedPlayed}, ranked ${snapAfter[ids4[0]].rankedPlayed}, wins ${snapAfter[ids4[0]].rankedWins}`);
+    const trace = await ledger(`${room.ref}-x5`);
+    check("s1", "W1d backend: only a ledger trace is left (no deltas), it cannot be voided (409 over_fight_limit)",
+        trace?.skippedReason === "fight_limit" && trace.players.every((p) => p.pointsDelta === 0 && p.zeniDelta === 0) && (await admin("POST", `/matches/${room.ref}-x5/void`, { reason: "w1d" })).s === 409);
     leaveRoom(room);
     await sleep(1500);
     const after = await profiles([A.n0, A.n1, A.n2, A.n3]);
@@ -301,10 +330,19 @@ SC.s3 = async () => { // quick 8: order of arrival, casual / quick, no points
     const keys = [...new Set(hs.map((h) => h.last("found").key))];
     check("s3", "quick 8: 2 found, the first 4 arrivals together", keys.length === 2 && hs.slice(0, 4).every((h) => h.last("found").key === hs[0].last("found").key));
     const rooms = await Promise.all(keys.map((key) => enterRoom(hs.filter((h) => h.last("found").key === key))));
+    const has = (o) => Boolean(o) && Object.prototype.hasOwnProperty.call(o, "maxFights");
+    check("s3", "W1d quick: the maxFights key is ABSENT in matched and in start.mm (no cap)", hs.every((h) => h.last("matched") && !has(h.last("matched"))) &&
+        rooms.flat().every((r) => r.start.mm?.mode === "quick" && !has(r.start.mm) && !has(r.welcome.mm)));
     const fs = await Promise.all(rooms.map((r) => fight(r, 1)));
+    // (W1d) quick has unlimited rematches: room 0 plays 4 more (5 in all, more than the ranked cap of 3)
+    const more = [];
+    for (let n = 2; n <= 5; n++) more.push(await fight(rooms[0], n, { winner: n % 2 }));
+    check("s3", "W1d quick: 5 fights in the same room, all accepted (no fight_limit)", more.every((f) => f.status === "ok"), more.map((f) => f.error ?? f.status).join(","));
     for (const r of rooms) leaveRoom(r);
     const ls = await Promise.all(fs.map((f) => waitIngest(f.matchId)));
     check("s3", "ingested casual / quick, no points", ls.every((l) => l?.mode === "casual" && l?.casualKind === "quick" && l?.pointsApplied === false), ls.map((l) => l?.skippedReason).join(","));
+    const lm = await Promise.all(more.map((f) => waitIngest(f.matchId)));
+    check("s3", "W1d backend: quick fights 2..5 of the same room ingested (casual / quick, no cap)", lm.every((l) => l?.mode === "casual" && l?.casualKind === "quick"), lm.map((l) => l?.skippedReason ?? "missing").join(","));
     await closeAll();
     return {};
 };
@@ -569,6 +607,34 @@ try {
 const pm = await admin("GET", "/problem-matches?pageSize=50");
 const coll = (pm.j?.items ?? []).filter((x) => x.kind === "collusion");
 console.log(`collusion marks in the backend: ${coll.length} ${JSON.stringify(coll.map((x) => x.details?.flags?.map((f) => f.type)))}`);
+// (W1d) collusion marks: filtered by the server, with nicks, 30 days of life, really removed by Mongo's TTL when due
+if (!ONLY || ONLY.has("s1") || ONLY.has("s2")) {
+    console.log("== collusion");
+    const ck = await admin("GET", "/problem-matches?kind=collusion&pageSize=100");
+    const items = ck.j?.items ?? [];
+    check("collusion", "W1d: GET /problem-matches?kind=collusion filters on the server (only collusion, total = the real count)",
+        ck.s === 200 && items.length > 0 && items.every((x) => x.kind === "collusion") && ck.j.total === Number(mongo(`print(db.tt_problem_matches.countDocuments({kind: "collusion"}))`)), `${ck.s} ${items.length}/${ck.j?.total}`);
+    // the nicks straight from the base (marks of an earlier run in the same base have accounts of another --tag)
+    const allIds = [...new Set(items.flatMap((x) => (x.accounts ?? []).map((a) => a.accountId)))];
+    const nickOf = new Map(Object.entries(JSON.parse(mongo(`const o = {}; db.tt_accounts.find({_id: {$in: ${JSON.stringify(allIds)}.map((x) => ObjectId(x))}}).forEach((a) => { o[a._id.toString()] = a.nick; }); print(JSON.stringify(o))`))));
+    check("collusion", "W1d: each mark brings the nick of every account in it", items.every((x) => x.accounts?.length > 0 && x.accounts.every((a) => a.nick === nickOf.get(a.accountId))),
+        JSON.stringify(items[0]?.accounts?.slice(0, 2)));
+    const life = items.map((x) => Date.parse(x.expireAt) - Date.parse(x.createdAt));
+    check("collusion", "W1d: each mark expires 30 days after it was made (expireAt)", life.every((ms) => Math.abs(ms - 30 * 86400_000) < 120_000), `${(life[0] / 86400_000).toFixed(3)} days`);
+    const someAcc = items[0]?.accounts?.[0]?.accountId;
+    const ex = someAcc ? await admin("GET", `/accounts/${someAcc}/export`) : null;
+    check("collusion", "W1d: the account export carries its collusion marks", (ex?.j?.matchmaking?.collusionFlags ?? []).some((x) => x.matchId === items[0].matchId));
+    // the real TTL: a "clock moved forward" for one mark (expireAt in the past) and Mongo's TTL monitor every second (disposable Mongo only)
+    const victim = items[items.length - 1].matchId;
+    mongo(`db.adminCommand({setParameter: 1, ttlMonitorSleepSecs: 1}); db.tt_problem_matches.updateOne({matchId: ${JSON.stringify(victim)}, kind: "collusion"}, {$set: {expireAt: new Date(Date.now() - 1000)}})`);
+    let gone = false;
+    for (let t = 0; t < 90 && !gone; t += 2) { await sleep(2000); gone = mongo(`print(db.tt_problem_matches.countDocuments({matchId: ${JSON.stringify(victim)}, kind: "collusion"}))`) === "0"; }
+    const others = Number(mongo(`print(db.tt_problem_matches.countDocuments({kind: "collusion"}))`));
+    mongo(`db.adminCommand({setParameter: 1, ttlMonitorSleepSecs: 60})`);
+    check("collusion", "W1d: a due mark is removed by Mongo's TTL; the others (30 days ahead) stay", gone && others === items.length - 1, `gone ${gone}, left ${others}/${items.length - 1}`);
+    const nonColl = Number(mongo(`print(db.tt_problem_matches.countDocuments({kind: {$ne: "collusion"}, expireAt: {$exists: true}}))`));
+    check("collusion", "W1d: other problem kinds have no expireAt (they do not expire)", nonColl === 0, `${nonColl}`);
+}
 console.log(`messages sent by the simulated copies: hub ${stats.hubSent}, rooms ${stats.roomSent}; rooms entered ${stats.rooms}`);
 console.log(`\n${rows.filter((r) => r.ok).length}/${rows.length} checks passed`);
 for (const r of rows.filter((x) => !x.ok)) console.log(`FAILED [${r.sc}] ${r.what} ${r.detail}`);

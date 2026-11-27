@@ -29,9 +29,10 @@ npm test          # = node --test test/*.test.mjs
 ```
 Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso (con
 las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 400 de validación) y una API TURN
-falsa. Todos los secretos son sintéticos. Hoy: **127 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
+falsa. Todos los secretos son sintéticos. Hoy: **128 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
 (`test/ranked_history.test.mjs`, copiado de `tagteam_pc_port/ranked_history`), 6 de las reglas puras del emparejador
-(`test/mm.test.mjs`) 21 del Hub y sus salas (`test/hub.test.mjs`) y 6 de la invitación por apodo (`test/invite.test.mjs`), con
+(`test/mm.test.mjs`) 22 del Hub y sus salas (`test/hub.test.mjs`; W1d: tope de 3 peleas en ranked, sin tope en quick y
+`maxFights` ausente en quick) y 6 de la invitación por apodo (`test/invite.test.mjs`), con
 `test/mmfakes.mjs` ( un backend falso que cumple el
 contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min e `invite-check`).
 
@@ -55,6 +56,15 @@ Contra un backend local (lo que se hizo en la parte 273b, con valores sintético
 y `--var TAGTEAM_INGEST_KEY:<la misma clave sintética del backend>`; para TURN sin Cloudflare, `--var TURN_API_BASE:http://127.0.0.1:<puerto>`
 apuntando a un simulador local de la API (solo se aceptan 127.0.0.1/localhost). Para ver el Zeni de una pelea "ranked"
 contra ese backend local: `--var DEV_LOBBY_RANKED:1` (con una URL https se ignora).
+
+### Tope de peleas: solo ranked (parte W1d, decisión del dueño 2026-11-27)
+- **Ranked**: un match = hasta `maxFights` peleas (3: la primera + 2 revanchas; `matchmaking.maxFightsPerMatch` del
+  backend). La 4.ª la rechaza la sala (`error fight_limit`) y, si llegara al backend, no existe (no suma nada). El juego:
+  al terminar la pelea número `maxFights` no ofrece revancha ni selección de personaje, solo volver al menú online.
+- **Quick**: sin tope, revanchas ilimitadas (no hay puntos).
+- Contrato con el juego: `maxFights` es un entero **solo en ranked** (`matched`, `welcome.mm`, `start.mm`,
+  `session.mm`); en quick la clave **no está** (ni `0` ni `null`). Ver PROTOCOL.md, "La sala del emparejador".
+  (`welcome.cfg.maxFights` del Hub, antes de elegir modo, es el tope de ranked.)
 
 ### Emparejador en local (parte W1; sin cuenta, sin login, backend falso)
 ```
@@ -93,6 +103,11 @@ niega con un backend https). Necesita, todo con valores sintéticos y sin `.env`
    8, s4 grupo por código y por invitación por apodo (bloqueo, baneada, amistad), s5 faltas de aceptar y cooldown, s6
    penalizaciones del selector y latencia, s7 rendirse contra abandono, s8 cuentas dev, s9 "tu top" y mínimo de 5. Sale 0
    si pasan todos los chequeos. Resultados de la parte W1c: `tagteam_pc_port/MATCHMAKER_RECON.md` "Parte W1c".
+   W1d agrega: `maxFights` 3 en ranked y ausente en quick, la 4.ª pelea ranked ingresada directo sin tocar ninguna
+   estadística (contadores, temporada, victorias, puntos, Zeni, partidas recientes), 5 peleas quick en la misma sala, y
+   las marcas de colusión (filtro `kind` del servidor, nicks, `expireAt` a 30 días, export, y el TTL real de Mongo con
+   una marca vencida a propósito y `ttlMonitorSleepSecs` 1 **solo en el Mongo descartable**). Se niega a correr si
+   `--api` no es `http://127.0.0.1:<puerto>` o `--url` no es `ws://127.0.0.1:<puerto>`. Resultados: "Parte W1d".
 
 ---
 
