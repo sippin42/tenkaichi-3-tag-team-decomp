@@ -2551,6 +2551,8 @@ static void at_exit_core(unsigned blank) {
  * ================================================================================================================ */
 extern int Port_DataFingerprint(unsigned long long *out); /* plat_fprint.c: 1 = known */
 extern int Port_DataFingerprintNeed(void);
+enum { MENU_OPENS = 5 };                      /* lobbies the menu may open ... */
+#define MENU_OPENS_NS 120000000000ull         /* ... in two minutes */
 static SDL_Thread *sMenuThread;
 static volatile int sMenuStop, sMenuAlive, sMenuStartAsk, sMenuReadySent, sMenuCandsOk, sMenuFailed;
 static int sMenuCreate;
@@ -2630,7 +2632,7 @@ static int SDLCALL menu_thread(void *arg) {
     }
     gather_cands(sMenuCands, sizeof(sMenuCands), &sMenuSym, &sMenuSeen);
     sMenuCandsOk = 1;
-    lastStun = now_ns();
+    lastStun = t0 = now_ns(); /* (the lobby's time from here) */
     for (;;) {
         int welcomed, started, slot, failed, logged = 0;
         r_lock();
@@ -2660,6 +2662,10 @@ static int SDLCALL menu_thread(void *arg) {
             fprintf(stderr, "bt3: relay4: (online menu) ready sent (slot %d%s)\n", slot, slot == 0 ? ", the host started" : "");
         }
         if (sMenuStop || started || failed) {
+            break;
+        }
+        if (now_ns() - t0 > LOBBY_LIMIT_NS) { /* (as the environment's lobby: 16 minutes at most, its STUN and pings with it) */
+            menu_fail(R4END_CLOSED, "lobby_expired", "the lobby did not start in 16 minutes");
             break;
         }
         if (sServerN > 0 && sMenuSeen.sin_port != 0 && now_ns() - lastStun > 20000000000ull) {
@@ -2708,6 +2714,26 @@ int Relay4_MenuOpen(int create, const char *code) {
     }
     if (sMenuAlive || sRelayAlive) {
         return 0; /* (the lobby before is still being closed: a moment) */
+    }
+    {   /* (the owner's rule: the meeting point costs by use) at most MENU_OPENS lobbies opened in MENU_OPENS_NS, whatever the
+           player (or a test) presses: one more is refused here, before any request, with "too many tries" */
+        static uint64_t opens[MENU_OPENS];
+        static int at;
+        uint64_t now = now_ns();
+        if (opens[at] != 0 && now - opens[at] < MENU_OPENS_NS) {
+            if (R.m != NULL) {
+                r_lock();
+            }
+            end_note(R4END_REFUSED, "rate_limited", 0);
+            if (R.m != NULL) {
+                r_unlock();
+            }
+            fprintf(stderr, "bt3: relay4: (online menu) %d lobbies in %d s already: not opened (wait a moment)\n", MENU_OPENS,
+                    (int)(MENU_OPENS_NS / 1000000000ull));
+            return -1;
+        }
+        opens[at] = now;
+        at = (at + 1) % MENU_OPENS;
     }
     m = R.m != NULL ? R.m : SDL_CreateMutex();
     for (k = 0; k < R.outN && k < 32; k++) {
