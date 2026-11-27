@@ -537,7 +537,8 @@ static int session(void *w, char *hello, char *why, size_t whySize, int *fatal, 
             memcpy(out, H.out, sizeof(out[0]) * (size_t)outN);
             H.outN = 0;
         }
-        if (H.restoreNs != 0 && now - H.restoreNs > RESTORE_WAIT_NS) {
+        /* (a fresh clock: the welcome just read set restoreNs after `now` was taken) */
+        if (H.restoreNs != 0 && now_ns() > H.restoreNs + RESTORE_WAIT_NS) {
             H.restoreNs = 0;
             if (H.v.state == PORT_HUB_IDLE) {
                 ev_word(PORT_HUB_EV_DROPPED, "gone", 1);
