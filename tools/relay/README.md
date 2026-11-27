@@ -14,7 +14,7 @@ Parte C1: a las copias que lo piden (`caps` en el `hello`) les pasa lo que lleva
 El juego de hoy no lo pide y sigue recibiendo lo mismo. Detalle: PROTOCOL.md sección 9.
 
 Parte W1: emparejador (`/v1/hub`): colas de ranked (balance por puntos con la ventana que se abre con el tiempo) y de
-partida rápida (orden de llegada), grupos de 2, "Match found" con aceptar en 10 s, y la sala de cada partida
+partida rápida (orden de llegada), grupos de 2 (por código o por invitación por apodo, W1b: PROTOCOL.md sección 11), "Match found" con aceptar en 10 s, y la sala de cada partida
 (`/v1/match/<ID>`) con equipos, modo y reglas del servidor y un pase de un solo uso por copia. Rutas nuevas: el juego de
 hoy no las usa y sus salas por código siguen igual. Detalle: PROTOCOL.md sección 10; diseño y decisiones:
 `tagteam_pc_port/MATCHMAKER_RECON.md` ("Parte W1").
@@ -29,10 +29,11 @@ npm test          # = node --test test/*.test.mjs
 ```
 Usan un Durable Object simulado (almacenamiento, alarmas y WebSockets en memoria), un reloj falso, un backend falso (con
 las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 400 de validación) y una API TURN
-falsa. Todos los secretos son sintéticos. Hoy: **121 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
+falsa. Todos los secretos son sintéticos. Hoy: **127 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
 (`test/ranked_history.test.mjs`, copiado de `tagteam_pc_port/ranked_history`), 6 de las reglas puras del emparejador
-(`test/mm.test.mjs`) y 21 del Hub y sus salas (`test/hub.test.mjs`, con `test/mmfakes.mjs`: un backend falso que cumple el
-contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min).
+(`test/mm.test.mjs`) 21 del Hub y sus salas (`test/hub.test.mjs`) y 6 de la invitación por apodo (`test/invite.test.mjs`), con
+`test/mmfakes.mjs` ( un backend falso que cumple el
+contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min e `invite-check`).
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```
@@ -64,6 +65,7 @@ node client/simmm.mjs --url ws://127.0.0.1:8787 --n 4 --mode ranked --backend ht
 node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode quick                  # 2 salas a la vez
 node client/simmm.mjs --url ws://127.0.0.1:8787 --n 5 --mode ranked --decline 3     # no acepta: falta + vuelta a la cola
 node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode ranked --slow --conn good   # sala cerrada por latencia
+node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode ranked --invite      # W1b: 4 grupos por invitación por apodo
 ```
 Termina con `RESULT mm ok`. Imprime por copia los mensajes que mandó al Hub y a la sala, la espera, los contadores del Hub
 (`/v1/hub/stats`, solo con `DEV_HUB_STATS=1`) y lo que recibió el backend falso (penalizaciones, partidas con
@@ -168,7 +170,7 @@ No hay secretos nuevos ni migración nueva (los Durable Objects son los mismos):
 Hace falta el backend con la parte **B8** desplegado antes (rutas `/tagteam/ingest/mm/profile`, `/mm/config`, `/penalty`;
 sin ellas el emparejador anda igual pero **ranked queda apagado** y quick sigue). No hay secretos nuevos. Hay una
 **migración nueva** (`v2`: crea el Durable Object `Hub`), que wrangler aplica sola al desplegar.
-1. En `toolselay` de esta rama (`mm`): `npm install` (si hace falta) y
+1. En `tools\relay` de esta rama (`mm`): `npm install` (si hace falta) y
    ```
    npx wrangler deploy
    ```

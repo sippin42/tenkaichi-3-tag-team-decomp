@@ -10,7 +10,7 @@ directo por UDP (o por TURN de Cloudflare). El punto de encuentro sirve para:
 - juntar los resultados y avisar al backend de BTLeague;
 - (parte C1, opcional) pasarle a cada copia lo que lleva puesto cada slot (cosméticos) y el Zeni que ganó en cada pelea;
 - (parte W1, rutas nuevas) emparejar ranked y partida rápida (`/v1/hub`) y crear la sala de cada partida con todo fijado
-  por el servidor (`/v1/match/<ID>`, sección 10).
+  por el servidor (`/v1/match/<ID>`, sección 10), con grupos por invitación por apodo (sección 11, W1b).
 
 Código: `src/worker.js` (rutas y límite por IP), `src/match.js` (la sesión), `src/backend.js`, `src/turn.js`, `src/util.js`,
 `src/cosmetics.js` (C1), `src/hub.js` + `src/mm.js` + `src/ranked_history.mjs` (W1).
@@ -494,6 +494,7 @@ Mismas reglas que una sala: texto JSON con `t`, ≤ 4096 bytes, ≤ 20 mensajes 
 | `cancel` | — | sale de la cola (en "Match found" cuenta como no aceptar) |
 | `accept` / `decline` | `key` (de `found`) | aceptar con X dentro de `acceptInS` (10 s) |
 | `party` | `op:"create"` / `op:"join", code` / `op:"leave"` | grupo de 2 amigos (ver "Grupos") |
+| `invite` / `inviteReply` / `inviteCancel` | sección 11 | (W1b) invitación a un grupo por apodo |
 
 Límites: **6 `search` por minuto por cuenta**, **3 s entre `cancel` y el siguiente `search`**, una cuenta en una sola
 búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva la búsqueda **20 s**.
@@ -591,9 +592,8 @@ de un pase por copia. Después es el protocolo de siempre (`ready`, `start`, `pu
   alfabeto de los códigos) y el compañero entra con ese código (`party {op:"join", code}`). El líder busca; la búsqueda es
   de las 2 cuentas, los 2 reciben `queued` / `found` / `matched` y **los 2 tienen que aceptar**. Si uno se va del grupo, se
   cae o no acepta, la búsqueda del grupo termina (`dropped`).
-- Para M-F: la invitación por nick (`invite {nick}` → al invitado conectado le llega `invited {code, from}`; aviso abajo a
-  la izquierda) y la lista de amigos del backend se montan sobre esto: el código del grupo es el "pase del compañero" y
-  nunca hace falta que un cliente presente el token de otro.
+- La invitación por apodo (W1b, sección 11) forma el mismo grupo (el que invita es el líder): nunca hace falta que un
+  cliente presente el token de otro.
 
 ### Contrato con el backend (lo implementa B1; bto-back B8 eda40be / 51afbe6 ya trae config y penalty)
 Todos con `X-TagTeam-Key`.
@@ -638,3 +638,70 @@ Todos con `X-TagTeam-Key`.
   pedir el perfil si tiene más de 60 s.
 - [NV] Cloudflare real: cuota real, hibernación real, CPU del planificador con muchos tickets (mira como mucho 16
   candidatos por ticket: ≤ 560 combinaciones por ancla).
+
+## 11. Invitación a un grupo por apodo (parte W1b, M-F; opcional)
+
+Decidido (ONLINE_DECISIONS l.201, 240, 262): Invite = escribir el NICK (único) de un jugador; si acepta se une al grupo de
+quien invitó, que queda de **líder**; grupo de 2 (no se invita a más de 1); el rechazo **avisa** al que invitó; evitar el
+spam (tras un rechazo, un tiempo sin poder volver a invitar + máximo por minuto: valores del agente); aviso abajo a la
+izquierda en el juego (START acepta, CÍRCULO rechaza). Los amigos **no** son requisito: se puede invitar a cualquier cuenta
+conectada que no haya bloqueado al que invita. Sin cuenta (guest): no invita.
+
+### Presencia
+Una invitación solo llega a una cuenta **conectada al Hub**: el juego mantiene abierto el WebSocket de `/v1/hub` (con su
+`hello`) mientras está en el menú online, aunque no busque. Lo mismo que para buscar: una sola conexión por cuenta (la
+nueva reemplaza a la vieja).
+
+### Mensajes (todos en el WebSocket del Hub)
+| dirección | `t` | campos | notas |
+|---|---|---|---|
+| A → Hub | `invite` | `nick` (1..32) | A no puede estar buscando ni en un grupo lleno; si tiene grupo, tiene que ser el líder |
+| Hub → A | `inviteSent` | `id`, `nick` (lo que escribió), `expiresInS` (60) | **siempre igual**, exista o no el nick |
+| Hub → B | `invited` | `id`, `from:{nick, letter}`, `expiresInS` | solo si B está conectado, no busca, no está en un grupo lleno y no bloqueó a A |
+| B → Hub | `inviteReply` | `id`, `accept: true \| false` | |
+| Hub → A | `inviteResult` | `id`, `result`: `accepted`, `declined`, `no_answer`, `cancelled` | `no_answer` a los 60 s cubre igual: nick que no existe, cuenta desconectada, que bloqueó a A, baneada, ocupada o que no contestó |
+| Hub → B | `inviteExpired` | `id`, `why`: `timeout`, `cancelled` (A canceló, se fue del menú online o ya armó otro grupo), `unavailable` (al aceptar, A ya no podía) | |
+| A → Hub | `inviteCancel` | `id` | |
+| Hub → A y B | `party` | como en la sección 10 | al aceptar: el grupo de 2, A líder (el mismo mecanismo que el grupo por código) |
+
+Errores (`error`, `fatal:false`): `bad_invite`, `invite_self` (su propio nick), `invite_needs_account`, `invite_rate`
+(+`retryInMs`), `invite_pending` (ya invitó a ese nick y no venció), `party_full`, `not_leader`, `already_searching`,
+`no_such_invite`.
+
+Reglas:
+- Vence a los **60 s**. Máximo **5 por minuto** y **3 abiertas a la vez** por cuenta; **una por nick** pendiente.
+- Tras un **no**, el mismo A no le llega a B durante **5 min** (en silencio: A ve `no_answer`).
+- **Cruzadas**: si B invita a A mientras la invitación de A a B está abierta, el grupo se forma en el acto (líder = el
+  primero que invitó) y los dos reciben `inviteResult accepted`.
+- Al formarse el grupo se cancelan las demás invitaciones abiertas de los dos.
+- La regla de 2 rangos (P6) se controla al **buscar ranked** (`group_rank_gap`), no al invitar: el grupo puede jugar quick.
+- Nunca se le dice a un cliente el `accountId` de otro, ni si un nick existe, ni si lo bloquearon.
+
+### Lo que el Worker necesita del backend (B1)
+```
+POST /tagteam/ingest/friends/invite-check        (X-TagTeam-Key)
+{ "fromAccountId": "<24 hex>", "nick": "<lo que escribió el jugador, 1..32>" }
+-> 200 { "ok": true,  "accountId": "<24 hex>", "nick": "<nick real>", "friends": false, "blocked": false }
+-> 200 { "ok": false }          // el nick no existe, la cuenta está baneada, o cualquier otro motivo para no invitar
+```
+- Búsqueda por **nick exacto** (sin distinguir mayúsculas, como el login de nicks).
+- `blocked: true` si **cualquiera de los dos** bloqueó al otro (el Worker no entrega; el invitador ve `no_answer`).
+- `friends`: informativo (hoy no cambia nada).
+- No enumera: la respuesta va solo al Worker; el Worker contesta al cliente lo mismo en todos los casos.
+- Sugerido: límite propio por `fromAccountId` (p. ej. 30 por minuto) por si alguien consiguiera la clave de ingesta.
+- Sin la ruta (404): el Worker busca el nick solo entre las cuentas conectadas al Hub en ese momento (sin lista de
+  bloqueos). Backend caído o 5xx: no se entrega nada (falla cerrado) y A ve `no_answer`.
+
+### Costo de la presencia (plan gratis)
+- Un jugador en el menú online sin buscar: **1 conexión** (1 pedido al Hub + 1 al `Gate`) + **1 mensaje** (`hello`) +
+  2 subpedidos al backend (`verify-session`, `mm/profile`). Después, en reposo, **0 pedidos**: el Hub hiberna con los
+  sockets abiertos (sin costo de duración).
+- `ping`: lo contesta Cloudflare sin despertar al Hub. **[NV]** si cuenta como pedido en la cuota. Recomendación al juego:
+  `ping` solo tras 60 s sin ningún mensaje (como en la sala). Peor caso si contara: 60 pedidos por hora por jugador
+  conectado → 20 jugadores 3 h/día en el menú = 3.600/día (3,6 % de los 100.000 gratis). Si en M-G se ve que cuenta y hace
+  falta, subir a 1 cada 5 min (12 por hora).
+- Una invitación: +1 mensaje del que invita, +1 del invitado (`inviteReply`), +1 subpedido al backend (`invite-check`),
+  0-1 alarma (el vencimiento; ninguna si contestan antes). Medido con `client/simmm.mjs --invite` (8 copias, 4 grupos
+  por invitación, 2 salas ranked a la vez): **3,5 mensajes al Hub por copia** (antes 3) y la sala igual (5 por copia, +1 el
+  slot 0).
+- Un grupo deja de buscar en conjunto si uno se corta más de 20 s (la gracia de siempre).
