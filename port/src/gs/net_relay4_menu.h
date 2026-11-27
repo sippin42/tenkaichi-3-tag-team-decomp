@@ -1,0 +1,49 @@
+/* (part 297) The online menu's lobby (gs/net_relay4.c): what the menu (src/menu/port_online.c, the game's code) sees and asks.
+   No system headers here: the game's code includes it. */
+#ifndef NET_RELAY4_MENU_H
+#define NET_RELAY4_MENU_H
+
+/* ---- (part 297) the online menu's lobby (src/menu/port_online.c): no environment, the session in the same run ---- */
+enum { /* why the menu's last lobby / session ended (Relay4MenuView.end) */
+    R4END_NONE,
+    R4END_CONNECT, /* the meeting point could not be reached (no internet, the service is down) */
+    R4END_LOST,    /* the line to the meeting point was lost */
+    R4END_REFUSED, /* the meeting point said no: endWord = its code (no_lobby, full, started, version_mismatch, disc_mismatch...) */
+    R4END_CLOSED,  /* the meeting point closed it: endWord = its reason (host_left, host_closed, lobby_expired, link_failed...) */
+    R4END_LINKS,   /* no direct way to the players of endSlots (TURN is part D4) */
+    R4END_LEFT,    /* a player left before the session began (endSlots) */
+    R4END_TOKEN,   /* no Tag Team session (sign in again) */
+    R4END_BACK,    /* this player went back to the menu (the normal end) */
+    R4END_GONE,    /* the players of endSlots stopped answering */
+    R4END_NOTSAME, /* the 4 games are not the same (version or game data) */
+    R4END_OTHER    /* anything else (endWord, the log says more) */
+};
+typedef struct { /* (no pointers: the game's code reads it) */
+    int phase;        /* 0 none, 1 connecting, 2 in the lobby, 3 the session begins, -1 ended (end says why) */
+    int waking;       /* the meeting point is waiting for BTLeague's server to wake (attempts) */
+    int slot;         /* this copy's slot of the meeting point (0 = the lobby's creator, the host), -1 not yet */
+    char code[8];     /* the lobby's code */
+    unsigned mask, ready, conn; /* the slots present / ready (their addresses known) / connected */
+    char nick[4][48];
+    int candsOk;      /* this copy's addresses are known (the host can start) */
+    int started;      /* the host asked to start */
+    int end;          /* R4END_* */
+    char endWord[48];
+    unsigned endSlots;
+} Relay4MenuView;
+/* Opens a lobby: create (1) or join `code` (0). 1 opened (Relay4_MenuView follows it), 0 busy (the last one is still
+   closing: ask again in a moment), -1 refused (the view says why). The token is the player's own sign-in (or a test
+   copy's BT3_TT_TOKEN); the meeting point BT3_RELAY_URL or the default. */
+int Relay4_MenuOpen(int create, const char *code);
+void Relay4_MenuView(Relay4MenuView *v);
+/* The host starts: `teams` = 4 letters "A" / "B", the team of each slot of the meeting point (two and two). 1 = asked. */
+int Relay4_MenuStart(const char *teams);
+/* Leaves the lobby (the host closes it). */
+void Relay4_MenuLeave(void);
+/* gs/net.c, the menu's session ending: the last result told, the session left / closed, everything closed. */
+void Relay4_MenuSessionEnd(unsigned blank);
+/* gs/net.c: why the menu's session ended (`gameSlots` in the game's slots). */
+void Relay4_MenuNote(int kind, const char *word, unsigned gameSlots);
+
+
+#endif

@@ -2451,6 +2451,24 @@ static const uint8_t kGonePad[PAD] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80, 0, 0, 
    the fights' results go to the meeting point from bt3_matchstats.c. Without BT3_LOBBY nothing of this runs. */
 static int sRelay4;
 
+/* (part 297) THE SESSION OF 4 BEGUN FROM THE ONLINE MENU (src/menu/port_online.c and gs/net_relay4.c's menu lobby), in
+   the same run: gs/state.c keeps the menu's state and puts the game back to its first blank (as Tenkaichi Budokai
+   Online's session of 2 copies does), and the mesh then runs in the session mode exactly as with the environment (the
+   same start-up, the same meeting at the select). Every end of it (the player's Back to Online Menu / Surrender / Find
+   Another Match, the main menu, a copy gone, the 4 games not the same, a failure of the connection) goes back to the
+   menu as it was, its reason told to the menu (Relay4_MenuNote), instead of ending the program. The environment the
+   session reads (BT3_NET_PEERS, BT3_NET_SESSION, the select's BT3_MENU_MODE / BT3_SEL_*, BT3_SAVES...) is put for it
+   and taken back after. Without the online menu nothing of this runs. */
+static int sMeshMenu;
+static void mesh_menu_end(int kind, const char *line, unsigned slots); /* (does not return) */
+#define MESH_END(kind, slots, code)                     \
+    do {                                                \
+        if (sMeshMenu) {                                \
+            mesh_menu_end((kind), NULL, (slots));       \
+        }                                               \
+        exit(code);                                     \
+    } while (0)
+
 /* (part 289) the checks against the other copies that differed so far (the result's "desync") */
 unsigned Port_NetMeshDiffered(void) {
     return sMeshDiffer;
@@ -2584,7 +2602,7 @@ static void mesh_sess_refuse(void) {
         SDL_DelayNS(50000000ull);
     }
     fflush(NULL);
-    exit(2);
+    MESH_END(R4END_NOTSAME, 0, 2);
 }
 
 /* (part 277) A greeting of slot j in the session mode: the same mode, the same game data (fingerprint) and release as this
@@ -2710,7 +2728,7 @@ static int mesh_receive(void) {
             if (v[2] != NET_VERSION || v[3] != (uint32_t)j || v[4] != MESH_MAX) {
                 fprintf(stderr, "bt3: net4: the copy on port %u is another version or another session (version %u, slot %u, %u copies)\n",
                         (unsigned)ntohs(from.sin_port), (unsigned)v[2], (unsigned)v[3], (unsigned)v[4]);
-                exit(2);
+                MESH_END(R4END_NOTSAME, 0, 2);
             }
             mesh_sess_check(j, pkt, n); /* (part 277) */
             if (sMeshSess && n >= MESH_HELLO_OPTS && sMOpts[j] == 0) { /* (part 288) that player's own options */
@@ -2904,17 +2922,37 @@ static void mesh_leave_due(uint32_t sure) {
     if (sLeaveKind == 0 || sure <= sLeaveAt) {
         return;
     }
-    fprintf(stderr, "bt3: net4: slot %d leaves the session at blank %u (its choice at blank %u): %s. PLACEHOLDER: there is no online menu "
-                    "yet, so the program ends here; the online menu plugs in at Port_NetSessionLeave (the matchmaking search for \"%s\")\n",
-            sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind == 1 ? 1 : 2]);
+    if (sMeshMenu) {
+        fprintf(stderr, "bt3: net4: slot %d leaves the session at blank %u (its choice at blank %u): %s: back to the online menu (part 297)\n", sMe,
+                (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind]);
+    } else {
+        fprintf(stderr, "bt3: net4: slot %d leaves the session at blank %u (its choice at blank %u): %s. PLACEHOLDER: there is no online menu "
+                        "yet, so the program ends here; the online menu plugs in at Port_NetSessionLeave (the matchmaking search for \"%s\")\n",
+                sMe, (unsigned)sMHave[sMe], (unsigned)sLeaveAt, kWhere[sLeaveKind], kWhere[sLeaveKind == 1 ? 1 : 2]);
+    }
     mesh_leave_send(sMHave[sMe]);
     sMGone[sMe] = sMHave[sMe]; /* (mesh_at_exit: no second notice) */
     sMGoneWhy[sMe] = (uint32_t)sLeaveKind;
     fflush(stderr);
+    if (sMeshMenu) { /* (part 297) the online menu is there now: back to it */
+        mesh_menu_end(R4END_BACK, NULL, 0);
+    }
     exit(0);
 }
 
+static void mesh_goodbye(void);
 static void mesh_at_exit(void) {
+    if (sMode != MESH_MODE) { /* (part 297: a session of the online menu that has ended already) */
+        return;
+    }
+    mesh_goodbye();
+    if (sRelay4) {
+        Relay4_AtExit(sMHave[sMe]); /* (part 289) the last result, then the session closed (slot 0) or left */
+    }
+}
+
+/* This copy's last inputs and its leave notice (if not given yet) to the 3 others, and its counts in the log. */
+static void mesh_goodbye(void) {
     uint8_t pkt[MESH_HEAD + REDUNDANT * PAD];
     uint32_t head[6], n = sMHave[sMe] < REDUNDANT ? sMHave[sMe] : REDUNDANT, i;
     int k, r;
@@ -2948,9 +2986,6 @@ static void mesh_at_exit(void) {
     if (sRollMax > 0) {
         fprintf(stderr, "bt3: net4: slot %d: %u rollbacks (%u blanks run again, %.1f each, deepest %u; caused by slots %u %u %u %u), %u waits at the window, slowed %u ms\n", sMe,
                 sMRolls, sMRollTicks, sMRolls != 0 ? (double)sMRollTicks / sMRolls : 0.0, sMRollDeepest, sMRollWhy[0], sMRollWhy[1], sMRollWhy[2], sMRollWhy[3], sMStalls, sMSlowed);
-    }
-    if (sRelay4) {
-        Relay4_AtExit(sMHave[sMe]); /* (part 289) the last result, then the session closed (slot 0) or left */
     }
 }
 
@@ -3229,7 +3264,7 @@ static void mesh_start(void) {
         }
         if (now - t0 > 120000000000ull) {
             fprintf(stderr, "bt3: net4: not all 4 copies answered in two minutes (heard %x, ready %x)\n", sMeshHeard, sMeshDone);
-            exit(2);
+            MESH_END(R4END_GONE, 0xFu & ~(sMeshHeard | 1u << sMe), 2);
         }
         SDL_Delay(2);
     }
@@ -3246,7 +3281,13 @@ static void mesh_start(void) {
             sMHave[k] = (uint32_t)sDelay + 1;
         }
     }
-    atexit(mesh_at_exit);
+    {   /* (part 297: once a run; the online menu may begin several sessions) */
+        static int registered;
+        if (!registered) {
+            registered = 1;
+            atexit(mesh_at_exit);
+        }
+    }
     fprintf(stderr, "bt3: net4: the session's rules (slot 0's, word %08x): New mechanics %s, revive %s, fusion %s (%d s, buffs %s), 2 vs 1 buffs %s, "
                     "time %d s, speed %d%%, %s (fights played before: %d)\n",
             (unsigned)sSessCfg, Port_NetSessionRule(0) ? "on" : "off", Port_NetSessionRule(1) ? "on" : "off", Port_NetSessionRule(2) ? "on" : "off",
@@ -3453,7 +3494,7 @@ static void mesh_roll_tick(unsigned tick) {
                 }
                 if (now - t0 > MESH_QUIET_NS) {
                     fprintf(stderr, "bt3: net4: nothing from slot %d for %u s at blank %u: the session ends\n", low, (unsigned)(MESH_QUIET_NS / 1000000000ull), tick);
-                    exit(2);
+                    MESH_END(R4END_GONE, 1u << low, 2);
                 }
             }
             wait_end(w, tick);
@@ -3606,13 +3647,13 @@ static void mesh_meet(unsigned tick) {
         for (k = 0; k < MESH_MAX; k++) {
             if (k != sMe && sMGone[k] != 0 && sMArr[k] == 0) {
                 fprintf(stderr, "bt3: net4: slot %d left before the character select: the session ends\n", k);
-                exit(2);
+                MESH_END(R4END_LEFT, 1u << k, 2);
             }
         }
         if (now - t0 > 60000000000ull) {
             fprintf(stderr, "bt3: net4: not all 4 copies reached the character select in a minute (blanks of arrival %u %u %u %u): the session ends\n",
                     (unsigned)sMArr[0], (unsigned)sMArr[1], (unsigned)sMArr[2], (unsigned)sMArr[3]);
-            exit(2);
+            MESH_END(R4END_GONE, (sMArr[0] == 0 ? 1u : 0u) | (sMArr[1] == 0 ? 2u : 0u) | (sMArr[2] == 0 ? 4u : 0u) | (sMArr[3] == 0 ? 8u : 0u), 2);
         }
         Gs_HoldFrame(); /* (the window stays alive meanwhile: its last picture) */
     }
@@ -3621,7 +3662,7 @@ static void mesh_meet(unsigned tick) {
         if (sMArr[k] != tick) {
             fprintf(stderr, "bt3: net4: slot %d reached the character select at blank %u, this copy (slot %d) at %u: the 4 games are not the same; "
                             "the session ends\n", k, (unsigned)sMArr[k], sMe, tick);
-            exit(2);
+            MESH_END(R4END_NOTSAME, 0, 2);
         }
     }
     fprintf(stderr, "bt3: net4: all 4 at the character select (blank %u), %u ms after connecting\n", tick, (unsigned)(now_ms() - sStartedMs));
@@ -3663,7 +3704,7 @@ static void mesh_tick(unsigned tick) {
         }
         if (now - t0 > MESH_QUIET_NS) {
             fprintf(stderr, "bt3: net4: nothing from slot %d for %u s at blank %u: the session ends\n", k, (unsigned)(MESH_QUIET_NS / 1000000000ull), tick);
-            exit(2);
+            MESH_END(R4END_GONE, 1u << k, 2);
         }
     }
     sync_note(tick); /* (nothing is guessed: every blank is sure when it begins) */
@@ -4558,10 +4599,101 @@ static void put_env(const char *name, const char *value) {
 #endif
 }
 
+/* (part 297) The session of 4 of the online menu (see sMeshMenu above). */
+static const char *const kMenuEnv[7] = {"BT3_NET_PEERS", "BT3_NET_SESSION", "BT3_NET_ROLLBACK", "BT3_MENU_MODE", "BT3_SEL_TT_FIGHT", "BT3_SEL_PAR", "BT3_SAVES"};
+static char sMenuEnvWas[7][512];
+static int sMenuEnvSet[7];
+
+/* The menu asks for its session (its lobby has begun one: gs/net_relay4.c): at the game's next blank the menu's state is
+   kept and the game starts again from its first blank as the session. 0 = this program cannot (no list of the game's
+   variables: the 32-bit builds). */
+int Port_NetMenuSessionAsk(void) {
+    if (!Port_SessionCan()) {
+        return 0;
+    }
+    fprintf(stderr, "bt3: net4: the online menu's lobby begins its session: the menu is kept, the game starts again as the session\n");
+    Port_SessionRequest(4, "", 0);
+    return 1;
+}
+
+static void mesh_menu_begin(void) {
+    int k;
+    for (k = 0; k < 7; k++) { /* (taken back when the session ends) */
+        const char *v = (getenv)(kMenuEnv[k]); /* (the C library's: this file's getenv remembers its first answer, gs_internal.h) */
+        sMenuEnvSet[k] = v != NULL;
+        snprintf(sMenuEnvWas[k], sizeof(sMenuEnvWas[k]), "%s", v != NULL ? v : "");
+    }
+    put_env("BT3_NET_PEERS", "4");
+    put_env("BT3_NET_SESSION", "1");
+    if ((getenv)("BT3_NET_ROLLBACK") == NULL) {
+        put_env("BT3_NET_ROLLBACK", "8"); /* (what the launchers of parts 289 / 295 gave slot 0: rollback up to 8 blanks) */
+    }
+    if (sSock >= 0) {
+        closesocket(sSock);
+        sSock = -1;
+    }
+    sMeshCopies = MESH_MAX;
+    sMeshMenu = 1;
+    sSession = 0;
+    sRelay4 = 0;
+    /* what mesh_start does not set again (a run may hold several sessions) */
+    memset(sMSync, 0, sizeof(sMSync));
+    sMeshCompared = sMeshDiffer = sMeshPkts = 0;
+    sMeshApartAt = 0;
+    memset(sMUsed, 0, sizeof(sMUsed));
+    memset(sMChk, 0, sizeof(sMChk));
+    sMRolls = sMRollTicks = sMRollDeepest = sMStalls = sMSlowed = 0;
+    memset(sMRollWhy, 0, sizeof(sMRollWhy));
+    memset(sMTr, 0, sizeof(sMTr));
+    sMTrOut = 0;
+    sMeshSessOk = 0;
+    memset(sMArr, 0, sizeof(sMArr));
+    sMeshMet = 0;
+    memset(sMOpts, 0, sizeof(sMOpts));
+    memset(sMGoneWhy, 0, sizeof(sMGoneWhy));
+    sArrived = 0;
+    sGoPending = 0;
+    sMet = 0;
+    sBannerSaid[0] = 0;
+    mesh_start();
+}
+
+/* Every end of the menu's session: the others told (when the mesh ran), then back to the menu (does not return). */
+static void mesh_menu_end(int kind, const char *line, unsigned slots) {
+    if (line != NULL) {
+        fprintf(stderr, "bt3: net4: %s\n", line);
+    }
+    fprintf(stderr, "bt3: net4: slot %d: the session of the online menu is over: back to the online menu\n", sMe);
+    if (kind != R4END_NONE) {
+        Relay4_MenuNote(kind, "", slots);
+    }
+    if (sMode == MESH_MODE && sMe >= 0 && sMe < MESH_MAX) {
+        mesh_goodbye();
+    }
+    fflush(NULL);
+    Port_SessionReturn(); /* (Port_NetSessionEnd below, then the menu's state: does not return) */
+    exit(2);
+}
+
+/* gs/net_relay4.c: the connection failed (it told the meeting point and noted why): back to the menu. */
+void Port_NetMeshFail(int why, const char *line) {
+    (void)why;
+    (void)line;
+    if (!sMeshMenu) {
+        fflush(NULL);
+        exit(2);
+    }
+    mesh_menu_end(R4END_NONE, NULL, 0);
+}
+
 void Port_NetSessionBegin(int role, const char *address, int port) {
     char host[16], join[160];
     static int known;
 
+    if (role == 4) { /* (part 297) the online menu's session of 4 */
+        mesh_menu_begin();
+        return;
+    }
     if (!known) { /* the player's own save folder, as the program was started */
         const char *saves = getenv("BT3_SAVES");
         known = 1;
@@ -4598,6 +4730,25 @@ int Port_NetSessionsEnded(void) {
 void Port_NetSessionEnd(void) {
     sSessionsEnded++;
     sRivalRegion[0] = '\0';
+    if (sMeshMenu) { /* (part 297) the online menu's session of 4: closed at the meeting point, everything as before it */
+        int k;
+        Relay4_MenuSessionEnd(sMe >= 0 && sMe < MESH_MAX ? sMHave[sMe] : 0);
+        sSock = -1; /* (the meeting point's socket: closed there) */
+        sMode = 0;
+        sMeshSess = 0;
+        sMeshMenu = 0;
+        sRelay4 = 0;
+        sMeshCopies = 0;
+        sArrived = 0;
+        sMeshMet = 0;
+        sLeaveKind = 0;
+        sRollMax = 0;
+        PortChat_Reset();
+        for (k = 0; k < 7; k++) {
+            put_env(kMenuEnv[k], sMenuEnvSet[k] ? sMenuEnvWas[k] : NULL);
+        }
+        return;
+    }
     if (Lobby_SessionEnded()) { /* a lobby's match: the lobby goes on, with its socket, its relay and its room code */
         sMode = 0;
         sSession = 0;
@@ -4633,6 +4784,9 @@ void Port_NetArrived(void) {
 void Port_NetLeave(void) {
     if (sMode == MESH_MODE) { /* (part 277) a session of 4 in the session mode back at the main menu: this copy leaves (mesh_at_exit
                                  tells the others, as closing the window does); there is no online menu yet to go back to */
+        if (sMeshMenu) { /* (part 297) there is one now: back to it */
+            mesh_menu_end(R4END_BACK, "the game went back to the main menu", 0);
+        }
         fprintf(stderr, "bt3: net4: slot %d: the session has ended (the game went back to the main menu)\n", sMe);
         fflush(NULL);
         exit(0);

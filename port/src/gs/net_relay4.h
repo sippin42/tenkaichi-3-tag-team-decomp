@@ -40,4 +40,6 @@ void Relay4_FightBlank(void);
    `blank` = the blank it leaves at. */
 void Relay4_AtExit(unsigned blank);
 
+#include "net_relay4_menu.h"
+
 #endif

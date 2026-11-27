@@ -68,6 +68,9 @@ int Port_Login_ForRelay(char *out, size_t size, void (*wait)(const char *banner)
 /* BT3_LOGIN=login|status|logout: the program only signs in / checks / signs out on the console and ends (exit code:
    0 done, 2 refused or failed, 3 the service did not answer). */
 int Port_Login_Tool(void);
+/* (part 297) Opens the Tag Team's site (<the configured site>/tagteam, built here) in the system's browser, on a thread
+   of its own. 0 = not (the site's address is not acceptable). */
+int Port_Login_OpenSite(void);
 /* Wipes a secret from memory (the compiler may not drop it). */
 void Port_Login_Wipe(void *p, size_t n);
 

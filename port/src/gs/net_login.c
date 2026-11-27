@@ -1176,6 +1176,40 @@ static int spawn(SDL_ThreadFunction fn, int gen) {
     return 1;
 }
 
+/* (part 297, the owner: "alguna forma de poder ir a https://www.btleague.org/tagteam ... usando cuadrado") the Tag Team's site:
+   the configured site (the same one the sign-in page is built from: BT3_WEB_URL, default https://btleague.org; https only,
+   http only to localhost / 127.0.0.1 for tests) + "/tagteam", fixed here: nothing from a server goes into it. Opened as the
+   sign-in's page is (ShellExecuteW / xdg-open with its arguments, no shell; BT3_TEST_LOGIN_URLFILE / BT3_LOGIN_NOBROWSER as
+   there), on a thread of its own: the menu never waits. */
+static char sSiteUrl[360];
+static int SDLCALL job_site(void *arg) {
+    (void)arg;
+    open_browser(-1, sSiteUrl); /* (gen -1: not the sign-in's) */
+    return 0;
+}
+
+int Port_Login_OpenSite(void) {
+    SDL_Thread *t;
+    int ok;
+    lk();
+    ok = config();
+    if (ok) {
+        SDL_snprintf(sSiteUrl, sizeof(sSiteUrl), "%s/tagteam", L.web);
+    }
+    ulk();
+    if (!ok) {
+        fprintf(stderr, "bt3: login: the Tag Team's site cannot be opened: BT3_WEB_URL is not an acceptable site\n");
+        return 0;
+    }
+    fprintf(stderr, "bt3: login: opening the Tag Team's site: %s\n", sSiteUrl);
+    t = SDL_CreateThread(job_site, "ttsite", NULL);
+    if (t == NULL) {
+        return 0;
+    }
+    SDL_DetachThread(t);
+    return 1;
+}
+
 int Port_Login_Allowed(void) {
     const char *g = getenv("BT3_GS");
     return g == NULL || strcmp(g, "none") != 0;
