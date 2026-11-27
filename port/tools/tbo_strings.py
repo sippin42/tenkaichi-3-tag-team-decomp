@@ -13,6 +13,7 @@ longer in the menus are dropped; new ones come in English).
 Where the lines come from (part kit; the game looks every one of them up by its English text, "tbo/<hash>" ids,
 except the fixed ids and the training menu's "training/<key>" ids, which come from port/translations/port/en.json):
   - src/menu/port_tbo.c, port/src/spec_menu.c   the online menus (Tenkaichi Budokai Online) and a spectator's menu
+  - src/menu/online_menu.c                       the online menu (Dragon Online, part R2)
   - src/menu/port_ttmenu.c                       the Tag Team menu (its rows, options, prompts, the join notices)
   - src/menu/menu_a.c                            the main menu's Tag Team item: its four lines in the message window
   - src/menu/port_trainmenu.c                    the training menu (its lines are the "training/<key>" ids)
@@ -114,10 +115,14 @@ def source(path, area, **rules):
 # Where the port's own lines are. Rules: skip_tables (lines that are not this file's: the training menu's lines are
 # the catalog's "training/<key>" ids), skip_functions (test screens), draw (which letters draw a line, by default
 # "menu"), draw_tables, pending_* (lines the game does not look up yet: a whole file, tables, a field of a table's
-# rows, an assignment to a variable that ends in the message window).
+# rows, an assignment to a variable that ends in the message window), raw_shown (this file's buffers whose Ps_CopyRaw
+# lines ARE shown, translated whole where drawn).
 SOURCES = [
     source("src/menu/port_tbo.c", "a table of the online menu"),
     source("port/src/spec_menu.c", "a table of the online menu"),
+    # (part R2: the online menu; its titles and the top right's line are Ps_CopyRaw'd into these buffers and translated
+    # whole where they are drawn)
+    source("src/menu/online_menu.c", "the online menu (Dragon Online)", raw_shown={"title", "t", "out"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
            pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
            pending_draw="window"),
@@ -248,13 +253,16 @@ def collect(path, bt4=False, rules=None):
         extra = {"draw": rules.get("draw", "menu")}
         if call and call[-1] in NOT_SHOWN:
             target = re.search(r"Ps_CopyRaw\s*\(\s*(\w+)\s*,[^;]*$", before) if call[-1] == "Ps_CopyRaw" else None
-            if target is None or target.group(1) not in RAW_SHOWN:
+            if target is not None and target.group(1) in rules.get("raw_shown", ()):
+                note = None  # (a buffer of this file drawn whole, translated as drawn: integration 8, part R2's lines)
+            elif target is None or target.group(1) not in RAW_SHOWN:
                 continue
-            note, keep = RAW_SHOWN[target.group(1)]
-            if any(k not in text for k in keep):  # ("Team full": no number in it)
-                note = note.split(" (")[0]
             else:
-                extra["keep"] = keep
+                note, keep = RAW_SHOWN[target.group(1)]
+                if any(k not in text for k in keep):  # ("Team full": no number in it)
+                    note = note.split(" (")[0]
+                else:
+                    extra["keep"] = keep
         else:
             note = None
         table = re.findall(r"(\w+)\s*\[[^\]]*\]\s*(?:\[[^\]]*\]\s*)*=\s*\{[^;]*$", before)

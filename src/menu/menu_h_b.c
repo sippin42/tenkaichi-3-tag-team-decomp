@@ -3217,4 +3217,32 @@ s32 Port_View4SelShown(s32 q, s32 *look, s32 *loads) {
     }
     return sV4Sel && q >= 0 && q < 4 ? sV4.slot[q].shown : -1;
 }
+
+/* (part R2) View 2's viewer as the online menu's model (src/menu/online_menu.c; the approved mock's Port_P257ViewSet +
+   Port_P257ViewExtra of parts 257 / 259, without the mock's test skin): `stage` 1 = the viewer's own 3D backdrop drawn
+   (or the stage of Port_View4SelMap), 0 = none; the leader's place (lx, lz), its inward turn, the camera's distance and
+   the height of the point it looks at (x100, as kV4Layout), the camera's height over the floor (units; View 2: 20); no
+   dimming; `common` = the size every large / giant model is brought down to (x100; 0 = View 2's V4_SIZE_COMMON). Drawing
+   only. Between two frames, after Port_View4SelBegin. */
+void Port_View4SelMenuLook(s32 stage, s32 lx, s32 lz, s32 turn, s32 dist, s32 camy, s32 eye, s32 common) {
+    if (!sV4Sel) {
+        return;
+    }
+    V4_GameIn(1);
+    {
+        V4_RAND_IN();
+        sV4.stage = stage;
+        sV4.camY = eye;
+        sV4.dim = 0;
+        sV4.lay[0] = lx;
+        sV4.lay[1] = lz;
+        sV4.lay[4] = turn;
+        sV4.lay[5] = dist;
+        sV4.lay[6] = camy;
+        sV4Common = common > 0 ? common : V4_SIZE_COMMON;
+        V4_Camera();
+        V4_RAND_OUT();
+    }
+    V4_GameOut(1, "menu");
+}
 #endif

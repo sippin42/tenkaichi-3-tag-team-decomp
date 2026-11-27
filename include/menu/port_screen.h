@@ -10,6 +10,7 @@
 enum {
     PORT_SCREEN_NONE,
     PORT_SCREEN_TBO, /* Tenkaichi Budokai Online (menu/port_tbo.c) */
+    PORT_SCREEN_ONLINE, /* (part R2) Dragon Online, the Tag Team's online menu (menu/online_menu.c) */
 };
 
 extern s32 gPortScreen; /* the screen the mode runs next (PORT_SCREEN_*) */

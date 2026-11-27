@@ -881,10 +881,23 @@ s32 PortScreen_Main(void) {
         Adx_StopAll();
         gProgress->mode = result ? 45 : 4; /* the Ultimate Training's fight, or back to the main menu */
         break;
+    case PORT_SCREEN_ONLINE: { /* (part R2) Dragon Online, the online menu; back to the main menu */
+        extern s32 PortOnlineMenu_Run(void); /* menu/online_menu.c */
+        Bgm_Play(0x10B16 + 2);
+        result = PortOnlineMenu_Run();
+        Adx_StopAll();
+        gProgress->mode = 4;
+        break;
+    }
     default:
         if (Port_ViewEnv("BT3_TEST_RANKS", 0)) { /* TEST ONLY (part 260): the six online ranks side by side */
             Bgm_Play(0x10B16 + 2);
             PsRanks_TestRun();
+            Adx_StopAll();
+        } else if (Port_ViewEnv("BT3_TEST_ONLINE_MENU", 0)) { /* TEST ONLY (part R2): BT3_MENU_MODE=80 opens the online menu */
+            extern s32 PortOnlineMenu_Run(void);
+            Bgm_Play(0x10B16 + 2);
+            result = PortOnlineMenu_Run();
             Adx_StopAll();
         }
         gProgress->mode = 4;

@@ -843,8 +843,12 @@ void MainMenu_Input(s32 *result) {
             MAINMENU_CHOOSE(70);
             break;
 #ifdef PORT
-        case MAINMENU_TBO: /* "Tenkaichi Budokai Online": the port's screen mode runs its screens (menu/port_tbo.c) */
-            gPortScreen = PORT_SCREEN_TBO;
+        case MAINMENU_TBO: /* the online item: (part R2) "Dragon Online", the Tag Team's online menu (menu/online_menu.c);
+                              BT3_OLD_TBO=1 the old Tenkaichi Budokai Online screens (menu/port_tbo.c), as part 297 */
+        {
+            extern int Port_ViewEnv(const char *name, int def);
+            gPortScreen = Port_ViewEnv("BT3_OLD_TBO", 0) ? PORT_SCREEN_TBO : PORT_SCREEN_ONLINE;
+        }
             MAINMENU_COUNT();
             MAINMENU_CHOOSE(MPROG_MODE_PORT_SCREEN);
             break;
