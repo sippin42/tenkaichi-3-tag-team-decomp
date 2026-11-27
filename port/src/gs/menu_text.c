@@ -1067,6 +1067,31 @@ static void tt_rows_add(void) {
             added++;
         }
     }
+    {   /* (part 297, as the approved mock of part 280m) the online item shown as "Dragon Online" (menu_labels.c
+           ML_ONLINE_NAME): its sheets get the catalogue sheet's rows, the item's row with that name, so the Menu font draws
+           it as every other item */
+        uint64_t live[2], liveQuick[2];
+        char name[64];
+        if (MenuLabels_ItemLiveSheets(live, liveQuick, name, (int)sizeof(name))) {
+            for (k = 0; k < 2; k++) {
+                for (n = 0; n < count && sCount < MENU_TEXT_MAX; n++) {
+                    MenuLabel l = sLabels[n];
+                    if (l.hash != sheet[k] || l.width != 512 || l.height != 128) {
+                        continue;
+                    }
+                    l.hash = live[k];
+                    l.quick = l.quick != 0 ? liveQuick[k] : 0;
+                    if (l.y == 96) {
+                        const char *t = MenuTranslation_Line(name);
+                        snprintf(l.text, sizeof(l.text), "%s", t != NULL ? t : name);
+                        l.artWidth = 0;
+                    }
+                    sLabels[sCount++] = l;
+                    added++;
+                }
+            }
+        }
+    }
     ++sCatalogEpoch; /* (a texture classified before is looked at again) */
     fprintf(stderr, "bt3: menu text: %d rows of the Tag Team item's label sheets\n", added);
 }

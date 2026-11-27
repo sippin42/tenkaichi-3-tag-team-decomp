@@ -1877,6 +1877,28 @@ static int sMlComposeTt;              /* (made by the game's item thread only, M
    item) and of the copy, with the copy's fingerprint; ok when made */
 static uint64_t sMlTtSheet[2], sMlTtCopy[2], sMlTtQuick[2];
 static int sMlTtHashes;
+/* (part 297, the owner's name, as the approved mock of part 280m) the PC's online item is shown as "Dragon Online": its
+   pictures are made with that name; the catalogue knows the item's sheet by the hash of the sheet made with the
+   catalogue's name (MenuTranslation_ItemOriginal), so that one is made too and the sheet shown gets the same rows under its
+   own hash (menu_text.c), the item's row with the new name: the Menu font draws it as every item, and with the disc's
+   lettering the letters say the new name too. Only the main menu's PC item (the online one) changes. */
+#define ML_ONLINE_NAME "Dragon Online"
+static unsigned char *sMlCatItem[2];
+static uint64_t sMlLiveSheet[2], sMlLiveQuick[2];
+static int sMlLive;
+
+int MenuLabels_ItemLiveSheets(uint64_t live[2], uint64_t quick[2], char *name, int nameMax) {
+    int k;
+    if (!sMlTtHashes || !sMlLive) {
+        return 0;
+    }
+    for (k = 0; k < 2; k++) {
+        live[k] = sMlLiveSheet[k];
+        quick[k] = sMlLiveQuick[k];
+    }
+    snprintf(name, (size_t)nameMax, "%s", ML_ONLINE_NAME);
+    return 1;
+}
 
 void MenuLabels_TagTeamItem(unsigned char *out[2]) {
     out[0] = sMlTagTeam[0];
@@ -1924,8 +1946,16 @@ static int ml_item_pics(MlCtx *c, unsigned char *out[2]) {
         style_lend(&sStyle[NF_SONG_LIT], &sStyle[NF_STAGE]);
         sState = 3;
         for (k = 0, ok = 1; k < 2 && ok; k++) {
-            out[k] = MenuLabels_NameCompose_(NF_SONG + k, kMlItem, &w, &h);
+            out[k] = MenuLabels_NameCompose_(NF_SONG + k, ML_ONLINE_NAME, &w, &h); /* (part 297: the name shown) */
             ok = out[k] != NULL && w == SHEET_W && h == 32;
+        }
+        for (k = 0; k < 2 && ok && strcmp(ML_ONLINE_NAME, kMlItem) != 0; k++) { /* (part 297) the catalogue's name's pictures, for its hash */
+            free(sMlCatItem[k]);
+            sMlCatItem[k] = MenuLabels_NameCompose_(NF_SONG + k, kMlItem, &w, &h);
+            if (sMlCatItem[k] == NULL || w != SHEET_W || h != 32) {
+                free(sMlCatItem[k]);
+                sMlCatItem[k] = NULL;
+            }
         }
         for (k = 0; k < 2 && ok && sMlComposeTt; k++) { /* (part 120) the main menu's "Tag Team" item, the same letters */
             sMlTagTeam[k] = MenuLabels_NameCompose_(NF_SONG + k, "Tag Team", &w, &h);
@@ -1984,6 +2014,15 @@ int MenuLabels_MainItem(const char *dataDir, unsigned char *out[2]) {
                     break;
                 }
                 sMlTtSheet[k] = t.hash;
+                if (sMlCatItem[0] != NULL && sMlCatItem[1] != NULL) { /* (part 297: the shown name; see ML_ONLINE_NAME) */
+                    sMlLiveSheet[k] = t.hash;
+                    sMlLiveQuick[k] = MenuLabels_Quick(t.rgba, t.w, t.h);
+                    if (!ml_item_into(c, main, 5 + k, &t, sMlCatItem[k])) {
+                        break;
+                    }
+                    sMlTtSheet[k] = t.hash;
+                    sMlLive = 1;
+                }
                 if (!ml_item_into(c, main, 5 + k, &t, sMlTagTeam[k])) {
                     break;
                 }

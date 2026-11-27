@@ -48,6 +48,9 @@ void MenuLabels_TagTeamItem(unsigned char *out[2]);
 /* (part 120b) the hashes of the item's label sheets (each state's second sheet as the catalogue has it, and the
    game's copy of it with "Tag Team" in its free row) and the copies' fingerprints; 0 when not made. */
 int MenuLabels_TagTeamSheets(uint64_t sheet[2], uint64_t copy[2], uint64_t quick[2]);
+/* (part 297) the online item shown as "Dragon Online": the hashes and fingerprints of the sheets the game shows, and that
+   name; 0 when they are not made. */
+int MenuLabels_ItemLiveSheets(uint64_t live[2], uint64_t quick[2], char *name, int nameMax);
 /* What the label sheet's pixels hold for such a picture (512 x 32 values into `out`): each pixel the colour of
    `table` (the sheet's 256 colours, in the order they are in memory) nearest to it. The game's write and the list of
    labels (which finds the sheet by its pixels) both use this, so the two agree. */

@@ -739,6 +739,17 @@ void MainMenu_Input(s32 *result) {
     }
 #endif
     if (!(gMainMenu->flags & MAINMENU_STARTED)) {
+#ifdef PORT
+        {   /* (part 297, testing, as the mock's part 272m) BT3_P297_MAINTOP=<row>: the list scrolled to that row first, for
+               pictures of the items further down (the online item) */
+            extern int Port_ViewEnv(const char *name, int def);
+            s32 top = Port_ViewEnv("BT3_P297_MAINTOP", -1);
+            if (top >= 0 && top < gMainMenu->itemCount) {
+                gMainMenu->top = top;
+                gMainMenu->extra = (top + 6) % gMainMenu->itemCount;
+            }
+        }
+#endif
         MainMenu_PlateGoto(0, "fl_on_start");
         if ((gSaveData->unlockFlags & 0x7F) == 0x7F) {
             MainMenu_StartBallLoops();
