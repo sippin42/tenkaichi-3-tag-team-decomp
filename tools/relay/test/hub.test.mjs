@@ -292,7 +292,7 @@ test("W1 histories (ranked only): the same rivals / the same solo partner are no
     assert.ok(!teams.includes("M0+M1") && !teams.includes("M2+M3"), "neither the remembered rivals nor the remembered partners");
 });
 
-test("W1 accept: who does not accept in 10 s leaves the queue (no points), the miss goes to the backend; the others go back with their waiting time; 3 misses = cooldown from the backend", async () => {
+test("W1 accept: who does not accept in 10 s (or declines) only leaves the queue: NO miss, no penalty, no cooldown, in any mode; the others go back with their waiting time", async () => {
     const h = mmSetup();
     const ws = await fourSearching(h, "ranked");
     const since = ws[0].last("queued").since;
@@ -300,28 +300,26 @@ test("W1 accept: who does not accept in 10 s leaves the queue (no points), the m
     assert.equal(ws[3].last("foundStatus").accepted, 3);
     await h.advance(10_000);
     assert.equal(ws[3].last("dropped").reason, "not_accepted");
+    assert.equal(h.hub.s.byAcc[accOf(3)], undefined, "it does not come back by itself");
     for (const w of ws.slice(0, 3)) assert.deepEqual([w.last("requeued").reason, w.last("requeued").since], ["other_not_accepted", since]);
-    const pen = h.ingest("/tagteam/ingest/penalty");
-    assert.equal(pen.length, 1);
-    assert.deepEqual([pen[0].body.accountId, pen[0].body.kind], [accOf(3), "accept_miss"]);
-    assert.match(pen[0].body.idemKey, /accept_miss/);
-    // a declined "found" is a miss too; the third one in 15 min: the backend answers a cooldown, the search is refused
-    for (let k = 0; k < 2; k++) {
-        await h.advance(61_000); // fresh profile
+    // three more refusals in a row (declined): still nothing reported, and it can search ranked at once
+    for (let k = 0; k < 3; k++) {
+        await h.advance(4000);
         await h.search(ws[3], "ranked");
         await h.msg(ws[3], { t: "decline", key: ws[3].last("found").key });
         assert.equal(ws[3].last("dropped").reason, "not_accepted");
-        for (const w of ws.slice(0, 3)) if (w.last("found")) { await h.msg(w, { t: "cancel" }); }
-        await h.advance(4000);
-        for (const w of ws.slice(0, 3)) { if (!h.hub.s.byAcc[accOf(w.i)]) await h.search(w, "ranked"); }
     }
-    assert.equal(h.be.penalties.filter((x) => x.accountId === accOf(3)).length, 3);
     await h.advance(61_000);
+    assert.equal(h.ingest("/tagteam/ingest/penalty").length, 0, "the Worker never reports a refusal");
     await h.search(ws[3], "ranked");
-    const e = ws[3].last("error");
-    assert.equal(e.code, "cooldown");
-    assert.ok(e.untilS > 0 && e.untilS <= 300);
-    // quick match: not accepting is not a miss
+    assert.equal(ws[3].last("queued").mode, "ranked", "no cooldown");
+    assert.equal(h.hub.s.stats.notAccepted, 4);
+    // a cooldown that the backend sets for another reason (the admin) is still honoured
+    h.points(5, 1000, { cooldownUntil: new Date(h.c.t + 120_000).toISOString() });
+    const c5 = await h.player(5);
+    await h.search(c5, "ranked");
+    assert.equal(c5.last("error").code, "cooldown");
+    // quick match: the same
     const q = mmSetup();
     const qs = await fourSearching(q, "quick");
     await q.advance(10_000);

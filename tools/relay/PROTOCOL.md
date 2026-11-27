@@ -533,10 +533,11 @@ búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva
   diferencia ≤ 2 rangos (`group_rank_gap`). Quick no tiene esa regla.
 - **Ranked exige cuenta** (P7, P9: en la prueba privada todos con cuenta) y el perfil del backend: si el backend no lo da
   (caído, ruta que todavía no existe), ranked no empieza (`ranked_unavailable`) y quick sigue.
-- **Aceptar** (P1): 10 s. Quien no acepta (o declina, o cancela) sale de la cola sin perder puntos; en ranked el Hub manda
-  `POST /tagteam/ingest/penalty {kind:"accept_miss"}` (cola persistente con reintentos) y **el backend** aplica 3 faltas
-  en 15 min = 5 min sin ranked (llega en `cooldownUntil` del perfil: `error cooldown`). Los que aceptaron vuelven a la cola
-  delante (conservan `since`).
+- **Aceptar** (P1): 10 s. Quien no acepta (no aprieta X, declina o cancela) **solo sale de la cola** y no vuelve a entrar
+  solo: **ninguna falta ni castigo en ningún modo** (ni puntos, ni contador, ni cooldown; decisión del dueño del
+  2026-11-27, reemplaza la de "3 faltas en 15 min = 5 min sin ranked"). El Worker no informa nada al backend por esto. Los
+  que aceptaron vuelven a la cola delante (conservan `since`). Un `cooldownUntil` que ponga el backend por otro motivo (el
+  admin) se sigue respetando (`error cooldown`).
 - **Latencia**: antes de conectar, estimación por ubicación (20 ms + 0,02 ms/km, modelo propio sin medir); al conectar
   vale la medición real (`links`): si el **peor de los 6 enlaces** supera tope + 20 ms, la sala se cierra
   `closed {reason:"latency", worstMs, capMs}` antes del selector, **sin castigo**, y los 4 vuelven a la cola con su tiempo
@@ -601,11 +602,11 @@ Todos con `X-TagTeam-Key`.
   rankedPlayedSeason, banned, dev, cooldownUntil, recentOpponents:[{team, four, sessionId, at}], recentMates:[{partner,
   sessionId, at}]}]}`. Una cuenta con `ok:false` o baneada no busca ranked. 8 s de plazo.
 - `GET /tagteam/ingest/mm/config` → `{matchmaking:{rankedEnabled, quickEnabled, windows:[{afterS, maxDiff}], acceptS,
-  acceptMissLimit, acceptMissWindowS, acceptMissCooldownS, maxFightsPerMatch, suggestQuickS, maxGroupRankGap,
+  maxFightsPerMatch, suggestQuickS, maxGroupRankGap,
   historyLength, partnerHistoryLength}, ranks:{C,B,A,S,...}, ...}`. Caché 60 s; 404 o sin respuesta = los valores por
-  defecto aprobados (y entonces la ingesta no lleva los campos de B8).
+  defecto aprobados (y entonces la ingesta no lleva los campos de B8). Los campos `acceptMiss*` de B8 se ignoran.
 - `POST /tagteam/ingest/penalty {accountId, kind, matchRef, idemKey}`, `kind`: `selector_timeout`, `selector_back`,
-  `abandon`, `accept_miss`. Idempotente por `idemKey` (`<ref>:<kind>:<cuenta>`; `mf-<key>:accept_miss:<cuenta>`). Desde la
+  `abandon` (el Worker **nunca** manda `accept_miss`). Idempotente por `idemKey` (`<ref>:<kind>:<cuenta>`). Desde la
   cola persistente (reintento en red / 5xx / 429 / 401, hasta 48 h).
 - `POST /tagteam/ingest/match`: `sessionId`, `sessionAt`, `fightIndex`, `teamOrigin`, `players[].exit` (arriba); con
   eso el backend escribe los historiales (`recentOpponents` / `recentMates`) y las marcas de colusión.

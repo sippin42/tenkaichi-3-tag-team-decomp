@@ -32,7 +32,7 @@ las mismas respuestas que el real: cuerpos de error de NestJS, 401 de la clave, 
 falsa. Todos los secretos son sintéticos. Hoy: **121 pruebas**: 51 de antes (273/273b/C1), 43 del módulo de historiales
 (`test/ranked_history.test.mjs`, copiado de `tagteam_pc_port/ranked_history`), 6 de las reglas puras del emparejador
 (`test/mm.test.mjs`) y 21 del Hub y sus salas (`test/hub.test.mjs`, con `test/mmfakes.mjs`: un backend falso que cumple el
-contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min).
+contrato del emparejador de B1).
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```
@@ -62,7 +62,7 @@ npx wrangler dev --local --port 8787 --var TAGTEAM_BACKEND_URL:http://127.0.0.1:
      --var TAGTEAM_INGEST_KEY:fake-ingest-key-w1-0001 --var DEV_HUB_STATS:1
 node client/simmm.mjs --url ws://127.0.0.1:8787 --n 4 --mode ranked --backend http://127.0.0.1:8796
 node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode quick                  # 2 salas a la vez
-node client/simmm.mjs --url ws://127.0.0.1:8787 --n 5 --mode ranked --decline 3     # no acepta: falta + vuelta a la cola
+node client/simmm.mjs --url ws://127.0.0.1:8787 --n 5 --mode ranked --decline 3     # no acepta: sale de la cola sin falta; los otros vuelven
 node client/simmm.mjs --url ws://127.0.0.1:8787 --n 8 --mode ranked --slow --conn good   # sala cerrada por latencia
 ```
 Termina con `RESULT mm ok`. Imprime por copia los mensajes que mandó al Hub y a la sala, la espera, los contadores del Hub
@@ -168,7 +168,7 @@ No hay secretos nuevos ni migración nueva (los Durable Objects son los mismos):
 Hace falta el backend con la parte **B8** desplegado antes (rutas `/tagteam/ingest/mm/profile`, `/mm/config`, `/penalty`;
 sin ellas el emparejador anda igual pero **ranked queda apagado** y quick sigue). No hay secretos nuevos. Hay una
 **migración nueva** (`v2`: crea el Durable Object `Hub`), que wrangler aplica sola al desplegar.
-1. En `toolselay` de esta rama (`mm`): `npm install` (si hace falta) y
+1. En `tools\relay` de esta rama (`mm`): `npm install` (si hace falta) y
    ```
    npx wrangler deploy
    ```
@@ -187,7 +187,7 @@ sin ellas el emparejador anda igual pero **ranked queda apagado** y quick sigue)
      Con `--mode ranked` aparece como ranked **y da puntos y Zeni de verdad** a esas 4 cuentas: usá cuentas de prueba
      marcadas dev si no querés eso (dev solo empareja con dev, y una partida dev no da puntos).
    - Las salas por código siguen igual: `node client/sim4.mjs --url wss://... --tokens <t1>,<t2>,<t3>,<t4>` como en el paso 4.
-3. Configuración del emparejador: en el panel de admin (B8, `tt_config.matchmaking`): ventana, aceptar, faltas, peleas por
+3. Configuración del emparejador: en el panel de admin (B8, `tt_config.matchmaking`): ventana, aceptar, peleas por
    match, ranked / quick apagables. El Worker la lee cada 60 s.
 
 ### 5. Cambiar una variable

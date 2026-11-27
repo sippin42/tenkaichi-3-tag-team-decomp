@@ -12,9 +12,6 @@ export const MM_DEFAULTS = Object.freeze({
     // [waiting seconds, largest allowed difference between the two teams' averages; null = no limit] (P2)
     windows: [[0, 500], [10, 1000], [20, 1500], [30, 2240], [60, 4480], [120, null]],
     acceptS: 10,               // "Match found": X within 10 s (P1)
-    missLimit: 3,              // 3 misses in 15 min = 5 min without ranked: applied by the BACKEND (reported as accept_miss)
-    missWindowS: 900,
-    missCooldownS: 300,
     suggestQuickS: 300,        // ranked: after 5 min the game suggests quick match (the search goes on)
     connMs: { best: 150, good: 250 },  // "very good" / "good" connection: worst of the 6 links (P3)
     latencyMarginMs: 20,       // measured worst link may exceed the cap by this much (noise) before the room is closed
@@ -37,13 +34,13 @@ export function readConfig(j) {
     if (!isObj(j)) return c;
     const src = isObj(j.matchmaking) ? { ...j.matchmaking } : { ...j };
     // the names of the real backend (B8, bto-back eda40be: tt_config.matchmaking + ranks beside it)
-    for (const [b8, mine] of [["acceptMissLimit", "missLimit"], ["acceptMissWindowS", "missWindowS"], ["acceptMissCooldownS", "missCooldownS"], ["maxFightsPerMatch", "maxFights"]]) {
+    for (const [b8, mine] of [["maxFightsPerMatch", "maxFights"]]) {
         if (src[mine] === undefined && src[b8] !== undefined) src[mine] = src[b8];
     }
     if (Array.isArray(src.windows)) src.windows = src.windows.map((w) => (isObj(w) ? [w.afterS, w.maxDiff ?? null] : w));
     if (src.ranks === undefined && isObj(j.ranks)) src.ranks = j.ranks;
     for (const k of ["rankedEnabled", "quickEnabled"]) if (typeof src[k] === "boolean") c[k] = src[k];
-    for (const [k, lo, hi] of [["acceptS", 3, 60], ["missLimit", 1, 20], ["missWindowS", 60, 86400], ["missCooldownS", 0, 86400],
+    for (const [k, lo, hi] of [["acceptS", 3, 60],
         ["suggestQuickS", 30, 3600], ["latencyMarginMs", 0, 200], ["maxFights", 1, 10], ["selectMaxS", 60, 900],
         ["historyLength", 0, 10], ["partnerHistoryLength", 0, 10], ["maxGroupRankGap", 0, 5]]) {
         if (intIn(src[k], lo, hi)) c[k] = src[k];

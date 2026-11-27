@@ -6,7 +6,8 @@
 //     version + disc fingerprint, dev accounts only with dev accounts.
 //   - Ranked: balanced by points with the window that widens with time; rival / partner histories, the connection
 //     choice and the incompatible pairs are never opened. Quick: by order of arrival (no balance, owner P12).
-//   - The backend applies every penalty: the Hub only reports the accept misses (POST /tagteam/ingest/penalty).
+//   - Not accepting a found match is NEVER a miss (owner, 2026-11-27): no points, no counter, no cooldown, in any mode;
+//     the player just leaves the queue. The other penalties come from the rooms (match.js) and the backend applies them.
 // Cost (free plan): nothing runs on a clock; an alarm only at the next deadline (a window step, an accept deadline,
 // a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
 // Protocol: PROTOCOL.md section 10.
@@ -67,7 +68,7 @@ export class Hub {
     fresh() {
         return { v: 1, tickets: {}, byAcc: {}, found: {}, live: {}, parked: {}, parties: {}, partyOf: {}, gone: {}, incompat: [],
             hist: { opponents: {}, partners: {} }, obSeq: 0, obNext: null,
-            stats: { connects: 0, messages: 0, alarms: 0, searches: 0, found: 0, launched: 0, misses: 0, requeued: 0, outcomes: 0 } };
+            stats: { connects: 0, messages: 0, alarms: 0, searches: 0, found: 0, launched: 0, notAccepted: 0, requeued: 0, outcomes: 0 } };
     }
     async load() {
         if (this.s === undefined) this.s = (await this.storage.get("s")) ?? this.fresh();
@@ -506,8 +507,9 @@ export class Hub {
         await this.armAlarm();
     }
 
-    // Whoever did not accept leaves the queue (no points); in ranked the miss is reported to the backend (3 in 15 min =
-    // 5 min without ranked, applied there). The others go back to the queue with their original waiting time.
+    // Whoever did not accept (declined, cancelled or let the 10 s run out) leaves the queue and does not come back by
+    // itself; NO miss, no points, no cooldown, in any mode (owner, 2026-11-27: replaces the "3 misses in 15 min" rule).
+    // The others go back to the queue with their original waiting time.
     async resolveFound(key, missing) {
         const s = this.s, f = s.found[key];
         if (!f) return;
@@ -518,13 +520,7 @@ export class Hub {
             const miss = t.members.filter((m) => missing.has(m.acc));
             if (miss.length) {
                 this.dropTicket(t, "partner_not_accepted", (x) => (missing.has(x) ? "not_accepted" : "partner_not_accepted"));
-                if (f.mode === "ranked") {
-                    for (const m of miss) {
-                        if (!/^[0-9a-f]{24}$/.test(m.acc)) continue;
-                        s.stats.misses++;
-                        await this.enqueue(`pen:${key}:${m.acc}`, "/tagteam/ingest/penalty", { accountId: m.acc, kind: "accept_miss", matchRef: `mf-${key}`, idemKey: `mf-${key}:accept_miss:${m.acc}` });
-                    }
-                }
+                s.stats.notAccepted += miss.length; // a counter of the Hub's own stats only (no effect, never reported)
             } else {
                 t.state = "queued";
                 t.found = null;
@@ -647,7 +643,7 @@ export class Hub {
         await this.armAlarm();
     }
 
-    // ---------- persistent outbox (accept misses) ----------
+    // ---------- persistent outbox (reports of the Hub; none today since the accept rule changed: kept for later use) ----------
     async enqueue(id, path, body) {
         const key = `ob:${id}`;
         if (await this.storage.get(key)) return;
