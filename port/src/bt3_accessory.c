@@ -110,6 +110,7 @@ PORT_HOST static int sPieceCount;
 PORT_HOST static int sNoFit;                     /* BT3_TEST_ACC_NOFIT=1: no per-character fit (part 264) */
 PORT_HOST static int sLastChara[ACC_OBJ_MAX];    /* log: last character seen per object id (+1; 0 = none yet) */
 PORT_HOST static int sLastState[ACC_OBJ_MAX];    /* log: 1 drawn, 2 skipped as fused, 3 no node / not shown, 4 no palette */
+PORT_HOST static int sLastMask[ACC_OBJ_MAX];     /* log (part 300b): parts worn | drawn << 8 | drawn on a mesh-less anchor << 16 */
 PORT_HOST static unsigned sCostUs, sCostCalls, sCostPieces, sCostFrom;
 
 static uint32_t rd32(const uint8_t *p) {
@@ -375,7 +376,7 @@ static int acc_fused(int f, int chara) {
 /* The hook (end of BtlObjDraw_DrawModel): obj = the battle object being drawn, view = its record of this view. */
 void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
     static const short kNoFit[4] = {1000, 0, 0, 0};
-    int type, chara, id, f, st, t0 = 0, part;
+    int type, chara, id, f, st, t0 = 0, part, worn = 0, drawn = 0, bare = 0;
     AccPiece *pc;
     unsigned clut;
     if (sMode < 0) {
@@ -408,6 +409,7 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
         for (k = 0; k < sPieceCount && (sPieces[k].part != part || pick-- > 0); k++) {
         }
         pc = &sPieces[k];
+        worn |= 1 << part;
         if (acc_fused(f, chara)) {
             st = 2;
         } else if ((clut = acc_clut_for(pc, Port_AccAlphaRow(obj))) == 0) {
@@ -417,21 +419,26 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
             int q = Port_AccQueueMesh(obj, view, pc->node, pc->chain, pc->pix, pc->pixSize, clut, pc->clutSize, fit[0], fit[1],
                                       fit[2], fit[3]);
             st = q ? 1 : st;
+            drawn |= (q != 0) << part;
+            bare |= (q == 2) << part;
             sCostPieces += q && sMode >= 2;
         }
     }
     if (sMode >= 2) {
         sCostUs += (unsigned)((int)Port_ViewUs() - t0);
         sCostCalls++;
-        if (!gPortResim && id >= 0 && id < ACC_OBJ_MAX && (sLastChara[id] != chara + 1 || sLastState[id] != st)) {
+        if (!gPortResim && id >= 0 && id < ACC_OBJ_MAX && (sLastChara[id] != chara + 1 || sLastState[id] != st ||
+                                                       sLastMask[id] != (worn | drawn << 8 | bare << 16))) {
             static const char *const kSt[5] = {"", "piece drawn", "skipped: fused fighter", "no anchor node shown",
                                                "no palette (alpha row out of range or no room)"};
-            printf("bt3: acc: blank %u object %d (type %d) character %d fighter %d: \"%s\"%s: %s%s\n", gPortVBlanks, id, type,
-                   chara, f, pc != NULL ? pc->name : "", sPieceCount > 1 ? " and the other parts" : "", kSt[st],
+            printf("bt3: acc: blank %u object %d (type %d) character %d fighter %d: \"%s\"%s: %s (parts worn 0x%02X, drawn "
+                   "0x%02X, 0x%02X of them on an anchor without a mesh)%s\n", gPortVBlanks, id, type, chara, f,
+                   pc != NULL ? pc->name : "", sPieceCount > 1 ? " and the other parts" : "", kSt[st], worn, drawn, bare,
                    kAccFitFlags[chara] && !sNoFit ? " (the fit is a guess for this character)" : "");
             fflush(stdout);
             sLastChara[id] = chara + 1;
             sLastState[id] = st;
+            sLastMask[id] = worn | drawn << 8 | bare << 16;
         }
         if (!gPortResim && gPortVBlanks - sCostFrom >= 1800) {
             unsigned frames = gPortVBlanks - sCostFrom;
