@@ -652,7 +652,7 @@ static int ml_texture(MlCtx *c, MlBuf d, uint32_t index, MlTex *out) {
 /* ---- the catalogue --------------------------------------------------------------------------------------------- */
 
 /* The PC's item of the main menu (at the end of this file). */
-static int ml_item_pics(MlCtx *c, unsigned char *out[2]);
+static int ml_item_pics(MlCtx *c, unsigned char *out[2], int shown);
 static int ml_item_into(MlCtx *c, MlBuf screen, int part, MlTex *sheet, const unsigned char *pic);
 
 static MlGroup *ml_group(MlCtx *c, const char *id, int height, int width) {
@@ -903,7 +903,7 @@ static int ml_catalog(MlCtx *c) {
     {
         unsigned char *item[2];
         char withItem[1024];
-        int haveItem = ml_item_pics(c, item);
+        int haveItem = ml_item_pics(c, item, 0); /* (part R1: with the catalogue's name, as the rows' text; see ML_ONLINE_NAME) */
 
         snprintf(withItem, sizeof(withItem), "%s|%s", kMain, kMlItem);
         for (i = 5; g != NULL && i <= 6; i++) {
@@ -1918,8 +1918,13 @@ int MenuLabels_TagTeamSheets(uint64_t sheet[2], uint64_t copy[2], uint64_t quick
     return 1;
 }
 
-/* The label's two pictures (MenuLabels_MainItem), with sMlCutter held and archives 448 and 449 read into `c`. */
-static int ml_item_pics(MlCtx *c, unsigned char *out[2]) {
+/* The label's two pictures (MenuLabels_MainItem), with sMlCutter held and archives 448 and 449 read into `c`.
+   `shown`: 1 with the name the game shows (ML_ONLINE_NAME, the game's item: MenuLabels_MainItem), 0 with the catalogue's
+   name (the catalogue's own sheet, MenuLabels_Make). (part R1) The catalogue has to be made with the catalogue's name:
+   its rows say that name and menu_text.c finds them by that sheet's hash (sMlTtSheet); made with the shown name, the
+   sheet the game shows WAS the catalogue's, its row saying the old name, so every Menu font but "Original" drew
+   "Tenkaichi Budokai Online" (a labels.tsv made by a build of part 297 / privada: a clean install). */
+static int ml_item_pics(MlCtx *c, unsigned char *out[2], int shown) {
     const char *names[ML_LABELS];
     char split[1024], *p;
     const char *kMlMain, *kMlItem;
@@ -1946,10 +1951,10 @@ static int ml_item_pics(MlCtx *c, unsigned char *out[2]) {
         style_lend(&sStyle[NF_SONG_LIT], &sStyle[NF_STAGE]);
         sState = 3;
         for (k = 0, ok = 1; k < 2 && ok; k++) {
-            out[k] = MenuLabels_NameCompose_(NF_SONG + k, ML_ONLINE_NAME, &w, &h); /* (part 297: the name shown) */
+            out[k] = MenuLabels_NameCompose_(NF_SONG + k, shown ? ML_ONLINE_NAME : kMlItem, &w, &h); /* (part 297: the name shown) */
             ok = out[k] != NULL && w == SHEET_W && h == 32;
         }
-        for (k = 0; k < 2 && ok && strcmp(ML_ONLINE_NAME, kMlItem) != 0; k++) { /* (part 297) the catalogue's name's pictures, for its hash */
+        for (k = 0; k < 2 && ok && shown && strcmp(ML_ONLINE_NAME, kMlItem) != 0; k++) { /* (part 297) the catalogue's name's pictures, for its hash */
             free(sMlCatItem[k]);
             sMlCatItem[k] = MenuLabels_NameCompose_(NF_SONG + k, kMlItem, &w, &h);
             if (sMlCatItem[k] == NULL || w != SHEET_W || h != 32) {
@@ -1987,7 +1992,7 @@ int MenuLabels_MainItem(const char *dataDir, unsigned char *out[2]) {
     pthread_mutex_lock(&sMlCutter);
     if (ml_read_one(c, dataDir, ml_file(448), 0) == MENU_LABELS_MADE && ml_read_one(c, dataDir, ml_file(449), 0) == MENU_LABELS_MADE) {
         sMlComposeTt = 1;
-        ok = ml_item_pics(c, out);
+        ok = ml_item_pics(c, out, 1);
         sMlComposeTt = 0;
     }
     if (ok && sMlTagTeam[0] != NULL && sMlTagTeam[1] != NULL) {

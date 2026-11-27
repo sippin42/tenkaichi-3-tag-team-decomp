@@ -1042,14 +1042,33 @@ static void menu_text_labels(void) {
    hashes (MenuLabels_TagTeamSheets, made with the item's letters) are there. Nothing is written to labels.tsv. */
 static int sTtRowsAdded;
 
+static int tt_sheet_rows(uint64_t hash, int count) {
+    int n, rows = 0;
+    for (n = 0; n < count; n++) {
+        rows += sLabels[n].hash == hash && sLabels[n].width == 512 && sLabels[n].height == 128;
+    }
+    return rows;
+}
+
 static void tt_rows_add(void) {
-    uint64_t sheet[2], copy[2], quick[2];
-    int n, k, count, added = 0;
+    uint64_t sheet[2], copy[2], quick[2], live[2], liveQuick[2];
+    char name[64];
+    int n, k, count, added = 0, haveLive, oldList = 0;
     if (sTtRowsAdded || !sLabelsLoaded || sCount == 0 || !MenuLabels_TagTeamSheets(sheet, copy, quick)) {
         return;
     }
     sTtRowsAdded = 1;
     count = sCount;
+    haveLive = MenuLabels_ItemLiveSheets(live, liveQuick, name, (int)sizeof(name));
+    for (k = 0; k < 2 && haveLive; k++) {
+        /* (part R1) a labels.tsv made by a build of part 297 / privada knows the catalogue's sheet by the hash of the one
+           with "Dragon Online" in it (the sheet the game shows), its row saying the catalogue's name: its rows are the
+           ones copied, and that row says the name shown (below) */
+        if (tt_sheet_rows(sheet[k], count) == 0 && tt_sheet_rows(live[k], count) != 0) {
+            sheet[k] = live[k];
+            oldList = 1;
+        }
+    }
     for (k = 0; k < 2; k++) {
         for (n = 0; n < count && sCount < MENU_TEXT_MAX; n++) {
             MenuLabel l = sLabels[n];
@@ -1070,11 +1089,9 @@ static void tt_rows_add(void) {
     {   /* (part 297, as the approved mock of part 280m) the online item shown as "Dragon Online" (menu_labels.c
            ML_ONLINE_NAME): its sheets get the catalogue sheet's rows, the item's row with that name, so the Menu font draws
            it as every other item */
-        uint64_t live[2], liveQuick[2];
-        char name[64];
-        if (MenuLabels_ItemLiveSheets(live, liveQuick, name, (int)sizeof(name))) {
+        if (haveLive) {
             for (k = 0; k < 2; k++) {
-                for (n = 0; n < count && sCount < MENU_TEXT_MAX; n++) {
+                for (n = 0; n < count && (sheet[k] == live[k] || sCount < MENU_TEXT_MAX); n++) {
                     MenuLabel l = sLabels[n];
                     if (l.hash != sheet[k] || l.width != 512 || l.height != 128) {
                         continue;
@@ -1086,11 +1103,19 @@ static void tt_rows_add(void) {
                         snprintf(l.text, sizeof(l.text), "%s", t != NULL ? t : name);
                         l.artWidth = 0;
                     }
+                    if (sheet[k] == live[k]) { /* (part R1: the older list's own rows, the item's row now with the name shown) */
+                        sLabels[n] = l;
+                        continue;
+                    }
                     sLabels[sCount++] = l;
                     added++;
                 }
             }
         }
+    }
+    if (oldList) {
+        fprintf(stderr, "bt3: menu text: labels.tsv knows the online item's sheet with \"%s\" in it (made by an older build): its row says \"%s\" now\n",
+                name, name);
     }
     ++sCatalogEpoch; /* (a texture classified before is looked at again) */
     fprintf(stderr, "bt3: menu text: %d rows of the Tag Team item's label sheets\n", added);
