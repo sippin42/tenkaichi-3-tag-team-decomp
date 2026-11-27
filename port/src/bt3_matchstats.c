@@ -116,6 +116,7 @@ extern int Bt3TagTeam_AssistOf(int i);
 extern int PortNetEnd_ForfeitTeam(void); /* src/menu/port_netend.c (part 266): the team that lost by leaving, -1 none */
 extern int PortNetEnd_CpuFrame(int k);   /* (the same) the fight frame the CPU took slot k's fighter, 0 never */
 extern int gPortResim;
+extern int BtlFuse_PortMerged(int f); /* src/battle/btl_char_action.c (part 95): fighter f is merged (absorbed) in a fusion */
 
 typedef struct {
     int seen;      /* counted from its first fight frame */
@@ -207,15 +208,19 @@ static void close_fight(void) {
     for (i = 0; i < MS_FIGHTERS && i < BtlChar_GetCount(); i++) {
         MsFighter *m = &sMS.f[i];
         void *chr = BtlChar_Get(i);
-        int g[6];
+        int g[6], merged;
         if (!m->seen) {
             continue;
         }
-        if (m->cpu == 0) {
+        /* (integration 8, the stats bug of part M1) a teammate merged in its team's fusion is hidden, its gauges read 0: not a
+           knock-out, nor damage, nor ki emptied. Its counters stay as they were when it merged (Bt3MatchStats_Tick) and its
+           health is the one it had then (the fusion's photo, given back if it defuses). */
+        merged = BtlFuse_PortMerged(i);
+        if (m->cpu == 0 && !merged) {
             gauges(m, chr);
         }
         BtlMember_PortGauges(chr, g);
-        m->hp = g[0];
+        m->hp = merged ? m->hpWas : g[0];
         m->hpm = g[1];
         m->c1 = BtlCharApi_GetChara(m->objId);
     }
@@ -329,6 +334,11 @@ void Bt3MatchStats_Tick(void *chr, int objId) {
     if (m->human && ctrl >= 0 && (ctrl & 0x100)) { /* (part 266: a player left, the CPU took his fighter) */
         int at = PortNetEnd_CpuFrame(m->pad); /* (the frame port_netend.c took it: this look can come a frame later) */
         m->cpu = at > 0 && at <= BtlChar_GetFrame() ? at : BtlChar_GetFrame() > 0 ? BtlChar_GetFrame() : 1;
+        return;
+    }
+    if (BtlFuse_PortMerged(f)) { /* (integration 8) merged in a fusion: hidden, its gauges read 0; nothing of it counts until
+                                     it defuses with the health / ki / blast it had (the fusion's photo), so no false
+                                     knock-out, damage, revive or ki emptied, and its frames are not its own ones */
         return;
     }
     gauges(m, chr);
@@ -637,7 +647,8 @@ int Bt3MatchStats_Json(char *out, int size) {
     }
     /* part M3: three root arrays, one value per slot 0..the last fighter seen (a fighter not seen: 0), behind "p"; still
        "v":2 (the backend accepts only v 1 / 2 today, bto-back tt-game-stats.ts GAME_SUMMARY_VERSIONS; rnd / x1 are read at
-       any v, k0 counts for the awards only from v 3: TAGS_RECON.md "Parte M3"). 2 vs 2: 195 + 3 = 198 keys (limit 200).
+       any v; k0 counts for the awards from v 2 since the rules v3, Bateria baja need 2: TAGS_RECON.md "Parte M3").
+       2 vs 2: 195 + 3 = 198 keys (limit 200).
        rnd: 1 = that slot picked the Random character. The select of the session of 4 refuses Random (menu_e_b.c, "Random /
        custom: not in this select"), so it is 0 for every slot; x1: its last 1 vs 2 stretch (one_vs_two); k0: times its ki
        went from > 0 to 0. */
