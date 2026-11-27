@@ -1382,6 +1382,9 @@ static int load_gltf(Gltf *g, PFile **chosen) {
         if ((ends_with(sF[k].lname, ".gltf") || ends_with(sF[k].lname, ".glb")) && &sF[k] != pick) {
             say("  (no se usa: %s)\n", sF[k].name);
         }
+        if (ends_with(sF[k].lname, ".pak")) { /* (the .pak the modder's tool made: not the input; the skin comes from the glTF) */
+            say("  (no se usa: %s, el .pak que armo la herramienta del modder; la skin sale del glTF, sus PNG y el mapa)\n", sF[k].name);
+        }
     }
     snprintf(g->name, sizeof(g->name), "%s", pick->name);
     *chosen = pick;
