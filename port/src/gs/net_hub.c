@@ -60,6 +60,18 @@ static struct {
     uint64_t sentNs[PORT_HUB_OUT_N]; /* when the last PORT_HUB_OUT_N messages were queued (the cap) */
     int sentAt;
     PortHubOtherHook hook;
+    /* (part R6) the group and the invitations (PortHubParty; the clocks and ids kept here, never shown) */
+    PortHubParty P;
+    int guest;                       /* the welcome said ranked "guest": no account (no invitations) */
+    char outId[24];                  /* our open invitation's id */
+    char lostOutId[24];              /* the one a reconnection cancelled here (the Hub may still have it: its answer is taken) */
+    uint64_t outUntilNs;             /* PENDING: when the Hub's 60 s end */
+    uint64_t invAtNs[PORT_HUB_INVITES_PER_MIN]; /* when the last invitations were sent (the per-minute cap) */
+    int invAt;
+    struct { char key[48]; uint64_t untilNs; } said_no[8]; /* nicks that said no lately (the 5 min) */
+    char inId[PORT_HUB_INVITES_IN][24];
+    uint64_t inUntilNs[PORT_HUB_INVITES_IN];
+    uint64_t partyRestoreNs;         /* a reconnection with a group: its "party" should come within 3 s */
 } H;
 
 static void h_lock(void) {
@@ -190,6 +202,336 @@ static int permanent(const char *code) {
     return 0;
 }
 
+/* ================================================================================================================
+ * (part R6) Groups of 2 and invitations by nick (PROTOCOL.md 10 "Grupos" and 11; net_hub.h). Everything under H.m.
+ * ================================================================================================================ */
+#define INVITE_RATE_NS 60000000000ull   /* the per-minute cap's minute */
+#define PARTY_RESTORE_NS 3000000000ull  /* after a reconnection with a group: its "party" comes with the welcome */
+#define OUT_LATE_NS 15000000000ull      /* our invitation's answer this long after its 60 s: it is not coming */
+#define IN_LATE_NS 5000000000ull        /* one we got, this long after its time: gone (the Hub says it too) */
+
+static int id_ok(const char *s) {
+    size_t n = strlen(s);
+    return n >= 4 && n < sizeof(H.outId) && hex_ok(s, n);
+}
+/* a nick as the game's keyboards make it: 3 to 16 letters, digits, _ or - (ONLINE_DECISIONS 21) */
+static int nick_ok(const char *s) {
+    size_t i, n = strlen(s);
+    if (n < PORT_HUB_NICK_MIN || n > PORT_HUB_NICK_MAX) {
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+static PortHubEvent *party_ev(int kind, const char *word, const char *nick, int local) {
+    PortHubEvent *e = ev_new(kind);
+    SDL_strlcpy(e->word, word, sizeof(e->word));
+    SDL_strlcpy(e->detail, nick, sizeof(e->detail));
+    e->local = local;
+    e->group = H.P.members;
+    return e;
+}
+static void party_clear(const char *why) {
+    H.P.members = H.P.leader = H.P.mateLeader = 0;
+    H.P.code[0] = H.P.mateNick[0] = '\0';
+    SDL_strlcpy(H.P.why, why, sizeof(H.P.why));
+}
+static void in_remove(int k) {
+    int i;
+    for (i = k; i + 1 < H.P.inN; i++) {
+        H.P.in[i] = H.P.in[i + 1];
+        memcpy(H.inId[i], H.inId[i + 1], sizeof(H.inId[i]));
+        H.inUntilNs[i] = H.inUntilNs[i + 1];
+    }
+    if (H.P.inN > 0) {
+        H.P.inN--;
+        memset(&H.P.in[H.P.inN], 0, sizeof(H.P.in[0]));
+        H.inId[H.P.inN][0] = '\0';
+        H.inUntilNs[H.P.inN] = 0;
+    }
+}
+static int in_find(const char *id) {
+    int k;
+    for (k = 0; k < H.P.inN; k++) {
+        if (strcmp(H.inId[k], id) == 0) {
+            return k;
+        }
+    }
+    return -1;
+}
+static void out_end(int state, const char *word) {
+    H.P.outState = state;
+    SDL_strlcpy(H.P.outWord, word, sizeof(H.P.outWord));
+    H.P.outRetryS = 0;
+    H.outId[0] = '\0';
+    H.outUntilNs = 0;
+}
+static int out_open(void) {
+    return H.P.outState == PORT_HUB_OUT_ASKED || H.P.outState == PORT_HUB_OUT_PENDING;
+}
+/* the 5 minutes after a "no" (the Hub's INVITE_DECLINE_COOL_MS): the nick, lower case */
+static void said_no_add(const char *nick) {
+    int k, best = 0;
+    char key[48];
+    SDL_strlcpy(key, nick, sizeof(key));
+    for (k = 0; key[k] != '\0'; k++) {
+        key[k] = (char)SDL_tolower((unsigned char)key[k]);
+    }
+    for (k = 0; k < 8; k++) {
+        if (strcmp(H.said_no[k].key, key) == 0 || H.said_no[k].untilNs < H.said_no[best].untilNs) {
+            best = k;
+            if (strcmp(H.said_no[k].key, key) == 0) {
+                break;
+            }
+        }
+    }
+    SDL_strlcpy(H.said_no[best].key, key, sizeof(H.said_no[best].key));
+    H.said_no[best].untilNs = now_ns() + (uint64_t)PORT_HUB_INVITE_AGAIN_S * 1000000000ull;
+}
+static int said_no_left_ms(const char *nick) {
+    int k;
+    uint64_t now = now_ns();
+    for (k = 0; k < 8; k++) {
+        if (H.said_no[k].key[0] != '\0' && SDL_strcasecmp(H.said_no[k].key, nick) == 0 && H.said_no[k].untilNs > now) {
+            return (int)((H.said_no[k].untilNs - now) / 1000000ull);
+        }
+    }
+    return 0;
+}
+static int invite_room_ms(void) { /* 0 = another invitation may go now, else the ms before it may */
+    uint64_t oldest = H.invAtNs[H.invAt], now = now_ns();
+    return oldest == 0 || now - oldest >= INVITE_RATE_NS ? 0 : (int)((INVITE_RATE_NS - (now - oldest)) / 1000000ull);
+}
+static int party_type(const char *type) {
+    return strcmp(type, "party") == 0 || strcmp(type, "inviteSent") == 0 || strcmp(type, "invited") == 0 || strcmp(type, "inviteResult") == 0 ||
+           strcmp(type, "inviteExpired") == 0;
+}
+/* One of the group's messages (party_type). */
+static void party_message(const char *type, const JsonDoc *d) {
+    char id[40] = "", w[48] = "";
+    Json_String(d, Json_Get(d, 0, "id"), id, sizeof(id));
+    if (strcmp(type, "party") == 0) {
+        int code = Json_Get(d, 0, "code"), mem = Json_Get(d, 0, "members"), i, n;
+        char why[24] = "", mate[48];
+        Json_String(d, Json_Get(d, 0, "why"), why, sizeof(why));
+        H.partyRestoreNs = 0;
+        if (Json_Type(d, code) != JSON_STRING) { /* code null: no group */
+            int had = H.P.members;
+            SDL_strlcpy(mate, H.P.mateNick, sizeof(mate));
+            if (H.P.outState == PORT_HUB_OUT_ACCEPTED) {
+                H.P.outState = PORT_HUB_OUT_NONE;
+            }
+            party_clear(why[0] != '\0' ? why : had ? "left" : "");
+            party_ev(PORT_HUB_EV_PARTY, H.P.why, mate, 0);
+            fprintf(stderr, "bt3: hub: <- party: no group%s%s%s\n", H.P.why[0] ? " (" : "", H.P.why, H.P.why[0] ? ")" : "");
+            return;
+        }
+        Json_String(d, code, w, sizeof(w));
+        if (w[0] == '\0' || strlen(w) >= sizeof(H.P.code) || Json_Type(d, mem) != JSON_ARRAY) {
+            fprintf(stderr, "bt3: hub: <- party without a usable code / members: ignored\n");
+            return;
+        }
+        n = Json_Count(d, mem);
+        n = n < 1 ? 1 : n > 2 ? 2 : n;
+        if (n < 2 && H.P.outState == PORT_HUB_OUT_ACCEPTED) {
+            H.P.outState = PORT_HUB_OUT_NONE; /* (the one who joined left: "he said yes" is over) */
+        }
+        /* (the Hub says a member's nick only while it knows it: after a restart of its own the partner may come as
+           null until he is back; the nick known for the same group is kept) */
+        SDL_strlcpy(mate, strcmp(H.P.code, w) == 0 ? H.P.mateNick : "", sizeof(mate));
+        SDL_strlcpy(H.P.code, w, sizeof(H.P.code));
+        H.P.leader = Json_Bool(d, Json_Get(d, 0, "leader"), 0);
+        H.P.members = n;
+        H.P.mateNick[0] = '\0';
+        H.P.mateLeader = 0;
+        for (i = 0; i < n; i++) {
+            int m = Json_At(d, mem, i), lead = Json_Bool(d, Json_Get(d, m, "leader"), 0);
+            char nick[48] = "";
+            Json_String(d, Json_Get(d, m, "nick"), nick, sizeof(nick));
+            /* the partner: the one whose "leader" is not ours (the Hub does not say which member we are) */
+            if (n == 2 && (lead != H.P.leader || (H.P.mateNick[0] == '\0' && i == 1 && SDL_strcasecmp(nick, H.v.nick) != 0))) {
+                SDL_strlcpy(H.P.mateNick, nick, sizeof(H.P.mateNick));
+                H.P.mateLeader = lead;
+            }
+        }
+        if (n == 2 && H.P.mateNick[0] == '\0' && mate[0] != '\0') {
+            SDL_strlcpy(H.P.mateNick, mate, sizeof(H.P.mateNick));
+            H.P.mateLeader = !H.P.leader;
+        }
+        SDL_strlcpy(H.P.why, why, sizeof(H.P.why));
+        if (n == 2) { /* the group is full: the invitations we got are over (the Hub cancels them) */
+            while (H.P.inN > 0) {
+                in_remove(0);
+            }
+            if (H.P.outState == PORT_HUB_OUT_ACCEPTED || out_open()) {
+                H.P.outState = PORT_HUB_OUT_ACCEPTED;
+                H.outId[0] = '\0';
+            }
+        }
+        party_ev(PORT_HUB_EV_PARTY, why, H.P.mateNick, 0);
+        fprintf(stderr, "bt3: hub: <- party: %d member(s), %s%s%s%s%s\n", n, H.P.leader ? "we lead" : "the partner leads",
+                H.P.mateNick[0] ? ", partner \"" : "", H.P.mateNick, H.P.mateNick[0] ? "\"" : "", why[0] ? " (partner left)" : "");
+    } else if (strcmp(type, "inviteSent") == 0) {
+        int s = int_of(d, Json_Get(d, 0, "expiresInS"), 60, 1, 300);
+        if (H.P.outState != PORT_HUB_OUT_ASKED || !id_ok(id)) {
+            fprintf(stderr, "bt3: hub: <- inviteSent not for an invitation asked now: ignored\n");
+            return;
+        }
+        SDL_strlcpy(H.outId, id, sizeof(H.outId));
+        H.P.outState = PORT_HUB_OUT_PENDING;
+        H.outUntilNs = now_ns() + (uint64_t)s * 1000000000ull;
+        party_ev(PORT_HUB_EV_INVITE_SENT, "", H.P.outNick, 0)->acceptInS = s;
+        fprintf(stderr, "bt3: hub: <- inviteSent: waiting %d s for the answer\n", s);
+    } else if (strcmp(type, "invited") == 0) {
+        int from = Json_Get(d, 0, "from"), s = int_of(d, Json_Get(d, 0, "expiresInS"), 60, 0, 300), k;
+        char letter[4] = "";
+        Json_String(d, Json_Get(d, from, "nick"), w, sizeof(w));
+        Json_String(d, Json_Get(d, from, "letter"), letter, sizeof(letter));
+        if (!id_ok(id) || w[0] == '\0' || s <= 0) {
+            fprintf(stderr, "bt3: hub: <- invited without a usable id / nick / time: ignored\n");
+            return;
+        }
+        if (in_find(id) >= 0 || H.P.members >= 2) {
+            fprintf(stderr, "bt3: hub: <- invited: %s: ignored\n", H.P.members >= 2 ? "our group is full" : "already here");
+            return;
+        }
+        if (H.P.inN >= PORT_HUB_INVITES_IN) {
+            fprintf(stderr, "bt3: hub: <- invited: %d invitations waiting already: this one is left to expire\n", H.P.inN);
+            return;
+        }
+        k = H.P.inN++;
+        memset(&H.P.in[k], 0, sizeof(H.P.in[k]));
+        SDL_strlcpy(H.P.in[k].nick, w, sizeof(H.P.in[k].nick));
+        SDL_strlcpy(H.P.in[k].letter, letter, sizeof(H.P.in[k].letter));
+        SDL_strlcpy(H.inId[k], id, sizeof(H.inId[k]));
+        H.inUntilNs[k] = now_ns() + (uint64_t)s * 1000000000ull;
+        party_ev(PORT_HUB_EV_INVITED, "", w, 0)->acceptInS = s;
+        fprintf(stderr, "bt3: hub: <- invited by \"%s\" (%s), %d s to answer (%d waiting)\n", w, letter[0] ? letter : "-", s, H.P.inN);
+    } else if (strcmp(type, "inviteResult") == 0) {
+        Json_String(d, Json_Get(d, 0, "result"), w, sizeof(w));
+        if (!out_open() && H.lostOutId[0] != '\0' && strcmp(H.lostOutId, id) == 0) {
+            /* (the Worker itself restarted: the Hub never saw us leave and kept our invitation; its answer counts) */
+            H.P.outState = PORT_HUB_OUT_PENDING;
+            SDL_strlcpy(H.outId, id, sizeof(H.outId));
+            H.lostOutId[0] = '\0';
+        }
+        if (!out_open() || (H.outId[0] != '\0' && strcmp(H.outId, id) != 0)) {
+            fprintf(stderr, "bt3: hub: <- inviteResult of another invitation: ignored\n");
+            return;
+        }
+        if (strcmp(w, "accepted") == 0) {
+            H.P.outState = PORT_HUB_OUT_ACCEPTED;
+            H.outId[0] = '\0';
+        } else if (strcmp(w, "declined") == 0) {
+            said_no_add(H.P.outNick);
+            out_end(PORT_HUB_OUT_DECLINED, "");
+        } else if (strcmp(w, "cancelled") == 0) {
+            out_end(PORT_HUB_OUT_CANCELLED, "");
+        } else {
+            out_end(PORT_HUB_OUT_NO_ANSWER, "");
+            SDL_strlcpy(w, "no_answer", sizeof(w));
+        }
+        party_ev(PORT_HUB_EV_INVITE_RESULT, w, H.P.outNick, 0);
+        fprintf(stderr, "bt3: hub: <- inviteResult: %s\n", w);
+    } else { /* inviteExpired */
+        int k = in_find(id);
+        char nick[48];
+        Json_String(d, Json_Get(d, 0, "why"), w, sizeof(w));
+        if (k < 0) {
+            fprintf(stderr, "bt3: hub: <- inviteExpired of an invitation not here: ignored\n");
+            return;
+        }
+        SDL_strlcpy(nick, H.P.in[k].nick, sizeof(nick));
+        in_remove(k);
+        party_ev(PORT_HUB_EV_INVITE_EXPIRED, w[0] ? w : "timeout", nick, 0);
+        fprintf(stderr, "bt3: hub: <- inviteExpired: %s\n", w[0] ? w : "timeout");
+    }
+}
+/* A non-fatal error of the Hub: the one an invitation / reply / leave of ours got. */
+static void party_error(const char *code, int retryInMs) {
+    static const char *const inv[] = {"bad_invite", "invite_self", "invite_needs_account", "invite_rate", "invite_pending", "party_full", "not_leader", "already_searching"};
+    size_t i;
+    if (H.P.outState == PORT_HUB_OUT_ASKED) {
+        for (i = 0; i < sizeof(inv) / sizeof(inv[0]); i++) {
+            if (strcmp(code, inv[i]) == 0) {
+                out_end(PORT_HUB_OUT_REFUSED, code);
+                H.P.outRetryS = (retryInMs + 999) / 1000;
+                return;
+            }
+        }
+    }
+    if (strcmp(code, "no_such_invite") == 0) {
+        int k;
+        for (k = 0; k < H.P.inN; k++) {
+            if (H.P.in[k].replied) { /* (our answer came too late: it is gone) */
+                in_remove(k);
+                return;
+            }
+        }
+        if (H.P.outState == PORT_HUB_OUT_PENDING) {
+            out_end(PORT_HUB_OUT_CANCELLED, "");
+        }
+    } else if (strcmp(code, "no_party") == 0) {
+        party_clear("");
+    }
+}
+/* A welcome: a reconnection's group comes back with it (else it is gone, see party_tick); ours is cancelled. */
+static void party_welcome(void) {
+    H.guest = strcmp(H.v.rankedWhy, "guest") == 0;
+    H.lostOutId[0] = '\0';
+    if (out_open()) {
+        char nick[48];
+        SDL_strlcpy(nick, H.P.outNick, sizeof(nick));
+        SDL_strlcpy(H.lostOutId, H.outId, sizeof(H.lostOutId));
+        out_end(PORT_HUB_OUT_CANCELLED, "reconnected");
+        party_ev(PORT_HUB_EV_INVITE_RESULT, "cancelled", nick, 1);
+        fprintf(stderr, "bt3: hub: our invitation did not survive the reconnection (cancelled)\n");
+    }
+    H.partyRestoreNs = H.P.members > 0 ? now_ns() : 0;
+}
+/* The clocks (the game's thread, from Port_Hub_Party / Port_Hub_NextEvent). */
+static void party_tick(void) {
+    uint64_t now = now_ns();
+    int k;
+    if (H.partyRestoreNs != 0 && H.welcomed && now > H.partyRestoreNs + PARTY_RESTORE_NS) {
+        char mate[48];
+        H.partyRestoreNs = 0;
+        SDL_strlcpy(mate, H.P.mateNick, sizeof(mate));
+        party_clear("gone");
+        if (H.P.outState == PORT_HUB_OUT_ACCEPTED) {
+            H.P.outState = PORT_HUB_OUT_NONE;
+        }
+        party_ev(PORT_HUB_EV_PARTY, "gone", mate, 1);
+        fprintf(stderr, "bt3: hub: the group was not there any more after the reconnection\n");
+    }
+    if (H.P.outState == PORT_HUB_OUT_PENDING && H.outUntilNs != 0 && now > H.outUntilNs + OUT_LATE_NS) {
+        out_end(PORT_HUB_OUT_NO_ANSWER, "");
+        party_ev(PORT_HUB_EV_INVITE_RESULT, "no_answer", H.P.outNick, 1);
+        fprintf(stderr, "bt3: hub: our invitation got no result from the Hub: taken as no answer\n");
+    }
+    for (k = H.P.inN - 1; k >= 0; k--) {
+        if (now > H.inUntilNs[k] + IN_LATE_NS) {
+            char nick[48];
+            SDL_strlcpy(nick, H.P.in[k].nick, sizeof(nick));
+            in_remove(k);
+            party_ev(PORT_HUB_EV_INVITE_EXPIRED, "timeout", nick, 1);
+        }
+    }
+}
+static void party_reset(void) {
+    memset(&H.P, 0, sizeof(H.P));
+    memset(H.inId, 0, sizeof(H.inId));
+    memset(H.inUntilNs, 0, sizeof(H.inUntilNs));
+    H.outId[0] = H.lostOutId[0] = '\0';
+    H.outUntilNs = H.partyRestoreNs = 0;
+    H.guest = 0;
+}
+
 /* ---- one message of the Hub (the thread; `s` NUL-ended) ---- */
 static void on_message(const char *s, int n) {
     JsonDoc d;
@@ -210,6 +552,13 @@ static void on_message(const char *s, int n) {
     }
     if (Json_Type(&d, 0) != JSON_OBJECT || !Json_String(&d, Json_Get(&d, 0, "t"), type, sizeof(type)) || type[0] == '\0') {
         fprintf(stderr, "bt3: hub: a message without a usable \"t\" (%d bytes): ignored\n", n);
+        Json_Free(&d);
+        return;
+    }
+    if (party_type(type)) { /* (part R6) the group and the invitations */
+        h_lock();
+        party_message(type, &d);
+        h_unlock();
         Json_Free(&d);
         return;
     }
@@ -279,6 +628,7 @@ static void on_message(const char *s, int n) {
         H.restoreNs = H.prevState == PORT_HUB_ASKED || H.prevState == PORT_HUB_SEARCHING || H.prevState == PORT_HUB_FOUND ? now_ns() : 0;
         H.prevState = PORT_HUB_OFF;
         ev_new(PORT_HUB_EV_WELCOME);
+        party_welcome(); /* (part R6; after the WELCOME event: what it says comes after it) */
         fprintf(stderr, "bt3: hub: <- welcome: \"%s\", %d points, rank \"%s\", letter \"%s\", ranked %s%s%s, quick %s; accept in %d s, ranked cap %d fights\n",
                 H.v.nick, H.v.points, H.v.rank, H.v.letter, H.v.rankedOn ? "on" : "off", H.v.rankedWhy[0] ? " " : "", H.v.rankedWhy,
                 H.v.quickOn ? "on" : "off", H.v.acceptS, H.v.maxFightsRanked);
@@ -435,9 +785,13 @@ static void on_message(const char *s, int n) {
         }
         if (e->fatal) {
             SDL_strlcpy(H.lastFatal, e->word[0] ? e->word : "error", sizeof(H.lastFatal));
-        } else if (H.v.state == PORT_HUB_ASKED) {
-            H.v.state = PORT_HUB_IDLE; /* (the search was refused) */
-            search_clear();
+        } else {
+            int wasOut = H.P.outState == PORT_HUB_OUT_ASKED;
+            party_error(e->word, e->retryInMs); /* (part R6) an invitation's / reply's / leave's refusal */
+            if (H.v.state == PORT_HUB_ASKED && !(wasOut && H.P.outState == PORT_HUB_OUT_REFUSED)) {
+                H.v.state = PORT_HUB_IDLE; /* (the search was refused) */
+                search_clear();
+            }
         }
         fprintf(stderr, "bt3: hub: <- error %s%s%s%s (%s); retry in %d ms, for %d s\n", e->word, e->detail[0] ? " (" : "", e->detail,
                 e->detail[0] ? ")" : "", e->fatal ? "fatal: the Hub closes" : "the connection stays", e->retryInMs, e->untilS);
@@ -782,6 +1136,7 @@ int Port_Hub_Connect(const char *origin, const char *token) {
     H.restoreNs = 0;
     H.prevState = PORT_HUB_OFF;
     H.key[0] = '\0';
+    party_reset(); /* (part R6: the Hub says the group again after the welcome, if it kept it) */
     if (strlen(o) >= sizeof(H.origin) || !(strncmp(o, "ws://", 5) == 0 || strncmp(o, "wss://", 6) == 0 || strncmp(o, "http://", 7) == 0 || strncmp(o, "https://", 8) == 0) ||
         (token != NULL && strlen(token) >= sizeof(H.token))) {
         H.v.state = PORT_HUB_FAILED;
@@ -827,6 +1182,7 @@ void Port_Hub_Disconnect(void) {
         H.v.state = PORT_HUB_OFF;
     }
     matched_clear();
+    party_reset(); /* (part R6) */
     h_unlock();
 }
 
@@ -931,6 +1287,7 @@ int Port_Hub_NextEvent(PortHubEvent *e) {
         return 0;
     }
     h_lock();
+    party_tick(); /* (part R6: the group's clocks make events too) */
     if (H.evN > 0) {
         *e = H.ev[H.evHead];
         H.evHead = (H.evHead + 1) % HUB_EVENTS;
@@ -979,6 +1336,140 @@ void Port_Hub_SetOtherHook(PortHubOtherHook hook) {
     h_unlock();
 }
 
+/* ---- (part R6) groups and invitations ---- */
+static void local_error_ms(const char *word, int retryInMs) {
+    local_error(word);
+    H.ev[(H.evHead + H.evN - 1) % HUB_EVENTS].retryInMs = retryInMs;
+}
+
+void Port_Hub_Party(PortHubParty *p) {
+    uint64_t now;
+    int k;
+    if (H.m == NULL) {
+        memset(p, 0, sizeof(*p));
+        return;
+    }
+    h_lock();
+    party_tick();
+    *p = H.P;
+    now = now_ns();
+    p->outLeftS = H.P.outState == PORT_HUB_OUT_PENDING && H.outUntilNs > now ? (int)((H.outUntilNs - now + 999999999ull) / 1000000000ull) : 0;
+    for (k = 0; k < H.P.inN; k++) {
+        p->in[k].leftS = H.inUntilNs[k] > now ? (int)((H.inUntilNs[k] - now + 999999999ull) / 1000000000ull) : 0;
+    }
+    p->nextInviteS = (invite_room_ms() + 999) / 1000;
+    h_unlock();
+}
+
+int Port_Hub_Invite(const char *nick) {
+    char json[96];
+    int ok = 0, ms;
+    ensure_mutex();
+    h_lock();
+    if (!H.alive || !H.welcomed) {
+        local_error("not_connected");
+    } else if (H.guest) {
+        local_error("invite_needs_account");
+    } else if (nick == NULL || !nick_ok(nick)) {
+        local_error("bad_invite");
+    } else if (H.v.nick[0] != '\0' && SDL_strcasecmp(nick, H.v.nick) == 0) {
+        local_error("invite_self");
+    } else if (H.v.state == PORT_HUB_ASKED || H.v.state == PORT_HUB_SEARCHING || H.v.state == PORT_HUB_FOUND) {
+        local_error("already_searching");
+    } else if (H.P.members > 0 && !H.P.leader) {
+        local_error("not_leader");
+    } else if (H.P.members >= 2) {
+        local_error("party_full");
+    } else if (out_open()) {
+        local_error("invite_busy"); /* (PORT_HUB_INVITE_OPEN: one at a time) */
+    } else if ((ms = invite_room_ms()) > 0) {
+        local_error_ms("invite_rate", ms);
+    } else if ((ms = said_no_left_ms(nick)) > 0) {
+        local_error_ms("invite_again", ms);
+    } else {
+        SDL_snprintf(json, sizeof(json), "{\"t\":\"invite\",\"nick\":\"%s\"}", nick); /* (nick_ok: nothing to escape) */
+        if (out_queue(json)) {
+            ok = 1;
+            H.invAtNs[H.invAt] = now_ns();
+            H.invAt = (H.invAt + 1) % PORT_HUB_INVITES_PER_MIN;
+            H.P.outState = PORT_HUB_OUT_ASKED;
+            SDL_strlcpy(H.P.outNick, nick, sizeof(H.P.outNick));
+            H.P.outWord[0] = '\0';
+            H.P.outRetryS = 0;
+            H.outId[0] = H.lostOutId[0] = '\0';
+            fprintf(stderr, "bt3: hub: -> invite \"%s\"\n", nick);
+        }
+    }
+    if (!ok && H.P.outState != PORT_HUB_OUT_ASKED && H.P.outState != PORT_HUB_OUT_PENDING && nick != NULL) {
+        /* (what the page shows: the refusal and its wait) */
+        PortHubEvent *e = &H.ev[(H.evHead + H.evN - 1) % HUB_EVENTS];
+        if (H.evN > 0 && e->kind == PORT_HUB_EV_ERROR && e->local) {
+            H.P.outState = PORT_HUB_OUT_REFUSED;
+            SDL_strlcpy(H.P.outNick, nick, sizeof(H.P.outNick));
+            SDL_strlcpy(H.P.outWord, e->word, sizeof(H.P.outWord));
+            H.P.outRetryS = (e->retryInMs + 999) / 1000;
+        }
+    }
+    h_unlock();
+    return ok;
+}
+
+int Port_Hub_InviteCancel(void) {
+    char json[80];
+    int ok = 0;
+    ensure_mutex();
+    h_lock();
+    if (H.P.outState != PORT_HUB_OUT_PENDING || H.outId[0] == '\0') {
+        local_error(H.welcomed ? "no_invite" : "not_connected");
+    } else {
+        SDL_snprintf(json, sizeof(json), "{\"t\":\"inviteCancel\",\"id\":\"%s\"}", H.outId);
+        if (out_queue(json)) {
+            ok = 1;
+            fprintf(stderr, "bt3: hub: -> inviteCancel\n");
+        }
+    }
+    h_unlock();
+    return ok;
+}
+
+int Port_Hub_InviteReply(int accept) {
+    char json[96];
+    int ok = 0;
+    ensure_mutex();
+    h_lock();
+    party_tick();
+    if (H.P.inN == 0 || H.P.in[0].replied) {
+        local_error(H.welcomed ? "no_invite" : "not_connected");
+    } else {
+        SDL_snprintf(json, sizeof(json), "{\"t\":\"inviteReply\",\"id\":\"%s\",\"accept\":%s}", H.inId[0], accept ? "true" : "false");
+        if (out_queue(json)) {
+            ok = 1;
+            fprintf(stderr, "bt3: hub: -> inviteReply %s to \"%s\"\n", accept ? "yes" : "no", H.P.in[0].nick);
+            if (accept) {
+                H.P.in[0].replied = 1; /* (the group follows, or inviteExpired "unavailable") */
+            } else {
+                in_remove(0); /* (the Hub tells the one who invited; nothing comes back to us) */
+            }
+        }
+    }
+    h_unlock();
+    return ok;
+}
+
+int Port_Hub_PartyLeave(void) {
+    int ok = 0;
+    ensure_mutex();
+    h_lock();
+    if (H.P.members == 0) {
+        local_error(H.welcomed ? "no_party" : "not_connected");
+    } else if (out_queue("{\"t\":\"party\",\"op\":\"leave\"}")) {
+        ok = 1;
+        fprintf(stderr, "bt3: hub: -> party leave\n");
+    }
+    h_unlock();
+    return ok;
+}
+
 /* ================================================================================================================
  * (testing) BT3_TEST_HUB=<script>: the client driven WITHOUT a screen, on the game's thread (plat_stub.c Port_VBlank
  * every blank, as gs/net.c Port_NetMenuTest); every event in the log ("bt3: hub test: ..."), the end with exit 0.
@@ -992,12 +1483,91 @@ void Port_Hub_SetOtherHook(PortHubOtherHook hook) {
  *   view (the state now, only shown) |
  *   sleep:<seconds> | send:<unknown|big|bad|hello|search|badkey|cancel> (Port_Hub_SendJson with a test message) |
  *   flood:<n> (n unknown messages at once: the send cap refuses the extra) | say:<text> | end[:<exit code>]
+ *   (part R6) invite:<nick> | rawinvite:<nick> (sent as it is, past this client's checks: the Hub's rules) | invcancel |
+ *   reply:<yes|no> | leave | party (the group now, only shown) |
+ *   partywant:<members>[:<leader 0|1>[:<partner>]] | outwant:<our invitation's state>[:<word>] | inwant:<count>[:<nick>]
+ *   (exit 6 when not so) | bot:<nick> (the last step: see bot_step); wait: also party inviteSent invited inviteResult
+ *   inviteExpired (the word: the result / why)
  * BT3_TEST_HUB_CAP = the run's cap in seconds (default 900: exit 5). Unset: it returns at once.
  * ================================================================================================================ */
 static const char *ev_name(int k) {
     static const char *const n[] = {"none", "wait", "welcome", "queued", "suggest", "found", "foundStatus", "requeued", "dropped",
-                                    "matched", "error", "lost", "failed", "other"};
-    return k >= 0 && k <= PORT_HUB_EV_OTHER ? n[k] : "?";
+                                    "matched", "error", "lost", "failed", "other",
+                                    "party", "inviteSent", "invited", "inviteResult", "inviteExpired"}; /* (part R6) */
+    return k >= 0 && k <= PORT_HUB_EV_LAST ? n[k] : "?";
+}
+static const char *out_name(int s) {
+    static const char *const n[] = {"none", "asked", "pending", "accepted", "declined", "no_answer", "cancelled", "refused"};
+    return s >= 0 && s <= PORT_HUB_OUT_REFUSED ? n[s] : "?";
+}
+static void party_show(const char *want) {
+    PortHubParty p;
+    Port_Hub_Party(&p);
+    fprintf(stderr, "bt3: hub test: party%s%s: members %d leader %d code %s mate \"%s\" mateLeader %d why \"%s\" out %s \"%s\" left %d word \"%s\" retry %d next %d in %d%s%s%s\n",
+            want[0] ? " (want " : "", want[0] ? want : "", p.members, p.leader, p.code[0] ? "(6 letters)" : "-", p.mateNick, p.mateLeader, p.why,
+            out_name(p.outState), p.outNick, p.outLeftS, p.outWord, p.outRetryS, p.nextInviteS, p.inN, p.inN ? " first \"" : "",
+            p.inN ? p.in[0].nick : "", p.inN ? "\"" : "");
+}
+/* (part R6, testing) BT3_TEST_HUB step bot:<nick>: from then on this copy plays "the other account" for a person at a
+   window (match_tests mode_r6.cmd): it answers every invitation it gets 3 s later, no the first time, yes the next,
+   and so on; in a group with a partner it leads it leaves after 45 s; in the partner's group it stays; alone it invites
+   <nick> 20 s after starting and again 30 s after each invitation of its own ends (this client's caps apply: after a
+   "no" from <nick>, 5 min). It ends (exit 0) when the Hub gives up (the Worker closed) or at BT3_TEST_HUB_CAP. */
+static void test_exit(int code);
+static void bot_step(const char *target) {
+    static uint64_t replyNs, leaveNs, inviteNs;
+    static int answers, lastOut = -1;
+    PortHubView v;
+    PortHubParty p;
+    uint64_t now = now_ns();
+    Port_Hub_View(&v);
+    if (v.state == PORT_HUB_FAILED) {
+        fprintf(stderr, "bt3: hub test: bot: the Hub gave up (%s): done\n", v.failWord);
+        test_exit(0);
+    }
+    if (v.state != PORT_HUB_IDLE) {
+        return;
+    }
+    Port_Hub_Party(&p);
+    if (p.outState != lastOut) {
+        if (lastOut == PORT_HUB_OUT_PENDING || lastOut == PORT_HUB_OUT_ASKED) {
+            inviteNs = now + 30000000000ull; /* (an invitation of its own ended) */
+        }
+        lastOut = p.outState;
+    }
+    if (inviteNs == 0) {
+        inviteNs = now + 20000000000ull;
+    }
+    if (p.inN > 0 && !p.in[0].replied) {
+        if (replyNs == 0) {
+            replyNs = now + 3000000000ull;
+        } else if (now >= replyNs) {
+            int yes = answers % 2 == 1;
+            answers++;
+            fprintf(stderr, "bt3: hub test: bot: answers %s to \"%s\" -> %d\n", yes ? "yes" : "no", p.in[0].nick, Port_Hub_InviteReply(yes));
+            replyNs = 0;
+        }
+        return;
+    }
+    replyNs = 0;
+    if (p.members == 2 && p.leader) {
+        if (leaveNs == 0) {
+            leaveNs = now + 45000000000ull;
+        } else if (now >= leaveNs) {
+            fprintf(stderr, "bt3: hub test: bot: leaves its group -> %d\n", Port_Hub_PartyLeave());
+            leaveNs = 0;
+            inviteNs = now + 30000000000ull;
+        }
+        return;
+    }
+    leaveNs = 0;
+    if (p.members == 2 || p.outState == PORT_HUB_OUT_ASKED || p.outState == PORT_HUB_OUT_PENDING) {
+        return;
+    }
+    if (now >= inviteNs) {
+        fprintf(stderr, "bt3: hub test: bot: invites \"%s\" -> %d\n", target, Port_Hub_Invite(target));
+        inviteNs = now + 30000000000ull;
+    }
 }
 static const char *state_name(int s) {
     static const char *const n[] = {"off", "connecting", "idle", "asked", "searching", "found", "matched", "retry", "failed"};
@@ -1015,6 +1585,7 @@ void Port_HubTest(void) {
     static uint64_t startNs, capNs, untilNs, waitNs;
     static struct { int kind; char word[32]; } back[64];
     static int backN;
+    static char botTarget[48]; /* (part R6) bot:<nick>: "" = off */
     PortHubEvent e;
     char step[200], *arg[5];
     int na, k;
@@ -1053,10 +1624,18 @@ void Port_HubTest(void) {
         back[backN].kind = e.kind;
         SDL_strlcpy(back[backN].word, e.word, sizeof(back[backN].word));
         backN++;
-        fprintf(stderr, "bt3: hub test: event %s%s%s%s%s mode %s waitS %d window %d acceptInS %d accepted %d/%d slot %d team %d maxFights %d attempt %d retryInMs %d untilS %d fatal %d local %d%s%s\n",
+        fprintf(stderr, "bt3: hub test: event %s%s%s%s%s mode %s waitS %d window %d acceptInS %d accepted %d/%d slot %d team %d maxFights %d attempt %d retryInMs %d untilS %d fatal %d local %d group %d%s%s\n",
                 ev_name(e.kind), e.word[0] ? " " : "", e.word, e.detail[0] ? " " : "", e.detail, mode_name(e.mode), e.waitS, e.window, e.acceptInS, e.accepted, e.of,
-                e.slot, e.team, e.maxFights, e.attempt, e.retryInMs, e.untilS, e.fatal, e.local, e.kind == PORT_HUB_EV_OTHER ? " text " : "",
+                e.slot, e.team, e.maxFights, e.attempt, e.retryInMs, e.untilS, e.fatal, e.local, e.group, e.kind == PORT_HUB_EV_OTHER ? " text " : "",
                 e.kind == PORT_HUB_EV_OTHER ? e.text : "");
+    }
+    if (botTarget[0] != '\0') { /* (part R6) the bot: no more steps */
+        if (now_ns() - startNs > capNs) {
+            fprintf(stderr, "bt3: hub test: the run's cap (BT3_TEST_HUB_CAP) was reached\n");
+            test_exit(5);
+        }
+        bot_step(botTarget);
+        return;
     }
     if (waiting) {
         for (k = 0; k < backN; k++) {
@@ -1144,7 +1723,7 @@ void Port_HubTest(void) {
     } else if (strcmp(arg[0], "wait") == 0) {
         int s = arg[2][0] ? atoi(arg[2]) : 60;
         waitKind = -1;
-        for (k = 1; k <= PORT_HUB_EV_OTHER; k++) {
+        for (k = 1; k <= PORT_HUB_EV_LAST; k++) {
             if (strcmp(arg[1], ev_name(k)) == 0) {
                 waitKind = k;
             }
@@ -1201,6 +1780,43 @@ void Port_HubTest(void) {
             sent += Port_Hub_SendJson("{\"t\":\"zzz_flood\"}");
         }
         fprintf(stderr, "bt3: hub test: flood %d -> %d queued, %d refused here\n", n, sent, n - sent);
+    } else if (strcmp(arg[0], "invite") == 0) { /* (part R6) */
+        fprintf(stderr, "bt3: hub test: invite %s -> %d\n", arg[1], Port_Hub_Invite(arg[1]));
+    } else if (strcmp(arg[0], "rawinvite") == 0) { /* (the Hub's own rules: an invite sent past this client's checks) */
+        char j[96];
+        SDL_snprintf(j, sizeof(j), "{\"t\":\"invite\",\"nick\":\"%.32s\"}", arg[1]);
+        fprintf(stderr, "bt3: hub test: rawinvite %s -> %d\n", arg[1], Port_Hub_SendJson(j));
+    } else if (strcmp(arg[0], "invcancel") == 0) {
+        fprintf(stderr, "bt3: hub test: invcancel -> %d\n", Port_Hub_InviteCancel());
+    } else if (strcmp(arg[0], "reply") == 0) {
+        fprintf(stderr, "bt3: hub test: reply %s -> %d\n", arg[1], Port_Hub_InviteReply(strcmp(arg[1], "yes") == 0));
+    } else if (strcmp(arg[0], "leave") == 0) {
+        fprintf(stderr, "bt3: hub test: leave -> %d\n", Port_Hub_PartyLeave());
+    } else if (strcmp(arg[0], "party") == 0) {
+        party_show("");
+    } else if (strcmp(arg[0], "partywant") == 0 || strcmp(arg[0], "outwant") == 0 || strcmp(arg[0], "inwant") == 0) {
+        /* partywant:<members>[:<leader 0|1>[:<partner's nick>]] | outwant:<none|asked|pending|accepted|declined|no_answer|cancelled|refused>[:<word>] |
+           inwant:<count>[:<first's nick>]: the state now must be that (else exit 6) */
+        PortHubParty p;
+        int bad;
+        char want[120];
+        Port_Hub_Party(&p);
+        SDL_snprintf(want, sizeof(want), "%s %s%s%s%s%s", arg[0], arg[1], arg[2][0] ? ":" : "", arg[2], arg[3][0] ? ":" : "", arg[3]);
+        party_show(want);
+        if (arg[0][0] == 'p') {
+            bad = p.members != atoi(arg[1]) || (arg[2][0] && p.leader != atoi(arg[2])) || (arg[3][0] && SDL_strcasecmp(arg[3], p.mateNick) != 0);
+        } else if (arg[0][0] == 'o') {
+            bad = strcmp(out_name(p.outState), arg[1]) != 0 || (arg[2][0] && strcmp(arg[2], p.outWord) != 0);
+        } else {
+            bad = p.inN != atoi(arg[1]) || (arg[2][0] && (p.inN == 0 || SDL_strcasecmp(arg[2], p.in[0].nick) != 0));
+        }
+        if (bad) {
+            fprintf(stderr, "bt3: hub test: WRONG PARTY STATE\n");
+            test_exit(6);
+        }
+    } else if (strcmp(arg[0], "bot") == 0) {
+        SDL_strlcpy(botTarget, arg[1][0] ? arg[1] : "nobody", sizeof(botTarget));
+        fprintf(stderr, "bt3: hub test: bot on: it invites \"%s\" and answers invitations (no, yes, no...) until the Hub gives up\n", botTarget);
     } else if (strcmp(arg[0], "say") == 0) {
         fprintf(stderr, "bt3: hub test: say %s\n", arg[1]);
     } else if (strcmp(arg[0], "end") == 0) {

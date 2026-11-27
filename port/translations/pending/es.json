@@ -2,11 +2,731 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 42,
+  "labels_count": 186,
   "locale": "es",
   "name": "Español",
   "order": 2,
   "labels": {
+    "training/enter": {
+      "original": "Enter",
+      "text": "Entrar",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/back": {
+      "original": "Back",
+      "text": "Volver",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "tbo/5af65acd": {
+      "original": "Quick Match",
+      "text": "Partida rápida",
+      "note": "main list of the online menu"
+    },
+    "tbo/a8c8cb73": {
+      "original": "Lobby",
+      "text": "Sala",
+      "note": "main list of the online menu"
+    },
+    "tbo/63cc7b7a": {
+      "original": "Friends",
+      "text": "Amigos",
+      "note": "main list of the online menu"
+    },
+    "tbo/cd17328e": {
+      "original": "Profile",
+      "text": "Perfil",
+      "note": "main list of the online menu"
+    },
+    "tbo/35afca3b": {
+      "original": "Cancel",
+      "text": "Cancelar",
+      "note": "in Tb_WaitUpdate"
+    },
+    "tbo/5797ea6a": {
+      "original": "Delete",
+      "text": "Borrar",
+      "note": "in Tb_JoinUpdate"
+    },
+    "tbo/85e4b82f": {
+      "original": "OK",
+      "text": "OK",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/c68b17c6": {
+      "original": "Ranked",
+      "text": "Clasificatoria",
+      "note": "a table of the online menu"
+    },
+    "tbo/59997b30": {
+      "original": "Invite",
+      "text": "Invitar",
+      "note": "a table of the online menu"
+    },
+    "tbo/34bdb0b8": {
+      "original": "Customize",
+      "text": "Personalizar",
+      "note": "a table of the online menu"
+    },
+    "tbo/28742cc9": {
+      "original": "Shop",
+      "text": "Tienda",
+      "note": "a table of the online menu"
+    },
+    "tbo/c8d2dcdf": {
+      "original": "Inventory",
+      "text": "Inventario",
+      "note": "a table of the online menu"
+    },
+    "tbo/c24c1fcc": {
+      "original": "Could not sign in. Try again.",
+      "text": "No se pudo iniciar sesión. Probá de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/afd0d31f": {
+      "original": "Could not reach the online service. Check your internet connection and try again.",
+      "text": "No se pudo conectar con el servicio online. Revisá tu conexión a internet y probá de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/9eb5a24e": {
+      "original": "The online service had a problem. Try again in a moment.",
+      "text": "El servicio online tuvo un problema. Probá de nuevo en un momento.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/8b2c2a38": {
+      "original": "The game's online settings are wrong (the service's address).",
+      "text": "La configuración online del juego está mal (la dirección del servicio).",
+      "note": "in Om_LoginError"
+    },
+    "tbo/b7f4ee07": {
+      "original": "The sign-in was refused on the page.",
+      "text": "El inicio de sesión se rechazó en la página.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/8b5297cf": {
+      "original": "The code expired before it was approved. Try again.",
+      "text": "El código venció antes de aprobarse. Probá de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/2a9581c3": {
+      "original": "This account is suspended.",
+      "text": "Esta cuenta está suspendida.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/711a942c": {
+      "original": "Your session was closed (signed out elsewhere, or by an administrator). Sign in again.",
+      "text": "Tu sesión se cerró (desde otro lugar o por un administrador). Iniciá sesión de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/7166695d": {
+      "original": "Your saved session was used by another copy of the game and was closed for safety. Sign in again.",
+      "text": "Otra copia del juego usó tu sesión guardada y se cerró por seguridad. Iniciá sesión de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/70e33abc": {
+      "original": "Too many sign-in codes were asked for. Wait a few minutes and try again.",
+      "text": "Se pidieron demasiados códigos de inicio de sesión. Esperá unos minutos y probá de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/b2d3579b": {
+      "original": "Too many tries. Wait a moment and try again.",
+      "text": "Demasiados intentos. Esperá un momento y probá de nuevo.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/ee952561": {
+      "original": "The online service answered something the game did not understand. Try again later.",
+      "text": "El servicio online respondió algo que el juego no entiende. Probá más tarde.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/c3b0317e": {
+      "original": "The session could not be saved on this PC (the saves folder).",
+      "text": "No se pudo guardar la sesión en esta PC (la carpeta saves).",
+      "note": "in Om_LoginError"
+    },
+    "tbo/cd417fdd": {
+      "original": "The sign-in was cancelled.",
+      "text": "Se canceló el inicio de sesión.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/14a151bf": {
+      "original": "This copy of the game has no window: it cannot sign in.",
+      "text": "Esta copia del juego no tiene ventana: no puede iniciar sesión.",
+      "note": "in Om_LoginError"
+    },
+    "tbo/2b76c74d": {
+      "original": "Sign in first",
+      "text": "Primero iniciá sesión",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/b187beca": {
+      "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). ¿Iniciás sesión ahora, en Perfil?",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/744be623": {
+      "original": "Sign in",
+      "text": "Iniciar sesión",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/9cbbf05d": {
+      "original": "Sign out?",
+      "text": "¿Cerrar sesión?",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/ea5645ef": {
+      "original": "To change the account. Ranked, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.",
+      "text": "Para cambiar de cuenta. Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario se bloquean hasta que vuelvas a iniciar sesión.",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/8b4f3c70": {
+      "original": "Sign out",
+      "text": "Cerrar sesión",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/1da195c2": {
+      "original": "Checking your session...",
+      "text": "Revisando tu sesión...",
+      "note": "in Om_DrawTop"
+    },
+    "tbo/207a7281": {
+      "original": "Not signed in",
+      "text": "Sin sesión",
+      "note": "in Om_DrawTop"
+    },
+    "tbo/b02e6306": {
+      "original": "The online service is waking up...",
+      "text": "El servicio online se está despertando...",
+      "note": "in Om_DrawTop"
+    },
+    "tbo/1027b29f": {
+      "original": "Loading your profile...",
+      "text": "Cargando tu perfil...",
+      "note": "in Om_DrawTop"
+    },
+    "tbo/262191ef": {
+      "original": "Checking your saved session...",
+      "text": "Revisando tu sesión guardada...",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/60815f8b": {
+      "original": "The online service is waking up (this can take up to a minute)...",
+      "text": "El servicio online se está despertando (puede tardar hasta un minuto)...",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/0f9c23c6": {
+      "original": "Asking the online service for a code...",
+      "text": "Pidiendo un código al servicio online...",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/97edd33d": {
+      "original": "Approve this code in your browser",
+      "text": "Aprobá este código en tu navegador",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/96a90eb4": {
+      "original": "Signed in",
+      "text": "Sesión iniciada",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/0ca2c9b7": {
+      "original": "Your BTLeague account stays signed in on this PC until you sign out. Your favourite character, favourite map and nick: coming soon.",
+      "text": "Tu cuenta de BTLeague queda con la sesión iniciada en esta PC hasta que la cierres. Tu personaje favorito, tu mapa favorito y tu nick: próximamente.",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/273e35a3": {
+      "original": "Could not sign in",
+      "text": "No se pudo iniciar sesión",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/768fa59a": {
+      "original": "Sign in with your BTLeague account (Google) to play online. Your browser opens BTLeague's page: sign in there and approve the code this screen shows.",
+      "text": "Iniciá sesión con tu cuenta de BTLeague (Google) para jugar online. Se abre la página de BTLeague en tu navegador: entrá ahí y aprobá el código que muestra esta pantalla.",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/68683db2": {
+      "original": "Account:",
+      "text": "Cuenta:",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/7c0bf4ae": {
+      "original": "The page opened in your browser. If it did not, open this address:",
+      "text": "La página se abrió en tu navegador. Si no se abrió, entrá a esta dirección:",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/902c6c4d": {
+      "original": "Open this address in your browser:",
+      "text": "Entrá a esta dirección en tu navegador:",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/8459a285": {
+      "original": "Time left:",
+      "text": "Tiempo restante:",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/5f146018": {
+      "original": "Sign in with Google",
+      "text": "Iniciar sesión con Google",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/213e90fa": {
+      "original": "Try again",
+      "text": "Probar de nuevo",
+      "note": "in Om_DrawProfile"
+    },
+    "tbo/91ee7fb9": {
+      "original": "Coming soon",
+      "text": "Próximamente",
+      "note": "in Om_DrawSoon"
+    },
+    "tbo/5aa1e3b3": {
+      "original": "This part of Dragon Online is not ready yet.",
+      "text": "Esta parte de Dragon Online todavía no está lista.",
+      "note": "in Om_DrawSoon"
+    },
+    "tbo/bc3b88aa": {
+      "original": "Online",
+      "text": "Online",
+      "note": "in Om_Title"
+    },
+    "tbo/8d6d342f": {
+      "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Iniciá sesión en Perfil.",
+      "note": "in Om_Help"
+    },
+    "tbo/b6fe0f1d": {
+      "original": "Quick match: 2 vs 2 (Free for all: coming soon).",
+      "text": "Partida rápida: 2 contra 2 (Todos contra todos: próximamente).",
+      "note": "in Om_Help"
+    },
+    "tbo/205917b5": {
+      "original": "Ranked: 2 vs 2 with New mechanics always on. Search by rank and connection quality, see the ranking (the top 100 and your own top) and the rules. Only ranked matches give online Zeni.",
+      "text": "Clasificatoria: 2 contra 2 con New mechanics siempre activadas. Buscá por rango y calidad de conexión, mirá la clasificación (el top 100 y tu propio top) y las reglas. Solo las clasificatorias dan Zeni online.",
+      "note": "in Om_Help"
+    },
+    "tbo/5b2ca1d7": {
+      "original": "Create a lobby with every Tag Team rule (revive, fusion, New mechanics, time) and share its code, or join one with a code. Up to 8: 4 fight and 4 watch; no points.",
+      "text": "Creá una sala con todas las reglas de Tag Team (revivir, fusión, New mechanics, tiempo) y compartí su código, o entrá a una con un código. Hasta 8: 4 pelean y 4 miran; sin puntos.",
+      "note": "in Om_Help"
+    },
+    "tbo/68ffb87b": {
+      "original": "Invite a player by his nick to search together (a group of 2: you lead it). An invitation for you shows at the bottom left: {ST} accepts, {O} declines.",
+      "text": "Invitá a un jugador por su nick para buscar juntos (un grupo de 2: vos sos el líder). Una invitación para vos aparece abajo a la izquierda: {ST} acepta, {O} rechaza.",
+      "note": "in Om_Help"
+    },
+    "tbo/6fd280dd": {
+      "original": "Your friends (up to 10) and pending requests.",
+      "text": "Tus amigos (hasta 10) y las solicitudes pendientes.",
+      "note": "in Om_Help"
+    },
+    "tbo/f80b80cc": {
+      "original": "Skins and accessories on your characters.",
+      "text": "Skins y accesorios en tus personajes.",
+      "note": "in Om_Help"
+    },
+    "tbo/5d6adf5f": {
+      "original": "This season's shop: accessories and skins, from common to legendary, paid with the online Zeni you win in ranked. Your favourite character shows each piece.",
+      "text": "La tienda de la temporada: accesorios y skins, de comunes a legendarios, que se pagan con el Zeni online que ganás en clasificatorias. Tu personaje favorito muestra cada pieza.",
+      "note": "in Om_Help"
+    },
+    "tbo/c87684e7": {
+      "original": "What you own: accessories and skins.",
+      "text": "Lo que tenés: accesorios y skins.",
+      "note": "in Om_Help"
+    },
+    "tbo/8255cb9d": {
+      "original": "Your profile: your BTLeague account (sign out to change it). Your nick, favourite character and map: coming soon.",
+      "text": "Tu perfil: tu cuenta de BTLeague (cerrá sesión para cambiarla). Tu nick, tu personaje favorito y tu mapa: próximamente.",
+      "note": "in Om_Help"
+    },
+    "tbo/7a648afc": {
+      "original": "Sign in with your BTLeague account (Google).",
+      "text": "Iniciá sesión con tu cuenta de BTLeague (Google).",
+      "note": "in Om_Help"
+    },
+    "tbo/198caac1": {
+      "original": "Sign in on BTLeague's page with Google and approve the code shown here. {X} cancels.",
+      "text": "Iniciá sesión en la página de BTLeague con Google y aprobá el código que se ve acá. {X} cancela.",
+      "note": "in Om_Help"
+    },
+    "tbo/9a47027f": {
+      "original": "{X} sign out (to change the account). {T} back.",
+      "text": "{X} cerrar sesión (para cambiar de cuenta). {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/55a0e61b": {
+      "original": "{X} try again. {T} back.",
+      "text": "{X} probar de nuevo. {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/ae40a8a4": {
+      "original": "{X} sign in: your browser opens BTLeague's page. {T} back.",
+      "text": "{X} iniciar sesión: se abre la página de BTLeague en tu navegador. {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/d06989ef": {
+      "original": "A moment... {T} back.",
+      "text": "Un momento... {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/9e6be593": {
+      "original": "Coming in a later version of the game. {T} back.",
+      "text": "Llega en una versión futura del juego. {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/03641dfd": {
+      "original": "Invite a player by his nick to search together: if he says yes, he joins your group (2 players) and you lead it. {X} type the nick. {T} back.",
+      "text": "Invitá a un jugador por su nick para buscar juntos: si acepta, se une a tu grupo (2 jugadores) y vos sos el líder. {X} escribir el nick. {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/ba46ae4f": {
+      "original": "{X} sends the invitation (or cancels the one waiting). He sees it at the bottom left of his screen for 60 seconds. {T} back.",
+      "text": "{X} manda la invitación (o cancela la que está esperando). Le aparece abajo a la izquierda de su pantalla durante 60 segundos. {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/34266c9f": {
+      "original": "{X} leaves the group (when the leader leaves, the group ends for both). {T} back.",
+      "text": "{X} sale del grupo (si sale el líder, el grupo termina para los dos). {T} volver.",
+      "note": "in Om_Help"
+    },
+    "tbo/60c9e61a": {
+      "original": "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} enviar. {T} volver. De 3 a 16: letras, números, _ y -. O escribí con el teclado de la PC: Enter envía, Esc vuelve, Ctrl+V pega.",
+      "note": "in Om_Help"
+    },
+    "tbo/c7547f88": {
+      "original": "joined your group: you lead it.",
+      "text": "se unió a tu grupo: vos sos el líder.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/df580f84": {
+      "original": "said no to your invitation.",
+      "text": "rechazó tu invitación.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/39985d18": {
+      "original": "No answer from",
+      "text": "Sin respuesta de",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/88d286f2": {
+      "original": "left the group.",
+      "text": "salió del grupo.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/9d2f5f6c": {
+      "original": "lost the connection: the group ended.",
+      "text": "perdió la conexión: el grupo terminó.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/c545d94b": {
+      "original": "The group ended: the connection to the online service was lost.",
+      "text": "El grupo terminó: se perdió la conexión con el servicio online.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/b74b03f3": {
+      "original": "You are in a group with",
+      "text": "Estás en un grupo con",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/50a63210": {
+      "original": "cancelled the invitation.",
+      "text": "canceló la invitación.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/04db23e8": {
+      "original": "The group of",
+      "text": "El grupo de",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/0572f891": {
+      "original": "cannot take you any more.",
+      "text": "ya no puede recibirte.",
+      "note": "in Om_HubEvents"
+    },
+    "tbo/ec1f489b": {
+      "original": "Group invitation",
+      "text": "Invitación de grupo",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/b9f4fda8": {
+      "original": "Joining the group of",
+      "text": "Entrando al grupo de",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/dfd285de": {
+      "original": "invites you to his group (he leads it).",
+      "text": "te invita a su grupo (él es el líder).",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/2cc97d47": {
+      "original": "Rank",
+      "text": "Rango",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/50b26149": {
+      "original": "Accept",
+      "text": "Aceptar",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/58eaef39": {
+      "original": "Decline",
+      "text": "Rechazar",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/0574902c": {
+      "original": "Group",
+      "text": "Grupo",
+      "note": "in Om_DrawNotice"
+    },
+    "tbo/3e1d8158": {
+      "original": "Reconnecting...",
+      "text": "Reconectando...",
+      "note": "in Om_DrawMate"
+    },
+    "tbo/c4d22f83": {
+      "original": "Connecting...",
+      "text": "Conectando...",
+      "note": "in Om_DrawMate"
+    },
+    "tbo/ac7ed2a2": {
+      "original": "Group:",
+      "text": "Grupo:",
+      "note": "in Om_DrawMate"
+    },
+    "tbo/22cc7bf1": {
+      "original": "(leader)",
+      "text": "(líder)",
+      "note": "in Om_DrawMate"
+    },
+    "tbo/f0038243": {
+      "original": "(you lead)",
+      "text": "(vos sos el líder)",
+      "note": "in Om_DrawMate"
+    },
+    "tbo/bc5f7e1b": {
+      "original": "Group: only you",
+      "text": "Grupo: solo vos",
+      "note": "in Om_DrawMate"
+    },
+    "tbo/d1f753bc": {
+      "original": "A nick has 3 to 16 letters, numbers, _ or -.",
+      "text": "Un nick tiene de 3 a 16 letras, números, _ o -.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/6fa01dd0": {
+      "original": "That is your own nick.",
+      "text": "Ese es tu propio nick.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/0adf9c5b": {
+      "original": "Sign in first (Profile) to invite.",
+      "text": "Para invitar, primero iniciá sesión (Perfil).",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/c625389a": {
+      "original": "Too many invitations in a minute. Wait a moment and try again.",
+      "text": "Demasiadas invitaciones en un minuto. Esperá un momento y probá de nuevo.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/ef64a8bb": {
+      "original": "said no a moment ago: you can invite him again 5 minutes after his answer.",
+      "text": "rechazó hace un momento: podés volver a invitarlo 5 minutos después de su respuesta.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/51df22d2": {
+      "original": "Wait for the answer to your invitation first (or cancel it).",
+      "text": "Primero esperá la respuesta a tu invitación (o cancelala).",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/f57b20b2": {
+      "original": "Your group is full (2 players). Leave it to invite someone else.",
+      "text": "Tu grupo está completo (2 jugadores). Salí del grupo para invitar a otra persona.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/ce160ef5": {
+      "original": "Only the leader of the group can invite.",
+      "text": "Solo el líder del grupo puede invitar.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/1e9bc542": {
+      "original": "You cannot invite while searching for a match.",
+      "text": "No podés invitar mientras buscás partida.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/216eb16d": {
+      "original": "Not connected to the online service yet.",
+      "text": "Todavía no hay conexión con el servicio online.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/2bf29081": {
+      "original": "The invitation could not be sent. Try again.",
+      "text": "No se pudo mandar la invitación. Probá de nuevo.",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/9a521c8e": {
+      "original": "Wait:",
+      "text": "Esperá:",
+      "note": "in Om_InviteRefused"
+    },
+    "tbo/2ba60131": {
+      "original": "Connecting to the online service...",
+      "text": "Conectando con el servicio online...",
+      "note": "in Om_HubLine"
+    },
+    "tbo/fa8c48a3": {
+      "original": "The connection was lost. Trying again in",
+      "text": "Se perdió la conexión. Se vuelve a intentar en",
+      "note": "in Om_HubLine"
+    },
+    "tbo/e3c73621": {
+      "original": "Your account connected from another copy of the game: this one is not connected any more.",
+      "text": "Tu cuenta se conectó desde otra copia del juego: esta ya no está conectada.",
+      "note": "in Om_HubLine"
+    },
+    "tbo/28f0028a": {
+      "original": "This version of the game is too old for the online service: update it.",
+      "text": "Esta versión del juego es demasiado vieja para el servicio online: actualizala.",
+      "note": "in Om_HubLine"
+    },
+    "tbo/d69b7899": {
+      "original": "The online service is in maintenance. Try again later.",
+      "text": "El servicio online está en mantenimiento. Probá más tarde.",
+      "note": "in Om_HubLine"
+    },
+    "tbo/f40b3ac6": {
+      "original": "Could not connect to the online service. Leave Dragon Online and come back to try again.",
+      "text": "No se pudo conectar con el servicio online. Salí de Dragon Online y volvé a entrar para intentarlo de nuevo.",
+      "note": "in Om_HubLine"
+    },
+    "tbo/9f28b88b": {
+      "original": "Connected: while you are in Dragon Online, other players can invite you.",
+      "text": "Conectado: mientras estés en Dragon Online, otros jugadores pueden invitarte.",
+      "note": "in Om_HubLine"
+    },
+    "tbo/65363291": {
+      "original": "Your group",
+      "text": "Tu grupo",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/f14a839a": {
+      "original": "Leader:",
+      "text": "Líder:",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/394c6255": {
+      "original": "(you)",
+      "text": "(vos)",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/1e0b20d9": {
+      "original": "Partner:",
+      "text": "Compañero:",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/5ba762da": {
+      "original": "Only you for now (you lead it).",
+      "text": "Por ahora solo vos (sos el líder).",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/68123d94": {
+      "original": "You are not in a group.",
+      "text": "No estás en un grupo.",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/9267595c": {
+      "original": "Nick:",
+      "text": "Nick:",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/6db2bebb": {
+      "original": "(press {X} to type it)",
+      "text": "(apretá {X} para escribirlo)",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/2f9bedaa": {
+      "original": "Cancel invitation",
+      "text": "Cancelar invitación",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/e445e8d6": {
+      "original": "Send invitation",
+      "text": "Mandar invitación",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/1c943018": {
+      "original": "Leave the group",
+      "text": "Salir del grupo",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/9f785edd": {
+      "original": "Sending the invitation...",
+      "text": "Mandando la invitación...",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/e2efda11": {
+      "original": "Invitation sent to",
+      "text": "Invitación mandada a",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/80d52d4a": {
+      "original": ". Waiting for the answer:",
+      "text": ". Esperando la respuesta:",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/87328b08": {
+      "original": "said yes: he is in your group and you lead it.",
+      "text": "aceptó: está en tu grupo y vos sos el líder.",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/b8c0e9b8": {
+      "original": "said no. You can invite him again in 5 minutes.",
+      "text": "rechazó. Podés volver a invitarlo en 5 minutos.",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/8a9bb9e4": {
+      "original": ". The player has to be in Dragon Online, not searching and not in a full group (check the nick).",
+      "text": ". El jugador tiene que estar en Dragon Online, sin buscar partida y sin un grupo completo (revisá el nick).",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/99a902c9": {
+      "original": "The invitation was cancelled: the connection to the online service was lost.",
+      "text": "La invitación se canceló: se perdió la conexión con el servicio online.",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/c3496019": {
+      "original": "The invitation was cancelled.",
+      "text": "La invitación se canceló.",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/b3978da9": {
+      "original": "You can send another invitation in",
+      "text": "Podés mandar otra invitación en",
+      "note": "in Om_DrawInvite"
+    },
+    "tbo/56c9cd7e": {
+      "original": "Invite to your group: his nick",
+      "text": "Invitar a tu grupo: su nick",
+      "note": "in Om_DrawKeys"
+    },
+    "tbo/5c842f6b": {
+      "original": "ABC",
+      "text": "ABC",
+      "note": "in Om_DrawKeys"
+    },
+    "tbo/b34a0288": {
+      "original": "Paste",
+      "text": "Pegar",
+      "note": "in Om_DrawKeys"
+    },
+    "tbo/54764a76": {
+      "original": "pts",
+      "text": "pts",
+      "note": "the online menu (src/menu/online_menu.c)"
+    },
+    "tbo/1a47e90b": {
+      "original": "abc",
+      "text": "abc",
+      "note": "the online menu (src/menu/online_menu.c)"
+    },
     "tbo/0b07d123": {
       "original": "%s (you)",
       "text": "%s (vos)",

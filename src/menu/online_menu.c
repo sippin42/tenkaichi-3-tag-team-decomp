@@ -20,7 +20,7 @@
  *    favourite (or no account): no model;
  *  - top right, with an account: the online Zeni (the wallet), the rank letter and the points, the nick under the
  *    model's feet (gs/online_profile.c: GET /tagteam/auth/me and /tagteam/me/wallet);
- *  - without an account Ranked, Friends, Customize, Shop and Inventory are locked (a window says why and opens Profile);
+ *  - without an account Ranked, Invite, Friends, Customize, Shop and Inventory are locked (a window says why and opens Profile);
  *  - Profile = the sign-in of part 295 (gs/net_login.c, Port_Login_*), as part 297's page (branch privada2,
  *    src/menu/port_online.c Ol_DrawLogin): the state, the big code, the address and the time left while waiting, the
  *    account, errors in plain words, try again / cancel / sign out; the saved session is reused without asking when
@@ -43,7 +43,12 @@
 #include "../../port/src/port_host.h"
 #include "../../port/src/gs/net_login.h"
 #include "../../port/src/gs/online_profile.h"
+#include "../../port/src/gs/net_hub.h"
 
+/* gs_input.c: the PC keyboard on a keyboard page (as Tenkaichi Budokai Online's keypads and the approved mock's) */
+extern void PortTbo_TextMode(int on);
+extern int PortTbo_TextRead(void);
+extern void PortTbo_PasteText(void);
 extern void Port_MenuPage(int screen);
 extern void Port_MenuFill(int on);
 extern void Job_Run(void);
@@ -79,10 +84,12 @@ extern s32 Port_View4SelShown(s32 q, s32 *look, s32 *loads);
 extern void Port_View4SelMap(s32 stage);
 extern void Port_View4SelMenuLook(s32 stage, s32 lx, s32 lz, s32 turn, s32 dist, s32 camy, s32 eye, s32 common);
 
-enum { OM_HUB, OM_PROFILE, OM_SOON, OM_PAGES };
+enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, OM_PAGES }; /* (part R6: Invite and its keyboard) */
 enum { POP_NONE, POP_NEEDLOGIN, POP_SIGNOUT };
 #define OM_ROWS 9
+#define OM_ROW_INVITE 3
 #define OM_ROW_PROFILE 8
+#define OM_INVITE_ROWS 3
 
 typedef struct {
     s32 flags, x0, y0, x1, y1, u0, v0, u1, v1, tex, r, g, b, a;
@@ -94,8 +101,9 @@ static const char kOmItem[OM_ROWS][16] = { "Quick Match", "Ranked", "Lobby", "In
    Tournament's mask, 7 the computer, 5 the capsule, 8 the book), -2 the Zeni card, -3 the rank letter Z, -8 the Data
    Center's cursor (Capsule Corp.), -9 Dragon History's cursor (the staff). */
 static const s32 kOmIcon[OM_ROWS] = { 3, -3, 2, -8, 7, 5, -2, -9, 8 };
-/* The entries locked without an account (ONLINE_DECISIONS: ranked, shop, friends, inventory, customize). */
-static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 0, 0, 1, 1, 1, 1, 0 };
+/* The entries locked without an account (ONLINE_DECISIONS: ranked, shop, friends, inventory, customize; part R6:
+   invite too, "sin cuenta (guest) no puede invitar ni recibir": the Hub refuses a guest's invitation). */
+static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 0, 1, 1, 1, 1, 1, 0 };
 
 /* The screens' pictures, read from the disc when the menu opens and let go when it closes (the game's heap). */
 static void *sOmWin PORT_HOST, *sOmMain PORT_HOST, *sOmBg PORT_HOST, *sOmBars PORT_HOST, *sOmCursor PORT_HOST;
@@ -113,6 +121,15 @@ static s32 sOmResumed PORT_HOST;   /* the saved session was looked at once this 
 static s32 sOmLastLogin PORT_HOST; /* the sign-in's state last frame (a new sign-in asks for the profile) */
 /* the model: the viewer started, the character it was asked to show (-1 none) */
 static s32 sOmView PORT_HOST, sOmShowing PORT_HOST;
+/* (part R6) the Hub (connected while the menu is up with an account), the nick to invite, the keyboard, the notice */
+static s32 sOmHubAsked PORT_HOST;     /* Port_Hub_Connect was asked this time the menu is up */
+static char sOmNick[20] PORT_HOST;    /* the nick in Invite's field */
+static char sOmKeyBuf[20] PORT_HOST;  /* the keyboard's text */
+static s32 sOmKeyLen PORT_HOST, sOmKeyCur PORT_HOST, sOmKeyLower PORT_HOST, sOmTyping PORT_HOST;
+static char sOmToast[160] PORT_HOST;  /* a short notice at the bottom left (no buttons), sOmToastT frames more */
+static s32 sOmToastT PORT_HOST;
+static u16 sOmStartTag[8] PORT_HOST;  /* the font's START icon's tag name ([0] = 0: none, the word START is written) */
+static s32 sOmStartLooked PORT_HOST;
 
 /* ---------------------------------------------------------------------------------------------- the disc's pictures */
 /* Section n of the game's archive `id` (File_OpenById numbering), read by the port (only that section), unpacked. */
@@ -361,6 +378,27 @@ static u16 Om_CrossName(void) {
     }
     return 0x00D7;
 }
+/* (part R6) The START button's icon in the font's table (the controller type in use): its tag name, looked for once. */
+static void Om_StartLook(void) {
+    static const u16 kNames[3][6] = { { 0xFF33, 0xFF34, 0xFF21, 0xFF32, 0xFF34, 0 }, { 'S', 'T', 'A', 'R', 'T', 0 }, { 0xFF33, 0xFF34, 0, 0, 0, 0 } };
+    s32 i, k;
+    if (sOmStartLooked) {
+        return;
+    }
+    sOmStartLooked = 1;
+    sOmStartTag[0] = 0;
+    for (i = 0; i < 3; i++) {
+        if (FontIcon_PortIndex(kNames[i]) >= 0) {
+            for (k = 0; k < 6; k++) {
+                sOmStartTag[k] = kNames[i][k];
+            }
+            sOmStartTag[6] = 0;
+            break;
+        }
+    }
+    Port_OnlineProfile_TestSay("START icon in the font (0 none, 1 fullwidth, 2 ascii, 3 ST)", sOmStartTag[0] == 0 ? 0 : i + 1);
+}
+
 static s32 Om_FsBuild(const char *s, s32 from, s32 to) {
     s32 n = 0, i = from;
     while (i < to && n < 200) {
@@ -371,7 +409,7 @@ static s32 Om_FsBuild(const char *s, s32 from, s32 to) {
                 n = Om_FsTag(n, Om_CrossName(), 0);
             } else if (c0 == 'T') {
                 n = Om_FsTag(n, 0x25B3, 0);
-            } else if (c0 == 'S') {
+            } else if (c0 == 'S' && c1 != 'T') {
                 n = Om_FsTag(n, 0x25A1, 0);
             } else if (c0 == 'O') {
                 n = Om_FsTag(n, 0x25CB, 0);
@@ -387,6 +425,26 @@ static s32 Om_FsBuild(const char *s, s32 from, s32 to) {
             } else if (c0 == 'U' && c1 == 'D') {
                 n = Om_FsTag(n, 0x2191, 0);
                 n = Om_FsTag(n, 0x2193, 0);
+            } else if (c0 == 'S' && c1 == 'T') { /* (part R6) START: the font's icon when it has one, else the word */
+                s32 k;
+                Om_StartLook();
+                if (sOmStartTag[0] != 0) {
+                    sOmFs[n++] = '<';
+                    sOmFs[n++] = 'P';
+                    sOmFs[n++] = 'A';
+                    sOmFs[n++] = 'D';
+                    sOmFs[n++] = '=';
+                    for (k = 0; sOmStartTag[k] != 0 && k < 7; k++) {
+                        sOmFs[n++] = sOmStartTag[k];
+                    }
+                    sOmFs[n++] = '>';
+                } else {
+                    sOmFs[n++] = 'S';
+                    sOmFs[n++] = 'T';
+                    sOmFs[n++] = 'A';
+                    sOmFs[n++] = 'R';
+                    sOmFs[n++] = 'T';
+                }
             }
             while (i < to && s[i] != '}') {
                 i++;
@@ -579,11 +637,11 @@ static void Om_PopDraw(void) {
     f32 l = Ps_Left();
     if (sOmPop == POP_NEEDLOGIN) {
         Ps_CopyRaw(title, "Sign in first", 80);
-        Ps_Copy(body, "Ranked, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?", 400);
+        Ps_Copy(body, "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?", 400);
         Ps_Copy(a, "Sign in", 40);
     } else {
         Ps_CopyRaw(title, "Sign out?", 80);
-        Ps_Copy(body, "To change the account. Ranked, Friends, Customize, Shop and Inventory lock again until you sign in.", 400);
+        Ps_Copy(body, "To change the account. Ranked, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.", 400);
         Ps_Copy(a, "Sign out", 40);
     }
     Ps_Copy(b, "Cancel", 40);
@@ -825,6 +883,8 @@ static void Om_DrawSoon(void) {
 static void Om_Title(char *out) {
     if (sOmPage == OM_SOON) {
         Ps_CopyRaw(out, kOmItem[sOmSoon], 40);
+    } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
+        Ps_CopyRaw(out, "Invite", 40);
     } else {
         Ps_CopyRaw(out, sOmPage == OM_PROFILE ? "Profile" : "Online", 40);
     }
@@ -837,7 +897,7 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     switch (sOmPage) {
     case OM_HUB:
         if (!Om_SignedIn(st) && kOmNeedsAccount[c]) {
-            s = "Ranked, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.";
+            s = "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.";
             break;
         }
         switch (c) {
@@ -851,7 +911,7 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
             s = "Create a lobby with every Tag Team rule (revive, fusion, New mechanics, time) and share its code, or join one with a code. Up to 8: 4 fight and 4 watch; no points.";
             break;
         case 3:
-            s = "Invite a player by his nick to search together.";
+            s = "Invite a player by his nick to search together (a group of 2: you lead it). An invitation for you shows at the bottom left: {ST} accepts, {O} declines.";
             break;
         case 4:
             s = "Your friends (up to 10) and pending requests.";
@@ -881,6 +941,14 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     case OM_SOON:
         s = "Coming in a later version of the game. {T} back.";
         break;
+    case OM_INVITE:
+        s = sOmCur[OM_INVITE] == 0 ? "Invite a player by his nick to search together: if he says yes, he joins your group (2 players) and you lead it. {X} type the nick. {T} back."
+            : sOmCur[OM_INVITE] == 1 ? "{X} sends the invitation (or cancels the one waiting). He sees it at the bottom left of his screen for 60 seconds. {T} back."
+                                     : "{X} leaves the group (when the leader leaves, the group ends for both). {T} back.";
+        break;
+    case OM_KEYS:
+        s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
+        break;
     }
     Ps_CopyRaw(out, s, 400);
 }
@@ -893,6 +961,9 @@ static void Om_HubEnter(const PortLoginStatus *st) {
         Snd_PlaySe(1, 7);
     } else if (c == OM_ROW_PROFILE) {
         sOmPage = OM_PROFILE;
+        Snd_PlaySe(1, 1);
+    } else if (c == OM_ROW_INVITE) { /* (part R6) */
+        sOmPage = OM_INVITE;
         Snd_PlaySe(1, 1);
     } else {
         sOmSoon = c;
@@ -927,6 +998,626 @@ static void Om_ProfileInput(Pad *pad, const PortLoginStatus *st) {
         }
         sOmPage = OM_HUB;
         Snd_PlaySe(1, 2);
+    }
+}
+
+/* ================================================================================================================
+ * (part R6) Invite, the group and the notice at the bottom left (gs/net_hub.c: PROTOCOL.md 10 "Grupos" and 11)
+ * ================================================================================================================ */
+/* The Hub while the menu is up: connected with an account (presence: an invitation reaches only a player connected
+   to it), disconnected when signed out and when the menu closes (the Hub keeps a group 20 s for a return). A refusal
+   that would only repeat (net_hub.c FAILED) is not tried again until the menu opens again. */
+static void Om_HubKeep(const PortLoginStatus *st) {
+    if (Om_SignedIn(st)) {
+        if (!sOmHubAsked) {
+            s32 r = Port_Hub_Connect(NULL, NULL);
+            if (r != 0) { /* (0: the last connection is still closing: asked again next frame) */
+                sOmHubAsked = 1;
+                Port_OnlineProfile_TestSay("hub connect asked", r);
+            }
+        }
+    } else if (sOmHubAsked) {
+        Port_Hub_Disconnect();
+        sOmHubAsked = 0;
+        Port_OnlineProfile_TestSay("hub disconnected (signed out)", 0);
+    }
+}
+
+/* A line "<before> <nick><after>" (the pieces translated, the nick as it is). */
+static void Om_NickLine(char *out, s32 max, const char *before, const char *nick, const char *after) {
+    char a[120];
+    out[0] = 0;
+    if (before[0] != 0) {
+        Ps_Copy(out, before, max);
+        Ps_Cat(out, " ", max);
+    }
+    Ps_Cat(out, nick, max);
+    if (after[0] != 0) {
+        Ps_Copy(a, after, 120);
+        if (after[0] != '.' && after[0] != ':' && after[0] != ',') {
+            Ps_Cat(out, " ", max);
+        }
+        Ps_Cat(out, a, max);
+    }
+}
+static void Om_ToastSet(const char *before, const char *nick, const char *after) {
+    Om_NickLine(sOmToast, 160, before, nick, after);
+    sOmToastT = 300;
+    Port_OnlineProfile_TestSay("notice (no buttons) shown", Ps_Len(sOmToast));
+}
+
+/* What the Hub said since the last frame: the short notices for the one who invited and for the group. */
+static void Om_HubEvents(void) {
+    PortHubEvent e;
+    while (Port_Hub_NextEvent(&e)) {
+        if (e.kind == PORT_HUB_EV_INVITE_RESULT) {
+            if (strcmp(e.word, "accepted") == 0) {
+                Om_ToastSet("", e.detail, "joined your group: you lead it.");
+                Snd_PlaySe(1, 1);
+            } else if (strcmp(e.word, "declined") == 0) {
+                Om_ToastSet("", e.detail, "said no to your invitation.");
+                Snd_PlaySe(1, 7);
+            } else if (strcmp(e.word, "no_answer") == 0) {
+                Om_ToastSet("No answer from", e.detail, ".");
+            }
+            Port_OnlineProfile_TestSay("hub: our invitation ended (accepted 1, declined 2, no answer 3, cancelled 4)",
+                                       strcmp(e.word, "accepted") == 0 ? 1 : strcmp(e.word, "declined") == 0 ? 2 : strcmp(e.word, "no_answer") == 0 ? 3 : 4);
+        } else if (e.kind == PORT_HUB_EV_PARTY) {
+            if (strcmp(e.word, "partner_left") == 0) {
+                Om_ToastSet("", e.detail[0] ? e.detail : "-", "left the group.");
+            } else if (strcmp(e.word, "partner_gone") == 0) {
+                Om_ToastSet("", e.detail[0] ? e.detail : "-", "lost the connection: the group ended.");
+            } else if (strcmp(e.word, "gone") == 0) {
+                Om_ToastSet("", "", "The group ended: the connection to the online service was lost.");
+            } else if (e.group == 2 && e.detail[0] != 0 && e.word[0] == 0) {
+                Om_ToastSet("You are in a group with", e.detail, ".");
+            }
+            Port_OnlineProfile_TestSay("hub: the group changed, members", e.group);
+        } else if (e.kind == PORT_HUB_EV_INVITED) {
+            Snd_PlaySe(1, 1);
+            Port_OnlineProfile_TestSay("hub: an invitation came (the notice at the bottom left), seconds", e.acceptInS);
+        } else if (e.kind == PORT_HUB_EV_INVITE_EXPIRED) {
+            if (strcmp(e.word, "cancelled") == 0) {
+                Om_ToastSet("", e.detail, "cancelled the invitation.");
+            } else if (strcmp(e.word, "unavailable") == 0) {
+                Om_ToastSet("The group of", e.detail, "cannot take you any more.");
+            }
+            Port_OnlineProfile_TestSay("hub: an invitation for us ended without our answer", 0);
+        }
+    }
+}
+
+/* The window of a notice at the bottom left (the Versus Menu's window, as the lower box), over the page. */
+#define OM_NOTE_Y0 258.0f
+#define OM_NOTE_Y1 334.0f
+static void Om_NoteBox(f32 *x0, f32 *x1) {
+    f32 l = Ps_Left();
+    *x0 = l + 8.0f;
+    *x1 = l + 250.0f;
+    Om_Panel9(*x0, OM_NOTE_Y0, *x1, OM_NOTE_Y1, 0x78);
+}
+
+/* The notice of an invitation we got (the first one; the others wait behind it): who invites, the time left, START
+   accepts, Circle declines (the owner's decision: ONLINE_DECISIONS 16); or the short notice of the toast. */
+static void Om_DrawNotice(const PortHubParty *p) {
+    f32 x0, x1;
+    char t[200], u[40];
+    if (p->inN > 0) {
+        const PortHubInvite *in = &p->in[0];
+        Om_NoteBox(&x0, &x1);
+        Ps_CopyRaw(t, "Group invitation", 200);
+        Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 60.0f, 1);
+        Om_Num(u, in->leftS / 60, 1, 0);
+        Ps_Cat(u, ":", 40);
+        {
+            char v[8];
+            Om_Num(v, in->leftS % 60, 2, 0);
+            Ps_Cat(u, v, 40);
+        }
+        Ps_Align(2);
+        Ps_Text(x1 - 12.0f, OM_NOTE_Y0 + 6.0f, u, 0.5f, 60.0f, 3);
+        Ps_Align(0);
+        if (in->replied) {
+            Om_NickLine(t, 200, "Joining the group of", in->nick, "...");
+        } else {
+            Om_NickLine(t, 200, "", in->nick, "invites you to his group (he leads it).");
+            if (in->letter[0] != 0) {
+                Ps_Cat(t, " ", 200);
+                Ps_Copy(u, "Rank", 40);
+                Ps_Cat(t, u, 200);
+                Ps_Cat(t, " ", 200);
+                Ps_Cat(t, in->letter, 200);
+                Ps_Cat(t, ".", 200);
+            }
+        }
+        Om_FsBox(t, x0 + 12.0f, OM_NOTE_Y0 + 24.0f, x1 - 12.0f, 0.5f, 13.0f, 0);
+        if (!in->replied) {
+            char a[40], b[40];
+            Ps_Copy(a, "Accept", 40);
+            Ps_Copy(b, "Decline", 40);
+            Ps_CopyRaw(t, "{ST} ", 200);
+            Ps_Cat(t, a, 200);
+            Ps_Cat(t, "   {O} ", 200);
+            Ps_Cat(t, b, 200);
+            Om_FsLine(x0 + 12.0f, OM_NOTE_Y1 - 19.0f, t, 0.55f, 0, 0);
+        }
+        if (p->inN > 1) {
+            Ps_CopyRaw(t, "+", 200);
+            Om_Num(u, p->inN - 1, 1, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Align(2);
+            Ps_Text(x1 - 12.0f, OM_NOTE_Y1 - 18.0f, t, 0.5f, 40.0f, 3);
+            Ps_Align(0);
+        }
+    } else if (sOmToastT > 0) {
+        Om_NoteBox(&x0, &x1);
+        Ps_CopyRaw(t, "Group", 200);
+        Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
+        Om_FsBox(sOmToast, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
+    }
+}
+
+/* START / Circle on the notice, on every page (taken out of the page's buttons). Not under a pop-up window. */
+static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
+    u32 pr = pad->gamePressed;
+    if (p->inN == 0 || p->in[0].replied || !(pr & (PADG_START | PADG_CIRCLE))) {
+        return;
+    }
+    pad->gamePressed &= ~(u32)(PADG_START | PADG_CIRCLE);
+    if (pr & PADG_START) {
+        if (Port_Hub_InviteReply(1)) {
+            Snd_PlaySe(1, 1);
+            Port_OnlineProfile_TestSay("notice: START = accept", 1);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+    } else {
+        if (Port_Hub_InviteReply(0)) {
+            Snd_PlaySe(1, 2);
+            Port_OnlineProfile_TestSay("notice: CIRCLE = decline", 0);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+    }
+}
+
+/* The line under the nick on the first page: the partner of the group (lead or not) and the Hub's state. */
+static void Om_DrawMate(const PortHubParty *p, const PortHubView *v, f32 y) {
+    char t[120];
+    if (v->state == PORT_HUB_RETRY || v->state == PORT_HUB_CONNECTING) {
+        Ps_CopyRaw(t, v->state == PORT_HUB_RETRY ? "Reconnecting..." : "Connecting...", 120);
+        Ps_Align(2);
+        Ps_Text(498.0f, y, t, 0.5f, 220.0f, 4);
+        Ps_Align(0);
+        y += 14.0f;
+    }
+    if (p->members == 2 && p->mateNick[0] != 0) {
+        Om_NickLine(t, 120, "Group:", p->mateNick, p->mateLeader ? "(leader)" : "(you lead)");
+        Ps_Align(2);
+        Ps_Text(498.0f, y, t, 0.55f, 240.0f, 5);
+        Ps_Align(0);
+    } else if (p->members == 1) {
+        Ps_CopyRaw(t, "Group: only you", 120);
+        Ps_Align(2);
+        Ps_Text(498.0f, y, t, 0.55f, 240.0f, 4);
+        Ps_Align(0);
+    }
+}
+
+/* Why our invitation was refused, in plain words. */
+static void Om_InviteRefused(const PortHubParty *p, char *out, s32 max) {
+    const char *w = p->outWord;
+    char n[12];
+    out[0] = 0;
+    if (strcmp(w, "bad_invite") == 0) {
+        Ps_Copy(out, "A nick has 3 to 16 letters, numbers, _ or -.", max);
+    } else if (strcmp(w, "invite_self") == 0) {
+        Ps_Copy(out, "That is your own nick.", max);
+    } else if (strcmp(w, "invite_needs_account") == 0) {
+        Ps_Copy(out, "Sign in first (Profile) to invite.", max);
+    } else if (strcmp(w, "invite_rate") == 0 || strcmp(w, "out_rate") == 0) {
+        Ps_Copy(out, "Too many invitations in a minute. Wait a moment and try again.", max);
+    } else if (strcmp(w, "invite_again") == 0) {
+        Om_NickLine(out, max, "", p->outNick, "said no a moment ago: you can invite him again 5 minutes after his answer.");
+    } else if (strcmp(w, "invite_pending") == 0 || strcmp(w, "invite_busy") == 0) {
+        Ps_Copy(out, "Wait for the answer to your invitation first (or cancel it).", max);
+    } else if (strcmp(w, "party_full") == 0) {
+        Ps_Copy(out, "Your group is full (2 players). Leave it to invite someone else.", max);
+    } else if (strcmp(w, "not_leader") == 0) {
+        Ps_Copy(out, "Only the leader of the group can invite.", max);
+    } else if (strcmp(w, "already_searching") == 0) {
+        Ps_Copy(out, "You cannot invite while searching for a match.", max);
+    } else if (strcmp(w, "not_connected") == 0) {
+        Ps_Copy(out, "Not connected to the online service yet.", max);
+    } else {
+        Ps_Copy(out, "The invitation could not be sent. Try again.", max);
+    }
+    if (p->outRetryS > 0 && strcmp(w, "invite_again") != 0) {
+        char a[40];
+        Ps_Cat(out, " ", max);
+        Ps_Copy(a, "Wait:", 40);
+        Ps_Cat(out, a, max);
+        Ps_Cat(out, " ", max);
+        Om_Num(n, p->outRetryS, 1, 0);
+        Ps_Cat(out, n, max);
+        Ps_Cat(out, " s.", max);
+    }
+}
+
+/* The Hub's state on the Invite page, in plain words. */
+static void Om_HubLine(const PortHubView *v, char *out, s32 max, s32 *style) {
+    char n[12];
+    *style = 4;
+    switch (v->state) {
+    case PORT_HUB_OFF:
+    case PORT_HUB_CONNECTING:
+        Ps_Copy(out, v->waking > 0 ? "The online service is waking up (this can take up to a minute)..." : "Connecting to the online service...", max);
+        break;
+    case PORT_HUB_RETRY:
+        Ps_Copy(out, "The connection was lost. Trying again in", max);
+        Ps_Cat(out, " ", max);
+        Om_Num(n, (v->retryInMs + 999) / 1000, 1, 0);
+        Ps_Cat(out, n, max);
+        Ps_Cat(out, " s.", max);
+        break;
+    case PORT_HUB_FAILED:
+        if (strcmp(v->failWord, "replaced") == 0) {
+            Ps_Copy(out, "Your account connected from another copy of the game: this one is not connected any more.", max);
+        } else if (strcmp(v->failWord, "banned") == 0) {
+            Ps_Copy(out, "This account is suspended.", max);
+        } else if (strcmp(v->failWord, "version_too_old") == 0) {
+            Ps_Copy(out, "This version of the game is too old for the online service: update it.", max);
+        } else if (strcmp(v->failWord, "maintenance") == 0) {
+            Ps_Copy(out, "The online service is in maintenance. Try again later.", max);
+        } else {
+            Ps_Copy(out, "Could not connect to the online service. Leave Dragon Online and come back to try again.", max);
+        }
+        break;
+    default:
+        Ps_Copy(out, "Connected: while you are in Dragon Online, other players can invite you.", max);
+        *style = 5;
+        break;
+    }
+}
+
+/* Invite: the nick's field, send / cancel, leave the group; the group (leader and partner); the state of the
+   invitation; the Hub's state. A full page (no model: the owner's decision for Invite). */
+static void Om_DrawInvite(const PortHubParty *p, const PortHubView *v) {
+    f32 l = 40.0f, x0 = l + 8.0f, x1 = 512.0f - l - 8.0f, mid = 256.0f, y;
+    char t[400], u[80];
+    s32 i, style, cur = sOmCur[OM_INVITE], open = p->outState == PORT_HUB_OUT_ASKED || p->outState == PORT_HUB_OUT_PENDING;
+    Om_FullPanel(l);
+    Om_HubLine(v, t, 400, &style);
+    Om_FsBox(t, x0 + 16.0f, 66.0f, x1 - 16.0f, 0.5f, 13.0f, style == 4);
+    /* the group */
+    Ps_CopyRaw(u, "Your group", 80);
+    Om_Row(x0 + 16.0f, 104.0f, u, 0.62f, 200.0f, 1);
+    if (p->members == 2) {
+        const char *leader = p->leader ? v->nick : p->mateNick, *member = p->leader ? p->mateNick : v->nick;
+        Om_NickLine(t, 400, "Leader:", leader, p->leader ? "(you)" : "");
+        Ps_Text(x0 + 28.0f, 114.0f, t, 0.55f, 380.0f, 0);
+        Om_NickLine(t, 400, "Partner:", member, p->leader ? "" : "(you)");
+        Ps_Text(x0 + 28.0f, 130.0f, t, 0.55f, 380.0f, 0);
+    } else if (p->members == 1) {
+        Ps_CopyRaw(t, "Only you for now (you lead it).", 400);
+        Ps_Text(x0 + 28.0f, 114.0f, t, 0.55f, 380.0f, 4);
+    } else {
+        Ps_CopyRaw(t, "You are not in a group.", 400);
+        Ps_Text(x0 + 28.0f, 114.0f, t, 0.55f, 380.0f, 4);
+    }
+    /* the rows */
+    for (i = 0, y = 172.0f; i < OM_INVITE_ROWS; i++, y += 32.0f) {
+        s32 on = i == cur, dim = (i == 2 && p->members == 0) || (i == 1 && !open && (p->members == 2 || (p->members == 1 && !p->leader)));
+        Om_Pill(x0 + 24.0f, x1 - 24.0f, y, 13.0f, on, dim ? 0x50 : 0x80);
+        if (on) {
+            Om_Bug(x0 + 20.0f, y - 15.0f, x0 + 48.0f, y + 15.0f);
+        }
+        if (i == 0) {
+            Ps_Copy(t, "Nick:", 400);
+            Ps_Cat(t, " ", 400);
+            if (sOmNick[0] != 0) {
+                Ps_Cat(t, sOmNick, 400);
+            } else {
+                Ps_Copy(u, "(press {X} to type it)", 80);
+                Ps_Cat(t, u, 400);
+            }
+            Om_FsLine(x0 + 56.0f, y - 8.0f, t, 0.62f, 0, 0);
+        } else {
+            Ps_CopyRaw(t, i == 1 ? (open ? "Cancel invitation" : "Send invitation") : "Leave the group", 400);
+            Om_Row(x0 + 56.0f, y, t, 0.75f, 300.0f, on ? 1 : dim ? 4 : 0);
+        }
+    }
+    /* the invitation's state (an old one's end is not said any more once in a full group, or in someone else's) */
+    t[0] = 0;
+    switch (p->members > 0 && !open && p->outState != PORT_HUB_OUT_ACCEPTED && (p->members == 2 || !p->leader) ? PORT_HUB_OUT_NONE : p->outState) {
+    case PORT_HUB_OUT_ASKED:
+        Ps_Copy(t, "Sending the invitation...", 400);
+        break;
+    case PORT_HUB_OUT_PENDING:
+        Om_NickLine(t, 400, "Invitation sent to", p->outNick, ". Waiting for the answer:");
+        Ps_Cat(t, " ", 400);
+        Om_Num(u, p->outLeftS / 60, 1, 0);
+        Ps_Cat(t, u, 400);
+        Ps_Cat(t, ":", 400);
+        Om_Num(u, p->outLeftS % 60, 2, 0);
+        Ps_Cat(t, u, 400);
+        break;
+    case PORT_HUB_OUT_ACCEPTED:
+        Om_NickLine(t, 400, "", p->outNick, "said yes: he is in your group and you lead it.");
+        break;
+    case PORT_HUB_OUT_DECLINED:
+        Om_NickLine(t, 400, "", p->outNick, "said no. You can invite him again in 5 minutes.");
+        break;
+    case PORT_HUB_OUT_NO_ANSWER:
+        Om_NickLine(t, 400, "No answer from", p->outNick, ". The player has to be in Dragon Online, not searching and not in a full group (check the nick).");
+        break;
+    case PORT_HUB_OUT_CANCELLED:
+        Ps_Copy(t, strcmp(p->outWord, "reconnected") == 0 ? "The invitation was cancelled: the connection to the online service was lost." : "The invitation was cancelled.", 400);
+        break;
+    case PORT_HUB_OUT_REFUSED:
+        Om_InviteRefused(p, t, 400);
+        break;
+    default:
+        if (p->members == 2) {
+            Ps_Copy(t, "Your group is full (2 players). Leave it to invite someone else.", 400);
+        } else if (p->members == 1 && !p->leader) {
+            Ps_Copy(t, "Only the leader of the group can invite.", 400);
+        }
+        break;
+    }
+    if (t[0] != 0) {
+        Om_FsBox(t, x0 + 16.0f, 262.0f, x1 - 16.0f, 0.55f, 15.0f, 0);
+    }
+    if (p->nextInviteS > 0 && !open) {
+        Ps_Copy(t, "You can send another invitation in", 400);
+        Ps_Cat(t, " ", 400);
+        Om_Num(u, p->nextInviteS, 1, 0);
+        Ps_Cat(t, u, 400);
+        Ps_Cat(t, " s.", 400);
+        Ps_Align(1);
+        Ps_Text(mid, 310.0f, t, 0.5f, 380.0f, 4);
+        Ps_Align(0);
+    }
+}
+
+static void Om_InviteSend(void) {
+    if (sOmNick[0] == 0) {
+        sOmKeyLen = 0;
+        sOmKeyBuf[0] = 0;
+        sOmKeyCur = 0;
+        sOmKeyLower = 0;
+        while (PortTbo_TextRead() != 0) {
+        }
+        sOmPage = OM_KEYS;
+        Snd_PlaySe(1, 1);
+        return;
+    }
+    if (Port_Hub_Invite(sOmNick)) {
+        Snd_PlaySe(1, 1);
+        Port_OnlineProfile_TestSay("invite: sent, nick length", Ps_Len(sOmNick));
+    } else {
+        Snd_PlaySe(1, 7);
+        Port_OnlineProfile_TestSay("invite: refused here", 0);
+    }
+}
+
+static void Om_InviteInput(Pad *pad, const PortHubParty *p) {
+    u32 pr = pad->gamePressed;
+    s32 cur = sOmCur[OM_INVITE];
+    Ps_Move(&sOmCur[OM_INVITE], OM_INVITE_ROWS);
+    if (pr & PADG_CROSS) {
+        if (cur == 0) { /* the keyboard, with the nick there was */
+            Ps_CopyRaw(sOmKeyBuf, sOmNick, 20);
+            sOmKeyLen = Ps_Len(sOmKeyBuf);
+            sOmKeyCur = 0;
+            sOmKeyLower = 0;
+            while (PortTbo_TextRead() != 0) { /* (no old typing) */
+            }
+            sOmPage = OM_KEYS;
+            Snd_PlaySe(1, 1);
+        } else if (cur == 1) {
+            if (p->outState == PORT_HUB_OUT_PENDING) {
+                Snd_PlaySe(1, Port_Hub_InviteCancel() ? 2 : 7);
+            } else if (p->outState == PORT_HUB_OUT_ASKED) {
+                Snd_PlaySe(1, 7);
+            } else {
+                Om_InviteSend();
+            }
+        } else {
+            if (p->members > 0 && Port_Hub_PartyLeave()) {
+                Snd_PlaySe(1, 2);
+                Port_OnlineProfile_TestSay("invite: leave the group asked", p->members);
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        }
+    } else if (pr & PADG_TRIANGLE) {
+        sOmPage = OM_HUB;
+        Snd_PlaySe(1, 2);
+    }
+}
+
+/* The keyboard (the approved mock's, part 272m / 282m / 290m: 10 keys a row A..J, K..T, U..Z _ -, 0..9; the last row
+   case, Paste, Delete, OK): a nick of 3 to 16 letters, numbers, _ and -. The PC keyboard types too (gs_input.c: Enter
+   is OK, Esc back, Backspace deletes, Ctrl+V pastes). OK keeps the nick and sends the invitation at once. */
+static const char kOmKeys[4][11] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ_-  ", "0123456789" };
+static void Om_KeysDone(void) {
+    if (sOmKeyLen < PORT_HUB_NICK_MIN) {
+        Snd_PlaySe(1, 7);
+        Port_OnlineProfile_TestSay("keyboard: OK refused, length", sOmKeyLen);
+        return;
+    }
+    Ps_CopyRaw(sOmNick, sOmKeyBuf, 20);
+    sOmPage = OM_INVITE;
+    sOmCur[OM_INVITE] = 1;
+    Port_OnlineProfile_TestSay("keyboard: OK, nick length", sOmKeyLen);
+    Om_InviteSend();
+}
+static void Om_KeyAdd(char ch) {
+    if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) {
+        return;
+    }
+    if (sOmKeyLen < PORT_HUB_NICK_MAX) {
+        sOmKeyBuf[sOmKeyLen++] = ch;
+        sOmKeyBuf[sOmKeyLen] = 0;
+    }
+}
+/* What the PC keyboard / a paste typed (8 Backspace, 13 Enter = OK, 27 Esc = back). */
+static void Om_KeysTake(void) {
+    s32 c;
+    while ((c = PortTbo_TextRead()) != 0) {
+        if (c == 8) {
+            if (sOmKeyLen > 0) {
+                sOmKeyBuf[--sOmKeyLen] = 0;
+                Snd_PlaySe(1, 2);
+            }
+        } else if (c == 13) {
+            Om_KeysDone();
+            return;
+        } else if (c == 27) {
+            sOmPage = OM_INVITE;
+            Snd_PlaySe(1, 2);
+            return;
+        } else {
+            Om_KeyAdd((char)c);
+        }
+    }
+}
+static void Om_KeysInput(Pad *pad) {
+    u32 pr = pad->gamePressed, rp = pad->gameRepeat;
+    s32 r = sOmKeyCur / 10, c = sOmKeyCur % 10, moved = 0;
+    if (rp & (PADG_LEFT | PADG_RIGHT | PADG_LEFT2 | PADG_RIGHT2)) {
+        s32 d = (rp & (PADG_RIGHT | PADG_RIGHT2)) ? 1 : -1;
+        if (r == 4) { /* case 2 wide, Paste 3, Delete 2, OK 3 */
+            static const s32 kAct[4] = { 0, 2, 5, 7 };
+            s32 a = c == 0 ? 0 : c == 2 ? 1 : c == 5 ? 2 : 3;
+            c = kAct[(a + d + 4) % 4];
+        } else {
+            do {
+                c = (c + d + 10) % 10;
+            } while (kOmKeys[r][c] == ' ');
+        }
+        moved = 1;
+    } else if (rp & (PADG_UP | PADG_DOWN | PADG_UP2 | PADG_DOWN2)) {
+        s32 d = (rp & (PADG_DOWN | PADG_DOWN2)) ? 1 : -1;
+        r = (r + d + 5) % 5;
+        if (r == 4) {
+            c = c < 2 ? 0 : c < 5 ? 2 : c < 7 ? 5 : 7;
+        } else if (kOmKeys[r][c] == ' ') {
+            c = 7;
+        }
+        moved = 1;
+    }
+    if (moved) {
+        sOmKeyCur = r * 10 + c;
+        Snd_PlaySe(1, 0);
+        return;
+    }
+    Om_KeysTake();
+    if (sOmPage != OM_KEYS) {
+        return;
+    }
+    if (pr & PADG_L2) {
+        while (PortTbo_TextRead() != 0) {
+        }
+        PortTbo_PasteText();
+        Snd_PlaySe(1, 1);
+    } else if (pr & (PADG_L1 | PADG_R1)) {
+        sOmKeyLower ^= 1;
+        Snd_PlaySe(1, 0);
+    } else if (pr & PADG_SQUARE) {
+        if (sOmKeyLen > 0) {
+            sOmKeyBuf[--sOmKeyLen] = 0;
+            Snd_PlaySe(1, 2);
+        }
+    } else if (pr & PADG_START) {
+        Om_KeysDone();
+    } else if (pr & PADG_CROSS) {
+        if (r == 4) {
+            if (c == 0) {
+                sOmKeyLower ^= 1;
+                Snd_PlaySe(1, 0);
+            } else if (c == 2) {
+                while (PortTbo_TextRead() != 0) {
+                }
+                PortTbo_PasteText();
+                Snd_PlaySe(1, 1);
+            } else if (c == 5) {
+                if (sOmKeyLen > 0) {
+                    sOmKeyBuf[--sOmKeyLen] = 0;
+                }
+                Snd_PlaySe(1, 2);
+            } else {
+                Om_KeysDone();
+            }
+        } else if (sOmKeyLen < PORT_HUB_NICK_MAX) {
+            char ch = kOmKeys[r][c];
+            if (sOmKeyLower && ch >= 'A' && ch <= 'Z') {
+                ch = (char)(ch - 'A' + 'a');
+            }
+            Om_KeyAdd(ch);
+            Snd_PlaySe(1, 1);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+    } else if (pr & PADG_TRIANGLE) {
+        sOmPage = OM_INVITE;
+        Snd_PlaySe(1, 2);
+    }
+}
+static void Om_DrawKeys(void) {
+    f32 l = 40.0f, x0 = l + 8.0f, x1 = 512.0f - l - 8.0f;
+    f32 cw = (x1 - x0 - 32.0f) / 10.0f, kx, ky;
+    s32 r, c;
+    char t[48], u[8];
+    Om_FullPanel(l);
+    Ps_Text(x0 + 14.0f, 68.0f, "Invite to your group: his nick", 0.6f, 300.0f, 2);
+    Om_Pill(x0 + 16.0f, x1 - 16.0f, 100.0f, 14.0f, 0, 0x80);
+    Ps_CopyRaw(t, sOmKeyBuf, 48);
+    if ((sOmFrames / 20) % 2 == 0 && sOmKeyLen < PORT_HUB_NICK_MAX) {
+        Ps_Cat(t, "_", 48);
+    }
+    Om_Row(x0 + 30.0f, 100.0f, t, 0.75f, 300.0f, 0);
+    Om_Num(t, sOmKeyLen, 1, 0);
+    Ps_Cat(t, " / ", 48);
+    Om_Num(u, PORT_HUB_NICK_MAX, 1, 0);
+    Ps_Cat(t, u, 48);
+    Ps_Align(2);
+    Ps_Text(x1 - 26.0f, Ps_TextTop(100.0f, 0.5f), t, 0.5f, 80.0f, 3);
+    Ps_Align(0);
+    /* (the places by steps, not (f32) of the loop's counter: part 290m, a helper this build does not have) */
+    for (r = 0, ky = 136.0f; r < 5; r++, ky += 34.0f) {
+        for (c = 0, kx = x0 + 16.0f; c < 10; c++, kx += cw) {
+            s32 on = sOmKeyCur == r * 10 + c;
+            char k[12];
+            if (r < 4) {
+                char ch = kOmKeys[r][c];
+                if (ch == ' ') {
+                    continue;
+                }
+                if (sOmKeyLower && ch >= 'A' && ch <= 'Z') {
+                    ch = (char)(ch - 'A' + 'a');
+                }
+                k[0] = ch;
+                k[1] = 0;
+                Om_Pill(kx + 2.0f, kx + cw - 2.0f, ky, 12.0f, on, 0x80);
+                Ps_Align(1);
+                Ps_Text(kx + cw * 0.5f, Ps_TextTop(ky, 0.7f), k, 0.7f, cw, 0);
+                Ps_Align(0);
+            } else if (c == 0 || c == 2 || c == 5 || c == 7) {
+                f32 w3 = cw * (c == 0 || c == 5 ? 2.0f : 3.0f);
+                Om_Pill(kx + 2.0f, kx + w3 - 2.0f, ky, 12.0f, on, 0x80);
+                Ps_Align(1);
+                Ps_Text(kx + w3 * 0.5f, Ps_TextTop(ky, 0.6f), c == 0 ? (sOmKeyLower ? "ABC" : "abc") : c == 2 ? "Paste" : c == 5 ? "Delete" : "OK",
+                        0.6f, w3, 0);
+                Ps_Align(0);
+            }
+        }
+    }
+    {   /* the ladybug beside the key */
+        s32 kc = sOmKeyCur % 10, kr = sOmKeyCur / 10;
+        f32 bx = x0 + 16.0f + (f32)kc * cw, by = 136.0f + (f32)kr * 34.0f;
+        Om_Bug(bx - 12.0f, by - 14.0f, bx + 12.0f, by + 10.0f);
     }
 }
 
@@ -975,19 +1666,28 @@ static s32 Om_ScrNum(void) {
     }
     return v;
 }
-static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfile *pr) {
-    char op;
-    if (sOmScrOn < 0) {
-        sOmScrOn = Port_OnlineProfile_TestScript(sOmScr, 400);
-        sOmScrAt = 0;
-        if (sOmScrOn) {
-            if (!Port_OnlineProfile_TestLocal()) {
-                printf("bt3: online menu: test script refused: BT3_BACKEND_URL is not http://127.0.0.1:<port>%c", 10);
-                Port_OnlineProfile_TestEnd(3);
-            }
-            printf("bt3: online menu: test script on%c", 10);
-        }
+/* (part R6) the script's start, before anything is asked of anyone (the saved session's renewal, the Hub): refused
+   (exit 3) unless BT3_BACKEND_URL is http://127.0.0.1:<port> AND BT3_RELAY_URL is ws://127.0.0.1:<port>. */
+static void Om_ScriptInit(void) {
+    if (sOmScrOn >= 0) {
+        return;
     }
+    sOmScrOn = Port_OnlineProfile_TestScript(sOmScr, 400);
+    sOmScrAt = 0;
+    if (sOmScrOn) {
+        if (!Port_OnlineProfile_TestLocal()) {
+            printf("bt3: online menu: test script refused: BT3_BACKEND_URL is not http://127.0.0.1:<port> or BT3_RELAY_URL is not ws://127.0.0.1:<port>%c", 10);
+            Port_OnlineProfile_TestEnd(3);
+        }
+        printf("bt3: online menu: test script on%c", 10);
+    }
+}
+/* (part R6) more steps: hN wait for the Hub's state N (PORT_HUB_*), jN for our invitation's state N (PORT_HUB_OUT_*),
+   eN for a group of N members, iN for N invitations received; n<letters>. the nick typed (on the keyboard page as the
+   PC keyboard would, else straight into Invite's field), up to the dot. Those waits last up to 150 s. */
+static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfile *pr, const PortHubView *hv, const PortHubParty *hp) {
+    char op;
+    Om_ScriptInit();
     if (!sOmScrOn) {
         return;
     }
@@ -996,13 +1696,19 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         return;
     }
     if (sOmScrUntil >= 0) {
-        s32 done = sOmScrUntil == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
-                                         (pr->state == PORT_OPROF_READY && (pr->favChara < 0 || Port_View4SelShown(1, NULL, NULL) == pr->favChara)))
-                                      : st->state == sOmScrUntil;
+        s32 u = sOmScrUntil, done, cap = u >= 200 ? 9000 : 3600;
+        done = u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
+                           (pr->state == PORT_OPROF_READY && (pr->favChara < 0 || Port_View4SelShown(1, NULL, NULL) == pr->favChara)))
+             : u >= 500 ? hp->inN == u - 500
+             : u >= 400 ? hp->members == u - 400
+             : u >= 300 ? hp->outState == u - 300
+             : u >= 200 ? hv->state == u - 200
+                        : st->state == u;
         if (done) {
             sOmScrUntil = -1;
-        } else if (++sOmScrT > 3600) {
-            Port_OnlineProfile_TestSay("test script: still waiting after 60 s, step", sOmScrAt);
+        } else if (++sOmScrT > cap) {
+            Port_OnlineProfile_TestSay("test script: still waiting, step", sOmScrAt);
+            Port_OnlineProfile_TestSay("test script: the wait was", u);
             Port_OnlineProfile_TestEnd(4);
         } else {
             return;
@@ -1021,7 +1727,7 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         sOmScrWait = Om_ScrNum();
         break;
     case 'c':
-        sOmCur[sOmPage] = Om_ScrNum() % OM_ROWS;
+        sOmCur[sOmPage] = Om_ScrNum() % (sOmPage == OM_INVITE ? OM_INVITE_ROWS : OM_ROWS);
         break;
     case 'x':
         pad->gamePressed |= PADG_CROSS;
@@ -1046,6 +1752,33 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         sOmScrUntil = 100;
         sOmScrT = 0;
         break;
+    case 'h':
+    case 'j':
+    case 'e':
+    case 'i':
+        sOmScrUntil = (op == 'h' ? 200 : op == 'j' ? 300 : op == 'e' ? 400 : 500) + Om_ScrNum();
+        sOmScrT = 0;
+        break;
+    case 'n': {
+        s32 k = 0;
+        if (sOmPage != OM_KEYS) {
+            sOmNick[0] = 0;
+        }
+        while (sOmScr[sOmScrAt] != 0 && sOmScr[sOmScrAt] != '.' && k < 19) {
+            if (sOmPage == OM_KEYS) {
+                Om_KeyAdd(sOmScr[sOmScrAt]);
+            } else {
+                sOmNick[k] = sOmScr[sOmScrAt];
+                sOmNick[k + 1] = 0;
+            }
+            k++;
+            sOmScrAt++;
+        }
+        if (sOmScr[sOmScrAt] == '.') {
+            sOmScrAt++;
+        }
+        break;
+    }
     case 'q':
         Port_OnlineProfile_TestEnd(0);
         break;
@@ -1111,13 +1844,19 @@ static s32 Om_Run(void) {
     s32 leaving = 0;
     PortLoginStatus st;
     PortOnlineProfile pr;
+    PortHubView hv;
+    PortHubParty hp;
     char help[400], title[40];
 
+    Om_ScriptInit(); /* (part R6: a test's refusal comes before anything is asked of anyone) */
     sOmPage = OM_HUB;
     memset(sOmCur, 0, sizeof(sOmCur));
     sOmPop = POP_NONE;
     sOmFrames = 0;
     sOmTextEnd = 0.0f;
+    sOmHubAsked = 0;
+    sOmToastT = 0;
+    sOmTyping = 0;
     Om_Load();
     Om_ViewStart();
     if (!sOmResumed && Port_Login_Allowed()) { /* the saved session, without asking anything */
@@ -1160,10 +1899,35 @@ static s32 Om_Run(void) {
         }
         Port_OnlineProfile_Get(&pr);
         guest = !Om_SignedIn(&st);
+        /* (part R6) the Hub: connected with an account; what it said; the group now */
+        Om_HubKeep(&st);
+        Om_HubEvents();
+        Port_Hub_View(&hv);
+        Port_Hub_Party(&hp);
+        if (!sOmHubAsked) {
+            memset(&hp, 0, sizeof(hp));
+        }
+        if (sOmToastT > 0 && hp.inN == 0) {
+            sOmToastT--;
+        }
         if (live) {
-            Om_Script(pad, &st, &pr);
+            Om_Script(pad, &st, &pr, &hv, &hp);
+        }
+        if (sOmPage == OM_KEYS && !live) { /* (what a paste typed arrives also during the fade) */
+            Om_KeysTake();
+        }
+        {   /* the PC keyboard types on the keyboard page (its typing keys are not the pad's then); back to the pad the
+               moment the page is left (the approved mock's part 290m) */
+            s32 typing = sOmPage == OM_KEYS && !leaving;
+            if (typing != sOmTyping) {
+                PortTbo_TextMode(typing);
+                sOmTyping = typing;
+            }
         }
 
+        if (live && sOmPop == POP_NONE) {
+            Om_NoticeInput(pad, &hp); /* (START / Circle on an invitation's notice, on every page) */
+        }
         if (live && sOmPop != POP_NONE) {
             Om_PopInput(pad);
         } else if (live) {
@@ -1185,6 +1949,20 @@ static s32 Om_Run(void) {
                 if (pad->gamePressed & (PADG_TRIANGLE | PADG_CIRCLE | PADG_CROSS)) {
                     sOmPage = OM_HUB;
                     Snd_PlaySe(1, 2);
+                }
+                break;
+            case OM_INVITE:
+                if (guest) { /* (signed out meanwhile: Invite needs the account) */
+                    sOmPage = OM_HUB;
+                } else {
+                    Om_InviteInput(pad, &hp);
+                }
+                break;
+            case OM_KEYS:
+                if (guest) {
+                    sOmPage = OM_HUB;
+                } else {
+                    Om_KeysInput(pad);
                 }
                 break;
             default:
@@ -1222,10 +2000,22 @@ static s32 Om_Run(void) {
         case OM_SOON:
             Om_DrawSoon();
             break;
+        case OM_INVITE:
+            Om_DrawInvite(&hp, &hv);
+            break;
+        case OM_KEYS:
+            Om_DrawKeys();
+            break;
         }
         Om_DrawTop(&st, &pr, model);
+        if (sOmPage == OM_HUB && sOmHubAsked) { /* (part R6) the group's partner, under the account's numbers */
+            Om_DrawMate(&hp, &hv, model ? 80.0f : 98.0f);
+        }
         Om_Help(&st, help);
         Om_LowBox(help);
+        if (sOmHubAsked) {
+            Om_DrawNotice(&hp); /* (part R6) the notice at the bottom left */
+        }
         if (sOmPop != POP_NONE) {
             Om_PopDraw();
         }
@@ -1243,6 +2033,14 @@ static s32 Om_Run(void) {
     sceGsSyncPath(0, 0);
     if (st.state == PORT_LOGIN_STARTING || st.state == PORT_LOGIN_WAITING) {
         Port_Login_Cancel();
+    }
+    if (sOmTyping) {
+        PortTbo_TextMode(0);
+        sOmTyping = 0;
+    }
+    if (sOmHubAsked) { /* (part R6) presence ends with the menu (the Hub keeps a group 20 s for a return) */
+        Port_Hub_Disconnect();
+        sOmHubAsked = 0;
     }
     if (sOmView) {
         Port_View4SelEnd(1);

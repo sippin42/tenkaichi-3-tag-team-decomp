@@ -14,7 +14,7 @@
  *
  * The game's code calls it (the online menu, part R4): no system headers here, no pointers in the structures; every call
  * returns at once (the game's thread); what the Hub said comes as a state (Port_Hub_View) and as events, in order
- * (Port_Hub_NextEvent). Messages this client does not interpret (party, invite... of a later part, R6) come as
+ * (Port_Hub_NextEvent). Groups and invitations by nick (part R6): see the end of this file. Messages this client does not interpret come as
  * PORT_HUB_EV_OTHER with their text, or to a host hook (Port_Hub_SetOtherHook, net_hub.c's thread), and
  * Port_Hub_SendJson sends one more message of any type (checked, capped). Never logged: the token, the pass.
  * Nothing here is the game's state (host memory only). */
@@ -130,6 +130,85 @@ int Port_Hub_SendJson(const char *json);
    JSON with a string "t") and that "t": 1 = taken (no OTHER event), 0 = queued as PORT_HUB_EV_OTHER. NULL = none. */
 typedef int (*PortHubOtherHook)(const char *type, const char *json, int len);
 void Port_Hub_SetOtherHook(PortHubOtherHook hook);
+
+/* ================================================================================================================
+ * (part R6) Groups of 2 and the invitation by nick (PROTOCOL.md section 10 "Grupos de 2 amigos" and section 11): the
+ * messages party, inviteSent, invited, inviteResult and inviteExpired are this client's now (no longer OTHER events);
+ * invite, inviteReply, inviteCancel and party leave are sent with the same send cap as everything else.
+ * The one who invites leads the group; a group is 2 at most (only one invitation of ours open at a time). On top of the
+ * Hub's own rules (an invitation lasts 60 s; 5 a minute, 3 open, 5 min without reaching the same player after his "no",
+ * in silence), this client refuses here, without sending anything:
+ *   - a second invitation while one is open (PORT_HUB_INVITE_OPEN = 1: a group is 2),
+ *   - more than PORT_HUB_INVITES_PER_MIN (3) in 60 s ("invite_rate", retryInMs),
+ *   - the same nick for PORT_HUB_INVITE_AGAIN_S (300 s) after he said no ("invite_again", retryInMs: the Hub would
+ *     not deliver it anyway and answer "no_answer" after 60 s; here the player is told why),
+ *   - a nick that is not 3 to 16 letters, digits, _ or - ("bad_invite"), his own ("invite_self"), without an account
+ *     ("invite_needs_account"), while searching ("already_searching"), not leading the group ("not_leader") or with the
+ *     group full ("party_full").
+ * At most PORT_HUB_INVITES_IN invitations received are kept (the first is the notice; the others wait behind it).
+ * A reconnection: the Hub keeps the group 20 s and says it again after the welcome (party); if it does not within 3 s
+ * the group is gone (PARTY event, word "gone", local). An invitation of ours does not survive it (the Hub cancels the
+ * invitations of one who leaves: INVITE_RESULT "cancelled", local, detail "reconnected"); one received does (the Hub
+ * keeps it until it expires), with its own clock. Port_Hub_Connect starts with no group: the Hub says it.
+ * ================================================================================================================ */
+enum { /* PortHubEvent.kind, after the ones above */
+    PORT_HUB_EV_PARTY = PORT_HUB_EV_OTHER + 1, /* the group changed: word = why ("", partner_left, partner_gone, gone (local)),
+                                                  detail = the partner's nick ("" none), group = members (0 = no group) */
+    PORT_HUB_EV_INVITE_SENT,    /* ours was taken: detail = the nick, acceptInS = seconds it waits */
+    PORT_HUB_EV_INVITED,        /* an invitation for us (the notice): detail = who invites, acceptInS = seconds left */
+    PORT_HUB_EV_INVITE_RESULT,  /* ours ended: word = accepted / declined / no_answer / cancelled, detail = the nick */
+    PORT_HUB_EV_INVITE_EXPIRED, /* one we got ended without our answer: word = timeout / cancelled / unavailable, detail = who */
+    PORT_HUB_EV_LAST = PORT_HUB_EV_INVITE_EXPIRED
+};
+enum { /* PortHubParty.outState: our invitation */
+    PORT_HUB_OUT_NONE,
+    PORT_HUB_OUT_ASKED,     /* sent, inviteSent not here yet */
+    PORT_HUB_OUT_PENDING,   /* waiting for the answer (outLeftS) */
+    PORT_HUB_OUT_ACCEPTED,  /* he joined: the group follows (party) */
+    PORT_HUB_OUT_DECLINED,  /* he said no */
+    PORT_HUB_OUT_NO_ANSWER, /* 60 s without an answer: unknown nick, not in the online menu, busy, or no answer (never told apart) */
+    PORT_HUB_OUT_CANCELLED, /* cancelled (by us, or a reconnection: outWord "reconnected") */
+    PORT_HUB_OUT_REFUSED    /* refused (here or by the Hub): outWord = the code, outRetryS when it says */
+};
+enum { PORT_HUB_INVITES_IN = 3, PORT_HUB_INVITE_OPEN = 1, PORT_HUB_INVITES_PER_MIN = 3, PORT_HUB_INVITE_AGAIN_S = 300,
+       PORT_HUB_NICK_MIN = 3, PORT_HUB_NICK_MAX = 16 };
+
+typedef struct { /* an invitation we got (no pointers) */
+    char nick[48];   /* who invites */
+    char letter[4];  /* his rank letter (by points) */
+    int leftS;       /* seconds before it expires */
+    int replied;     /* 1 = our "yes" was sent (the group follows) */
+} PortHubInvite;
+
+typedef struct { /* (no pointers: the game's code reads it) */
+    int members;         /* 0 = no group, 1 = a group with only us, 2 = with a partner */
+    int leader;          /* 1 = we lead it */
+    char code[8];        /* the group's code ("" none) */
+    char mateNick[48];   /* the partner ("" none) */
+    int mateLeader;      /* 1 = the partner leads */
+    char why[24];        /* why it last changed: "", partner_left, partner_gone, gone, left */
+    int outState;        /* PORT_HUB_OUT_*: our invitation */
+    char outNick[48];
+    int outLeftS;        /* PENDING: seconds left */
+    char outWord[32];    /* REFUSED: the code; CANCELLED: "reconnected" or "" */
+    int outRetryS;       /* REFUSED: the Hub's / this client's wait before trying again (0 none) */
+    int nextInviteS;     /* seconds before this client lets another invitation go (the per-minute cap; 0 = now) */
+    int inN;             /* invitations we got (the first one = the notice) */
+    PortHubInvite in[PORT_HUB_INVITES_IN];
+} PortHubParty;
+
+/* The group and the invitations now (copy). */
+void Port_Hub_Party(PortHubParty *p);
+/* invite {nick}: 1 = sent; 0 = refused here (a local PORT_HUB_EV_ERROR says why: see above; not_connected, invite_busy
+   (ours is still open)). */
+int Port_Hub_Invite(const char *nick);
+/* inviteCancel of ours (PENDING). 1 = sent (INVITE_RESULT "cancelled" follows). */
+int Port_Hub_InviteCancel(void);
+/* inviteReply to the first invitation we got (the notice): accept 1 = yes (the group follows), 0 = no (the one who
+   invited is told; it is gone from the list at once). 1 = sent. */
+int Port_Hub_InviteReply(int accept);
+/* party {op:"leave"}: out of the group (the leader leaving ends it for both). 1 = sent. */
+int Port_Hub_PartyLeave(void);
 
 /* (testing, gs/net.c-style hook, plat_stub.c Port_VBlank every blank) BT3_TEST_HUB=<script>: see net_hub.c. Unset: it
    returns at once. */

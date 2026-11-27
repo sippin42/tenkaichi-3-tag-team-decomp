@@ -30,8 +30,9 @@ void Port_OnlineProfile_Step(void);
 void Port_OnlineProfile_Get(PortOnlineProfile *out);
 /* Forgets everything (signed out) and drops the calls under way. */
 void Port_OnlineProfile_Forget(void);
-/* (testing) 1 when BT3_BACKEND_URL is a local test backend (http://127.0.0.1:<port>), so a test of the menu never
-   reaches the real service; Port_OnlineProfile_TestScript copies BT3_OM_SCRIPT (the menu's test driver) into out. */
+/* (testing) 1 when BT3_BACKEND_URL is a local test backend (http://127.0.0.1:<port>) and (part R6) BT3_RELAY_URL a
+   local meeting point (ws://127.0.0.1:<port>), so a test of the menu never reaches the real service or Worker;
+   Port_OnlineProfile_TestScript copies BT3_OM_SCRIPT (the menu's test driver) into out. */
 int Port_OnlineProfile_TestLocal(void);
 int Port_OnlineProfile_TestScript(char *out, int max);
 void Port_OnlineProfile_TestEnd(int code);

@@ -137,9 +137,20 @@ void Port_OnlineProfile_Forget(void) {
     sProf.favChara = sProf.favMap = -1;
 }
 
+/* "<scheme>127.0.0.1:<port>" and nothing after the port (not "127.0.0.1:8841.evil.example") */
+static int local_origin(const char *u, const char *scheme) {
+    size_t n = strlen(scheme), d;
+    if (u == NULL || strncmp(u, scheme, n) != 0 || strncmp(u + n, "127.0.0.1:", 10) != 0) {
+        return 0;
+    }
+    u += n + 10;
+    d = strspn(u, "0123456789");
+    return d >= 1 && d <= 5 && u[0] != '0' && (u[d] == '\0' || (u[d] == '/' && u[d + 1] == '\0'));
+}
+
 int Port_OnlineProfile_TestLocal(void) {
-    const char *b = SDL_getenv("BT3_BACKEND_URL");
-    return b != NULL && strncmp(b, "http://127.0.0.1:", 17) == 0 && b[17] >= '1' && b[17] <= '9';
+    /* (part R6) the menu connects to the Hub too (BT3_RELAY_URL): a test needs both local */
+    return local_origin(SDL_getenv("BT3_BACKEND_URL"), "http://") && local_origin(SDL_getenv("BT3_RELAY_URL"), "ws://");
 }
 
 int Port_OnlineProfile_TestScript(char *out, int max) {

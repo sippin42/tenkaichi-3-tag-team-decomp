@@ -51,13 +51,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # settings' names; see RAW_SHOWN for the one exception).
 NOT_SHOWN = {"Port_Setting", "Port_SettingSave", "Port_SettingText", "Port_SettingTextSave", "strncmp", "strcmp",
              "getenv", "fopen", "fprintf", "printf", "Port_LagMark", "SDL_SetClipboardText", "Ps_CopyRaw",
-             "Port_ViewEnv", "Port_HeapCheck", "PortA11y_Say"}
+             "Port_ViewEnv", "Port_HeapCheck", "PortA11y_Say",
+             "Port_OnlineProfile_TestSay"}  # (part R6: the online menu's test lines, never shown)
 # Ps_CopyRaw into these buffers IS shown, translated where it is drawn (port_ttmenu.c PortTt_JoinShown: the line with
 # 0 in the player's number's place is looked up, and the number put in place of its first 0).
 RAW_SHOWN = {"sTtJoinText": ("the notice when a player joins or leaves the Tag Team team select (the first 0 is "
                              "replaced by the player's number: keep one 0)", ["0"])}
 # Tables whose strings are not words.
-NOT_SHOWN_TABLES = {"sTbKeys", "sTbNameKeys", "sTbAddrKeys", "sTbRegionArea"}
+NOT_SHOWN_TABLES = {"sTbKeys", "sTbNameKeys", "sTbAddrKeys", "sTbRegionArea", "kOmKeys"}  # (part R6: kOmKeys, the Invite keyboard's rows)
 # Where a line is shown, for the translator's note (the function it is in).
 NOTES = {
     "Tb_Help": "talk box at the foot of the screen (two lines at most)",
