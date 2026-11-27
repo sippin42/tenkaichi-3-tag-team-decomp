@@ -12,20 +12,23 @@
 #include <stdlib.h>
 unsigned gPortVBlanks;
 static const char *gData;
-long Port_GameFileSize(int id) {
+long Port_FileSize(const char *rel) {
     char p[600]; FILE *f; long s;
-    snprintf(p, sizeof(p), "%s/pzs3us1/%05d.bin", gData, id - 1);
+    snprintf(p, sizeof(p), "%s/%s", gData, rel);
     if ((f = fopen(p, "rb")) == NULL) return -1;
     fseek(f, 0, SEEK_END); s = ftell(f); fclose(f); return s;
 }
-int Port_GameFileReadAt(int id, long offset, void *buf, int bytes) {
-    char p[600]; FILE *f; int got;
-    snprintf(p, sizeof(p), "%s/pzs3us1/%05d.bin", gData, id - 1);
+size_t Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes) {
+    char p[600]; FILE *f; size_t got;
+    snprintf(p, sizeof(p), "%s/%s", gData, rel);
     if ((f = fopen(p, "rb")) == NULL) return 0;
-    fseek(f, offset, SEEK_SET); got = (int)fread(buf, 1, (size_t)bytes, f); fclose(f); return got;
+    fseek(f, offset, SEEK_SET); got = fread(buf, 1, bytes, f); fclose(f); return got;
 }
 extern int Port_Skin_ToolRun(const char *in, const char *outPath, const char *repPath, int chara, int costume, int damaged);
 int main(int argc, char **argv) {
     gData = argv[1];
     return Port_Skin_ToolRun(argv[2], argv[3], argv[4], argc > 5 ? atoi(argv[5]) : -1, argc > 6 ? atoi(argv[6]) : 0, argc > 7 ? atoi(argv[7]) : 0);
 }
+/* (plat_skin.c's own reads, for Port_Skin_Check: not used by the tool) */
+long Port_GameFileSize(int id) { char r[32]; snprintf(r, sizeof(r), "pzs3us1/%05d.bin", id - 1); return Port_FileSize(r); }
+int Port_GameFileReadAt(int id, long offset, void *buf, int bytes) { char r[32]; snprintf(r, sizeof(r), "pzs3us1/%05d.bin", id - 1); return (int)Port_FileReadAt(r, offset, buf, (size_t)bytes); }

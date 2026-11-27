@@ -47,8 +47,8 @@
 #include <sys/stat.h>
 #endif
 
-extern long Port_GameFileSize(int id); /* plat_file.c: the game's own file (the disc's, or mods/) */
-extern int Port_GameFileReadAt(int id, long offset, void *buf, int bytes);
+extern long Port_FileSize(const char *rel); /* plat_fcache.c: the file the game would read (the disc's, or mods/) */
+extern size_t Port_FileReadAt(const char *rel, long offset, void *buf, size_t bytes);
 extern void Sign_Sha256(const uint8_t *msg, size_t len, uint8_t out[32]); /* gs/net_sign.c */
 
 enum { MODEL_MAX = 0xCE000, FILES_MAX = 256, SLOTS_MAX = 64, MATS_MAX = 64, BATCH_MAX = 4096 };
@@ -971,13 +971,16 @@ static int slot_equals(Model *m, int k, const Img *im) {
     return 1;
 }
 static int read_model(int id, uint8_t **d, size_t *n) {
-    long s = Port_GameFileSize(id);
+    char rel[32];
+    long s;
+    snprintf(rel, sizeof(rel), "pzs3us1/%05d.bin", id - 1); /* (the character models: partition 1; the tool runs before the game has named its partitions) */
+    s = Port_FileSize(rel);
     *d = NULL;
     *n = 0;
     if (s < 0x80 || s > MODEL_MAX || (*d = malloc((size_t)s)) == NULL) {
         return 0;
     }
-    if (Port_GameFileReadAt(id, 0, *d, (int)s) != (int)s) {
+    if (Port_FileReadAt(rel, 0, *d, (size_t)s) != (size_t)s) {
         free(*d);
         *d = NULL;
         return 0;
