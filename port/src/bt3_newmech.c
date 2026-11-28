@@ -153,7 +153,9 @@ void Bt3NewMech_BeginFight(void) {
         {   /* (part 105) a CPU's own clash assist: its own setting `assist_cpu` (default on; the players' assist itself is
                not an option, ROADMAP); BT3_ASSIST_CPU=0/1 overrides; online off (no CPUs there) */
             const char *aenv = getenv("BT3_ASSIST_CPU");
-            if (Port_NetSession() || Port_NetActive() || !Bt3TagTeam_Enabled()) {
+            if (Port_NetSessionRule(11) >= 0 && Bt3TagTeam_Enabled()) {
+                sAssistCpu = Port_NetSessionRule(11); /* (part lobbyfull) a session of 4: the room's rule (0 in every other session, as before) */
+            } else if (Port_NetSession() || Port_NetActive() || !Bt3TagTeam_Enabled()) {
                 sAssistCpu = 0;
             } else if (aenv != 0 && aenv[0] != '\0') {
                 sAssistCpu = atoi(aenv) != 0;

@@ -674,6 +674,8 @@ static struct {
    pend, formPick, the members) is written from it, and the state hash covers only the shared state (END included). Without
    the session nothing of this runs: the local test (BT3_SEL_PAR alone) is part 189's. */
 extern int Port_NetMeshCopies(void), Port_NetMe(void); /* port/src/gs/net.c */
+extern int Port_NetSlotKind(int g), Port_NetLobbyHostSlot(void); /* (part lobbyfull) gs/net.c: a code lobby's CPU / empty places */
+static s32 sTsParDrv = -1; /* (part lobbyfull) the slot the host's pad drives this frame (TeamSel_PortParInput) */
 extern s32 gPortSeSilent;                              /* src/sys/snd.c */
 static struct {
     s32 on;
@@ -1026,6 +1028,22 @@ static void TeamSel_PortV1Init(void) {
             extern int Port_NetSession(void), Port_NetSessionRule(int which); /* port/src/gs/net.c */
             sTsPar.net = 1;
             sTsPar.me = sTsV1.me;
+            {   /* (part lobbyfull) a code lobby with CPU / empty places: an empty place is confirmed with nobody from the start
+                   (its side ends with one member); the CPUs' level is the room's (the battle reads the save's CPU strength,
+                   rule[1]: the session's own save, the same on every copy) */
+                extern int Port_NetSlotKind(int g), Port_NetLobbyCpuLevel(void);
+                for (k = 0; k < TS_V1_QUADS; k++) {
+                    if (Port_NetSlotKind(k) == 2) {
+                        sTsPar.st[k] = TS_PAR_DONE;
+                        TS_PAR_M(k).chara = -1;
+                    }
+                }
+                if (Port_NetLobbyCpuLevel() >= 0) {
+                    gSaveData->rule[1] = Port_NetLobbyCpuLevel();
+                }
+                printf("bt3: selpar: places %d %d %d %d (0 a player, 1 a CPU the host chooses, 2 nobody); CPU level %d%c", (int)Port_NetSlotKind(0),
+                       (int)Port_NetSlotKind(1), (int)Port_NetSlotKind(2), (int)Port_NetSlotKind(3), (int)Port_NetLobbyCpuLevel(), 10);
+            }
             if (Port_NetSession() && Port_NetSessionRule(10) > 0) { /* (part 294b) the select's clock, when switched on */
                 sTsClk.on = 1;
                 sTsClk.total = Port_NetSessionRule(10) * 60;
@@ -1558,8 +1576,17 @@ static void TeamSel_PortParDraw(void) {
     for (q = 0; q < TS_V1_QUADS; q++) {
         s32 m = q >> 1;
         f32 yt = (f32)(TS_V1_TOP + m * TS_V1_QH + m * TS_V1_LINE_B);
+        if (sTsPar.net && Port_NetSlotKind(q) == 2) { /* (part lobbyfull) a lobby's empty place: no fighter there */
+            PortTt_SelParText((q & 1) ? 256.0f + 64.0f : 256.0f - 64.0f, yt + (f32)TS_V1_QH * 0.5f, "No fighter", 0.8f, 0.7f);
+            continue;
+        }
         if (sTsPar.st[q] == TS_PAR_DONE) {
             PortTt_SelParText((q & 1) ? 256.0f + 64.0f : 256.0f - 64.0f, yt + (f32)TS_V1_QH - 24.0f, "Ready", 0.8f, 1.0f);
+        }
+        if (sTsPar.net && Port_NetSlotKind(q) == 1) { /* (part lobbyfull) a lobby's CPU: the host picks it, after his own */
+            const char *s = sTsPar.st[q] == TS_PAR_DONE ? "CPU"
+                          : sTsPar.me == Port_NetLobbyHostSlot() && sTsParDrv == q ? "CPU: you choose it" : "CPU (the leader chooses)";
+            PortTt_SelParText((q & 1) ? 256.0f + 64.0f : 256.0f - 64.0f, yt + (f32)TS_V1_QH - 44.0f, s, 0.7f, 1.0f);
         }
     }
 }
@@ -2903,8 +2930,45 @@ static Pad *TeamSel_PortPad(s32 i) {
 /* The pad that drives slot q. Testing: pad q (controller q + 1: 1 / 2 the leaders of team A / B, 3 / 4 their partners,
    as the Tag Team fights number them). Online it will be: the local player's slot his pad, the other 3 slots the
    buttons the network brings (nothing else here changes). */
+/* (part lobbyfull) In a code lobby with CPU places the HOST chooses the CPUs (the owner, 2026-11-28): the host's pad drives,
+   in turn, its own slot and then each CPU slot (lowest first): the first of them not confirmed yet, or the last one once all
+   are (so that its cancel undoes the last confirmation). Cancel on a CPU's grid goes back to the one before it (undoing
+   its confirmation). The pads are the network's, the same on every copy: game state, as any press. */
+static s32 TeamSel_PortParDriver(s32 *prev) {
+    s32 seq[TS_V1_QUADS], n = 0, q, host = Port_NetLobbyHostSlot();
+    if (host < 0) {
+        return -1;
+    }
+    seq[n++] = host;
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        if (Port_NetSlotKind(q) == 1) {
+            seq[n++] = q;
+        }
+    }
+    if (n == 1) {
+        return -1; /* (no CPU: every slot its own pad, as before) */
+    }
+    for (q = 0; q < n - 1 && sTsPar.st[seq[q]] == TS_PAR_DONE; q++) {
+    }
+    if (prev != NULL) {
+        *prev = q > 0 ? seq[q - 1] : -1;
+    }
+    return seq[q];
+}
+
+static s32 sTsMapPeople = 4; /* (drawing only: the players who vote for the map) */
+extern char *strstr(const char *s, const char *find);
 static Pad *TeamSel_PortParPad(s32 q) {
-    return PAD_AT(q);
+    static Pad none; /* (nothing pressed) */
+    s32 drv;
+    if (!sTsPar.net || (Port_NetSlotKind(q) != 1 && q != Port_NetLobbyHostSlot())) {
+        return PAD_AT(q);
+    }
+    drv = sTsParDrv;
+    if (drv < 0) {
+        return PAD_AT(q);
+    }
+    return drv == q ? PAD_AT(Port_NetLobbyHostSlot()) : &none;
 }
 
 /* ---- (part 215) View 2 in the select (the notes are over sTsV2) ---- */
@@ -3370,6 +3434,15 @@ static void TeamSel_PortParSlot(s32 q) {
                 sTsPar.vdir[q] = 1;
                 Snd_PlaySe(2, 1);
             }
+        } else if ((prs & 0x400) && sTsPar.net && Port_NetSlotKind(q) == 1) { /* (part lobbyfull) cancel on a CPU's grid: back to
+                                                                                  the slot the host chose before it */
+            s32 prev = -1;
+            if (TeamSel_PortParDriver(&prev) == q && prev >= 0 && sTsPar.st[prev] == TS_PAR_DONE) {
+                TS_PAR_M(prev).chara = -1;
+                sTsPar.st[prev] = TS_PAR_END;
+                Snd_PlaySe(1, 2);
+                TeamSel_PortParTrace(prev, "confirmation undone (the host went back from a CPU)");
+            }
         } else if (prs & 0x200) {
             if (cell->id == TS_RANDOM || cell->id == TS_CUSTOM) {
                 Snd_PlaySe(1, 7);
@@ -3555,6 +3628,7 @@ static void TeamSel_PortParInput(void) {
     if (sTsClk.on && TeamSel_PortClkOver()) {
         return; /* (part 294b) the time is up */
     }
+    sTsParDrv = sTsPar.net ? TeamSel_PortParDriver(NULL) : -1; /* (part lobbyfull: one press drives one slot) */
     for (q = 0; q < TS_V1_QUADS; q++) {
         s32 silent = gPortSeSilent;
         if (sTsPar.net && q != sTsPar.me) {
@@ -3581,7 +3655,7 @@ static void TeamSel_PortParInput(void) {
         return;
     }
     for (s = 0; s < TEAMSEL_SIDES; s++) {
-        gTeamSel->side[s]->memberCount = 2;
+        gTeamSel->side[s]->memberCount = sTsPar.net && Port_NetSlotKind(s + 2) == 2 ? 1 : 2; /* (part lobbyfull: an empty partner place) */
         gTeamSel->side[s]->state = TEAMSEL_ST_DONE;
         for (k = 0; k < TS_COLS; k++) {
             TeamSel_PortParChip(s, k, 0);
@@ -3637,7 +3711,7 @@ static void TeamSel_PortParInput(void) {
                 sTsMap.stage[q] = stage;
                 sTsMap.bgmCursor[q] = bgm;
                 sTsMap.bgm[q] = bgm;
-                sTsMap.state[q] = TS_MAP_GRID;
+                sTsMap.state[q] = Port_NetSlotKind(q) > 0 ? TS_MAP_VOTED : TS_MAP_GRID; /* (part lobbyfull: no vote from a CPU / empty place) */
             }
             printf("bt3: mapvote: frame %d: each player chooses his own map and music (my slot %d); cursor on stage %d, music %d; "
                    "vote %d, backs %d %d %d %d%c", (int)sTsPar.frame, (int)sTsPar.me, (int)stage, (int)gTeamSel->bgmIds[bgm],
@@ -3699,11 +3773,14 @@ static void TeamSel_PortMapTrace(s32 q, const char *what) {
 /* Slot q's pad on its own map / music select: the game's steps of TeamSel_Input (pad 0's there) on the slot's own cursor;
    the movie, the picture and the preview music only for my slot. (part 294) 1 = the slot goes back to the characters. */
 static s32 TeamSel_PortMapSlot(s32 q) {
-    Pad *pad = TeamSel_PortParPad(q);
+    Pad *pad = PAD_AT(q); /* (part lobbyfull: each player's own pad, never the CPUs' driver of the characters) */
     s32 mine = q == sTsPar.me;
     s32 *ids = gTeamSel->stageIds;
     s32 back = 0;
 
+    if (Port_NetSlotKind(q) > 0) {
+        return 0; /* (part lobbyfull) a CPU / empty place does not vote (it is counted as voted, with no vote) */
+    }
     switch (sTsMap.state[q]) {
     case TS_MAP_GRID:
         if ((pad->gameRepeat & 1) || (pad->gameRepeat & 2)) {
@@ -3910,6 +3987,9 @@ static s32 TeamSel_PortMapPick(const s32 *v, s32 *votes, s32 *tied) {
     s32 n = 0, k, j, best = 0, t = 0;
 
     for (k = 0; k < TS_V1_QUADS; k++) {
+        if (Port_NetSlotKind(k) > 0) {
+            continue; /* (part lobbyfull) a CPU / empty place has no vote */
+        }
         for (j = 0; j < n && opt[j] != v[k]; j++) {
         }
         if (j < n) {
@@ -4132,8 +4212,15 @@ static void TeamSel_PortMapDraw(void) {
     if (!sTsMap.on || !(gTeamSel->flags & TEAMSEL_STAGE) || (gTeamSel->flags & TEAMSEL_LEAVING) || sTsPar.me < 0) {
         return;
     }
-    for (q = 0; q < TS_V1_QUADS; q++) {
-        n += sTsMap.state[q] == TS_MAP_VOTED;
+    {   /* (part lobbyfull) only the players' votes: "n / <players>" (a CPU / empty place has none) */
+        s32 people = 0;
+        for (q = 0; q < TS_V1_QUADS; q++) {
+            if (Port_NetSlotKind(q) <= 0) {
+                people++;
+                n += sTsMap.state[q] == TS_MAP_VOTED;
+            }
+        }
+        sTsMapPeople = people;
     }
     if (sTsMap.show > 0) {
         tmpl = sTsMap.stageTied > 1 ? "Tie: drawn among the most voted" : "Most voted map (%d votes)";
@@ -4144,6 +4231,12 @@ static void TeamSel_PortMapDraw(void) {
     } else {
         tmpl = sTsMap.state[sTsPar.me] == TS_MAP_VOTED ? "Vote cast  -  %d / 4 voted" : "Vote for a map  -  %d / 4 voted";
         sprintf(line, Port_TrLine(tmpl, tr, sizeof(tr)) ? tr : tmpl, (int)n);
+        if (sTsMapPeople != 4) { /* (part lobbyfull) the line's "/ 4" (the translated line keeps it as well) */
+            char *four = strstr(line, "/ 4");
+            if (four != NULL) {
+                four[2] = (char)('0' + sTsMapPeople);
+            }
+        }
     }
     Port_MenuPage(3);
     PortTt_SelParText(256.0f, TS_MAP_TEXT_MID, line, 0.7f, 1.0f);

@@ -107,6 +107,12 @@ static s32 ne_leave(s32 pick) {
     return pick == NE_SEARCH || pick == NE_BACK || pick == NE_GONE;
 }
 
+/* (part lobbyfull) Slot k is a code lobby's CPU / empty place: nobody chooses there (it neither stays nor leaves). */
+extern int Port_NetSlotKind(int g);
+static s32 ne_absent(s32 k) {
+    return !ne_demo() && Port_NetSlotKind(k) > 0;
+}
+
 /* (part 294b) The match's cap of fights is reached: only Back to Online Menu is offered. */
 static s32 ne_capped(void) {
     s32 cap = Port_NetSessionRule(9);
@@ -134,7 +140,7 @@ static s32 ne_stays(void) {
         return 0;
     }
     for (k = 0; k < NE_SLOTS; k++) {
-        if (ne_leave(sNE.pick[k])) {
+        if (ne_leave(sNE.pick[k]) && !ne_absent(k)) {
             return 0;
         }
     }
@@ -170,7 +176,8 @@ static struct {
     s32 cpuFrame[NE_SLOTS];   /* the fight frame the CPU took slot k's fighter (0: never) */
     s32 forfeitTeam;          /* the team that lost because both its players left (0 / 1), -1 none */
     s32 forfeitFrame;
-} sNL = {{0, 0, 0, 0}, -1, 0};
+    s32 lobbyFade;            /* (part lobbyfull) the fight frame a code lobby's player left (the fade began), 0 none */
+} sNL = {{0, 0, 0, 0}, -1, 0, 0};
 /* (the log lines only: said once each, also from a blank run again; host memory, never the game's state) */
 static s32 sNlSaid[NE_SLOTS + 1] __attribute__((section(".porthst")));
 
@@ -192,6 +199,32 @@ void PortNetEnd_FightFrame(void) {
         char *e = getenv("BT3_NET_LEAVE_FRAME");
         if (e != 0 && BtlChar_GetFrame() >= atoi(e)) {
             Port_NetSessionLeave(2);
+        }
+    }
+    {   /* (part lobbyfull) A CODE LOBBY: a player who leaves = everybody back to the lobby with a fade (ONLINE_DECISIONS.md, 13
+           and 2026-11-25: "si se va un jugador, se vuelve a la lobby con un fade"), not the CPU of ranked / quick match. The
+           gone pad is the same input on every copy: the fade (the battle's own, slot 2) starts at the same fight frame on all
+           of them; ~1 s later each copy leaves the session (Back to Online Menu), so everybody is back at Lobby. */
+        extern int Port_NetLobbySession(void);
+        extern void Fade_Start(s32 idx, s32 dir, f32 seconds);
+        if (Port_NetLobbySession()) {
+            s32 k, gone = -1;
+            for (k = 0; k < NE_SLOTS; k++) {
+                if (!ne_absent(k) && ne_gone(k)) {
+                    gone = k;
+                }
+            }
+            if (gone >= 0 && sNL.lobbyFade == 0) {
+                sNL.lobbyFade = BtlChar_GetFrame() > 0 ? BtlChar_GetFrame() : 1;
+                Fade_Start(2, 0 /* FADE_OUT */, 1.0f);
+                if (!gPortResim) {
+                    printf("bt3: netleave: fight frame %d: slot %d left the lobby's fight: fade, then everybody back to the lobby%c", (int)BtlChar_GetFrame(),
+                           (int)gone, 10);
+                }
+            }
+            if (sNL.lobbyFade != 0 && BtlChar_GetFrame() - sNL.lobbyFade >= 36) {
+                Port_NetSessionLeave(2);
+            }
         }
     }
     for (f = 0; f < BtlChar_GetCount() && f < NE_SLOTS; f++) {
@@ -216,7 +249,8 @@ void PortNetEnd_FightFrame(void) {
 /* The winner's result flag (BTL_RESULT_WIN_P1 / P2) when every player of one team has left, else 0. */
 s32 PortNetEnd_ForfeitWinner(void) {
     s32 t, f, players[2] = {0, 0}, gone[2] = {0, 0};
-    if (Port_NetMeshCopies() != NE_SLOTS) {
+    extern int Port_NetLobbySession(void);
+    if (Port_NetMeshCopies() != NE_SLOTS || Port_NetLobbySession()) { /* (part lobbyfull: a lobby goes back to the lobby instead) */
         return 0;
     }
     for (f = 0; f < BtlChar_GetCount() && f < NE_SLOTS; f++) {
@@ -344,7 +378,7 @@ s32 PortNetEnd_Frame(void) {
     silent = gPortSeSilent;
     for (k = 0; k < NE_SLOTS; k++) {
         Pad *p = PAD_AT(k);
-        u32 press = p->gamePressed;
+        u32 press = ne_absent(k) ? 0 : p->gamePressed; /* (part lobbyfull) */
         /* (part 256) the game's menu sounds, asked for on the four copies alike (bank 1: 0 cursor, as the battle menu's
            BtlMenu_Update; 1 accept, as PauseMenu_Update's picked item; 2 a choice undone, as the select's "confirmation
            undone"); heard only for this copy's player: the others' with no volume, as the select of the session does */
@@ -389,7 +423,7 @@ s32 PortNetEnd_Frame(void) {
     sNE.frames++;
     if (sNE.frames >= NE_SECONDS * NE_FRAMES_PER_SECOND) { /* time: whoever has not left leaves for the online menu */
         for (k = 0; k < NE_SLOTS; k++) {
-            if (!ne_leave(sNE.pick[k])) {
+            if (!ne_leave(sNE.pick[k]) && !ne_absent(k)) {
                 sNE.pick[k] = NE_BACK;
             }
         }
@@ -409,6 +443,9 @@ s32 PortNetEnd_Frame(void) {
     all = 1;
     anySelect = 0;
     for (k = 0; k < NE_SLOTS; k++) {
+        if (ne_absent(k)) {
+            continue; /* (part lobbyfull) nobody chooses for a CPU / empty place */
+        }
         all &= sNE.pick[k] == NE_REMATCH || sNE.pick[k] == NE_SELECT;
         anySelect |= sNE.pick[k] == NE_SELECT;
     }
@@ -612,7 +649,7 @@ static void aw_compute(void) {
     for (k = 0; k < NE_SLOTS; k++) {
         if (Bt3MatchStats_Fighter(k, &team, &c0, &cpu)) {
             sAw.slot[n] = k;
-            sAw.left[n] = ne_gone(k) || cpu > 0;
+            sAw.left[n] = ne_gone(k) || cpu > 0 || ne_absent(k); /* (part lobbyfull: a lobby's CPU gets no awards) */
             pl[n].slot = k;
             pl[n].left = sAw.left[n];
             n++;

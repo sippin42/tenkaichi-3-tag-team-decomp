@@ -30,6 +30,11 @@ typedef struct { /* (no pointers: the game's code reads it) */
     int end;          /* R4END_* */
     char endWord[48];
     unsigned endSlots;
+    /* (part lobbyfull) the host's room as the others see it (its "room" message): rules word, places ('-' a player's, 'C',
+       'E') and teams per slot of the meeting point, CPU level; roomOn 0 = none told yet */
+    int roomOn, roomGen, roomLv;
+    unsigned roomRules;
+    char roomFree[8], roomTeams[8];
 } Relay4MenuView;
 /* Opens a lobby: create (1) or join `code` (0). 1 opened (Relay4_MenuView follows it), 0 busy (the last one is still
    closing: ask again in a moment), -1 refused (the view says why). The token is the player's own sign-in (or a test
@@ -52,6 +57,11 @@ void Relay4_MenuNote(int kind, const char *word, unsigned gameSlots);
 /* (part Lobby) As Relay4_MenuOpen, but a player who joins holds his "ready" until Relay4_MenuReady (1 = taken). */
 int Relay4_MenuOpenHeld(int create, const char *code);
 int Relay4_MenuReady(void);
+/* (part lobbyfull) The host starts with its room: free = 4 letters H (a player) / C (a CPU) / E (empty) per slot of the
+   meeting point, the rules word (gs/net.c's session configuration, low 24 bits), the CPUs' level 0..4. */
+int Relay4_MenuStartLobby(const char *teams, const char *free, unsigned rules, int lv);
+/* (part lobbyfull) The host shows the others its room (free: '-' for a player's place, C, E). */
+void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv);
 int Relay4_MenuTestLocal(void); /* (testing) the meeting point local and STUN off */
 int Relay4_MenuTestCode(char *out, int max); /* (part 297, testing) a code to join from BT3_P297_AUTO_CODE / _CODEFILE */
 

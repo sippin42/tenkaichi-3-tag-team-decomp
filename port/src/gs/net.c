@@ -2461,6 +2461,40 @@ static const uint8_t kGonePad[PAD] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80, 0, 0, 
    the fights' results go to the meeting point from bt3_matchstats.c. Without BT3_LOBBY nothing of this runs. */
 static int sRelay4;
 
+/* (part lobbyfull) A CODE LOBBY WITH CPU / EMPTY PLACES (PARTE_lobbyfull.md): the mesh keeps its 4 slots of the game, but a
+   slot nobody plays (a CPU, or no fighter at all) has NO copy: every copy gives it the idle pad on every blank, known well
+   ahead (never waited for, never guessed, never rolled back), sends it nothing and compares nothing with it. Which slot is
+   which comes from the host's room in the meeting point's "start" (gs/net_relay4.c Relay4_GameKinds), the same on every
+   copy; the game reads it (Port_NetSlotKind): a CPU slot is the game's CPU with its AI from the fight's first frame, an empty
+   one has no fighter (src/menu/port_ttmenu.c, menu_e_b.c). Testing without the meeting point: BT3_NET_KINDS=<4 letters H
+   / C / E> on every copy of a loopback session (BT3_NET_PEERS=4 + BT3_NET_PORT_BASE; only the H slots' copies run). Without
+   it, and in every other session: "HHHH", nothing of this runs (the bytes and the code paths as before). */
+static unsigned sMAbsent;        /* the game slots without a copy (bit k = slot k) */
+static char sMKind[5] = "HHHH";  /* each game slot: H a player's copy, C a CPU, E no fighter */
+static int sLobbyLv = -1;        /* the code lobby's CPU level 0..4 (-1: not a code lobby with its room) */
+static int sLobbyHost;           /* the game's slot of the lobby's host (it chooses the CPUs' characters) */
+
+/* For the select: the game's slot of the lobby's host, -1 outside a code lobby with its room. */
+int Port_NetLobbyHostSlot(void) {
+    return Port_NetMeshCopies() == MESH_MAX && sLobbyLv >= 0 ? sLobbyHost : -1;
+}
+
+/* For the game: 0 a player's slot, 1 a CPU slot, 2 no fighter; -1 outside a session of 4. */
+int Port_NetSlotKind(int g) {
+    if (Port_NetMeshCopies() != MESH_MAX || g < 0 || g >= MESH_MAX) {
+        return -1;
+    }
+    return sMKind[g] == 'C' ? 1 : sMKind[g] == 'E' ? 2 : 0;
+}
+/* The code lobby's CPU level (0..4, the game's Very Weak .. Very Strong), -1 when it is not a lobby with its room. */
+int Port_NetLobbyCpuLevel(void) {
+    return Port_NetMeshCopies() == MESH_MAX ? sLobbyLv : -1;
+}
+/* 1 in a code lobby's session that has its room (the room's rules; a player who leaves = back to the lobby for everyone) */
+int Port_NetLobbySession(void) {
+    return Port_NetMeshCopies() == MESH_MAX && sLobbyLv >= 0;
+}
+
 /* (part 297) THE SESSION OF 4 BEGUN FROM THE ONLINE MENU (src/menu/port_online.c and gs/net_relay4.c's menu lobby), in
    the same run: gs/state.c keeps the menu's state and puts the game back to its first blank (as Tenkaichi Budokai
    Online's session of 2 copies does), and the mesh then runs in the session mode exactly as with the environment (the
@@ -2494,6 +2528,9 @@ int Port_NetMeshCopies(void) {
 }
 
 static void mesh_raw(int to, const void *buf, int n) {
+    if (sMAbsent & 1u << to) {
+        return; /* (part lobbyfull) a CPU / empty slot: no copy there */
+    }
     if (sendto(sSock, (const char *)buf, n, 0, (const struct sockaddr *)&sMeshAddr[to], sizeof(sMeshAddr[to])) != n) {
         sStatErr++;
     }
@@ -2553,7 +2590,8 @@ int Port_NetMeshTestLine(int to, const void *buf, int n, const struct sockaddr_i
    2026-11-25): New mechanics on, revive on, fusion on (30 s, buffs on), 2 vs 1 buffs on, 360 s; the speed (114 %) is the
    rules word's. A lobby will set it later (Port_NetSessionCfgSet); BT3_NET_RULES=<hex word> on slot 0 (testing) another,
    BT3_NET_RANKED=1 a ranked series, BT3_NET_SERIES=<n> fights of the series already played (testing the cap).
-     bit 0 New mechanics   bit 1 revive   bit 2 fusion   bits 4..5 fusion time (0: 30 s, 1: 60 s, 2: none)
+     bit 0 New mechanics   bit 1 revive   bit 2 fusion   bit 3 CPU assists clashes (part lobbyfull; 0 off as before)
+     bits 4..5 fusion time (0: 30 s, 1: 60 s, 2: none)
      bit 6 fusion buffs    bit 7 2 vs 1 buffs            bits 8..11 time (0..4: 180, 240, 360, 480, none)
      bit 12 ranked         bits 16..19 fights of the series played before this session's first   bits 24..31 SESSCFG_MARK
    (part 294b) bits 13..15 the character select's clock (0 OFF, the default; 7 = 45 s, the online rule; 1..6 = 5..30 s,
@@ -2594,6 +2632,7 @@ int Port_NetSessionRule(int which) {
     case 8: return (int)(c >> 16 & 15u);
     case 9: return (int)(c >> 20 & 15u); /* (part 294b) the cap of fights, 0 none */
     case 10: return (c >> 13 & 7u) == 7u ? 45 : (int)(c >> 13 & 7u) * 5; /* (part 294b) the select clock's seconds, 0 off */
+    case 11: return (int)(c >> 3 & 1u); /* (part lobbyfull) bit 3: "CPU assists clashes" (0 = off, as every session before) */
     default: return -1;
     }
 }
@@ -2852,6 +2891,13 @@ static int mesh_receive(void) {
         }
     }
     for (j = 0; j < MESH_MAX; j++) { /* (part 237) a gone slot: its "gone" pad, a good way ahead of the present */
+        if (sMAbsent & 1u << j) { /* (part lobbyfull) a CPU / empty slot: the idle pad, as far ahead */
+            while (sMHave[j] < sTick + 1024u) {
+                memcpy(sMIn[j][sMHave[j] % RING], kIdle, PAD);
+                sMHave[j]++;
+            }
+            continue;
+        }
         if (j != sMe && sMGone[j] != 0 && sMHave[j] >= sMGone[j]) {
             while (sMHave[j] < sTick + 1024u) {
                 memcpy(sMIn[j][sMHave[j] % RING], kGonePad, PAD);
@@ -3240,6 +3286,55 @@ static void mesh_start(void) {
                 clk = 7; /* (part R4) the online rule, 45 s, in the matchmaker's sessions (ranked: see MM_CLOCK_RANKED) */
             }
             sSessCfg = (sSessCfg & ~(15u << 20 | 7u << 13)) | (uint32_t)mf << 20 | (uint32_t)clk << 13;
+        }
+    }
+    {   /* (part lobbyfull) a code lobby with its room: the slots nobody plays, the room's rules and CPU level (the same on every
+           copy: the meeting point's "start"; slot 0's greeting then carries the same word to the others) */
+        unsigned rules = 0;
+        int lv = -1;
+        const char *kinds = sRelay4 ? NULL : (getenv)("BT3_NET_KINDS");
+        sMAbsent = 0;
+        SDL_strlcpy(sMKind, "HHHH", sizeof(sMKind));
+        sLobbyLv = -1;
+        sLobbyHost = 0;
+        if (sRelay4) {
+            Relay4_GameKinds(sMKind);
+            sLobbyHost = Relay4_HostGameSlot();
+            if (Relay4_LobbyCfg(&rules, &lv)) {
+                sLobbyLv = lv;
+            }
+        } else if (kinds != NULL && strlen(kinds) == 4 && strspn(kinds, "HCE") == 4 && kinds[sMe] == 'H' && kinds[0] == 'H') { /* (testing, loopback) */
+            SDL_strlcpy(sMKind, kinds, sizeof(sMKind));
+            sLobbyLv = getenv("BT3_NET_CPU_LEVEL") != NULL ? atoi(getenv("BT3_NET_CPU_LEVEL")) : 2;
+            sLobbyLv = sLobbyLv < 0 ? 0 : sLobbyLv > 4 ? 4 : sLobbyLv;
+            rules = (sSessCfg & 0xFFFFFFu) | 8u; /* (the CPUs' clash assists on, as the offline default) */
+            if (getenv("BT3_NET_RULES") != NULL) {
+                rules = (uint32_t)strtoul(getenv("BT3_NET_RULES"), NULL, 16) & 0x00FFFFFFu;
+            }
+        }
+        for (k = 0; k < MESH_MAX; k++) {
+            if (sMKind[k] != 'H') {
+                sMAbsent |= 1u << k;
+            }
+        }
+        if (sLobbyLv >= 0) {
+            /* the room's rules (fights cap and select clock off: a lobby has neither), never this player's settings */
+            sSessCfg = SESSCFG_MARK | (rules & 0x00FFFFFFu & ~(15u << 20 | 7u << 13 | 1u << 12 | 15u << 16));
+        }
+        if (sMAbsent != 0) {
+            sMeshHeard = sMeshDone = sMeshSessOk = sMAbsent; /* (nobody to greet there) */
+            for (k = 0; k < MESH_MAX; k++) {
+                if (sMAbsent & 1u << k) {
+                    sMOpts[k] = OPT_MARK; /* (the game's camera type / shake: a CPU has nobody's) */
+                    for (i = 0; i <= (uint32_t)sDelay; i++) {
+                        memcpy(sMIn[k][i], kIdle, PAD);
+                    }
+                    sMHave[k] = (uint32_t)sDelay + 1;
+                }
+            }
+            fprintf(stderr, "bt3: net4: a lobby with free places: the game's slots %c %c %c %c (H a player, C a CPU, E no fighter), CPU level %d; "
+                            "this copy is slot %d; the slots %s%s%s%shave no copy\n", sMKind[0], sMKind[1], sMKind[2], sMKind[3], sLobbyLv, sMe,
+                    sMAbsent & 1 ? "0 " : "", sMAbsent & 2 ? "1 " : "", sMAbsent & 4 ? "2 " : "", sMAbsent & 8 ? "3 " : "");
         }
     }
     if (getenv("BT3_NET_SCRIPT") != NULL) {
@@ -3698,6 +3793,11 @@ static void mesh_meet(unsigned tick) {
     int k, all;
 
     sMArr[sMe] = tick;
+    for (k = 0; k < MESH_MAX; k++) {
+        if (sMAbsent & 1u << k) {
+            sMArr[k] = tick; /* (part lobbyfull) a CPU / empty slot: nobody to meet */
+        }
+    }
     for (;;) {
         uint64_t now = SDL_GetTicksNS();
         for (all = 1, k = 0; k < MESH_MAX; k++) {
@@ -4903,9 +5003,23 @@ void Port_NetMenuTest(void) {
             Relay4_MenuLeave();
             goto failed;
         }
-        if (v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == 0xFu && (v.ready & 0xEu) == 0xEu) {
-            if (Relay4_MenuStart(teams)) {
-                fprintf(stderr, "bt3: menu lobby test: the host starts (teams %s)\n", teams);
+        {   /* (part lobbyfull, testing) BT3_TEST_MENU_FREE=<4 letters H / C / E>: the host starts once the H places have their
+               players and they are ready, the others CPU / empty; BT3_TEST_MENU_RULES=<hex word>, BT3_TEST_MENU_LV=<0..4> the
+               room's rules and CPU level (with either, also a lobby of 4 players gets them) */
+            const char *fr = SDL_getenv("BT3_TEST_MENU_FREE"), *ru = SDL_getenv("BT3_TEST_MENU_RULES"), *lv = SDL_getenv("BT3_TEST_MENU_LV");
+            unsigned want = 0xFu;
+            int k, lobby = (fr != NULL && strlen(fr) == 4 && strspn(fr, "HCE") == 4) || ru != NULL || lv != NULL;
+            if (fr != NULL && strlen(fr) == 4 && strspn(fr, "HCE") == 4) {
+                for (want = 0, k = 0; k < 4; k++) {
+                    want |= fr[k] == 'H' ? 1u << k : 0u;
+                }
+            }
+            if (v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == want && (v.ready & want & 0xEu) == (want & 0xEu)) {
+                if (lobby ? Relay4_MenuStartLobby(teams, want == 0xFu ? "HHHH" : fr, ru != NULL ? (unsigned)strtoul(ru, NULL, 16) : 0x2CFu,
+                                                  lv != NULL ? atoi(lv) : 2)
+                          : Relay4_MenuStart(teams)) {
+                    fprintf(stderr, "bt3: menu lobby test: the host starts (teams %s%s%s)\n", teams, lobby ? ", places " : "", lobby ? (want == 0xFu ? "HHHH" : fr) : "");
+                }
             }
         }
         if (v.phase == 3) {

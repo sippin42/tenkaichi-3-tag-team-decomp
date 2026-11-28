@@ -32,6 +32,11 @@ int Relay4_MaxFights(void);
 int Relay4_MmCfg(int out[8]);
 /* (part R4) A session of a matchmaker's room that the server closed (its reason noted for the menu): 1; else 0. */
 int Relay4_MmClosed(void);
+/* (part lobbyfull) A code lobby with its room: the kind of each of the game's 4 slots ('H' a player's copy, 'C' a CPU, 'E'
+   no fighter; "HHHH" in every other session), and the room's rules word / CPU level (0 = no room: before this part). */
+void Relay4_GameKinds(char out[5]);
+int Relay4_LobbyCfg(unsigned *rules, int *lv);
+int Relay4_HostGameSlot(void); /* the game's slot of the lobby's host (the meeting point's slot 0) */
 /* The connection (mesh_start, the game's thread, blocking): the lobby, the punching, the 3 links. Fills this copy's UDP
    socket (bound, non-blocking: the mesh's own from then on), the 4 slots' addresses (this copy's own: its local one)
    and this copy's slot. `fp` = the gameplay fingerprint (T_FPRINT's). Never returns on a failure: a clear line in the

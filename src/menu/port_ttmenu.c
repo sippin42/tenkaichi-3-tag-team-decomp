@@ -1282,9 +1282,16 @@ void PortTt_TeamBattle(const s32 *count, const s32 *memChara, const s32 *memCost
         {   /* (part 266) a session of 4 copies (online 2 vs 2): the four slots are always humans (ONLINE_DECISIONS.md: "online
                los 4 slots son SIEMPRE humanos"), slot f on the game's pad f (the network's input of that copy); the mode's
                table gave the partners (2 / 3) to the COM, so they fought as CPUs and their players' pads were not read */
-            extern int Port_NetMeshCopies(void);
+            extern int Port_NetMeshCopies(void), Port_NetSlotKind(int g);
             if (Port_NetMeshCopies() == 4 && f < 4 && ctrl[f] != -1) {
                 ctrl[f] = f;
+                /* (part lobbyfull) a code lobby's CPU place: the game's CPU with its AI from the first frame (an empty place
+                   has no fighter: its side's count from the select already leaves it out) */
+                if (Port_NetSlotKind(f) == 1) {
+                    ctrl[f] = 9;
+                } else if (Port_NetSlotKind(f) == 2) {
+                    ctrl[f] = -1;
+                }
             }
         }
         team[f] = ctrl[f] != -1 ? fs : -1;
