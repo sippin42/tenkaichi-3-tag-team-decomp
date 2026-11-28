@@ -184,7 +184,7 @@ int Port_NetActive(void);
 static uint32_t sOpts[2]; /* by player: 0 = not known */
 
 static uint32_t own_options(void) {
-    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
+    const char *root = (getenv)("BT3_SAVES") != NULL ? (getenv)("BT3_SAVES") : "saves"; /* (part viewfix: the C library's: a session changes it) */
     const char *carried = getenv("BT3_NET_OPTS"); /* (across the restart into the session: the save folder is the session's by then) */
     char path[600];
     unsigned char w[8];
@@ -2243,7 +2243,7 @@ int Port_NetActive(void);
    online match starts from an empty save on both sides, so both compute with the default; this choice is kept
    aside for what this copy plays (BT3_NET_VOICE=alt; snd_adx.c, snd_se.c). 1 = the second set. */
 static int own_voice_alt(void) {
-    const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
+    const char *root = (getenv)("BT3_SAVES") != NULL ? (getenv)("BT3_SAVES") : "saves"; /* (part viewfix: the C library's: a session changes it) */
     char path[600];
     unsigned char w[4];
     FILE *fp;
@@ -3062,7 +3062,10 @@ static void mesh_start(void) {
     sMe = slot != NULL ? atoi(slot) : -1;
     if (Relay4_Wanted()) {
         /* (part 289) the meeting point gives this copy's slot, its socket and the 3 others' addresses (gs/net_relay4.c) */
-        const char *s = getenv("BT3_NET_SESSION");
+        /* (part viewfix) the C library's getenv: the online menu sets and takes back BT3_NET_SESSION around each of its sessions
+           (mesh_menu_begin / Port_NetSessionEnd); this file's getenv remembers its first answer, a string Windows frees when the
+           variable is taken back: the second session of one run read freed memory and ended with "needs the session mode" */
+        const char *s = (getenv)("BT3_NET_SESSION");
         unsigned long long fp = 0;
         if (s == NULL || s[0] == '\0' || strcmp(s, "0") == 0) {
             fprintf(stderr, "bt3: relay4: BT3_LOBBY=%s with BT3_NET_PEERS=4 needs the session mode (BT3_NET_SESSION=1): copies on different machines "
@@ -3126,7 +3129,8 @@ static void mesh_start(void) {
         exit(2);
     }
     {   /* (part 277) the session mode: before the game reads its save, and before connecting */
-        const char *s = getenv("BT3_NET_SESSION");
+        /* (part viewfix: the C library's getenv, as above) */
+        const char *s = (getenv)("BT3_NET_SESSION");
         sMeshSess = s != NULL && s[0] != '\0' && strcmp(s, "0") != 0;
         if (sMeshSess) {
             mesh_sess_begin();
@@ -3154,7 +3158,7 @@ static void mesh_start(void) {
     if (sDelay > 30) { sDelay = 30; }
     /* (part 225) BT3_NET_ROLLBACK=<n> on slot 0: rollback up to n blanks for all four (the others take slot 0's from its
        greeting; theirs is not read); unset or 0: lockstep, as before. Needs gs/state.c's roll ring (the 64-bit programs). */
-    sRollMax = sMe == 0 && Port_RollCan() && getenv("BT3_NET_ROLLBACK") != NULL ? atoi(getenv("BT3_NET_ROLLBACK")) : 0;
+    sRollMax = sMe == 0 && Port_RollCan() && (getenv)("BT3_NET_ROLLBACK") != NULL ? atoi((getenv)("BT3_NET_ROLLBACK")) : 0; /* (part viewfix: the C library's, as above) */
     if (sRollMax < 0) { sRollMax = 0; }
     if (sRollMax > 30) { sRollMax = 30; }
     sChecked = sLive = 0;
