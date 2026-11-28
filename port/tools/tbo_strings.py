@@ -14,6 +14,7 @@ Where the lines come from (part kit; the game looks every one of them up by its 
 except the fixed ids and the training menu's "training/<key>" ids, which come from port/translations/port/en.json):
   - src/menu/port_tbo.c, port/src/spec_menu.c   the online menus (Tenkaichi Budokai Online) and a spectator's menu
   - src/menu/online_menu.c, online_mm.c          the online menu (Dragon Online, parts R2 / R6; R4: Quick Match, Ranked)
+  - src/menu/port_shop.c                         its Shop, Inventory and Customize pages (parts G1-G3)
   - src/menu/port_ttmenu.c                       the Tag Team menu (its rows, options, prompts, the join notices)
   - src/menu/menu_a.c                            the main menu's Tag Team item: its four lines in the message window
   - src/menu/port_trainmenu.c                    the training menu (its lines are the "training/<key>" ids)
@@ -129,6 +130,8 @@ SOURCES = [
     source("src/menu/online_mm.c", "the online menu (Dragon Online): Quick Match and Ranked", raw_shown={"t", "out"}),
     # (part Lobby: its Lobby page, a file of its own that online_menu.c includes)
     source("src/menu/online_lobby.c", "the online menu's Lobby (Dragon Online)", raw_shown={"t", "out", "text"}),
+    # (parts G1-G3: the online menu's Shop, Inventory and Customize pages; the title is Ps_CopyRaw'd into out)
+    source("src/menu/port_shop.c", "the online menu's shop (Shop, Inventory, Customize)", raw_shown={"out"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
            pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
            pending_draw="window"),

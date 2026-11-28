@@ -45,6 +45,9 @@
 #include "../../port/src/gs/net_login.h"
 #include "../../port/src/gs/online_profile.h"
 #include "../../port/src/gs/net_hub.h"
+#include "menu/port_shop.h" /* (parts G1-G3) Shop, Inventory, Customize: src/menu/port_shop.c */
+#define PORT_SHOP_GAME_SIDE
+#include "../../port/src/gs/net_shop.h"
 
 /* gs_input.c: the PC keyboard on a keyboard page (as Tenkaichi Budokai Online's keypads and the approved mock's) */
 extern void PortTbo_TextMode(int on);
@@ -89,6 +92,7 @@ extern void Port_View4SelMenuMate(s32 px, s32 pz); /* (part R6b) */
 enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and its keyboard) */
        OM_QUICK, OM_RANKED, OM_RSEARCH, OM_SEARCH, OM_FOUND, OM_ROOM, /* (part R4: online_mm.c) */
        OM_LOBBY, OM_LKEYS, OM_LROOM, OM_LGO, /* (part Lobby: online_lobby.c) */
+       OM_STORE, /* (parts G1-G3: port_shop.c's pages; integration 10: last, so the test driver's page numbers uN of R4 stay) */
        OM_PAGES };
 /* (part R4) Quick Match and Ranked connected to the matchmaker: src/menu/online_mm.c, included below (after the model) */
 static void OmMm_Title(char *out);
@@ -905,6 +909,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, kOmItem[sOmSoon], 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
+    } else if (sOmPage == OM_STORE) { /* (parts G1-G3; before R4's range below) */
+        PortShop_Title(out);
     } else if (sOmPage >= OM_LOBBY && sOmPage <= OM_LGO) { /* (part Lobby) */
         OmLb_Title(out);
     } else if (sOmPage >= OM_QUICK) { /* (part R4) */
@@ -970,6 +976,9 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
             : sOmCur[OM_INVITE] == 1 ? "{X} sends the invitation (or cancels the one waiting). He sees it at the bottom left of his screen for 60 seconds. {T} back."
                                      : "{X} leaves the group (when the leader leaves, the group ends for both). {T} back.";
         break;
+    case OM_STORE:
+        PortShop_Help(out);
+        return;
     case OM_KEYS:
         s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
         break;
@@ -1002,6 +1011,12 @@ static void Om_HubEnter(const PortLoginStatus *st) {
         OmMm_Enter(c);
     } else if (c == OM_ROW_LOBBY) { /* (part Lobby) */
         OmLb_Enter();
+    } else if (c >= 5 && c <= 7) { /* (parts G1-G3) Customize, Shop, Inventory */
+        PortOnlineProfile pr;
+        Port_OnlineProfile_Get(&pr);
+        PortShop_Open(c == 5 ? PORT_SHOP_CUSTOMIZE : c == 6 ? PORT_SHOP_SHOP : PORT_SHOP_INVENTORY, pr.state == PORT_OPROF_READY ? pr.favChara : -1);
+        sOmPage = OM_STORE;
+        Snd_PlaySe(1, 1);
     } else {
         sOmSoon = c;
         sOmPage = OM_SOON;
@@ -1682,7 +1697,7 @@ static s32 Om_MateShown(void) {
    first page (`show`) and once the viewer shows HIS model; otherwise (another page, out of the group, no favourite,
    another partner's model still there while his loads) he is moved far off to the side, out of the picture: no restart
    of the viewer (my model and the map stay), and a full page's window never has him sticking out at its side. */
-static void Om_ViewFrame(Pad *pad, s32 fav, s32 map, s32 mate, s32 show) {
+static void Om_ViewFrame(Pad *pad, s32 fav, s32 look, s32 map, s32 mate, s32 show) {
     if (sOmView && sOmShowing >= 0 && fav < 0) {
         Port_View4SelEnd(1);
         Om_ViewStart();
@@ -1696,7 +1711,7 @@ static void Om_ViewFrame(Pad *pad, s32 fav, s32 map, s32 mate, s32 show) {
     }
     Port_View4SelMap(map);
     if (fav >= 0) {
-        Port_View4SelWant(1, fav, 0);
+        Port_View4SelWant(1, fav, look); /* (parts G1-G3: Customize's costume) */
     }
     if (mate >= 0) {
         Port_View4SelWant(3, mate, 0);
@@ -1772,7 +1787,8 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     }
     if (sOmScrUntil >= 0) {
         s32 u = sOmScrUntil, done, cap = u >= 200 ? 9000 : 3600;
-        done = u >= 700 ? sOmPage == u - 700 /* (part R4) uN: the page N */
+        done = u == 690 ? !PortShop_Busy() /* (parts G1-G3) W (integration 10: 690, as 700 + N is R4's uN) */
+             : u >= 700 ? sOmPage == u - 700 /* (part R4) uN: the page N */
              : u == 600 ? Om_MateShown() /* (part R6b) k */
              : u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
                            (pr->state == PORT_OPROF_READY && (pr->favChara < 0 || Port_View4SelShown(1, NULL, NULL) == pr->favChara)))
@@ -1804,7 +1820,45 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         sOmScrWait = Om_ScrNum();
         break;
     case 'c':
+        if (sOmPage == OM_STORE) { /* (parts G1-G3) the shop's page's own cursor */
+            PortShop_ScriptCursor(Om_ScrNum());
+            break;
+        }
         sOmCur[sOmPage] = Om_ScrNum() % (sOmPage == OM_INVITE ? OM_INVITE_ROWS : OmMm_Rows(sOmPage) > 0 ? OmMm_Rows(sOmPage) : OM_ROWS);
+        break;
+    case 'L': /* (parts G1-G3) Left, Right, Up, Down, Square, R1; W waits until the shop has no request under way */
+        pad->gamePressed |= PADG_LEFT;
+        pad->gameRepeat |= PADG_LEFT;
+        break;
+    case 'R':
+        if (sOmPage != OM_STORE) { /* (integration 10) R and T are the Lobby's steps too (part Lobby: R wait, T teams): theirs outside the shop */
+            OmLb_ScriptOp(op);
+            break;
+        }
+        pad->gamePressed |= PADG_RIGHT;
+        pad->gameRepeat |= PADG_RIGHT;
+        break;
+    case 'U':
+        pad->gamePressed |= PADG_UP;
+        pad->gameRepeat |= PADG_UP;
+        break;
+    case 'D':
+        pad->gamePressed |= PADG_DOWN;
+        pad->gameRepeat |= PADG_DOWN;
+        break;
+    case 'S':
+        pad->gamePressed |= PADG_SQUARE;
+        break;
+    case 'T':
+        if (sOmPage != OM_STORE) { /* (integration 10) see R */
+            OmLb_ScriptOp(op);
+            break;
+        }
+        pad->gamePressed |= PADG_R1;
+        break;
+    case 'W':
+        sOmScrUntil = 690; /* (integration 10: 700 + N is R4's uN) */
+        sOmScrT = 0;
         break;
     case 'x':
         pad->gamePressed |= PADG_CROSS;
@@ -1955,6 +2009,7 @@ static s32 Om_Run(void) {
     sMmNote[0] = 0;
     Om_Load();
     Om_ViewStart();
+    PortShop_MenuOpen(); /* (parts G1-G3) */
     if (!sOmResumed && Port_Login_Allowed()) { /* the saved session, without asking anything */
         PortLoginStatus s0;
         Port_Login_Status(&s0);
@@ -1972,7 +2027,7 @@ static s32 Om_Run(void) {
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
         Pad *pad;
-        s32 live, guest, fav, model, mate, mateModel;
+        s32 live, guest, fav, look, model, mate, mateModel;
 
         Job_Run();
         Gfx_BeginFrame();
@@ -1995,6 +2050,8 @@ static s32 Om_Run(void) {
         }
         Port_OnlineProfile_Get(&pr);
         guest = !Om_SignedIn(&st);
+        PortShop_Step(!guest);                /* (parts G1-G3) the shop's answers; signed out = forgotten */
+        PortShop_Zeni(&pr.hasZeni, &pr.zeni); /* (a purchase's balance, newer than the wallet's) */
         /* (part R6) the Hub: connected with an account; what it said; the group now */
         Om_HubKeep(&st);
         Port_Hub_View(&hv);
@@ -2068,6 +2125,11 @@ static s32 Om_Run(void) {
                     Om_KeysInput(pad);
                 }
                 break;
+            case OM_STORE: /* (parts G1-G3) */
+                if (guest || !PortShop_Input(pad)) {
+                    sOmPage = OM_HUB;
+                }
+                break;
             case OM_LOBBY: /* (part Lobby) */
             case OM_LKEYS:
             case OM_LROOM:
@@ -2085,7 +2147,15 @@ static s32 Om_Run(void) {
         /* (part R6b) and the group partner's favourite (his public profile, asked once per partner), behind mine */
         mate = Port_OnlineProfile_MateFav(!guest && sOmHubAsked && hp.members == 2 ? hp.mateNick : "");
         mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
-        Om_ViewFrame(pad, fav, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
+        look = 0;
+        if (sOmPage == OM_STORE) { /* (parts G1-G3) Customize / the view: the character being dressed, its costume */
+            s32 c2 = -1, l2 = 0;
+            if (PortShop_Model(fav, &c2, &l2) && c2 >= 0) {
+                fav = c2;
+                look = l2;
+            }
+        }
+        Om_ViewFrame(pad, fav, look, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
         model = sOmView && fav >= 0 && (sOmPage == OM_HUB || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
 
@@ -2120,6 +2190,9 @@ static s32 Om_Run(void) {
         case OM_KEYS:
             Om_DrawKeys();
             break;
+        case OM_STORE: /* (parts G1-G3) */
+            PortShop_Draw(sOmFrames);
+            break;
         case OM_LOBBY: /* (part Lobby) */
         case OM_LKEYS:
         case OM_LROOM:
@@ -2141,6 +2214,9 @@ static s32 Om_Run(void) {
         Om_LowBox(help);
         if (sOmHubAsked) {
             Om_DrawNotice(&hp); /* (part R6) the notice at the bottom left */
+        }
+        if (sOmPage == OM_STORE) { /* (parts G1-G3) the shop's own message window */
+            PortShop_DrawPop();
         }
         if (sOmPop != POP_NONE) {
             Om_PopDraw();
@@ -2176,6 +2252,7 @@ static s32 Om_Run(void) {
         Port_View4SelEnd(1);
         sOmView = 0;
     }
+    PortShop_MenuClose(); /* (parts G1-G3) */
     Om_Free();
     printf("bt3: online menu: closed%c", 10);
     return 0;
@@ -2183,5 +2260,36 @@ static s32 Om_Run(void) {
 
 s32 PortOnlineMenu_Run(void) {
     return Om_Run();
+}
+
+/* (parts G1-G3) the drawing pieces of this menu, for its Shop, Inventory and Customize pages (src/menu/port_shop.c) */
+void PortOm_Panel9(f32 x0, f32 y0, f32 x1, f32 y1, s32 a) {
+    Om_Panel9(x0, y0, x1, y1, a);
+}
+void PortOm_Pill(f32 x0, f32 x1, f32 y, f32 half, s32 sel, s32 a) {
+    Om_Pill(x0, x1, y, half, sel, a);
+}
+f32 PortOm_Row(f32 x, f32 mid, const char *s, f32 k, f32 width, s32 style) {
+    return Om_Row(x, mid, s, k, width, style);
+}
+void PortOm_Bug(f32 x0, f32 y0, f32 x1, f32 y1) {
+    Om_Bug(x0, y0, x1, y1);
+}
+void PortOm_FsLine(f32 x, f32 y, const char *s, f32 scale, s32 align, s32 dim) {
+    Om_FsLine(x, y, s, scale, align, dim);
+}
+void PortOm_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, s32 dim) {
+    char t[400];
+    Ps_Copy(t, s, 400); /* (a whole line: translated as drawn) */
+    Om_FsBox(t, x0, y, x1, scale, step, dim);
+}
+void PortOm_Num(char *out, s32 v, s32 digits, s32 dots) {
+    Om_Num(out, v, digits, dots);
+}
+void PortOm_Zeni(f32 x0, f32 y0, f32 x1, f32 y1) {
+    Om_TexA(sOmZeni, 2, Ps_X(x0), y0, Ps_X(x1), y1, 0, 0, 64, 64, 0x80);
+}
+void PortOm_FullPanel(f32 p) {
+    Om_FullPanel(p);
 }
 #endif

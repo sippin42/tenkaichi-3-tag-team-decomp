@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 378,
+  "labels_count": 504,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -1896,6 +1896,636 @@
       "original": "Could not start",
       "text": "No se pudo empezar",
       "note": "in OmLb_Frame"
+    },
+    "tbo/b2972ae3": {
+      "original": "Head",
+      "text": "Cabeza",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/94122cfc": {
+      "original": "Face",
+      "text": "Cara",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/cc25a532": {
+      "original": "Neck",
+      "text": "Cuello",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/dc0c279e": {
+      "original": "On the back",
+      "text": "Espalda",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/dc2f4803": {
+      "original": "Left wrist",
+      "text": "Muñeca izquierda",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/0dc841d2": {
+      "original": "Right wrist",
+      "text": "Muñeca derecha",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/5662faa3": {
+      "original": "Waist",
+      "text": "Cintura",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c8915094": {
+      "original": "Wrists (pair)",
+      "text": "Muñecas (par)",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/936e7e94": {
+      "original": "Common",
+      "text": "Común",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/12bec6fd": {
+      "original": "Rare",
+      "text": "Raro",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/dfec80d0": {
+      "original": "Special",
+      "text": "Especial",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/e75e9488": {
+      "original": "Epic",
+      "text": "Épico",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/8cdedd0a": {
+      "original": "Legendary",
+      "text": "Legendario",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/17b11033": {
+      "original": "Loading...",
+      "text": "Cargando...",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/6c8f14ba": {
+      "original": "Your session is not valid any more. Sign in again in Profile.",
+      "text": "Tu sesión ya no es válida. Iniciá sesión de nuevo en Perfil.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/d38e18a4": {
+      "original": "Too many requests. Wait a moment and try again.",
+      "text": "Demasiados pedidos. Esperá un momento y probá de nuevo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a2db8f56": {
+      "original": "Could not reach the online service. Check your internet connection. {X} try again.",
+      "text": "No se pudo llegar al servicio online. Revisá tu conexión a internet. {X} probar de nuevo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/4c5d7718": {
+      "original": "The online service had a problem. {X} try again.",
+      "text": "El servicio online tuvo un problema. {X} probar de nuevo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a89de9f5": {
+      "original": "Accessories",
+      "text": "Accesorios",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/62ccb031": {
+      "original": "Skins",
+      "text": "Skins",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/eea86895": {
+      "original": "No season right now",
+      "text": "Ahora no hay temporada",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/4e4b2f62": {
+      "original": "Developer account: everything unlocked",
+      "text": "Cuenta de desarrollo: todo desbloqueado",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c0d7e6e2": {
+      "original": "Ends in",
+      "text": "Termina en",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/e804e6be": {
+      "original": "No accessories in this season's shop.",
+      "text": "No hay accesorios en la tienda de esta temporada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ce5b68a6": {
+      "original": "No skins in this season's shop.",
+      "text": "No hay skins en la tienda de esta temporada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/8922a21e": {
+      "original": "Owned",
+      "text": "Tuyo",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ed1fb88f": {
+      "original": "Worn by 1",
+      "text": "Lo lleva 1",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/5dde916c": {
+      "original": "Worn by",
+      "text": "Lo llevan",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ad381ef4": {
+      "original": "No accessories yet: the Shop has this season's.",
+      "text": "Todavía no tenés accesorios: la Tienda tiene los de esta temporada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c479f31c": {
+      "original": "No skins yet: the Shop has this season's.",
+      "text": "Todavía no tenés skins: la Tienda tiene las de esta temporada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/304ff7fb": {
+      "original": "None",
+      "text": "Ninguno",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ec7340b0": {
+      "original": "Character",
+      "text": "Personaje",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c80fa431": {
+      "original": "Costume",
+      "text": "Traje",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/b397b1d8": {
+      "original": "Skin",
+      "text": "Skin",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/4d2d5d68": {
+      "original": "Save",
+      "text": "Guardar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c6048de1": {
+      "original": "1 character not saved",
+      "text": "1 personaje sin guardar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c5d2c88f": {
+      "original": "characters not saved",
+      "text": "personajes sin guardar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/67d58dd7": {
+      "original": "Not shown on the model yet: coming with an update.",
+      "text": "Todavía no se ve en el modelo: llega con una actualización.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/4240ae03": {
+      "original": "Downloading...",
+      "text": "Descargando...",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/948878e7": {
+      "original": "Not usable with your game data.",
+      "text": "No se puede usar con los datos de tu juego.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/6db03bed": {
+      "original": "Not shown on this character yet.",
+      "text": "Todavía no se ve en este personaje.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/9ac1bdd9": {
+      "original": "Skin of",
+      "text": "Skin de",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/e1895ae7": {
+      "original": "In the shop",
+      "text": "En la tienda",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a9e20571": {
+      "original": "This character cannot wear it.",
+      "text": "Este personaje no lo puede llevar.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c33e19b2": {
+      "original": "Only a look: nothing is bought or put on.",
+      "text": "Solo para mirar: no se compra ni se pone nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/73785594": {
+      "original": "Loading the picture...",
+      "text": "Cargando la imagen...",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/0f965e54": {
+      "original": "No picture",
+      "text": "Sin imagen",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/33591336": {
+      "original": "Not enough Zeni",
+      "text": "No alcanza el Zeni",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/4b085e18": {
+      "original": "Online Zeni come from ranked fights and their bonuses.",
+      "text": "El Zeni online sale de las peleas clasificatorias y sus bonos.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/3d49d089": {
+      "original": "The price changed",
+      "text": "Cambió el precio",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/b06ab122": {
+      "original": "It costs",
+      "text": "Cuesta",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/4fcae945": {
+      "original": "Zeni now (it was",
+      "text": "Zeni ahora (antes",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ac4f647f": {
+      "original": "You already have it",
+      "text": "Ya lo tenés",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/86c8e202": {
+      "original": "It is in your Inventory: nothing was charged.",
+      "text": "Está en tu Inventario: no se cobró nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ed39eccf": {
+      "original": "No longer in the shop",
+      "text": "Ya no está en la tienda",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/60e1bd87": {
+      "original": "This item is not sold any more (the season changed, or it was taken out). Nothing was charged.",
+      "text": "Este ítem ya no se vende (cambió la temporada o lo sacaron). No se cobró nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/81e0e992": {
+      "original": "Developer account",
+      "text": "Cuenta de desarrollo",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/391b8a54": {
+      "original": "A developer account has everything unlocked and buys nothing.",
+      "text": "Una cuenta de desarrollo tiene todo desbloqueado y no compra nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/cfd40fd9": {
+      "original": "Account suspended",
+      "text": "Cuenta suspendida",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c5005eb0": {
+      "original": "The shop is closed",
+      "text": "La tienda está cerrada",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ac13a845": {
+      "original": "The shop is closed for maintenance. Try again later. Nothing was charged.",
+      "text": "La tienda está cerrada por mantenimiento. Probá más tarde. No se cobró nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/cf54f871": {
+      "original": "Too many tries",
+      "text": "Demasiados intentos",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/3803a039": {
+      "original": "Wait a moment and try again.",
+      "text": "Esperá un momento y probá de nuevo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/6aa63bb8": {
+      "original": "No answer",
+      "text": "Sin respuesta",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ca3802e7": {
+      "original": "Could not reach the online service. If it went through, trying again does not charge twice.",
+      "text": "No se pudo llegar al servicio online. Si la compra se hizo, probar de nuevo no cobra dos veces.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/1184ff4b": {
+      "original": "Sign in again",
+      "text": "Iniciá sesión de nuevo",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/d15bf2ad": {
+      "original": "Not saved",
+      "text": "No se guardó",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c7234668": {
+      "original": "The server did not take this character's choices (an item you do not have, or one that does not fit it): they are back to the saved ones.",
+      "text": "El servidor no aceptó lo elegido para este personaje (un ítem que no tenés o que no le va): volvió a lo guardado.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/76fc465e": {
+      "original": "Something went wrong",
+      "text": "Algo salió mal",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/cada780b": {
+      "original": "Buy",
+      "text": "Comprar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/f6bda9b9": {
+      "original": "skin of",
+      "text": "skin de",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/39d4bed0": {
+      "original": "Price:",
+      "text": "Precio:",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ca2d5f54": {
+      "original": "(you have",
+      "text": "(tenés",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/fe90a2f1": {
+      "original": "One purchase: wear it on the left wrist, the right one or both.",
+      "text": "Una sola compra: ponelo en la muñeca izquierda, en la derecha o en las dos.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c3c96e9e": {
+      "original": "It goes to your Inventory and cannot be given away.",
+      "text": "Va a tu Inventario y no se puede regalar.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/65d5776b": {
+      "original": "buy",
+      "text": "comprar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/066e9c1b": {
+      "original": "cancel",
+      "text": "cancelar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/64514c21": {
+      "original": "Buying...",
+      "text": "Comprando...",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/07fb302b": {
+      "original": "The online service is waking up (this can take up to a minute). Do not worry: it is never charged twice.",
+      "text": "El servicio online se está despertando (puede tardar hasta un minuto). Tranquilo: nunca se cobra dos veces.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/b44a888d": {
+      "original": "Bought!",
+      "text": "¡Comprado!",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/eda25666": {
+      "original": "is in your Inventory. Put it on in Customize.",
+      "text": "está en tu Inventario. Ponételo en Personalizar.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/9c421360": {
+      "original": "Zeni left:",
+      "text": "Zeni que te queda:",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/3814cb74": {
+      "original": "buy for",
+      "text": "comprar por",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/5569785a": {
+      "original": "try again",
+      "text": "probar de nuevo",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/27cb3b23": {
+      "original": "close",
+      "text": "cerrar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/e0ac6f53": {
+      "original": "Zeni and you have",
+      "text": "Zeni y tenés",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/f882cc5a": {
+      "original": "Put it on in Customize.",
+      "text": "Ponételo en Personalizar.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/e69d7403": {
+      "original": "Save your changes?",
+      "text": "¿Guardar los cambios?",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/6476981d": {
+      "original": "You changed what your characters wear and did not save it. Save it (everyone sees it in your fights), or discard the changes: they go back to the saved ones.",
+      "text": "Cambiaste lo que llevan tus personajes y no lo guardaste. Guardalo (todos lo ven en tus peleas) o descartá los cambios: vuelven a lo guardado.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/ccff7e48": {
+      "original": "save",
+      "text": "guardar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/f0864181": {
+      "original": "discard",
+      "text": "descartar",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/9a8f076c": {
+      "original": "keep editing",
+      "text": "seguir editando",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/1ee0c88f": {
+      "original": "Saving...",
+      "text": "Guardando...",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/8a6979e4": {
+      "original": "Saved",
+      "text": "Guardado",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/60e60f60": {
+      "original": "Your characters wear this in your online fights: the other players see it too.",
+      "text": "Tus personajes llevan esto en tus peleas online: los demás jugadores también lo ven.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/44525629": {
+      "original": "Could not reach the online service. Your changes are kept here: try Save again.",
+      "text": "No se pudo llegar al servicio online. Tus cambios siguen acá: probá Guardar de nuevo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/1f648006": {
+      "original": "Item",
+      "text": "Ítem",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/83215edc": {
+      "original": "A developer account: everything is unlocked. {S} see it on the model. {L1} {R1} accessories / skins. {UD} more cards. {T} back.",
+      "text": "Una cuenta de desarrollo: todo está desbloqueado. {S} verlo en el modelo. {L1} {R1} accesorios / skins. {UD} más tarjetas. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/1c21dc59": {
+      "original": "This season's shop, paid with the online Zeni you win in ranked. {X} buy. {S} see it on your favourite. {L1} {R1} skins. {UD} more cards. {T} back.",
+      "text": "La tienda de la temporada, que se paga con el Zeni online que ganás en clasificatorias. {X} comprar. {S} verlo en tu favorito. {L1} {R1} skins. {UD} más tarjetas. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/24e78386": {
+      "original": "This season's skins, paid with the online Zeni you win in ranked. {X} buy. {S} see it on its character. {L1} {R1} accessories. {UD} more cards. {T} back.",
+      "text": "Las skins de la temporada, que se pagan con el Zeni online que ganás en clasificatorias. {X} comprar. {S} verla en su personaje. {L1} {R1} accesorios. {UD} más tarjetas. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/7d16d2c0": {
+      "original": "Your accessories. {X} put it on in Customize. {S} see it on your favourite. {L1} {R1} skins. {T} back.",
+      "text": "Tus accesorios. {X} ponértelo en Personalizar. {S} verlo en tu favorito. {L1} {R1} skins. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/e2149f1b": {
+      "original": "Your skins. {X} put it on in Customize. {S} see it on its character. {L1} {R1} accessories. {T} back.",
+      "text": "Tus skins. {X} ponértela en Personalizar. {S} verla en su personaje. {L1} {R1} accesorios. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/6bd1e8ed": {
+      "original": "{LR} the character to dress. Your choices are saved to your account with Save: the other players see them in your online fights.",
+      "text": "{LR} el personaje a vestir. Lo que elegís se guarda en tu cuenta con Guardar: los demás jugadores lo ven en tus peleas online.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a034afb5": {
+      "original": "{LR} the costume. The accessories go on all of the character's costumes; a skin is for one costume.",
+      "text": "{LR} el traje. Los accesorios van en todos los trajes del personaje; una skin es para un traje.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/fb154220": {
+      "original": "{LR} which of your skins this costume wears, or none. {S} see it.",
+      "text": "{LR} cuál de tus skins lleva este traje, o ninguna. {S} verla.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/528be510": {
+      "original": "{LR} this wrist's accessory: a wrist pair can go on one wrist or on both. {S} see it.",
+      "text": "{LR} el accesorio de esta muñeca: un par de muñecas puede ir en una o en las dos. {S} verlo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/b3a0c795": {
+      "original": "{LR} this body part's accessory, from the ones you own that fit this character: one per part. {S} see it.",
+      "text": "{LR} el accesorio de esta parte, de los tuyos que le van a este personaje: uno por parte. {S} verlo.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/3cfe9d04": {
+      "original": "{X} save: what your characters wear goes to your account. Leaving with changes not saved asks first.",
+      "text": "{X} guardar: lo que llevan tus personajes va a tu cuenta. Si salís con cambios sin guardar, se pregunta antes.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/97aa550d": {
+      "original": "The item on the model, as in a fight. Right stick: turn it. {T} back.",
+      "text": "El ítem en el modelo, como en una pelea. Stick derecho: girarlo. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/c27b9562": {
+      "original": "Bundles",
+      "text": "Paquetes",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/3a79338f": {
+      "original": "items",
+      "text": "ítems",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/69269817": {
+      "original": "No bundles in this season's shop.",
+      "text": "No hay paquetes en la tienda de esta temporada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/33f3c16b": {
+      "original": "1 item is now in your Inventory.",
+      "text": "1 ítem ya está en tu Inventario.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/72cd417f": {
+      "original": "items are now in your Inventory.",
+      "text": "ítems ya están en tu Inventario.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a2cc16e9": {
+      "original": "you had already (not charged).",
+      "text": "ya los tenías (no se cobraron).",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/287c74ab": {
+      "original": "Put them on in Customize.",
+      "text": "Ponételos en Personalizar.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/fa41723a": {
+      "original": "You already have everything in this bundle: nothing was charged.",
+      "text": "Ya tenés todo lo de este paquete: no se cobró nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a9bc5b6d": {
+      "original": "This bundle is not sold any more (it ended, or one of its items was taken out). Nothing was charged.",
+      "text": "Este paquete ya no se vende (terminó o sacaron uno de sus ítems). No se cobró nada.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/a7482cdf": {
+      "original": "You already have everything in it.",
+      "text": "Ya tenés todo lo que trae.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/47e832d4": {
+      "original": "Price for you:",
+      "text": "Precio para vos:",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/7c0fa089": {
+      "original": "One by one today:",
+      "text": "Sueltos hoy:",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/f6490051": {
+      "original": "you save",
+      "text": "ahorrás",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/8f830e8a": {
+      "original": "Only what you lack is charged (list price",
+      "text": "Solo se cobra lo que te falta (precio de lista",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/5bb421a2": {
+      "original": "back",
+      "text": "volver",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/8f79c4c4": {
+      "original": "You already have everything in this bundle.",
+      "text": "Ya tenés todo lo de este paquete.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/dd088590": {
+      "original": "Bundles: several items for one price. If you have some of them already, you pay only for what you lack. {X} see it and buy. {L1} {R1} accessories / skins. {T} back.",
+      "text": "Paquetes: varios ítems por un solo precio. Si ya tenés algunos, pagás solo lo que te falta. {X} verlo y comprar. {L1} {R1} accesorios / skins. {T} volver.",
+      "note": "the online menu's shop (Shop, Inventory, Customize)"
     }
   }
 }
