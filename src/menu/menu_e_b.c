@@ -936,13 +936,22 @@ static void TeamSel_PortParRandOne(s32 q) {
         tries++;
     } while (other >= 0 && ChrTbl_IsRelated(chara, other));
     mem->chara = chara;
-    mem->color = 0;
+    /* the costume chosen for the Random (1 or 2: color 0 / 1) is the drawn character's costume 1 or 2, as the offline
+       select's Random (its colorCount 2, the member's color kept when it draws); every character has at least 2. The
+       battle-damaged one (Square) stays only if the drawn character has that model file (as any pick, TornOk). */
+    if (!(mem->color >= 0 && mem->color < 2)) {
+        mem->color = 0;
+    }
     ChrTbl_WrapCostume(chara, &mem->color);
     sTsPar.pend[q] = chara;
-    sTsPar.torn[q] = 0;
+    if (sTsPar.torn[q] && !TeamSel_PortParTornOk(chara, mem->color)) {
+        sTsPar.torn[q] = 0;
+        printf("bt3: selpar: slot %d: the drawn character %d has no battle-damaged model of costume %d: the plain one%c", (int)q,
+               (int)chara, (int)mem->color + 1, 10);
+    }
     sTsPar.rnd[q] = 1;
-    printf("bt3: selpar: frame %d: Random of slot %d (%s) drawn: character %d (teammate %d, %d draws)%c", (int)sTsPar.frame,
-           (int)q, kName[q], (int)chara, (int)other, (int)tries, 10);
+    printf("bt3: selpar: frame %d: Random of slot %d (%s) drawn: character %d, costume %d%s (teammate %d, %d draws)%c", (int)sTsPar.frame,
+           (int)q, kName[q], (int)chara, (int)mem->color + 1, sTsPar.torn[q] ? " battle-damaged" : "", (int)other, (int)tries, 10);
 }
 
 static void TeamSel_PortParRandDraw(void) {
@@ -3204,8 +3213,10 @@ static void TeamSel_PortV2Frame(void) {
             look = sTsPar.st[q] >= TS_PAR_COLOR ? TS_PAR_M(q).color + (sTsPar.torn[q] ? 4 : 0) : 0; /* (the costume from Select Color on; part 243: 4..7 battle-damaged) */
             if (chara == TS_RANDOM) {
                 chara = TeamSel_PortV2Tour(q); /* (part randsel) Random not drawn yet: the "walk" through the roster */
-                look = 0;
-                if (chara >= 0 && chara != sTsV2.tgt[q]) {
+                look = sTsPar.st[q] >= TS_PAR_COLOR && TS_PAR_M(q).color >= 0 && TS_PAR_M(q).color < 2 ? TS_PAR_M(q).color : 0;
+                /* (the costume chosen for the Random, 1 or 2, on every model of the walk; the battle-damaged look only once
+                   drawn: not every character has it) */
+                if (chara >= 0 && (chara != sTsV2.tgt[q] || look != sTsV2.tgtLook[q])) {
                     sTsV2.tgt[q] = chara;
                     sTsV2.tgtLook[q] = look;
                     sTsV2.since[q] = sTsV2.frame;
@@ -3594,24 +3605,20 @@ static void TeamSel_PortParSlot(s32 q) {
             if (cell->id == TS_CUSTOM) {
                 Snd_PlaySe(1, 7);
                 TeamSel_PortParTrace(q, "refused (custom: not in this select)");
-            } else if (cell->id == TS_RANDOM) { /* (part randsel) no forms, no Select Color: its END (online) or confirmed;
-                                                   the character is drawn with the map vote's result */
+            } else if (cell->id == TS_RANDOM) { /* (part randsel; the owner: "se deberia poder elegir como en el juego original
+                                                   el traje 1 o 2 del aleatorio, y tambien ... el destruido con cuadrado") no
+                                                   forms: its Select Color with 2 costumes, as the offline select's Random
+                                                   (colorCount 2); the character is drawn with the map vote's result */
                 sTsPar.torn[q] = 0;
                 sTsPar.pend[q] = TS_RANDOM;
                 sTsPar.formPick[q] = 0;
-                sTsPar.colors[q] = 1;
-                mem->color = 0;
-                if (sTsPar.net) {
-                    sTsPar.st[q] = TS_PAR_END;
-                    TeamSel_PortParTrace(q, "Random: on to END");
-                } else {
-                    mem->chara = TS_RANDOM;
-                    mem->plate = 0;
-                    memset(&mem->items, 0, sizeof(TsItemSet));
-                    sTsPar.st[q] = TS_PAR_DONE;
-                    TeamSel_PortParTrace(q, "Random confirmed");
+                sTsPar.colors[q] = 2;
+                if (!(mem->color >= 0 && mem->color < 2)) {
+                    mem->color = 0;
                 }
+                sTsPar.st[q] = TS_PAR_COLOR;
                 Snd_PlaySe(1, 1);
+                TeamSel_PortParTrace(q, "Random: its Select Color (costume 1 or 2)");
             } else if (cell->formCount != 0) {
                 if (!(mem->form < cell->formCount) || mem->form < 0) {
                     mem->form = 0;
@@ -3668,7 +3675,8 @@ static void TeamSel_PortParSlot(s32 q) {
             }
             Snd_PlaySe(1, 0);
         } else if (prs & 0x800) { /* (part 243) Square: the costumes' battle-damaged versions, and back */
-            if (TeamSel_PortParTornOk(sTsPar.pend[q], mem->color)) {
+            if (sTsPar.pend[q] == TS_RANDOM || TeamSel_PortParTornOk(sTsPar.pend[q], mem->color)) { /* (part randsel: Random's
+                                                                                                    is checked once drawn) */
                 sTsPar.torn[q] ^= 1;
                 Snd_PlaySe(1, 0);
                 TeamSel_PortParTrace(q, sTsPar.torn[q] ? "battle-damaged costumes" : "plain costumes");
@@ -3725,7 +3733,7 @@ static void TeamSel_PortParSlot(s32 q) {
             Snd_PlaySe(1, 1);
             TeamSel_PortParTrace(q, "confirmed (END)");
         } else if (prs & 0x400) {
-            sTsPar.st[q] = sTsPar.pend[q] == TS_RANDOM ? TS_PAR_GRID : TS_PAR_COLOR; /* (part randsel: Random had no Select Color) */
+            sTsPar.st[q] = TS_PAR_COLOR;
             Snd_PlaySe(1, 2);
             TeamSel_PortParTrace(q, "back from END");
         }
@@ -3733,7 +3741,7 @@ static void TeamSel_PortParSlot(s32 q) {
     case TS_PAR_DONE:
         if (prs & 0x400) {
             mem->chara = -1;
-            sTsPar.st[q] = sTsPar.net ? TS_PAR_END : sTsPar.pend[q] == TS_RANDOM ? TS_PAR_GRID : TS_PAR_COLOR; /* (part 191: online back to the END) */
+            sTsPar.st[q] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to the END) */
             Snd_PlaySe(1, 2);
             TeamSel_PortParTrace(q, "confirmation undone");
         }
