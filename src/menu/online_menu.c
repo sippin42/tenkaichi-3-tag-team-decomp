@@ -86,7 +86,14 @@ extern void Port_View4SelMap(s32 stage);
 extern void Port_View4SelMenuLook(s32 stage, s32 lx, s32 lz, s32 turn, s32 dist, s32 camy, s32 eye, s32 common);
 extern void Port_View4SelMenuMate(s32 px, s32 pz); /* (part R6b) */
 
-enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, OM_PAGES }; /* (part R6: Invite and its keyboard) */
+enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and its keyboard) */
+       OM_QUICK, OM_RANKED, OM_RSEARCH, OM_SEARCH, OM_FOUND, OM_ROOM, /* (part R4: online_mm.c) */
+       OM_PAGES };
+/* (part R4) Quick Match and Ranked connected to the matchmaker: src/menu/online_mm.c, included below (after the model) */
+static void OmMm_Title(char *out);
+static void OmMm_Help(char *out);
+static void OmMm_Enter(s32 row);
+static void OmMm_Event(const PortHubEvent *e);
 enum { POP_NONE, POP_NEEDLOGIN, POP_SIGNOUT };
 #define OM_ROWS 9
 #define OM_ROW_INVITE 3
@@ -889,6 +896,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, kOmItem[sOmSoon], 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
+    } else if (sOmPage >= OM_QUICK) { /* (part R4) */
+        OmMm_Title(out);
     } else {
         Ps_CopyRaw(out, sOmPage == OM_PROFILE ? "Profile" : "Online", 40);
     }
@@ -953,6 +962,9 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     case OM_KEYS:
         s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
         break;
+    default: /* (part R4) */
+        OmMm_Help(out);
+        return;
     }
     Ps_CopyRaw(out, s, 400);
 }
@@ -969,6 +981,8 @@ static void Om_HubEnter(const PortLoginStatus *st) {
     } else if (c == OM_ROW_INVITE) { /* (part R6) */
         sOmPage = OM_INVITE;
         Snd_PlaySe(1, 1);
+    } else if (c == 0 || c == 1) { /* (part R4) Quick Match, Ranked */
+        OmMm_Enter(c);
     } else {
         sOmSoon = c;
         sOmPage = OM_SOON;
@@ -1088,6 +1102,7 @@ static void Om_HubEvents(void) {
             }
             Port_OnlineProfile_TestSay("hub: an invitation for us ended without our answer", 0);
         }
+        OmMm_Event(&e); /* (part R4) the search's events: Quick Match / Ranked */
     }
 }
 
@@ -1684,6 +1699,10 @@ static void Om_DrawMateNick(const PortHubParty *p) {
     Ps_Align(0);
 }
 
+/* (part R4) Quick Match and Ranked: their pages, the search, Match found, the matchmaker's room (a file of its own) */
+#define OM_MM_INSIDE
+#include "online_mm.c"
+
 /* ------------------------------------------------------------------------------------------------ the test driver */
 /* (testing) BT3_OM_SCRIPT=<steps>: the menu's own buttons pressed by the program, so a copy with a window can be looked
    at without anybody at it. Steps, comma separated: wN wait N frames, cN the page's cursor to row N, x t o s press
@@ -1731,7 +1750,8 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     }
     if (sOmScrUntil >= 0) {
         s32 u = sOmScrUntil, done, cap = u >= 200 ? 9000 : 3600;
-        done = u == 600 ? Om_MateShown() /* (part R6b) k */
+        done = u >= 700 ? sOmPage == u - 700 /* (part R4) uN: the page N */
+             : u == 600 ? Om_MateShown() /* (part R6b) k */
              : u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
                            (pr->state == PORT_OPROF_READY && (pr->favChara < 0 || Port_View4SelShown(1, NULL, NULL) == pr->favChara)))
              : u >= 500 ? hp->inN == u - 500
@@ -1762,7 +1782,7 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         sOmScrWait = Om_ScrNum();
         break;
     case 'c':
-        sOmCur[sOmPage] = Om_ScrNum() % (sOmPage == OM_INVITE ? OM_INVITE_ROWS : OM_ROWS);
+        sOmCur[sOmPage] = Om_ScrNum() % (sOmPage == OM_INVITE ? OM_INVITE_ROWS : OmMm_Rows(sOmPage) > 0 ? OmMm_Rows(sOmPage) : OM_ROWS);
         break;
     case 'x':
         pad->gamePressed |= PADG_CROSS;
@@ -1790,6 +1810,13 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     case 'k': /* (part R6b) wait for the group partner's model */
         sOmScrUntil = 600;
         sOmScrT = 0;
+        break;
+    case 'u': /* (part R4) wait for the page N (OM_*: 5 Quick Match, 6 Ranked, 7 Ranked Search, 8 Searching, 9 Match found, 10 the room) */
+        sOmScrUntil = 700 + Om_ScrNum();
+        sOmScrT = 0;
+        break;
+    case 'l': /* (part R4) left / right on the page (l0 left, l1 right) */
+        pad->gameRepeat |= Om_ScrNum() ? PADG_RIGHT : PADG_LEFT;
         break;
     case 'h':
     case 'j':
@@ -1896,6 +1923,8 @@ static s32 Om_Run(void) {
     sOmHubAsked = 0;
     sOmToastT = 0;
     sOmTyping = 0;
+    sMmRoomSt = 0; /* (part R4) */
+    sMmNote[0] = 0;
     Om_Load();
     Om_ViewStart();
     if (!sOmResumed && Port_Login_Allowed()) { /* the saved session, without asking anything */
@@ -1940,11 +1969,17 @@ static s32 Om_Run(void) {
         guest = !Om_SignedIn(&st);
         /* (part R6) the Hub: connected with an account; what it said; the group now */
         Om_HubKeep(&st);
+        Port_Hub_View(&hv);
+        OmMm_Before(&hv); /* (part R4: a match's session that is over, before this frame's events) */
         Om_HubEvents();
         Port_Hub_View(&hv);
         Port_Hub_Party(&hp);
         if (!sOmHubAsked) {
             memset(&hp, 0, sizeof(hp));
+        }
+        OmMm_Frame(&st, &hv, &hp); /* (part R4) the match's room and its session */
+        if (guest && (sOmPage == OM_RANKED || sOmPage == OM_RSEARCH)) { /* (signed out meanwhile: Ranked needs the account) */
+            sOmPage = OM_HUB;
         }
         if (sOmToastT > 0 && hp.inN == 0) {
             sOmToastT--;
@@ -2004,7 +2039,8 @@ static s32 Om_Run(void) {
                     Om_KeysInput(pad);
                 }
                 break;
-            default:
+            default: /* (part R4) Quick Match, Ranked, the search */
+                OmMm_Input(pad, &st, &hv, &hp);
                 break;
             }
         }
@@ -2015,7 +2051,7 @@ static s32 Om_Run(void) {
         mate = Port_OnlineProfile_MateFav(!guest && sOmHubAsked && hp.members == 2 ? hp.mateNick : "");
         mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
         Om_ViewFrame(pad, fav, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
-        model = sOmView && fav >= 0 && sOmPage == OM_HUB;
+        model = sOmView && fav >= 0 && (sOmPage == OM_HUB || OmMm_ShowsModel(sOmPage)); /* (part R4: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
 
         /* ---- the picture ---- */
@@ -2049,6 +2085,9 @@ static s32 Om_Run(void) {
         case OM_KEYS:
             Om_DrawKeys();
             break;
+        default: /* (part R4) */
+            OmMm_Draw(&hv, &hp);
+            break;
         }
         Om_DrawTop(&st, &pr, model);
         if (sOmPage == OM_HUB && sOmHubAsked) { /* (part R6) the group's partner, under the account's numbers */
@@ -2065,7 +2104,9 @@ static s32 Om_Run(void) {
         if (sOmPop != POP_NONE) {
             Om_PopDraw();
         }
-        Om_Prompts(sOmPage != OM_SOON);
+        if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
+            Om_Prompts(sOmPage != OM_SOON);
+        }
         ColorFade_Draw();
         Port_MenuPage(0);
         File_Stub264D90();

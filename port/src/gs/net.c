@@ -2552,6 +2552,11 @@ int Port_NetMeshTestLine(int to, const void *buf, int n, const struct sockaddr_i
      bits 20..23 the cap of fights of the match (0 = none): the matchmaker's "start" mm.maxFights (Relay4_MaxFights: ranked
      only, the field absent in quick = no cap); without a word of the Worker, BT3_MAX_FIGHTS=<n> (testing); else 3 when
      BT3_NET_RANKED=1 (the cap of part 237), else none. All of it slot 0's word: the same on every copy. */
+/* (part R4) The 45 s clock in the matchmaker's sessions (the online menu's Quick Match / Ranked): on in quick. In RANKED it
+   stays off until part R5: when it runs out every copy leaves the select at the same blank (Port_NetSessionClose), and the
+   Worker takes the first "leave" it gets as that player's "select_back": -40 for whoever's message came first, not for
+   the player who did not choose. R5 sends "abort {slot: the one who did not choose}" first; then this becomes 1. */
+#define MM_CLOCK_RANKED 0
 #define SESSCFG_MARK 0xA7000000u
 #define SESSCFG_DEFAULT (SESSCFG_MARK | 1u | 2u | 4u | 0u << 4 | 64u | 128u | 2u << 8)
 static uint32_t sSessCfg = SESSCFG_DEFAULT;
@@ -2936,6 +2941,10 @@ static void mesh_leave_send(uint32_t from) {
 static void mesh_leave_due(uint32_t sure) {
     static const char *const kWhere[6] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",
                                           "The character select's time ran out: the session is closed. Back to Online Menu"};
+    if (sMeshMenu && Relay4_MmClosed()) { /* (part R4) the server closed the matchmaker's room (latency, no_show, select_abort...):
+                                             nothing more can be told there, so this copy goes back to the online menu, which says why */
+        mesh_menu_end(R4END_NONE, "the meeting point closed the matchmaker's room: back to the online menu", 0);
+    }
     if (sLeaveKind == 0 || sure <= sLeaveAt) {
         return;
     }
@@ -3181,8 +3190,30 @@ static void mesh_start(void) {
         if (getenv("BT3_NET_SERIES") != NULL) {
             sSessCfg = (sSessCfg & ~(15u << 16)) | ((uint32_t)atoi(getenv("BT3_NET_SERIES")) & 15u) << 16;
         }
+        {   /* (part R4) a matchmaker's room (the online menu's Quick Match / Ranked): the server's rules (start.mm.rules, the
+               same on the 4 copies; a rule it leaves out keeps the default above) and its mode in the session's word, never
+               this player's settings; the test variables above are not read for it */
+            int mc[8];
+            if (Relay4_MmCfg(mc)) {
+                static const int kTimeS[5] = {180, 240, 360, 480, 0};
+                int k;
+                sSessCfg = SESSCFG_DEFAULT;
+                if (mc[1] >= 0) { sSessCfg = (sSessCfg & ~1u) | (mc[1] ? 1u : 0u); }
+                if (mc[2] >= 0) { sSessCfg = (sSessCfg & ~2u) | (mc[2] ? 2u : 0u); }
+                if (mc[3] >= 0) { sSessCfg = (sSessCfg & ~4u) | (mc[3] ? 4u : 0u); }
+                if (mc[4] >= 0) { sSessCfg = (sSessCfg & ~(3u << 4)) | (mc[4] == 60 ? 1u : mc[4] == 0 ? 2u : 0u) << 4; }
+                if (mc[5] >= 0) { sSessCfg = (sSessCfg & ~64u) | (mc[5] ? 64u : 0u); }
+                if (mc[6] >= 0) { sSessCfg = (sSessCfg & ~128u) | (mc[6] ? 128u : 0u); }
+                for (k = 0; k < 5 && mc[7] >= 0; k++) {
+                    if (kTimeS[k] == mc[7]) {
+                        sSessCfg = (sSessCfg & ~(15u << 8)) | (uint32_t)k << 8;
+                    }
+                }
+                sSessCfg = (sSessCfg & ~(1u << 12 | 15u << 16)) | (mc[0] ? 1u << 12 : 0u);
+            }
+        }
         {   /* (part 294b) the cap of fights and the select clock (above) */
-            int mf = Relay4_MaxFights(), clk = 0;
+            int mf = Relay4_MaxFights(), clk = 0, mcw[8];
             if (mf < 0) {
                 mf = getenv("BT3_MAX_FIGHTS") != NULL ? atoi(getenv("BT3_MAX_FIGHTS")) : (sSessCfg >> 12 & 1u) ? 3 : 0;
             }
@@ -3192,6 +3223,8 @@ static void mesh_start(void) {
                 clk = sec >= 45 ? 7 : (sec + 4) / 5 > 6 ? 6 : (sec + 4) / 5;
             } else if (getenv("BT3_SELECT_CLOCK") != NULL && atoi(getenv("BT3_SELECT_CLOCK")) != 0) {
                 clk = 7;
+            } else if (getenv("BT3_SELECT_CLOCK") == NULL && Relay4_MmCfg(mcw) && (mcw[0] ? MM_CLOCK_RANKED : 1)) { /* (BT3_SELECT_CLOCK=0: off, testing) */
+                clk = 7; /* (part R4) the online rule, 45 s, in the matchmaker's sessions (ranked: see MM_CLOCK_RANKED) */
             }
             sSessCfg = (sSessCfg & ~(15u << 20 | 7u << 13)) | (uint32_t)mf << 20 | (uint32_t)clk << 13;
         }
@@ -4653,6 +4686,9 @@ static void mesh_menu_begin(void) {
     }
     put_env("BT3_NET_PEERS", "4");
     put_env("BT3_NET_SESSION", "1");
+    put_env("BT3_MENU_MODE", NULL); /* (part R4) the session's own start (the team select), not the program's start-up mode
+                                       (BT3_MENU_MODE=80 opened the online menu again inside the session: a test's run
+                                       crashed there); taken back when the session ends, as the others */
     if ((getenv)("BT3_NET_ROLLBACK") == NULL) {
         put_env("BT3_NET_ROLLBACK", "8"); /* (what the launchers of parts 289 / 295 gave slot 0: rollback up to 8 blanks) */
     }
@@ -4686,8 +4722,17 @@ static void mesh_menu_begin(void) {
     mesh_start();
 }
 
+/* (part R4) How this copy's player left the menu's last session (1 Find Another Match, 2 Back to Online Menu, 3 Surrender,
+   5 the select's time ran out; 0 another end): host memory, for the online menu once it is back (Find Another Match = a
+   new search). */
+static int sMenuLastLeave;
+int Port_NetMenuLastLeave(void) {
+    return sMenuLastLeave;
+}
+
 /* Every end of the menu's session: the others told (when the mesh ran), then back to the menu (does not return). */
 static void mesh_menu_end(int kind, const char *line, unsigned slots) {
+    sMenuLastLeave = sLeaveKind;
     if (line != NULL) {
         fprintf(stderr, "bt3: net4: %s\n", line);
     }

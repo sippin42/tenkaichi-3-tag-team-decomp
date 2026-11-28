@@ -13,7 +13,7 @@ longer in the menus are dropped; new ones come in English).
 Where the lines come from (part kit; the game looks every one of them up by its English text, "tbo/<hash>" ids,
 except the fixed ids and the training menu's "training/<key>" ids, which come from port/translations/port/en.json):
   - src/menu/port_tbo.c, port/src/spec_menu.c   the online menus (Tenkaichi Budokai Online) and a spectator's menu
-  - src/menu/online_menu.c                       the online menu (Dragon Online, part R2)
+  - src/menu/online_menu.c, online_mm.c          the online menu (Dragon Online, parts R2 / R6; R4: Quick Match, Ranked)
   - src/menu/port_ttmenu.c                       the Tag Team menu (its rows, options, prompts, the join notices)
   - src/menu/menu_a.c                            the main menu's Tag Team item: its four lines in the message window
   - src/menu/port_trainmenu.c                    the training menu (its lines are the "training/<key>" ids)
@@ -125,6 +125,8 @@ SOURCES = [
     # whole where they are drawn)
     # (integration 9 / part R4: "u" too, the Invite page's "Your group")
     source("src/menu/online_menu.c", "the online menu (Dragon Online)", raw_shown={"title", "t", "out", "u"}),
+    # (part R4: Quick Match / Ranked, the search, Match found; a part of online_menu.c in a file of its own)
+    source("src/menu/online_mm.c", "the online menu (Dragon Online): Quick Match and Ranked", raw_shown={"t", "out"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
            pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
            pending_draw="window"),

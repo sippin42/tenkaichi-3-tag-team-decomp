@@ -23,6 +23,11 @@ int Relay4_PingMs(void);
 /* (part 294b) The matchmaker's cap of fights for this match, from "start"'s mm.maxFights: N (>= 1) the cap (ranked);
    0 an "mm" object without the field (quick: no cap); -1 no "mm" object or not connected (the Worker said nothing). */
 int Relay4_MaxFights(void);
+/* (part R4) A session of a matchmaker's room: 1 with out[0] = ranked, out[1..7] = the server's rules (newMechanics, revive,
+   fusion, fusionSec, fusionBuffs, twoVsOneBuffs, timeSec; -1 = absent); 0 for any other session. */
+int Relay4_MmCfg(int out[8]);
+/* (part R4) A session of a matchmaker's room that the server closed (its reason noted for the menu): 1; else 0. */
+int Relay4_MmClosed(void);
 /* The connection (mesh_start, the game's thread, blocking): the lobby, the punching, the 3 links. Fills this copy's UDP
    socket (bound, non-blocking: the mesh's own from then on), the 4 slots' addresses (this copy's own: its local one)
    and this copy's slot. `fp` = the gameplay fingerprint (T_FPRINT's). Never returns on a failure: a clear line in the

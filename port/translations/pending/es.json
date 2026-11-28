@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 186,
+  "labels_count": 301,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -936,6 +936,581 @@
       "original": "The one who took the most hits",
       "text": "El que más golpes recibió",
       "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
+    },
+    "tbo/c646a2c9": {
+      "original": "Search",
+      "text": "Buscar",
+      "note": "in Tb_QuickUpdate"
+    },
+    "tbo/534e7732": {
+      "original": "Mode",
+      "text": "Modo",
+      "note": "a rule of the lobby"
+    },
+    "tbo/8c5ceb17": {
+      "original": "Searching",
+      "text": "Buscando",
+      "note": "a table of the online menu"
+    },
+    "tbo/0824b436": {
+      "original": "New mechanics",
+      "text": "Nuevas mecánicas",
+      "note": "in OmMm_Item"
+    },
+    "tbo/09ea4ff9": {
+      "original": "Connection",
+      "text": "Conexión",
+      "note": "in OmMm_Item"
+    },
+    "tbo/56e5dcb1": {
+      "original": "Ranking",
+      "text": "Clasificación",
+      "note": "in OmMm_Item"
+    },
+    "tbo/428b2d80": {
+      "original": "Rules",
+      "text": "Reglas",
+      "note": "in OmMm_Item"
+    },
+    "tbo/6b332121": {
+      "original": "Start search",
+      "text": "Empezar búsqueda",
+      "note": "in OmMm_Item"
+    },
+    "tbo/60e47df0": {
+      "original": "On",
+      "text": "Sí",
+      "note": "in OmMm_NmName"
+    },
+    "tbo/0dc6b4aa": {
+      "original": "Off",
+      "text": "No",
+      "note": "in OmMm_NmName"
+    },
+    "tbo/8eb61aed": {
+      "original": "Any",
+      "text": "Cualquiera",
+      "note": "in OmMm_NmName"
+    },
+    "tbo/dd117162": {
+      "original": "Very good",
+      "text": "Muy buena",
+      "note": "in OmMm_ConnName"
+    },
+    "tbo/7a8c7df8": {
+      "original": "Good",
+      "text": "Buena",
+      "note": "in OmMm_ConnName"
+    },
+    "tbo/48215c6e": {
+      "original": "Higher",
+      "text": "Más alto",
+      "note": "in OmMm_RankName"
+    },
+    "tbo/440a83c6": {
+      "original": "Similar",
+      "text": "Similar",
+      "note": "in OmMm_RankName"
+    },
+    "tbo/2182368e": {
+      "original": "2 vs 2",
+      "text": "2 vs 2",
+      "note": "in OmMm_Val"
+    },
+    "tbo/8212bfb6": {
+      "original": "You search with your group:",
+      "text": "Buscás con tu grupo:",
+      "note": "in OmMm_DrawUnder"
+    },
+    "tbo/9885230e": {
+      "original": "Your group's leader searches:",
+      "text": "Busca el líder de tu grupo:",
+      "note": "in OmMm_DrawUnder"
+    },
+    "tbo/f752756c": {
+      "original": "(you follow his search)",
+      "text": "(seguís su búsqueda)",
+      "note": "in OmMm_DrawUnder"
+    },
+    "tbo/66cfbda1": {
+      "original": "Searching: Ranked 2 vs 2",
+      "text": "Buscando: Clasificatoria 2 vs 2",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/3647e400": {
+      "original": "Searching: Quick Match 2 vs 2",
+      "text": "Buscando: Partida rápida 2 vs 2",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/b3534d9a": {
+      "original": "Time:",
+      "text": "Tiempo:",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/fe308bc7": {
+      "original": "Rank:",
+      "text": "Rango:",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/ddc76ee4": {
+      "original": "New mechanics:",
+      "text": "Nuevas mecánicas:",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/5edb8ff9": {
+      "original": "Connection:",
+      "text": "Conexión:",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/51377e73": {
+      "original": "With your group:",
+      "text": "Con tu grupo:",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/a574dd73": {
+      "original": "Asking the online service...",
+      "text": "Consultando al servicio online...",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/57d038de": {
+      "original": "Quick Match: the first players who search, in the order they come.",
+      "text": "Partida rápida: los primeros que buscan, en el orden en que llegan.",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/e4bb52b8": {
+      "original": "The teams' points may differ by up to",
+      "text": "Los puntos de los equipos pueden diferir hasta",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/243cc071": {
+      "original": "Any difference of points between the teams now.",
+      "text": "Ahora vale cualquier diferencia de puntos entre los equipos.",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/416fafac": {
+      "original": "The search widened: more players can be found.",
+      "text": "La búsqueda se amplió: se pueden encontrar más jugadores.",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/f68d3edd": {
+      "original": "Few players are searching ranked right now: Quick Match may find a match sooner. This search goes on.",
+      "text": "Hay pocos jugadores buscando clasificatoria ahora: en Partida rápida puede salir antes. Esta búsqueda sigue.",
+      "note": "in OmMm_DrawSearch"
+    },
+    "tbo/7c1d5f11": {
+      "original": "Ranked 2 vs 2",
+      "text": "Clasificatoria 2 vs 2",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/e6b5bbd0": {
+      "original": "Quick Match 2 vs 2",
+      "text": "Partida rápida 2 vs 2",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/358a85ff": {
+      "original": "New mechanics off",
+      "text": "Nuevas mecánicas apagadas",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/b0dae99b": {
+      "original": "New mechanics on",
+      "text": "Nuevas mecánicas encendidas",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/ea8f0d86": {
+      "original": "revive, fusion 30 s, 360 s.",
+      "text": "revivir, fusión 30 s, 360 s.",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/d9ec4a89": {
+      "original": "Fights with the same players, at most:",
+      "text": "Peleas con los mismos jugadores, como máximo:",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/c38230f4": {
+      "original": "Rematches without a cap.",
+      "text": "Revanchas sin tope.",
+      "note": "in OmMm_RulesLine"
+    },
+    "tbo/d92eaefd": {
+      "original": "Match found!",
+      "text": "¡Partida encontrada!",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/710acabf": {
+      "original": "Team A",
+      "text": "Equipo A",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/720acc52": {
+      "original": "Team B",
+      "text": "Equipo B",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/75fa654e": {
+      "original": "VS",
+      "text": "VS",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/f562fbae": {
+      "original": "Accepted:",
+      "text": "Aceptaron:",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/12e39236": {
+      "original": "A moment...",
+      "text": "Un momento...",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/439960e9": {
+      "original": "You accepted: waiting for the others.",
+      "text": "Aceptaste: esperando a los demás.",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/5d5489d7": {
+      "original": "{X} / {ST} ",
+      "text": "{X} / {ST} ",
+      "note": "in OmMm_DrawFound"
+    },
+    "tbo/fed287a5": {
+      "original": "The match begins...",
+      "text": "Empieza la partida...",
+      "note": "in OmMm_DrawRoom"
+    },
+    "tbo/3eb1523b": {
+      "original": "Connecting to the other players...",
+      "text": "Conectando con los otros jugadores...",
+      "note": "in OmMm_DrawRoom"
+    },
+    "tbo/9c108111": {
+      "original": "In the match's room:",
+      "text": "En la sala de la partida:",
+      "note": "in OmMm_DrawRoom"
+    },
+    "tbo/03d1fc85": {
+      "original": "Sign in first (Profile): searching needs your BTLeague account.",
+      "text": "Primero iniciá sesión (Perfil): para buscar hace falta tu cuenta de BTLeague.",
+      "note": "in OmMm_Search"
+    },
+    "tbo/904def5a": {
+      "original": "In a group only its leader searches: his search shows here when he starts it.",
+      "text": "En un grupo solo busca el líder: su búsqueda aparece acá cuando la empieza.",
+      "note": "in OmMm_Search"
+    },
+    "tbo/d6b122f4": {
+      "original": "The online service is waking up (this can take up to a minute). Try again in a moment.",
+      "text": "El servicio online se está despertando (puede tardar hasta un minuto). Probá de nuevo en un momento.",
+      "note": "in OmMm_Search"
+    },
+    "tbo/332a7502": {
+      "original": "Connecting to the online service... Try again in a moment.",
+      "text": "Conectando con el servicio online... Probá de nuevo en un momento.",
+      "note": "in OmMm_Search"
+    },
+    "tbo/12c40832": {
+      "original": "Wait a moment before searching again:",
+      "text": "Esperá un momento antes de volver a buscar:",
+      "note": "in OmMm_Search"
+    },
+    "tbo/71962471": {
+      "original": "Too many searches in a short time. You can search again in",
+      "text": "Demasiadas búsquedas en poco tiempo. Podés volver a buscar en",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/6d61b778": {
+      "original": "Ranked is locked for your partner for a while (matches found and not accepted). Time left:",
+      "text": "La clasificatoria está bloqueada un rato para tu compañero (partidas encontradas sin aceptar). Falta:",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/f44930eb": {
+      "original": "Ranked is locked for you for a while (3 matches found and not accepted in 15 minutes). Time left:",
+      "text": "La clasificatoria está bloqueada un rato para vos (3 partidas encontradas sin aceptar en 15 minutos). Falta:",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/bb6d8f0b": {
+      "original": "Your group's ranks are too far apart for ranked (2 ranks at most).",
+      "text": "Los rangos de tu grupo están demasiado lejos para clasificatoria (2 rangos como máximo).",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/0813975a": {
+      "original": "Ranked is closed right now.",
+      "text": "La clasificatoria está cerrada ahora.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/10c9295f": {
+      "original": "Ranked cannot start: BTLeague's server does not answer. Try again later (Quick Match works).",
+      "text": "La clasificatoria no puede empezar: el servidor de BTLeague no responde. Probá más tarde (Partida rápida funciona).",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/5d4c961e": {
+      "original": "Ranked needs a BTLeague account (for both players of a group).",
+      "text": "La clasificatoria necesita una cuenta de BTLeague (para los dos jugadores de un grupo).",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/1aef2d4b": {
+      "original": "Quick Match is closed right now.",
+      "text": "Partida rápida está cerrada ahora.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/8102cda3": {
+      "original": "Your partner is not connected right now: the group cannot search.",
+      "text": "Tu compañero no está conectado ahora: el grupo no puede buscar.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/37f4d6e0": {
+      "original": "Your partner has another version of the game: the group cannot search.",
+      "text": "Tu compañero tiene otra versión del juego: el grupo no puede buscar.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/f3506117": {
+      "original": "A search is already going on.",
+      "text": "Ya hay una búsqueda en curso.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/95a902ce": {
+      "original": "Not connected to the online service yet. Try again in a moment.",
+      "text": "Todavía no hay conexión con el servicio online. Probá de nuevo en un momento.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/0adf5836": {
+      "original": "The match could not be read. Search again.",
+      "text": "No se pudo leer la partida. Buscá de nuevo.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/fbbce802": {
+      "original": "The search could not be sent. Try again.",
+      "text": "No se pudo enviar la búsqueda. Probá de nuevo.",
+      "note": "in OmMm_ErrorNote"
+    },
+    "tbo/3bb7c7e3": {
+      "original": "Someone did not accept the match: you are back in the queue (your time is kept).",
+      "text": "Alguien no aceptó la partida: volviste a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/5b720709": {
+      "original": "The connection between the players was too slow for your choice: back in the queue (your time is kept).",
+      "text": "La conexión entre los jugadores era demasiado lenta para tu elección: de vuelta a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/4f566b19": {
+      "original": "A player did not come to the match: back in the queue (your time is kept).",
+      "text": "Un jugador no entró a la partida: de vuelta a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/aa7e43c5": {
+      "original": "A player left the character select: back in the queue (your time is kept).",
+      "text": "Un jugador salió de la selección de personajes: de vuelta a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/4f115f53": {
+      "original": "The character select took too long: back in the queue (your time is kept).",
+      "text": "La selección de personajes tardó demasiado: de vuelta a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/255cfdd6": {
+      "original": "Two of the players could not connect to each other: back in the queue (your time is kept).",
+      "text": "Dos de los jugadores no pudieron conectarse entre sí: de vuelta a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/cc3b272c": {
+      "original": "Back in the queue (your time is kept).",
+      "text": "De vuelta a la cola (se conserva tu tiempo).",
+      "note": "in OmMm_Event"
+    },
+    "tbo/09e582ae": {
+      "original": "You did not accept the match (or declined it): you are out of the queue, without losing points. In ranked, 3 in 15 minutes lock ranked for 5 minutes.",
+      "text": "No aceptaste la partida (o la rechazaste): saliste de la cola, sin perder puntos. En clasificatoria, 3 en 15 minutos la bloquean por 5 minutos.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/78f3d887": {
+      "original": "You did not accept the match (or declined it): you are out of the queue.",
+      "text": "No aceptaste la partida (o la rechazaste): saliste de la cola.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/c97ae64c": {
+      "original": "Your partner did not accept the match: your group's search ended.",
+      "text": "Tu compañero no aceptó la partida: terminó la búsqueda de tu grupo.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/8b85a965": {
+      "original": "You left the group: its search ended.",
+      "text": "Saliste del grupo: terminó su búsqueda.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/b6952f68": {
+      "original": "Your partner left the group: the search ended.",
+      "text": "Tu compañero salió del grupo: terminó la búsqueda.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/b8178712": {
+      "original": "Your partner lost the connection: the search ended.",
+      "text": "Tu compañero perdió la conexión: terminó la búsqueda.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/6080b950": {
+      "original": "The search ended when the connection to the online service was lost. Search again.",
+      "text": "La búsqueda terminó al perderse la conexión con el servicio online. Buscá de nuevo.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/74516a34": {
+      "original": "Search cancelled.",
+      "text": "Búsqueda cancelada.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/0339b59e": {
+      "original": "The search ended.",
+      "text": "La búsqueda terminó.",
+      "note": "in OmMm_Event"
+    },
+    "tbo/fdf8daea": {
+      "original": "The connection between the players was too slow for your choice: the match was cancelled.",
+      "text": "La conexión entre los jugadores era demasiado lenta para tu elección: se canceló la partida.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/f5d0154b": {
+      "original": "A player did not come to the match: it was cancelled.",
+      "text": "Un jugador no entró a la partida: se canceló.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/6a2cd0fe": {
+      "original": "A player left the character select: the match was cancelled.",
+      "text": "Un jugador salió de la selección de personajes: se canceló la partida.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/d0f5449c": {
+      "original": "The character select took too long: the match was cancelled.",
+      "text": "La selección de personajes tardó demasiado: se canceló la partida.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/4ee842a1": {
+      "original": "Two of the players could not connect to each other: the match was cancelled.",
+      "text": "Dos de los jugadores no pudieron conectarse entre sí: se canceló la partida.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/5be3b210": {
+      "original": "The connection to the online service was lost: the match could not go on.",
+      "text": "Se perdió la conexión con el servicio online: la partida no pudo seguir.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/458c695d": {
+      "original": "The match's room could not be entered (it was closed or full).",
+      "text": "No se pudo entrar a la sala de la partida (estaba cerrada o llena).",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/1b6e8b71": {
+      "original": "Could not connect to the other players: the match was cancelled.",
+      "text": "No se pudo conectar con los otros jugadores: se canceló la partida.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/aacb93ba": {
+      "original": "The four games are not the same version or game data: the match was cancelled.",
+      "text": "Los cuatro juegos no tienen la misma versión o los mismos datos: se canceló la partida.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/d29af501": {
+      "original": "The match ended.",
+      "text": "La partida terminó.",
+      "note": "in OmMm_RoomEndNote"
+    },
+    "tbo/dd149231": {
+      "original": "The character select's time ran out: the match is over.",
+      "text": "Se acabó el tiempo de la selección de personajes: la partida terminó.",
+      "note": "in OmMm_Before"
+    },
+    "tbo/5043610e": {
+      "original": "This build of the game cannot start an online session from the menu.",
+      "text": "Esta versión del juego no puede empezar una sesión online desde el menú.",
+      "note": "in OmMm_Frame"
+    },
+    "tbo/51f0619c": {
+      "original": "The match did not start: the other players did not come in 60 seconds. Search again.",
+      "text": "La partida no empezó: los otros jugadores no llegaron en 60 segundos. Buscá de nuevo.",
+      "note": "in OmMm_Frame"
+    },
+    "tbo/4aa5de0f": {
+      "original": "Free for all (FFA): coming soon.",
+      "text": "Todos contra todos (FFA): próximamente.",
+      "note": "in OmMm_Input"
+    },
+    "tbo/069fe9b6": {
+      "original": "Ranked needs a BTLeague account.",
+      "text": "La clasificatoria necesita una cuenta de BTLeague.",
+      "note": "in OmMm_Input"
+    },
+    "tbo/3a6e6cb2": {
+      "original": "Coming in a later version of the game.",
+      "text": "Llega en una versión posterior del juego.",
+      "note": "in OmMm_Input"
+    },
+    "tbo/02cc955a": {
+      "original": "Ranked Search",
+      "text": "Buscar clasificatoria",
+      "note": "in OmMm_Title"
+    },
+    "tbo/16ef116e": {
+      "original": "Match Found",
+      "text": "Partida encontrada",
+      "note": "in OmMm_Title"
+    },
+    "tbo/e7ddafaf": {
+      "original": "Mode: 2 vs 2, alone or with your group. Free for all (FFA): coming soon.",
+      "text": "Modo: 2 vs 2, solo o con tu grupo. Todos contra todos (FFA): próximamente.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/343dbdf2": {
+      "original": "New mechanics: Any finds a match sooner (if someone asks for On, the match is On). On or Off: only with players who chose the same or Any.",
+      "text": "Nuevas mecánicas: Cualquiera encuentra partida antes (si alguien pide Sí, la partida es con Sí). Sí o No: solo con jugadores que eligieron lo mismo o Cualquiera.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/57569b2c": {
+      "original": "Connection: Very good = up to 150 ms between every two players, Good = up to 250 ms, Any = no limit. Never relaxed while you wait.",
+      "text": "Conexión: Muy buena = hasta 150 ms entre cada par de jugadores, Buena = hasta 250 ms, Cualquiera = sin límite. Nunca se relaja mientras esperás.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/e335c6e5": {
+      "original": "{X} searches a Quick Match 2 vs 2 with these choices (kept for the next time). No points and no Zeni; rematches without a cap.",
+      "text": "{X} busca una Partida rápida 2 vs 2 con estas opciones (se guardan para la próxima). Sin puntos ni Zeni; revanchas sin tope.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/e0ab80a2": {
+      "original": "Search a ranked 2 vs 2 match: points, ranks and online Zeni. New mechanics always on; up to 3 fights with the same players.",
+      "text": "Buscá una partida clasificatoria 2 vs 2: puntos, rangos y Zeni online. Nuevas mecánicas siempre encendidas; hasta 3 peleas con los mismos jugadores.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/4db9b4dd": {
+      "original": "The ranking (the top 100 and your own top): coming soon.",
+      "text": "La clasificación (el top 100 y tu propio top): próximamente.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/e1338162": {
+      "original": "The ranked rules: coming soon.",
+      "text": "Las reglas de clasificatoria: próximamente.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/a9ecfb19": {
+      "original": "Similar: players near your team's rank first. Higher: stronger teams first. Any: no preference. Only a priority, never a filter.",
+      "text": "Similar: primero jugadores cerca del rango de tu equipo. Más alto: primero equipos más fuertes. Cualquiera: sin preferencia. Es solo prioridad, nunca un filtro.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/94e89438": {
+      "original": "{X} starts the search (your choices are kept for the next time). Accept the match found within 10 seconds.",
+      "text": "{X} empieza la búsqueda (tus opciones se guardan para la próxima). Aceptá la partida encontrada dentro de 10 segundos.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/a752a19c": {
+      "original": "The search widens by itself while you wait. {O} cancels the search.",
+      "text": "La búsqueda se amplía sola mientras esperás. {O} cancela la búsqueda.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/eea31707": {
+      "original": "Accept within 10 seconds: {X} or {ST} accepts, {O} declines. If someone does not accept, the others go back to the queue with their time.",
+      "text": "Aceptá dentro de 10 segundos: {X} o {ST} acepta, {O} rechaza. Si alguien no acepta, los demás vuelven a la cola con su tiempo.",
+      "note": "in OmMm_Help"
+    },
+    "tbo/dbb9b799": {
+      "original": "Connecting to the other three players: the character select comes next.",
+      "text": "Conectando con los otros tres jugadores: después viene la selección de personajes.",
+      "note": "in OmMm_Help"
     }
   }
 }

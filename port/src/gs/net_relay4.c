@@ -103,6 +103,11 @@ static int ip_public(uint32_t hostOrder) {
 /* (part 297) 1 while a lobby opened by the online menu (Relay4_MenuOpen) is up or its session runs: the meeting point
    is the menu's, not the environment's (BT3_LOBBY) */
 static volatile int sMenu;
+/* (part R4) 1 while the menu's lobby is a matchmaker's room (Relay4_MenuOpenMatch): its url and one-use pass came from
+   the Hub (gs/net_hub.c Port_Hub_MatchTicket); the pass is wiped once the hello is made */
+static volatile int sMenuMm;
+static char sMenuMmPath[80];
+static char sMenuMmPass[40];
 
 int Relay4_Wanted(void) {
     static int wanted = -1;
@@ -838,6 +843,10 @@ static struct {
     uint8_t key[16];
     char cfg[200];
     int maxFights; /* (part 294b) "start"'s mm.maxFights: -1 no "mm" object, 0 "mm" without it (no cap), N the cap */
+    /* (part R4) "start"'s mm: the server's teams of the meeting point's slots ("AABB": team 0 = A), the mode and the rules */
+    char mmTeams[8];
+    int mmOn, mmRanked;
+    int mmRule[7]; /* newMechanics, revive, fusion, fusionSec, fusionBuffs, twoVsOneBuffs, timeSec; -1 = not in the message */
     char pnick[4][48];
     Cands pc[4];
     int ptry[4]; /* 1: the meeting point asked for TURN on that link */
@@ -1080,6 +1089,37 @@ static void on_message(const char *s, int n) {
             if (mf >= 0 && t[mf].type == J_NUM && memchr(s + t[mf].start, '.', (size_t)(t[mf].end - t[mf].start)) == NULL &&
                 j_int(s, t, mf, 0) >= 1) {
                 R.maxFights = (int)j_int(s, t, mf, 0);
+            }
+            /* (part R4) the matchmaker's room: the server's teams of the meeting point's slots (mm.teams [0,0,1,1]), the
+               mode and the fixed rules (mm.rules, the same object as start.cfg there); a field missing or of another type
+               stays -1 (the session's default rule) */
+            R.mmOn = 0;
+            R.mmTeams[0] = '\0';
+            if (mm >= 0 && t[mm].type == J_OBJ) {
+                static const char *const kRule[7] = {"newMechanics", "revive", "fusion", "fusionSec", "fusionBuffs", "twoVsOneBuffs", "timeSec"};
+                int tm = j_get(s, t, mm, "teams"), ru = j_get(s, t, mm, "rules"), k, na = 0;
+                char mode[12] = "";
+                j_str(s, t, j_get(s, t, mm, "mode"), mode, sizeof(mode));
+                R.mmOn = 1;
+                R.mmRanked = strcmp(mode, "ranked") == 0;
+                if (j_len(t, tm) == 4) {
+                    for (k = 0; k < 4; k++) {
+                        long long v = j_int(s, t, j_at(t, tm, k), -1);
+                        R.mmTeams[k] = v == 0 ? 'A' : v == 1 ? 'B' : '?';
+                        na += v == 0;
+                    }
+                    R.mmTeams[4] = '\0';
+                    if (na != 2 || strchr(R.mmTeams, '?') != NULL) {
+                        R.mmTeams[0] = '\0';
+                    }
+                }
+                for (k = 0; k < 7; k++) {
+                    int v = j_get(s, t, ru, kRule[k]);
+                    R.mmRule[k] = v < 0 ? -1 : t[v].type == J_LIT ? j_bool(s, t, v) : t[v].type == J_NUM ? (int)j_int(s, t, v, -1) : -1;
+                }
+                fprintf(stderr, "bt3: relay4: the matchmaker's room: %s, the server's teams %s, rules nm %d revive %d fusion %d (%d s, buffs %d) 2v1 buffs %d "
+                                "time %d s, fights cap %d\n", R.mmRanked ? "ranked" : "quick", R.mmTeams[0] ? R.mmTeams : "(none)", R.mmRule[0], R.mmRule[1],
+                        R.mmRule[2], R.mmRule[3], R.mmRule[4], R.mmRule[5], R.mmRule[6], R.maxFights);
             }
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
@@ -1816,7 +1856,16 @@ static void links_send(unsigned mask) {
     char msg[600];
     size_t at = 0;
     int k, first = 1;
-    at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "{\"t\":\"links\",\"links\":[");
+    static int extra = -1;
+    if (extra < 0) { /* (part R4, testing) BT3_TEST_LINK_MS=<ms>: added to the round trips this copy reports, so a local test can
+                        see a matchmaker's room closed for latency; only with a local meeting point (ws://127.0.0.1:...) */
+        const char *e = SDL_getenv("BT3_TEST_LINK_MS"), *u = SDL_getenv("BT3_RELAY_URL");
+        extra = e != NULL && u != NULL && strncmp(u, "ws://127.0.0.1:", 15) == 0 && atoi(e) > 0 && atoi(e) < 5000 ? atoi(e) : 0;
+        if (extra > 0) {
+            fprintf(stderr, "bt3: relay4: (testing) BT3_TEST_LINK_MS: %d ms added to the reported round trips\n", extra);
+        }
+    }
+    at +=(size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "{\"t\":\"links\",\"links\":[");
     for (k = 0; k < 4; k++) {
         if (!(mask & 1u << k) || k == sMe) {
             continue;
@@ -1824,7 +1873,7 @@ static void links_send(unsigned mask) {
         if (L[k].ready) {
             int p50 = rtt_pct(k, 50);
             at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":true,\"p50\":%d,\"loss\":%.1f},\"turn\":{\"ok\":false}}", first ? "" : ",",
-                                       k, p50 < 0 ? 0 : p50, loss_pct(k));
+                                       k, (p50 < 0 ? 0 : p50) + extra, loss_pct(k));
         } else {
             at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":false},\"turn\":{\"ok\":false}}", first ? "" : ",", k);
         }
@@ -2053,7 +2102,15 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
     }
     fprintf(stderr, "bt3: relay4: the session begins: this copy is slot %d of 4 (sid32 %08x); slot 0's configuration %s; punching in %d ms (control channel %d ms)\n",
             sMe, (unsigned)R.sid32, line[0] ? line : "none", R.t0In, R.rttMs);
-    teams_from_cfg(line);
+    if (sMenuMm) { /* (part R4) a matchmaker's room: the server's teams (mm.teams), never slot 0's cfg (the server's rules there) */
+        char tm[24];
+        r_lock();
+        SDL_snprintf(tm, sizeof(tm), "\"teams\":\"%s\"", R.mmTeams[0] ? R.mmTeams : "AABB");
+        r_unlock();
+        teams_from_cfg(tm);
+    } else {
+        teams_from_cfg(line);
+    }
     for (k = 0; k < 4; k++) {
         if (k == sMe) {
             continue;
@@ -2648,6 +2705,16 @@ static int SDLCALL menu_thread(void *arg) {
         }
         SDL_Delay(20);
     }
+    game_version(version, sizeof(version));
+    if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\"]}",
+                     sMenuMmPass, version, (Uint64)fp);
+        Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
+        SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
+        fprintf(stderr, "bt3: relay4: (online menu) entering the matchmaker's room %.18s... at %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
+                sMenuMmPath, sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, version, fp, (unsigned)ntohs(sLocal.sin_port));
+        goto hello_made;
+    }
     /* the player's Tag Team session (gs/net_login.c), renewed if needed; a test copy's BT3_TT_TOKEN */
     if (tt != NULL) {
         SDL_strlcpy(token, tt, sizeof(token));
@@ -2667,6 +2734,7 @@ static int SDLCALL menu_thread(void *arg) {
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
             sMenuCreate ? "creating a lobby" : "joining lobby", sMenuCreate ? "" : sMenuCode, sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, version, fp,
             (unsigned)ntohs(sLocal.sin_port));
+hello_made:
     if (sMenuStop) {
         SDL_memset(sHello, 0, sizeof(sHello));
         goto out;
@@ -2694,7 +2762,7 @@ static int SDLCALL menu_thread(void *arg) {
             logged = 1;
         }
         r_unlock();
-        if (welcomed && !codeSaid) {
+        if (welcomed && !codeSaid && !sMenuMm) { /* (part R4: a matchmaker's room has no code to share) */
             char code[8];
             codeSaid = 1;
             r_lock();
@@ -2708,7 +2776,7 @@ static int SDLCALL menu_thread(void *arg) {
         if (logged) {
             /* the others are ready as soon as their addresses are known; the host when it starts */
             ready_send(sMenuCands, sMenuSym);
-            fprintf(stderr, "bt3: relay4: (online menu) ready sent (slot %d%s)\n", slot, slot == 0 ? ", the host started" : "");
+            fprintf(stderr, "bt3: relay4: (online menu) ready sent (slot %d%s)\n", slot, sMenuMm ? ", the matchmaker's room" : slot == 0 ? ", the host started" : "");
         }
         if (sMenuStop || started || failed) {
             break;
@@ -2755,7 +2823,44 @@ out:
     return 0;
 }
 
+static int menu_open(int create, const char *code, int mm);
 int Relay4_MenuOpen(int create, const char *code) {
+    return menu_open(create, code, 0);
+}
+
+/* (part R4) The matchmaker's room of the Hub's last "matched" (gs/net_hub.c: its url and one-use pass, taken from there:
+   the pass never goes through the game's memory). As a lobby joined, but every copy is ready as soon as it is welcomed
+   (the server begins the session when the 4 are: nobody "starts" it), and its teams and rules are the server's
+   (start.mm). Same answers as Relay4_MenuOpen; -1 also when the Hub has no room for this copy (or it was taken). */
+extern int Port_Hub_MatchTicket(char *url, int urlSize, char *pass, int passSize); /* gs/net_hub.c */
+int Relay4_MenuOpenMatch(void) {
+    char url[80], pass[40];
+    int r;
+    if (sMenu || sMenuAlive || sRelayAlive) {
+        return 0;
+    }
+    if (!Port_Hub_MatchTicket(url, (int)sizeof(url), pass, (int)sizeof(pass))) {
+        if (R.m != NULL) {
+            r_lock();
+        }
+        end_note(R4END_REFUSED, "no_room", 0);
+        if (R.m != NULL) {
+            r_unlock();
+        }
+        fprintf(stderr, "bt3: relay4: (online menu) no matchmaker's room to enter (the Hub gave none, or it was entered already)\n");
+        return -1;
+    }
+    SDL_strlcpy(sMenuMmPath, url, sizeof(sMenuMmPath));
+    SDL_strlcpy(sMenuMmPass, pass, sizeof(sMenuMmPass));
+    Port_Login_Wipe(pass, sizeof(pass));
+    r = menu_open(0, NULL, 1);
+    if (r <= 0) {
+        Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
+    }
+    return r;
+}
+
+static int menu_open(int create, const char *code, int mm) {
     SDL_Mutex *m;
     int k;
     if (sMenu) {
@@ -2810,9 +2915,11 @@ int Relay4_MenuOpen(int create, const char *code) {
     sAnnouncedSerial = sResultSerial = sFightN = sResultN = 0;
     SDL_free(sPendingResult);
     sPendingResult = NULL;
-    sMenuCreate = create != 0;
+    sMenuCreate = create != 0 && !mm;
     sMenuCode[0] = '\0';
-    if (!sMenuCreate && (code == NULL || !code_clean(code, sMenuCode))) {
+    sMenuMm = mm != 0;
+    sMenuStartAsk = mm != 0; /* (part R4: a matchmaker's room is ready at once, every slot) */
+    if (!mm && !sMenuCreate && (code == NULL || !code_clean(code, sMenuCode))) {
         end_note(R4END_REFUSED, "no_lobby", 0);
         fprintf(stderr, "bt3: relay4: (online menu) \"%s\" is not a lobby code\n", code != NULL ? code : "");
         return -1;
@@ -2993,6 +3100,42 @@ void Relay4_MenuNote(int kind, const char *word, unsigned gameSlots) {
     if (R.m != NULL) {
         r_unlock();
     }
+}
+
+/* (part R4) This session came from a matchmaker's room (Relay4_MenuOpenMatch) and its "start" had the server's mm:
+   1 and out[0] = ranked (1) or quick (0), out[1..7] = mm.rules' newMechanics, revive, fusion, fusionSec, fusionBuffs,
+   twoVsOneBuffs, timeSec (-1 = not in the message: the session's default). 0 otherwise (a lobby by code, the
+   environment's session): nothing changes for those. Any thread (gs/net.c mesh_start, slot 0's configuration). */
+int Relay4_MmCfg(int out[8]) {
+    int k, on;
+    if (!sMenu || !sMenuMm || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    on = R.mmOn;
+    out[0] = R.mmRanked;
+    for (k = 0; k < 7; k++) {
+        out[k + 1] = R.mmRule[k];
+    }
+    r_unlock();
+    return on;
+}
+
+/* (part R4) In a session of a matchmaker's room: 1 when the server closed the room (latency, no_show, select_abort,
+   select_stall, link_failed...): its reason is noted for the menu (Relay4_MenuView: R4END_CLOSED, endWord). 0 otherwise
+   (and always outside such a session). gs/net.c, once a blank: the copy goes back to the menu. */
+int Relay4_MmClosed(void) {
+    int closed;
+    if (!sMenu || !sMenuMm || !sOn || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    closed = R.closed;
+    if (closed) {
+        end_from_state();
+    }
+    r_unlock();
+    return closed;
 }
 
 /* (part 297, testing: the online menu's test driver, src/menu/port_online.c) the lobby code to join: BT3_P297_AUTO_CODE, or

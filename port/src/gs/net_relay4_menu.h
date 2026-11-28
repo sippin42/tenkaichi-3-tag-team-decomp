@@ -35,6 +35,11 @@ typedef struct { /* (no pointers: the game's code reads it) */
    closing: ask again in a moment), -1 refused (the view says why). The token is the player's own sign-in (or a test
    copy's BT3_TT_TOKEN); the meeting point BT3_RELAY_URL or the default. */
 int Relay4_MenuOpen(int create, const char *code);
+/* (part R4) Enters the matchmaker's room of the Hub's last "matched" (its url and one-use pass go from gs/net_hub.c to
+   here, never through the game's memory): as a lobby joined, every copy ready at once, the server's teams and rules.
+   Then the same as a lobby: Relay4_MenuView follows it, phase 3 = ask the session (Port_NetMenuSessionAsk), Leave.
+   1 opened, 0 busy (ask again in a moment), -1 refused (no room from the Hub, or it was entered already; the view says why). */
+int Relay4_MenuOpenMatch(void);
 void Relay4_MenuView(Relay4MenuView *v);
 /* The host starts: `teams` = 4 letters "A" / "B", the team of each slot of the meeting point (two and two). 1 = asked. */
 int Relay4_MenuStart(const char *teams);

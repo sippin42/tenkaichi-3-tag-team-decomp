@@ -20,6 +20,9 @@
 
 extern int Port_DataFingerprint(unsigned long long *out); /* plat_fprint.c: 1 = known */
 extern int Port_DataFingerprintNeed(void);
+extern int Port_NetMenuSessionAsk(void); /* gs/net.c (part R4's test steps room / roomleave: the menu's session) */
+extern int Port_NetSessionsEnded(void);
+extern int Port_NetMenuLastLeave(void);
 
 #define HUB_PATH "/v1/hub"
 enum { HUB_JTOKS = 768, HUB_DEPTH = 12, HUB_EVENTS = 64, HUB_OUTQ = 16 };
@@ -1281,6 +1284,24 @@ void Port_Hub_View(PortHubView *v) {
     h_unlock();
 }
 
+/* (part R4) The room of the last "matched", for gs/net_relay4.c Relay4_MenuOpenMatch (host to host: the pass never
+   reaches the game's memory through this): its url and pass copied out and the pass wiped here (one use). 1 = given. */
+int Port_Hub_MatchTicket(char *url, int urlSize, char *pass, int passSize) {
+    int ok = 0;
+    if (H.m == NULL || url == NULL || pass == NULL || urlSize < 44 || passSize < 33) {
+        return 0;
+    }
+    h_lock();
+    if (H.v.state == PORT_HUB_MATCHED && H.v.url[0] != '\0' && H.v.pass[0] != '\0') {
+        SDL_strlcpy(url, H.v.url, (size_t)urlSize);
+        SDL_strlcpy(pass, H.v.pass, (size_t)passSize);
+        Port_Login_Wipe(H.v.pass, sizeof(H.v.pass));
+        ok = 1;
+    }
+    h_unlock();
+    return ok;
+}
+
 int Port_Hub_NextEvent(PortHubEvent *e) {
     int got = 0;
     if (H.m == NULL) {
@@ -1488,6 +1509,14 @@ int Port_Hub_PartyLeave(void) {
  *   partywant:<members>[:<leader 0|1>[:<partner>]] | outwant:<our invitation's state>[:<word>] | inwant:<count>[:<nick>]
  *   (exit 6 when not so) | bot:<nick> (the last step: see bot_step); wait: also party inviteSent invited inviteResult
  *   inviteExpired (the word: the result / why)
+ *   (part R4) room[:<seconds, 120>] (after "matched": the matchmaker's room entered as the online menu does,
+ *   Relay4_MenuOpenMatch; its session asked when it begins, Port_NetMenuSessionAsk, and the script goes on when the
+ *   session is over, or at once when the room ended before it) | roomleave:<seconds> (the room entered, then left
+ *   that many seconds later if its session has not begun: a player who does not come) | goto:<k> (on from the k-th
+ *   step, 0 the first) | mmbot:<quick|ranked|alt>[:<n>[:<s>]] (alt: quick, and every s seconds (40) in the queue
+ *   cancelled for the other mode) (the last step: from then on it searches when idle, accepts every
+ *   Match found 1.5 s later (declines the first n), enters the room and plays its session, and searches again, until
+ *   the Hub gives up or BT3_TEST_HUB_CAP: the other players for a person at a window, match_tests mode_r4.cmd)
  * BT3_TEST_HUB_CAP = the run's cap in seconds (default 900: exit 5). Unset: it returns at once.
  * ================================================================================================================ */
 static const char *ev_name(int k) {
@@ -1586,6 +1615,10 @@ void Port_HubTest(void) {
     static struct { int kind; char word[32]; } back[64];
     static int backN;
     static char botTarget[48]; /* (part R6) bot:<nick>: "" = off */
+    static int roomSt, roomEnded;     /* (part R4) room: 1 opening, 2 in the room, 3 its session */
+    static uint64_t roomUntilNs, roomLeaveNs;
+    static int mmBot, mmDeclines, mmAnswered, mmAltS; /* (part R4) mmbot:<quick|ranked|alt>[:<declines>[:<seconds>]] */
+    static uint64_t mmAnswerNs, mmNextNs, mmSearchNs;
     PortHubEvent e;
     char step[200], *arg[5];
     int na, k;
@@ -1628,6 +1661,108 @@ void Port_HubTest(void) {
                 ev_name(e.kind), e.word[0] ? " " : "", e.word, e.detail[0] ? " " : "", e.detail, mode_name(e.mode), e.waitS, e.window, e.acceptInS, e.accepted, e.of,
                 e.slot, e.team, e.maxFights, e.attempt, e.retryInMs, e.untilS, e.fatal, e.local, e.group, e.kind == PORT_HUB_EV_OTHER ? " text " : "",
                 e.kind == PORT_HUB_EV_OTHER ? e.text : "");
+    }
+    if (roomSt != 0) { /* (part R4) room / roomleave: the matchmaker's room, then its session, as the online menu does */
+        Relay4MenuView rv;
+        uint64_t now = now_ns();
+        if (roomSt == 1) {
+            int r = Relay4_MenuOpenMatch();
+            if (r > 0) {
+                fprintf(stderr, "bt3: hub test: room: entering the matchmaker's room\n");
+                roomSt = 2;
+            } else if (r < 0) {
+                Relay4_MenuView(&rv);
+                fprintf(stderr, "bt3: hub test: room: not entered (end %d %s)\n", rv.end, rv.endWord);
+                roomSt = 0;
+            }
+            return;
+        }
+        if (roomSt == 2) {
+            Relay4_MenuView(&rv);
+            if (rv.phase == 3) {
+                roomEnded = Port_NetSessionsEnded();
+                fprintf(stderr, "bt3: hub test: room: the session begins (slot %d of the room) -> %d\n", rv.slot, Port_NetMenuSessionAsk());
+                roomSt = 3;
+            } else if (rv.phase == -1) {
+                fprintf(stderr, "bt3: hub test: room: ended before its session (end %d %s, slots %x)\n", rv.end, rv.endWord, rv.endSlots);
+                Relay4_MenuLeave();
+                roomSt = 0;
+            } else if (roomLeaveNs != 0 && now >= roomLeaveNs) {
+                fprintf(stderr, "bt3: hub test: roomleave: this copy leaves the room before its session (phase %d)\n", rv.phase);
+                Relay4_MenuLeave();
+                roomSt = 0;
+            } else if (now >= roomUntilNs) {
+                fprintf(stderr, "bt3: hub test: TIMEOUT: the room's session did not begin\n");
+                Relay4_MenuLeave();
+                test_exit(4);
+            }
+            return;
+        }
+        if (Port_NetSessionsEnded() != roomEnded) {
+            Relay4_MenuView(&rv);
+            fprintf(stderr, "bt3: hub test: room: back from the session (end %d %s, slots %x; this player left: %d)\n", rv.end, rv.endWord, rv.endSlots,
+                    Port_NetMenuLastLeave());
+            roomSt = 0;
+        }
+        return;
+    }
+    if (mmBot != 0) { /* (part R4) mmbot: searches, accepts (declines the first N), enters the room, again; no more steps */
+        PortHubView v;
+        uint64_t now = now_ns();
+        if (now - startNs > capNs) {
+            fprintf(stderr, "bt3: hub test: the run's cap (BT3_TEST_HUB_CAP) was reached\n");
+            test_exit(5);
+        }
+        Port_Hub_View(&v);
+        if (v.state == PORT_HUB_FAILED) {
+            fprintf(stderr, "bt3: hub test: mmbot: the Hub gave up (%s): done\n", v.failWord);
+            test_exit(0);
+        }
+        if (v.state == PORT_HUB_FOUND || v.state == PORT_HUB_MATCHED) {
+            mmSearchNs = now; /* (alt: the time in the queue starts again after a Match found) */
+        }
+        if (v.state == PORT_HUB_FOUND && !v.iAccepted && !mmAnswered) {
+            if (mmAnswerNs == 0) {
+                mmAnswerNs = now + 1500000000ull; /* (a person's moment) */
+            } else if (now >= mmAnswerNs) {
+                mmAnswered = 1;
+                mmAnswerNs = 0;
+                if (mmDeclines > 0) {
+                    mmDeclines--;
+                    fprintf(stderr, "bt3: hub test: mmbot: declines -> %d\n", Port_Hub_Decline());
+                    mmNextNs = now + 6000000000ull;
+                } else {
+                    fprintf(stderr, "bt3: hub test: mmbot: accepts -> %d\n", Port_Hub_Accept());
+                }
+            }
+            return;
+        }
+        if (v.state != PORT_HUB_FOUND) {
+            mmAnswered = 0;
+            mmAnswerNs = 0;
+        }
+        if (v.state == PORT_HUB_MATCHED && v.pass[0] != '\0') {
+            fprintf(stderr, "bt3: hub test: mmbot: matched: entering the room\n");
+            roomSt = 1;
+            roomLeaveNs = 0;
+            roomUntilNs = now + 120000000000ull;
+            mmNextNs = now + 4000000000ull;
+            return;
+        }
+        if (mmAltS > 0 && v.state == PORT_HUB_SEARCHING && mmSearchNs != 0 && now - mmSearchNs > (uint64_t)mmAltS * 1000000000ull) {
+            fprintf(stderr, "bt3: hub test: mmbot: %d s in the queue: cancels, the other mode next -> %d\n", mmAltS, Port_Hub_Cancel());
+            mmBot = mmBot == PORT_HUB_MODE_RANKED ? PORT_HUB_MODE_QUICK : PORT_HUB_MODE_RANKED;
+            mmSearchNs = 0;
+            mmNextNs = now + 4000000000ull; /* (the Hub's 3 s after a cancel) */
+            return;
+        }
+        if ((v.state == PORT_HUB_IDLE || v.state == PORT_HUB_MATCHED) && now >= mmNextNs) {
+            fprintf(stderr, "bt3: hub test: mmbot: searches %s -> %d\n", mmBot == PORT_HUB_MODE_RANKED ? "ranked" : "quick",
+                    Port_Hub_Search(mmBot, PORT_HUB_RANK_ANY, PORT_HUB_CONN_ANY, PORT_HUB_NM_ANY));
+            mmNextNs = now + 5000000000ull;
+            mmSearchNs = now;
+        }
+        return;
     }
     if (botTarget[0] != '\0') { /* (part R6) the bot: no more steps */
         if (now_ns() - startNs > capNs) {
@@ -1813,6 +1948,26 @@ void Port_HubTest(void) {
         if (bad) {
             fprintf(stderr, "bt3: hub test: WRONG PARTY STATE\n");
             test_exit(6);
+        }
+    } else if (strcmp(arg[0], "room") == 0 || strcmp(arg[0], "roomleave") == 0) { /* (part R4) */
+        int s = atoi(arg[1]);
+        roomSt = 1;
+        roomLeaveNs = arg[0][4] == 'l' ? now_ns() + (uint64_t)(s > 0 ? s : 1) * 1000000000ull : 0;
+        roomUntilNs = now_ns() + (uint64_t)(arg[0][4] != 'l' && s > 0 ? s : 120) * 1000000000ull;
+    } else if (strcmp(arg[0], "mmbot") == 0) { /* (part R4) the last step: see above */
+        mmBot = strcmp(arg[1], "ranked") == 0 ? PORT_HUB_MODE_RANKED : PORT_HUB_MODE_QUICK;
+        mmDeclines = atoi(arg[2]);
+        mmAltS = strcmp(arg[1], "alt") == 0 ? (atoi(arg[3]) > 0 ? atoi(arg[3]) : 40) : 0; /* alt: quick, then ranked, then quick... */
+        fprintf(stderr, "bt3: hub test: mmbot on: %s, accepts every Match found (declines the first %d), enters the room, searches again\n",
+                mmBot == PORT_HUB_MODE_RANKED ? "ranked" : "quick", mmDeclines);
+    } else if (strcmp(arg[0], "goto") == 0) { /* (part R4) goto:<k>: on from the script's k-th step (0 = the first), a bot's loop */
+        int want = atoi(arg[1]), n = 0;
+        size_t i;
+        for (i = 0, pos = 0; i < len && n < want; i++) {
+            if (script[i] == ',') {
+                n++;
+                pos = (int)i + 1;
+            }
         }
     } else if (strcmp(arg[0], "bot") == 0) {
         SDL_strlcpy(botTarget, arg[1][0] ? arg[1] : "nobody", sizeof(botTarget));
