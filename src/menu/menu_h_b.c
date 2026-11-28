@@ -3202,9 +3202,29 @@ static void V4_GameForget(void) {
     sV4GResOwn = 0;
 }
 
+/* (part fix11) A VIEWER LEFT UP BY A SESSION THAT ENDED INSIDE THE SELECT. The online menu's session of 4 ends from wherever
+   the game is (gs/net.c mesh_menu_end: the select's 45 s clock ran out, the meeting point closed the room, a copy gone...)
+   and the game's state goes back to the menu's (gs/state.c Port_SessionReturn): the select that had View 2 up (its
+   TeamSel_PortV2End never ran) is gone, but View 2's own memory (sV4Sel, its region, its own values of the game's
+   variables) is the port's and stayed. The next Begin (the online menu's model on its return, or the next session's
+   select) found sV4Sel up and returned at once without setting anything up, so the game's own gOrbitCam (NULL in the
+   menu) was drawn with: 0xC0000005 writing 0 in OrbitCam_Reset <- V4_Camera <- Port_View4SelMenuLook <- Om_ViewStart (the
+   owner, 2026-11-28, Quick Match local, the select's time run out: "quiso volver al menu online y se cerró"). Now that
+   viewer is ended first, as its select would have ended it, with its own values (the game's variables are put back after,
+   as after every call of View 2): nothing of the game's state changes. */
+void Port_View4SelEnd(s32 trace);
+static void V4_LeftOver(s32 trace) {
+    if (!sV4Sel) {
+        return;
+    }
+    printf("bt3: selv2: a viewer was still up (its select ended with the session): ended first%c", 10);
+    Port_View4SelEnd(trace);
+}
+
 s32 Port_View4SelBegin(s32 me, s32 trace) {
     s32 r;
     extern void Port_GameOwnDump(void); /* (part 233, testing: BT3_TRACE_V2BEGIN) */
+    V4_LeftOver(trace); /* (part fix11) */
     Port_GameOwnDump();
     V4_GameForget(); /* (nothing of an earlier View 2) */
     V4_GameIn(1);
