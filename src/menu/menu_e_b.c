@@ -660,6 +660,8 @@ static struct {
 #define TS_PAR_COLOR 2
 #define TS_PAR_DONE 3
 #define TS_PAR_END 4 /* (part 191, session of 4 copies only) Select Color done, the cursor on this player's own END */
+#define TS_PAR_HOSTBACK 90 /* (part randsel) the fade's frames when the lobby host goes back (longer than the leave takes) */
+extern int Port_NetLobbySession(void); /* gs/net.c (part lobbyfull): a code lobby's session */
 #define TS_PAR_M(q) (gTeamSel->side[(q) & 1]->member[(q) >> 1])
 /* (part 191) THE PER-PLAYER VIEW of the online select, in a session of 4 copies (gs/net.c BT3_NET_PEERS=4; ONLINE_4COPIES_RECON.md
    "parte 191"). `net` set: my slot is Port_NetMe() (not BT3_SEL_V1_ME); each slot has one more step, its own END: grid ->
@@ -676,11 +678,16 @@ static struct {
 extern int Port_NetMeshCopies(void), Port_NetMe(void); /* port/src/gs/net.c */
 extern int Port_NetSlotKind(int g), Port_NetLobbyHostSlot(void); /* (part lobbyfull) gs/net.c: a code lobby's CPU / empty places */
 static s32 sTsParDrv = -1; /* (part lobbyfull) the slot the host's pad drives this frame (TeamSel_PortParInput) */
+/* (part randsel; the owner: "no veo la barra de selector como lider para poder elegir los personajes de las CPU") The slot whose
+   selector THIS copy shows (its roster, Select Color, END, cursor, sounds): my own, except the lobby host while his pad drives a
+   CPU place (sTsParDrv: then that CPU's, on its side, partner or rival). Presentation only. */
+static s32 TeamSel_PortParMine(void);
 extern s32 gPortSeSilent;                              /* src/sys/snd.c */
 static struct {
     s32 on;
     s32 net;                      /* (part 191) a session of 4 copies: the per-player view, the END step */
-    s32 endShown;                 /* (part 191) my side's team panel: 0 out (the reel in), 1 in with the END cursor, 2 END done */
+    s32 endShown[TEAMSEL_SIDES];  /* (part 191) my side's team panel: 0 out (the reel in), 1 in with the END cursor, 2 END done;
+                                     (part randsel) per side: the lobby host also shows a CPU's side */
     s32 me;                       /* -1: the 4 slots local (testing); else the local player's slot (BT3_SEL_V1_ME; part 191: in a
                                      session of 4 copies Port_NetMe()) */
     s32 st[TS_V1_QUADS];          /* TS_PAR_ */
@@ -696,6 +703,7 @@ static struct {
     s32 vdir[TS_V1_QUADS];        /* (part 182) this frame's grid move of slot q: -1 up, 1 down, 0 none (the reel's way) */
     s32 trace, frame;             /* BT3_TRACE_SELPAR */
     s32 rnd[TS_V1_QUADS];         /* (part randsel) slot q's character was drawn for its Random (TeamSel_PortParRandDraw) */
+    s32 hostBack;                 /* (part randsel) a code lobby's host went back from the select: the frame (fade, then all to the lobby) */
 } sTsPar;
 
 /* (part 285) THE MAP VOTE of the online session (ONLINE_DECISIONS.md "Fondo del selector online = mapa elegido; votación de
@@ -780,6 +788,7 @@ static void TeamSel_PortMapDraw(void);
    the session's word switches it on (gs/net.c Port_NetSessionRule(10): BT3_SELECT_CLOCK=1 = 45 s, BT3_SELECT_CLOCK_S=<s>
    a short one for testing; the online menu will switch it on there). Off: nothing of this runs, the hash as before. */
 #define TS_CLK_NOTICE 240        /* frames the time-up notice is shown before the session closes (4 s) */
+#define TS_CLK_FADE 90           /* (part randsel) the fade's frames when the session closes (longer than the leave takes) */
 #define TS_CLK_REPORT 60         /* (part randsel) frames after the time ran out who did not choose is told (gs/net.c) */
 #define TS_CLK_MID 15.0f         /* my seconds left: their middle, page units: the screen's top, over the roster bar (seen:
                                     at 62 they covered the roster's middle chips) */
@@ -2798,7 +2807,7 @@ void TeamSel_Draw(void) {
     for (i = 0; i < TEAMSEL_FLASH_NUM; i++) {
         Port_MenuMovie(i == 3 || i == 4 ? i | 0x100 : i); /* (its movies as the one-on-one select's: 1, 3 and 5 the first
                                                              player's, 2, 4, 6 the other's; 3 and 4 the rosters) */
-        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (sTsPar.me & 1)) && !(v2 && i == 0 && TeamSel_PortV2Chars())) {
+        if (!(sTsPar.net && i >= 1 && ((i - 1) & 1) != (TeamSel_PortParMine() & 1)) && !(v2 && i == 0 && TeamSel_PortV2Chars())) {
             /* (part 191: online the rival side's team panel, roster and Select Color are hidden; part 215: in View 2 the
                screen's frame, movie 0, is not drawn either) */
             s32 vs = v2 && i == 0 && (gTeamSel->flags & TEAMSEL_LEAVING); /* (part 218: View 2's "VS", its lettering only) */
@@ -2858,7 +2867,7 @@ void TeamSel_Draw(void) {
         Port_MenuPage(3);
         PortTt_SelViewHint(TS_V2_HINT_RIGHT, TS_V2_HINT_MID, 1.0f);
     }
-    if (sTsPar.on && sTsPar.me >= 0 && sTsPar.st[sTsPar.me] == TS_PAR_COLOR && !(gTeamSel->flags & TEAMSEL_LEAVING)) {
+    if (sTsPar.on && sTsPar.me >= 0 && sTsPar.st[TeamSel_PortParMine()] == TS_PAR_COLOR && !(gTeamSel->flags & TEAMSEL_LEAVING)) {
         /* (part 243) while this player's Select Color is open: what Square does, in the same letters and place as the SELECT
            hint, one line above it (the game's square button picture, as the port's other prompts) */
         extern void Ps_Align(s32 align);
@@ -2866,12 +2875,12 @@ void TeamSel_Draw(void) {
         extern f32 Ps_Label(f32 x, f32 mid, char *str, f32 k, f32 width, s32 kind, u32 tint, s32 alpha);
         extern void Ps_Button(s32 kind, f32 cx, f32 cy, f32 size);
         /* (inside the bottom of this player's Select Color window, under its plates: the window is on his side's half) */
-        char *line = sTsPar.torn[sTsPar.me] ? "Normal costumes" : "Battle damage";
-        s32 kind = sTsPar.torn[sTsPar.me] ? 4 : 3;
+        char *line = sTsPar.torn[TeamSel_PortParMine()] ? "Normal costumes" : "Battle damage";
+        s32 kind = sTsPar.torn[TeamSel_PortParMine()] ? 4 : 3;
         f32 w, mid = 212.0f;
         Port_MenuPage(3);
         Ps_PageIdentity();
-        if ((sTsPar.me & 1) == 0) {
+        if ((TeamSel_PortParMine() & 1) == 0) {
             Ps_Button(1, 20.0f, mid, 13.0f);
             Ps_Align(0);
             Ps_Label(30.0f, mid, line, 0.58f, 0.0f, kind, 0x808080, 0x80);
@@ -3024,6 +3033,10 @@ static s32 TeamSel_PortParDriver(s32 *prev) {
     return seq[q];
 }
 
+static s32 TeamSel_PortParMine(void) {
+    return sTsPar.net && sTsParDrv >= 0 && sTsPar.me >= 0 && sTsPar.me == Port_NetLobbyHostSlot() ? sTsParDrv : sTsPar.me;
+}
+
 static s32 sTsMapPeople = 4; /* (drawing only: the players who vote for the map) */
 extern char *strstr(const char *s, const char *find);
 static Pad *TeamSel_PortParPad(s32 q) {
@@ -3148,7 +3161,7 @@ static s32 TeamSel_PortV2Tour(s32 q) {
 
 /* TeamSel_Run, after TeamSel_Update: this player's SELECT, then what each quadrant asks for and the loader. */
 static void TeamSel_PortV2Frame(void) {
-    Pad *pad = TeamSel_PortParPad(sTsV1.me);
+    Pad *pad = PAD_AT(sTsV1.me); /* (part randsel: my own pad, also while the lobby host drives a CPU) */
     s32 want, q;
 
     sTsV2.frame++;
@@ -3278,6 +3291,9 @@ u32 TeamSel_PortParHash(void) {
         }
         h = (h ^ (u32)(sTsClk.over | sTsClk.mask << 16 | sTsClk.closing << 20)) * 16777619u;
     }
+    if (sTsPar.hostBack != 0) { /* (part randsel) */
+        h = (h ^ (u32)sTsPar.hostBack ^ 0x484B0000u) * 16777619u;
+    }
     return h;
 }
 
@@ -3349,7 +3365,7 @@ static void TeamSel_PortParTeamTex(s32 s) {
         s32 q = s + 2 * i, c = -1;
         if (sTsPar.st[q] == TS_PAR_DONE) {
             c = TS_PAR_M(q).chara;
-        } else if (q == sTsPar.me && sTsPar.st[q] == TS_PAR_END) {
+        } else if (q == TeamSel_PortParMine() && sTsPar.st[q] == TS_PAR_END) {
             c = sTsPar.pend[q];
         }
         gTeamSel->teamTex[s][kSlot[i]] = c >= 0 && c < TS_RANDOM ? ((MTexRes *)MPACK_AT(gTeamSel->chipPack, c + 1))->tex : NULL;
@@ -3366,16 +3382,16 @@ static void TeamSel_PortParEndView(s32 s, s32 q) {
     s32 want = sTsPar.st[q] == TS_PAR_END ? 1 : (sTsPar.st[q] == TS_PAR_DONE ? 2 : 0), k;
 
     TeamSel_PortParTeamTex(s);
-    if (want == sTsPar.endShown) {
+    if (want == sTsPar.endShown[s]) {
         return;
     }
-    if (want != 0 && (sTsPar.endShown == 0 || sTsPar.endShown == 3)) {
-        if (sTsPar.endShown == 0) {
+    if (want != 0 && (sTsPar.endShown[s] == 0 || sTsPar.endShown[s] == 3)) {
+        if (sTsPar.endShown[s] == 0) {
             Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
         }
         Flash_GotoLabel(team, "fl_in", 1);
     } else if (want == 0) {
-        if (sTsPar.endShown != 3) {
+        if (sTsPar.endShown[s] != 3) {
             Flash_GotoLabel(team, "fl_out", 1);
         }
         Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_in", 1);
@@ -3386,9 +3402,9 @@ static void TeamSel_PortParEndView(s32 s, s32 q) {
     Flash_FindLabel(team, NULL, "mc_menu_plate", &ref);
     Flash_ClipGotoLabel(team, &ref, kPlate[want]);
     if (sTsPar.trace) {
-        printf("bt3: selpar: frame %d my END view %d -> %d%c", (int)sTsPar.frame, (int)sTsPar.endShown, (int)want, 10);
+        printf("bt3: selpar: frame %d my END view %d -> %d%c", (int)sTsPar.frame, (int)sTsPar.endShown[s], (int)want, 10);
     }
-    sTsPar.endShown = want;
+    sTsPar.endShown[s] = want;
 }
 
 /* Side s's movies follow its focus member: the reel's chips (its row, or its cell's forms: the game's reel animations),
@@ -3398,11 +3414,11 @@ static void TeamSel_PortParSync(s32 s) {
     TeamSelSide *side = gTeamSel->side[s];
     s32 m = sTsPar.focus[s], q, mode, key, k, o, want[TS_COLS];
 
-    if (sTsPar.net && (sTsPar.me & 1) != s) {
+    if (sTsPar.net && (TeamSel_PortParMine() & 1) != s) {
         return; /* (part 191) the rival side's reel, panel and team panel are not drawn: nothing to follow */
     }
-    if (sTsPar.me >= 0 && (sTsPar.me & 1) == s) {
-        m = sTsPar.me >> 1; /* (online: my side's reel is always mine) */
+    if (sTsPar.me >= 0 && (TeamSel_PortParMine() & 1) == s) {
+        m = TeamSel_PortParMine() >> 1; /* (online: my side's reel is always mine; part randsel: or the CPU the host drives) */
     } else if (sTsPar.st[s + 2 * m] == TS_PAR_DONE && sTsPar.st[s + 2 * (m ^ 1)] != TS_PAR_DONE) {
         m ^= 1; /* (a confirmed member leaves the reel to the one still choosing) */
     }
@@ -3448,7 +3464,7 @@ static void TeamSel_PortParSync(s32 s) {
     }
     for (o = 0; o < 2; o++) { /* (both members' cursors, when on the view shown) */
         s32 qo = s + 2 * o, mo, ko, idx;
-        if (sTsPar.st[qo] == TS_PAR_DONE || (sTsPar.net && qo != sTsPar.me)) { /* (part 191: online only mine) */
+        if (sTsPar.st[qo] == TS_PAR_DONE || (sTsPar.net && qo != TeamSel_PortParMine())) { /* (part 191: online only mine) */
             continue;
         }
         TeamSel_PortParView(qo, &mo, &ko);
@@ -3542,6 +3558,17 @@ static void TeamSel_PortParSlot(s32 q) {
                 sTsPar.vdir[q] = 1;
                 Snd_PlaySe(2, 1);
             }
+        } else if ((prs & 0x400) && sTsPar.net && q == Port_NetLobbyHostSlot() && Port_NetLobbySession() && sTsPar.hostBack == 0) {
+            /* (part randsel; the owner: "en lobbies el lider deberia en la seleccion de personajes volver hacia atras, devolviendo
+               a todos a la lobby denuevo") Triangle on the HOST's own grid (nothing of his left to undo): every copy fades out
+               (the same frame: this press is the network's, game state) and TS_PAR_HOSTBACK frames later leaves the session,
+               back to the lobby; no penalty (a lobby). Tied to the room's host slot, not to playing (spectators: later). */
+            extern void Port_NetSessionLeave(int kind); /* gs/net.c: every copy leaves (once its blank is sure) */
+            sTsPar.hostBack = sTsPar.frame > 0 ? sTsPar.frame : 1;
+            Port_NetSessionLeave(2);
+            ColorFade_StartOut(0, 0, 0, TS_PAR_HOSTBACK); /* (longer than the leave takes: the select never ends by it) */
+            Snd_PlaySe(1, 2);
+            TeamSel_PortParTrace(q, "the lobby's host went back: everybody back to the lobby");
         } else if ((prs & 0x400) && sTsPar.net && Port_NetSlotKind(q) == 1) { /* (part lobbyfull) cancel on a CPU's grid: back to
                                                                                   the slot the host chose before it */
             s32 prev = -1;
@@ -3719,6 +3746,9 @@ static s32 TeamSel_PortClkOver(void) {
     }
     if (sTsClk.over == 0 && !sTsClk.closing) {
         sTsClk.closing = 1;
+        /* (part randsel) a soft end, not a cut: the screen fades out (every copy at the same frame) while the session closes
+           (the close is told at once below; the fade is longer than the leave takes, so the select never ends by it) */
+        ColorFade_StartOut(0, 0, 0, TS_CLK_FADE);
         printf("bt3: selclock: frame %d: the notice is over: the session is closed%c", (int)sTsPar.frame, 10);
     }
     if (sTsClk.closing) {
@@ -3761,10 +3791,13 @@ static void TeamSel_PortParInput(void) {
     if (sTsClk.on && TeamSel_PortClkOver()) {
         return; /* (part 294b) the time is up */
     }
+    if (sTsPar.hostBack != 0) { /* (part randsel) the lobby's host went back: no more input (the copies are leaving) */
+        return;
+    }
     sTsParDrv = sTsPar.net ? TeamSel_PortParDriver(NULL) : -1; /* (part lobbyfull: one press drives one slot) */
     for (q = 0; q < TS_V1_QUADS; q++) {
         s32 silent = gPortSeSilent;
-        if (sTsPar.net && q != sTsPar.me) {
+        if (sTsPar.net && q != TeamSel_PortParMine()) {
             gPortSeSilent = 1; /* (part 191: the others' sounds asked for as on their copies, with no volume) */
         }
         TeamSel_PortParSlot(q);
@@ -3793,14 +3826,14 @@ static void TeamSel_PortParInput(void) {
         for (k = 0; k < TS_COLS; k++) {
             TeamSel_PortParChip(s, k, 0);
         }
-        if (sTsPar.net && s == (sTsPar.me & 1)) { /* (part 191: my reel is out already; my team panel goes) */
-            if (sTsPar.endShown != 0 && sTsPar.endShown != 3) {
+        if (sTsPar.net) { /* (part 191: my reel is out already; my team panel goes; part randsel: per side) */
+            if (sTsPar.endShown[s] != 0 && sTsPar.endShown[s] != 3) {
                 Flash_GotoLabel(&gTeamSel->flash[1 + s], "fl_out", 1);
             }
-            if (sTsPar.endShown == 0) {
+            if (sTsPar.endShown[s] == 0) {
                 Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
             }
-            sTsPar.endShown = 3;
+            sTsPar.endShown[s] = 3;
             continue;
         }
         Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_out", 1);
@@ -3862,8 +3895,9 @@ static void TeamSel_PortParStageBack(s32 mask) {
         gTeamSel->side[s]->memberCount = 0;
         gTeamSel->side[s]->cur = sTsPar.focus[s];
         gTeamSel->side[s]->state = TEAMSEL_ST_GRID;
-        if (!sTsPar.net || s != (sTsPar.me & 1)) { /* (part 191: my side's comes back with my END view, the next sync) */
+        if (!sTsPar.net || s != (TeamSel_PortParMine() & 1)) { /* (part 191: my side's comes back with my END view, the next sync) */
             Flash_GotoLabel(&gTeamSel->flash[3 + s], "fl_in", 1);
+            sTsPar.endShown[s] = 0; /* (part randsel) */
         }
         for (k = 0; k < TS_COLS; k++) {
             sTsPar.chipSt[s][k] = -1; /* (relit by the next sync) */
@@ -5302,6 +5336,19 @@ s32 TeamSel_Run(s32 section) {
         if (gProgress->flags & MPROG_FREEZE) {
             continue;
         }
+#ifdef PORT
+        if (sTsPar.on && sTsPar.net) { /* (part randsel) while the screen fades out for a lobby host's going back or the clock's
+                                          close (the select takes no input then), every frame asks this copy's leave: the first
+                                          frame run for real after it is in the state does it (a frame run again does nothing) */
+            extern void Port_NetSessionLeave(int kind), Port_NetSessionClose(void);
+            if (sTsPar.hostBack != 0) {
+                Port_NetSessionLeave(2);
+            }
+            if (sTsClk.closing) {
+                Port_NetSessionClose();
+            }
+        }
+#endif
         if (ColorFade_IsFadingOut()) {
             Bgm_FadeOutStep();
             continue;

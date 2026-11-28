@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 541,
+  "labels_count": 540,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -974,7 +974,7 @@
     },
     "tbo/6b332121": {
       "original": "Start search",
-      "text": "Empezar búsqueda",
+      "text": "Buscar",
       "note": "in OmMm_Item"
     },
     "tbo/60e47df0": {
@@ -1775,11 +1775,6 @@
     "tbo/2d1072ca": {
       "original": "Disconnected",
       "text": "Desconectado",
-      "note": "in OmLb_DrawRoom"
-    },
-    "tbo/a167b1eb": {
-      "original": "Here",
-      "text": "Acá",
       "note": "in OmLb_DrawRoom"
     },
     "tbo/4925233d": {

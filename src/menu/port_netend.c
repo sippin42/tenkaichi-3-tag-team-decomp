@@ -68,6 +68,7 @@ static struct {
     s32 init, on, frames, played, result;
     s32 cur[NE_SLOTS], pick[NE_SLOTS];
     s32 view; /* (part G-T2) 2 bits a slot: 0 auto (the awards for NE_AWARDS_SECONDS, then the menu), 1 the menu, 2 the awards */
+    s32 lobbyBack; /* (part randsel) a code lobby's "Back to the Lobby" was chosen (or the time ran out): the frame (fade, then all go) */
 } sNE;
 
 /*
@@ -111,6 +112,12 @@ static s32 ne_leave(s32 pick) {
 extern int Port_NetSlotKind(int g);
 static s32 ne_absent(s32 k) {
     return !ne_demo() && Port_NetSlotKind(k) > 0;
+}
+
+/* (part randsel) This session is a code lobby's (the menu's Lobby; ranked / quick: not). */
+static s32 ne_lobby(void) {
+    extern int Port_NetLobbySession(void);
+    return !ne_demo() && Port_NetLobbySession();
 }
 
 /* (part 294b) The match's cap of fights is reached: only Back to Online Menu is offered. */
@@ -343,6 +350,7 @@ s32 PortNetEnd_Frame(void) {
         sNE.frames = 0;
         sNE.result = 0;
         sNE.view = 0;
+        sNE.lobbyBack = 0; /* (part randsel) */
         sNE.played++;
         for (k = 0; k < NE_SLOTS; k++) {
             sNE.cur[k] = 0;
@@ -424,7 +432,7 @@ s32 PortNetEnd_Frame(void) {
     if (sNE.frames >= NE_SECONDS * NE_FRAMES_PER_SECOND) { /* time: whoever has not left leaves for the online menu */
         for (k = 0; k < NE_SLOTS; k++) {
             if (!ne_leave(sNE.pick[k]) && !ne_absent(k)) {
-                sNE.pick[k] = NE_BACK;
+                sNE.pick[k] = ne_lobby() ? NE_SEARCH : NE_BACK; /* (part randsel: in a lobby everybody back to the lobby) */
             }
         }
         if (sNE.frames == NE_SECONDS * NE_FRAMES_PER_SECOND) {
@@ -438,6 +446,24 @@ s32 PortNetEnd_Frame(void) {
         BattleResult_Set(BTL_RESULT_ABORT, sNE.result);
         sNE.on = 0;
         return 1;
+    }
+    if (ne_lobby()) { /* (part randsel; the owner: "en el menu final de una lobby tiene que decir 'back to the lobby' ... con que uno
+                         elija vuelven todos") ONE player's Back to the Lobby (or the time) sends everybody back: the battle's fade on
+                         every copy at the same frame (the picks are the network's: game state), then each copy leaves */
+        extern void Fade_Start(s32 idx, s32 dir, f32 seconds);
+        for (k = 0; k < NE_SLOTS && sNE.lobbyBack == 0; k++) {
+            if (!ne_absent(k) && sNE.pick[k] == NE_SEARCH) {
+                sNE.lobbyBack = sNE.frames > 0 ? sNE.frames : 1;
+                Fade_Start(2, 0 /* FADE_OUT */, 1.0f);
+                printf("bt3: netend: frame %d slot %d: Back to the Lobby: everybody back to the lobby (fade)%c", (int)sNE.frames, (int)k, 10);
+            }
+        }
+        if (sNE.lobbyBack != 0) {
+            if (sNE.frames - sNE.lobbyBack >= 18) { /* (30 a second here: ~0.6 s, the fade's end) */
+                Port_NetSessionLeave(1);
+            }
+            return 1;
+        }
     }
     stays = ne_stays();
     all = 1;
@@ -505,7 +531,7 @@ static const char *ne_choice(s32 pick) {
     switch (pick) {
     case NE_REMATCH: return "Rematch";
     case NE_SELECT: return "Character Select";
-    case NE_SEARCH: return "Find Another Match";
+    case NE_SEARCH: return ne_lobby() ? "Back to the Lobby" : "Find Another Match"; /* (part randsel: a code lobby) */
     case NE_BACK: return "Back to Online Menu";
     case NE_GONE: return "Left the match";
     }

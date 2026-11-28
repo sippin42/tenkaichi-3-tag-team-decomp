@@ -784,7 +784,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
             if (!conn) {
                 Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), "Disconnected", 0.5f, 90.0f, 4);
             } else if (i == 0) {
-                Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), "Here", 0.5f, 90.0f, 5);
+                Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), "Ready", 0.5f, 90.0f, 5);
             } else {
                 Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), ready ? "Ready" : "Not ready", 0.5f, 90.0f, ready ? 5 : 4);
             }
