@@ -43,7 +43,7 @@ falsa. Todos los secretos son sintéticos. Hasta W1b, 128 pruebas: 51 de antes (
 contrato del emparejador de B1, incluida la regla de 3 faltas = 5 min e `invite-check`). Después: 7 del panel de la cola
 (parte Q, 135 en total) y **11 de las etiquetas** (parte C-T, `test/tags.test.mjs`: forma compacta y tamaños, `start` con
 y sin capacidad, caché, backend caído / sin la ruta, versión congelada, `tagsVersion` en la ingesta, sala del
-emparejador): **146 pruebas**.
+emparejador): 146 pruebas. Después: **6 del par de muñecas** (`test/pair.test.mjs`: ids `<24 hex>:L` / `:R`, sufijos inválidos, mayúsculas, parte incoherente, 4 jugadores con las dos manos y todo puesto en el peor tamaño de URL): **152 pruebas**.
 
 ## Probar en local con el runtime real (sin cuenta, sin login)
 ```

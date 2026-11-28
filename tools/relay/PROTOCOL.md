@@ -405,6 +405,13 @@ Sin cosméticos (traje base):
 - `items`: solo los ítems a los que apunta `chars`, con los campos del contrato y nada más. El servidor comprueba cada
   campo (hashes de 64 hex, tamaños, `AES-256-GCM`, `iv` de 16 caracteres base64, `key` de 44, URL `https://` o
   `/tagteam/files/...`); un archivo que no pasa deja el ítem con `available:false` y sin `files` (traje base para esa pieza).
+- Ids de ítem: 24 hex (el Worker los pasa en minúsculas) o, para un **par de muñecas** (TAGTEAM_API.md sección 8 "Par de
+  muñecas"), el id del par con `:L` (entrada de la muñeca izquierda: `accessory.part` `wrist_left`, el `.bt3acc` izquierdo)
+  o `:R` (`wrist_right`, el derecho), el sufijo SIEMPRE en mayúscula tal cual (`:l`, `:X` o cualquier otra cosa = no es un
+  id). En `chars.<pj>.acc`, `wrist_left` apunta a `"<id>:L"` y `wrist_right` a `"<id>:R"` (una mano puesta = una entrada y
+  un archivo; las dos = dos). El servidor descarta una entrada con sufijo que no sea accesorio de esa muñeca o cuyo
+  `pairOf` no sea el id del par, y una referencia a una mano del par desde otra ranura o como skin. `pairOf` (el id real,
+  para equipar) NO se pasa a las copias: el juego dibuja por la clave de la entrada.
 - URL que empieza con `/tagteam/files/` (backend en modo local, solo pruebas): el juego le antepone el origen de la API
   del backend que ya conoce (el del login). En producción son URLs prefirmadas de R2.
 - `expiresAt`: las URLs vencen a los 10 minutos (las claves no cambian). Si una copia no alcanzó a bajar un archivo, en la

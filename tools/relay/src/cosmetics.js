@@ -18,7 +18,16 @@ export const COSM_LIMITS = Object.freeze({
     PER_SESSION: 40,              // ... and 40 per session (a session lives 4 h at most)
 });
 
-const ID_RE = /^[0-9a-f]{24}$/i;
+// An item id: 24 hex digits, or (a wrist PAIR, TAGTEAM_API.md section 8 "Par de muñecas") the pair's id with ":L" (its left
+// wrist entry) or ":R" (its right one), the suffix in capitals exactly as the backend writes it.
+const ID_RE = /^([0-9a-fA-F]{24})(:[LR])?$/; // (no "i" flag: the suffix is ":L" / ":R" only)
+const PAIR_PART = Object.freeze({ ":L": "wrist_left", ":R": "wrist_right" });
+// The id as it is kept and passed on: hex digits in lower case, the ":L" / ":R" suffix untouched. null = not an item id
+// (":l", ":X", anything more or less).
+export function normId(v) {
+    const m = typeof v === "string" ? ID_RE.exec(v) : null;
+    return m ? m[1].toLowerCase() + (m[2] ?? "") : null;
+}
 const SHA_RE = /^[0-9a-f]{64}$/i;
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const SLUG_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -57,8 +66,15 @@ function cleanFile(f) {
 const charList = (v) => (v === null || v === undefined ? null : Array.isArray(v) && v.length <= 161 && v.every((c) => isInt(c, 0, 160)) ? v : undefined);
 
 // One DeliveredItem (TAGTEAM_API.md section 8) with only the fields of the contract, checked. null = unusable.
+// A wrist pair's entry ("<id>:L" / "<id>:R") must be an accessory of that wrist (wrist_left / wrist_right) and its
+// "pairOf", when present, the pair's own id; "pairOf" on anything else = unusable. "pairOf" is NOT passed on: the game
+// draws by the entry's key, and the real id is only needed to equip (PUT /me/loadout), which no copy does with this.
 export function cleanItem(it, id) {
-    if (!plain(it) || String(it.itemId) !== id || !ID_RE.test(id)) return null;
+    const nid = normId(id);
+    if (!plain(it) || String(it.itemId) !== id || !nid) return null;
+    const suffix = nid.length > 24 ? nid.slice(24) : null;
+    if (it.pairOf !== undefined && it.pairOf !== null && (!suffix || typeof it.pairOf !== "string" || it.pairOf.toLowerCase() !== nid.slice(0, 24))) return null;
+    if (suffix && (it.type !== "accessory" || !plain(it.accessory) || it.accessory.part !== PAIR_PART[suffix])) return null;
     if (!SLUG_RE.test(String(it.slug)) || !["accessory", "skin"].includes(it.type) || !isInt(it.version, 1, 1_000_000)) return null;
     let skin = null, accessory = null;
     if (it.type === "skin") {
@@ -70,7 +86,7 @@ export function cleanItem(it, id) {
         if (allow === undefined || deny === undefined) return null;
         accessory = { part: it.accessory.part, allowChars: allow, denyChars: deny };
     }
-    const out = { itemId: id.toLowerCase(), slug: it.slug, type: it.type, version: it.version, skin, accessory, available: false, files: [] };
+    const out = { itemId: nid, slug: it.slug, type: it.type, version: it.version, skin, accessory, available: false, files: [] };
     if (it.available === true && Array.isArray(it.files) && it.files.length >= 1 && it.files.length <= COSM_LIMITS.FILES_PER_ITEM) {
         const files = it.files.map(cleanFile);
         if (files.every(Boolean)) { out.available = true; out.files = files; }
@@ -87,12 +103,13 @@ function cleanChars(chars, items) {
         if (!CHAR_KEY_RE.test(ch) || !plain(v)) continue;
         const e = { skins: {}, acc: {} };
         for (const [k, id] of Object.entries(plain(v.skins) ? v.skins : {})) {
-            const lid = String(id).toLowerCase();
-            if (/^[0-3]$/.test(k) && items.has(lid)) { e.skins[k] = lid; ids.push(lid); }
+            const lid = normId(id);
+            if (/^[0-3]$/.test(k) && lid && lid.length === 24 && items.has(lid)) { e.skins[k] = lid; ids.push(lid); }
         }
         for (const [k, id] of Object.entries(plain(v.acc) ? v.acc : {})) {
-            const lid = String(id).toLowerCase();
-            if (PART_RE.test(k) && items.has(lid)) { e.acc[k] = lid; ids.push(lid); }
+            const lid = normId(id);
+            // a pair's hand only in its own wrist's slot (wrist_left -> "<id>:L", wrist_right -> "<id>:R")
+            if (PART_RE.test(k) && lid && items.has(lid) && (lid.length === 24 || items.get(lid).accessory?.part === k)) { e.acc[k] = lid; ids.push(lid); }
         }
         if (Object.keys(e.skins).length || Object.keys(e.acc).length) out[ch] = e;
     }
