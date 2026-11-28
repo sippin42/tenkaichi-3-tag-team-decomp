@@ -2661,6 +2661,9 @@ enum { MENU_OPENS = 5 };                      /* lobbies the menu may open ... *
 #define MENU_OPENS_NS 120000000000ull         /* ... in two minutes */
 static SDL_Thread *sMenuThread;
 static volatile int sMenuStop, sMenuAlive, sMenuStartAsk, sMenuReadySent, sMenuCandsOk, sMenuFailed;
+/* (part Lobby) the online menu's Lobby page (src/menu/online_lobby.c): a player who joined holds his "ready" until he
+   says he is ready (Relay4_MenuOpenHeld / Relay4_MenuReady); a lobby opened by Relay4_MenuOpen does not hold it */
+static volatile int sMenuHold, sMenuReadyAsk;
 static int sMenuCreate;
 static char sMenuCode[8];
 static char sMenuCands[600];
@@ -2757,7 +2760,7 @@ hello_made:
         started = R.started;
         slot = R.slot;
         failed = R.failed || R.closed || (R.lost && !R.stop) || (R.errGen > 0 && err_fatal(R.err));
-        if (welcomed && !sMenuReadySent && (slot != 0 || sMenuStartAsk)) {
+        if (welcomed && !sMenuReadySent && (sMenuStartAsk || (slot != 0 && (!sMenuHold || sMenuReadyAsk)))) { /* (part Lobby: held) */
             sMenuReadySent = 1;
             logged = 1;
         }
@@ -3034,6 +3037,7 @@ void Relay4_MenuLeave(void) {
     }
     fprintf(stderr, "bt3: relay4: (online menu) the lobby was left\n");
     sMenu = 0;
+    sMenuHold = 0; /* (part Lobby) */
 }
 
 /* Relay4_Connect with the menu's lobby: the menu's thread ends once "start" came (its socket is the game thread's then). */
@@ -3083,6 +3087,7 @@ void Relay4_MenuSessionEnd(unsigned blank) {
     sOn = 0;
     sAddr = NULL;
     sMenu = 0;
+    sMenuHold = 0; /* (part Lobby) */
 }
 
 void Relay4_MenuNote(int kind, const char *word, unsigned gameSlots) {
@@ -3164,6 +3169,50 @@ int Relay4_MenuTestCode(char *out, int max) {
     }
     SDL_strlcpy(out, code, (size_t)max);
     return 1;
+}
+
+/* (part Lobby) The online menu's Lobby page (src/menu/online_lobby.c). As Relay4_MenuOpen (same answers, same cap of
+   lobbies, same requests), but a player who JOINS does not send his "ready" by himself: he sends it when he says he is
+   ready (Relay4_MenuReady, once: the meeting point has no "not ready"). The host's "ready" is still sent only when he
+   starts (Relay4_MenuStart), so the session begins when the host starts with the other 3 ready. No message more. */
+int Relay4_MenuOpenHeld(int create, const char *code) {
+    int r;
+    if (sMenu || sMenuAlive || sRelayAlive) {
+        return 0; /* (as Relay4_MenuOpen: the lobby before is still being closed) */
+    }
+    sMenuHold = 1;
+    sMenuReadyAsk = 0;
+    r = Relay4_MenuOpen(create, code);
+    if (r != 1) {
+        sMenuHold = 0;
+    }
+    return r;
+}
+/* The player who joined is ready: his "ready" goes as soon as the meeting point welcomed him (at once if it did). 1 =
+   taken; 0 = not a held lobby of a player who joined, or said already. */
+int Relay4_MenuReady(void) {
+    int slot;
+    if (!sMenu || !sMenuHold || sMenuReadyAsk || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    slot = R.slot;
+    if (slot != 0) {
+        sMenuReadyAsk = 1;
+    }
+    r_unlock();
+    if (slot != 0) {
+        fprintf(stderr, "bt3: relay4: (online menu) the player is ready (slot %d)\n", slot);
+    }
+    return slot != 0;
+}
+/* (part Lobby, testing) 1 when the meeting point is a local one (BT3_RELAY_URL = ws://127.0.0.1:<port>) and STUN is
+   off (BT3_STUN_SERVERS=none): the online menu's test script opens no lobby otherwise (no request to anyone). */
+int Relay4_MenuTestLocal(void) {
+    const char *url = SDL_getenv("BT3_RELAY_URL"), *stun = SDL_getenv("BT3_STUN_SERVERS");
+    size_t n = url != NULL ? strlen(url) : 0;
+    return url != NULL && strncmp(url, "ws://127.0.0.1:", 15) == 0 && n > 15 && n <= 21 && strspn(url + 15, "0123456789") == n - 15 &&
+           stun != NULL && strcmp(stun, "none") == 0;
 }
 
 /* ================================================================================================================

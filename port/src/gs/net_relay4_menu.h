@@ -49,6 +49,11 @@ void Relay4_MenuLeave(void);
 void Relay4_MenuSessionEnd(unsigned blank);
 /* gs/net.c: why the menu's session ended (`gameSlots` in the game's slots). */
 void Relay4_MenuNote(int kind, const char *word, unsigned gameSlots);
+/* (part Lobby) As Relay4_MenuOpen, but a player who joins holds his "ready" until Relay4_MenuReady (1 = taken). */
+int Relay4_MenuOpenHeld(int create, const char *code);
+int Relay4_MenuReady(void);
+int Relay4_MenuTestLocal(void); /* (testing) the meeting point local and STUN off */
+int Relay4_MenuTestCode(char *out, int max); /* (part 297, testing) a code to join from BT3_P297_AUTO_CODE / _CODEFILE */
 
 
 #endif

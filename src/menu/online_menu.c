@@ -88,14 +88,22 @@ extern void Port_View4SelMenuMate(s32 px, s32 pz); /* (part R6b) */
 
 enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and its keyboard) */
        OM_QUICK, OM_RANKED, OM_RSEARCH, OM_SEARCH, OM_FOUND, OM_ROOM, /* (part R4: online_mm.c) */
+       OM_LOBBY, OM_LKEYS, OM_LROOM, OM_LGO, /* (part Lobby: online_lobby.c) */
        OM_PAGES };
 /* (part R4) Quick Match and Ranked connected to the matchmaker: src/menu/online_mm.c, included below (after the model) */
 static void OmMm_Title(char *out);
 static void OmMm_Help(char *out);
 static void OmMm_Enter(s32 row);
 static void OmMm_Event(const PortHubEvent *e);
+/* (part Lobby) the Lobby by code: src/menu/online_lobby.c, included below (after the test driver) */
+static void OmLb_Enter(void);
+static void OmLb_Title(char *out);
+static void OmLb_Help(char *out);
+static s32 OmLb_ScriptOp(char op);
+static s32 OmLb_ScriptBusy(void);
 enum { POP_NONE, POP_NEEDLOGIN, POP_SIGNOUT };
 #define OM_ROWS 9
+#define OM_ROW_LOBBY 2
 #define OM_ROW_INVITE 3
 #define OM_ROW_PROFILE 8
 #define OM_INVITE_ROWS 3
@@ -111,8 +119,9 @@ static const char kOmItem[OM_ROWS][16] = { "Quick Match", "Ranked", "Lobby", "In
    Center's cursor (Capsule Corp.), -9 Dragon History's cursor (the staff). */
 static const s32 kOmIcon[OM_ROWS] = { 3, -3, 2, -8, 7, 5, -2, -9, 8 };
 /* The entries locked without an account (ONLINE_DECISIONS: ranked, shop, friends, inventory, customize; part R6:
-   invite too, "sin cuenta (guest) no puede invitar ni recibir": the Hub refuses a guest's invitation). */
-static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 0, 1, 1, 1, 1, 1, 0 };
+   invite too, "sin cuenta (guest) no puede invitar ni recibir": the Hub refuses a guest's invitation; part Lobby: the
+   lobby too, its meeting point takes a signed-in account's token). */
+static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 1, 1, 1, 1, 1, 1, 0 };
 
 /* The screens' pictures, read from the disc when the menu opens and let go when it closes (the game's heap). */
 static void *sOmWin PORT_HOST, *sOmMain PORT_HOST, *sOmBg PORT_HOST, *sOmBars PORT_HOST, *sOmCursor PORT_HOST;
@@ -648,11 +657,11 @@ static void Om_PopDraw(void) {
     f32 l = Ps_Left();
     if (sOmPop == POP_NEEDLOGIN) {
         Ps_CopyRaw(title, "Sign in first", 80);
-        Ps_Copy(body, "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?", 400);
+        Ps_Copy(body, "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?", 400);
         Ps_Copy(a, "Sign in", 40);
     } else {
         Ps_CopyRaw(title, "Sign out?", 80);
-        Ps_Copy(body, "To change the account. Ranked, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.", 400);
+        Ps_Copy(body, "To change the account. Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.", 400);
         Ps_Copy(a, "Sign out", 40);
     }
     Ps_Copy(b, "Cancel", 40);
@@ -896,6 +905,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, kOmItem[sOmSoon], 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
+    } else if (sOmPage >= OM_LOBBY && sOmPage <= OM_LGO) { /* (part Lobby) */
+        OmLb_Title(out);
     } else if (sOmPage >= OM_QUICK) { /* (part R4) */
         OmMm_Title(out);
     } else {
@@ -910,7 +921,7 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     switch (sOmPage) {
     case OM_HUB:
         if (!Om_SignedIn(st) && kOmNeedsAccount[c]) {
-            s = "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.";
+            s = "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.";
             break;
         }
         switch (c) {
@@ -921,7 +932,7 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
             s = "Ranked: 2 vs 2 with New mechanics always on. Search by rank and connection quality, see the ranking (the top 100 and your own top) and the rules. Only ranked matches give online Zeni.";
             break;
         case 2:
-            s = "Create a lobby with every Tag Team rule (revive, fusion, New mechanics, time) and share its code, or join one with a code. Up to 8: 4 fight and 4 watch; no points.";
+            s = "Create a lobby and give its code to your friends, or join one with a code: 2 vs 2, 4 players. You choose the teams when you lead it; it gives no points."; /* (part Lobby) */
             break;
         case 3:
             s = "Invite a player by his nick to search together (a group of 2: you lead it). An invitation for you shows at the bottom left: {ST} accepts, {O} declines.";
@@ -962,6 +973,12 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     case OM_KEYS:
         s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
         break;
+    case OM_LOBBY: /* (part Lobby) */
+    case OM_LKEYS:
+    case OM_LROOM:
+    case OM_LGO:
+        OmLb_Help(out);
+        return;
     default: /* (part R4) */
         OmMm_Help(out);
         return;
@@ -983,6 +1000,8 @@ static void Om_HubEnter(const PortLoginStatus *st) {
         Snd_PlaySe(1, 1);
     } else if (c == 0 || c == 1) { /* (part R4) Quick Match, Ranked */
         OmMm_Enter(c);
+    } else if (c == OM_ROW_LOBBY) { /* (part Lobby) */
+        OmLb_Enter();
     } else {
         sOmSoon = c;
         sOmPage = OM_SOON;
@@ -1748,6 +1767,9 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         sOmScrWait--;
         return;
     }
+    if (OmLb_ScriptBusy()) { /* (part Lobby) its waits */
+        return;
+    }
     if (sOmScrUntil >= 0) {
         s32 u = sOmScrUntil, done, cap = u >= 200 ? 9000 : 3600;
         done = u >= 700 ? sOmPage == u - 700 /* (part R4) uN: the page N */
@@ -1849,9 +1871,14 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         Port_OnlineProfile_TestEnd(0);
         break;
     default:
+        OmLb_ScriptOp(op); /* (part Lobby) its steps */
         break;
     }
 }
+
+/* (part Lobby) the Lobby by code: its pages, its room and its session (a file of its own) */
+#define OM_LOBBY_INSIDE
+#include "online_lobby.c"
 
 /* ---------------------------------------------------------------------------------------------------- the screen */
 static void Om_Load(void) {
@@ -1915,6 +1942,7 @@ static s32 Om_Run(void) {
     char help[400], title[40];
 
     Om_ScriptInit(); /* (part R6: a test's refusal comes before anything is asked of anyone) */
+    OmLb_ScriptGuard(); /* (part Lobby: the lobby's test needs a local meeting point and STUN off) */
     sOmPage = OM_HUB;
     memset(sOmCur, 0, sizeof(sOmCur));
     sOmPop = POP_NONE;
@@ -1981,6 +2009,7 @@ static s32 Om_Run(void) {
         if (guest && (sOmPage == OM_RANKED || sOmPage == OM_RSEARCH)) { /* (signed out meanwhile: Ranked needs the account) */
             sOmPage = OM_HUB;
         }
+        OmLb_Frame(&st, live); /* (part Lobby) the lobby's news, its session */
         if (sOmToastT > 0 && hp.inN == 0) {
             sOmToastT--;
         }
@@ -1992,14 +2021,14 @@ static s32 Om_Run(void) {
         }
         {   /* the PC keyboard types on the keyboard page (its typing keys are not the pad's then); back to the pad the
                moment the page is left (the approved mock's part 290m) */
-            s32 typing = sOmPage == OM_KEYS && !leaving;
+            s32 typing = (sOmPage == OM_KEYS || sOmPage == OM_LKEYS) && !leaving; /* (part Lobby: its keyboard too) */
             if (typing != sOmTyping) {
                 PortTbo_TextMode(typing);
                 sOmTyping = typing;
             }
         }
 
-        if (live && sOmPop == POP_NONE) {
+        if (live && sOmPop == POP_NONE && !OmLb_PopUp()) {
             Om_NoticeInput(pad, &hp); /* (START / Circle on an invitation's notice, on every page) */
         }
         if (live && sOmPop != POP_NONE) {
@@ -2039,6 +2068,12 @@ static s32 Om_Run(void) {
                     Om_KeysInput(pad);
                 }
                 break;
+            case OM_LOBBY: /* (part Lobby) */
+            case OM_LKEYS:
+            case OM_LROOM:
+            case OM_LGO:
+                OmLb_Input(pad);
+                break;
             default: /* (part R4) Quick Match, Ranked, the search */
                 OmMm_Input(pad, &st, &hv, &hp);
                 break;
@@ -2051,7 +2086,7 @@ static s32 Om_Run(void) {
         mate = Port_OnlineProfile_MateFav(!guest && sOmHubAsked && hp.members == 2 ? hp.mateNick : "");
         mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
         Om_ViewFrame(pad, fav, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
-        model = sOmView && fav >= 0 && (sOmPage == OM_HUB || OmMm_ShowsModel(sOmPage)); /* (part R4: the lists keep it) */
+        model = sOmView && fav >= 0 && (sOmPage == OM_HUB || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
 
         /* ---- the picture ---- */
@@ -2085,6 +2120,12 @@ static s32 Om_Run(void) {
         case OM_KEYS:
             Om_DrawKeys();
             break;
+        case OM_LOBBY: /* (part Lobby) */
+        case OM_LKEYS:
+        case OM_LROOM:
+        case OM_LGO:
+            OmLb_Draw();
+            break;
         default: /* (part R4) */
             OmMm_Draw(&hv, &hp);
             break;
@@ -2104,6 +2145,7 @@ static s32 Om_Run(void) {
         if (sOmPop != POP_NONE) {
             Om_PopDraw();
         }
+        OmLb_PopDraw(); /* (part Lobby) its window */
         if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
             Om_Prompts(sOmPage != OM_SOON);
         }
@@ -2125,6 +2167,7 @@ static s32 Om_Run(void) {
         PortTbo_TextMode(0);
         sOmTyping = 0;
     }
+    OmLb_Close(); /* (part Lobby) a lobby still open is left */
     if (sOmHubAsked) { /* (part R6) presence ends with the menu (the Hub keeps a group 20 s for a return) */
         Port_Hub_Disconnect();
         sOmHubAsked = 0;

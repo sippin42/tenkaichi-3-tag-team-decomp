@@ -58,7 +58,7 @@ NOT_SHOWN = {"Port_Setting", "Port_SettingSave", "Port_SettingText", "Port_Setti
 RAW_SHOWN = {"sTtJoinText": ("the notice when a player joins or leaves the Tag Team team select (the first 0 is "
                              "replaced by the player's number: keep one 0)", ["0"])}
 # Tables whose strings are not words.
-NOT_SHOWN_TABLES = {"sTbKeys", "sTbNameKeys", "sTbAddrKeys", "sTbRegionArea", "kOmKeys"}  # (part R6: kOmKeys, the Invite keyboard's rows)
+NOT_SHOWN_TABLES = {"sTbKeys", "sTbNameKeys", "sTbAddrKeys", "sTbRegionArea", "kOmKeys", "kLbKeys"}  # (part R6: kOmKeys, the Invite keyboard's rows; part Lobby: kLbKeys, the lobby code's)
 # Where a line is shown, for the translator's note (the function it is in).
 NOTES = {
     "Tb_Help": "talk box at the foot of the screen (two lines at most)",
@@ -127,6 +127,8 @@ SOURCES = [
     source("src/menu/online_menu.c", "the online menu (Dragon Online)", raw_shown={"title", "t", "out", "u"}),
     # (part R4: Quick Match / Ranked, the search, Match found; a part of online_menu.c in a file of its own)
     source("src/menu/online_mm.c", "the online menu (Dragon Online): Quick Match and Ranked", raw_shown={"t", "out"}),
+    # (part Lobby: its Lobby page, a file of its own that online_menu.c includes)
+    source("src/menu/online_lobby.c", "the online menu's Lobby (Dragon Online)", raw_shown={"t", "out", "text"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
            pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
            pending_draw="window"),

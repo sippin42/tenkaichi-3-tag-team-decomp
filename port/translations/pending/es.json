@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 301,
+  "labels_count": 378,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -1511,6 +1511,391 @@
       "original": "Connecting to the other three players: the character select comes next.",
       "text": "Conectando con los otros tres jugadores: después viene la selección de personajes.",
       "note": "in OmMm_Help"
+    },
+    "tbo/b9c8008d": {
+      "original": "Teams",
+      "text": "Equipos",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/0bca3294": {
+      "original": "Ready",
+      "text": "Listo",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/7f95814e": {
+      "original": "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?",
+      "text": "Clasificatoria, Sala, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). ¿Iniciar sesión ahora, en Perfil?",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/df1aff79": {
+      "original": "To change the account. Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.",
+      "text": "Para cambiar de cuenta. Clasificatoria, Sala, Invitar, Amigos, Personalizar, Tienda e Inventario se bloquean de nuevo hasta que inicies sesión.",
+      "note": "in Om_PopDraw"
+    },
+    "tbo/a104a55b": {
+      "original": "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.",
+      "text": "Clasificatoria, Sala, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Iniciá sesión en Perfil.",
+      "note": "in Om_Help"
+    },
+    "tbo/0de55895": {
+      "original": "Create a lobby and give its code to your friends, or join one with a code: 2 vs 2, 4 players. You choose the teams when you lead it; it gives no points.",
+      "text": "Creá una sala y pasales su código a tus amigos, o entrá a una con un código: 2 contra 2, 4 jugadores. Si sos el líder, elegís los equipos; no da puntos.",
+      "note": "in Om_Help"
+    },
+    "tbo/fa2f3260": {
+      "original": "Leave",
+      "text": "Salir",
+      "note": "in OmLb_PopDraw"
+    },
+    "tbo/7d5272a9": {
+      "original": "There is no lobby with that code. Check the code (the lobby may have closed or expired).",
+      "text": "No hay ninguna sala con ese código. Revisá el código (puede que la sala se haya cerrado o vencido).",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/32cd3662": {
+      "original": "That lobby is full (4 players).",
+      "text": "Esa sala está llena (4 jugadores).",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/d75669b5": {
+      "original": "That lobby's fight has already begun.",
+      "text": "La pelea de esa sala ya empezó.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/746e38f0": {
+      "original": "The lobby's creator has another version of the game. Everyone needs the same version.",
+      "text": "El creador de la sala tiene otra versión del juego. Todos necesitan la misma versión.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/0430ca75": {
+      "original": "The lobby's creator has other game data (another disc image or mods). Everyone needs the same.",
+      "text": "El creador de la sala tiene otros datos del juego (otra imagen del disco o mods). Todos necesitan los mismos.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/7260038c": {
+      "original": "This version of the game is too old for the online service. Update the game.",
+      "text": "Esta versión del juego es demasiado vieja para el servicio online. Actualizá el juego.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/7f41fe27": {
+      "original": "Your sign-in is not valid any more. Sign in again in Profile.",
+      "text": "Tu sesión ya no es válida. Iniciá sesión de nuevo en Perfil.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/f5bb1c5e": {
+      "original": "Your account is already in that lobby (from another copy of the game).",
+      "text": "Tu cuenta ya está en esa sala (desde otra copia del juego).",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/ba7c5ced": {
+      "original": "Online play is turned off right now.",
+      "text": "El juego online está apagado en este momento.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/651be92d": {
+      "original": "The online service needs a signed-in account.",
+      "text": "El servicio online necesita una cuenta con sesión iniciada.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/e6e83704": {
+      "original": "BTLeague's server did not answer. Try again in a minute.",
+      "text": "El servidor de BTLeague no respondió. Probá de nuevo en un minuto.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/0a3698ea": {
+      "original": "You left that lobby's session.",
+      "text": "Saliste de la sesión de esa sala.",
+      "note": "in OmLb_RefusedText"
+    },
+    "tbo/0ec1ef1d": {
+      "original": "The lobby's creator closed the lobby.",
+      "text": "El creador de la sala la cerró.",
+      "note": "in OmLb_ClosedText"
+    },
+    "tbo/49c1a8df": {
+      "original": "The lobby closed: nobody started it in 15 minutes.",
+      "text": "La sala se cerró: nadie la empezó en 15 minutos.",
+      "note": "in OmLb_ClosedText"
+    },
+    "tbo/82638bb0": {
+      "original": "Everyone left the session.",
+      "text": "Todos salieron de la sesión.",
+      "note": "in OmLb_ClosedText"
+    },
+    "tbo/170be448": {
+      "original": "The session reached its time limit.",
+      "text": "La sesión llegó a su tiempo límite.",
+      "note": "in OmLb_ClosedText"
+    },
+    "tbo/a5bdb2d7": {
+      "original": "The connection to the online service was lost.",
+      "text": "Se perdió la conexión con el servicio online.",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/6e2a67c6": {
+      "original": "The online service said no:",
+      "text": "El servicio online lo rechazó:",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/b0e9f302": {
+      "original": "Could not connect with everyone: try again (make or join a lobby again).",
+      "text": "No se pudo conectar con todos: volvé a intentarlo (creá o entrá a una sala de nuevo).",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/040a8e7a": {
+      "original": "No direct way between:",
+      "text": "Sin camino directo entre:",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/0ff84b9f": {
+      "original": "The lobby was closed:",
+      "text": "La sala se cerró:",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/13fff3dd": {
+      "original": "No direct way to:",
+      "text": "Sin camino directo con:",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/1669a9e1": {
+      "original": "A player left before the fight began:",
+      "text": "Un jugador se fue antes de que empezara la pelea:",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/15ccf4d5": {
+      "original": "These players stopped answering:",
+      "text": "Estos jugadores dejaron de responder:",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/58efe0d6": {
+      "original": "The session ended.",
+      "text": "La sesión terminó.",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/43f59d2f": {
+      "original": "The 4 games are not the same (the game's version or its data). Everyone needs the same version of the game.",
+      "text": "Los 4 juegos no son iguales (la versión del juego o sus datos). Todos necesitan la misma versión del juego.",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/0d82cf3e": {
+      "original": "The online session could not go on. The game's log says more.",
+      "text": "La sesión online no pudo seguir. El registro del juego dice más.",
+      "note": "in OmLb_EndSay"
+    },
+    "tbo/d891276e": {
+      "original": "Could not create the lobby",
+      "text": "No se pudo crear la sala",
+      "note": "in OmLb_Open"
+    },
+    "tbo/3cd657aa": {
+      "original": "Could not join the lobby",
+      "text": "No se pudo entrar a la sala",
+      "note": "in OmLb_Open"
+    },
+    "tbo/7a205245": {
+      "original": "Create lobby",
+      "text": "Crear sala",
+      "note": "in OmLb_DrawList"
+    },
+    "tbo/a3cf24d1": {
+      "original": "Join lobby",
+      "text": "Unirse a una sala",
+      "note": "in OmLb_DrawList"
+    },
+    "tbo/8f640807": {
+      "original": "The lobby's code",
+      "text": "El código de la sala",
+      "note": "in OmLb_DrawKeys"
+    },
+    "tbo/708db24e": {
+      "original": "Lobby code:",
+      "text": "Código de la sala:",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/826bac69": {
+      "original": "Copy code",
+      "text": "Copiar código",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/4c8421ac": {
+      "original": "Copied!",
+      "text": "¡Copiado!",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/6cac833d": {
+      "original": "Starting...",
+      "text": "Empezando...",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/2eae6ba9": {
+      "original": "Waiting for players:",
+      "text": "Esperando jugadores:",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/ecdc9022": {
+      "original": "Everyone is here. Waiting for everyone to be ready:",
+      "text": "Ya están todos. Esperando que todos estén listos:",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/95d0e939": {
+      "original": "Everyone is ready: choose the teams and start the fight.",
+      "text": "Están todos listos: elegí los equipos y empezá la pelea.",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/231cdf64": {
+      "original": "Everyone is ready. Waiting for the leader to start.",
+      "text": "Están todos listos. Esperando que el líder empiece.",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/d1fbc897": {
+      "original": "Fighters (2 vs 2)",
+      "text": "Luchadores (2 contra 2)",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/23cdc11b": {
+      "original": "You made this lobby: you lead it",
+      "text": "Creaste esta sala: sos el líder",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/3b393285": {
+      "original": "You joined",
+      "text": "Te uniste",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/1c5c36fb": {
+      "original": "Free",
+      "text": "Libre",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/f6ea9604": {
+      "original": "Leader",
+      "text": "Líder",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/2d1072ca": {
+      "original": "Disconnected",
+      "text": "Desconectado",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/a167b1eb": {
+      "original": "Here",
+      "text": "Acá",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/4925233d": {
+      "original": "Not ready",
+      "text": "No listo",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/a70b1fc1": {
+      "original": "Team ?",
+      "text": "Equipo ?",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/cb3f6c4a": {
+      "original": "Start the fight",
+      "text": "Empezar la pelea",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/28ee99e5": {
+      "original": "< Drawn at random >",
+      "text": "< Sorteados >",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/68b37aee": {
+      "original": "< Chosen by the leader >",
+      "text": "< Los elige el líder >",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/7414aeb9": {
+      "original": "You are ready",
+      "text": "Estás listo",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/0e808571": {
+      "original": "The leader chooses the teams and starts the fight.",
+      "text": "El líder elige los equipos y empieza la pelea.",
+      "note": "in OmLb_DrawRoom"
+    },
+    "tbo/fe13b331": {
+      "original": "Join Lobby",
+      "text": "Unirse a una sala",
+      "note": "in OmLb_Title"
+    },
+    "tbo/e9fe4b97": {
+      "original": "Make a lobby and get its code: give it to the other 3 players. You lead it: you choose the teams and start the fight. 2 vs 2; it gives no points.",
+      "text": "Creá una sala y obtené su código: pasáselo a los otros 3 jugadores. Sos el líder: elegís los equipos y empezás la pelea. 2 contra 2; no da puntos.",
+      "note": "in OmLb_Help"
+    },
+    "tbo/1e192935": {
+      "original": "Join a friend's lobby: type its code (5 letters and numbers).",
+      "text": "Entrá a la sala de un amigo: escribí su código (5 letras y números).",
+      "note": "in OmLb_Help"
+    },
+    "tbo/9d59e440": {
+      "original": "{X} type. {S} delete. {L2} paste. {ST} join. {T} back. A code has 5 letters and numbers. Or type on the PC keyboard: Enter joins, Esc back, Ctrl+V paste.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {ST} entrar. {T} volver. Un código tiene 5 letras y números. O escribí con el teclado de la PC: Enter entra, Esc vuelve, Ctrl+V pega.",
+      "note": "in OmLb_Help"
+    },
+    "tbo/71450682": {
+      "original": "{UD} choose. {LR} a player's team, or how the teams are made. {X} on Start the fight: start (the 4 here, the other 3 ready). {L2} copy the code. {T} leave: the lobby closes for everyone.",
+      "text": "{UD} elegir. {LR} el equipo de un jugador, o cómo se arman los equipos. {X} en Empezar la pelea: empezar (los 4 acá y los otros 3 listos). {L2} copiar el código. {T} salir: la sala se cierra para todos.",
+      "note": "in OmLb_Help"
+    },
+    "tbo/2a853b99": {
+      "original": "{X} Ready when you are (it cannot be taken back: leave the lobby to undo it). The leader chooses the teams and starts. {L2} copy the code. {T} leave the lobby.",
+      "text": "{X} Listo cuando lo estés (no se puede deshacer: salí de la sala para deshacerlo). El líder elige los equipos y empieza. {L2} copiar el código. {T} salir de la sala.",
+      "note": "in OmLb_Help"
+    },
+    "tbo/b8e16661": {
+      "original": "Each team needs 2 players: move one with Left / Right.",
+      "text": "Cada equipo necesita 2 jugadores: mové uno con Izquierda / Derecha.",
+      "note": "in OmLb_Start"
+    },
+    "tbo/5e2e38b8": {
+      "original": "Leave the lobby?",
+      "text": "¿Salir de la sala?",
+      "note": "in OmLb_RoomInput"
+    },
+    "tbo/d0d7314b": {
+      "original": "You made this lobby: it closes for everyone.",
+      "text": "Creaste esta sala: se cierra para todos.",
+      "note": "in OmLb_RoomInput"
+    },
+    "tbo/545ece1e": {
+      "original": "You can join it again with its code.",
+      "text": "Podés volver a entrar con su código.",
+      "note": "in OmLb_RoomInput"
+    },
+    "tbo/96bc725d": {
+      "original": "The online session is over",
+      "text": "La sesión online terminó",
+      "note": "in OmLb_Frame"
+    },
+    "tbo/043a01ba": {
+      "original": "Could not open the lobby",
+      "text": "No se pudo abrir la sala",
+      "note": "in OmLb_Frame"
+    },
+    "tbo/8848683e": {
+      "original": "The last lobby is still closing. Try again in a moment.",
+      "text": "La sala anterior se está cerrando. Probá de nuevo en un momento.",
+      "note": "in OmLb_Frame"
+    },
+    "tbo/ae4697e8": {
+      "original": "The lobby ended",
+      "text": "La sala terminó",
+      "note": "in OmLb_Frame"
+    },
+    "tbo/1bf85e83": {
+      "original": "The lobby was closed.",
+      "text": "La sala se cerró.",
+      "note": "in OmLb_Frame"
+    },
+    "tbo/8782ecff": {
+      "original": "Could not start",
+      "text": "No se pudo empezar",
+      "note": "in OmLb_Frame"
     }
   }
 }

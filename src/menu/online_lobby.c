@@ -1,0 +1,1062 @@
+/*
+ * PC only (part Lobby): Dragon Online's Lobby, a lobby by code (casual: it never gives points, ONLINE_DECISIONS
+ * 2026-11-26 "el lobby por codigo es SIEMPRE casual"), in the approved mock's look (branch p290m, parts 272m / 282m,
+ * src/menu/port_screen.c P_LOBBY / P_LROOM / P_KEYS). This file is PART OF src/menu/online_menu.c: that file includes it
+ * (OM_LOBBY_INSIDE) after its own helpers (the plates, Ultimate Training's pills, the ladybug, the Versus Menu's window,
+ * the kit's window, the game's font and button icons), so the pages draw with the same pieces. Compiled alone it is empty.
+ *
+ * The pages:
+ *  - Lobby: Create lobby | Join lobby (an inner list as the mock's, the player's model on the right). Needs the
+ *    account (the row is grey without one, as Ranked).
+ *  - Join: the code's keyboard (the mock's: 10 keys a row, the letters a code never has dimmed, Paste, Delete, OK; the
+ *    PC keyboard types too, Ctrl+V pastes; START joins).
+ *  - The room (a full page): the code, big, L2 copies it (the owner, part 282m); the 4 places with the nick, "(you)",
+ *    the lobby's leader (the one who made it) and Ready / Not ready / Disconnected; the leader's rows: each player's
+ *    team (by hand) or drawn at random, and Start the fight (the 4 there and the other 3 ready); a player who joined
+ *    has one row, Ready (once: the meeting point has no "not ready"; leaving undoes it). What is happening in a line.
+ *    The watchers of the mock (4 + 4) are not here: the meeting point has 4 places (they need the server).
+ *  - The session: when the leader starts with the 3 others ready, the meeting point begins it (its "start"), the
+ *    viewer is put away, the session of 4 runs in this same run (gs/net.c Port_NetMenuSessionAsk, part 297 / R1) and
+ *    ends back here, on Lobby, with the reason in a window when it was not the player's own choice.
+ *  - Every refusal / end in plain words (part 297's lines): no lobby with that code, full, already begun, another
+ *    version or other game data, the service unreachable or waking up, the sign-in not valid any more (Profile), too
+ *    many lobbies in a short time, closed by its leader, expired, players that stopped answering...
+ * The plumbing is gs/net_relay4.c's (Relay4_Menu*, part 297 / R1): Relay4_MenuOpenHeld (part Lobby: the "ready" of a
+ * player who joined waits for his Ready), Relay4_MenuView, Relay4_MenuReady, Relay4_MenuStart (the leader's teams),
+ * Relay4_MenuLeave. Costs (the owner's rule: Cloudflare charges by use): the same requests as part 297's lobby (its cap
+ * of 5 lobbies in 2 minutes, its 16 minutes at most); one "ready" per player, sent only when he says so; nothing on a
+ * timer from here.
+ * Not here: a group's partner (part R6) is not brought into the lobby (the Hub has no message to pass him the code);
+ * the lobby's rules (revive, fusion, time...), the CPU in the free places and the watchers (not in the meeting point's
+ * lobby yet): the session's defaults, as part 297's.
+ */
+#ifdef OM_LOBBY_INSIDE
+#include "../../port/src/gs/net_relay4_menu.h"
+
+extern int Port_NetMenuSessionAsk(void); /* gs/net.c (part 297 / R1): the menu's session in this same run */
+extern int Port_NetSessionsEnded(void);
+extern void PortTbo_Copy(const char *text);
+
+#define OM_LB_ROOM_ROWS 6 /* the leader's: the 4 places, Teams, Start the fight */
+#define OM_LB_SCR_CAP (300 * 60)
+enum { LB_POP_NONE, LB_POP_INFO, LB_POP_LEAVE };
+
+static s32 sLbHost PORT_HOST;        /* this player made the lobby (its leader) */
+static s32 sLbTeam[4] PORT_HOST;     /* the leader's teams of the meeting point's slots 0..3: 0 A, 1 B */
+static s32 sLbDraw PORT_HOST;        /* the teams are drawn at random when the leader starts */
+static s32 sLbStartAsked PORT_HOST, sLbReadyAsked PORT_HOST, sLbWelcomed PORT_HOST;
+static s32 sLbCopiedT PORT_HOST;     /* frames the "Copied!" notice stays */
+static s32 sLbOpenWant PORT_HOST, sLbOpenTries PORT_HOST; /* 1 create / 2 join asked while the last lobby was closing */
+static s32 sLbGoT PORT_HOST;         /* OM_LGO: frames shown before the session is asked for; -1 asked */
+static s32 sLbEnded PORT_HOST;       /* Port_NetSessionsEnded when the session was asked for */
+static s32 sLbBacks PORT_HOST;       /* sessions come back from (the test script's E) */
+static u32 sLbSeed PORT_HOST = 0x2975u;
+static char sLbKeyBuf[8] PORT_HOST;
+static s32 sLbKeyLen PORT_HOST, sLbKeyCur PORT_HOST;
+static s32 sLbPop PORT_HOST, sLbPopToLogin PORT_HOST;
+static char sLbPopTitle[80] PORT_HOST, sLbPopBody[400] PORT_HOST;
+static f32 sLbTextEnd PORT_HOST;     /* (the list's longest text end, as last drawn: its pills end after it) */
+static Relay4MenuView sLbV PORT_HOST; /* the lobby as this frame sees it */
+static s32 sLbScrUntil PORT_HOST = -1, sLbScrT PORT_HOST;
+
+/* A character of a lobby code (the meeting point's alphabet: no I, L, O, 0 or 1). */
+static s32 OmLb_CodeOk(char ch) {
+    if (ch >= 'A' && ch <= 'Z') {
+        return ch != 'I' && ch != 'L' && ch != 'O';
+    }
+    return ch >= '2' && ch <= '9';
+}
+
+static s32 OmLb_Count(u32 m) {
+    s32 i, n = 0;
+    for (i = 0; i < 4; i++) {
+        n += (m >> i) & 1;
+    }
+    return n;
+}
+/* the players here / the players besides the leader who are ready */
+static s32 OmLb_Here(const Relay4MenuView *v) {
+    return OmLb_Count(v->mask);
+}
+static s32 OmLb_ReadyOthers(const Relay4MenuView *v) {
+    return OmLb_Count(v->mask & v->ready & 0xEu);
+}
+
+/* ------------------------------------------------------------------------------------------- the window over the page */
+static void OmLb_PopOpen(s32 kind, const char *title, const char *body) {
+    sLbPop = kind;
+    Ps_Copy(sLbPopTitle, title, 80);
+    Ps_Copy(sLbPopBody, body, 400);
+    sLbPopToLogin = 0;
+    Port_OnlineProfile_TestSay("lobby: a window (1 the reason, 2 leave?)", kind);
+}
+
+static void OmLb_PopDraw(void) {
+    char foot[120], a[40], b[40];
+    f32 l = Ps_Left();
+    if (sLbPop == LB_POP_NONE) {
+        return;
+    }
+    Ps_Rect(l, 0.0f, 512.0f - l, 448.0f, Ps_Rgba(0, 0, 0, 0x60), Ps_Rgba(0, 0, 0, 0x60));
+    Ps_Panel(TBO_KIT_WINDOW, 72.0f, 128.0f, 440.0f, 308.0f, 0x80);
+    Ps_Align(1);
+    Om_Row(256.0f, 152.0f, sLbPopTitle, 0.8f, 340.0f, 1);
+    Ps_Align(0);
+    Om_FsBox(sLbPopBody, 90.0f, 172.0f, 422.0f, 0.6f, 17.0f, 0);
+    if (sLbPop == LB_POP_INFO) {
+        Ps_Copy(a, sLbPopToLogin ? "Profile" : "OK", 40);
+        Ps_CopyRaw(foot, "{X} ", 120);
+        Ps_Cat(foot, a, 120);
+    } else {
+        Ps_Copy(a, "Leave", 40);
+        Ps_Copy(b, "Cancel", 40);
+        Ps_CopyRaw(foot, "{X} ", 120);
+        Ps_Cat(foot, a, 120);
+        Ps_Cat(foot, "    {T} ", 120);
+        Ps_Cat(foot, b, 120);
+    }
+    Om_FsLine(256.0f, 280.0f, foot, 0.62f, 1, 0);
+}
+
+static s32 OmLb_PopUp(void) {
+    return sLbPop != LB_POP_NONE;
+}
+
+static void OmLb_Leave(void);
+static void OmLb_PopInput(Pad *pad) {
+    u32 pr = pad->gamePressed;
+    if (pr & (PADG_CROSS | PADG_START)) {
+        s32 kind = sLbPop;
+        sLbPop = LB_POP_NONE;
+        Snd_PlaySe(1, 1);
+        if (kind == LB_POP_LEAVE) {
+            OmLb_Leave();
+        } else if (sLbPopToLogin) {
+            sOmPage = OM_PROFILE;
+            sOmCur[OM_HUB] = OM_ROW_PROFILE;
+        }
+    } else if (pr & (PADG_TRIANGLE | PADG_CIRCLE)) {
+        sLbPop = LB_POP_NONE;
+        Snd_PlaySe(1, 2);
+    }
+}
+
+/* ------------------------------------------------------------------------------- why a lobby / its session ended */
+/* the nicks of the meeting point's slots in `slots`, "a, b" */
+static void OmLb_Nicks(const Relay4MenuView *v, u32 slots, char *out, s32 max) {
+    s32 k, n = 0;
+    out[0] = 0;
+    for (k = 0; k < 4; k++) {
+        if (slots & (1u << k)) {
+            char t[16];
+            if (n > 0) {
+                Ps_Cat(out, ", ", max);
+            }
+            if (v->nick[k][0] != 0) {
+                Ps_Cat(out, v->nick[k], max);
+            } else {
+                Ps_Copy(t, "player", 16);
+                Ps_Cat(out, t, max);
+                Om_Num(t, k + 1, 1, 0);
+                Ps_Cat(out, " ", max);
+                Ps_Cat(out, t, max);
+            }
+            n++;
+        }
+    }
+}
+
+/* The meeting point's refusals and closings in words, into `out` (translated); 0 = not one of these. (if / else: no
+   chain of ?: ending in NULL, no table of pointers: the game's code has 4-byte pointers) */
+static s32 OmLb_RefusedText(const char *w, char *out) {
+    if (strcmp(w, "no_lobby") == 0 || strcmp(w, "bad_code") == 0) {
+        Ps_Copy(out, "There is no lobby with that code. Check the code (the lobby may have closed or expired).", 400);
+    } else if (strcmp(w, "full") == 0) {
+        Ps_Copy(out, "That lobby is full (4 players).", 400);
+    } else if (strcmp(w, "started") == 0) {
+        Ps_Copy(out, "That lobby's fight has already begun.", 400);
+    } else if (strcmp(w, "version_mismatch") == 0) {
+        Ps_Copy(out, "The lobby's creator has another version of the game. Everyone needs the same version.", 400);
+    } else if (strcmp(w, "disc_mismatch") == 0) {
+        Ps_Copy(out, "The lobby's creator has other game data (another disc image or mods). Everyone needs the same.", 400);
+    } else if (strcmp(w, "version_too_old") == 0) {
+        Ps_Copy(out, "This version of the game is too old for the online service. Update the game.", 400);
+    } else if (strcmp(w, "bad_session") == 0) {
+        Ps_Copy(out, "Your sign-in is not valid any more. Sign in again in Profile.", 400);
+    } else if (strcmp(w, "banned") == 0) {
+        Ps_Copy(out, "This account is suspended.", 400);
+    } else if (strcmp(w, "already_in") == 0) {
+        Ps_Copy(out, "Your account is already in that lobby (from another copy of the game).", 400);
+    } else if (strcmp(w, "maintenance") == 0) {
+        Ps_Copy(out, "The online service is in maintenance. Try again later.", 400);
+    } else if (strcmp(w, "tagteam_off") == 0) {
+        Ps_Copy(out, "Online play is turned off right now.", 400);
+    } else if (strcmp(w, "guests_disabled") == 0) {
+        Ps_Copy(out, "The online service needs a signed-in account.", 400);
+    } else if (strcmp(w, "backend_unavailable") == 0) {
+        Ps_Copy(out, "BTLeague's server did not answer. Try again in a minute.", 400);
+    } else if (strcmp(w, "rate_limited") == 0 || strcmp(w, "too_many_lobbies") == 0 || strcmp(w, "too_many_connections") == 0) {
+        Ps_Copy(out, "Too many tries. Wait a moment and try again.", 400);
+    } else if (strcmp(w, "left") == 0) {
+        Ps_Copy(out, "You left that lobby's session.", 400);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+static s32 OmLb_ClosedText(const char *w, char *out) {
+    if (strcmp(w, "host_left") == 0 || strcmp(w, "host_closed") == 0 || strcmp(w, "host_missing") == 0) {
+        Ps_Copy(out, "The lobby's creator closed the lobby.", 400);
+    } else if (strcmp(w, "lobby_expired") == 0) {
+        Ps_Copy(out, "The lobby closed: nobody started it in 15 minutes.", 400);
+    } else if (strcmp(w, "everyone_left") == 0 || strcmp(w, "abandoned") == 0) {
+        Ps_Copy(out, "Everyone left the session.", 400);
+    } else if (strcmp(w, "session_expired") == 0) {
+        Ps_Copy(out, "The session reached its time limit.", 400);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* The window that says why: `title` and the body for v->end (nothing for the player's own going back). */
+static void OmLb_EndSay(const Relay4MenuView *v, const char *title) {
+    char body[400], t[300], nicks[120];
+    const char *s = NULL;
+    const char *w = v->endWord;
+    s32 toLogin = 0;
+    body[0] = 0;
+    OmLb_Nicks(v, v->endSlots, nicks, 120);
+    Port_OnlineProfile_TestSay("lobby: ended, R4END", v->end);
+    switch (v->end) {
+    case R4END_BACK:
+        return;
+    case R4END_CONNECT:
+        s = "Could not reach the online service. Check your internet connection and try again.";
+        break;
+    case R4END_LOST:
+        s = "The connection to the online service was lost.";
+        break;
+    case R4END_TOKEN:
+        s = "Your sign-in is not valid any more. Sign in again in Profile.";
+        toLogin = 1;
+        break;
+    case R4END_REFUSED:
+        OmLb_RefusedText(w, body);
+        if (strcmp(w, "bad_session") == 0) {
+            toLogin = 1;
+        }
+        if (body[0] == 0) {
+            Ps_Copy(body, "The online service said no:", 400);
+            Ps_Cat(body, " ", 400);
+            Ps_Cat(body, w, 400);
+        }
+        break;
+    case R4END_CLOSED:
+        if (strcmp(w, "link_failed") == 0) {
+            /* (the owner, 2026-11-28: link_failed in plain words, and the lobby can be made / joined again at once) */
+            Ps_Copy(body, "Could not connect with everyone: try again (make or join a lobby again).", 400);
+            Ps_Copy(t, "No direct way between:", 300);
+            Ps_Cat(body, " ", 400);
+            Ps_Cat(body, t, 400);
+            Ps_Cat(body, " ", 400);
+            Ps_Cat(body, nicks, 400);
+            Ps_Cat(body, ".", 400);
+        } else if (!OmLb_ClosedText(w, body)) {
+            Ps_Copy(body, "The lobby was closed:", 400);
+            Ps_Cat(body, " ", 400);
+            Ps_Cat(body, w, 400);
+        }
+        break;
+    case R4END_LINKS:
+        Ps_Copy(body, "Could not connect with everyone: try again (make or join a lobby again).", 400);
+        Ps_Copy(t, "No direct way to:", 300);
+        Ps_Cat(body, " ", 400);
+        Ps_Cat(body, t, 400);
+        Ps_Cat(body, " ", 400);
+        Ps_Cat(body, nicks, 400);
+        Ps_Cat(body, ".", 400);
+        break;
+    case R4END_LEFT:
+        Ps_Copy(body, "A player left before the fight began:", 400);
+        Ps_Cat(body, " ", 400);
+        Ps_Cat(body, nicks, 400);
+        Ps_Cat(body, ".", 400);
+        break;
+    case R4END_GONE:
+        Ps_Copy(body, "These players stopped answering:", 400);
+        Ps_Cat(body, " ", 400);
+        Ps_Cat(body, nicks, 400);
+        Ps_Cat(body, ". ", 400);
+        Ps_Copy(t, "The session ended.", 300);
+        Ps_Cat(body, t, 400);
+        break;
+    case R4END_NOTSAME:
+        s = "The 4 games are not the same (the game's version or its data). Everyone needs the same version of the game.";
+        break;
+    default:
+        s = "The online session could not go on. The game's log says more.";
+        break;
+    }
+    if (s != NULL) {
+        Ps_Copy(body, s, 400);
+    }
+    sLbPop = LB_POP_INFO;
+    Ps_Copy(sLbPopTitle, title, 80);
+    Ps_CopyRaw(sLbPopBody, body, 400); /* (already in the player's language) */
+    sLbPopToLogin = toLogin;
+    Port_OnlineProfile_TestSay("lobby: a window (1 the reason, 2 leave?)", LB_POP_INFO);
+}
+
+/* ------------------------------------------------------------------------------------------------------- the lobby */
+static void OmLb_RoomReset(s32 host) {
+    s32 k;
+    sLbHost = host;
+    for (k = 0; k < 4; k++) {
+        sLbTeam[k] = k & 1; /* (the meeting point's slots as the game's: A = 0 and 2, B = 1 and 3) */
+    }
+    sLbDraw = 0;
+    sLbStartAsked = sLbReadyAsked = sLbWelcomed = 0;
+    sLbCopiedT = 0;
+    sOmCur[OM_LROOM] = 0;
+}
+
+/* Opens the lobby (create: 1, join: 2 with the keyboard's code); 1 = the room is up, 0 = not (a window says why, or it
+   is asked again the next frames while the last lobby closes). */
+static s32 OmLb_Open(s32 want) {
+    s32 r = Relay4_MenuOpenHeld(want == 1, sLbKeyBuf); /* (the code is used only to join) */
+    if (r == 0) {
+        sLbOpenWant = want;
+        return 0;
+    }
+    sLbOpenWant = 0;
+    sLbOpenTries = 0;
+    if (r < 0) {
+        Relay4MenuView v;
+        Relay4_MenuView(&v);
+        OmLb_EndSay(&v, want == 1 ? "Could not create the lobby" : "Could not join the lobby");
+        sOmPage = OM_LOBBY;
+        Snd_PlaySe(1, 7);
+        return 0;
+    }
+    OmLb_RoomReset(want == 1);
+    sOmPage = OM_LROOM;
+    Port_OnlineProfile_TestSay("lobby: opened (1 create, 2 join)", want);
+    Snd_PlaySe(1, 1);
+    return 1;
+}
+
+static void OmLb_Leave(void) {
+    Relay4_MenuLeave();
+    sOmPage = OM_LOBBY;
+    Port_OnlineProfile_TestSay("lobby: left", 0);
+}
+
+/* The Lobby row of the first page (online_menu.c Om_HubEnter; it needs the account there). */
+static void OmLb_Enter(void) {
+    sOmPage = OM_LOBBY;
+    Snd_PlaySe(1, 1);
+}
+
+/* the pages that keep the player's model on the right (the mock's: the lists) */
+static s32 OmLb_ShowsModel(s32 page) {
+    return page == OM_LOBBY;
+}
+
+/* --------------------------------------------------------------------------------------------------- the drawing */
+/* Lobby: Create lobby | Join lobby, an inner list as the mock's (Ultimate Training's pills, the ladybug, the Menu
+   font; rows 40 apart from 110), the title's emblem (Dragon Net Battle's icon). */
+static void OmLb_DrawList(s32 cur) {
+    f32 left = Ps_Left();
+    f32 s = (512.0f - 2.0f * left) / 512.0f;
+    f32 y0 = 110.0f, step = 40.0f, half = 14.0f, k = 1.05f, y, end, maxEnd = 0.0f;
+    s32 i;
+    char text[40];
+    Om_Icon(4, left + 4.0f * s, 2.0f, left + 64.0f * s, 62.0f);
+    end = sLbTextEnd > 0.0f ? sLbTextEnd + 26.0f : left + 322.0f;
+    if (end > left + 322.0f) {
+        end = left + 322.0f;
+    }
+    for (i = 0, y = y0; i < 2; i++, y += step) {
+        s32 on = i == cur;
+        Om_Pill(left + 6.0f * s, end, y, half, on, 0x80);
+        if (on) {
+            Om_Bug(left + 8.0f * s, y - half - 6.0f, left + 8.0f * s + 2.0f * half + 12.0f, y + half + 6.0f);
+        }
+    }
+    for (i = 0, y = y0; i < 2; i++, y += step) {
+        f32 tx = left + 47.0f * s, w;
+        Ps_CopyRaw(text, i == 0 ? "Create lobby" : "Join lobby", 40);
+        w = Om_Row(tx, y, text, k, 240.0f, i == cur ? 1 : 0);
+        if (tx + w > maxEnd) {
+            maxEnd = tx + w;
+        }
+    }
+    sLbTextEnd = maxEnd;
+}
+
+/* The code's keyboard (the mock's, parts 272m / 282m: A..J, K..T, U..Z _ -, 0..9; the last row: case, Paste, Delete,
+   OK). A code's letters only: the ones it never has (I, L, O, 0, 1, _, -, the case) dimmed. */
+static const char kLbKeys[4][11] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ_-  ", "0123456789" };
+static void OmLb_DrawKeys(void) {
+    f32 l = 40.0f, x0 = l + 8.0f, x1 = 512.0f - l - 8.0f;
+    f32 cw = (x1 - x0 - 32.0f) / 10.0f, kx, ky;
+    s32 r, c;
+    char t[48], u[8];
+    Om_FullPanel(l);
+    Ps_Text(x0 + 14.0f, 68.0f, "The lobby's code", 0.6f, 300.0f, 2);
+    Om_Pill(x0 + 16.0f, x1 - 16.0f, 100.0f, 14.0f, 0, 0x80);
+    Ps_CopyRaw(t, sLbKeyBuf, 48);
+    if ((sOmFrames / 20) % 2 == 0 && sLbKeyLen < 5) {
+        Ps_Cat(t, "_", 48);
+    }
+    Om_Row(x0 + 30.0f, 100.0f, t, 0.75f, 300.0f, 0);
+    Om_Num(t, sLbKeyLen, 1, 0);
+    Ps_Cat(t, " / 5", 48);
+    Ps_Align(2);
+    Ps_Text(x1 - 26.0f, Ps_TextTop(100.0f, 0.5f), t, 0.5f, 80.0f, 3);
+    Ps_Align(0);
+    for (r = 0, ky = 136.0f; r < 5; r++, ky += 34.0f) {
+        for (c = 0, kx = x0 + 16.0f; c < 10; c++, kx += cw) {
+            s32 on = sLbKeyCur == r * 10 + c;
+            if (r < 4) {
+                char ch = kLbKeys[r][c];
+                s32 ok = OmLb_CodeOk(ch);
+                if (ch == ' ') {
+                    continue;
+                }
+                u[0] = ch;
+                u[1] = 0;
+                Om_Pill(kx + 2.0f, kx + cw - 2.0f, ky, 12.0f, on, ok ? 0x80 : 0x40);
+                Ps_Align(1);
+                Ps_Text(kx + cw * 0.5f, Ps_TextTop(ky, 0.7f), u, 0.7f, cw, ok ? 0 : 4);
+                Ps_Align(0);
+            } else if (c == 0 || c == 2 || c == 5 || c == 7) { /* case 2 wide (a code has none: dimmed), Paste 3, Delete 2, OK 3 */
+                f32 w3 = cw * (c == 0 || c == 5 ? 2.0f : 3.0f);
+                Om_Pill(kx + 2.0f, kx + w3 - 2.0f, ky, 12.0f, on, c == 0 ? 0x40 : 0x80);
+                Ps_Align(1);
+                Ps_Text(kx + w3 * 0.5f, Ps_TextTop(ky, 0.6f), c == 0 ? "abc" : c == 2 ? "Paste" : c == 5 ? "Delete" : "OK", 0.6f, w3, c == 0 ? 4 : 0);
+                Ps_Align(0);
+            }
+        }
+    }
+    {   /* the ladybug beside the key */
+        s32 kc = sLbKeyCur % 10, kr = sLbKeyCur / 10;
+        f32 bx = x0 + 16.0f, by = 136.0f;
+        for (c = 0; c < kc; c++) {
+            bx += cw;
+        }
+        for (r = 0; r < kr; r++) {
+            by += 34.0f;
+        }
+        Om_Bug(bx - 12.0f, by - 14.0f, bx + 12.0f, by + 10.0f);
+    }
+}
+
+/* The room (a full page, the mock's P_LROOM without its watchers): the code, the 4 places in the meeting point's slot
+   order (slot 0 = its leader), the leader's rows (Teams, Start the fight) or the Ready row of a player who joined. */
+static void OmLb_DrawRoom(const Relay4MenuView *v) {
+    f32 l = 40.0f, x0 = l + 8.0f, x1 = 512.0f - l - 8.0f, mid = 256.0f, y;
+    s32 i, cur = sOmCur[OM_LROOM], n = OmLb_Here(v), nr = OmLb_ReadyOthers(v);
+    char t[200], u[60];
+    Om_FullPanel(l);
+    if (cur >= OM_LB_ROOM_ROWS) {
+        cur = OM_LB_ROOM_ROWS - 1;
+    }
+    /* the code, big; L2 copies it */
+    Ps_Text(x0 + 14.0f, 64.0f, "Lobby code:", 0.6f, 120.0f, 2);
+    if (v->code[0] != 0) {
+        Ps_CopyRaw(t, v->code, 200);
+        Om_Row(x0 + 112.0f, 72.0f, t, 1.0f, 140.0f, 1);
+        Ps_Copy(u, "Copy code", 60);
+        Ps_CopyRaw(t, "{L2} ", 200);
+        Ps_Cat(t, u, 200);
+        Om_FsLine(x0 + 232.0f, 63.0f, t, 0.55f, 0, 0);
+        if (sLbCopiedT > 0) {
+            sLbCopiedT--;
+            Ps_Text(x0 + 340.0f, 66.0f, "Copied!", 0.55f, 70.0f, 5);
+        }
+    } else {
+        Ps_Text(x0 + 112.0f, 64.0f, "...", 0.6f, 60.0f, 4);
+    }
+    /* what is happening */
+    if (v->phase == 1 || v->slot < 0) {
+        Ps_CopyRaw(t, v->waking > 0 ? "The online service is waking up (this can take up to a minute)..." : "Connecting to the online service...", 200);
+    } else if (sLbStartAsked || v->started || v->phase == 3) {
+        Ps_CopyRaw(t, "Starting...", 200);
+    } else if (n < 4) {
+        Ps_Copy(t, "Waiting for players:", 200);
+        Ps_Cat(t, " ", 200);
+        Om_Num(u, n, 1, 0);
+        Ps_Cat(t, u, 200);
+        Ps_Cat(t, " / 4", 200);
+    } else if (nr < 3) {
+        Ps_Copy(t, "Everyone is here. Waiting for everyone to be ready:", 200);
+        Ps_Cat(t, " ", 200);
+        Om_Num(u, nr, 1, 0);
+        Ps_Cat(t, u, 200);
+        Ps_Cat(t, " / 3", 200);
+    } else {
+        Ps_CopyRaw(t, sLbHost ? "Everyone is ready: choose the teams and start the fight." : "Everyone is ready. Waiting for the leader to start.", 200);
+    }
+    Ps_Text(x0 + 14.0f, 88.0f, t, 0.5f, 380.0f, 2);
+    Ps_Text(x0 + 14.0f, 108.0f, "Fighters (2 vs 2)", 0.5f, 160.0f, 2);
+    Ps_Align(2);
+    Ps_Text(x1 - 14.0f, 108.0f, sLbHost ? "You made this lobby: you lead it" : "You joined", 0.5f, 220.0f, sLbHost ? 5 : 3);
+    Ps_Align(0);
+    /* the places */
+    for (i = 0, y = 134.0f; i < 4; i++, y += 28.0f) {
+        s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i;
+        Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, on, 0x80);
+        if (on) {
+            Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
+        }
+        if (here) {
+            Ps_CopyRaw(t, v->nick[i], 200);
+            if (i == v->slot) {
+                Ps_Copy(u, "(you)", 60);
+                Ps_Cat(t, " ", 200);
+                Ps_Cat(t, u, 200);
+            }
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), t, 0.55f, 160.0f, 0);
+        } else {
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), "Free", 0.55f, 160.0f, 4);
+        }
+        if (i == 0 && here) {
+            Ps_Text(x0 + 200.0f, Ps_TextTop(y, 0.5f), "Leader", 0.5f, 60.0f, 1);
+        }
+        if (here) {
+            s32 ready = (v->ready >> i) & 1, conn = (v->conn >> i) & 1;
+            if (!conn) {
+                Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), "Disconnected", 0.5f, 90.0f, 4);
+            } else if (i == 0) {
+                Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), "Here", 0.5f, 90.0f, 5);
+            } else {
+                Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), ready ? "Ready" : "Not ready", 0.5f, 90.0f, ready ? 5 : 4);
+            }
+        }
+        if (sLbHost) {
+            Ps_Align(2);
+            Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), sLbDraw ? "Team ?" : sLbTeam[i] == 0 ? "Team A" : "Team B", 0.5f, 70.0f,
+                    sLbDraw ? 4 : sLbTeam[i] == 0 ? 3 : 7);
+            Ps_Align(0);
+        }
+    }
+    if (sLbHost) { /* the leader's rows: the teams' way, and start */
+        s32 can = n == 4 && nr >= 3 && v->candsOk && !sLbStartAsked;
+        for (i = 0, y = 256.0f; i < 2; i++, y += 28.0f) {
+            s32 on = cur == 4 + i, dim = i == 1 && !can;
+            Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, on, dim ? 0x50 : 0x80);
+            if (on) {
+                Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
+            }
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), i == 0 ? "Teams" : "Start the fight", 0.55f, 200.0f, dim ? 4 : 0);
+            if (i == 0) {
+                Ps_Align(2);
+                Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), sLbDraw ? "< Drawn at random >" : "< Chosen by the leader >", 0.55f, 220.0f, 1);
+                Ps_Align(0);
+            }
+        }
+    } else { /* a player who joined: Ready (once) */
+        s32 done = sLbReadyAsked || (v->slot > 0 && v->slot < 4 && ((v->ready >> v->slot) & 1));
+        y = 256.0f;
+        Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, !done, done ? 0x50 : 0x80);
+        if (!done) {
+            Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
+        }
+        Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), done ? "You are ready" : "Ready", 0.55f, 200.0f, done ? 5 : 0);
+        Ps_Align(1);
+        Ps_Text(mid, 284.0f, "The leader chooses the teams and starts the fight.", 0.5f, 380.0f, 4);
+        Ps_Align(0);
+    }
+}
+
+static void OmLb_DrawGo(void) {
+    Om_FullPanel(40.0f);
+    Ps_Align(1);
+    Om_Row(256.0f, 180.0f, "Connecting to the other players...", 1.0f, 380.0f, 1);
+    Ps_Align(0);
+}
+
+/* The page's title (online_menu.c Om_Title) and its lower box's line (Om_Help; English, translated whole there). */
+static void OmLb_Title(char *out) {
+    Ps_CopyRaw(out, sOmPage == OM_LKEYS ? "Join Lobby" : "Lobby", 40);
+}
+static void OmLb_Help(char *out) {
+    const char *s = "";
+    switch (sOmPage) {
+    case OM_LOBBY:
+        s = sOmCur[OM_LOBBY] == 0 ? "Make a lobby and get its code: give it to the other 3 players. You lead it: you choose the teams and start the fight. 2 vs 2; it gives no points."
+                                  : "Join a friend's lobby: type its code (5 letters and numbers).";
+        break;
+    case OM_LKEYS:
+        s = "{X} type. {S} delete. {L2} paste. {ST} join. {T} back. A code has 5 letters and numbers. Or type on the PC keyboard: Enter joins, Esc back, Ctrl+V paste.";
+        break;
+    case OM_LROOM:
+        s = sLbHost ? "{UD} choose. {LR} a player's team, or how the teams are made. {X} on Start the fight: start (the 4 here, the other 3 ready). {L2} copy the code. {T} leave: the lobby closes for everyone."
+                    : "{X} Ready when you are (it cannot be taken back: leave the lobby to undo it). The leader chooses the teams and starts. {L2} copy the code. {T} leave the lobby.";
+        break;
+    default:
+        s = "Connecting to the other players...";
+        break;
+    }
+    Ps_CopyRaw(out, s, 400);
+}
+
+/* ------------------------------------------------------------------------------------------------ the pages' input */
+static void OmLb_KeysDone(void) {
+    if (sLbKeyLen < 5) {
+        Snd_PlaySe(1, 7);
+        Port_OnlineProfile_TestSay("lobby keyboard: OK refused, length", sLbKeyLen);
+        return;
+    }
+    Port_OnlineProfile_TestSay("lobby keyboard: OK, join", sLbKeyLen);
+    OmLb_Open(2);
+}
+static void OmLb_KeyType(char ch) {
+    if (ch >= 'a' && ch <= 'z') {
+        ch = (char)(ch - 'a' + 'A');
+    }
+    if (OmLb_CodeOk(ch) && sLbKeyLen < 5) {
+        sLbKeyBuf[sLbKeyLen++] = ch;
+        sLbKeyBuf[sLbKeyLen] = 0;
+    }
+}
+/* What the PC keyboard / a paste typed (8 Backspace, 13 Enter = OK, 27 Esc = back); spaces and dashes of a pasted
+   code are left out, its small letters made capitals. */
+static void OmLb_KeysTake(void) {
+    s32 c;
+    while ((c = PortTbo_TextRead()) != 0) {
+        if (c == 8) {
+            if (sLbKeyLen > 0) {
+                sLbKeyBuf[--sLbKeyLen] = 0;
+                Snd_PlaySe(1, 2);
+            }
+        } else if (c == 13) {
+            OmLb_KeysDone();
+            return;
+        } else if (c == 27) {
+            sOmPage = OM_LOBBY;
+            Snd_PlaySe(1, 2);
+            return;
+        } else {
+            OmLb_KeyType((char)c);
+        }
+    }
+}
+static void OmLb_KeysInput(Pad *pad) {
+    u32 pr = pad->gamePressed, rp = pad->gameRepeat;
+    s32 r = sLbKeyCur / 10, c = sLbKeyCur % 10, moved = 0;
+    if (rp & (PADG_LEFT | PADG_RIGHT | PADG_LEFT2 | PADG_RIGHT2)) {
+        s32 d = (rp & (PADG_RIGHT | PADG_RIGHT2)) ? 1 : -1;
+        if (r == 4) { /* Paste, Delete, OK (the case key is dimmed: skipped) */
+            s32 a = c == 2 ? 0 : c == 5 ? 1 : 2;
+            a = (a + d + 3) % 3;
+            c = a == 0 ? 2 : a == 1 ? 5 : 7;
+        } else {
+            do {
+                c = (c + d + 10) % 10;
+            } while (kLbKeys[r][c] == ' ');
+        }
+        moved = 1;
+    } else if (rp & (PADG_UP | PADG_DOWN | PADG_UP2 | PADG_DOWN2)) {
+        s32 d = (rp & (PADG_DOWN | PADG_DOWN2)) ? 1 : -1;
+        r = (r + d + 5) % 5;
+        if (r == 4) {
+            c = c < 5 ? 2 : c < 7 ? 5 : 7;
+        } else if (kLbKeys[r][c] == ' ') {
+            c = 7;
+        }
+        moved = 1;
+    }
+    if (moved) {
+        sLbKeyCur = r * 10 + c;
+        Snd_PlaySe(1, 0);
+        return;
+    }
+    OmLb_KeysTake();
+    if (sOmPage != OM_LKEYS) {
+        return;
+    }
+    if (pr & PADG_L2) {
+        while (PortTbo_TextRead() != 0) {
+        }
+        PortTbo_PasteText();
+        Snd_PlaySe(1, 1);
+    } else if (pr & PADG_SQUARE) {
+        if (sLbKeyLen > 0) {
+            sLbKeyBuf[--sLbKeyLen] = 0;
+            Snd_PlaySe(1, 2);
+        }
+    } else if (pr & PADG_START) {
+        OmLb_KeysDone();
+    } else if (pr & PADG_CROSS) {
+        if (r == 4) {
+            if (c == 2) {
+                while (PortTbo_TextRead() != 0) {
+                }
+                PortTbo_PasteText();
+                Snd_PlaySe(1, 1);
+            } else if (c == 5) {
+                if (sLbKeyLen > 0) {
+                    sLbKeyBuf[--sLbKeyLen] = 0;
+                }
+                Snd_PlaySe(1, 2);
+            } else if (c == 7) {
+                OmLb_KeysDone();
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        } else {
+            char ch = kLbKeys[r][c];
+            if (OmLb_CodeOk(ch) && sLbKeyLen < 5) {
+                OmLb_KeyType(ch);
+                Snd_PlaySe(1, 1);
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        }
+    } else if (pr & PADG_TRIANGLE) {
+        sOmPage = OM_LOBBY;
+        Snd_PlaySe(1, 2);
+    }
+}
+
+/* The leader starts: the teams two and two (by hand, or drawn now), then the meeting point is told (its "ready"). */
+static void OmLb_Start(const Relay4MenuView *v) {
+    char teams[8];
+    s32 i, a = 0;
+    if (OmLb_Here(v) < 4 || OmLb_ReadyOthers(v) < 3 || !v->candsOk || sLbStartAsked) {
+        Snd_PlaySe(1, 7);
+        return;
+    }
+    if (sLbDraw) { /* two and two, drawn */
+        u8 kSplit[6];
+        s32 pick;
+        kSplit[0] = 0x3;
+        kSplit[1] = 0x5;
+        kSplit[2] = 0x6;
+        kSplit[3] = 0x9;
+        kSplit[4] = 0xA;
+        kSplit[5] = 0xC;
+        sLbSeed = sLbSeed * 1103515245u + 12345u + (u32)sOmFrames;
+        pick = (s32)((sLbSeed >> 16) % 6u);
+        for (i = 0; i < 4; i++) {
+            sLbTeam[i] = (kSplit[pick] >> i) & 1;
+        }
+        sLbDraw = 0; /* (the drawn teams shown) */
+    }
+    for (i = 0; i < 4; i++) {
+        a += sLbTeam[i] == 0;
+        teams[i] = sLbTeam[i] == 0 ? 'A' : 'B';
+    }
+    teams[4] = 0;
+    if (a != 2) {
+        OmLb_PopOpen(LB_POP_INFO, "Teams", "Each team needs 2 players: move one with Left / Right.");
+        Snd_PlaySe(1, 7);
+        return;
+    }
+    if (Relay4_MenuStart(teams)) {
+        sLbStartAsked = 1;
+        printf("bt3: online menu: lobby: the leader starts (teams %c%c%c%c)%c", teams[0], teams[1], teams[2], teams[3], 10);
+        Snd_PlaySe(1, 1);
+    } else {
+        Snd_PlaySe(1, 7);
+    }
+}
+
+static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
+    u32 pr = pad->gamePressed;
+    s32 side = Ps_Side(), cur;
+    if (pr & PADG_L2) { /* the code onto the system's clipboard */
+        if (v->code[0] != 0) {
+            PortTbo_Copy(v->code);
+            sLbCopiedT = 150;
+            Snd_PlaySe(1, 1);
+            Port_OnlineProfile_TestSay("lobby: the code copied", 5);
+        }
+        return;
+    }
+    if (pr & PADG_TRIANGLE) {
+        OmLb_PopOpen(LB_POP_LEAVE, "Leave the lobby?", sLbHost ? "You made this lobby: it closes for everyone." : "You can join it again with its code.");
+        Snd_PlaySe(1, 2);
+        return;
+    }
+    if (!sLbHost) { /* a player who joined: Ready, once */
+        if (pr & (PADG_CROSS | PADG_START)) {
+            if (!sLbReadyAsked && Relay4_MenuReady()) {
+                sLbReadyAsked = 1;
+                Port_OnlineProfile_TestSay("lobby: ready", 1);
+                Snd_PlaySe(1, 1);
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        } else if (side != 0) {
+            Snd_PlaySe(1, 7); /* (only the leader changes the lobby) */
+        }
+        return;
+    }
+    if (sLbStartAsked) {
+        return;
+    }
+    Ps_Move(&sOmCur[OM_LROOM], OM_LB_ROOM_ROWS);
+    cur = sOmCur[OM_LROOM];
+    if (side != 0) {
+        if (cur < 4 && !sLbDraw) {
+            sLbTeam[cur] ^= 1;
+            Snd_PlaySe(1, 0);
+        } else if (cur == 4) {
+            sLbDraw ^= 1;
+            Snd_PlaySe(1, 0);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+    } else if (pr & (PADG_CROSS | PADG_START)) {
+        if (cur == 5 || (pr & PADG_START)) {
+            OmLb_Start(v);
+        } else if (cur == 4) {
+            sLbDraw ^= 1;
+            Snd_PlaySe(1, 0);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+    }
+}
+
+static void OmLb_Input(Pad *pad) {
+    if (sLbPop != LB_POP_NONE) {
+        OmLb_PopInput(pad);
+        return;
+    }
+    switch (sOmPage) {
+    case OM_LOBBY:
+        Ps_Move(&sOmCur[OM_LOBBY], 2);
+        if (pad->gamePressed & PADG_CROSS) {
+            if (sOmCur[OM_LOBBY] == 0) {
+                sLbKeyBuf[0] = 0;
+                sLbKeyLen = 0;
+                OmLb_Open(1);
+            } else {
+                sLbKeyBuf[0] = 0;
+                sLbKeyLen = 0;
+                sLbKeyCur = 0;
+                while (PortTbo_TextRead() != 0) { /* (no old typing) */
+                }
+                sOmPage = OM_LKEYS;
+                Snd_PlaySe(1, 1);
+            }
+        } else if (pad->gamePressed & PADG_TRIANGLE) {
+            sOmPage = OM_HUB;
+            Snd_PlaySe(1, 2);
+        }
+        break;
+    case OM_LKEYS:
+        OmLb_KeysInput(pad);
+        break;
+    case OM_LROOM:
+        OmLb_RoomInput(pad, &sLbV);
+        break;
+    default:
+        break;
+    }
+}
+
+static void OmLb_Draw(void) {
+    switch (sOmPage) {
+    case OM_LOBBY:
+        OmLb_DrawList(sOmCur[OM_LOBBY]);
+        break;
+    case OM_LKEYS:
+        OmLb_DrawKeys();
+        break;
+    case OM_LROOM:
+        OmLb_DrawRoom(&sLbV);
+        break;
+    default:
+        OmLb_DrawGo();
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------------------------------- once a frame */
+/* The lobby's news, before the page's buttons: back from its session, a lobby asked for while the last one closed, the
+   room ended or its session begun; signed out meanwhile (the lobby needs the account): left. `live`: the page takes
+   buttons this frame (else what a paste typed is still read on the keyboard page). */
+static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
+    Relay4_MenuView(&sLbV);
+    if (sOmPage == OM_LKEYS && !live) {
+        OmLb_KeysTake();
+    }
+    /* back from the lobby's session (the game's state as it was when it was asked for: this page, OM_LGO) */
+    if (sOmPage == OM_LGO && sLbGoT < 0 && Port_NetSessionsEnded() != sLbEnded) {
+        sLbBacks++;
+        sOmPage = OM_LOBBY;
+        sLbGoT = 0;
+        if (!sOmView) {
+            Om_ViewStart(); /* (the model again: it was put away before the session) */
+        }
+        Port_OnlineProfile_TestSay("lobby: back from the session, end", sLbV.end);
+        OmLb_EndSay(&sLbV, "The online session is over");
+        Relay4_MenuView(&sLbV);
+    }
+    if (!Om_SignedIn(st) && sOmPage >= OM_LOBBY && sOmPage <= OM_LROOM) { /* (signed out meanwhile) */
+        if (sOmPage == OM_LROOM) {
+            Relay4_MenuLeave();
+        }
+        sOmPage = OM_HUB;
+        sLbPop = LB_POP_NONE;
+        sLbOpenWant = 0;
+    }
+    if (sLbOpenWant != 0) { /* a lobby asked for while the last one was closing */
+        s32 want = sLbOpenWant;
+        if (++sLbOpenTries > 300) { /* (5 s: something holds the last lobby) */
+            sLbOpenWant = 0;
+            sLbOpenTries = 0;
+            OmLb_PopOpen(LB_POP_INFO, "Could not open the lobby", "The last lobby is still closing. Try again in a moment.");
+        } else {
+            OmLb_Open(want);
+        }
+    }
+    if (sOmPage == OM_LROOM) { /* the room's news */
+        if (sLbV.phase == 2 && sLbV.slot >= 0 && !sLbWelcomed) {
+            sLbWelcomed = 1;
+            Port_OnlineProfile_TestSay("lobby: in the room, slot", sLbV.slot);
+        }
+        if (sLbV.phase == -1) {
+            s32 was = sLbWelcomed;
+            Relay4_MenuLeave();
+            sOmPage = OM_LOBBY;
+            OmLb_EndSay(&sLbV, was ? "The lobby ended" : sLbHost ? "Could not create the lobby" : "Could not join the lobby");
+            if (sLbPop == LB_POP_NONE) {
+                OmLb_PopOpen(LB_POP_INFO, "The lobby ended", "The lobby was closed.");
+            }
+            Snd_PlaySe(1, 7);
+        } else if (sLbV.phase == 3) { /* the leader started with the 3 others ready: the session begins */
+            sOmPage = OM_LGO;
+            sLbGoT = 6;
+            sLbPop = LB_POP_NONE;
+        }
+    }
+    if (sOmPage == OM_LGO && sLbGoT > 0 && --sLbGoT == 0) {
+        /* (a few frames of "Connecting..." first) the viewer put away: the session starts the game again from its
+           first blank (as part R4's room) */
+        if (sOmView) {
+            Port_View4SelEnd(1);
+            sOmView = 0;
+        }
+        sLbEnded = Port_NetSessionsEnded();
+        sLbGoT = -1;
+        Port_OnlineProfile_TestSay("lobby: the session begins, slot", sLbV.slot);
+        if (!Port_NetMenuSessionAsk()) {
+            Relay4_MenuLeave();
+            sOmPage = OM_LOBBY;
+            sLbGoT = 0;
+            Om_ViewStart();
+            OmLb_PopOpen(LB_POP_INFO, "Could not start", "This build of the game cannot start an online session from the menu.");
+        }
+    }
+}
+
+/* The menu closes: a lobby still open is left (its leader closes it for everyone). */
+static void OmLb_Close(void) {
+    if (sOmPage == OM_LROOM || sLbOpenWant != 0) {
+        Relay4_MenuLeave();
+    }
+    sLbPop = LB_POP_NONE;
+    sLbOpenWant = 0;
+}
+
+/* ------------------------------------------------------------------------------------------------ the test driver */
+/* (testing, online_menu.c BT3_OM_SCRIPT) Refused (exit 3) before anything is asked of anyone unless the meeting point is
+   local AND STUN is off (the lobby's STUN is Cloudflare's by default): called right after Om_ScriptInit. */
+static void OmLb_ScriptGuard(void) {
+    if (sOmScrOn && !Relay4_MenuTestLocal()) {
+        printf("bt3: online menu: test script refused: the lobby needs BT3_RELAY_URL=ws://127.0.0.1:<port> and BT3_STUN_SERVERS=none%c", 10);
+        Port_OnlineProfile_TestEnd(3);
+    }
+}
+/* More steps (part Lobby): YN wait for N players in the room, RN for N of the others ready, VN for the room's phase N
+   (9 = ended), GN for the lobby's page N (0 Lobby, 1 the keyboard, 2 the room, 3 connecting), E for the next return
+   from a session, B for a window (the reason or leave?), K the code of BT3_P297_AUTO_CODE / _CODEFILE typed on the
+   keyboard (waits for it), C<letters>. typed on the keyboard as the PC keyboard would, TN the leader's teams (0 ABAB,
+   1 AABB, 2 drawn). Waits last up to 5 minutes (E: 10). 1 = the step was this file's. */
+static s32 OmLb_ScriptOp(char op) {
+    switch (op) {
+    case 'Y':
+    case 'R':
+    case 'V':
+    case 'G':
+        sLbScrUntil = (op == 'Y' ? 100 : op == 'R' ? 200 : op == 'V' ? 300 : 400) + Om_ScrNum();
+        sLbScrT = 0;
+        return 1;
+    case 'E':
+        sLbScrUntil = 500 + sLbBacks + 1;
+        sLbScrT = 0;
+        return 1;
+    case 'B':
+        sLbScrUntil = 1;
+        sLbScrT = 0;
+        return 1;
+    case 'K':
+        sLbScrUntil = 2;
+        sLbScrT = 0;
+        return 1;
+    case 'C':
+        while (sOmScr[sOmScrAt] != 0 && sOmScr[sOmScrAt] != '.') {
+            OmLb_KeyType(sOmScr[sOmScrAt]);
+            sOmScrAt++;
+        }
+        if (sOmScr[sOmScrAt] == '.') {
+            sOmScrAt++;
+        }
+        return 1;
+    case 'T': {
+        s32 k = Om_ScrNum();
+        sLbDraw = k == 2;
+        sLbTeam[0] = 0;
+        sLbTeam[1] = k == 1 ? 0 : 1;
+        sLbTeam[2] = k == 1 ? 1 : 0;
+        sLbTeam[3] = 1;
+        return 1;
+    }
+    default:
+        return 0;
+    }
+}
+/* 1 while one of this file's waits lasts (Om_Script does nothing else then). */
+static s32 OmLb_ScriptBusy(void) {
+    s32 u = sLbScrUntil, done;
+    if (u < 0) {
+        return 0;
+    }
+    if (u == 2) { /* K: the code to join, typed once it is known */
+        char code[8];
+        done = sOmPage == OM_LKEYS && Relay4_MenuTestCode(code, 8);
+        if (done) {
+            s32 k;
+            sLbKeyLen = 0;
+            sLbKeyBuf[0] = 0;
+            for (k = 0; code[k] != 0; k++) {
+                OmLb_KeyType(code[k]);
+            }
+        }
+    } else {
+        done = u == 1 ? sLbPop != LB_POP_NONE
+             : u >= 500 ? sLbBacks >= u - 500
+             : u >= 400 ? sOmPage == (u == 400 ? OM_LOBBY : u == 401 ? OM_LKEYS : u == 402 ? OM_LROOM : OM_LGO)
+             : u >= 300 ? (u == 309 ? sLbV.phase == -1 : sLbV.phase == u - 300)
+             : u >= 200 ? OmLb_ReadyOthers(&sLbV) >= u - 200
+                        : OmLb_Here(&sLbV) >= u - 100;
+    }
+    if (done) {
+        sLbScrUntil = -1;
+        return 0;
+    }
+    if (++sLbScrT > (u >= 500 ? 2 * OM_LB_SCR_CAP : OM_LB_SCR_CAP)) {
+        Port_OnlineProfile_TestSay("test script: still waiting (lobby), step", sOmScrAt);
+        Port_OnlineProfile_TestSay("test script: the wait was (lobby)", u);
+        Port_OnlineProfile_TestEnd(4);
+    }
+    return 1;
+}
+#endif
