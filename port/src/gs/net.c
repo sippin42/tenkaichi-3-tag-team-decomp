@@ -3585,9 +3585,16 @@ static void mesh_roll_tick(unsigned tick) {
             static uint64_t lastNs;
             static unsigned lastTick, lastRolls, lastRollTicks, lastStalls, lastSlowed;
             uint64_t now = SDL_GetTicksNS();
-            if (lastNs == 0) {
+            if (lastNs == 0 || tick < lastTick) {
+                /* (part sessionfix) the first blank of a session: a new session of the same run starts again from blank 0
+                   with its counters at 0 (mesh_menu_begin), so the baselines of the session before do not count (they gave
+                   "4294958296 blanks ... 4294967027 rollbacks" in the owner's log, 2026-11-28) */
                 lastNs = now;
                 lastTick = tick;
+                lastRolls = sMRolls;
+                lastRollTicks = sMRollTicks;
+                lastStalls = sMStalls;
+                lastSlowed = sMSlowed;
             } else if (tick - lastTick >= 1800) {
                 fprintf(stderr, "bt3: net4: blank %u: %u blanks in %.1f s (%.0f a second); %u rollbacks (%u blanks run again), %u waits at the window, slowed %u ms; sure %u; "
                                 "beyond each slot's input %d %d %d %d, they say %d %d %d %d\n",

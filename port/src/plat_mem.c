@@ -548,6 +548,51 @@ void Port_LowFree(void *addr);
    pointers are 32 bits) and is part of every saved state. As an address, not a pointer: the game's files are
    compiled with 32-bit pointers and must not be handed a host function's pointer result. 0: not available
    (the 32-bit program, whose blocks are the C library's and cannot be told from the heap's by address). */
+/* (part sessionfix) 1 if the n bytes at p can be read (committed, readable pages), for the renderer's walk of a frame's
+   display list (gs_core.c walk_chain): a block whose address is not memory at all is left out instead of crashing.
+   Windows: VirtualQuery, the last few regions remembered (a frame's blocks come from a handful of regions); elsewhere 1. */
+int Port_MemReadable(const void *p, size_t n) {
+#ifdef _WIN32
+    static struct { uintptr_t lo, hi; } seen[8];
+    static int next;
+    uintptr_t a = (uintptr_t)p, e = a + n;
+    int k;
+    if (n == 0) {
+        return 1;
+    }
+    if (e < a) {
+        return 0;
+    }
+    while (a < e) {
+        MEMORY_BASIC_INFORMATION mi;
+        int hit = 0;
+        for (k = 0; k < 8; k++) {
+            if (a >= seen[k].lo && a < seen[k].hi) {
+                a = seen[k].hi;
+                hit = 1;
+                break;
+            }
+        }
+        if (hit) {
+            continue;
+        }
+        if (VirtualQuery((const void *)a, &mi, sizeof(mi)) == 0 || mi.State != MEM_COMMIT ||
+            (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0 || mi.Protect == 0) {
+            return 0;
+        }
+        seen[next].lo = (uintptr_t)mi.BaseAddress;
+        seen[next].hi = (uintptr_t)mi.BaseAddress + mi.RegionSize;
+        next = (next + 1) & 7;
+        a = (uintptr_t)mi.BaseAddress + mi.RegionSize;
+    }
+    return 1;
+#else
+    (void)p;
+    (void)n;
+    return 1;
+#endif
+}
+
 unsigned Port_GameBigAlloc(int size) {
 #if PORT_LOW_REGION
     return Port_Addr(Port_LowAlloc((size_t)size));

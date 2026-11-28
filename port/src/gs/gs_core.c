@@ -1777,6 +1777,19 @@ static void run_frozen(void) {
     chain_end();
 }
 
+/* (part sessionfix, defence) A block of a frame's list that points at no memory (the owner's crash of 2026-11-28: a REF
+   of 692 KB at 0xBF6236F0 in the 4th online session of one run, at the character select; memcpy in freeze_block): said
+   (the first 8 and then every 1000th) and left out of the picture instead of ending the program. */
+static void bad_block(uint32_t addr, uint32_t qwc, const char *what) {
+    static unsigned bad;
+    bad++;
+    if (bad <= 8 || bad % 1000 == 0) {
+        extern unsigned gPortVBlanks;
+        fprintf(stderr, "bt3: gs: frame %u (blank %u): a display list %s at %08x (%u qwords) is not memory: left out (%u so far)\n", sFrame,
+                gPortVBlanks, what, (unsigned)addr, (unsigned)qwc, bad);
+    }
+}
+
 /* Walks one frame's list, the DMA chain at `tadr` on VIF1, handing each block to `block`. */
 static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag, const uint32_t *data, uint32_t qwc, int tte)) {
     uint32_t stack[2], sp = 0;
@@ -1784,10 +1797,19 @@ static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag
 
     for (guard = 0; guard < 100000; guard++) {
         extern const void *Port_GameOwnRef(const void *p, size_t n, int slot); /* gs/state.c (part 233) */
+        extern int Port_MemReadable(const void *p, size_t n); /* plat_mem.c (part sessionfix) */
         const uint32_t *tag = (const uint32_t *)Port_Ptr(tadr);
-        uint32_t qwc = tag[0] & 0xFFFF, id = (tag[0] >> 28) & 7, addr = tag[1]; /* a game address: all 32 bits */
+        uint32_t qwc, id, addr; /* a game address: all 32 bits */
         const uint32_t *data;
         int end = 0;
+
+        if (!Port_MemReadable(tag, 16)) { /* (part sessionfix) a tag that is not memory: the rest of the list is left out */
+            bad_block(tadr, 0, "tag");
+            break;
+        }
+        qwc = tag[0] & 0xFFFF;
+        id = (tag[0] >> 28) & 7;
+        addr = tag[1];
 
         {   /* (part 233) a tag (and its data inside the list) among the select's View 2's own variables: as View 2 left
                them (state.c Port_GameOwnRef), not the game's values put back after its drawing */
@@ -1816,6 +1838,13 @@ static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag
         }
         if (sDumpFrame == (int)sFrame) {
             fprintf(stderr, "  dma tag at %08x: id %u qwc %u addr %08x | %08x %08x (depth %u)\n", (unsigned)Port_Addr(tag), id, qwc, addr, tag[2], tag[3], sp);
+        }
+        if (!Port_MemReadable(data, (size_t)qwc * 16)) { /* (part sessionfix) a block whose data is not memory: left out */
+            bad_block(addr, qwc, "data");
+            if (end) {
+                break;
+            }
+            continue;
         }
         block(tag, data, qwc, tte);
         if (end) {
