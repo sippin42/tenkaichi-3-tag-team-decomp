@@ -97,6 +97,39 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     crash_put(" r8 "); crash_hex(e->ContextRecord->R8);
     crash_put(" r9 "); crash_hex(e->ContextRecord->R9);
 #endif
+    {   /* (part pistas) the drawing's state (gs/gs_core.c, plat_hang.c): which walk of the display list, its last tag */
+        extern volatile uint32_t gPortGsDiag[16];
+        extern volatile int gPortRenderBusy;
+        extern volatile unsigned gPortGameThreadId, gPortRenderThreadId;
+        DWORD me = GetCurrentThreadId();
+        crash_put("\r\nthread: ");
+        crash_put(me == gPortGameThreadId ? "the game's" : me == gPortRenderThreadId ? "the render thread" : "another");
+        crash_put("\r\ndrawing: walk ");
+        crash_hex(gPortGsDiag[0]);
+        crash_put(" (1 the game's for the render thread, 2 drawn at once), frame ");
+        crash_hex(gPortGsDiag[8]);
+        crash_put(", blank ");
+        crash_hex(gPortGsDiag[9]);
+        crash_put("\r\nlast DMA tag: at ");
+        crash_hex(gPortGsDiag[1]);
+        crash_put(" words ");
+        crash_hex(gPortGsDiag[2]);
+        crash_put(" ");
+        crash_hex(gPortGsDiag[3]);
+        crash_put("; data ");
+        crash_hex(gPortGsDiag[6]);
+        crash_put(", quadwords ");
+        crash_hex(gPortGsDiag[7]);
+        crash_put(", tags walked ");
+        crash_hex(gPortGsDiag[10]);
+        crash_put("\r\nrender thread: ");
+        crash_put(gPortRenderBusy ? "drawing" : "waiting");
+        crash_put(", block ");
+        crash_hex(gPortGsDiag[11]);
+        crash_put(" (quadwords ");
+        crash_hex(gPortGsDiag[12]);
+        crash_put(")");
+    }
     crash_put("\r\nthread stack as the system knows it: ");
     crash_hex((unsigned long long)(uintptr_t)tib->StackLimit);
     crash_put(" to ");

@@ -28,6 +28,16 @@
 #include "gs_internal.h"
 #include "../port_addr.h"
 
+/* (part pistas) the drawing's state for a hang or crash report (plat_hang.c, plat_crash.c): [0] the walk (0 none, 1 the game's
+   walk for the render thread's copy, 2 the game's walk drawn at once, 3 the render thread), [1] the tag's address, [2..5]
+   its words, [6] its data address, [7] its quadwords, [8] the frame, [9] the blank, [10] tags walked, [11] [12] the render
+   thread's block and its quadwords. A few stores per tag; nothing of the game's state. */
+extern volatile uint32_t gPortGsDiag[16];
+extern volatile unsigned gPortRenderListsDone;
+extern volatile int gPortRenderBusy;
+volatile int gPortRenderHangTest;
+
+
 #define SURF_W 1024
 #define SURF_H 1024
 
@@ -1341,6 +1351,10 @@ static void rt_perf(uint64_t busy) {
 static void *render_thread(void *arg) {
     extern void PortInput_Pump(void); /* gs_input.c */
     (void)arg;
+    {
+        extern void Port_HangNoteRenderThread(void); /* plat_hang.c (part pistas) */
+        Port_HangNoteRenderThread();
+    }
     pthread_mutex_lock(&sLock);
     for (;;) {
         while (sJob == 0 && !sStopping) {
@@ -1375,7 +1389,16 @@ static void *render_thread(void *arg) {
                 extern void GsGpu_InterpHurry(int on);
                 GsGpu_InterpHurry(0);
             }
+            gPortRenderBusy = 1; /* (part pistas: the hang watch, plat_hang.c) */
+            gPortGsDiag[14] = 3;
+            while (gPortRenderHangTest) { /* (BT3_TEST_HANG=<blank>,render: testing) */
+                struct timespec ts = {1, 0};
+                nanosleep(&ts, NULL);
+            }
             run_frozen();
+            gPortRenderBusy = 0;
+            gPortGsDiag[14] = 0;
+            gPortRenderListsDone++;
             pthread_mutex_lock(&sLock);
             sListDone = 1;
             pthread_cond_broadcast(&sDone);
@@ -1719,7 +1742,9 @@ void Port_GsVif1Chain(uint32_t tadr, int tte) {
             race_walk(tadr, 0);
         }
         sFrozenUsed = 0;
+        gPortGsDiag[0] = 1; /* (part pistas) */
         walk_chain(tadr, tte, freeze_block);
+        gPortGsDiag[0] = 0;
         render_post(2, tadr, tte);
     }
     Port_GameOwnLend(0); /* (part 233: the list is read, or copied for the render thread; gs/state.c Port_GameOwnRef) */
@@ -1766,11 +1791,14 @@ static void freeze_block(const uint32_t *tag, const uint32_t *data, uint32_t qwc
 
 static void run_frozen(void) {
     size_t at = 0;
+    uint32_t nb = 0;
     extern void GsGpu_ListStart(void); /* gs_draw.c: BT3_DRAW_LOG times a picture from here */
 
     GsGpu_ListStart();
     while (at < sFrozenUsed) {
         const uint32_t *b = sFrozen + at;
+        gPortGsDiag[11] = ++nb; /* (part pistas: the render thread's place, for a hang / crash report) */
+        gPortGsDiag[12] = b[0];
         chain_block(b + 2, b + 6, b[0], (int)b[1]);
         at += 6 + (size_t)b[0] * 4;
     }
@@ -1794,6 +1822,14 @@ static void bad_block(uint32_t addr, uint32_t qwc, const char *what) {
 static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag, const uint32_t *data, uint32_t qwc, int tte)) {
     uint32_t stack[2], sp = 0;
     int guard;
+    extern unsigned gPortVBlanks;
+    static int sCrashTest = -1;
+
+    if (sCrashTest < 0) {
+        sCrashTest = getenv("BT3_TEST_CRASH_DRAW") != NULL ? atoi(getenv("BT3_TEST_CRASH_DRAW")) : 0;
+    }
+    gPortGsDiag[8] = sFrame; /* (part pistas) */
+    gPortGsDiag[9] = gPortVBlanks;
 
     for (guard = 0; guard < 100000; guard++) {
         extern const void *Port_GameOwnRef(const void *p, size_t n, int slot); /* gs/state.c (part 233) */
@@ -1820,6 +1856,19 @@ static void walk_chain(uint32_t tadr, int tte, void (*block)(const uint32_t *tag
                 id = (tag[0] >> 28) & 7;
                 addr = tag[1];
             }
+        }
+        gPortGsDiag[1] = tadr; /* (part pistas: this tag, for a hang / crash report) */
+        gPortGsDiag[2] = tag[0];
+        gPortGsDiag[3] = tag[1];
+        gPortGsDiag[4] = tag[2];
+        gPortGsDiag[5] = tag[3];
+        gPortGsDiag[6] = addr;
+        gPortGsDiag[7] = qwc;
+        gPortGsDiag[10] = (uint32_t)guard + 1;
+        if (sCrashTest > 0 && gPortVBlanks >= (unsigned)sCrashTest) { /* (BT3_TEST_CRASH_DRAW=<blank>: testing) */
+            sCrashTest = 0;
+            fprintf(stderr, "bt3: BT3_TEST_CRASH_DRAW: a crash in the walk of the display list (testing)%c", 10);
+            addr = *(volatile uint32_t *)(uintptr_t)8;
         }
         switch (id) {
         case 0: data = (const uint32_t *)Port_Ptr(addr); end = 1; break;                 /* REFE */
@@ -1858,7 +1907,9 @@ static void run_chain(uint32_t tadr, int tte) {
     extern void GsGpu_ListStart(void);
 
     GsGpu_ListStart();
+    gPortGsDiag[0] = 2; /* (part pistas) */
     walk_chain(tadr, tte, chain_block);
+    gPortGsDiag[0] = 0;
     chain_end();
 }
 

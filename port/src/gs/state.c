@@ -1579,7 +1579,12 @@ void Port_SessionPoll(void) {
         Gs_StateKeep();
         if (state_save(&sOwn) == 0) {
             sOwnKept = 1;
-            Port_NetSessionBegin(sReqRole, sReqAddr, sReqPort); /* connects (waits for the other side) */
+            {   /* (part pistas) connecting may wait long: not a hang (plat_hang.c) */
+                extern void Port_HangQuietFor(unsigned seconds);
+                Port_HangQuietFor(180);
+                Port_NetSessionBegin(sReqRole, sReqAddr, sReqPort); /* connects (waits for the other side) */
+                Port_HangQuietFor(0);
+            }
             state_load(&sBoot);
         } else {
             /* back from the session, at the blank it was asked for */

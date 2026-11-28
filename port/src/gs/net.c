@@ -3790,6 +3790,8 @@ int Port_NetActive(void) {
         const char *host = getenv("BT3_NET_HOST"), *join = getenv("BT3_NET_JOIN"), *watch = getenv("BT3_NET_SPECTATE");
         sMode = 0;
         if (getenv("BT3_NET_PEERS") != NULL) { /* (part 186) a session of 4 copies by loopback, testing */
+            extern void Port_HangQuietFor(unsigned seconds); /* (part pistas) */
+            Port_HangQuietFor(180);
             if (Port_NetMeshCopies() != MESH_MAX) {
                 fprintf(stderr, "bt3: net4: BT3_NET_PEERS=%s: only 4 is known\n", getenv("BT3_NET_PEERS"));
                 exit(2);

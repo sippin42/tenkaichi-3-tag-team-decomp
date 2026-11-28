@@ -487,6 +487,11 @@ void Port_VBlank(void) {
     }
     Port_LagMark('V');
     gPortVBlanks++;
+    {   /* (part pistas) the hang watch (plat_hang.c): started once; BT3_TEST_HANG (testing) */
+        extern void Port_HangWatchStart(void), Port_HangTest(unsigned blank);
+        Port_HangWatchStart();
+        Port_HangTest(gPortVBlanks);
+    }
     {
         extern int gPortResim;
         if (!gPortResim) {
