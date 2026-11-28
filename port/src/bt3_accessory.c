@@ -58,6 +58,7 @@ extern int gPortResim;          /* gs/state.c: blanks being run again */
 extern unsigned gPortVBlanks;   /* plat_stub.c: vertical blanks since start */
 extern unsigned Port_ViewUs(void); /* plat_mem.c: a clock in microseconds */
 extern unsigned Port_ViewAlloc(int size); /* plat_mem.c: the presentation region (below 4 GB, not the game's state) */
+extern int Port_ViewFree(unsigned addr);
 
 /* src/sys/gfxm_d_c.c (part 251) */
 extern int Port_AccQueueMesh(void GAME_PTR obj, void GAME_PTR view, int anchorNode, unsigned chain, unsigned pix, int pixSize,
@@ -221,6 +222,67 @@ static uint64_t acc_fnv(const uint8_t *p, size_t n) {
     return h;
 }
 
+/* The checks of a .bt3acc in memory (header, hash, limits, the chain, which it rewrites in place: give a copy that may
+   change). NULL = good (*verts = its strip vertices), else why not. Any thread (no game memory, no allocation). */
+static const char *acc_validate(uint8_t *f, long len, int *verts) {
+    uint32_t chainOfs, chainSize, pixOfs, pixSize, palOfs, palSize, w, h;
+    int tw, th;
+    if (f == NULL || len < ACC_HEADER || len > ACC_MAX_FILE) {
+        return "not a piece (size)";
+    }
+    chainOfs = rd32(f + 0x18), chainSize = rd32(f + 0x1C), pixOfs = rd32(f + 0x20), pixSize = rd32(f + 0x24);
+    palOfs = rd32(f + 0x28), palSize = rd32(f + 0x2C), w = rd16(f + 0x30), h = rd16(f + 0x32);
+    tw = log2_of(w), th = log2_of(h);
+    if (memcmp(f, "BT3ACC\0\0", 8) != 0) {
+        return "not a .bt3acc file";
+    } else if (rd32(f + 8) != ACC_VERSION) {
+        return "unknown version (convert it again)";
+    } else if (rd32(f + 0x0C) != (uint32_t)len || rd32(f + 0x10) >= ACC_PARTS || rd32(f + 0x14) != (uint32_t)kPartNode[rd32(f + 0x10)]) {
+        return "bad size or part";
+    } else if (acc_fnv(f + ACC_HEADER, (size_t)len - ACC_HEADER) != ((uint64_t)rd32(f + 0x40) | (uint64_t)rd32(f + 0x44) << 32)) {
+        return "the hash does not match (damaged file)";
+    } else if (tw < 3 || tw > 8 || th < 3 || th > 8 || pixSize != w * h || palSize != 1024 || chainOfs != ACC_HEADER ||
+               chainSize < 32 || chainSize > ACC_MAX_CHAIN || chainSize % 16 || pixOfs != chainOfs + chainSize ||
+               palOfs != pixOfs + pixSize || palOfs + palSize != (uint32_t)len || f[0x38] > 14 || f[0x39] > 15) {
+        return "out of the limits (texture 8..256 a side, chain 32 KB)";
+    }
+    *verts = acc_check_chain(f + chainOfs, chainSize, tw, th, w <= 128 ? 2 : 4, (unsigned)f[0x39] * 4);
+    if (*verts < 0) {
+        return "the drawing chain is not a program-0 chain";
+    } else if (*verts > ACC_MAX_STRIP) {
+        return "more than 600 strip vertices";
+    }
+    return NULL;
+}
+
+/* A checked .bt3acc (f, len: acc_validate passed on it) into *pc: the chain and the texture's upload packet in the
+   presentation region (game thread). NULL = loaded. */
+static const char *acc_place(const uint8_t *f, long len, AccPiece *pc) {
+    uint32_t chainSize = rd32(f + 0x1C), pixOfs = rd32(f + 0x20), pixSize = rd32(f + 0x24), palOfs = rd32(f + 0x28);
+    uint32_t w = rd16(f + 0x30), h = rd16(f + 0x32), i;
+    unsigned a;
+    (void)len;
+    memset(pc, 0, sizeof(*pc));
+    memcpy(pc->name, f + 0x50, 32);
+    pc->part = (int)rd32(f + 0x10);
+    pc->node = kPartNode[pc->part];
+    pc->slot = f[0x38];
+    for (i = 0; i < 256; i++) { /* CSM1: entry i lives at the place whose bits 3 and 4 are i's swapped */
+        unsigned k = (i & 0xE7) | ((i & 8) << 1) | ((i & 0x10) >> 1);
+        memcpy(pc->pal + 4 * k, f + palOfs + 4 * i, 4);
+    }
+    a = Port_ViewAlloc((int)chainSize);
+    if (a == 0 || (pc->pix = acc_upload_packet(ACC_TBP, w <= 128 ? 2 : 4, 0x13, w, h, f + pixOfs, pixSize, &pc->pixSize)) == 0) {
+        if (a != 0) {
+            Port_ViewFree(a);
+        }
+        return "no room in the presentation region";
+    }
+    memcpy(Port_Ptr(a), f + ACC_HEADER, chainSize);
+    pc->chain = a;
+    return NULL;
+}
+
 /* Loads one .bt3acc into sPieces; prints one line either way. */
 static void acc_load(const char *path) {
     AccPiece *pc = &sPieces[sPieceCount];
@@ -228,9 +290,7 @@ static void acc_load(const char *path) {
     const char *why = NULL;
     long len = 0;
     FILE *fp = fopen(path, "rb");
-    uint32_t chainOfs, chainSize, pixOfs, pixSize, palOfs, palSize, w, h, i;
-    int tw, th, verts;
-    unsigned tbw, a;
+    int verts = 0;
 
     if (sPieceCount >= ACC_MAX_PIECES) {
         why = "too many pieces";
@@ -244,51 +304,14 @@ static void acc_load(const char *path) {
         fclose(fp);
     }
     if (why == NULL) {
-        chainOfs = rd32(f + 0x18), chainSize = rd32(f + 0x1C), pixOfs = rd32(f + 0x20), pixSize = rd32(f + 0x24);
-        palOfs = rd32(f + 0x28), palSize = rd32(f + 0x2C), w = rd16(f + 0x30), h = rd16(f + 0x32);
-        tw = log2_of(w), th = log2_of(h);
-        if (memcmp(f, "BT3ACC\0\0", 8) != 0) {
-            why = "not a .bt3acc file";
-        } else if (rd32(f + 8) != ACC_VERSION) {
-            why = "unknown version (convert it again)";
-        } else if (rd32(f + 0x0C) != (uint32_t)len || rd32(f + 0x10) >= ACC_PARTS || rd32(f + 0x14) != (uint32_t)kPartNode[rd32(f + 0x10)]) {
-            why = "bad size or part";
-        } else if (acc_fnv(f + ACC_HEADER, (size_t)len - ACC_HEADER) != ((uint64_t)rd32(f + 0x40) | (uint64_t)rd32(f + 0x44) << 32)) {
-            why = "the hash does not match (damaged file)";
-        } else if (tw < 3 || tw > 8 || th < 3 || th > 8 || pixSize != w * h || palSize != 1024 || chainOfs != ACC_HEADER ||
-                   chainSize < 32 || chainSize > ACC_MAX_CHAIN || chainSize % 16 || pixOfs != chainOfs + chainSize ||
-                   palOfs != pixOfs + pixSize || palOfs + palSize != (uint32_t)len || f[0x38] > 14 || f[0x39] > 15) {
-            why = "out of the limits (texture 8..256 a side, chain 32 KB)";
-        }
+        why = acc_validate(f, len, &verts);
     }
     if (why == NULL) {
-        tbw = w <= 128 ? 2 : 4;
-        verts = acc_check_chain(f + chainOfs, chainSize, tw, th, tbw, (unsigned)f[0x39] * 4);
-        if (verts < 0) {
-            why = "the drawing chain is not a program-0 chain";
-        } else if (verts > ACC_MAX_STRIP) {
-            why = "more than 600 strip vertices";
-        }
-    }
-    if (why == NULL) {
-        memset(pc, 0, sizeof(*pc));
-        memcpy(pc->name, f + 0x50, 32);
-        pc->part = (int)rd32(f + 0x10);
-        pc->node = kPartNode[pc->part];
-        pc->slot = f[0x38];
-        for (i = 0; i < 256; i++) { /* CSM1: entry i lives at the place whose bits 3 and 4 are i's swapped */
-            unsigned k = (i & 0xE7) | ((i & 8) << 1) | ((i & 0x10) >> 1);
-            memcpy(pc->pal + 4 * k, f + palOfs + 4 * i, 4);
-        }
-        a = Port_ViewAlloc((int)chainSize);
-        if (a == 0 || (pc->pix = acc_upload_packet(ACC_TBP, tbw, 0x13, w, h, f + pixOfs, pixSize, &pc->pixSize)) == 0) {
-            why = "no room in the presentation region";
-        } else {
-            memcpy(Port_Ptr(a), f + chainOfs, chainSize);
-            pc->chain = a;
+        why = acc_place(f, len, pc);
+        if (why == NULL) {
             sPieceCount++;
             printf("bt3: acc: loaded \"%s\" (%s, node 0x%02X): %u triangles, %d strip vertices, texture %ux%u, from %s\n",
-                   pc->name, kPartName[pc->part], pc->node, rd16(f + 0x36), verts, w, h, path);
+                   pc->name, kPartName[pc->part], pc->node, rd16(f + 0x36), verts, rd16(f + 0x30), rd16(f + 0x32), path);
         }
     }
     if (why != NULL) {
@@ -341,6 +364,191 @@ static void acc_init(void) {
     }
 }
 
+/* ===================================================================================================================
+ * (part T3) What each FIGHTER wears, from the cosmetics manager (gs/net_cosm.c: the online session's players; the
+ * files already decrypted and their sha256 checked there). Like the skins (plat_skin.c): the manager fills a PENDING
+ * table from any thread (Bt3Acc_AssignFighter / Bt3Acc_ClearFighter); the fight's load freezes it (Bt3Acc_Freeze, from
+ * Port_Cosm_FightBegin) and its unload thaws it (Bt3Acc_Thaw): a piece that arrives during a fight is for the next one.
+ * The frozen pieces are placed in the presentation region the first time a model is drawn (game thread), each fighter
+ * its own (one per part), on all its forms with each form's fit (the owner's rule: an accessory is worn by the base
+ * character and drawn on its forms, ACCESSORIES_BONES_RECON 264.1); the fused fighter is skipped as before. A fighter
+ * with pieces of its own never gets the test pieces of BT3_TEST_ACC_FILE; one without keeps the test behaviour. The
+ * old pieces are given back when the next fight's are placed (never in the frame they were drawn).
+ * =================================================================================================================== */
+#define ACC_FIGHTERS 6 /* TT_FIGHTER_MAX */
+
+typedef struct AccSrc {
+    uint8_t *data;   /* a copy of the checked file (NULL = nothing for that part) */
+    long len;
+    char label[48];
+} AccSrc;
+
+PORT_HOST static AccSrc sAccPend[ACC_FIGHTERS][ACC_PARTS]; /* what the manager assigned (under sAccLock) */
+PORT_HOST static AccSrc sAccAct[ACC_FIGHTERS][ACC_PARTS];  /* the fight's, frozen at its load */
+PORT_HOST static AccPiece sFPiece[ACC_FIGHTERS][ACC_PARTS];
+PORT_HOST static int sFHas[ACC_FIGHTERS][ACC_PARTS];        /* sFPiece placed for that part */
+PORT_HOST static int sAccFrozen, sAccActAny, sAccPlaced;    /* frozen / it holds a piece / its pieces are placed */
+PORT_HOST static volatile int sAccLock;
+
+static void acc_lock(void) {
+    while (__sync_lock_test_and_set(&sAccLock, 1)) {
+    }
+}
+static void acc_unlock(void) { __sync_lock_release(&sAccLock); }
+
+static int acc_part_of(const char *name) {
+    int p;
+    for (p = 0; p < ACC_PARTS; p++) {
+        if (strcmp(kPartName[p], name) == 0) {
+            return p;
+        }
+    }
+    return -1;
+}
+
+/* The check alone, on bytes in memory (any thread): NULL = a good piece (*part = its part 0..6, name = its name, 33
+   bytes, may be NULL), else why not. The bytes are not changed (the chain is walked on a copy). */
+const char *Bt3Acc_Check(const void *data, long len, int *part, char *name, char *why, int whySize) {
+    uint8_t *c;
+    const char *w;
+    int verts = 0;
+    if (data == NULL || len < ACC_HEADER || len > ACC_MAX_FILE) {
+        w = "not a piece (size)";
+    } else if ((c = (uint8_t *)malloc((size_t)len)) == NULL) {
+        w = "out of memory";
+    } else {
+        memcpy(c, data, (size_t)len);
+        w = acc_validate(c, len, &verts);
+        if (w == NULL) {
+            *part = (int)rd32(c + 0x10);
+            if (name != NULL) {
+                memcpy(name, c + 0x50, 32);
+                name[32] = '\0';
+            }
+        }
+        free(c);
+    }
+    if (w != NULL && why != NULL && whySize > 0) {
+        snprintf(why, (size_t)whySize, "%s", w);
+    }
+    return w;
+}
+
+/* Fighter f wears this piece (a checked .bt3acc, copied) on its part from the next freeze on; any thread. The part is
+   the file's; `partName` (the item's part from the server) must be the same. 1 = taken. */
+int Bt3Acc_AssignFighter(int fighter, const char *partName, const void *data, long len, const char *label) {
+    int part = -1, want = partName != NULL ? acc_part_of(partName) : -2;
+    uint8_t *copy;
+    AccSrc old;
+    if (fighter < 0 || fighter >= ACC_FIGHTERS || Bt3Acc_Check(data, len, &part, NULL, NULL, 0) != NULL || (want != -2 && want != part) ||
+        (copy = (uint8_t *)malloc((size_t)len)) == NULL) {
+        return 0;
+    }
+    memcpy(copy, data, (size_t)len);
+    acc_lock();
+    old = sAccPend[fighter][part];
+    sAccPend[fighter][part].data = copy;
+    sAccPend[fighter][part].len = len;
+    snprintf(sAccPend[fighter][part].label, sizeof(sAccPend[fighter][part].label), "%s", label != NULL ? label : "piece");
+    acc_unlock();
+    free(old.data);
+    return 1;
+}
+
+void Bt3Acc_ClearFighter(int fighter) {
+    int p;
+    uint8_t *old[ACC_PARTS];
+    if (fighter < 0 || fighter >= ACC_FIGHTERS) {
+        return;
+    }
+    acc_lock();
+    for (p = 0; p < ACC_PARTS; p++) {
+        old[p] = sAccPend[fighter][p].data;
+        sAccPend[fighter][p].data = NULL;
+        sAccPend[fighter][p].len = 0;
+    }
+    acc_unlock();
+    for (p = 0; p < ACC_PARTS; p++) {
+        free(old[p]);
+    }
+}
+
+/* (game thread) the fight's load: the pending table becomes the fight's */
+void Bt3Acc_Freeze(void) {
+    int f, p;
+    if (sAccFrozen) {
+        return;
+    }
+    acc_lock();
+    sAccActAny = 0;
+    for (f = 0; f < ACC_FIGHTERS; f++) {
+        for (p = 0; p < ACC_PARTS; p++) {
+            AccSrc *a = &sAccAct[f][p];
+            const AccSrc *s = &sAccPend[f][p];
+            free(a->data);
+            memset(a, 0, sizeof(*a));
+            if (s->data != NULL && (a->data = (uint8_t *)malloc((size_t)s->len)) != NULL) {
+                memcpy(a->data, s->data, (size_t)s->len);
+                a->len = s->len;
+                memcpy(a->label, s->label, sizeof(a->label));
+                sAccActAny = 1;
+            }
+        }
+    }
+    acc_unlock();
+    sAccFrozen = 1;
+    sAccPlaced = 0;
+}
+
+/* (game thread) the fight's unload */
+void Bt3Acc_Thaw(void) {
+    sAccFrozen = 0;
+    sAccActAny = 0;
+}
+
+static void acc_piece_free(AccPiece *pc) {
+    int r;
+    if (pc->chain) {
+        Port_ViewFree(pc->chain);
+    }
+    if (pc->pix) {
+        Port_ViewFree(pc->pix);
+    }
+    for (r = 0; r < ACC_ROWS; r++) {
+        if (pc->clut[r]) {
+            Port_ViewFree(pc->clut[r]);
+        }
+    }
+    memset(pc, 0, sizeof(*pc));
+}
+
+/* (game thread, the first model drawn of a frozen fight) the old fight's pieces given back, this fight's placed */
+static void acc_place_fight(void) {
+    int f, p;
+    for (f = 0; f < ACC_FIGHTERS; f++) {
+        for (p = 0; p < ACC_PARTS; p++) {
+            const char *why;
+            int verts = 0;
+            if (sFHas[f][p]) {
+                acc_piece_free(&sFPiece[f][p]);
+                sFHas[f][p] = 0;
+            }
+            if (sAccAct[f][p].data == NULL) {
+                continue;
+            }
+            why = acc_validate(sAccAct[f][p].data, sAccAct[f][p].len, &verts); /* (rewrites the chain's headers: the copy is ours) */
+            if (why == NULL) {
+                why = acc_place(sAccAct[f][p].data, sAccAct[f][p].len, &sFPiece[f][p]);
+            }
+            sFHas[f][p] = why == NULL;
+            printf("bt3: acc: fighter %d %s: \"%s\" ('%s') %s%s\n", f, kPartName[p], why == NULL ? sFPiece[f][p].name : "", sAccAct[f][p].label,
+                   why == NULL ? "placed" : "NOT placed: ", why == NULL ? "" : why);
+        }
+    }
+    fflush(stdout);
+    sAccPlaced = 1;
+}
+
 /* Which fighter's object is obj (-1: none, e.g. a companion object, a viewer model, outside a battle). */
 static int acc_fighter_of(void GAME_PTR obj) {
     int i, n;
@@ -379,10 +587,11 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
     int type, chara, id, f, st, t0 = 0, part, worn = 0, drawn = 0, bare = 0;
     AccPiece *pc;
     unsigned clut;
+    int own = 0; /* (part T3) the fighter wears pieces of its own (the cosmetics manager's) */
     if (sMode < 0) {
         acc_init();
     }
-    if (sMode <= 0 || obj == NULL) {
+    if ((sMode <= 0 && !(sAccFrozen && sAccActAny)) || obj == NULL) {
         return;
     }
     if (sMode >= 2) {
@@ -395,20 +604,41 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
         return;
     }
     f = acc_fighter_of(obj);
+    if (sAccFrozen && sAccActAny) {
+        if (!sAccPlaced) {
+            acc_place_fight();
+        }
+        for (part = 0; f >= 0 && f < ACC_FIGHTERS && part < ACC_PARTS; part++) {
+            own |= sFHas[f][part];
+        }
+    }
+    if (!own && sMode <= 0) {
+        return;
+    }
+    if (own && sMode < 2) {
+        t0 = (int)Port_ViewUs();
+    }
     pc = NULL;
     st = 3;
     for (part = 0; part < ACC_PARTS; part++) {
         int n = 0, k, pick;
-        for (k = 0; k < sPieceCount; k++) {
-            n += sPieces[k].part == part;
+        if (own) {
+            if (!sFHas[f][part]) {
+                continue;
+            }
+            pc = &sFPiece[f][part];
+        } else {
+            for (k = 0; k < sPieceCount; k++) {
+                n += sPieces[k].part == part;
+            }
+            if (n == 0) {
+                continue;
+            }
+            pick = (id >= 0 ? id : 0) % n;
+            for (k = 0; k < sPieceCount && (sPieces[k].part != part || pick-- > 0); k++) {
+            }
+            pc = &sPieces[k];
         }
-        if (n == 0) {
-            continue;
-        }
-        pick = (id >= 0 ? id : 0) % n;
-        for (k = 0; k < sPieceCount && (sPieces[k].part != part || pick-- > 0); k++) {
-        }
-        pc = &sPieces[k];
         worn |= 1 << part;
         if (acc_fused(f, chara)) {
             st = 2;
@@ -424,7 +654,7 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
             sCostPieces += q && sMode >= 2;
         }
     }
-    if (sMode >= 2) {
+    if (sMode >= 2 || own) { /* (part T3: a fighter's own pieces are always logged when they change) */
         sCostUs += (unsigned)((int)Port_ViewUs() - t0);
         sCostCalls++;
         if (!gPortResim && id >= 0 && id < ACC_OBJ_MAX && (sLastChara[id] != chara + 1 || sLastState[id] != st ||
@@ -432,9 +662,9 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
             static const char *const kSt[5] = {"", "piece drawn", "skipped: fused fighter", "no anchor node shown",
                                                "no palette (alpha row out of range or no room)"};
             printf("bt3: acc: blank %u object %d (type %d) character %d fighter %d: \"%s\"%s: %s (parts worn 0x%02X, drawn "
-                   "0x%02X, 0x%02X of them on an anchor without a mesh)%s\n", gPortVBlanks, id, type, chara, f,
-                   pc != NULL ? pc->name : "", sPieceCount > 1 ? " and the other parts" : "", kSt[st], worn, drawn, bare,
-                   kAccFitFlags[chara] && !sNoFit ? " (the fit is a guess for this character)" : "");
+                   "0x%02X, 0x%02X of them on an anchor without a mesh)%s%s\n", gPortVBlanks, id, type, chara, f,
+                   pc != NULL ? pc->name : "", own || sPieceCount > 1 ? " and the other parts" : "", kSt[st], worn, drawn, bare,
+                   kAccFitFlags[chara] && !sNoFit ? " (the fit is a guess for this character)" : "", own ? " [its own: online cosmetics]" : "");
             fflush(stdout);
             sLastChara[id] = chara + 1;
             sLastState[id] = st;
