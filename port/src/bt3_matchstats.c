@@ -383,6 +383,28 @@ void Bt3MatchStats_Tick(void *chr, int objId) {
     m->assistWas = assist;
 }
 
+/* (fusefix) src/battle/btl_char_action.c BtlFuse_Restore, at the defusion: fighter chr's gauges were set back to the
+   fusion's photo (was = before, now = after; BtlMember_PortGauges order). That change is the fusion's, not a deed of the
+   fighter: the fused health falling to the photo's is no damage taken (di), the fused ki falling to the photo's no ki spent
+   or emptied (kis, k0), the blast stock set back no blast spent (bls), and a rise none gained (kig). So the last look
+   (hpWas / kiWas / blWas) moves by the same change: whatever else changed since that look still counts at the next one.
+   The merged teammate is skipped: it has not been looked at while merged (Bt3MatchStats_Tick), its last look is already
+   the photo's. Reads only. */
+void Bt3MatchStats_FuseRestore(void *chr, const int *was, const int *now) {
+    int f = chr != NULL ? *(int *)((char *)chr + 8) : -1; /* (the fighter's index, as fid below) */
+    MsFighter *m;
+    if (f < 0 || f >= MS_FIGHTERS || sMS.closed || BtlFuse_PortMerged(f)) {
+        return;
+    }
+    m = &sMS.f[f];
+    if (!m->seen || m->cpu != 0) {
+        return;
+    }
+    m->hpWas += now[0] - was[0];
+    m->kiWas += now[2] - was[2];
+    m->blWas += now[4] - was[4];
+}
+
 /* ---- Part M2 (291): attribution, who did what to whom. Called from the game's code at the points it decides (one line
    each, read only, bt3_matchstats.h); they count also in a re-simulation, as the observer. ---- */
 

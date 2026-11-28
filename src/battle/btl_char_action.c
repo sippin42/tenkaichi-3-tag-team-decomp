@@ -3018,6 +3018,11 @@ static void BtlFuse_Restore(s32 w, BtlActChr *chr) {
     BtlMember_PortFuse(chr, max, hp, ki);
     BtlMember_SubBlast(chr, 100000000);
     BtlMember_AddBlast(chr, blast);
+    {   /* (fusefix) the match summary: this change of gauges is the defusion's, not damage taken / ki or blast spent (reads only) */
+        s32 now[6];
+        BtlMember_PortGauges(chr, now);
+        Bt3MatchStats_FuseRestore(chr, g, now);
+    }
     if (BtlFuse_Trace()) {
         BtlMember_PortGauges(chr, g);
         printf("bt3: fusion: RESTORE fighter %d%s: health %d/%d, ki %d, blast %d (photo: health %d/%d, ki %d, blast %d, cost %d), fight frame %d%c",

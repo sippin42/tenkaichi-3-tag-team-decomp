@@ -25,5 +25,6 @@ void Bt3MatchStats_Evade(void *attacker, void *defender);
 void Bt3MatchStats_ThrowBreak(void *attacker, void *defender);
 void Bt3MatchStats_Clash(void *winner, void *loser);
 void Bt3MatchStats_Revive(int f, int t);
+void Bt3MatchStats_FuseRestore(void *chr, const int *was, const int *now); /* (fusefix) the defusion's gauges: not counted */
 
 #endif
