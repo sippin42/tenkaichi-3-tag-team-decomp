@@ -971,6 +971,12 @@ export class Match {
             if (!this.teamListFits(v.r.players)) return this.send(ws, { t: "error", code: "bad_result", detail: "players" }); // (part lobbyfull)
             s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links };
             s.fight.firstResultAt ??= this.now();
+            // (part turn4) a link the copies moved to TURN in a fight (direct -> TURN only, never back): its route is TURN
+            // for the next fights' live.route ("mixed" when some links are direct)
+            for (const l of v.links ?? []) {
+                const L = s.links[linkKey(slot, l.peer)];
+                if (L && l.route === "turn" && L.route === "direct") L.route = "turn";
+            }
             await this.save();
             if (this.expectedReporters().every((k) => s.fight.results[k])) await this.finishFight();
         });
