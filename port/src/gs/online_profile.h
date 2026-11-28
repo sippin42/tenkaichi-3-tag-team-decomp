@@ -30,6 +30,13 @@ void Port_OnlineProfile_Step(void);
 void Port_OnlineProfile_Get(PortOnlineProfile *out);
 /* Forgets everything (signed out) and drops the calls under way. */
 void Port_OnlineProfile_Forget(void);
+/* (part R6b) The group partner's favourite character, for his model on the first page: the backend's PUBLIC profile by
+   nick (GET /tagteam/public/players/<nick>, no token; only favoriteCharacter.id is read and kept). Call it once a frame
+   with the partner's nick ("" = no partner): it returns his favourite 0..160, or -1 (none, not known yet, or the
+   service did not answer). Asked once per nick and kept (10 min; a nick seen again within that time is not asked
+   again); one call at a time, at most 6 calls in 10 minutes, a nick that got no answer tried again at most twice (20 s
+   apart). The calls themselves wait for a sleeping service and back off as every call of gs/net_http.c does. */
+int Port_OnlineProfile_MateFav(const char *nick);
 /* (testing) 1 when BT3_BACKEND_URL is a local test backend (http://127.0.0.1:<port>) and (part R6) BT3_RELAY_URL a
    local meeting point (ws://127.0.0.1:<port>), so a test of the menu never reaches the real service or Worker;
    Port_OnlineProfile_TestScript copies BT3_OM_SCRIPT (the menu's test driver) into out. */

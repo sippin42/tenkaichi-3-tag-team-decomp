@@ -3326,4 +3326,14 @@ void Port_View4SelMenuLook(s32 stage, s32 lx, s32 lz, s32 turn, s32 dist, s32 ca
     }
     V4_GameOut(1, "menu");
 }
+
+/* (part R6b) The online menu's group partner (quadrant 3, behind my model): his place on the floor (x100, as kV4Layout's
+   partner x / z; the approved mock's Port_P257ViewExtra, part 259). Drawing only. After Port_View4SelBegin. */
+void Port_View4SelMenuMate(s32 px, s32 pz) {
+    if (!sV4Sel) {
+        return;
+    }
+    sV4.lay[2] = px;
+    sV4.lay[3] = pz;
+}
 #endif

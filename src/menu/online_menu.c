@@ -17,7 +17,8 @@
  *    Versus Menu's window for the lower box, the game's font and button icons for the lines with buttons;
  *  - on the right View 2's viewer (menu_h_b.c Port_View4Sel*): the player's favourite character standing (its first
  *    costume: the account keeps no costume yet), over his favourite map, or over the viewer's own 3D backdrop; no
- *    favourite (or no account): no model;
+ *    favourite (or no account): no model; (part R6b) in a group, the partner's favourite to the right of it and farther
+ *    back with his nick over it (his public profile, gs/online_profile.c Port_OnlineProfile_MateFav), none without one;
  *  - top right, with an account: the online Zeni (the wallet), the rank letter and the points, the nick under the
  *    model's feet (gs/online_profile.c: GET /tagteam/auth/me and /tagteam/me/wallet);
  *  - without an account Ranked, Invite, Friends, Customize, Shop and Inventory are locked (a window says why and opens Profile);
@@ -83,6 +84,7 @@ extern void Port_View4SelDraw(void);
 extern s32 Port_View4SelShown(s32 q, s32 *look, s32 *loads);
 extern void Port_View4SelMap(s32 stage);
 extern void Port_View4SelMenuLook(s32 stage, s32 lx, s32 lz, s32 turn, s32 dist, s32 camy, s32 eye, s32 common);
+extern void Port_View4SelMenuMate(s32 px, s32 pz); /* (part R6b) */
 
 enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, OM_PAGES }; /* (part R6: Invite and its keyboard) */
 enum { POP_NONE, POP_NEEDLOGIN, POP_SIGNOUT };
@@ -121,6 +123,8 @@ static s32 sOmResumed PORT_HOST;   /* the saved session was looked at once this 
 static s32 sOmLastLogin PORT_HOST; /* the sign-in's state last frame (a new sign-in asks for the profile) */
 /* the model: the viewer started, the character it was asked to show (-1 none) */
 static s32 sOmView PORT_HOST, sOmShowing PORT_HOST;
+static s32 sOmMateShowing PORT_HOST; /* (part R6b) the group partner's favourite asked of place 3 (-1 none) */
+static s32 sOmMateSaid PORT_HOST = -1;
 /* (part R6) the Hub (connected while the menu is up with an account), the nick to invite, the keyboard, the notice */
 static s32 sOmHubAsked PORT_HOST;     /* Port_Hub_Connect was asked this time the menu is up */
 static char sOmNick[20] PORT_HOST;    /* the nick in Invite's field */
@@ -1626,18 +1630,32 @@ static void Om_DrawKeys(void) {
    brought to 2750). */
 static void Om_ViewStart(void) {
     sOmView = Port_View4SelBegin(1, 1);
-    sOmShowing = -1;
+    sOmShowing = sOmMateShowing = -1;
     if (sOmView) {
         Port_View4SelMenuLook(1, 1500, 0, 1500, 4800, -800, 8, 2750);
+        Port_View4SelMenuMate(30000, -1700); /* (part R6b: the partner out of the picture until his model is there) */
     }
 }
 
+/* (part R6b) 1 when the viewer shows the group partner's model asked of place 3 (his, not an earlier partner's) */
+static s32 Om_MateShown(void) {
+    return sOmView && sOmMateShowing >= 0 && Port_View4SelShown(3, NULL, NULL) == sOmMateShowing;
+}
+
 /* Once a frame: the favourite in place 1 (my place: the right stick turns it), the favourite map behind; no favourite any
-   more = the viewer started again (it has no way to empty a place). */
-static void Om_ViewFrame(Pad *pad, s32 fav, s32 map) {
+   more = the viewer started again (it has no way to empty a place). (part R6b) The group partner's favourite in place 3
+   (my team's place behind: to the right of mine and farther back; its first costume). He stands in his place only on the
+   first page (`show`) and once the viewer shows HIS model; otherwise (another page, out of the group, no favourite,
+   another partner's model still there while his loads) he is moved far off to the side, out of the picture: no restart
+   of the viewer (my model and the map stay), and a full page's window never has him sticking out at its side. */
+static void Om_ViewFrame(Pad *pad, s32 fav, s32 map, s32 mate, s32 show) {
     if (sOmView && sOmShowing >= 0 && fav < 0) {
         Port_View4SelEnd(1);
         Om_ViewStart();
+    }
+    if (mate != sOmMateSaid) {
+        Port_OnlineProfile_TestSay("partner's model", mate); /* (its log line, once a change) */
+        sOmMateSaid = mate;
     }
     if (!sOmView) {
         return;
@@ -1646,16 +1664,32 @@ static void Om_ViewFrame(Pad *pad, s32 fav, s32 map) {
     if (fav >= 0) {
         Port_View4SelWant(1, fav, 0);
     }
+    if (mate >= 0) {
+        Port_View4SelWant(3, mate, 0);
+    }
     sOmShowing = fav;
+    sOmMateShowing = mate;
+    Port_View4SelMenuMate(Om_MateShown() && show ? 3600 : 30000, -1700); /* (the approved mock's place, part 259) */
     Port_View4SelFrame(pad->gameRight[0]);
+}
+
+/* (part R6b) The group partner's nick over his model's head (a fixed place measured on captures, as the mock's: this
+   camera puts his head at about x 465, y 160 of the page in Widescreen, Stretched and 4:3; the mock's x 472, y 86 was
+   for its higher camera and would sit on the "Group:" line), in the Menu font as mine under my model. */
+static void Om_DrawMateNick(const PortHubParty *p) {
+    char t[24];
+    Ps_CopyRaw(t, p->mateNick, 24);
+    Ps_Align(1);
+    Om_Row(465.0f, 150.0f, t, 0.6f, 160.0f, 0);
+    Ps_Align(0);
 }
 
 /* ------------------------------------------------------------------------------------------------ the test driver */
 /* (testing) BT3_OM_SCRIPT=<steps>: the menu's own buttons pressed by the program, so a copy with a window can be looked
    at without anybody at it. Steps, comma separated: wN wait N frames, cN the page's cursor to row N, x t o s press
    Cross / Triangle / Circle / Start, pN print "shot N" (the test takes its picture), gN wait for the sign-in's state N
-   (PORT_LOGIN_*), m wait for the profile and the model (or none), q end the program (exit 0). Refused (exit 3) unless
-   BT3_BACKEND_URL is a local test backend (http://127.0.0.1:<port>): a test never reaches the real service. */
+   (PORT_LOGIN_*), m wait for the profile and the model (or none), (part R6b) k wait for the group partner's model, q end
+   the program (exit 0). Refused (exit 3) unless BT3_BACKEND_URL is a local test backend (http://127.0.0.1:<port>): a test never reaches the real service. */
 static char sOmScr[400] PORT_HOST;
 static s32 sOmScrOn PORT_HOST = -1, sOmScrAt PORT_HOST, sOmScrWait PORT_HOST, sOmScrUntil PORT_HOST = -1, sOmScrT PORT_HOST;
 static s32 Om_ScrNum(void) {
@@ -1697,7 +1731,8 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     }
     if (sOmScrUntil >= 0) {
         s32 u = sOmScrUntil, done, cap = u >= 200 ? 9000 : 3600;
-        done = u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
+        done = u == 600 ? Om_MateShown() /* (part R6b) k */
+             : u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
                            (pr->state == PORT_OPROF_READY && (pr->favChara < 0 || Port_View4SelShown(1, NULL, NULL) == pr->favChara)))
              : u >= 500 ? hp->inN == u - 500
              : u >= 400 ? hp->members == u - 400
@@ -1750,6 +1785,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         break;
     case 'm':
         sOmScrUntil = 100;
+        sOmScrT = 0;
+        break;
+    case 'k': /* (part R6b) wait for the group partner's model */
+        sOmScrUntil = 600;
         sOmScrT = 0;
         break;
     case 'h':
@@ -1876,7 +1915,7 @@ static s32 Om_Run(void) {
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
         Pad *pad;
-        s32 live, guest, fav, model;
+        s32 live, guest, fav, model, mate, mateModel;
 
         Job_Run();
         Gfx_BeginFrame();
@@ -1972,8 +2011,12 @@ static s32 Om_Run(void) {
 
         /* the model: the favourite of a signed-in account, over its favourite map */
         fav = !guest && pr.state == PORT_OPROF_READY ? pr.favChara : -1;
-        Om_ViewFrame(pad, fav, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1);
+        /* (part R6b) and the group partner's favourite (his public profile, asked once per partner), behind mine */
+        mate = Port_OnlineProfile_MateFav(!guest && sOmHubAsked && hp.members == 2 ? hp.mateNick : "");
+        mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
+        Om_ViewFrame(pad, fav, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
         model = sOmView && fav >= 0 && sOmPage == OM_HUB;
+        mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
 
         /* ---- the picture ---- */
         Port_MenuPage(52);
@@ -2010,6 +2053,9 @@ static s32 Om_Run(void) {
         Om_DrawTop(&st, &pr, model);
         if (sOmPage == OM_HUB && sOmHubAsked) { /* (part R6) the group's partner, under the account's numbers */
             Om_DrawMate(&hp, &hv, model ? 80.0f : 98.0f);
+        }
+        if (mateModel) { /* (part R6b) his nick over his model */
+            Om_DrawMateNick(&hp);
         }
         Om_Help(&st, help);
         Om_LowBox(help);
