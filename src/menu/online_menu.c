@@ -105,6 +105,10 @@ static void OmLb_Title(char *out);
 static void OmLb_Help(char *out);
 static s32 OmLb_ScriptOp(char op);
 static s32 OmLb_ScriptBusy(void);
+/* (part lobbyfull) the group partner's lobby offer (the Hub's "partyLobby"): its notice, START joins */
+static void OmLb_OfferTake(const char *text);
+static void OmLb_OfferDraw(void);
+static s32 OmLb_OfferInput(Pad *pad);
 enum { POP_NONE, POP_NEEDLOGIN, POP_SIGNOUT };
 #define OM_ROWS 9
 #define OM_ROW_LOBBY 2
@@ -1135,6 +1139,10 @@ static void Om_HubEvents(void) {
                 Om_ToastSet("The group of", e.detail, "cannot take you any more.");
             }
             Port_OnlineProfile_TestSay("hub: an invitation for us ended without our answer", 0);
+        } else if (e.kind == PORT_HUB_EV_OTHER && strcmp(e.word, "partyLobby") == 0) { /* (part lobbyfull) */
+            OmLb_OfferTake(e.text);
+        } else if (e.kind == PORT_HUB_EV_OTHER && strcmp(e.word, "partyLobbySent") == 0) {
+            Om_ToastSet("", "", "Your group partner got the lobby's code.");
         }
         OmMm_Event(&e); /* (part R4) the search's events: Quick Match / Ranked */
     }
@@ -1202,6 +1210,8 @@ static void Om_DrawNotice(const PortHubParty *p) {
             Ps_Text(x1 - 12.0f, OM_NOTE_Y1 - 18.0f, t, 0.5f, 40.0f, 3);
             Ps_Align(0);
         }
+    } else if (OmLb_OfferInput(NULL)) { /* (part lobbyfull) the partner's lobby */
+        OmLb_OfferDraw();
     } else if (sOmToastT > 0) {
         Om_NoteBox(&x0, &x1);
         Ps_CopyRaw(t, "Group", 200);
@@ -1213,6 +1223,9 @@ static void Om_DrawNotice(const PortHubParty *p) {
 /* START / Circle on the notice, on every page (taken out of the page's buttons). Not under a pop-up window. */
 static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
     u32 pr = pad->gamePressed;
+    if (p->inN == 0 && OmLb_OfferInput(pad)) { /* (part lobbyfull) the partner's lobby: START joins, Circle drops it */
+        return;
+    }
     if (p->inN == 0 || p->in[0].replied || !(pr & (PADG_START | PADG_CIRCLE))) {
         return;
     }

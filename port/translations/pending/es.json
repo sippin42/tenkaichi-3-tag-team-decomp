@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 505,
+  "labels_count": 541,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -2531,6 +2531,186 @@
       "original": "Bundles: several items for one price. If you have some of them already, you pay only for what you lack. {X} see it and buy. {L1} {R1} accessories / skins. {T} back.",
       "text": "Paquetes: varios ítems por un solo precio. Si ya tenés algunos, pagás solo lo que te falta. {X} verlo y comprar. {L1} {R1} accesorios / skins. {T} volver.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/6914b110": {
+      "original": "Revive",
+      "text": "Revivir",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/4353b0dd": {
+      "original": "Fusion",
+      "text": "Fusión",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/13ab0856": {
+      "original": "Fusion time",
+      "text": "Tiempo de fusión",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/deaf10db": {
+      "original": "Fusion buffs",
+      "text": "Mejoras de la fusión",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/5d7d3be8": {
+      "original": "CPU assists clashes",
+      "text": "La CPU ayuda en los choques",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/133ebf1b": {
+      "original": "1 vs 2 buffs",
+      "text": "Mejoras del 1 contra 2",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/d5198f54": {
+      "original": "Battle time",
+      "text": "Tiempo de pelea",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/f410b18b": {
+      "original": "CPU level",
+      "text": "Nivel de la CPU",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/a4e8078f": {
+      "original": "Very Weak",
+      "text": "Muy débil",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/6de87ae9": {
+      "original": "Weak",
+      "text": "Débil",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/58de2772": {
+      "original": "Normal",
+      "text": "Normal",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/0dad409a": {
+      "original": "Strong",
+      "text": "Fuerte",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/eb6c53ec": {
+      "original": "Very Strong",
+      "text": "Muy fuerte",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/2f7c4cf6": {
+      "original": "60 s",
+      "text": "60 s",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/5dffd8c3": {
+      "original": "30 s",
+      "text": "30 s",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/6de7f47d": {
+      "original": "No limit",
+      "text": "Sin límite",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/3c2510a9": {
+      "original": "CPU",
+      "text": "CPU",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/d1571f8e": {
+      "original": "Empty",
+      "text": "Vacío",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/fe9d7083": {
+      "original": "Fighters",
+      "text": "Luchadores",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/d5d56b4c": {
+      "original": "Waiting for players (2 at least):",
+      "text": "Esperando jugadores (2 como mínimo):",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/c4d3f91d": {
+      "original": "Waiting for everyone to be ready:",
+      "text": "Esperando que todos estén listos:",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/c7951a51": {
+      "original": "Everyone here is ready: start the fight (free places: CPU or empty).",
+      "text": "Todos los presentes están listos: empezá la pelea (lugares libres: CPU o vacío).",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/f0b87798": {
+      "original": "The leader chooses the teams, the CPUs and the rules, and starts the fight.",
+      "text": "El líder elige los equipos, las CPU y las reglas, y empieza la pelea.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/6b794623": {
+      "original": "A lobby needs 2 players at least. The free places can be CPUs or stay empty.",
+      "text": "Una sala necesita 2 jugadores como mínimo. Los lugares libres pueden ser CPU o quedar vacíos.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/4a95e665": {
+      "original": "Each team needs 1 or 2 fighters (players or CPUs): move one with Left / Right, or make a free place a CPU with Square.",
+      "text": "Cada equipo necesita 1 o 2 luchadores (jugadores o CPU): mové uno con Izquierda / Derecha, o hacé CPU un lugar libre con Cuadrado.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/16cc2642": {
+      "original": "The players changed before the start: check the places and start again.",
+      "text": "Los jugadores cambiaron antes de empezar: revisá los lugares y empezá de nuevo.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/0c479099": {
+      "original": "{UD} choose. {LR} change: the rules of the lobby, for everyone (no infinite time). {T} back to the lobby.",
+      "text": "{UD} elegir. {LR} cambiar: las reglas de la sala, para todos (sin tiempo infinito). {T} volver a la sala.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/647f8311": {
+      "original": "The rules the leader chose for this lobby. {T} back to the lobby.",
+      "text": "Las reglas que eligió el líder para esta sala. {T} volver a la sala.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/a1d1038a": {
+      "original": "{UD} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty. {X} Rules / Start the fight (2 players at least, the others ready). {L2} copy the code. {T} leave.",
+      "text": "{UD} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío. {X} Reglas / Empezar la pelea (2 jugadores como mínimo, los demás listos). {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/9c693fc3": {
+      "original": "{X} Ready when you are (leave the lobby to undo it). {S} the lobby's rules. The leader chooses the teams, the CPUs and the rules. {L2} copy the code. {T} leave.",
+      "text": "{X} Listo cuando quieras (salí de la sala para deshacerlo). {S} las reglas de la sala. El líder elige los equipos, las CPU y las reglas. {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/29701b3d": {
+      "original": "Make a lobby and get its code: give it to your friends (1 to 3). You lead it: teams, CPUs in the free places, the rules. 1 vs 1 to 2 vs 2; it gives no points.",
+      "text": "Creá una sala y recibí su código: pasáselo a tus amigos (1 a 3). Vos la dirigís: equipos, CPU en los lugares libres, las reglas. De 1 contra 1 a 2 contra 2; no da puntos.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/30025399": {
+      "original": "Join",
+      "text": "Entrar",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/61e6be1a": {
+      "original": "No",
+      "text": "No",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/dbcdf8f6": {
+      "original": "(your group) invites you to his lobby.",
+      "text": "(tu grupo) te invita a su sala.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/98a67bb9": {
+      "original": "Your group partner got the lobby's code.",
+      "text": "Tu compañero de grupo recibió el código de la sala.",
+      "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/01f68d64": {
+      "original": " {R1} bring your group partner.",
+      "text": " {R1} traé a tu compañero de grupo.",
+      "note": "the Lobby's room (part lobbyfull)"
     }
   }
 }

@@ -26,9 +26,12 @@
  * Relay4_MenuLeave. Costs (the owner's rule: Cloudflare charges by use): the same requests as part 297's lobby (its cap
  * of 5 lobbies in 2 minutes, its 16 minutes at most); one "ready" per player, sent only when he says so; nothing on a
  * timer from here.
- * Not here: a group's partner (part R6) is not brought into the lobby (the Hub has no message to pass him the code);
- * the lobby's rules (revive, fusion, time...), the CPU in the free places and the watchers (not in the meeting point's
- * lobby yet): the session's defaults, as part 297's.
+ * (part lobbyfull, PARTE_lobbyfull.md) 2 to 4 players: each free place a CPU or empty, chosen one by one by the leader
+ * (Square / X on it), the CPUs' level (one for all) and the room's rules (the Tag Team menu's offline options and the time,
+ * never infinite: Rules) are the leader's; the others see them (the meeting point's "room" message, Square there). The
+ * leader chooses the CPUs' characters in the select (menu_e_b.c). A player who leaves a fight: everybody back here with
+ * a fade (port_netend.c). Not here yet: the watchers (they need the meeting point to carry the fights' inputs, see the
+ * PARTE) and the group's partner brought in from the Hub.
  */
 #ifdef OM_LOBBY_INSIDE
 #include "../../port/src/gs/net_relay4_menu.h"
@@ -36,8 +39,11 @@
 extern int Port_NetMenuSessionAsk(void); /* gs/net.c (part 297 / R1): the menu's session in this same run */
 extern int Port_NetSessionsEnded(void);
 extern void PortTbo_Copy(const char *text);
+extern char *strstr(const char *s, const char *find); /* (part lobbyfull: the Hub's partyLobby) */
 
-#define OM_LB_ROOM_ROWS 6 /* the leader's: the 4 places, Teams, Start the fight */
+#define OM_LB_ROOM_ROWS 7 /* the leader's: the 4 places, Teams, Rules (part lobbyfull), Start the fight */
+#define OM_LB_RULE_ROWS 9 /* (part lobbyfull) the room's rules: the Tag Team menu's offline options + the time + the CPU level */
+#define OM_LB_RULES_DEFAULT 0x2CFu /* New mechanics, revive, fusion, CPU assists on; fusion 30 s, its buffs, 1 vs 2 buffs on; 360 s */
 #define OM_LB_SCR_CAP (300 * 60)
 enum { LB_POP_NONE, LB_POP_INFO, LB_POP_LEAVE };
 
@@ -58,6 +64,112 @@ static char sLbPopTitle[80] PORT_HOST, sLbPopBody[400] PORT_HOST;
 static f32 sLbTextEnd PORT_HOST;     /* (the list's longest text end, as last drawn: its pills end after it) */
 static Relay4MenuView sLbV PORT_HOST; /* the lobby as this frame sees it */
 static s32 sLbScrUntil PORT_HOST = -1, sLbScrT PORT_HOST;
+/* (part lobbyfull) the room: each free place's choice (the owner: "se elige por separado": 0 empty, 1 a CPU), the rules (the
+   session's configuration word of gs/net.c: bit 0 New mechanics, 1 revive, 2 fusion, 3 CPU assists clashes, 4..5 fusion
+   time 30 / 60 / no limit, 6 fusion buffs, 7 1 vs 2 buffs, 8..11 the time 180 / 240 / 360 / 480, never infinite), the
+   CPUs' level (one for all, the host's: 0..4 Very Weak .. Very Strong), the rules list shown (also read-only for the
+   others), and the "room" message to the others (one when it changed, 1.5 s apart at least: Cloudflare counts them) */
+static s32 sLbFree[4] PORT_HOST;
+static u32 sLbRules PORT_HOST = OM_LB_RULES_DEFAULT;
+static s32 sLbLv PORT_HOST = 2;
+static s32 sLbRulesOn PORT_HOST, sLbRuleCur PORT_HOST;
+static s32 sLbRoomT PORT_HOST, sLbRoomDirty PORT_HOST;
+/* (part lobbyfull) the group (part R6): R1 in the room sends the lobby's code to the group partner (the Hub's "partyLobby");
+   the partner's notice at the bottom left: START joins that lobby, Circle drops it (60 s) */
+static char sLbOfferCode[8] PORT_HOST, sLbOfferFrom[48] PORT_HOST;
+static s32 sLbOfferT PORT_HOST;
+static s32 OmLb_CodeOk(char ch);
+
+static void OmLb_OfferTake(const char *text) {
+    const char *c = strstr(text, "\"code\":\""), *f = strstr(text, "\"from\":\"");
+    s32 k;
+    if (c == NULL) {
+        return;
+    }
+    c += 8;
+    for (k = 0; k < 5 && OmLb_CodeOk(c[k]); k++) {
+        sLbOfferCode[k] = c[k];
+    }
+    if (k != 5) {
+        return;
+    }
+    sLbOfferCode[5] = 0;
+    sLbOfferFrom[0] = 0;
+    if (f != NULL) {
+        f += 8;
+        for (k = 0; k < 24 && f[k] != 0 && f[k] != '"' && f[k] != '\\'; k++) {
+            sLbOfferFrom[k] = f[k];
+        }
+        sLbOfferFrom[k] = 0;
+    }
+    sLbOfferT = 60 * 60;
+    Snd_PlaySe(1, 1);
+    Port_OnlineProfile_TestSay("lobby: the group partner's lobby offered (START joins)", 1);
+}
+
+static void OmLb_OfferDraw(void) {
+    f32 x0, x1;
+    char t[200], a[40], b[40];
+    Om_NoteBox(&x0, &x1);
+    Ps_CopyRaw(t, "Lobby", 200);
+    Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 60.0f, 1);
+    Ps_Align(2);
+    Ps_Text(x1 - 12.0f, OM_NOTE_Y0 + 6.0f, sLbOfferCode, 0.5f, 60.0f, 3);
+    Ps_Align(0);
+    Om_NickLine(t, 200, "", sLbOfferFrom[0] ? sLbOfferFrom : "-", "(your group) invites you to his lobby.");
+    Om_FsBox(t, x0 + 12.0f, OM_NOTE_Y0 + 24.0f, x1 - 12.0f, 0.5f, 13.0f, 0);
+    Ps_Copy(a, "Join", 40);
+    Ps_Copy(b, "No", 40);
+    Ps_CopyRaw(t, "{ST} ", 200);
+    Ps_Cat(t, a, 200);
+    Ps_Cat(t, "   {O} ", 200);
+    Ps_Cat(t, b, 200);
+    Om_FsLine(x0 + 12.0f, OM_NOTE_Y1 - 19.0f, t, 0.55f, 0, 0);
+}
+
+static s32 OmLb_Open(s32 want);
+/* pad NULL: 1 while an offer stands; else START / Circle on it (taken out of the page's buttons): 1 = one was used */
+static s32 OmLb_OfferInput(Pad *pad) {
+    u32 pr;
+    if (sLbOfferT <= 0) {
+        return 0;
+    }
+    if (pad == NULL) {
+        return 1;
+    }
+    pr = pad->gamePressed;
+    if (!(pr & (PADG_START | PADG_CIRCLE))) {
+        return 0;
+    }
+    pad->gamePressed &= ~(u32)(PADG_START | PADG_CIRCLE);
+    if (pr & PADG_CIRCLE) {
+        sLbOfferT = 0;
+        Snd_PlaySe(1, 2);
+        return 1;
+    }
+    if (sOmPage == OM_LROOM || sOmPage == OM_LGO || sOmPage == OM_LKEYS) {
+        Snd_PlaySe(1, 7); /* (in a lobby already: leave it first) */
+        return 1;
+    }
+    sLbOfferT = 0;
+    Ps_CopyRaw(sLbKeyBuf, sLbOfferCode, 8);
+    sLbKeyLen = 5;
+    Port_OnlineProfile_TestSay("lobby: joining the group partner's lobby", 1);
+    OmLb_Open(2);
+    return 1;
+}
+
+/* R1 in the room: the code to the group partner (1 = sent) */
+static s32 OmLb_OfferSend(const Relay4MenuView *v) {
+    PortHubParty p;
+    char msg[64];
+    Port_Hub_Party(&p);
+    if (p.members != 2 || v->code[0] == 0) {
+        return 0;
+    }
+    sprintf(msg, "{\"t\":\"partyLobby\",\"code\":\"%.5s\"}", v->code);
+    return Port_Hub_SendJson(msg) > 0;
+}
 
 /* A character of a lobby code (the meeting point's alphabet: no I, L, O, 0 or 1). */
 static s32 OmLb_CodeOk(char ch) {
@@ -319,6 +431,92 @@ static void OmLb_RoomReset(s32 host) {
     sLbStartAsked = sLbReadyAsked = sLbWelcomed = 0;
     sLbCopiedT = 0;
     sOmCur[OM_LROOM] = 0;
+    for (k = 0; k < 4; k++) {
+        sLbFree[k] = 0; /* (part lobbyfull) a free place starts empty; the host makes it a CPU */
+    }
+    sLbRulesOn = 0;
+    sLbRuleCur = 0;
+    sLbRoomDirty = host;
+    sLbRoomT = 0;
+}
+
+/* ------------------------------------------------------------------------------------- (part lobbyfull) the rules */
+static const char *const kLbRuleName[OM_LB_RULE_ROWS] = {"New mechanics", "Revive", "Fusion", "Fusion time", "Fusion buffs",
+                                                         "CPU assists clashes", "1 vs 2 buffs", "Battle time", "CPU level"};
+static const char *const kLbLvName[5] = {"Very Weak", "Weak", "Normal", "Strong", "Very Strong"};
+static const s32 kLbRuleBit[7] = {0, 1, 2, -1, 6, 3, 7}; /* (rows 0..6: the switch's bit; row 3 is the fusion's time) */
+
+/* The value of rule row i in `rules` / `lv`, as shown (English: translated by the table as every line). */
+static void OmLb_RuleValue(s32 i, u32 rules, s32 lv, char *out) {
+    static const char *const kTime[4] = {"180 s", "240 s", "360 s", "480 s"};
+    if (i == 3) {
+        u32 t = rules >> 4 & 3u;
+        Ps_Copy(out, t == 1 ? "60 s" : t == 2 ? "No limit" : "30 s", 40);
+    } else if (i == 7) {
+        u32 t = rules >> 8 & 15u;
+        Ps_CopyRaw(out, kTime[t < 4 ? t : 2], 40);
+    } else if (i == 8) {
+        Ps_Copy(out, kLbLvName[lv >= 0 && lv <= 4 ? lv : 2], 40);
+    } else {
+        Ps_Copy(out, (rules >> kLbRuleBit[i] & 1u) ? "On" : "Off", 40);
+    }
+}
+
+/* Left / Right on rule row i (the host): the next value, round (the time never infinite). */
+static void OmLb_RuleStep(s32 i, s32 dir) {
+    if (i == 3) {
+        u32 t = (sLbRules >> 4 & 3u) % 3u;
+        t = (t + (dir > 0 ? 1u : 2u)) % 3u;
+        sLbRules = (sLbRules & ~(3u << 4)) | t << 4;
+    } else if (i == 7) {
+        u32 t = (sLbRules >> 8 & 15u) % 4u;
+        t = (t + (dir > 0 ? 1u : 3u)) % 4u;
+        sLbRules = (sLbRules & ~(15u << 8)) | t << 8;
+    } else if (i == 8) {
+        sLbLv = (sLbLv + (dir > 0 ? 1 : 4)) % 5;
+    } else {
+        sLbRules ^= 1u << kLbRuleBit[i];
+    }
+    sLbRoomDirty = 1;
+}
+
+/* the free places as the room's "f": '-' a player's place now, C / E the free one's choice */
+static void OmLb_RoomFree(const Relay4MenuView *v, char *out) {
+    s32 k;
+    for (k = 0; k < 4; k++) {
+        out[k] = (v->mask >> k & 1) ? '-' : sLbFree[k] ? 'C' : 'E';
+    }
+    out[4] = 0;
+}
+
+/* the kind a place is for this player: 0 a player there, 1 a CPU, 2 empty (the host's own choice, or the host's room) */
+static s32 OmLb_PlaceKind(const Relay4MenuView *v, s32 k) {
+    if (v->mask >> k & 1) {
+        return 0;
+    }
+    if (sLbHost) {
+        return sLbFree[k] ? 1 : 2;
+    }
+    return v->roomOn && v->roomFree[k] == 'C' ? 1 : 2;
+}
+
+/* The host may start: 2 players at least (the owner: "mínimo 2"), every other player ready, and (teams by hand) each team
+   with 1 or 2 fighters; the CPU / empty places as chosen. */
+static s32 OmLb_StartOk(const Relay4MenuView *v) {
+    s32 k, n = OmLb_Here(v), fighters = 0, a = 0;
+    if (n < 2 || OmLb_ReadyOthers(v) < n - 1) {
+        return 0;
+    }
+    for (k = 0; k < 4; k++) {
+        if (OmLb_PlaceKind(v, k) != 2) {
+            fighters++;
+            a += sLbTeam[k] == 0;
+        }
+    }
+    if (sLbDraw) {
+        return fighters >= 2;
+    }
+    return a >= 1 && a <= 2 && fighters - a >= 1 && fighters - a <= 2;
 }
 
 /* Opens the lobby (create: 1, join: 2 with the keyboard's code); 1 = the room is up, 0 = not (a window says why, or it
@@ -479,34 +677,86 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     } else {
         Ps_Text(x0 + 112.0f, 64.0f, "...", 0.6f, 60.0f, 4);
     }
-    /* what is happening */
+    /* what is happening (part lobbyfull: 2 to 4 players; the free places are CPUs or empty) */
     if (v->phase == 1 || v->slot < 0) {
         Ps_CopyRaw(t, v->waking > 0 ? "The online service is waking up (this can take up to a minute)..." : "Connecting to the online service...", 200);
     } else if (sLbStartAsked || v->started || v->phase == 3) {
         Ps_CopyRaw(t, "Starting...", 200);
-    } else if (n < 4) {
-        Ps_Copy(t, "Waiting for players:", 200);
+    } else if (n < 2) {
+        Ps_Copy(t, "Waiting for players (2 at least):", 200);
         Ps_Cat(t, " ", 200);
         Om_Num(u, n, 1, 0);
         Ps_Cat(t, u, 200);
         Ps_Cat(t, " / 4", 200);
-    } else if (nr < 3) {
-        Ps_Copy(t, "Everyone is here. Waiting for everyone to be ready:", 200);
+    } else if (nr < n - 1) {
+        Ps_Copy(t, "Waiting for everyone to be ready:", 200);
         Ps_Cat(t, " ", 200);
         Om_Num(u, nr, 1, 0);
         Ps_Cat(t, u, 200);
-        Ps_Cat(t, " / 3", 200);
+        Ps_Cat(t, " / ", 200);
+        Om_Num(u, n - 1, 1, 0);
+        Ps_Cat(t, u, 200);
     } else {
-        Ps_CopyRaw(t, sLbHost ? "Everyone is ready: choose the teams and start the fight." : "Everyone is ready. Waiting for the leader to start.", 200);
+        Ps_CopyRaw(t, sLbHost ? "Everyone here is ready: start the fight (free places: CPU or empty)." : "Everyone is ready. Waiting for the leader to start.", 200);
     }
     Ps_Text(x0 + 14.0f, 88.0f, t, 0.5f, 380.0f, 2);
-    Ps_Text(x0 + 14.0f, 108.0f, "Fighters (2 vs 2)", 0.5f, 160.0f, 2);
+    {   /* the fight it makes: "1 vs 1" .. "2 vs 2" (CPUs and players together; empty places out) */
+        s32 a = 0, b = 0, cpus = 0;
+        for (i = 0; i < 4; i++) {
+            s32 kind = OmLb_PlaceKind(v, i), team = sLbHost ? sLbTeam[i] : (v->roomOn ? v->roomTeams[i] == 'B' : i & 1);
+            if (kind == 2) {
+                continue;
+            }
+            cpus += kind == 1;
+            if (team) {
+                b++;
+            } else {
+                a++;
+            }
+        }
+        Ps_Copy(t, "Fighters", 200);
+        Ps_Cat(t, " (", 200);
+        if (sLbDraw) {
+            Om_Num(u, a + b, 1, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Cat(t, ")", 200);
+        } else {
+            Om_Num(u, a, 1, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Cat(t, " vs ", 200);
+            Om_Num(u, b, 1, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Cat(t, ")", 200);
+        }
+        Ps_Text(x0 + 14.0f, 108.0f, t, 0.5f, 160.0f, 2);
+        (void)cpus;
+    }
     Ps_Align(2);
     Ps_Text(x1 - 14.0f, 108.0f, sLbHost ? "You made this lobby: you lead it" : "You joined", 0.5f, 220.0f, sLbHost ? 5 : 3);
     Ps_Align(0);
+    if (sLbRulesOn) { /* (part lobbyfull) the room's rules: the host changes them, the others see them */
+        u32 rules = sLbHost ? sLbRules : v->roomOn ? v->roomRules : OM_LB_RULES_DEFAULT;
+        s32 lv = sLbHost ? sLbLv : v->roomOn ? v->roomLv : 2;
+        for (i = 0, y = 132.0f; i < OM_LB_RULE_ROWS; i++, y += 20.0f) {
+            s32 on = i == sLbRuleCur, dim = (i == 3 || i == 4) && !(rules >> 2 & 1u);
+            Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 9.0f, on && sLbHost, dim ? 0x50 : 0x80);
+            if (on && sLbHost) {
+                Om_Bug(x0 + 6.0f, y - 12.0f, x0 + 30.0f, y + 12.0f);
+            }
+            Ps_Text(x0 + 36.0f + (i == 3 || i == 4 ? 16.0f : 0.0f), Ps_TextTop(y, 0.5f), kLbRuleName[i], 0.5f, 200.0f, dim ? 4 : 0);
+            OmLb_RuleValue(i, rules, lv, u);
+            Ps_Align(2);
+            Ps_CopyRaw(t, sLbHost ? "< " : "", 200);
+            Ps_Cat(t, u, 200);
+            Ps_Cat(t, sLbHost ? " >" : "", 200);
+            Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.5f), t, 0.5f, 160.0f, 1);
+            Ps_Align(0);
+        }
+        return;
+    }
     /* the places */
-    for (i = 0, y = 134.0f; i < 4; i++, y += 28.0f) {
-        s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i;
+    for (i = 0, y = 132.0f; i < 4; i++, y += 26.0f) {
+        s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i, kind = OmLb_PlaceKind(v, i);
         Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, on, 0x80);
         if (on) {
             Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
@@ -519,8 +769,12 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
                 Ps_Cat(t, u, 200);
             }
             Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), t, 0.55f, 160.0f, 0);
-        } else {
-            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), "Free", 0.55f, 160.0f, 4);
+        } else { /* (part lobbyfull) a free place: a CPU or empty (the host chooses each one; a player may still join it) */
+            Ps_Copy(t, "Free", 200);
+            Ps_Cat(t, ": ", 200);
+            Ps_Copy(u, kind == 1 ? "CPU" : "Empty", 60);
+            Ps_Cat(t, u, 200);
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), t, 0.55f, 160.0f, kind == 1 ? 3 : 4);
         }
         if (i == 0 && here) {
             Ps_Text(x0 + 200.0f, Ps_TextTop(y, 0.5f), "Leader", 0.5f, 60.0f, 1);
@@ -535,38 +789,45 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
                 Ps_Text(x0 + 262.0f, Ps_TextTop(y, 0.5f), ready ? "Ready" : "Not ready", 0.5f, 90.0f, ready ? 5 : 4);
             }
         }
-        if (sLbHost) {
+        if (kind != 2 && (sLbHost || v->roomOn)) {
+            s32 team = sLbHost ? sLbTeam[i] : v->roomTeams[i] == 'B';
+            s32 drawn = sLbHost ? sLbDraw : v->roomTeams[i] == '?';
             Ps_Align(2);
-            Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), sLbDraw ? "Team ?" : sLbTeam[i] == 0 ? "Team A" : "Team B", 0.5f, 70.0f,
-                    sLbDraw ? 4 : sLbTeam[i] == 0 ? 3 : 7);
+            Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), drawn ? "Team ?" : team == 0 ? "Team A" : "Team B", 0.5f, 70.0f, drawn ? 4 : team == 0 ? 3 : 7);
             Ps_Align(0);
         }
     }
-    if (sLbHost) { /* the leader's rows: the teams' way, and start */
-        s32 can = n == 4 && nr >= 3 && v->candsOk && !sLbStartAsked;
-        for (i = 0, y = 256.0f; i < 2; i++, y += 28.0f) {
-            s32 on = cur == 4 + i, dim = i == 1 && !can;
+    if (sLbHost) { /* the leader's rows: the teams' way, the rules, and start */
+        s32 can = OmLb_StartOk(v) && v->candsOk && !sLbStartAsked;
+        for (i = 0, y = 240.0f; i < 3; i++, y += 26.0f) {
+            s32 on = cur == 4 + i, dim = i == 2 && !can;
             Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, on, dim ? 0x50 : 0x80);
             if (on) {
                 Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
             }
-            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), i == 0 ? "Teams" : "Start the fight", 0.55f, 200.0f, dim ? 4 : 0);
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), i == 0 ? "Teams" : i == 1 ? "Rules" : "Start the fight", 0.55f, 200.0f, dim ? 4 : 0);
+            Ps_Align(2);
             if (i == 0) {
-                Ps_Align(2);
                 Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), sLbDraw ? "< Drawn at random >" : "< Chosen by the leader >", 0.55f, 220.0f, 1);
-                Ps_Align(0);
+            } else if (i == 1) {
+                Ps_Copy(t, kLbLvName[sLbLv], 200);
+                Ps_Copy(u, "CPU level", 60);
+                Ps_Cat(u, ": ", 60);
+                Ps_Cat(u, t, 60);
+                Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), u, 0.5f, 220.0f, 3);
             }
+            Ps_Align(0);
         }
     } else { /* a player who joined: Ready (once) */
         s32 done = sLbReadyAsked || (v->slot > 0 && v->slot < 4 && ((v->ready >> v->slot) & 1));
-        y = 256.0f;
+        y = 248.0f;
         Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, !done, done ? 0x50 : 0x80);
         if (!done) {
             Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
         }
         Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), done ? "You are ready" : "Ready", 0.55f, 200.0f, done ? 5 : 0);
         Ps_Align(1);
-        Ps_Text(mid, 284.0f, "The leader chooses the teams and starts the fight.", 0.5f, 380.0f, 4);
+        Ps_Text(mid, 276.0f, "The leader chooses the teams, the CPUs and the rules, and starts the fight.", 0.5f, 380.0f, 4);
         Ps_Align(0);
     }
 }
@@ -586,15 +847,29 @@ static void OmLb_Help(char *out) {
     const char *s = "";
     switch (sOmPage) {
     case OM_LOBBY:
-        s = sOmCur[OM_LOBBY] == 0 ? "Make a lobby and get its code: give it to the other 3 players. You lead it: you choose the teams and start the fight. 2 vs 2; it gives no points."
+        s = sOmCur[OM_LOBBY] == 0 ? "Make a lobby and get its code: give it to your friends (1 to 3). You lead it: teams, CPUs in the free places, the rules. 1 vs 1 to 2 vs 2; it gives no points."
                                   : "Join a friend's lobby: type its code (5 letters and numbers).";
         break;
     case OM_LKEYS:
         s = "{X} type. {S} delete. {L2} paste. {ST} join. {T} back. A code has 5 letters and numbers. Or type on the PC keyboard: Enter joins, Esc back, Ctrl+V paste.";
         break;
     case OM_LROOM:
-        s = sLbHost ? "{UD} choose. {LR} a player's team, or how the teams are made. {X} on Start the fight: start (the 4 here, the other 3 ready). {L2} copy the code. {T} leave: the lobby closes for everyone."
-                    : "{X} Ready when you are (it cannot be taken back: leave the lobby to undo it). The leader chooses the teams and starts. {L2} copy the code. {T} leave the lobby.";
+        if (sLbRulesOn) { /* (part lobbyfull) */
+            s = sLbHost ? "{UD} choose. {LR} change: the rules of the lobby, for everyone (no infinite time). {T} back to the lobby."
+                        : "The rules the leader chose for this lobby. {T} back to the lobby.";
+        } else {
+            s = sLbHost ? "{UD} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty. {X} Rules / Start the fight (2 players at least, the others ready). {L2} copy the code. {T} leave."
+                        : "{X} Ready when you are (leave the lobby to undo it). {S} the lobby's rules. The leader chooses the teams, the CPUs and the rules. {L2} copy the code. {T} leave.";
+            {   /* (part lobbyfull) in a group: R1 brings the partner */
+                PortHubParty p;
+                Port_Hub_Party(&p);
+                if (p.members == 2) {
+                    Ps_CopyRaw(out, s, 400);
+                    Ps_Cat(out, " {R1} bring your group partner.", 400);
+                    return;
+                }
+            }
+        }
         break;
     default:
         s = "Connecting to the other players...";
@@ -724,41 +999,52 @@ static void OmLb_KeysInput(Pad *pad) {
 
 /* The leader starts: the teams two and two (by hand, or drawn now), then the meeting point is told (its "ready"). */
 static void OmLb_Start(const Relay4MenuView *v) {
-    char teams[8];
-    s32 i, a = 0;
-    if (OmLb_Here(v) < 4 || OmLb_ReadyOthers(v) < 3 || !v->candsOk || sLbStartAsked) {
+    char teams[8], free[8];
+    s32 i, n = OmLb_Here(v);
+    if (n < 2 || OmLb_ReadyOthers(v) < n - 1 || !v->candsOk || sLbStartAsked) {
+        if (n < 2 && !sLbStartAsked) {
+            OmLb_PopOpen(LB_POP_INFO, "Start the fight", "A lobby needs 2 players at least. The free places can be CPUs or stay empty.");
+        }
         Snd_PlaySe(1, 7);
         return;
     }
-    if (sLbDraw) { /* two and two, drawn */
-        u8 kSplit[6];
-        s32 pick;
-        kSplit[0] = 0x3;
-        kSplit[1] = 0x5;
-        kSplit[2] = 0x6;
-        kSplit[3] = 0x9;
-        kSplit[4] = 0xA;
-        kSplit[5] = 0xC;
-        sLbSeed = sLbSeed * 1103515245u + 12345u + (u32)sOmFrames;
-        pick = (s32)((sLbSeed >> 16) % 6u);
+    if (sLbDraw) { /* (part lobbyfull) the fighters (players and CPUs) drawn into two teams of 1 or 2: one of every split alike */
+        s32 f[4], nf = 0, j, pick;
         for (i = 0; i < 4; i++) {
-            sLbTeam[i] = (kSplit[pick] >> i) & 1;
+            if (OmLb_PlaceKind(v, i) != 2) {
+                f[nf++] = i;
+            }
+        }
+        for (i = nf - 1; i > 0; i--) { /* (a shuffle, then the first half is team A) */
+            s32 t;
+            sLbSeed = sLbSeed * 1103515245u + 12345u + (u32)sOmFrames;
+            j = (s32)((sLbSeed >> 16) % (u32)(i + 1));
+            t = f[i];
+            f[i] = f[j];
+            f[j] = t;
+        }
+        sLbSeed = sLbSeed * 1103515245u + 12345u;
+        pick = nf == 3 ? 1 + (s32)((sLbSeed >> 16) & 1u) : nf / 2; /* (3 fighters: 1 vs 2 or 2 vs 1) */
+        for (i = 0; i < nf; i++) {
+            sLbTeam[f[i]] = i < pick ? 0 : 1;
         }
         sLbDraw = 0; /* (the drawn teams shown) */
+        sLbRoomDirty = 1;
     }
-    for (i = 0; i < 4; i++) {
-        a += sLbTeam[i] == 0;
-        teams[i] = sLbTeam[i] == 0 ? 'A' : 'B';
-    }
-    teams[4] = 0;
-    if (a != 2) {
-        OmLb_PopOpen(LB_POP_INFO, "Teams", "Each team needs 2 players: move one with Left / Right.");
+    if (!OmLb_StartOk(v)) {
+        OmLb_PopOpen(LB_POP_INFO, "Teams", "Each team needs 1 or 2 fighters (players or CPUs): move one with Left / Right, or make a free place a CPU with Square.");
         Snd_PlaySe(1, 7);
         return;
     }
-    if (Relay4_MenuStart(teams)) {
+    for (i = 0; i < 4; i++) {
+        s32 kind = OmLb_PlaceKind(v, i);
+        teams[i] = sLbTeam[i] == 0 ? 'A' : 'B';
+        free[i] = kind == 0 ? 'H' : kind == 1 ? 'C' : 'E';
+    }
+    teams[4] = free[4] = 0;
+    if (Relay4_MenuStartLobby(teams, free, sLbRules, sLbLv)) {
         sLbStartAsked = 1;
-        printf("bt3: online menu: lobby: the leader starts (teams %c%c%c%c)%c", teams[0], teams[1], teams[2], teams[3], 10);
+        printf("bt3: online menu: lobby: the leader starts (teams %s, places %s, rules %06x, CPU level %d)%c", teams, free, (unsigned)sLbRules, (int)sLbLv, 10);
         Snd_PlaySe(1, 1);
     } else {
         Snd_PlaySe(1, 7);
@@ -774,6 +1060,48 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
             sLbCopiedT = 150;
             Snd_PlaySe(1, 1);
             Port_OnlineProfile_TestSay("lobby: the code copied", 5);
+        }
+        return;
+    }
+    if (pr & PADG_R1) { /* (part lobbyfull) the code to the group partner (any member of the lobby) */
+        if (OmLb_OfferSend(v)) {
+            Snd_PlaySe(1, 1);
+            Port_OnlineProfile_TestSay("lobby: the code sent to the group partner", 1);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+        return;
+    }
+    if (sLbRulesOn) { /* (part lobbyfull) the rules list: the host changes them; Triangle / Circle back to the room */
+        if (pr & (PADG_TRIANGLE | PADG_CIRCLE)) {
+            sLbRulesOn = 0;
+            Snd_PlaySe(1, 2);
+            return;
+        }
+        if (!sLbHost || sLbStartAsked) {
+            if (Ps_Side() != 0 || (pr & PADG_CROSS)) {
+                Snd_PlaySe(1, 7);
+            }
+            return;
+        }
+        Ps_Move(&sLbRuleCur, OM_LB_RULE_ROWS);
+        if (Ps_Side() != 0 || (pr & PADG_CROSS)) {
+            OmLb_RuleStep(sLbRuleCur, Ps_Side() < 0 ? -1 : 1);
+            Snd_PlaySe(1, 0);
+        }
+        return;
+    }
+    if (pr & PADG_SQUARE) { /* (part lobbyfull) Square: the host makes a free place a CPU or empty; the others see the rules */
+        if (!sLbHost) {
+            sLbRulesOn = 1;
+            sLbRuleCur = 0;
+            Snd_PlaySe(1, 1);
+        } else if (!sLbStartAsked && sOmCur[OM_LROOM] < 4 && !((v->mask >> sOmCur[OM_LROOM]) & 1)) {
+            sLbFree[sOmCur[OM_LROOM]] ^= 1;
+            sLbRoomDirty = 1;
+            Snd_PlaySe(1, 0);
+        } else {
+            Snd_PlaySe(1, 7);
         }
         return;
     }
@@ -804,18 +1132,31 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
     if (side != 0) {
         if (cur < 4 && !sLbDraw) {
             sLbTeam[cur] ^= 1;
+            sLbRoomDirty = 1;
             Snd_PlaySe(1, 0);
         } else if (cur == 4) {
             sLbDraw ^= 1;
+            sLbRoomDirty = 1;
+            Snd_PlaySe(1, 0);
+        } else if (cur == 5) { /* (part lobbyfull) the CPU level right here too */
+            OmLb_RuleStep(8, side);
             Snd_PlaySe(1, 0);
         } else {
             Snd_PlaySe(1, 7);
         }
     } else if (pr & (PADG_CROSS | PADG_START)) {
-        if (cur == 5 || (pr & PADG_START)) {
+        if (cur == 6 || (pr & PADG_START)) {
             OmLb_Start(v);
         } else if (cur == 4) {
             sLbDraw ^= 1;
+            sLbRoomDirty = 1;
+            Snd_PlaySe(1, 0);
+        } else if (cur == 5) {
+            sLbRulesOn = 1;
+            Snd_PlaySe(1, 1);
+        } else if (cur < 4 && !((v->mask >> cur) & 1)) {
+            sLbFree[cur] ^= 1; /* (X on a free place: as Square) */
+            sLbRoomDirty = 1;
             Snd_PlaySe(1, 0);
         } else {
             Snd_PlaySe(1, 7);
@@ -884,6 +1225,9 @@ static void OmLb_Draw(void) {
    buttons this frame (else what a paste typed is still read on the keyboard page). */
 static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
     Relay4_MenuView(&sLbV);
+    if (sLbOfferT > 0) {
+        sLbOfferT--; /* (part lobbyfull) the partner's offer lasts 60 s */
+    }
     if (sOmPage == OM_LKEYS && !live) {
         OmLb_KeysTake();
     }
@@ -921,6 +1265,32 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
         if (sLbV.phase == 2 && sLbV.slot >= 0 && !sLbWelcomed) {
             sLbWelcomed = 1;
             Port_OnlineProfile_TestSay("lobby: in the room, slot", sLbV.slot);
+        }
+        if (sLbHost && sLbV.phase == 2 && sLbV.slot == 0) { /* (part lobbyfull) the room to the others, when it changed */
+            static u32 mask PORT_HOST;
+            if (sLbV.mask != mask) {
+                mask = sLbV.mask; /* (a player came or went: the places shown change) */
+                sLbRoomDirty = 1;
+            }
+            if (sLbRoomT > 0) {
+                sLbRoomT--;
+            }
+            if (sLbRoomDirty && sLbRoomT == 0 && !sLbStartAsked) {
+                char fr[8], tm[8];
+                s32 k;
+                OmLb_RoomFree(&sLbV, fr);
+                for (k = 0; k < 4; k++) {
+                    tm[k] = sLbDraw ? '?' : sLbTeam[k] == 0 ? 'A' : 'B';
+                }
+                tm[4] = 0;
+                Relay4_MenuRoom(sLbRules, fr, tm, sLbLv);
+                sLbRoomDirty = 0;
+                sLbRoomT = 90; /* (1.5 s at least between two: the meeting point counts every message) */
+            }
+            if (sLbStartAsked && !sLbV.started) { /* the meeting point took the start back (someone joined a free place / left) */
+                sLbStartAsked = 0;
+                OmLb_PopOpen(LB_POP_INFO, "Start the fight", "The players changed before the start: check the places and start again.");
+            }
         }
         if (sLbV.phase == -1) {
             s32 was = sLbWelcomed;
@@ -986,7 +1356,8 @@ static s32 OmLb_ScriptOp(char op) {
     case 'R':
     case 'V':
     case 'G':
-        sLbScrUntil = (op == 'Y' ? 100 : op == 'R' ? 200 : op == 'V' ? 300 : 400) + Om_ScrNum();
+        sLbScrUntil = (op == 'Y' ? 100 : op == 'R' ? 200 : op == 'V' ? 300 : 400) + Om_ScrNum(); /* (part lobbyfull: R waits for the
+                                                                                                  others ready, whoever is there) */
         sLbScrT = 0;
         return 1;
     case 'E':
@@ -1009,6 +1380,25 @@ static s32 OmLb_ScriptOp(char op) {
         if (sOmScr[sOmScrAt] == '.') {
             sOmScrAt++;
         }
+        return 1;
+    case 'F': { /* (part lobbyfull) FN: the free places, one digit a slot (slot 0 first): 1 a CPU, 0 empty (F0011 = slots 2, 3 CPUs) */
+        s32 k, d[4] = {0, 0, 0, 0}, n = 0;
+        while (sOmScr[sOmScrAt] >= '0' && sOmScr[sOmScrAt] <= '9' && n < 4) {
+            d[n++] = sOmScr[sOmScrAt++] - '0';
+        }
+        for (k = 0; k < 4; k++) {
+            sLbFree[k] = d[k] != 0;
+        }
+        sLbRoomDirty = 1;
+        return 1;
+    }
+    case 'M': /* (part lobbyfull) MN: the room's rules word (decimal) */
+        sLbRules = (u32)Om_ScrNum() & 0xFFFu;
+        sLbRoomDirty = 1;
+        return 1;
+    case 'Z': /* (part lobbyfull) ZN: the CPU level 0..4 */
+        sLbLv = Om_ScrNum() % 5;
+        sLbRoomDirty = 1;
         return 1;
     case 'T': {
         s32 k = Om_ScrNum();
