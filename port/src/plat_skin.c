@@ -120,6 +120,59 @@ static int tex_shape(const uint8_t *e, size_t n, uint32_t *count, int64_t *tEnd,
     return 1;
 }
 
+/* (part skinfix) Which bytes of a texture entry `e` (`n` bytes, at `o` of the file; tex_shape said it is one) a skin may
+   change: its table (count, records: tex_fits checks their shape) and, inside each pixel / palette packet, only the pixels
+   and colours themselves (the data of each GIF IMAGE tag). The packet's VIF code, its GIF tags and the A+D register writes
+   between them (BITBLTBUF, TRXPOS, TRXREG, TRXDIR, TEXFLUSH) stay the original's: a skin that changed them (the shop's test
+   skins of 2026-11-28 had the TEXFLUSH packet after each palette inverted with the colours: a GIF tag of NLOOP 0x7FFE) sent
+   the GS garbage registers in a window (thousands of textures a frame, the PC stalled) and was accepted. 0 when a packet's
+   GIF tags cannot be read to its end: the whole entry stays the original's. */
+static int tex_allow(const uint8_t *d, size_t o, size_t n, uint8_t *allow) {
+    const uint8_t *e = d + o;
+    uint64_t cnt = rd32(e), eo = rd32(e + 4), i;
+    int k;
+
+    memset(allow + o, A_NO, n);
+    memset(allow + o, A_TEXTURE, (size_t)(eo * 4 + cnt * 0x40));
+    for (i = 0; i < cnt; i++) {
+        const uint8_t *r = e + eo * 4 + i * 0x40;
+        for (k = 0; k < 2; k++) {
+            uint64_t po = rd32(r + k * 4);
+            size_t s = (size_t)(int32_t)rd32(r + 8 + k * 4), at, end;
+            if (po == 0) {
+                continue;
+            }
+            at = (size_t)po * 4 + 16; /* after the VIF NOP, NOP, NOP, DIRECT quadword (tex_shape checked it) */
+            end = (size_t)po * 4 + s;
+            while (at < end) {
+                uint64_t lo, hi, nloop, flg, nreg, q;
+                if (at + 16 > end) {
+                    return 0;
+                }
+                lo = (uint64_t)rd32(e + at) | (uint64_t)rd32(e + at + 4) << 32;
+                hi = (uint64_t)rd32(e + at + 8) | (uint64_t)rd32(e + at + 12) << 32;
+                (void)hi;
+                nloop = lo & 0x7FFF;
+                flg = (lo >> 58) & 3;
+                nreg = (lo >> 60) & 15;
+                if (nreg == 0) {
+                    nreg = 16;
+                }
+                at += 16;
+                q = flg == 2 || flg == 3 ? nloop : flg == 0 ? nloop * nreg : (nloop * nreg + 1) / 2; /* quadwords of data */
+                if (at + q * 16 > end) {
+                    return 0;
+                }
+                if (flg == 2) {
+                    memset(allow + o + at, A_TEXTURE, (size_t)q * 16);
+                }
+                at += (size_t)q * 16;
+            }
+        }
+    }
+    return 1;
+}
+
 /* A texture entry of the skin in place of the original's (both `n` bytes): the same count, pixels / palette where the
    original has them, no more VRAM. NULL or why not. */
 static const char *tex_fits(const uint8_t *base, const uint8_t *skin, size_t n) {
@@ -399,7 +452,9 @@ static const char *drawn_mask(const Buf *base, uint8_t *allow, char *why, size_t
             continue;
         }
         if (tex_shape(base->d + o, len, &c, &t, &cl)) {
-            memset(allow + o, A_TEXTURE, len);
+            if (!tex_allow(base->d, o, len, allow)) { /* (part skinfix) only the pixels and colours of its packets */
+                memset(allow + o, A_NO, len);
+            }
         } else if (mesh_allow(base->d, o, o + len, allow) != NULL) {
             memset(allow + o, A_NO, len); /* not a mesh this check reads: the original's byte for byte (the comparison below) */
         }
