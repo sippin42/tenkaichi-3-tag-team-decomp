@@ -609,6 +609,13 @@ hash de un pase por copia. Después es el protocolo de siempre (`ready`, `start`
   - `abort {n:1, slot, reason:"select_timeout"|"select_back"}` (nuevo, juego → sala): vale si lo manda **el propio
     culpable**, o copias **de los dos equipos** (el compañero del culpable + un rival); mientras no, la copia recibe
     `abortSeen {slot, reason, votes}`. Dos rivales solos no alcanzan.
+  - (R5, parte randsel) `select_timeout` antes de la pelea 1: se rechaza (`error abort_too_early`, no cuenta como voto) si
+    no pasaron 40 s desde que la sala midió los 6 enlaces (el reloj del selector es de 45 s y arranca después). Aceptado:
+    el culpable recibe la penalización EN ESE MOMENTO (una vez: clave de idempotencia; `abortSeen {..., accepted:true}`)
+    pero la sala NO se cierra ahí (puede haber más de un culpable; el juego avisa a todos los culpables 1 s después de
+    vencer el reloj y hace salir a las 4 copias 3 s más tarde). La primera salida que llega después cierra la sala
+    `closed {reason:"select_abort", slot:<primer culpable>, why:"select_timeout", penalty, slots?:[todos si hay más de
+    uno]}` sin culpa para nadie más; los culpables quedan fuera de la cola, los demás vuelven.
   - `leave` en el selector (o 60 s cortado ahí) = `select_back` del que se fue. Una copia que ya había denunciado a otro y
     se va no carga con la culpa.
   - En **ranked**: `POST /tagteam/ingest/penalty {accountId, kind:"selector_timeout"|"selector_back", matchRef, idemKey}`

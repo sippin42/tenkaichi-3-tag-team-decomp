@@ -780,6 +780,7 @@ static void TeamSel_PortMapDraw(void);
    the session's word switches it on (gs/net.c Port_NetSessionRule(10): BT3_SELECT_CLOCK=1 = 45 s, BT3_SELECT_CLOCK_S=<s>
    a short one for testing; the online menu will switch it on there). Off: nothing of this runs, the hash as before. */
 #define TS_CLK_NOTICE 240        /* frames the time-up notice is shown before the session closes (4 s) */
+#define TS_CLK_REPORT 60         /* (part randsel) frames after the time ran out who did not choose is told (gs/net.c) */
 #define TS_CLK_MID 15.0f         /* my seconds left: their middle, page units: the screen's top, over the roster bar (seen:
                                     at 62 they covered the roster's middle chips) */
 #define TS_CLK_K 0.9f            /* ... and their size */
@@ -3709,7 +3710,14 @@ static s32 TeamSel_PortClkOver(void) {
     if (sTsClk.over == 0 && !sTsClk.closing) {
         return 0;
     }
-    if (sTsClk.over > 0 && --sTsClk.over == 0) {
+    if (sTsClk.over > 0 && --sTsClk.over == TS_CLK_NOTICE - TS_CLK_REPORT) {
+        /* (part randsel, R5) who did not choose, told to the meeting point BEFORE this copy leaves (so the leave is not
+           taken as going back): TS_CLK_REPORT frames after the time ran out, far past any rollback (the frame is sure), and
+           TS_CLK_NOTICE - TS_CLK_REPORT frames before every copy leaves. Every copy tells the same slots (game state). */
+        extern void Port_NetSelectTimeout(int gameSlots); /* port/src/gs/net.c */
+        Port_NetSelectTimeout(sTsClk.mask);
+    }
+    if (sTsClk.over == 0 && !sTsClk.closing) {
         sTsClk.closing = 1;
         printf("bt3: selclock: frame %d: the notice is over: the session is closed%c", (int)sTsPar.frame, 10);
     }

@@ -47,6 +47,9 @@ export const LIMITS = Object.freeze({
     OUTBOX_LEASE_MS: 60_000,      // a flush round in progress (its POSTs can take 20 s each) keeps the alarm away
     MM_JOIN_MS: 45_000,           // (W1) a matchmaker room waits 45 s for the 4 hellos + readies, then closes "no_show"
     ROOM_MAX_BYTES: 512,          // (part lobbyfull) the host's "room" (rules / free places shown to the others)
+    // (R5, part randsel) the game's select clock is 45 s from the select's opening, which comes after the links are
+    // decided (latencyChecked): a "select_timeout" before 40 s of the server's own count since then is refused
+    SELECT_TIMEOUT_MIN_MS: 40_000,
 });
 // leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
 export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed" });
@@ -700,6 +703,7 @@ export class Match {
                 // (W1, P3) the worst of the 6 measured links against the strictest connection choice; never opened.
                 // Over it: the room closes before the selector, without blame, and the 4 go back to the queue.
                 s.mm.latencyChecked = true;
+                s.mm.selectFrom = this.now(); // (R5, part randsel) the select opens after this: its 45 s are counted from here
                 let worst = null;
                 for (const L of Object.values(s.links)) if (Number.isFinite(L.rtt) && (!worst || L.rtt > worst.rtt)) worst = L;
                 s.mm.worstMs = worst ? worst.rtt : null;
@@ -1012,6 +1016,15 @@ export class Match {
             p.connected = false;
             // still connecting (the 6 links not decided yet): nobody was in the selector, no blame
             if (!s.mm.latencyChecked) return this.closeSession("no_show", { slot }, { dropSlots: [slot] });
+            // (R5, part randsel) the select's time ran out and its culprits were accepted (onAbort): every leave from here
+            // on is because of that (the game makes every copy leave a few seconds later): no new blame; the culprits
+            // (already penalized once there) are the ones out of the queue, the others go back to it
+            const culprits = s.mm.culprits ?? [];
+            if (culprits.length) {
+                const first = culprits[0];
+                return this.closeSession("select_abort", { slot: first, why: "select_timeout", penalty: s.mm.culpritPen?.[first] === true, ...(culprits.length > 1 ? { slots: culprits } : {}) },
+                    { dropSlots: culprits });
+            }
             const v = Object.entries(s.mm.votes).find(([, voters]) => voters.includes(slot));
             if (v) {
                 const [accused, reason] = v[0].split(":");
@@ -1081,6 +1094,10 @@ export class Match {
             if (!s || s.phase !== "started") return this.send(ws, { t: "error", code: "not_started" });
             if (s.fight && !s.fight.done) return this.send(ws, { t: "error", code: "in_fight" });
             if (s.players[m.slot]?.left) return;
+            // (R5, part randsel) the server's own count: the select's 45 s cannot have run out yet
+            const timeout1 = m.reason === "select_timeout" && s.mm.fightsDone === 0;
+            if (timeout1 && Number.isFinite(s.mm.selectFrom) && this.now() - s.mm.selectFrom < LIMITS.SELECT_TIMEOUT_MIN_MS) return this.send(ws, { t: "error", code: "abort_too_early" });
+            if (timeout1 && (s.mm.culprits ?? []).includes(m.slot)) return; // (already accepted: once)
             const key = `${m.slot}:${m.reason}`;
             const voters = s.mm.votes[key] ?? [];
             if (!voters.includes(slot)) voters.push(slot);
@@ -1090,6 +1107,16 @@ export class Match {
             if (!accepted) {
                 await this.save();
                 return this.send(ws, { t: "abortSeen", slot: m.slot, reason: m.reason, votes: others.length });
+            }
+            if (timeout1) {
+                // (R5, part randsel) the time ran out before fight 1: the culprit is penalized NOW (ranked: -40, once:
+                // the idempotency key), but the room is NOT closed here: there may be more than one culprit (each
+                // reported by every copy), and the game makes every copy leave a few seconds later; that first leave
+                // closes the room (markLeft) with all the culprits out of the queue and nobody else blamed
+                s.mm.culprits = [...(s.mm.culprits ?? []), m.slot];
+                s.mm.culpritPen = { ...(s.mm.culpritPen ?? {}), [m.slot]: await this.mmPenalty(m.slot, PENALTY_KIND[m.reason]) };
+                await this.save();
+                return this.send(ws, { t: "abortSeen", slot: m.slot, reason: m.reason, votes: others.length, accepted: true });
             }
             const pen = s.mm.fightsDone === 0 ? await this.mmPenalty(m.slot, PENALTY_KIND[m.reason]) : false;
             if (s.players[m.slot]) { s.players[m.slot].left = true; s.players[m.slot].connected = false; }

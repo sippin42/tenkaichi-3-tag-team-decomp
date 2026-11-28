@@ -3409,6 +3409,26 @@ int Relay4_MmCfg(int out[8]) {
     return on;
 }
 
+/* (part randsel, R5) In a session of a matchmaker's room: the character select's time ran out for these GAME slots
+   (gs/net.c Port_NetSelectTimeout): one "abort {slot: the meeting point's slot, reason: select_timeout}" each, queued
+   before this copy's leave (the thread sends them in order). The meeting point accepts it from the culprit itself or from
+   copies of both teams, and checks with its own clock that the select has run 45 s (match.js onAbort). At most 4
+   messages, once per select; nothing outside such a session. */
+void Relay4_MmSelectTimeout(unsigned gameSlots) {
+    char buf[96];
+    int k;
+    if (!sMenu || !sMenuMm || !sOn || R.m == NULL) {
+        return;
+    }
+    for (k = 0; k < 4; k++) {
+        if (gameSlots & 1u << k) {
+            SDL_snprintf(buf, sizeof(buf), "{\"t\":\"abort\",\"slot\":%d,\"reason\":\"select_timeout\"}", sInv[k]);
+            r_send(buf);
+            fprintf(stderr, "bt3: relay4: (matchmaker's room) told: game slot %d (meeting point slot %d) did not choose in time\n", k, sInv[k]);
+        }
+    }
+}
+
 /* (part R4) In a session of a matchmaker's room: 1 when the server closed the room (latency, no_show, select_abort,
    select_stall, link_failed...): its reason is noted for the menu (Relay4_MenuView: R4END_CLOSED, endWord). 0 otherwise
    (and always outside such a session). gs/net.c, once a blank: the copy goes back to the menu. */

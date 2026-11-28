@@ -2606,7 +2606,8 @@ int Port_NetMeshTestLine(int to, const void *buf, int n, const struct sockaddr_i
    goes back to the online menu). NOT done here (part R5, with the -40): the Worker (tools/relay/src/match.js markLeft)
    still takes the FIRST "leave" it gets in the select of fight 1 as that player's "select_back": in ranked -40 to
    whoever's message came first (not to the player who did not choose), and that one is not put back in the queue. R5
-   sends "abort {slot: the one who did not choose, reason: select_timeout}" first (the Worker already takes it). */
+   sends "abort {slot: the one who did not choose, reason: select_timeout}" first (the Worker already takes it).
+   (part randsel) Done: Port_NetSelectTimeout, 1 s after the time ran out and 3 s before the leaves. */
 #define MM_CLOCK_RANKED 1
 #define SESSCFG_MARK 0xA7000000u
 #define SESSCFG_DEFAULT (SESSCFG_MARK | 1u | 2u | 4u | 0u << 4 | 64u | 128u | 2u << 8)
@@ -2930,6 +2931,30 @@ void Port_NetSessionClose(void) {
     fprintf(stderr, "bt3: net4: slot %d: the character select's time ran out at blank %u: the session is closed\n", sMe, (unsigned)sTick);
 }
 
+/* (part randsel, R5) The character select's clock ran out and these game slots did not choose (src/menu/menu_e_b.c, game
+   state, TS_CLK_REPORT blanks after the time ran out: a sure blank, every copy the same slots, before any of them leaves).
+   In a matchmaker's room (Quick Match / Ranked) this copy tells the meeting point, one "abort {slot, select_timeout}" per
+   slot, so that the leaves that follow are not taken as "went back" (tools/relay/src/match.js onAbort / markLeft: the
+   culprit is the one penalized, -40 in ranked, once; the others go back to the queue). A lobby by code: nothing (no
+   penalty there). Port_NetSelectTimeoutMine: whether this copy's own player was one of them (the online menu's words). */
+static int sSelTimeoutMask = -1;
+void Port_NetSelectTimeout(int gameSlots) {
+    extern void Relay4_MmSelectTimeout(unsigned gameSlots); /* net_relay4.c */
+    if (Port_NetMeshCopies() != MESH_MAX || gPortResim || sSelTimeoutMask >= 0) {
+        return;
+    }
+    sSelTimeoutMask = gameSlots & 15;
+    fprintf(stderr, "bt3: net4: slot %d: the select's time ran out for game slots mask %d: told to the meeting point%s\n", sMe,
+            sSelTimeoutMask, sMeshMenu ? "" : " (no online menu: nothing sent)");
+    if (sMeshMenu) {
+        Relay4_MmSelectTimeout((unsigned)sSelTimeoutMask);
+    }
+}
+
+int Port_NetSelectTimeoutMine(void) {
+    return sSelTimeoutMask >= 0 && (sSelTimeoutMask >> sMe & 1);
+}
+
 /* (part 284) The player's own pause menu (port/src/spec_menu.c): Surrender. As the end menu's Back to Online Menu (the copy
    goes once this blank is sure; from it on the others give its slot the "gone" pad: the CPU takes the fighter, both of a
    team gone = that team loses), told as a surrender (why 3) for the session's result. */
@@ -3211,6 +3236,7 @@ static void mesh_start(void) {
     memset(sMSync, 0, sizeof(sMSync));
     memset(sMGone, 0, sizeof(sMGone)); /* (part 237) */
     sLeaveKind = 0;
+    sSelTimeoutMask = -1; /* (part randsel) */
     memset(sSyncMine, 0, sizeof(sSyncMine));
     sSyncOutTick = 0;
     sSyncOutValue = 0;

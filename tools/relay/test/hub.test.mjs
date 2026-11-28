@@ -423,20 +423,81 @@ async function inSelect(h, mode = "ranked") {
 test("W1 selector penalties (ranked, before fight 1): from the culprit itself, or copies of BOTH teams; two rivals alone do not count; the others go back to the queue", async () => {
     const h = mmSetup();
     const { mws, hubOf } = await inSelect(h);
+    // (R5) the server's own count: a time-out before 40 s of select is refused (and is no vote)
+    await h.rmsg(mws[2], { t: "abort", n: 1, slot: 0, reason: "select_timeout" });
+    assert.equal(mws[2].last("error").code, "abort_too_early");
+    await h.advance(45_000);
     // slots 2 and 3 (team 1) say slot 0 timed out: not enough (no copy of slot 0's team)
     await h.rmsg(mws[2], { t: "abort", n: 1, slot: 0, reason: "select_timeout" });
     await h.rmsg(mws[3], { t: "abort", n: 1, slot: 0, reason: "select_timeout" });
     assert.equal(mws[3].last("abortSeen").votes, 2);
     assert.equal(mws[0].last("closed"), undefined);
-    // slot 1 (slot 0's partner) agrees: both teams -> accepted
+    // slot 1 (slot 0's partner) agrees: both teams -> accepted: penalized now, the room closes with the first leave
     await h.rmsg(mws[1], { t: "abort", n: 1, slot: 0, reason: "select_timeout" });
-    for (const w of mws) assert.deepEqual(w.last("closed"), { t: "closed", reason: "select_abort", slot: 0, why: "select_timeout", penalty: true });
+    assert.equal(mws[1].last("abortSeen").accepted, true);
+    assert.equal(mws[0].last("closed"), undefined);
+    await h.rmsg(mws[0], { t: "abort", n: 1, slot: 0, reason: "select_timeout" }); // (its own report too: still once)
+    // the first copy to leave (a non-culprit) is not blamed
+    await h.rmsg(mws[3], { t: "leave", why: 2 });
+    for (const w of [mws[0], mws[1], mws[2]]) assert.deepEqual(w.last("closed"), { t: "closed", reason: "select_abort", slot: 0, why: "select_timeout", penalty: true });
     await h.advance(1000);
     const pen = h.ingest("/tagteam/ingest/penalty");
     assert.equal(pen.length, 1);
     assert.deepEqual([pen[0].body.accountId, pen[0].body.kind], [accOf(hubOf(0).i), "selector_timeout"]);
     assert.ok(!hubOf(0).last("requeued"), "the culprit does not go back to the queue");
     for (const k of [1, 2, 3]) assert.equal(hubOf(k).last("requeued").reason, "select_abort");
+});
+
+// (R5, part randsel) what the game does when the select's 45 s run out: every copy reports every culprit, then every copy leaves
+async function timeUp(h, mws, culprits) {
+    await h.advance(45_000);
+    for (const c of culprits) for (const w of mws) await h.rmsg(w, { t: "abort", n: 1, slot: c, reason: "select_timeout" });
+    for (const w of mws) await h.rmsg(w, { t: "leave", frame: 0 });
+}
+
+test("R5 select time-up: each of the 4 slots as the culprit: -40 only to it (once), the other 3 back in the queue; whoever leaves first", async () => {
+    for (let c = 0; c < 4; c++) {
+        const h = mmSetup();
+        const { mws, hubOf } = await inSelect(h);
+        await timeUp(h, mws, [c]);
+        await h.advance(1000);
+        const pen = h.ingest("/tagteam/ingest/penalty");
+        assert.deepEqual(pen.map((x) => [x.body.accountId, x.body.kind]), [[accOf(hubOf(c).i), "selector_timeout"]], `culprit ${c}`);
+        assert.ok(!hubOf(c).last("requeued"), `culprit ${c} not back in the queue`);
+        for (let k = 0; k < 4; k++) if (k !== c) assert.equal(hubOf(k).last("requeued").reason, "select_abort", `slot ${k} requeued`);
+    }
+});
+
+test("R5 select time-up: two culprits of one team: both -40, the other team back in the queue; quick: nobody penalized, the culprit out", async () => {
+    const h = mmSetup();
+    const { mws, hubOf } = await inSelect(h);
+    await timeUp(h, mws, [2, 3]);
+    assert.deepEqual(mws[0].last("closed"), { t: "closed", reason: "select_abort", slot: 2, why: "select_timeout", penalty: true, slots: [2, 3] });
+    await h.advance(1000);
+    assert.deepEqual(h.ingest("/tagteam/ingest/penalty").map((x) => x.body.accountId).sort(), [accOf(hubOf(2).i), accOf(hubOf(3).i)].sort());
+    for (const k of [0, 1]) assert.equal(hubOf(k).last("requeued").reason, "select_abort");
+    for (const k of [2, 3]) assert.ok(!hubOf(k).last("requeued"));
+    // quick
+    const q = mmSetup();
+    const u = await inSelect(q, "quick");
+    await timeUp(q, u.mws, [1]);
+    await q.advance(1000);
+    assert.equal(q.ingest("/tagteam/ingest/penalty").length, 0);
+    assert.ok(!u.hubOf(1).last("requeued"));
+    for (const k of [0, 2, 3]) assert.equal(u.hubOf(k).last("requeued").reason, "select_abort");
+});
+
+test("R5 select time-up: a false report is no penalty: one copy alone, or two rivals alone, accuse slot 0 (who chose): nothing; then going back is still -40 for the one who goes", async () => {
+    const h = mmSetup();
+    const { mws, hubOf } = await inSelect(h);
+    await h.advance(45_000);
+    await h.rmsg(mws[2], { t: "abort", n: 1, slot: 0, reason: "select_timeout" });
+    await h.rmsg(mws[3], { t: "abort", n: 1, slot: 0, reason: "select_timeout" });
+    assert.equal(mws[0].last("closed"), undefined);
+    await h.rmsg(mws[1], { t: "leave", frame: 0 }); // slot 1 (no report of its own) goes back on purpose
+    assert.deepEqual(mws[0].last("closed"), { t: "closed", reason: "select_abort", slot: 1, why: "select_back", penalty: true });
+    await h.advance(1000);
+    assert.deepEqual(h.ingest("/tagteam/ingest/penalty").map((x) => [x.body.accountId, x.body.kind]), [[accOf(hubOf(1).i), "selector_back"]]);
 });
 
 test("W1 selector: going back (leave in the selector) = selector_back for the leaver; a copy that reported another slot leaves without blame; quick never penalizes; a 60 s drop counts as going back", async () => {
@@ -449,8 +510,12 @@ test("W1 selector: going back (leave in the selector) = selector_back for the le
     // the culprit reports itself (its own timer ran out)
     const g = mmSetup();
     const r = await inSelect(g);
+    await g.advance(45_000);
     await g.rmsg(r.mws[3], { t: "abort", n: 1, slot: 3, reason: "select_timeout" });
+    await g.rmsg(r.mws[3], { t: "leave", why: 2 });
     assert.equal(r.mws[0].last("closed").slot, 3);
+    await g.advance(1000);
+    assert.deepEqual(g.ingest("/tagteam/ingest/penalty").map((x) => x.body.kind), ["selector_timeout"]);
     // a copy reported slot 1 and then leaves itself: no blame for anybody
     const k = mmSetup();
     const q = await inSelect(k);
