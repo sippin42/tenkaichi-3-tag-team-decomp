@@ -1155,7 +1155,15 @@ static s32 sV4Sel V4_HOST;
    costume (costume 1) as it is. */
 #define V4_LOOK_DISC 8 /* (part 243: 4..7 = the four costumes battle-damaged, files 0x594 + costume; special skins from 8 on) */
 static s32 V4_LookFile(s32 chara, s32 look) {
-    return chara * 10 + (look >= 0 && look < V4_LOOK_DISC ? look : 0) + 0x590;
+    s32 l = look >= 0 && look < V4_LOOK_DISC ? look : 0;
+    /* (part viewfix) a costume the character does not have is, on the disc, a 64-byte pack without entries (most characters
+       have costumes 1-2 only: e.g. Goku (GT), id 7, files 0x590 + 72 / 73 / 76 / 77): a model built from it had no mesh
+       (BtlObjMdl_BindFiles read the model's header at 0: 0xC0000005 reading 0x6C). Such a look shows the character's
+       first costume (its battle-damaged one for a battle-damaged look), as an unknown look already does. */
+    if (l != 0 && l != 4 && Port_GameFileSize(chara * 10 + l + 0x590) < 0x800) {
+        l &= 4;
+    }
+    return chara * 10 + l + 0x590;
 }
 static void V4_LookApply(s32 chara, s32 look, u8 *model, s32 size) {
     (void)chara;
