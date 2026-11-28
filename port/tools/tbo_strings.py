@@ -123,7 +123,8 @@ SOURCES = [
     source("port/src/spec_menu.c", "a table of the online menu"),
     # (part R2: the online menu; its titles and the top right's line are Ps_CopyRaw'd into these buffers and translated
     # whole where they are drawn)
-    source("src/menu/online_menu.c", "the online menu (Dragon Online)", raw_shown={"title", "t", "out"}),
+    # (integration 9 / part R4: "u" too, the Invite page's "Your group")
+    source("src/menu/online_menu.c", "the online menu (Dragon Online)", raw_shown={"title", "t", "out", "u"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
            pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
            pending_draw="window"),
