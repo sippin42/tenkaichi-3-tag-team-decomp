@@ -182,7 +182,7 @@ falta: duran toda la sesión (4 h + 10 min).
 | `turn` | respuesta a `turn` | `turn`, `renewed` |
 | `closed` | fin de la sesión | `reason` (`host_closed`, `host_left`, `everyone_left`, `lobby_expired`, `session_expired`, `abandoned`, `link_failed` + `slots`, `host_missing`) |
 | `error` | rechazo; si es fatal, el servidor cierra después | `code` y a veces `detail`, `need`, `minGameVersion`, `message` |
-| `cosmetics` | (C1, solo con `caps` `cosmetics`) después de cada `fight`: 4 mensajes, uno por slot | ver sección 9 |
+| `cosmetics` | (C1, solo con `caps` `cosmetics`) al empezar la sesión y al cerrarse cada pelea (C1b, `early:true`), o después del `fight` si ese ya no está fresco: 4 mensajes (o más, en trozos), uno por slot | ver sección 9 |
 | `zeni` | (C1, solo con `caps` `zeni`) cuando el backend recibió el resultado de una pelea | ver sección 9 |
 
 ### `start` (uno distinto para cada jugador)
@@ -425,6 +425,31 @@ Sin cosméticos (traje base):
   (o llegan `none`). Una respuesta que llega con la sesión cerrada o con otra pelea empezada se descarta.
 - Una copia que vuelve a mitad de pelea no los recibe otra vez (el servidor no guarda la respuesta: tiene claves).
 
+### `cosmetics` ANTES del cierre de la selección (parte C1b)
+Con la regla del dueño 489-3 (la skin de un rival que no está cuando la pelea carga = traje base TODA la pelea), el
+`cosmetics` del `fight` llega tarde para la pelea en curso: la primera pelea de cada sesión salía siempre con trajes base.
+Por eso el servidor hace el mismo pedido ANTES:
+- **al empezar la sesión** (los 4 `ready`: sale el `start`), para la pelea `nextFight` (1);
+- **al cerrarse cada pelea** (`fightDone` n), para la n+1 (en una sala ranked del emparejador, no más allá de `maxFights`).
+Cada mensaje lleva además `"early":true` (mismo formato, mismos topes y trozos; `character` = el de la pelea anterior de
+ese slot, o `null` antes de la primera). Sin filtro por personaje (como C1), así que cada copia tiene lo que llevan los otros
+3 en TODOS sus personajes antes de que nadie elija, y lo baja mientras se perfora y se elige (los archivos cifrados quedan en
+su caché de disco para las sesiones siguientes).
+- Si ese manifiesto sigue fresco cuando sale el `fight` (`COSM_LIMITS.EARLY_FRESH_MS` = 6 min; las URLs viven 10), **el
+  `fight` no hace pedido** ni manda nada; si no (una selección larga), hace el suyo como en C1 (URLs nuevas).
+- Los topes son los mismos (1 pedido cada 20 s, 40 por sesión). Un pedido anticipado que el tope no deja, o que el backend no
+  contesta, **no manda nada** (ningún `none`): las copias se quedan con el manifiesto anterior de la sesión (o con nada) y el
+  `fight` prueba; un pedido anticipado fallido no frena 20 s al del `fight` (sí cuenta en los 40).
+- El juego (part T4): `none` con `why` `rate` o `unavailable` NO borra lo que ese slot llevaba según el manifiesto anterior
+  de la sesión (las claves no cambian y lo bajado está en la caché); `account` sí.
+- `COSM_EARLY=0` (variable del Worker) lo apaga: C1 tal cual.
+- Costo: pedidos al backend por sesión = peleas + 1 como mucho (el anticipado después de la última pelea, que no se usa si la
+  sesión se cierra enseguida), en lugar de peleas; mensajes entrantes +0; salientes +4..16 por copia con `caps` y por pedido.
+- Pruebas: `test/c1b.test.mjs` (8); las de C1 (`test/c1.test.mjs`) corren con `COSM_EARLY=0` (prueban el pedido del
+  `fight`). Tamaños medidos ahí: el manifiesto más denso (64 ítems, listas de 20 personajes) = 2 mensajes, el peor de 3.480
+  tokens / 32.426 bytes (el lector del juego, `net_relay4.c` `JTOKS`, ahora 4.096); un vestuario completo con URLs de R2 =
+  402 tokens / 8.278 bytes.
+
 ### `zeni` (servidor → juego, uno por pelea)
 Cuando la cola de informes entrega `/tagteam/ingest/match` y la respuesta trae `zeni[]` (TAGTEAM_API.md secciones 2 y 7),
 cada copia con `caps` `zeni`, **conectada y que no se fue**, recibe SOLO su entrada:
@@ -442,8 +467,8 @@ cada copia con `caps` `zeni`, **conectada y que no se fue**, recibe SOLO su entr
 
 ### Decisiones y huecos del contrato (sección 8 de TAGTEAM_API.md)
 - **Un pedido por pelea, no dos.** El contrato propone pedir al armar la sesión y otra vez al cerrar la selección (con
-  `characters`). El Worker pide una sola vez por pelea, en el `fight`: 1 subpedido por pelea, y las URLs (10 min) recién
-  firmadas cuando empieza la pelea.
+  `characters`). El Worker pide una sola vez por pelea: desde C1b, ANTES de su selección (al empezar la sesión / al cerrarse
+  la pelea anterior) y, solo si ese ya no está fresco, en el `fight` (ver "`cosmetics` ANTES del cierre de la selección").
 - **Formas (transformaciones, fusión) y `characters`.** Filtrar con `characters` = solo el personaje elegido perdería las
   skins y accesorios de sus formas (cada forma es otro id con su propio modelo). El contrato no permite pedir "el
   personaje y sus formas": el backend no tiene la tabla de formas, y `characters` admite como mucho 12 entradas (4

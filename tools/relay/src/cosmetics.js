@@ -16,6 +16,8 @@ export const COSM_LIMITS = Object.freeze({
     FILES_PER_ITEM: 2,            // main + damaged
     MIN_INTERVAL_MS: 20_000,      // at most one backend call per 20 s per session ...
     PER_SESSION: 40,              // ... and 40 per session (a session lives 4 h at most)
+    EARLY_FRESH_MS: 6 * 60_000,   // (C1b) a manifest sent before the selection closed is still fresh at the fight's start for
+                                  // this long (its addresses live 10 min): the fight then makes no call of its own
 });
 
 // An item id: 24 hex digits, or (a wrist PAIR, TAGTEAM_API.md section 8 "Par de muñecas") the pair's id with ":L" (its left
@@ -158,9 +160,10 @@ function orderedIds(entry, character) {
 // files (URL, key, iv, hashes). Each message is at most COSM_LIMITS.MSG_MAX_BYTES and self-contained (its "chars" only
 // point at its own "items"); a slot that does not fit in one goes in several ("chunk" 1..k of "chunks"), the character of
 // this fight first. Beyond COSM_LIMITS.ITEMS_PER_SLOT items or COSM_LIMITS.CHUNKS_PER_SLOT messages: "partial":true.
-export function peerMessages(n, slot, entry, expiresAt, character) {
-    if (!entry || !entry.ok) return [{ t: "cosmetics", n, slot, state: "none", why: entry?.why ?? "account" }];
-    const base = { t: "cosmetics", n, slot, state: "ok", character: isInt(character, 0, 160) ? character : null, expiresAt, chars: {}, items: {} };
+export function peerMessages(n, slot, entry, expiresAt, character, early = false) {
+    const e = early ? { early: true } : {}; // (C1b) sent before the selection closes (session start / after a fight)
+    if (!entry || !entry.ok) return [{ t: "cosmetics", n, slot, ...e, state: "none", why: entry?.why ?? "account" }];
+    const base = { t: "cosmetics", n, slot, ...e, state: "ok", character: isInt(character, 0, 160) ? character : null, expiresAt, chars: {}, items: {} };
     const all = orderedIds(entry, character);
     const ids = all.slice(0, COSM_LIMITS.ITEMS_PER_SLOT);
     let partial = ids.length < all.length;
@@ -200,14 +203,15 @@ function build(base, entry, keep) {
 
 // The "cosmetics" message a copy gets about ITSELF: what the server lets the others see of it, by id, version and hash
 // (no URL and no key: its own files come from GET /tagteam/me/cosmetics, contract section 8 point 2).
-export function selfMessage(n, slot, entry) {
-    if (!entry || !entry.ok) return { t: "cosmetics", n, slot, self: true, state: "none", why: entry?.why ?? "account" };
+export function selfMessage(n, slot, entry, early = false) {
+    const e = early ? { early: true } : {};
+    if (!entry || !entry.ok) return { t: "cosmetics", n, slot, self: true, ...e, state: "none", why: entry?.why ?? "account" };
     const items = {};
     for (const [id, it] of [...entry.items.entries()].slice(0, COSM_LIMITS.ITEMS_PER_SLOT)) { // ~250 bytes each: one message
         items[id] = { itemId: it.itemId, slug: it.slug, type: it.type, version: it.version, available: it.available, files: it.files.map((f) => ({ role: f.role, sha256: f.sha256, size: f.size })) };
     }
     const chars = build({}, { chars: entry.chars, items: entry.items }, new Set(Object.keys(items))).chars;
-    return { t: "cosmetics", n, slot, self: true, state: "ok", chars, items };
+    return { t: "cosmetics", n, slot, self: true, ...e, state: "ok", chars, items };
 }
 
 // The "zeni" message for ONE account out of the match ingest's answer (TAGTEAM_API.md section 7): only that account's

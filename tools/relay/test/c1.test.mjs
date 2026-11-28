@@ -6,6 +6,9 @@ import { setup, FAKE } from "./fakes.mjs";
 import { COSM_LIMITS, cleanItem, parseCaps, peerMessages, readSession, zeniMessage } from "../src/cosmetics.js";
 
 const CAPS = ["cosmetics", "zeni"];
+// (part C1b) these tests are about the fight's own call (C1): the early manifest (before the selection) is off here;
+// test/c1b.test.mjs tests it
+const C1 = { COSM_EARLY: "0" };
 const accOf = (h, i) => h.be.accounts.get(`token-player-${i}-xxxxxxxx`).accountId;
 const fight = (n = 1) => ({ t: "fight", n, map: 3, players: [0, 1, 2, 3].map((s) => ({ slot: s, team: s < 2 ? 0 : 1, character: 5 + s })) });
 const result = (n, winnerTeam = 0) => ({
@@ -52,7 +55,7 @@ function wardrobe(h) {
 }
 
 test("C1 cosmetics: one backend call per fight with the 4 accounts (all their characters); each copy gets the other 3 with files, itself by hash only", async () => {
-    const h = setup();
+    const h = setup(C1);
     wardrobe(h);
     const ws = await fourWith(h);
     assert.equal(h.be.cosmCalls.length, 0, "nothing at start: the characters are not known yet");
@@ -93,7 +96,7 @@ test("C1 cosmetics: one backend call per fight with the 4 accounts (all their ch
 });
 
 test("C1 cosmetics: four accounts without cosmetics -> 'ok' with nothing; a copy without the capability gets nothing new", async () => {
-    const h = setup();
+    const h = setup(C1);
     h.be.cosm = (body) => ({ expiresAt: "2026-11-25T21:10:00.000Z", accounts: body.accountIds.map((a) => ({ accountId: a, ok: true, chars: {} })), items: {} });
     const ws = await fourWith(h, [CAPS, null, CAPS, ["zeni"]]);
     const before = ws[1].sent.length;
@@ -110,7 +113,7 @@ test("C1 cosmetics: four accounts without cosmetics -> 'ok' with nothing; a copy
 });
 
 test("C1 cosmetics: no copy with the capability (today's game) -> the backend is never called", async () => {
-    const h = setup();
+    const h = setup(C1);
     wardrobe(h);
     const ws = await fourWith(h, [null, null, null, null]);
     await h.msg(ws[0], fight(1));
@@ -125,7 +128,7 @@ test("C1 cosmetics: backend down / 500 / slow -> one retry at most, then 'none' 
         ["404 (backend without the route)", (b) => { b.cosmFail = [404]; }, 1],
         ["401 (key)", (b) => { b.cosmFail = [401]; }, 1],
     ]) {
-        const h = setup();
+        const h = setup(C1);
         wardrobe(h);
         prep(h.be);
         const ws = await fourWith(h);
@@ -139,7 +142,7 @@ test("C1 cosmetics: backend down / 500 / slow -> one retry at most, then 'none' 
         assert.equal(ws[0].last("fightDone").status, "ok", name);
     }
     // 500 then fine: the retry gets it
-    const h = setup();
+    const h = setup(C1);
     wardrobe(h);
     h.be.cosmFail = [503];
     const ws = await fourWith(h);
@@ -147,7 +150,7 @@ test("C1 cosmetics: backend down / 500 / slow -> one retry at most, then 'none' 
     assert.equal(h.be.cosmCalls.length, 2);
     assert.equal(ws[1].all("cosmetics").find((m) => m.slot === 0).state, "ok");
     // slow: the call is cut by the timeout (here 30 ms) and tried once more
-    const h2 = setup({ __testCosmTimeoutMs: 30 });
+    const h2 = setup({ ...C1, __testCosmTimeoutMs: 30 });
     wardrobe(h2);
     h2.be.cosmHang = new Promise(() => {});
     const ws2 = await fourWith(h2);
@@ -159,7 +162,7 @@ test("C1 cosmetics: backend down / 500 / slow -> one retry at most, then 'none' 
 });
 
 test("C1 cosmetics: a slow answer that arrives after the session closed or the fight changed is thrown away", async () => {
-    const h = setup();
+    const h = setup(C1);
     wardrobe(h);
     let release;
     h.be.cosmHang = new Promise((r) => { release = r; });
@@ -173,7 +176,7 @@ test("C1 cosmetics: a slow answer that arrives after the session closed or the f
 });
 
 test("C1 cosmetics: rate limit per session (one call per 20 s, 40 per session) and guests never call", async () => {
-    const h = setup();
+    const h = setup(C1);
     wardrobe(h);
     const ws = await fourWith(h);
     await h.msg(ws[0], fight(1));
@@ -185,7 +188,7 @@ test("C1 cosmetics: rate limit per session (one call per 20 s, 40 per session) a
     h.c.t += COSM_LIMITS.MIN_INTERVAL_MS;
     await h.msg(ws[0], fight(3));
     assert.equal(h.be.cosmCalls.length, 2);
-    const g = setup({ DEV_ALLOW_GUESTS: "1", TAGTEAM_BACKEND_URL: "" });
+    const g = setup({ ...C1, DEV_ALLOW_GUESTS: "1", TAGTEAM_BACKEND_URL: "" });
     g.be.cosm = () => { throw new Error("must not be called"); };
     const gw = [await g.connect(true)];
     await g.msg(gw[0], { t: "hello", p: 1, token: "guest", game: { version: "0.1.0", fp: "ab".repeat(16) }, caps: CAPS });
@@ -202,7 +205,7 @@ test("C1 hello caps: optional; malformed -> bad_message; unknown names ignored",
     assert.equal(parseCaps("zeni"), null);
     assert.equal(parseCaps(new Array(9).fill("zeni")), null);
     assert.equal(parseCaps([1]), null);
-    const h = setup();
+    const h = setup(C1);
     const w0 = await h.connect(true);
     await h.msg(w0, { t: "hello", p: 1, token: "token-player-0-xxxxxxxx", game: { version: "0.1.0", fp: "ab".repeat(16) }, caps: "cosmetics" });
     assert.deepEqual(w0.last("error"), { t: "error", code: "bad_message", detail: "caps" });
@@ -256,7 +259,7 @@ test("C1 backend answer checked: foreign accounts, bad files, http URLs, extra f
 });
 
 test("C1 zeni: after the match ingest, each capable copy gets ITS OWN Zeni only; old copies and copies that left get nothing", async () => {
-    const h = setup();
+    const h = setup(C1);
     const ws = await fourWith(h, [CAPS, CAPS, null, CAPS]);
     h.be.matchAnswer = (body) => ({
         status: "applied", matchId: body.matchId, pointsApplied: false, skippedReason: "casual",
@@ -277,7 +280,7 @@ test("C1 zeni: after the match ingest, each capable copy gets ITS OWN Zeni only;
 });
 
 test("C1 zeni: casual (no Zeni) passes on what the backend says; no zeni[] (duplicate / older backend) -> nothing; a retried ingest still sends it once", async () => {
-    const h = setup();
+    const h = setup(C1);
     const ws = await fourWith(h);
     h.be.matchAnswer = (body) => ({ status: "applied", matchId: body.matchId, zeniApplied: false, zeni: body.players.map((p) => ({ accountId: p.accountId, delta: 0, capLost: 0, balanceAfter: null, breakdown: null })) });
     h.be.ingestFail = [503]; // the match ingest fails once: the outbox retries it
@@ -288,7 +291,7 @@ test("C1 zeni: casual (no Zeni) passes on what the backend says; no zeni[] (dupl
     await h.advance(10_000);
     assert.deepEqual(ws[2].last("zeni"), { t: "zeni", n: 1, applied: false, delta: 0, capLost: 0, balanceAfter: null, breakdown: null });
     assert.equal(ws[2].all("zeni").length, 1);
-    const h2 = setup();
+    const h2 = setup(C1);
     const w2 = await fourWith(h2);
     h2.be.matchAnswer = (body) => ({ status: "duplicate", matchId: body.matchId });
     await h2.msg(w2[0], fight(1));
@@ -298,7 +301,7 @@ test("C1 zeni: casual (no Zeni) passes on what the backend says; no zeni[] (dupl
 });
 
 test("C1 zeni: the session closed before the ingest was delivered -> nothing sent, nothing breaks", async () => {
-    const h = setup();
+    const h = setup(C1);
     const ws = await fourWith(h);
     h.be.matchAnswer = (body) => ({ status: "applied", zeniApplied: true, zeni: body.players.map((p) => ({ accountId: p.accountId, delta: 100, capLost: 0, balanceAfter: 100, breakdown: { base: 100 } })) });
     h.be.ingestFail = [503];
@@ -321,14 +324,14 @@ test("C1 zeni message: own entry only, checked shape", () => {
 });
 
 test("C1 DEV_LOBBY_RANKED: ranked only against a local http backend; ignored with an https backend", async () => {
-    const h = setup({ DEV_LOBBY_RANKED: "1" }); // https backend (as production)
+    const h = setup({ ...C1, DEV_LOBBY_RANKED: "1" }); // https backend (as production)
     const ws = await fourWith(h);
     await h.msg(ws[0], fight(1));
     for (let i = 0; i < 4; i++) await h.msg(ws[i], result(1));
     await h.advance(1000);
     assert.equal(h.be.ingest.find((x) => x.path === "/tagteam/ingest/match").body.mode, "casual");
     const local = "http://127.0.0.1:3999";
-    const h2 = setup({ DEV_LOBBY_RANKED: "1", TAGTEAM_BACKEND_URL: local });
+    const h2 = setup({ ...C1, DEV_LOBBY_RANKED: "1", TAGTEAM_BACKEND_URL: local });
     const f = h2.be.fetch;
     h2.env.__testFetch = (u, i) => f(String(u).replace(local, FAKE.BACKEND), i);
     h2.m = h2.rehydrate();
@@ -342,7 +345,7 @@ test("C1 DEV_LOBBY_RANKED: ranked only against a local http backend; ignored wit
 });
 
 test("C1 cosmetics: the forms of the chosen character (other character ids) come too, the fight's character first", async () => {
-    const h = setup();
+    const h = setup(C1);
     // slot 0 plays character 5 (Goku End SSJ2) and wears a hat there, glasses on character 6 (SSJ3, a form), a skin on 3
     h.be.cosm = (body) => ({
         expiresAt: "2026-11-25T21:10:00.000Z",

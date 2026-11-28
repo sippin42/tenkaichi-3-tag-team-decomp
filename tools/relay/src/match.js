@@ -242,24 +242,29 @@ export class Match {
 
         if (m.t === "hello") return this.onHello(ws, m);
         if (!(a.slot >= 0)) return this.fail(ws, "hello_first");
+        let out;
         switch (m.t) {
-            case "ready": return this.onReady(ws, a.slot, m);
-            case "links": return this.onLinks(ws, a.slot, m);
-            case "fight": return this.onFight(ws, a.slot, m);
-            case "result": return this.onResult(ws, a.slot, m);
-            case "leave": return this.onLeave(ws, a.slot, m);
-            case "close": return this.onClose(ws, a.slot);
-            case "turn": return this.onTurn(ws, a.slot);
-            case "abort": return this.onAbort(ws, a.slot, m);
+            case "ready": out = await this.onReady(ws, a.slot, m); break;
+            case "links": out = await this.onLinks(ws, a.slot, m); break;
+            case "fight": out = await this.onFight(ws, a.slot, m); break;
+            case "result": out = await this.onResult(ws, a.slot, m); break;
+            case "leave": out = await this.onLeave(ws, a.slot, m); break;
+            case "close": out = await this.onClose(ws, a.slot); break;
+            case "turn": out = await this.onTurn(ws, a.slot); break;
+            case "abort": out = await this.onAbort(ws, a.slot, m); break;
             default: return this.send(ws, { t: "error", code: "unknown_type", type: m.t.slice(0, 16) });
         }
+        await this.flushEarlyCosmetics(); // (C1b) the session began / a fight closed: the next fight's manifest now
+        return out;
     }
 
     async webSocketClose(ws, code, reason) {
         await this.onDrop(ws);
+        await this.flushEarlyCosmetics(); // (C1b: a drop may close a fight)
     }
     async webSocketError(ws) {
         await this.onDrop(ws);
+        await this.flushEarlyCosmetics();
     }
 
     // ---------- hello: identity, version, disc, slot ----------
@@ -526,6 +531,7 @@ export class Match {
                     for (const [x, y] of PAIRS) s.links[linkKey(x, y)] = this.planLink(x, y);
                     await this.save();
                     for (let k = 0; k < 4; k++) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
+                    this.askEarlyCosmetics(s.nextFight); // (C1b) sent after this handler, outside the lock
                 } else {
                     await this.save();
                     this.broadcast({ t: "roster", players: this.roster() });
@@ -679,26 +685,57 @@ export class Match {
         if (begun) await this.sendCosmetics(m.n);
     }
 
+    // ---------- (part C1b) the manifest BEFORE the selection closes ----------
+    // The fight's own call (C1, onFight) comes with the fight already begun, so with the owner's rule 489-3 (a rival's skin
+    // that is not there when the fight loads is the base costume for the WHOLE fight) the first fight of every session
+    // would show the base costumes. So the same call is made earlier: when the session starts (the 4 copies then punch,
+    // meet and go to the character selection) and when a fight closes (for the next one's selection), with "early":true
+    // in each message. Nothing is filtered by character (C1: the forms are other ids), so the copies have everything the
+    // other players wear before anyone has picked: each copy downloads it during the punching and the selection (the
+    // encrypted files stay in its disk cache for the next sessions). If that manifest is still fresh when the fight starts
+    // (COSM_LIMITS.EARLY_FRESH_MS, its addresses live 10 min), the fight makes no call; otherwise (a long selection) it
+    // makes its own as before. Same caps (one call per 20 s, 40 a session): a call the cap refuses before the selection is
+    // simply not made (no "none" message), the fight tries again. COSM_EARLY=0 turns this off (C1 as it was).
+    // Backend calls a session: today fights + 1 at most (the early one after the last fight, unused when the session
+    // closes right after), instead of fights; incoming messages: +0.
+    askEarlyCosmetics(n) {
+        if (this.env.COSM_EARLY === "0" || this.env.COSM_EARLY === 0) return;
+        this.earlyQ = n;
+    }
+    async flushEarlyCosmetics() {
+        const n = this.earlyQ;
+        this.earlyQ = null;
+        if (n) await this.sendCosmetics(n, true);
+    }
+
     // ---------- cosmetics of the fight (part C1, TAGTEAM_API.md section 8) ----------
     // Once per fight, when slot 0 tells it: one call to the backend with the 4 accounts (all their characters: the forms
     // of the chosen one too); each capable copy gets "cosmetics" message(s) per slot: the other 3 with what it takes to
     // download and check their files, its own by id and hash only. The answer holds file keys: it is never stored
     // (neither in storage nor in a log), only passed on. A backend that fails or is slow (5 s, one retry) means base
     // costumes ("state":"none","why":"unavailable"); the fight never waits for it.
-    async sendCosmetics(n) {
+    async sendCosmetics(n, early = false) {
         const plan = await this.withLock(async () => {
             await this.load();
             const s = this.s;
-            if (!s || s.phase !== "started" || !s.fight || s.fight.n !== n || s.guests) return null;
+            if (!s || s.phase !== "started" || s.guests) return null;
+            if (early) {
+                // (C1b) before fight n's selection closes: no fight running, n the next one (and within a ranked room's cap)
+                if (s.nextFight !== n || (s.fight && !s.fight.done) || (s.mm?.mode === "ranked" && n > s.mm.maxFights)) return null;
+            } else if (!s.fight || s.fight.n !== n) return null;
             if (!s.players.some((p) => p && !p.left && p.caps?.includes(CAPS.COSMETICS))) return null; // nobody can use it: no call
-            const accounts = s.players.map((p) => p?.accountId ?? null);
-            if (!this.reporting() || accounts.some((a) => !a)) return { accounts, why: "unavailable" };
             const now = this.now(), c = s.cosm ?? { calls: 0, last: 0 };
-            if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return { accounts, why: "rate" };
-            s.cosm = { calls: c.calls + 1, last: now };
+            // (C1b) the fight's call is not needed when this fight's early manifest went out a moment ago
+            if (!early && c.earlyN === n && c.earlyOk && now - c.earlyAt < COSM_LIMITS.EARLY_FRESH_MS) return null;
+            const accounts = s.players.map((p) => p?.accountId ?? null);
+            if (!this.reporting() || accounts.some((a) => !a)) return early ? null : { accounts, why: "unavailable" };
+            if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return early ? null : { accounts, why: "rate" };
+            s.cosm = { ...c, calls: c.calls + 1, last: now, ...(early ? { earlyN: n, earlyAt: now, earlyOk: false } : {}) };
             await this.save();
-            const chosen = [0, 1, 2, 3].map((k) => s.fight.players.find((p) => p.slot === k)?.character ?? null);
-            return { accounts, chosen };
+            // the slot's character: this fight's, or (early) the last fight's, a first guess of what it will pick again
+            const pl = early ? s.lastFightPlayers ?? null : s.fight.players;
+            const chosen = [0, 1, 2, 3].map((k) => pl?.find((p) => p.slot === k)?.character ?? null);
+            return { accounts, chosen, prevLast: c.last };
         });
         if (!plan) return;
         let answer = null;
@@ -712,7 +749,19 @@ export class Match {
         await this.withLock(async () => {
             await this.load();
             const s = this.s;
-            if (!s || s.phase !== "started" || !s.fight || s.fight.n !== n) return; // closed, or the next fight, meanwhile
+            if (!s || s.phase !== "started") return; // closed meanwhile
+            if (early ? s.nextFight !== n && !(s.fight && s.fight.n === n) : !s.fight || s.fight.n !== n) return; // another fight meanwhile
+            if (early && !answer) {
+                // (C1b) no manifest before the selection: nothing is sent (no "none" now) and the fight's own call may go at once
+                // (this failed call does not hold it back 20 s; it still counts in the 40 of the session)
+                s.cosm = { ...(s.cosm ?? {}), last: plan.prevLast ?? 0 };
+                await this.save();
+                return;
+            }
+            if (early) {
+                s.cosm = { ...(s.cosm ?? {}), earlyOk: true };
+                await this.save();
+            }
             const per = answer ? readSession(answer, plan.accounts) : null;
             const expiresAt = answer ? expiresOf(answer) : null;
             answer = null;
@@ -720,12 +769,12 @@ export class Match {
                 if (!per || !a || s.players[k]?.accountId !== a) return { ok: false, why: plan.why ?? "unavailable" };
                 return per.get(a.toLowerCase()) ?? { ok: false };
             });
-            const peerMsgs = entries.map((e, k) => peerMessages(n, k, e, expiresAt, plan.chosen?.[k])); // the same for the 3 others
+            const peerMsgs = entries.map((e, k) => peerMessages(n, k, e, expiresAt, plan.chosen?.[k], early)); // the same for the 3 others
             for (let me = 0; me < 4; me++) {
                 const p = s.players[me];
                 if (!p || p.left || !p.caps?.includes(CAPS.COSMETICS)) continue;
                 for (let k = 0; k < 4; k++) {
-                    if (k === me) this.sendSlot(me, selfMessage(n, k, entries[k]));
+                    if (k === me) this.sendSlot(me, selfMessage(n, k, entries[k], early));
                     else for (const msg of peerMsgs[k]) this.sendSlot(me, msg);
                 }
             }
@@ -788,6 +837,8 @@ export class Match {
         if (!f || f.done) return;
         f.done = true;
         s.nextFight = f.n + 1;
+        s.lastFightPlayers = f.players;
+        this.askEarlyCosmetics(s.nextFight); // (C1b) the next fight's manifest, before its selection closes
         const reps = Object.entries(f.results).map(([k, x]) => ({ slot: Number(k), ...x }));
         const verdict = s.mm ? judgeMm(reps, s.mm.teams, s.players.map((p) => Boolean(p?.left))) : judge(reps);
         const mid = this.matchId(f.n);
@@ -1173,6 +1224,7 @@ export class Match {
             await this.save();
         });
         if (this.s?.obNext && this.s.obNext <= this.now()) await this.flushOutbox(); // outside the lock (see there)
+        await this.flushEarlyCosmetics(); // (C1b: the 60 s wait may close a fight)
         await this.armAlarm();
     }
 }
