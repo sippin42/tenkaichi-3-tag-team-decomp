@@ -613,7 +613,7 @@ static void Psh_DrawView(void) {
     } else {
         Psh_PartName(x.part, t, 80);
         Ps_Text(vx + 16.0f, 120.0f, t, 0.5f, 180.0f, 0);
-        Ps_Copy(t, "On", 80);
+        Ps_Copy(t, "Equipped on", 80); /* (a line of its own: the short On of Quick Match and the Tag Team menu is translated Yes) */
         Ps_Cat(t, " ", 80);
         Psh_Chara(sViewChara, u, 80);
         Ps_Cat(t, u, 80);

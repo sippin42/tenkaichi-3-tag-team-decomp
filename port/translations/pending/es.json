@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 504,
+  "labels_count": 505,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -2106,6 +2106,11 @@
       "original": "Skin of",
       "text": "Skin de",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
+    },
+    "tbo/2dde9379": {
+      "original": "Equipped on",
+      "text": "Equipado en",
+      "note": "the online menu's shop: the item view, the character the accessory is shown on (\"Equipped on Goku\")"
     },
     "tbo/e1895ae7": {
       "original": "In the shop",
