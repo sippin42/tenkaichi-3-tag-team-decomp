@@ -34,6 +34,7 @@ typedef struct {
     int pvAuth;                  /* the inventory's own route needs the token */
     int pvState;                 /* 0 not asked, 1 wanted, 2 asked of the network, 3 a card, 4 failed */
     int pvCall, pvTries;
+    int pvNet;                   /* (part shopfix) wanted and not on the disk (checked this frame): may be asked of the network */
     uint64_t pvWant, pvRetryAt;  /* the last frame it was wanted; when a failed one may be tried again */
 } Thing;
 
@@ -78,7 +79,7 @@ static struct {
     int64_t seasonEnds, serverAt;  /* the server's time (seconds) of the shop's answer */
     uint64_t serverAtTicks;        /* SDL_GetTicks of that answer */
     int zeniValid, zeni;
-    uint64_t frame, lastNetPreview;
+    uint64_t frame;
     /* a purchase */
     PortShopBuy buy;
     int buyCall;
@@ -530,8 +531,8 @@ static void take_shop(const JsonDoc *d) {
             x->n++;
         }
     }
-    fprintf(stderr, "bt3: shop: the shop: season %d, %d entries, %d bundles, balance %d%s\n", S.season, sEn, sBn, S.hasBalance ? S.balance : -1,
-            S.dev ? ", developer account" : "");
+    fprintf(stderr, "bt3: shop: the shop: season %d, %d entries, %d bundles, balance %d%s (at %llu ms)\n", S.season, sEn, sBn, S.hasBalance ? S.balance : -1,
+            S.dev ? ", developer account" : "", (unsigned long long)SDL_GetTicks());
 }
 
 /* ------------------------------------------------------------------------------------------------- the inventory */
@@ -623,9 +624,54 @@ static void take_loadout(const JsonDoc *d) {
 }
 
 /* ------------------------------------------------------------------------------------------------- the pictures */
+/* (part shopfix, owner's option (a)) The pace of the pictures asked of the network: the visible page's at once (a burst
+   of up to PV_BURST first tries), then one a second (PV_REFILL_MS); a retry of a failed one keeps the old slow pace
+   (one each PV_SLOW_MS, 2 at a time). NEVER more than PV_MAX_MIN requests in any 60 s (the backend's limit on the public
+   route is 60 a minute per address): every request really sent counts (NetHttp's own retries too: a running call
+   reserves its worst case, PV_ATTEMPTS_MAX), and a failure stops new ones for a while (2 s doubling to 60 s, or the
+   server's Retry-After). Outside S: a sign-out (forget) does not reset the window. The disk cache has no limit. */
+#define PV_BURST 8
+#define PV_REFILL_MS 1000u
+#define PV_SLOW_MS 1500u
+#define PV_MAX_MIN 40
+#define PV_WINDOW_MS 60000u
+#define PV_ATTEMPTS_MAX 4 /* one + two 429 tries + one 401 renewal (no waiting for a sleeping service: wakeBudgetMs -1) */
+static struct {
+    uint64_t sent[64]; /* when each of the last requests was sent (a ring) */
+    int at, init;
+    int64_t tokens;    /* the burst's tokens x 1000 */
+    uint64_t tokensAt, holdUntil, lastSlow;
+    int backoffMs;
+} sPv;
+
+static void pv_count(uint64_t now, int n) {
+    while (n-- > 0) {
+        sPv.sent[sPv.at] = now;
+        sPv.at = (sPv.at + 1) % 64;
+    }
+}
+
+static int pv_in_window(uint64_t now) {
+    int i, n = 0;
+    for (i = 0; i < 64; i++) {
+        n += sPv.sent[i] != 0 && sPv.sent[i] + PV_WINDOW_MS > now;
+    }
+    return n;
+}
+
 static void preview_step(void) {
-    int i, inflight = 0, best = -1, local = 0;
+    int i, inflight = 0, best = -1, local = 0, slow;
     uint64_t now = SDL_GetTicks();
+    if (!sPv.init) {
+        sPv.init = 1;
+        sPv.tokens = PV_BURST * 1000;
+        sPv.tokensAt = now;
+    }
+    sPv.tokens += (int64_t)(now - sPv.tokensAt) * 1000 / PV_REFILL_MS;
+    sPv.tokensAt = now;
+    if (sPv.tokens > PV_BURST * 1000) {
+        sPv.tokens = PV_BURST * 1000;
+    }
     for (i = 0; i < sTn; i++) {
         Thing *t = &sT[i];
         if (t->pvState == 2) {
@@ -634,13 +680,21 @@ static void preview_step(void) {
             if (NetHttp_Take(t->pvCall, &r)) {
                 char why[96];
                 t->pvCall = 0;
+                pv_count(now, r.attempts - 1); /* (the submit counted one) */
                 if (r.error == NETHTTP_OK && r.status == 200 && r.body != NULL && PortCard_Put(t->pvSha, r.body, r.len, why, sizeof(why)) >= 0) {
                     OCache_Put(OCACHE_PICTURE, t->pvSha, r.body, r.len);
                     t->pvState = 3;
+                    sPv.backoffMs = 0;
+                    fprintf(stderr, "bt3: shop: preview %.8s: in at %llu ms (%d requests in the last 60 s)\n", t->pvSha, (unsigned long long)now,
+                            pv_in_window(now));
                 } else {
                     t->pvState = 4;
                     t->pvRetryAt = now + (t->pvTries < 3 ? 20000u : 600000u);
-                    fprintf(stderr, "bt3: shop: preview %.8s: status %d %s\n", t->pvSha, r.status, r.why);
+                    sPv.backoffMs = sPv.backoffMs < 2000 ? 2000 : sPv.backoffMs >= 30000 ? 60000 : sPv.backoffMs * 2;
+                    sPv.holdUntil = now + (uint64_t)(r.retryAfterSec * 1000 > sPv.backoffMs ? r.retryAfterSec * 1000 : sPv.backoffMs);
+                    sPv.tokens = 0;
+                    fprintf(stderr, "bt3: shop: preview %.8s: status %d %s (no new picture for %d ms)\n", t->pvSha, r.status, r.why,
+                            (int)(sPv.holdUntil - now));
                 }
                 NetHttp_ResultFree(&r);
             } else {
@@ -664,15 +718,28 @@ static void preview_step(void) {
                 OCache_FreeData(data, len);
                 continue;
             }
-            if (best < 0 || t->pvWant > sT[best].pvWant) {
+            t->pvNet = local < 4 || !OCache_Has(OCACHE_PICTURE, t->pvSha); /* (on the disk but not read this frame: the next) */
+        }
+    }
+    for (;;) { /* as many as the pace lets go now (the visible page's burst in one frame) */
+        Thing *t;
+        NetHttpCall c;
+        char why[96], label[24];
+        best = -1;
+        for (i = 0; i < sTn; i++) {
+            Thing *u = &sT[i];
+            /* the newest wanted; among those, a first try before a retry */
+            if (u->pvState == 1 && u->pvNet && u->pvWant + 2 >= S.frame &&
+                (best < 0 || u->pvWant > sT[best].pvWant || (u->pvWant == sT[best].pvWant && u->pvTries == 0 && sT[best].pvTries > 0))) {
                 best = i;
             }
         }
-    }
-    if (best >= 0 && inflight < 2 && now >= S.lastNetPreview + 1500u) {
-        Thing *t = &sT[best];
-        NetHttpCall c;
-        char why[96], label[24];
+        slow = best >= 0 && sT[best].pvTries > 0;
+        if (best < 0 || now < sPv.holdUntil || pv_in_window(now) + inflight * (PV_ATTEMPTS_MAX - 1) + PV_ATTEMPTS_MAX > PV_MAX_MIN ||
+            !(slow ? inflight < 2 && now >= sPv.lastSlow + PV_SLOW_MS : inflight < PV_BURST && sPv.tokens >= 1000)) {
+            break;
+        }
+        t = &sT[best];
         memset(&c, 0, sizeof(c));
         SDL_snprintf(label, sizeof(label), "preview %.8s", t->pvSha);
         c.kind = NET_HTTP_API;
@@ -681,11 +748,21 @@ static void preview_step(void) {
         c.auth = t->pvAuth;
         c.idempotent = 1;
         c.maxBytes = TBO_CARD_PNG_MAX;
-        c.wakeBudgetMs = 30000;
+        c.wakeBudgetMs = -1; /* (a sleeping service is waited for by the shop's own list, not by 8 pictures) */
         c.label = label;
         t->pvCall = NetHttp_Submit(&c, why, sizeof(why));
         t->pvTries++;
-        S.lastNetPreview = now;
+        if (slow) {
+            sPv.lastSlow = now;
+        } else {
+            sPv.tokens -= 1000;
+        }
+        if (t->pvCall != 0) {
+            inflight++;
+            pv_count(now, 1);
+            fprintf(stderr, "bt3: shop: preview %.8s: asked at %llu ms (%s, %d requests in the last 60 s)\n", t->pvSha, (unsigned long long)now,
+                    slow ? "a retry" : "first try", pv_in_window(now));
+        }
         t->pvState = t->pvCall != 0 ? 2 : 4;
         t->pvRetryAt = now + 20000u;
     }
