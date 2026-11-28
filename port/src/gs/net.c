@@ -2562,11 +2562,14 @@ int Port_NetMeshTestLine(int to, const void *buf, int n, const struct sockaddr_i
      bits 20..23 the cap of fights of the match (0 = none): the matchmaker's "start" mm.maxFights (Relay4_MaxFights: ranked
      only, the field absent in quick = no cap); without a word of the Worker, BT3_MAX_FIGHTS=<n> (testing); else 3 when
      BT3_NET_RANKED=1 (the cap of part 237), else none. All of it slot 0's word: the same on every copy. */
-/* (part R4) The 45 s clock in the matchmaker's sessions (the online menu's Quick Match / Ranked): on in quick. In RANKED it
-   stays off until part R5: when it runs out every copy leaves the select at the same blank (Port_NetSessionClose), and the
-   Worker takes the first "leave" it gets as that player's "select_back": -40 for whoever's message came first, not for
-   the player who did not choose. R5 sends "abort {slot: the one who did not choose}" first; then this becomes 1. */
-#define MM_CLOCK_RANKED 0
+/* (part R4) The 45 s clock in the matchmaker's sessions (the online menu's Quick Match / Ranked): on in quick. (part fix11)
+   On in RANKED too (the owner, 2026-11-28: "para ranked no está apareciendo el timer del límite para seleccionar, también
+   debe estar"): the same clock and the same end (every copy leaves the select at the same blank, Port_NetSessionClose, and
+   goes back to the online menu). NOT done here (part R5, with the -40): the Worker (tools/relay/src/match.js markLeft)
+   still takes the FIRST "leave" it gets in the select of fight 1 as that player's "select_back": in ranked -40 to
+   whoever's message came first (not to the player who did not choose), and that one is not put back in the queue. R5
+   sends "abort {slot: the one who did not choose, reason: select_timeout}" first (the Worker already takes it). */
+#define MM_CLOCK_RANKED 1
 #define SESSCFG_MARK 0xA7000000u
 #define SESSCFG_DEFAULT (SESSCFG_MARK | 1u | 2u | 4u | 0u << 4 | 64u | 128u | 2u << 8)
 static uint32_t sSessCfg = SESSCFG_DEFAULT;
