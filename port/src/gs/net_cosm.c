@@ -171,8 +171,13 @@ static const char *envs(const char *n) {
 
 /* The backend is this machine's (tests). */
 static int backend_local(void) {
-    const char *b = envs("BT3_BACKEND_URL");
-    return b != NULL && (strncmp(b, "http://127.0.0.1:", 17) == 0 || strncmp(b, "http://localhost:", 17) == 0);
+    const char *b = envs("BT3_BACKEND_URL"), *p;
+    if (b == NULL || (strncmp(b, "http://127.0.0.1:", 17) != 0 && strncmp(b, "http://localhost:", 17) != 0)) {
+        return 0;
+    }
+    for (p = b + 17; *p >= '0' && *p <= '9'; p++) {
+    }
+    return p > b + 17 && (*p == '\0' || (*p == '/' && p[1] == '\0')); /* (only a port: "127.0.0.1:8931.evil.invalid" is not local) */
 }
 
 static void lock(void) { SDL_LockMutex(C.m); }
