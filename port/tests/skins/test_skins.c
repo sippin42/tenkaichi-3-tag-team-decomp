@@ -16,6 +16,8 @@
 #include "../../src/plat_skin.c"
 
 unsigned gPortVBlanks;
+void Port_Cosm_FightBegin(void) {} /* (part T3: the cosmetics manager's hooks, gs/net_cosm.c; nothing here) */
+void Port_Cosm_FightEnd(void) {}
 static const char *gData;
 static int gFail;
 

@@ -32,3 +32,5 @@ int main(int argc, char **argv) {
 /* (plat_skin.c's own reads, for Port_Skin_Check: not used by the tool) */
 long Port_GameFileSize(int id) { char r[32]; snprintf(r, sizeof(r), "pzs3us1/%05d.bin", id - 1); return Port_FileSize(r); }
 int Port_GameFileReadAt(int id, long offset, void *buf, int bytes) { char r[32]; snprintf(r, sizeof(r), "pzs3us1/%05d.bin", id - 1); return (int)Port_FileReadAt(r, offset, buf, (size_t)bytes); }
+void Port_Cosm_FightBegin(void) {} /* (part T3: the cosmetics manager's hooks in plat_skin.c, gs/net_cosm.c; not used by the tool) */
+void Port_Cosm_FightEnd(void) {}

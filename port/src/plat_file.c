@@ -89,6 +89,12 @@ static void game_rel(int id, char *rel, size_t n) {
     snprintf(rel, n, "%s/%05d.bin", sPartDir[pt], fl);
 }
 
+/* (part T3) 1 once the game has named its partitions (a model file can be read by number): the cosmetics manager's
+   thread (gs/net_cosm.c) checks a skin against the game's file only then. Read only. */
+int Port_GameFilesNamed(void) {
+    return sPartDir[1][0] != '\0';
+}
+
 long Port_GameFileSize(int id) {
     char rel[128];
     game_rel(id, rel, sizeof(rel));

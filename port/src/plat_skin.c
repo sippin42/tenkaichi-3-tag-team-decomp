@@ -602,6 +602,12 @@ void Port_Skin_Freeze(void) {
         sEnvDone = 1;
         load_env();
     }
+    if (!sFrozen) {
+        /* (part T3) the cosmetics manager (gs/net_cosm.c) gives each fighter of an online session what it wears (the
+           skins it assigns here, its accessories to bt3_accessory.c, frozen with this table); nothing outside a session */
+        extern void Port_Cosm_FightBegin(void);
+        Port_Cosm_FightBegin();
+    }
     lock();
     was = sFrozen;
     if (!sFrozen) {
@@ -641,6 +647,10 @@ void Port_Skin_Thaw(void) {
     sActiveAny = 0;
     sOwner = -1;
     unlock();
+    {
+        extern void Port_Cosm_FightEnd(void); /* (part T3) gs/net_cosm.c: the accessories' table thawed too */
+        Port_Cosm_FightEnd();
+    }
 }
 
 int Port_Skin_Active(void) { return sFrozen && sActiveAny; }

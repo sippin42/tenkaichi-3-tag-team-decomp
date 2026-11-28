@@ -102,7 +102,9 @@ int Port_Cosm_PreviewError(char *out, int size); /* the last preview's error cod
 int Port_Cosm_CopyFile(const char *itemId, int damaged, void *out, int size);
 
 /* ---- the online session (gs/net_relay4.c, the WebSocket's thread) ---- */
-/* One "cosmetics" message of the meeting point about slot `slot` (its whole text; chunks are joined here). */
+/* One "cosmetics" message of the meeting point about slot `slot` (its whole text; chunks are joined here).
+   slot = PORT_COSM_SLOT_IN_TEXT: read it from the message (one the relay's own reader could not take whole). */
+enum { PORT_COSM_SLOT_IN_TEXT = 99 };
 void Port_Cosm_RelayItems(int slot, const char *json, int len);
 /* A new session begins / the session ended: the other players' manifests and their keys are forgotten. */
 void Port_Cosm_RelayReset(void);
