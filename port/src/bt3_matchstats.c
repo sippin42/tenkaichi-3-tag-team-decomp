@@ -53,7 +53,7 @@
  *   rm revives given to a teammate.
  *
  * Part M3 (decomp/tagteam_pc_port/TAGS_RECON.md "Parte M3"): three root arrays behind "p", one value per slot, still
- *   "v":2: rnd (Random character picked: 0, the session's select refuses Random), x1 (the last 1 vs 2 stretch:
+ *   "v":2: rnd (Random character picked: the online select's draw, part randsel), x1 (the last 1 vs 2 stretch:
  *   one_vs_two) and k0 (times the ki went from > 0 to 0: gauges). 2 vs 2 = 198 keys. fu measured: one fusion = 1, to the
  *   fighter that asked (action 0xF1 the dance OR 0xF2 Potara: one of the two per fusion), 0 to the merged teammate.
  *
@@ -153,6 +153,15 @@ static struct {
     int curHits;         /* (M2) the victim's combo hits on entry */
     MsFighter f[MS_FIGHTERS];
 } sMS;
+
+/* (part randsel) the root array "rnd": bit q = fighter q got its character by Random in the select of 4 (the online
+   select's draw, src/menu/menu_e_b.c TeamSel_PortParRandDraw). Set when the Tag Team select is left (game state there,
+   the same on the 4 copies); NOT cleared by a new fight: the rematches of the same select keep their characters. */
+static int sRndMask;
+
+void Bt3MatchStats_SetRandom(int mask) {
+    sRndMask = mask & 0x3F;
+}
 
 void Bt3MatchStats_Reset(void) {
     int serial = sMS.serial + 1, i;
@@ -676,9 +685,8 @@ int Bt3MatchStats_Json(char *out, int size) {
        "v":2 (the backend accepts only v 1 / 2 today, bto-back tt-game-stats.ts GAME_SUMMARY_VERSIONS; rnd / x1 are read at
        any v; k0 counts for the awards from v 2 since the rules v3, Bateria baja need 2: TAGS_RECON.md "Parte M3").
        2 vs 2: 195 + 3 = 198 keys (limit 200).
-       rnd: 1 = that slot picked the Random character. The select of the session of 4 refuses Random (menu_e_b.c, "Random /
-       custom: not in this select"), so it is 0 for every slot; x1: its last 1 vs 2 stretch (one_vs_two); k0: times its ki
-       went from > 0 to 0. */
+       rnd: 1 = that slot picked the Random character (part randsel: the online select's Random, sRndMask; 0 before, when
+       that select refused Random); x1: its last 1 vs 2 stretch (one_vs_two); k0: times its ki went from > 0 to 0. */
     {
         int last = -1, a;
         for (i = 0; i < MS_FIGHTERS; i++) {
@@ -688,7 +696,7 @@ int Bt3MatchStats_Json(char *out, int size) {
             at = put(out, at, size, a == 0 ? "],\"rnd\":[" : a == 1 ? "],\"x1\":[" : "],\"k0\":[", 0, 0);
             for (i = 0; i <= last; i++) {
                 const MsFighter *m = &sMS.f[i];
-                at = put(out, at, size, i ? ",%d" : "%d", a == 0 ? 0 : !m->seen ? 0 : a == 1 ? m->x1 : m->k0, 0);
+                at = put(out, at, size, i ? ",%d" : "%d", !m->seen ? 0 : a == 0 ? (sRndMask >> i) & 1 : a == 1 ? m->x1 : m->k0, 0);
             }
         }
     }

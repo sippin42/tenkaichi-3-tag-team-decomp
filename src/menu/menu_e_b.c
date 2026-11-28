@@ -645,8 +645,8 @@ static struct {
    q >> 1; 0 / 1 the leaders of team A / B, 2 / 3 their partners) has its own state and is driven only by its owner's pad
    (testing: pad q, i.e. controller q + 1; online the local player's slot by his pad, the 3 others from the network:
    TeamSel_PortParPad). Each slot: character grid -> form reel (if the cell has forms) -> Select Color -> confirmed
-   ("Ready"); no Normal / Custom plates and no Z Items (always the plain set), no Random / custom characters (refused:
-   Random would need a draw shared by the 4 PCs). The same person twice in a team is refused at every confirm (the
+   ("Ready"); no Normal / Custom plates and no Z Items (always the plain set), no custom characters (refused); Random
+   since part randsel (drawn with the map vote's result: TeamSel_PortParRandDraw). The same person twice in a team is refused at every confirm (the
    game's buzzer; the teammate's confirmed character dimmed on the reel): the first to confirm keeps it, and in one
    frame the leader is handled first (the user: the leader wins). Cancel undoes only that slot's last step (confirmed ->
    Select Color -> form reel -> grid; on the grid it does nothing). When the 4 are confirmed: the stage and the music, as
@@ -695,6 +695,7 @@ static struct {
     s32 panel[TEAMSEL_SIDES];     /* the side's Select Color panel is open for member panel - 1 (0 closed) */
     s32 vdir[TS_V1_QUADS];        /* (part 182) this frame's grid move of slot q: -1 up, 1 down, 0 none (the reel's way) */
     s32 trace, frame;             /* BT3_TRACE_SELPAR */
+    s32 rnd[TS_V1_QUADS];         /* (part randsel) slot q's character was drawn for its Random (TeamSel_PortParRandDraw) */
 } sTsPar;
 
 /* (part 285) THE MAP VOTE of the online session (ONLINE_DECISIONS.md "Fondo del selector online = mapa elegido; votación de
@@ -862,18 +863,84 @@ static s32 TeamSel_PortParCursor(s32 q) {
     }
 }
 
-/* May member `member` of side `side` confirm `chara`? Not Random / custom; not the same person as the teammate's
-   confirmed character. Also the reel's dimming (TeamSel_Draw). */
+/* May member `member` of side `side` confirm `chara`? Not custom; not the same person as the teammate's confirmed
+   character. Also the reel's dimming (TeamSel_Draw). (part randsel) Random may always be confirmed (its character is
+   drawn later, TeamSel_PortParRandDraw, under the same rule), and a teammate's Random still undrawn blocks nobody. */
 static s32 TeamSel_PortParFree(s32 side, s32 member, s32 chara) {
     s32 o = side + 2 * ((member & 1) ^ 1); /* (member: the side's cur, 0 or 1 in this select) */
 
-    if (chara == TS_RANDOM || chara == TS_CUSTOM) {
+    if (chara == TS_CUSTOM) {
         return 0;
     }
-    if (chara < 0 || chara > TS_RANDOM) {
+    if (chara < 0 || chara >= TS_RANDOM) {
         return 1;
     }
-    return !(sTsPar.st[o] == TS_PAR_DONE && ChrTbl_IsRelated(chara, TS_PAR_M(o).chara));
+    return !(sTsPar.st[o] == TS_PAR_DONE && TS_PAR_M(o).chara >= 0 && TS_PAR_M(o).chara < TS_RANDOM &&
+             ChrTbl_IsRelated(chara, TS_PAR_M(o).chara));
+}
+
+/* (part randsel; the owner, 2026-11-28) RANDOM IN THE ONLINE SELECT. A slot may confirm Random (grid -> its END online, or
+   confirmed in the local test: no form reel and no Select Color, the drawn character fights in its first costume). Its
+   character is DRAWN when the map vote's result is decided (TeamSel_PortMapTally; without the vote, the local test, when the
+   select is left), in a FIXED order: team A's leader (slot 0), its partner (2), team B's leader (1), its partner (3), so in
+   each team the leader before the partner. The draw is the game's own (the offline select's Random: a cell of the side's
+   grid, then one of its forms, with the game's generator Rand_Range, shared state: the same on the 4 copies, as the map
+   vote's ties) and it is drawn again while the character is the same person as the teammate's (ChrTbl_IsRelated: the
+   rule the select already uses for "the same person twice in a team"; the three ids it never relates, 0x4F / 0x6D / 0x80,
+   may be twice in a team, so they may also come out for both). With both Random: the leader's first, then the partner's
+   against it. Shared state (sTsPar.rnd, the member's chara / color): in the selection hash. */
+static void TeamSel_PortParRandOne(s32 q) {
+    static const char *const kName[4] = {"team A leader", "team B leader", "team A partner", "team B partner"};
+    TsMember *mem = &TS_PAR_M(q), *mate = &TS_PAR_M(q ^ 2);
+    s32 s = q & 1, idx, chara, tries = 0, other = mate->chara;
+
+    if (sTsPar.st[q] != TS_PAR_DONE || mem->chara != TS_RANDOM) {
+        return;
+    }
+    if (!(other >= 0 && other < TS_RANDOM)) {
+        other = -1; /* (the teammate's still undrawn Random, or none: no rule) */
+    }
+    do {
+        for (;;) {
+            idx = Rand_Range(gTeamSel->masterCount[s]);
+            if (gTeamSel->cells[s][idx].id < TS_RANDOM) {
+                chara = gTeamSel->cells[s][idx].id;
+                break;
+            }
+        }
+        if (gTeamSel->cells[s][idx].formCount != 0) {
+            chara = gTeamSel->cells[s][idx].form[Rand_Range(gTeamSel->cells[s][idx].formCount)];
+        }
+        if (tries == 0 && getenv("BT3_TEST_SELRAND") != NULL) {
+            /* (testing) BT3_TEST_SELRAND=<id>: each draw's FIRST candidate is <id> (the same on every copy: each copy's
+               own environment), so the teammate rule can be seen with a chosen character; later candidates as always */
+            s32 f = atoi(getenv("BT3_TEST_SELRAND"));
+            if (f >= 0 && f < TS_RANDOM) {
+                chara = f;
+            }
+        }
+        tries++;
+    } while (other >= 0 && ChrTbl_IsRelated(chara, other));
+    mem->chara = chara;
+    mem->color = 0;
+    ChrTbl_WrapCostume(chara, &mem->color);
+    sTsPar.pend[q] = chara;
+    sTsPar.torn[q] = 0;
+    sTsPar.rnd[q] = 1;
+    printf("bt3: selpar: frame %d: Random of slot %d (%s) drawn: character %d (teammate %d, %d draws)%c", (int)sTsPar.frame,
+           (int)q, kName[q], (int)chara, (int)other, (int)tries, 10);
+}
+
+static void TeamSel_PortParRandDraw(void) {
+    static const s32 kOrder[TS_V1_QUADS] = {0, 2, 1, 3};
+    s32 k;
+
+    if (!sTsPar.on || gTeamSel == NULL) {
+        return;
+    }
+    for (k = 0; k < TS_V1_QUADS; k++) {
+        TeamSel_PortParRandOne(kOrder[k]);
+    }
 }
 
 static s32 TeamSel_PortV1Env(const char *name, s32 def) {
@@ -3051,6 +3118,33 @@ static void TeamSel_PortV2Between(void) {
     sTsV2.req = 0;
 }
 
+/* (part randsel; the owner: "en la vista 2 hagamos un 'paseo' que vaya mostrando varios personajes en bucle, como si el
+   jugador estuviera cambiando el personaje en el selector") While quadrant q's character is Random (the cursor on the
+   Random cell, its END, confirmed and not drawn yet), View 2 shows the characters of its side's grid one after the other,
+   in the grid's order (each cell's own character, not its forms), a new one every TS_V2_TOUR frames, in a loop; each
+   quadrant starts at its own place so the four do not show the same one. Only drawing: this copy's frame count (sTsV2,
+   PORT_HOST), no random numbers, nothing of the game's state; the drawn character replaces it the frame it is known. */
+#define TS_V2_TOUR 40 /* frames each character of the walk is asked for (~0.67 s; a model is asked at once and loads in a few) */
+static s32 TeamSel_PortV2Tour(s32 q) {
+    s32 s = q & 1, n = 0, k, step, want;
+    TsCell *c = gTeamSel->cells[s];
+
+    for (k = 0; k < gTeamSel->masterCount[s]; k++) {
+        n += c[k].id >= 0 && c[k].id < TS_RANDOM;
+    }
+    if (n == 0) {
+        return -1;
+    }
+    step = sTsV2.frame / TS_V2_TOUR + q * 5;
+    want = step % n;
+    for (k = 0; k < gTeamSel->masterCount[s]; k++) {
+        if (c[k].id >= 0 && c[k].id < TS_RANDOM && want-- == 0) {
+            return c[k].id;
+        }
+    }
+    return -1;
+}
+
 /* TeamSel_Run, after TeamSel_Update: this player's SELECT, then what each quadrant asks for and the loader. */
 static void TeamSel_PortV2Frame(void) {
     Pad *pad = TeamSel_PortParPad(sTsV1.me);
@@ -3083,6 +3177,18 @@ static void TeamSel_PortV2Frame(void) {
         } else {
             chara = TeamSel_PortParCursor(q);
             look = sTsPar.st[q] >= TS_PAR_COLOR ? TS_PAR_M(q).color + (sTsPar.torn[q] ? 4 : 0) : 0; /* (the costume from Select Color on; part 243: 4..7 battle-damaged) */
+            if (chara == TS_RANDOM) {
+                chara = TeamSel_PortV2Tour(q); /* (part randsel) Random not drawn yet: the "walk" through the roster */
+                look = 0;
+                if (chara >= 0 && chara != sTsV2.tgt[q]) {
+                    sTsV2.tgt[q] = chara;
+                    sTsV2.tgtLook[q] = look;
+                    sTsV2.since[q] = sTsV2.frame;
+                    Port_View4SelWant(q, chara, look); /* (at once: the walk's own pace is slower than the settle) */
+                    sTsV2.asked[q] = 1;
+                }
+                continue;
+            }
         }
         if (chara < 0 || chara >= 161) {
             continue; /* (Random, custom, a locked or empty cell: the quadrant keeps what it shows) */
@@ -3143,7 +3249,8 @@ u32 TeamSel_PortParHash(void) {
         v[4] = m->row;
         v[5] = m->form;
         v[6] = m->color;
-        v[7] = m->chara ^ (sTsPar.torn[k] << 16); /* (part 243: the battle-damaged costume too) */
+        v[7] = m->chara ^ (sTsPar.torn[k] << 16) ^ (sTsPar.rnd[k] << 20); /* (part 243: the battle-damaged costume too;
+                                                                              part randsel: drawn for its Random) */
         for (n = 0; n < 8; n++) {
             h = (h ^ (u32)v[n]) * 16777619u;
         }
@@ -3444,9 +3551,27 @@ static void TeamSel_PortParSlot(s32 q) {
                 TeamSel_PortParTrace(prev, "confirmation undone (the host went back from a CPU)");
             }
         } else if (prs & 0x200) {
-            if (cell->id == TS_RANDOM || cell->id == TS_CUSTOM) {
+            if (cell->id == TS_CUSTOM) {
                 Snd_PlaySe(1, 7);
-                TeamSel_PortParTrace(q, "refused (Random / custom: not in this select)");
+                TeamSel_PortParTrace(q, "refused (custom: not in this select)");
+            } else if (cell->id == TS_RANDOM) { /* (part randsel) no forms, no Select Color: its END (online) or confirmed;
+                                                   the character is drawn with the map vote's result */
+                sTsPar.torn[q] = 0;
+                sTsPar.pend[q] = TS_RANDOM;
+                sTsPar.formPick[q] = 0;
+                sTsPar.colors[q] = 1;
+                mem->color = 0;
+                if (sTsPar.net) {
+                    sTsPar.st[q] = TS_PAR_END;
+                    TeamSel_PortParTrace(q, "Random: on to END");
+                } else {
+                    mem->chara = TS_RANDOM;
+                    mem->plate = 0;
+                    memset(&mem->items, 0, sizeof(TsItemSet));
+                    sTsPar.st[q] = TS_PAR_DONE;
+                    TeamSel_PortParTrace(q, "Random confirmed");
+                }
+                Snd_PlaySe(1, 1);
             } else if (cell->formCount != 0) {
                 if (!(mem->form < cell->formCount) || mem->form < 0) {
                     mem->form = 0;
@@ -3560,7 +3685,7 @@ static void TeamSel_PortParSlot(s32 q) {
             Snd_PlaySe(1, 1);
             TeamSel_PortParTrace(q, "confirmed (END)");
         } else if (prs & 0x400) {
-            sTsPar.st[q] = TS_PAR_COLOR;
+            sTsPar.st[q] = sTsPar.pend[q] == TS_RANDOM ? TS_PAR_GRID : TS_PAR_COLOR; /* (part randsel: Random had no Select Color) */
             Snd_PlaySe(1, 2);
             TeamSel_PortParTrace(q, "back from END");
         }
@@ -3568,7 +3693,7 @@ static void TeamSel_PortParSlot(s32 q) {
     case TS_PAR_DONE:
         if (prs & 0x400) {
             mem->chara = -1;
-            sTsPar.st[q] = sTsPar.net ? TS_PAR_END : TS_PAR_COLOR; /* (part 191: online back to the END) */
+            sTsPar.st[q] = sTsPar.net ? TS_PAR_END : sTsPar.pend[q] == TS_RANDOM ? TS_PAR_GRID : TS_PAR_COLOR; /* (part 191: online back to the END) */
             Snd_PlaySe(1, 2);
             TeamSel_PortParTrace(q, "confirmation undone");
         }
@@ -4047,6 +4172,7 @@ static void TeamSel_PortMapTally(void) {
             break;
         }
     }
+    TeamSel_PortParRandDraw(); /* (part randsel) the Randoms are drawn with the vote's result: leaders first in each team */
     sTsMap.show = TS_MAP_SHOW;
     printf("bt3: mapvote: frame %d: votes stage %d %d %d %d, music %d %d %d %d -> stage %d (%d votes, %d tied%s), music %d (%d votes, "
            "%d tied) | hash %08x%c", (int)sTsMap.frame, (int)sTsMap.stage[0], (int)sTsMap.stage[1], (int)sTsMap.stage[2],
@@ -5253,6 +5379,16 @@ s32 TeamSel_Run(s32 section) {
                (port_ttmenu.c PortTt_TeamBattle gives each fighter slot its member) */
             s32 count[2], memChara[TEAMSEL_SIDES * TS_MEMBER_MAX], memCostume[TEAMSEL_SIDES * TS_MEMBER_MAX];
 
+            {   /* (part randsel) a Random still undrawn (the parallel picks without the map vote: the local test) is drawn
+                   here, in the same order; and the match summary's "rnd" learns which slots got their character so */
+                extern void Bt3MatchStats_SetRandom(int mask); /* port/src/bt3_matchstats.c */
+                s32 mask = 0, q;
+                TeamSel_PortParRandDraw();
+                for (q = 0; sTsPar.on && q < TS_V1_QUADS; q++) {
+                    mask |= sTsPar.rnd[q] ? 1 << q : 0;
+                }
+                Bt3MatchStats_SetRandom(mask);
+            }
             for (i = 0; i < TEAMSEL_SIDES; i++) {
                 count[i] = gTeamSel->side[i]->memberCount < PortTt_TeamMax(i) ? gTeamSel->side[i]->memberCount : PortTt_TeamMax(i);
             }
