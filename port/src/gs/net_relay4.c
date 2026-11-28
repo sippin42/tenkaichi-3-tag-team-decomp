@@ -2767,7 +2767,7 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
-        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\"]}",
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\"]}", /* (integration 10: T4's caps in the matchmaker's room too) */
                      sMenuMmPass, version, (Uint64)fp);
         Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
         SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
