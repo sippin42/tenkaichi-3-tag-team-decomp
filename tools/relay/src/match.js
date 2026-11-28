@@ -50,9 +50,11 @@ export const LIMITS = Object.freeze({
     // (R5, part randsel) the game's select clock is 45 s from the select's opening, which comes after the links are
     // decided (latencyChecked): a "select_timeout" before 40 s of the server's own count since then is refused
     SELECT_TIMEOUT_MIN_MS: 40_000,
+    // (part randsel) a code lobby's "back to the lobby": each player has this long to come back to the room (the same code)
+    RELOBBY_MS: 60_000,
 });
 // leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
-export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed" });
+export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed", 5: "select_time", 6: "lobby" });
 export const ABORT_REASONS = Object.freeze(["select_timeout", "select_back"]);
 const PENALTY_KIND = Object.freeze({ select_timeout: "selector_timeout", select_back: "selector_back" });
 const MM_REQUEUE = new Set(["latency", "link_failed", "no_show", "select_abort", "select_stall"]);
@@ -397,6 +399,7 @@ export class Match {
                 for (const old of this.socketOf(slot)) if (old !== ws) { this.setAtt(old, { ...this.att(old), slot: -2 }); try { old.close(4001, "replaced"); } catch { /* */ } }
                 p.connected = true;
                 p.goneAt = null;
+                p.awayUntil = null; // (part randsel) back in the room after the fight
                 p.ip = cur.ip || p.ip;
                 p.caps = caps;
             } else {
@@ -521,6 +524,34 @@ export class Match {
             await this.save();
             this.broadcast({ t: "room", room: r }, 0);
         });
+    }
+
+    // (part randsel) The code lobby's session is over and the room is a lobby again: same code, players, host's cfg and room
+    // message; who had left it (Back to Online Menu, gone) is out; the others are kept RELOBBY_MS to come back (each
+    // copy leaves the session with why 6 and says hello again with the same code). The host gone = the room closes.
+    async relobby(by) {
+        const s = this.s, now = this.now();
+        if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
+        if (s.players[0]?.left || !s.players[0]) return this.closeSession("host_left");
+        s.phase = "lobby";
+        s.links = {};
+        s.fight = null;
+        s.t0 = null;
+        s.humans = null;
+        s.allGoneAt = null;
+        s.lobbyExpiresAt = now + LIMITS.LOBBY_TTL_MS;
+        s.relobbies = (s.relobbies ?? 0) + 1;
+        for (let k = 0; k < s.players.length; k++) {
+            const p = s.players[k];
+            if (!p) continue;
+            if (p.left) { s.players[k] = null; continue; }
+            p.ready = false;
+            p.cand = [];
+            if (!p.awayUntil) p.awayUntil = now + LIMITS.RELOBBY_MS; // (still in the session: its leave comes next)
+            p.connected = false;
+            p.goneAt = null;
+        }
+        this.broadcast({ t: "relobby", by, players: this.roster() });
     }
 
     freeSlot(slot) {
@@ -984,10 +1015,23 @@ export class Match {
 
     // ---------- leaving, dropping, closing ----------
     async onLeave(ws, slot, m) {
-        const why = isInt(m.why, 1, 4) ? m.why : null; // optional (W1): the game's reason; old games send none
+        const why = isInt(m.why, 1, 6) ? m.why : null; // optional (W1): the game's reason; old games send none
         await this.withLock(async () => {
             await this.load();
             const s = this.s;
+            if (s && !s.mm && why === 6 && s.players[slot] && !s.players[slot].left && (s.phase === "started" || s.phase === "lobby")) {
+                // (part randsel) a code lobby's session ends BACK TO THE LOBBY (the end menu's Back to the Lobby, the host
+                // going back from the select, a player who left the fight): the room stays, with its players, places,
+                // rules and level; this copy comes back to it with the same code (its slot kept RELOBBY_MS)
+                const p = s.players[slot];
+                p.connected = false;
+                p.ready = false;
+                p.awayUntil = this.now() + LIMITS.RELOBBY_MS;
+                if (s.phase === "started") await this.relobby(slot);
+                else this.broadcast({ t: "roster", players: this.roster() });
+                await this.save();
+                return;
+            }
             if (s.mm && why === 3 && s.fight && !s.fight.done) s.fight.surrendered = { ...(s.fight.surrendered ?? {}), [slot]: true };
             await this.markLeft(slot, isInt(m.frame, 0, 10_000_000) ? m.frame : null, { why, by: "leave" });
             await this.save();
@@ -1054,7 +1098,9 @@ export class Match {
             const p = s.players[a.slot];
             if (!p || !p.connected) return;
             if (this.socketOf(a.slot).some((w) => w !== ws)) return; // already replaced by a reconnection
-            if (s.phase === "lobby" && a.slot !== 0 && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
+            if (p.awayUntil && !s.mm && s.phase === "lobby") { // (part randsel) away between the fight and the room: kept
+                p.connected = false;
+            } else if (s.phase === "lobby" && a.slot !== 0 && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
                 this.freeSlot(a.slot);
                 this.lobbyUnready();
                 this.broadcast({ t: "roster", players: this.roster() });
@@ -1270,6 +1316,7 @@ export class Match {
             d.push(s.sessionExpiresAt);
             if (s.phase === "lobby") d.push(s.lobbyExpiresAt);
             for (const p of s.players) if (p && p.goneAt && !p.left) d.push(p.goneAt + LIMITS.GRACE_MS);
+            for (const p of s.players) if (p && p.awayUntil && s.phase === "lobby") d.push(p.awayUntil); // (part randsel)
             if (s.allGoneAt) d.push(s.allGoneAt + LIMITS.ALL_GONE_MS);
             if (s.fight && !s.fight.done && s.fight.firstResultAt) d.push(s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS);
             for (const w of this.sockets()) { const a = this.att(w); if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy) d.push((a.at ?? 0) + LIMITS.AUTH_TIMEOUT_MS); }
@@ -1307,7 +1354,14 @@ export class Match {
                 else if (!s.mm && !s.players[0] && now >= s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS) await this.closeSession("host_missing");
                 else if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !s.fight && s.mm.selectBy && now >= s.mm.selectBy) await this.closeSession("select_stall");
                 else if (s.allGoneAt && now >= s.allGoneAt + LIMITS.ALL_GONE_MS) await this.closeSession("abandoned");
-                else {
+                else if (!s.mm && s.phase === "lobby" && s.players.some((p) => p && p.awayUntil && now >= p.awayUntil)) {
+                    // (part randsel) who did not come back to the room after the fight is out (the host: the room closes)
+                    if (s.players[0]?.awayUntil && now >= s.players[0].awayUntil) await this.closeSession("host_left");
+                    else {
+                        for (const p of s.players) if (p && p.awayUntil && now >= p.awayUntil) this.freeSlot(p.slot);
+                        this.broadcast({ t: "roster", players: this.roster() });
+                    }
+                } else {
                     for (const p of s.players) if (p && p.goneAt && !p.left && now >= p.goneAt + LIMITS.GRACE_MS) {
                         if (s.phase === "lobby" && !s.mm) await this.closeSession("host_left");
                         else await this.markLeft(p.slot, null, { by: "drop" });

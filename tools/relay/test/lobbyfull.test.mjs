@@ -116,3 +116,55 @@ test("partyLobby: a group member brings his partner to his lobby's code; only th
     await h.msg(p[0], { t: "partyLobby", code: "I0O1L" });
     assert.equal(p[0].last("error").code, "bad_code");
 });
+
+// (part randsel) Back to the Lobby: the room survives the session, with its players, host cfg and room message
+test("back to the lobby: the room stays (same code, places, cfg); who chose the online menu is out; the others come back; away too long = out", async () => {
+    const h = setup();
+    const w0 = await h.connect(true);
+    await h.hello(w0, 0);
+    await h.msg(w0, { t: "room", room: { rules: "c7", free: "HHHC", teams: "ABAB", lv: 3 } });
+    const w1 = await h.connect();
+    await h.hello(w1, 1);
+    const w2 = await h.connect();
+    await h.hello(w2, 2);
+    await h.ready(w1, 1);
+    await h.ready(w2, 2);
+    await h.ready(w0, 0, { cfg: { free: "HHHC", teams: "ABAB", rules: "c7" } });
+    assert.ok(w0.last("start"));
+    // slot 2 goes to the online menu; then the others' sessions end back to the lobby
+    await h.msg(w2, { t: "leave", why: 2 });
+    await h.msg(w1, { t: "leave", why: 6 });
+    assert.equal(h.m.s.phase, "lobby", "the room is a lobby again");
+    assert.equal(w0.last("relobby").by, 1);
+    await h.msg(w0, { t: "leave", why: 6 }); // (the host's own leave of the session: not a close)
+    assert.equal(h.m.s.phase, "lobby");
+    assert.equal(h.m.s.players[2], null, "the one who went to the online menu is out");
+    assert.ok(h.m.s.players[0] && h.m.s.players[1], "the others keep their places");
+    assert.equal(h.m.s.host.cfg.free, "HHHC", "the host's cfg kept");
+    // they come back with the same code: the same slots, the room message in the welcome
+    const v1 = await h.connect();
+    await h.hello(v1, 1);
+    assert.equal(v1.last("welcome").slot, 1);
+    assert.equal(v1.last("welcome").room.lv, 3, "the room message kept");
+    assert.equal(v1.last("welcome").session, undefined, "a lobby again, not the session");
+    const v0 = await h.connect();
+    await h.hello(v0, 0);
+    assert.equal(v0.last("welcome").slot, 0);
+    // a new player can take the free place; a new session starts with the 3
+    const v3 = await h.connect();
+    await h.hello(v3, 3);
+    assert.equal(v3.last("welcome").slot, 2);
+    await h.ready(v1, 1);
+    await h.ready(v3, 3);
+    await h.ready(v0, 0, { cfg: { free: "HHHC", teams: "ABAB", rules: "c7" } });
+    assert.ok(v0.last("start"), "a second session in the same room");
+    // away too long after the next back-to-lobby: out (the host away = the room closes)
+    await h.msg(v1, { t: "leave", why: 6 });
+    await h.msg(v0, { t: "leave", why: 6 });
+    await h.msg(v3, { t: "leave", why: 6 });
+    const v0b = await h.connect();
+    await h.hello(v0b, 0);
+    await h.advance(61_000);
+    assert.equal(h.m.s.players[1], null, "slot 1 did not come back in 60 s: out");
+    assert.equal(h.m.s.phase, "lobby");
+});

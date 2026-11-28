@@ -36,13 +36,14 @@ extern int Port_NetMeshCopies(void);
 
 #define PORT_SPEC_TEXT 0x7000 /* an item's text number from here on is one of ours (hud_0_b.c) */
 enum { IT_NOTE, IT_CONTINUE, IT_VIEW, IT_BACK, IT_LEAVE, IT_YES, IT_NO,
-       IT_SP_CONTINUE, IT_SP_SKILLS, IT_SP_SURRENDER, IT_SP_SURE }; /* (part 284: a session of 4's own pause menu) */
+       IT_SP_CONTINUE, IT_SP_SKILLS, IT_SP_SURRENDER, IT_SP_SURE, /* (part 284: a session of 4's own pause menu) */
+       IT_SP_TOSELECT, IT_SP_TOLOBBY }; /* (part randsel: a code lobby's fight: everybody back to the select / to the room) */
 
 static BtlMenuItem sItem[5], sSureItem[3];
 static int sYes = 0; /* the yes / no box's Yes (No is the next) */
 static BtlMenu sMain, sSure;
 static int sKind[5], sCount, sOpen, sClosing, sLeaveAfter, sBackAfter, sSaid = -1;
-static u16 sText[9][96]; /* (8: a lobby's "Back to the Lobby" in the players' menus) */
+static u16 sText[11][96]; /* (8: a lobby's "Back to the Lobby" in the players' menus; part randsel: 9 / 10 the lobby fight's two) */
 static PortLobbyView sView;
 static unsigned sHeld;
 static int sRepeat;
@@ -111,6 +112,12 @@ static void item_line(int kind, char *out, int size) {
     case IT_SP_SURE:
         strncpy(out, tr("Surrender this match?", a, sizeof(a)), (size_t)size - 1);
         break;
+    case IT_SP_TOSELECT:
+        strncpy(out, tr("Everybody to Character Select", a, sizeof(a)), (size_t)size - 1);
+        break;
+    case IT_SP_TOLOBBY:
+        strncpy(out, tr("Everybody Back to the Lobby", a, sizeof(a)), (size_t)size - 1);
+        break;
     default:
         strncpy(out, tr("No", a, sizeof(a)), (size_t)size - 1);
         break;
@@ -149,7 +156,7 @@ u16 *PortSpecMenu_Text(s32 k) {
         item_line(IT_BACK, line, sizeof(line));
         put_text(sText[8], 96, line);
     }
-    if (k < 0 || k >= 9) {
+    if (k < 0 || k >= 11) {
         k = 0;
     }
     return sText[k];
@@ -493,7 +500,9 @@ extern int gPortResim;
 extern unsigned gPortVBlanks;
 extern int printf(const char *, ...);
 
-static BtlMenuItem sSpItem[4], sSpSureItem[3];
+static BtlMenuItem sSpItem[6], sSpSureItem[3];
+static int sSpRows = 4;   /* (part randsel) the main box's rows: 6 in a code lobby's fight (the two "everybody" rows) */
+static int sSpAsk, sSpAskN; /* (part randsel) the lobby fight's request this copy sends in its pad (1 the room, 2 the select), blanks left */
 static BtlMenu sSpMain, sSpSure, sSpSkills;
 static BtlMenuList sSpList;
 static int sSpOpen, sSpClosing, sSpLeave, sSpMask, sSpLeft, sSpSaid = -1, sSpRepeat;
@@ -523,6 +532,12 @@ void PortSessPause_Sample(unsigned char *d) {
     if (sSpOpen || sSpMask || sSpLeft) {
         static const unsigned char idle[18] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
         memcpy(d, idle, sizeof(idle));
+    }
+    if (sSpAskN > 0) { /* (part randsel) the lobby fight's request rides on this slot's input (the pressure bytes, as the gone pad's
+                          mark): every copy reads it at the same blank (src/menu/port_netend.c PortNetEnd_FightFrame) */
+        d[16] = (unsigned char)(sSpAsk == 2 ? 0x6C : 0x6B);
+        d[17] = 0xA5;
+        sSpAskN--;
     }
 }
 
@@ -575,15 +590,26 @@ static void sp_sub_box(BtlMenu *m, int closing) {
     sp_box(m, (f32)w, (f32)h, closing);
 }
 
-/* The menu's rows: the note, Continue Battle, View Skill List (when the fighter has a list), Surrender; its Yes / No box. */
+/* The menu's rows: the note, Continue Battle, View Skill List (when the fighter has a list), Surrender; its Yes / No box.
+   (part randsel) In a code lobby's fight two more, before Surrender: Everybody to Character Select, Everybody Back to the
+   Lobby (the owner: "lo elige un solo jugador, avisa quien fue a todos y vuelve ... para todos"). */
 static void sp_make(int skills) {
-    int cursor = sSpMain.cursor;
+    extern int Port_NetLobbySession(void);
+    int cursor = sSpMain.cursor, lobby = Port_NetLobbySession();
+    sSpRows = lobby ? 6 : 4;
     item_set(&sSpItem[0], 0, IT_NOTE, 1);
     item_set(&sSpItem[1], 1, IT_SP_CONTINUE, 0);
     item_set(&sSpItem[2], 2, IT_SP_SKILLS, !skills);
-    item_set(&sSpItem[3], 3, IT_SP_SURRENDER, 0);
+    if (lobby) {
+        item_set(&sSpItem[3], 9, IT_SP_TOSELECT, 0);
+        item_set(&sSpItem[4], 10, IT_SP_TOLOBBY, 0);
+        item_set(&sSpItem[5], 3, IT_SP_SURRENDER, 0);
+        sSpItem[5].sub = &sSpSure;
+    } else {
+        item_set(&sSpItem[3], 3, IT_SP_SURRENDER, 0);
+        sSpItem[3].sub = &sSpSure;
+    }
     sSpItem[2].sub = skills ? &sSpSkills : NULL;
-    sSpItem[3].sub = &sSpSure;
     item_set(&sSpSureItem[1], 5, IT_YES, 0);
     item_set(&sSpSureItem[2], 6, IT_NO, 0);
     if (sSpMain.open == 3) { /* (its header row is the note's row: drawn alone while the box is up) */
@@ -595,13 +621,13 @@ static void sp_make(int skills) {
         sSpSureItem[0].type = BTL_MENU_ITEM_RESULT;
     }
     sSpMain.items = sSpItem;
-    sSpMain.count = 4;
+    sSpMain.count = sSpRows;
     sSpSure.items = sSpSureItem;
     sSpSure.count = 3;
     sSpMain.scale = sSpSure.scale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
     sSpMain.padX = sSpSure.padX = gPauseMenuVersus.padX;
     sSpMain.padY = sSpSure.padY = gPauseMenuVersus.padY;
-    if (cursor < 1 || cursor > 3 || sSpItem[cursor].disabled) {
+    if (cursor < 1 || cursor > sSpRows - 1 || sSpItem[cursor].disabled) {
         cursor = 1;
     }
     sSpMain.cursor = cursor;
@@ -631,7 +657,8 @@ static void sp_say(void) {
         } else if (what >= 50) {
             item_line(IT_SP_SKILLS, item, sizeof(item));
         } else {
-            item_line(what == 1 ? IT_SP_CONTINUE : what == 2 ? IT_SP_SKILLS : IT_SP_SURRENDER, item, sizeof(item));
+            item_line(what == 1 ? IT_SP_CONTINUE : what == 2 ? IT_SP_SKILLS : sSpRows == 6 && what == 3 ? IT_SP_TOSELECT
+                      : sSpRows == 6 && what == 4 ? IT_SP_TOLOBBY : IT_SP_SURRENDER, item, sizeof(item));
         }
         strncat(line, item, sizeof(line) - strlen(line) - 1);
         PortA11y_Say(line, 1);
@@ -807,12 +834,12 @@ static int sess_frame(int vsyncs) {
         box_step(&sSpMain);
     } else if (p & B_DOWN) {
         do {
-            sSpMain.cursor = sSpMain.cursor + 1 > 3 ? 1 : sSpMain.cursor + 1;
+            sSpMain.cursor = sSpMain.cursor + 1 > sSpRows - 1 ? 1 : sSpMain.cursor + 1;
         } while (sSpItem[sSpMain.cursor].disabled);
         PortSe_PlayUi(0);
     } else if (p & B_UP) {
         do {
-            sSpMain.cursor = sSpMain.cursor - 1 < 1 ? 3 : sSpMain.cursor - 1;
+            sSpMain.cursor = sSpMain.cursor - 1 < 1 ? sSpRows - 1 : sSpMain.cursor - 1;
         } while (sSpItem[sSpMain.cursor].disabled);
         PortSe_PlayUi(0);
     } else if (p & B_CROSS) {
@@ -822,6 +849,28 @@ static int sess_frame(int vsyncs) {
             sp_log("Continue Battle");
             sp_close();
             break;
+        case 3:
+        case 4:
+            if (sSpRows == 6) { /* (part randsel) a code lobby: everybody to the select / the room, sent with this slot's input */
+                sSpAsk = sSpMain.cursor == 3 ? 2 : 1;
+                sSpAskN = 8; /* (held 8 blanks: every copy sees it, a lost packet's input comes again) */
+                sp_log(sSpAsk == 2 ? "Everybody to Character Select: asked (all the copies, at the same blank)"
+                                   : "Everybody Back to the Lobby: asked (all the copies, at the same blank)");
+                sp_close();
+                break;
+            }
+            /* fall through (Surrender, the 4 rows' menu) */
+        case 5:
+            if (sSpMain.cursor != (sSpRows == 6 ? 5 : 3)) {
+                break;
+            }
+            sp_log("Surrender: its Yes / No box (No under the cursor)");
+            sp_shot_soon();
+            sSpMain.open = 3;
+            sp_make(skills);
+            sSpSure.cursor = 2;
+            sp_sub_box(&sSpSure, 0);
+            break;
         case 2:
             sp_log("View Skill List");
             sp_shot_soon();
@@ -830,12 +879,6 @@ static int sess_frame(int vsyncs) {
             sp_sub_box(&sSpSkills, 0);
             break;
         default:
-            sp_log("Surrender: its Yes / No box (No under the cursor)");
-            sp_shot_soon();
-            sSpMain.open = 3;
-            sp_make(skills);
-            sSpSure.cursor = 2;
-            sp_sub_box(&sSpSure, 0);
             break;
         }
     } else if (p & (B_TRIANGLE | B_CIRCLE | B_START)) {

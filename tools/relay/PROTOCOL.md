@@ -892,3 +892,12 @@ Nada cambia para un juego sin esta parte: sin `free` en la `cfg` del slot 0, la 
   `{"t":"partyLobby","code","from"}` (el juego muestra el aviso de abajo a la izquierda: START entra con ese código); quien
   lo mandó recibe `partyLobbySent`. Errores: `no_party`, `bad_code`, `party_lobby_wait` (uno cada 10 s por cuenta).
 - Costo: `room` = 1 mensaje por cambio del host; `unready` / `partyLobby` = 1 cada uno. Ningún pedido al backend nuevo.
+
+### (parte randsel) Volver a la sala después de la pelea (sala por código)
+- `leave {frame, why: 6}`: la sesión de una sala por código terminó **de vuelta a la sala** (el menú final "Back to the Lobby",
+  el líder que vuelve atrás desde el selector, alguien que se fue de la pelea, el menú de pausa "Everybody Back to the
+  Lobby"). La primera hace `relobby`: la sala vuelve a fase `lobby` con el MISMO código, jugadores, `cfg` del líder y mensaje
+  `room`; quien ya se había ido (`leave` sin why 6, "Back to Online Menu", o se cayó) queda afuera; a todos se les manda
+  `relobby {by, players}`. Cada copia vuelve a entrar con el mismo código (hello de reconexión por cuenta: mismo lugar) y
+  tiene `RELOBBY_MS` (60 s) para hacerlo; si no, su lugar se libera (si es el líder, la sala se cierra `host_left`). El líder
+  también manda `leave why 6` (no `close`). Probado: `test/lobbyfull.test.mjs` "back to the lobby".

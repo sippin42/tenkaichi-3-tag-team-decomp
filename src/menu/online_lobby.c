@@ -58,6 +58,8 @@ static s32 sLbEnded PORT_HOST;       /* Port_NetSessionsEnded when the session w
 static s32 sLbBacks PORT_HOST;       /* sessions come back from (the test script's E) */
 static u32 sLbSeed PORT_HOST = 0x2975u;
 static char sLbKeyBuf[8] PORT_HOST;
+static char sLbRoomCode[8] PORT_HOST; /* (part randsel) the room of the session going on: back to the lobby = this room again */
+static s32 sLbRejoinTries PORT_HOST;  /* (part randsel) > 0: joining the same room again (asked every frame while it closes) */
 static s32 sLbKeyLen PORT_HOST, sLbKeyCur PORT_HOST;
 static s32 sLbPop PORT_HOST, sLbPopToLogin PORT_HOST;
 static char sLbPopTitle[80] PORT_HOST, sLbPopBody[400] PORT_HOST;
@@ -1240,8 +1242,50 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
             Om_ViewStart(); /* (the model again: it was put away before the session) */
         }
         Port_OnlineProfile_TestSay("lobby: back from the session, end", sLbV.end);
-        OmLb_EndSay(&sLbV, "The online session is over");
+        {   /* (part randsel; the owner: "tiene que obviamente regresarte a la lobby con todos juntos, sin sacar a nadie ni la
+               configuracion") the session ended BACK TO THE LOBBY: the same room again (the meeting point kept it: its code,
+               places, rules, level and players), not the Lobby page */
+            extern int Port_NetMenuLastLeave(void);
+            if (Port_NetMenuLastLeave() == 6 && sLbRoomCode[0] != 0) {
+                sLbRejoinTries = 1;
+                Port_OnlineProfile_TestSay("lobby: back to the same room", 1);
+            } else {
+                OmLb_EndSay(&sLbV, "The online session is over");
+            }
+        }
         Relay4_MenuView(&sLbV);
+    }
+    if (sLbRejoinTries > 0) { /* (part randsel) join the same room again (as Join lobby with its code), keeping the room's page */
+        s32 r = Relay4_MenuOpenHeld(0, sLbRoomCode);
+        if (r > 0) {
+            sLbRejoinTries = 0;
+            sLbStartAsked = sLbReadyAsked = sLbWelcomed = 0;
+            sLbRoomDirty = sLbHost;
+            sLbRoomT = 0;
+            sOmPage = OM_LROOM;
+            Relay4_MenuView(&sLbV); /* (the new lobby's view: not the session's ended one, read at this frame's start) */
+            Port_OnlineProfile_TestSay("lobby: in the same room again (1 the host)", sLbHost);
+            {   /* (part randsel; the owner: "avisa quien fue a todos") who sent everybody back, in a window over the room */
+                extern int Port_NetLobbyAskTake(char *name, int max);
+                char who[32], tmpl[160], body[200];
+                s32 w = Port_NetLobbyAskTake(who, (int)sizeof(who));
+                if (w == 1 || w == 3 || w == 4) {
+                    Ps_Copy(tmpl, w == 3 ? "%s (the leader) took everybody back to the lobby."
+                                  : w == 4 ? "%s left the fight: everybody back to the lobby."
+                                           : "%s took everybody back to the lobby.", 160);
+                    if (strstr(tmpl, "%s") == NULL) {
+                        Ps_CopyRaw(tmpl, "%s", 160);
+                    }
+                    sprintf(body, tmpl, who); /* (tmpl < 160, who < 32) */
+                    OmLb_PopOpen(LB_POP_INFO, "Back to the Lobby", body);
+                }
+            }
+        } else if (r < 0 || ++sLbRejoinTries > 300) {
+            sLbRejoinTries = 0;
+            sOmPage = OM_LOBBY;
+            OmLb_EndSay(&sLbV, "Could not go back to the lobby");
+            OmLb_PopOpen(LB_POP_INFO, "Back to the Lobby", "The lobby is not there any more.");
+        }
     }
     if (!Om_SignedIn(st) && sOmPage >= OM_LOBBY && sOmPage <= OM_LROOM) { /* (signed out meanwhile) */
         if (sOmPage == OM_LROOM) {
@@ -1316,6 +1360,8 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
         }
         sLbEnded = Port_NetSessionsEnded();
         sLbGoT = -1;
+        memcpy(sLbRoomCode, sLbV.code, sizeof(sLbRoomCode)); /* (part randsel) */
+        sLbRoomCode[sizeof(sLbRoomCode) - 1] = 0;
         Port_OnlineProfile_TestSay("lobby: the session begins, slot", sLbV.slot);
         if (!Port_NetMenuSessionAsk()) {
             Relay4_MenuLeave();

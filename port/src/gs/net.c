@@ -2443,10 +2443,17 @@ enum { T_MESH_LEAVE = 16 };
    3 Surrender in the player's own pause menu (port/src/spec_menu.c), 4 the program ended (its window closed). A copy cut
    off without a notice is not a leave (the session ends for the others after 6 s, as before). Host memory: it is not the
    game's state; every copy has it once the notice came (the notice is what makes the slot "gone" there). */
-enum { LEAVE_SEARCH = 1, LEAVE_BACK = 2, LEAVE_SURRENDER = 3, LEAVE_CLOSED = 4, LEAVE_SELECT_TIME = 5 };
+enum { LEAVE_SEARCH = 1, LEAVE_BACK = 2, LEAVE_SURRENDER = 3, LEAVE_CLOSED = 4, LEAVE_SELECT_TIME = 5, LEAVE_LOBBY = 6 };
 /* (part 294b) 5 = the session closed because the character select's clock ran out (src/menu/menu_e_b.c sTsClk): every copy
    leaves at the same blank (Port_NetSessionClose); with the meeting point, slot 0's leave closes the session there. */
 static uint32_t sMGone[MESH_MAX];  /* each slot: the first blank it does not play (0: still here) */
+/* (part randsel) the online exit fade (gs/ui.cpp draws it, black over the picture: presentation only, never the game's state,
+   so it cannot make the copies differ): out over EXIT_FADE_BLANKS while this copy's leave waits (the leave is told that much
+   later: the others see this player leave later, nothing else changes), in after every end of a session (also the sudden
+   ones: a link lost, the meeting point closing the room). */
+float gPortExitFade;
+int gPortExitFadeDir;
+#define EXIT_FADE_BLANKS 20
 static uint32_t sMGoneWhy[MESH_MAX]; /* (part 284) each slot: why it left (LEAVE_*; 0 still here or not told) */
 const char *Port_NetSessionGoneWhyName(int slot);
 extern void PortSessPause_Sample(uint8_t *pad); /* (part 284) port/src/spec_menu.c: the player's own pause menu */
@@ -2919,6 +2926,69 @@ void Port_NetSessionLeave(int kind) {
     sLeaveAt = sTick;
 }
 
+/* (part randsel) A code lobby's session ends BACK TO THE LOBBY (the end menu's Back to the Lobby, the host going back from
+   the select, a player who left the fight, the fight menu's choice): this copy leaves telling the meeting point why 6 (the
+   room stays, tools/relay/src/match.js relobby) and the online menu comes back to the SAME room (online_lobby.c). Outside a
+   code lobby it is Back to Online Menu. */
+void Port_NetSessionLeaveLobby(void) {
+    if (Port_NetMeshCopies() != MESH_MAX || sLeaveKind != 0 || gPortResim) {
+        return;
+    }
+    sLeaveKind = Port_NetLobbySession() ? LEAVE_LOBBY : LEAVE_BACK;
+    sLeaveAt = sTick;
+}
+
+/* (part randsel) WHO sent everybody somewhere in a code lobby (the owner: "avisa quien fue a todos"): game slot `slot`'s
+   player; what: 1 back to the room (the fight menu / the end menu), 2 to the character select (the fight menu), 3 the host
+   went back from the select, 4 he left the fight. Noted on the frame it is decided (every copy the same; a frame run again
+   does not note), kept in this copy's memory across the session's end, and taken once by the screen that says it (the
+   room, online_lobby.c; the select, menu_e_b.c). */
+static int sLobbyAskWhat;
+static char sLobbyAskName[32];
+void Port_NetLobbyAskNote(int slot, int what) {
+    extern const char *Bt3HudInfo_Name(int f);
+    const char *n;
+    if (gPortResim || Port_NetMeshCopies() != MESH_MAX || sLobbyAskWhat != 0) {
+        return;
+    }
+    n = NULL;
+    if (sRelay4 && slot >= 0 && slot < MESH_MAX) { /* the room's nick of that player (the meeting point's slot of the fighter) */
+        extern int Relay4_CosmSlotOfFighter(int f);
+        static Relay4MenuView v;
+        int m = Relay4_CosmSlotOfFighter(slot);
+        Relay4_MenuView(&v);
+        n = m >= 0 && m < 4 && v.nick[m][0] != '\0' ? v.nick[m] : NULL;
+    }
+    if (n == NULL && slot >= 0 && slot < MESH_MAX) {
+        n = Bt3HudInfo_Name(slot);
+    }
+    if (n != NULL && n[0] != '\0') {
+        SDL_strlcpy(sLobbyAskName, n, sizeof(sLobbyAskName));
+    } else {
+        SDL_snprintf(sLobbyAskName, sizeof(sLobbyAskName), "P%d", slot + 1);
+    }
+    sLobbyAskWhat = what;
+    fprintf(stderr, "bt3: net4: slot %d: noted: %s %s\n", sMe, sLobbyAskName,
+            what == 2 ? "takes everybody to the character select" : what == 3 ? "(the host) went back from the select"
+            : what == 4 ? "left the fight" : "takes everybody back to the lobby");
+}
+int Port_NetLobbyAskWhat(void) {
+    return sLobbyAskWhat;
+}
+int Port_NetLobbyAskTake(char *name, int max) {
+    int w = sLobbyAskWhat;
+    if (w != 0 && name != NULL && max > 0) {
+        SDL_strlcpy(name, sLobbyAskName, (size_t)max);
+    }
+    sLobbyAskWhat = 0;
+    return w;
+}
+
+/* (part randsel) this copy's leave being told now (gs/net_relay4.c at_exit_core: why 6 to the meeting point) */
+int Port_NetLeaveKindNow(void) {
+    return sLeaveKind;
+}
+
 /* (part 294b) The character select's clock ran out (src/menu/menu_e_b.c, game state: every copy calls this at the same
    blank): the session is closed. This copy goes as with Back to Online Menu, told as why 5 (LEAVE_SELECT_TIME); with every
    copy gone, the meeting point's session is closed by slot 0 (Relay4_AtExit: no fight going on). */
@@ -2977,10 +3047,10 @@ int Port_NetSessionGoneWhy(int slot) {
 }
 
 const char *Port_NetSessionGoneWhyName(int slot) {
-    static const char *const kWhy[6] = {"not told", "find another match", "back to online menu", "surrender", "program closed",
-                                        "select time up: session closed"};
+    static const char *const kWhy[7] = {"not told", "find another match", "back to online menu", "surrender", "program closed",
+                                        "select time up: session closed", "back to the lobby"};
     int w = Port_NetSessionGoneWhy(slot);
-    return w >= 0 && w <= 5 ? kWhy[w] : "?";
+    return w >= 0 && w <= 6 ? kWhy[w] : "?";
 }
 
 /* (part 266) The first blank slot k (0..3) does not play any more in this session of 4 (its "gone" pad from there on;
@@ -3023,13 +3093,17 @@ static void mesh_leave_send(uint32_t from) {
 
 /* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
 static void mesh_leave_due(uint32_t sure) {
-    static const char *const kWhere[6] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",
-                                          "The character select's time ran out: the session is closed. Back to Online Menu"};
+    static const char *const kWhere[7] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",
+                                          "The character select's time ran out: the session is closed. Back to Online Menu", "Back to the Lobby (the same room)"};
     if (sMeshMenu && Relay4_MmClosed()) { /* (part R4) the server closed the matchmaker's room (latency, no_show, select_abort...):
                                              nothing more can be told there, so this copy goes back to the online menu, which says why */
         mesh_menu_end(R4END_NONE, "the meeting point closed the matchmaker's room: back to the online menu", 0);
     }
     if (sLeaveKind == 0 || sure <= sLeaveAt) {
+        return;
+    }
+    if (sMeshMenu && sTick < sLeaveAt + EXIT_FADE_BLANKS) { /* (part randsel) the screen fades out first */
+        gPortExitFadeDir = 1;
         return;
     }
     if (sMeshMenu) {
@@ -4874,6 +4948,8 @@ int Port_NetMenuLastLeave(void) {
 /* Every end of the menu's session: the others told (when the mesh ran), then back to the menu (does not return). */
 static void mesh_menu_end(int kind, const char *line, unsigned slots) {
     sMenuLastLeave = sLeaveKind;
+    gPortExitFade = 1.0f; /* (part randsel) the menu comes in from black (after this copy's fade out, or a sudden end) */
+    gPortExitFadeDir = -1;
     if (line != NULL) {
         fprintf(stderr, "bt3: net4: %s\n", line);
     }
@@ -4957,6 +5033,7 @@ void Port_NetMenuTest(void) {
     static int on = -1, st, rounds, done, fails, waitBlanks, ended;
     static unsigned at, again, blanks, mark;
     static char teams[8];
+    static char room[8], rejoin[8]; /* (part randsel) the room's code; rejoin set: the next lobby is the same room again */
     const char *e;
     Relay4MenuView v;
 
@@ -5001,7 +5078,9 @@ void Port_NetMenuTest(void) {
     case 1: { /* opening it */
         char code[8] = "";
         int r;
-        if (on == 2 && !Relay4_MenuTestCode(code, (int)sizeof(code))) {
+        if (rejoin[0] != '\0') { /* (part randsel) back to the same room: every copy (its creator too) joins its code */
+            SDL_strlcpy(code, rejoin, sizeof(code));
+        } else if (on == 2 && !Relay4_MenuTestCode(code, (int)sizeof(code))) {
             if (++waitBlanks > 60 * 120) {
                 fprintf(stderr, "bt3: menu lobby test: no lobby code to join in 2 minutes\n");
                 fflush(NULL);
@@ -5009,12 +5088,14 @@ void Port_NetMenuTest(void) {
             }
             break;
         }
-        r = Relay4_MenuOpen(on == 1, code);
+        r = Relay4_MenuOpen(on == 1 && rejoin[0] == '\0', code);
         if (r == 0) {
             break; /* (the last lobby is still closing: the next blank) */
         }
         if (r > 0) {
-            fprintf(stderr, "bt3: menu lobby test: lobby %s (session %d of %d)\n", on == 1 ? "created" : code, done + 1, rounds);
+            fprintf(stderr, "bt3: menu lobby test: lobby %s (session %d of %d)%s\n", on == 1 && rejoin[0] == '\0' ? "created" : code, done + 1,
+                    rounds, rejoin[0] != '\0' ? ": back in the same room" : "");
+            rejoin[0] = '\0';
             st = 2;
             break;
         }
@@ -5024,6 +5105,9 @@ void Port_NetMenuTest(void) {
     }
     case 2: /* in the lobby */
         Relay4_MenuView(&v);
+        if (v.code[0] != '\0') {
+            SDL_strlcpy(room, v.code, sizeof(room));
+        }
         if (v.phase == -1) {
             fprintf(stderr, "bt3: menu lobby test: the lobby ended (end %d %s, slots %x)\n", v.end, v.endWord, v.endSlots);
             Relay4_MenuLeave();
@@ -5071,6 +5155,11 @@ void Port_NetMenuTest(void) {
             }
             mark = blanks + again;
             st = 0;
+            if (Port_NetMenuLastLeave() == LEAVE_LOBBY && room[0] != '\0') {
+                SDL_strlcpy(rejoin, room, sizeof(rejoin));
+                mark = blanks + 30; /* (part randsel) back to the same room at once */
+                fprintf(stderr, "bt3: menu lobby test: back to the lobby: the same room %s again\n", rejoin);
+            }
         }
         break;
     default:

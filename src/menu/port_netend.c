@@ -46,7 +46,7 @@
 extern int Port_NetMeshCopies(void);       /* port/src/gs/net.c */
 extern int Port_NetMe(void);
 extern int Port_NetSessionRule(int which);
-extern void Port_NetSessionLeave(int kind);
+extern void Port_NetSessionLeave(int kind), Port_NetSessionLeaveLobby(void), Port_NetLobbyAskNote(int slot, int what);
 extern void BattleResult_Set(s32 flags, s32 reason);
 extern s32 Snd_PlaySe(u32 mask, s32 id);
 extern s32 gPortSeSilent; /* src/sys/snd.c: asked for with no volume (the others' menus) */
@@ -68,6 +68,7 @@ static struct {
     s32 init, on, frames, played, result;
     s32 cur[NE_SLOTS], pick[NE_SLOTS];
     s32 view; /* (part G-T2) 2 bits a slot: 0 auto (the awards for NE_AWARDS_SECONDS, then the menu), 1 the menu, 2 the awards */
+    s32 lobbyBy;   /* (part randsel) who chose it */
     s32 lobbyBack; /* (part randsel) a code lobby's "Back to the Lobby" was chosen (or the time ran out): the frame (fade, then all go) */
 } sNE;
 
@@ -184,7 +185,18 @@ static struct {
     s32 forfeitTeam;          /* the team that lost because both its players left (0 / 1), -1 none */
     s32 forfeitFrame;
     s32 lobbyFade;            /* (part lobbyfull) the fight frame a code lobby's player left (the fade began), 0 none */
-} sNL = {{0, 0, 0, 0}, -1, 0, 0};
+    s32 lobbyGone;            /* (part randsel) the slot whose leave sent everybody back */
+    s32 askWhat, askBy, askFrame, askDone; /* (part randsel) a lobby fight's "everybody to ...": 1 the room, 2 the select; who; when */
+} sNL = {{0, 0, 0, 0}, -1, 0, 0, -1, 0, -1, 0, 0};
+
+/* (part randsel) Who asked the lobby fight's "everybody to ..." (-1 none) and where to (1 the room, 2 the select): the
+   online menu says it in the room, the fight's notice line while the screen fades. */
+s32 PortNetEnd_LobbyAsk(s32 *what) {
+    if (what != NULL) {
+        *what = sNL.askWhat;
+    }
+    return sNL.askWhat != 0 ? sNL.askBy : -1;
+}
 /* (the log lines only: said once each, also from a blank run again; host memory, never the game's state) */
 static s32 sNlSaid[NE_SLOTS + 1] __attribute__((section(".porthst")));
 
@@ -223,14 +235,55 @@ void PortNetEnd_FightFrame(void) {
             }
             if (gone >= 0 && sNL.lobbyFade == 0) {
                 sNL.lobbyFade = BtlChar_GetFrame() > 0 ? BtlChar_GetFrame() : 1;
+                sNL.lobbyGone = gone;
                 Fade_Start(2, 0 /* FADE_OUT */, 1.0f);
                 if (!gPortResim) {
                     printf("bt3: netleave: fight frame %d: slot %d left the lobby's fight: fade, then everybody back to the lobby%c", (int)BtlChar_GetFrame(),
                            (int)gone, 10);
                 }
             }
+            {   /* (part randsel; the owner: "los jugadores deberian poder elegir todos volver a la seleccion de personajes o volver
+                   a la lobby y que se corte la partida con un fade"; "lo elige un solo jugador, avisa quien fue a todos y vuelve
+                   ... para todos") A player's pause menu sends "everybody to the room / to the select" in his slot's input
+                   (port/src/spec_menu.c: the pressure bytes 0x6B / 0x6C + 0xA5, as the gone pad's mark): the same input on every
+                   copy, so the same fight frame everywhere: the battle's fade, and ~1 s later either every copy leaves back to
+                   the SAME room or the battle ends to the character select (the game's own pause-menu way, 0x10). */
+                s32 k, fr = BtlChar_GetFrame();
+                if (sNL.askWhat != 0 && fr < sNL.askFrame) {
+                    sNL.askWhat = 0; /* (a new fight of the session) */
+                    sNL.askDone = 0;
+                }
+                for (k = 0; k < NE_SLOTS && sNL.askWhat == 0 && sNL.lobbyFade == 0; k++) {
+                    Pad *p = PAD_AT(k);
+                    if (!ne_absent(k) && p->data[17] == 0xA5 && (p->data[16] == 0x6B || p->data[16] == 0x6C)) {
+                        sNL.askWhat = p->data[16] == 0x6C ? 2 : 1;
+                        sNL.askBy = k;
+                        sNL.askFrame = fr > 0 ? fr : 1;
+                        sNL.askDone = 0;
+                        Fade_Start(2, 0 /* FADE_OUT */, 1.0f);
+                        if (!gPortResim) {
+                            printf("bt3: netleave: fight frame %d: slot %d asks everybody %s: fade%c", (int)fr, (int)k,
+                                   sNL.askWhat == 2 ? "to the character select" : "back to the lobby", 10);
+                        }
+                    }
+                }
+                if (sNL.askWhat != 0) {
+                    Port_NetLobbyAskNote(sNL.askBy, sNL.askWhat == 2 ? 2 : 1); /* (who: noted on a frame run for real) */
+                }
+                if (sNL.askWhat != 0 && fr - sNL.askFrame >= 36) {
+                    if (sNL.askWhat == 1) {
+                        Port_NetSessionLeaveLobby();
+                    } else if (!sNL.askDone) {
+                        sNL.askDone = 1;
+                        BattleResult_Set(BTL_RESULT_ABORT, 0x10); /* (the character select, as the end menu's / the game's) */
+                    }
+                }
+            }
+            if (sNL.lobbyFade != 0) {
+                Port_NetLobbyAskNote(sNL.lobbyGone, 4); /* (part randsel: who, said in the room; a frame run for real) */
+            }
             if (sNL.lobbyFade != 0 && BtlChar_GetFrame() - sNL.lobbyFade >= 36) {
-                Port_NetSessionLeave(2);
+                Port_NetSessionLeaveLobby(); /* (part randsel: back to the SAME room) */
             }
         }
     }
@@ -454,13 +507,15 @@ s32 PortNetEnd_Frame(void) {
         for (k = 0; k < NE_SLOTS && sNE.lobbyBack == 0; k++) {
             if (!ne_absent(k) && sNE.pick[k] == NE_SEARCH) {
                 sNE.lobbyBack = sNE.frames > 0 ? sNE.frames : 1;
+                sNE.lobbyBy = k;
                 Fade_Start(2, 0 /* FADE_OUT */, 1.0f);
                 printf("bt3: netend: frame %d slot %d: Back to the Lobby: everybody back to the lobby (fade)%c", (int)sNE.frames, (int)k, 10);
             }
         }
         if (sNE.lobbyBack != 0) {
+            Port_NetLobbyAskNote(sNE.lobbyBy, 1); /* (who: noted on a frame run for real) */
             if (sNE.frames - sNE.lobbyBack >= 18) { /* (30 a second here: ~0.6 s, the fade's end) */
-                Port_NetSessionLeave(1);
+                Port_NetSessionLeaveLobby(); /* (part randsel: back to the SAME room) */
             }
             return 1;
         }

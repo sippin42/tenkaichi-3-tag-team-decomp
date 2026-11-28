@@ -33,6 +33,8 @@ static char sGpuName[256];
 
 extern "C" {
 extern volatile int gPortNetMenuRequest;
+extern float gPortExitFade;   // gs/net.c (part randsel): the online exit fade, 0..1
+extern int gPortExitFadeDir;  // ... its way: 1 out, -1 in, 0 still
 void Port_NetOptions(int rollback, int delay); // gs/net.c
 void Port_NetRulesSet(int type, int dp, int time); // gs/net.c: the host's battle type, DP limit row, time limit
 void Port_NetSpeedSet(int percent);                // ... and the match's speed, 100..200 (set before the rules)
@@ -4065,6 +4067,21 @@ static bool frame_build(void) {
     // (part 238) the players' names of an online fight are drawn in the fight's own HUD now, in the game's style (Battle
     // font, the HUD's colours: port/src/bt3_hudinfo.c), no longer here
     bool bars = sReady && bars_on();
+    // (part randsel) the online session's exit fade (gs/net.c: out while this copy's leave waits, in after the session ended)
+    bool fade = false;
+    {
+        float dt = ImGui::GetIO().DeltaTime > 0.0f && ImGui::GetIO().DeltaTime < 0.25f ? ImGui::GetIO().DeltaTime : 1.0f / 60.0f;
+        if (gPortExitFadeDir != 0) {
+            gPortExitFade += (float)gPortExitFadeDir * dt / 0.35f;
+            if (gPortExitFade >= 1.0f) {
+                gPortExitFade = 1.0f;
+            } else if (gPortExitFade <= 0.0f) {
+                gPortExitFade = 0.0f;
+                gPortExitFadeDir = 0;
+            }
+        }
+        fade = sReady && gPortExitFade > 0.0f;
+    }
     bool online = sReady && Port_NetActive() && PortChat_Enabled() && !Port_NetSpectating(); // (a spectator has no one to talk to)
     if (sChat && !online) { // (the match ended while a line was typed)
         chat_close();
@@ -4107,7 +4124,7 @@ static bool frame_build(void) {
     sBuilt = false;
     bool upd = updLine[0] != '\0';
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !stats && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !stats && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer && !fade)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
@@ -4172,6 +4189,10 @@ static bool frame_build(void) {
     }
     if (chat) {
         chat_draw();
+    }
+    if (fade) { // (part randsel) black over everything, presentation only (nothing of the game's state)
+        ImVec2 ds = ImGui::GetIO().DisplaySize;
+        ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0.0f, 0.0f), ds, IM_COL32(0, 0, 0, (int)(gPortExitFade * 255.0f)));
     }
     if (banner) { // the start of an online match (Port_UiBanner): in the middle, large, outlined
         ImGuiIO &io = ImGui::GetIO();

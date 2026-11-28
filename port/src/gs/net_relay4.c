@@ -2828,7 +2828,11 @@ static void at_exit_core(unsigned blank) {
     inFight = sFightN > sResultN || Bt3MatchStats_Live() != 0;
     hostLeaves = sMe == 0 && inFight && others > 0;
     if (!closed) {
-        if (sMe == 0 && !hostLeaves) {
+        extern int Port_NetLeaveKindNow(void); /* gs/net.c (part randsel) */
+        if (Port_NetLeaveKindNow() == 6) { /* (part randsel) back to the lobby: every copy, the host too, LEAVES (why 6): the room
+                                              stays at the meeting point and the menu comes back to it */
+            SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u,\"why\":6}", blank);
+        } else if (sMe == 0 && !hostLeaves) {
             SDL_strlcpy(msg, "{\"t\":\"close\"}", sizeof(msg));
         } else {
             SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u}", blank);
@@ -2837,7 +2841,7 @@ static void at_exit_core(unsigned blank) {
         for (t0 = now_ns(); now_ns() - t0 < 1500000000ull;) {
             int busy;
             r_lock();
-            busy = R.open && (R.outN > 0 || (sMe == 0 && !hostLeaves && !R.closed));
+            busy = R.open && (R.outN > 0 || (sMe == 0 && !hostLeaves && Port_NetLeaveKindNow() != 6 && !R.closed));
             r_unlock();
             if (!busy) {
                 break;

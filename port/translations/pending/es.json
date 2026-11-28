@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 540,
+  "labels_count": 546,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -2706,6 +2706,36 @@
       "original": " {R1} bring your group partner.",
       "text": " {R1} traé a tu compañero de grupo.",
       "note": "the Lobby's room (part lobbyfull)"
+    },
+    "tbo/0d69bacc": {
+      "original": "Could not go back to the lobby",
+      "text": "No se pudo volver a la sala",
+      "note": "in OmLb_Frame (part randsel)"
+    },
+    "tbo/0641ef78": {
+      "original": "Back to the Lobby",
+      "text": "Volver a la sala",
+      "note": "in OmLb_Frame (part randsel)"
+    },
+    "tbo/9baa13dc": {
+      "original": "The lobby is not there any more.",
+      "text": "La sala ya no existe.",
+      "note": "in OmLb_Frame (part randsel)"
+    },
+    "tbo/9af36bc7": {
+      "original": "%s (the leader) took everybody back to the lobby.",
+      "text": "%s (el líder) llevó a todos de vuelta a la sala.",
+      "note": "in OmLb_Frame (part randsel)"
+    },
+    "tbo/f652284b": {
+      "original": "%s left the fight: everybody back to the lobby.",
+      "text": "%s dejó la pelea: todos vuelven a la sala.",
+      "note": "in OmLb_Frame (part randsel)"
+    },
+    "tbo/36685ba6": {
+      "original": "%s took everybody back to the lobby.",
+      "text": "%s llevó a todos de vuelta a la sala.",
+      "note": "in OmLb_Frame (part randsel)"
     }
   }
 }

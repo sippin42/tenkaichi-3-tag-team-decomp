@@ -836,6 +836,10 @@ static struct {
     s32 testEvery, testStart, testFrames, testLook; /* BT3_SEL_V2_TEST (testing) */
     s32 starts, loadsWas;
 } sTsV2 TS_HOST;
+/* (part randsel) "<who> took everybody to the character select" (a lobby fight's pause menu): its frames left and the name
+   (this copy's screen only; gs/net.c Port_NetLobbyAskTake) */
+static s32 sTsAskT TS_HOST;
+static char sTsAskName[32] TS_HOST;
 /* (part 231) port/src/gs/state.c: this blank is being run again (a rollback of the session with rollback, part 225; the
    BT3_SYNCTEST / BT3_TEST_ROLLBACK passes), without picture or sound. View 2 is presentation of this copy only and its
    state is the port's (sTsV2 and the viewer's: not put back by a rollback), so its steps run ONLY in a blank's real run:
@@ -1120,6 +1124,13 @@ static void TeamSel_PortV1Init(void) {
                 }
                 printf("bt3: selpar: places %d %d %d %d (0 a player, 1 a CPU the host chooses, 2 nobody); CPU level %d%c", (int)Port_NetSlotKind(0),
                        (int)Port_NetSlotKind(1), (int)Port_NetSlotKind(2), (int)Port_NetSlotKind(3), (int)Port_NetLobbyCpuLevel(), 10);
+            }
+            {   /* (part randsel) a lobby fight sent everybody here: who, said on the screen for 4 s */
+                extern int Port_NetLobbyAskWhat(void), Port_NetLobbyAskTake(char *name, int max);
+                if (Port_NetLobbyAskWhat() == 2) {
+                    Port_NetLobbyAskTake(sTsAskName, (int)sizeof(sTsAskName));
+                    sTsAskT = 240;
+                }
             }
             if (Port_NetSession() && Port_NetSessionRule(10) > 0) { /* (part 294b) the select's clock, when switched on */
                 sTsClk.on = 1;
@@ -3563,9 +3574,10 @@ static void TeamSel_PortParSlot(s32 q) {
                a todos a la lobby denuevo") Triangle on the HOST's own grid (nothing of his left to undo): every copy fades out
                (the same frame: this press is the network's, game state) and TS_PAR_HOSTBACK frames later leaves the session,
                back to the lobby; no penalty (a lobby). Tied to the room's host slot, not to playing (spectators: later). */
-            extern void Port_NetSessionLeave(int kind); /* gs/net.c: every copy leaves (once its blank is sure) */
+            extern void Port_NetSessionLeaveLobby(void); /* gs/net.c: every copy leaves (once its blank is sure) */
+            extern void Port_NetLobbyAskNote(int slot, int what);
             sTsPar.hostBack = sTsPar.frame > 0 ? sTsPar.frame : 1;
-            Port_NetSessionLeave(2);
+            Port_NetSessionLeaveLobby(); /* (back to the SAME room) */
             ColorFade_StartOut(0, 0, 0, TS_PAR_HOSTBACK); /* (longer than the leave takes: the select never ends by it) */
             Snd_PlaySe(1, 2);
             TeamSel_PortParTrace(q, "the lobby's host went back: everybody back to the lobby");
@@ -4356,6 +4368,18 @@ static void TeamSel_PortMapDraw(void) {
     const char *tmpl;
     s32 q, n = 0;
 
+    if (sTsAskT > 0 && !(gTeamSel->flags & (TEAMSEL_STAGE | TEAMSEL_LEAVING))) { /* (part randsel) who sent everybody here */
+        const char *t = "%s took everybody to the character select";
+        if (!Port_TrLine(t, tr, sizeof(tr)) || strlen(tr) > 60) {
+            strcpy(tr, t);
+        }
+        sprintf(line, tr, sTsAskName);
+        Port_MenuPage(3);
+        PortTt_SelParText(256.0f, TS_MAP_NOTICE_MID, line, 0.7f, sTsAskT < 30 ? (f32)sTsAskT / 30.0f : 1.0f);
+        if (!gPortResim) {
+            sTsAskT--;
+        }
+    }
     if (sTsMap.on && sTsMap.notice > 0 && !(gTeamSel->flags & (TEAMSEL_STAGE | TEAMSEL_LEAVING)) && sTsPar.me >= 0) {
         /* (part 294) on every copy, back in the select: who went back to the characters (the lobby's name, else the slot) */
         char who[48];
@@ -5340,9 +5364,11 @@ s32 TeamSel_Run(s32 section) {
         if (sTsPar.on && sTsPar.net) { /* (part randsel) while the screen fades out for a lobby host's going back or the clock's
                                           close (the select takes no input then), every frame asks this copy's leave: the first
                                           frame run for real after it is in the state does it (a frame run again does nothing) */
-            extern void Port_NetSessionLeave(int kind), Port_NetSessionClose(void);
+            extern void Port_NetSessionLeaveLobby(void), Port_NetSessionClose(void);
             if (sTsPar.hostBack != 0) {
-                Port_NetSessionLeave(2);
+                extern void Port_NetLobbyAskNote(int slot, int what);
+                Port_NetLobbyAskNote(Port_NetLobbyHostSlot(), 3); /* (who: noted on a frame run for real) */
+                Port_NetSessionLeaveLobby();
             }
             if (sTsClk.closing) {
                 Port_NetSessionClose();
