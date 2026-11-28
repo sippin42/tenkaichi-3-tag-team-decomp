@@ -1432,9 +1432,14 @@ static void test_me(void) {
         SDL_Delay(100);
         lock();
         busy = C.listState != PORT_COSM_LIST_READY;
+        if (C.dev && C.ownOk) {
+            want_wear(&C.own, -1); /* (a dev account "owns" the whole catalog: only what it wears, as in a session) */
+        }
         for (i = 0; i < C.items; i++) {
             if (C.item[i]->src & SRC_OWN) {
-                want(i, 50, 0);
+                if (!C.dev) {
+                    want(i, 50, 0);
+                }
                 for (k = 0; k < C.item[i]->nfiles; k++) {
                     int st = C.item[i]->file[k].state;
                     busy |= st == PORT_COSM_QUEUED || st == PORT_COSM_DOWNLOADING ||
