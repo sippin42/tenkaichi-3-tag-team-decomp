@@ -43,6 +43,8 @@
 extern long Port_GameFileSize(int id);
 extern void Ps_CardFit(s32 id, f32 x0, f32 y0, f32 x1, f32 y1, s32 alpha); /* src/menu/port_cards.c */
 extern int printf(const char *, ...);
+extern s32 Port_View4SelObjId(s32 q);         /* menu_h_b.c (part G3) */
+extern void Bt3Acc_MenuObject(int id);        /* port/src/bt3_accessory.c (part G3) */
 
 enum { PS_SHOP, PS_INV, PS_CUST, PS_VIEW };
 enum { PP_NONE, PP_BUY, PP_BUYING, PP_INFO, PP_LEAVE, PP_SAVING, PP_BUNDLE };
@@ -1458,17 +1460,28 @@ s32 PortShop_Model(s32 fav, s32 *chara, s32 *look) {
     if (sPg == PS_CUST) {
         Psh_CustFix();
         *chara = sCustChar;
-        *look = sCustCos;
+        *look = PortShop_ViewLook(sCustChar, sCustCos); /* (part G3: its skin once checked) */
         return 1;
     }
     if (sPg == PS_VIEW) {
         *chara = sViewChara;
-        *look = sViewCos;
+        *look = PortShop_ViewLook(sViewChara, sViewCos);
         return 1;
     }
     *chara = fav;
     *look = 0;
     return sPg == PS_INV && fav >= 0;
+}
+
+/* (part G3) once a frame: on Customize and the item view the menu model (the viewer's place 1) wears the shop's pieces;
+   anywhere else nothing of the shop is on any model */
+void PortShop_Frame(s32 onStore) {
+    if (onStore && (sPg == PS_CUST || sPg == PS_VIEW)) {
+        Bt3Acc_MenuObject(Port_View4SelObjId(1));
+    } else {
+        Bt3Acc_MenuObject(-1);
+        PortShop_WearOff();
+    }
 }
 
 void PortShop_ScriptCursor(s32 n) {

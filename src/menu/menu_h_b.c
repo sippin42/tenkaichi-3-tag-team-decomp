@@ -1154,8 +1154,10 @@ static s32 sV4Sel V4_HOST;
    fight's model load will use), the loader and the select unchanged. None exists yet: such a look shows its base
    costume (costume 1) as it is. */
 #define V4_LOOK_DISC 8 /* (part 243: 4..7 = the four costumes battle-damaged, files 0x594 + costume; special skins from 8 on) */
+extern int Port_ShopViewSkin(int chara, int look, void *model, int size); /* (part G3) port/src/gs/net_shop.c */
 static s32 V4_LookFile(s32 chara, s32 look) {
-    s32 l = look >= 0 && look < V4_LOOK_DISC ? look : 0;
+    s32 l = look >= 0 && look < V4_LOOK_DISC ? look : look >= V4_LOOK_DISC ? ((look - V4_LOOK_DISC) & 3) : 0; /* (part G3: a skin's look is
+                                                                                                    made from its costume) */
     /* (part viewfix) a costume the character does not have is, on the disc, a 64-byte pack without entries (most characters
        have costumes 1-2 only: e.g. Goku (GT), id 7, files 0x590 + 72 / 73 / 76 / 77): a model built from it had no mesh
        (BtlObjMdl_BindFiles read the model's header at 0: 0xC0000005 reading 0x6C). Such a look shows the character's
@@ -1165,11 +1167,13 @@ static s32 V4_LookFile(s32 chara, s32 look) {
     }
     return chara * 10 + l + 0x590;
 }
+/* (part G3) A look from V4_LOOK_DISC on is a shop skin the online menu's Customize / item view shows: the port puts its
+   checked file (the cosmetics manager's, decrypted in memory) over the costume's model just read, when it is the same
+   size (a skin has the shape of its costume's model); otherwise the costume stays as it is. */
 static void V4_LookApply(s32 chara, s32 look, u8 *model, s32 size) {
-    (void)chara;
-    (void)look;
-    (void)model;
-    (void)size; /* (no special skin yet) */
+    if (look >= V4_LOOK_DISC) {
+        Port_ShopViewSkin(chara, look, model, size);
+    }
 }
 
 /* (the variables are read by the port: the environment's strings lie above 4 GB, this file's pointers are 4 bytes) */
@@ -3289,6 +3293,11 @@ void Port_View4SelDraw(void) {
 }
 
 /* (testing) What quadrant q shows: its character (-1 none) and look; the loads so far. */
+/* (part G3) the BtlObj id of quadrant q's model (-1 none): the online menu's accessories are drawn on it */
+s32 Port_View4SelObjId(s32 q) {
+    return sV4Sel && q >= 0 && q < 4 ? sV4.slot[q].obj : -1;
+}
+
 s32 Port_View4SelShown(s32 q, s32 *look, s32 *loads) {
     if (look != NULL) {
         *look = sV4Sel && q >= 0 && q < 4 ? sV4.slot[q].shownCos : -1;

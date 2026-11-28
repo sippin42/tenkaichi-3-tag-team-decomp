@@ -17,6 +17,7 @@ void PortShop_Title(char *out);               /* the page's title, 40 bytes */
 void PortShop_Help(char *out);                /* the lower box's line, 400 bytes */
 s32 PortShop_Model(s32 fav, s32 *chara, s32 *look); /* 1 = the model shows (chara, look) on this page */
 void PortShop_ScriptCursor(s32 n);            /* (testing) the page's cursor */
+void PortShop_Frame(s32 onStore);             /* (part G3) once a frame: the menu model's pieces on / off */
 s32 PortShop_ScriptState(void);               /* (testing) page * 16 + pop, for the test's log */
 
 /* the online menu's drawing pieces (src/menu/online_menu.c), so these pages look the same */

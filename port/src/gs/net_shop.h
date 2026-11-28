@@ -179,8 +179,15 @@ int PortShop_CustSave(void);                              /* 0 = nothing to save
 void PortShop_SaveView(PortShopSave *out);
 void PortShop_SaveClear(void);
 
-/* the menu's model: what it should wear now (things, -1 none); the answer PSHOP_3D_*, percent of a download */
+/* the menu's model: what it should wear now (things, -1 none); the answer PSHOP_3D_*, percent of a download. Without a
+   provider of its own (PortShop_Set3D) it is the cosmetics manager's (gs/net_cosm.c): the checked files on the viewer */
 int PortShop_Wear(int chara, int costume, int skin, const int acc[PSHOP_PARTS], int previewOnly, int *percent);
+/* (part G3) the look View 2's viewer shows for (chara, costume): a skin's look (8 + ...) once it is checked, else the
+   costume; WearOff = the model wears nothing of the shop (the pages without it) */
+int PortShop_ViewLook(int chara, int costume);
+void PortShop_WearOff(void);
+/* (menu_h_b.c V4_LookApply) the skin's file over the model just read for a look from 8 on: 1 = put */
+int Port_ShopViewSkin(int chara, int look, void *model, int size);
 
 #ifndef PORT_SHOP_GAME_SIDE
 /* (the port's side only) the 3D provider: the cosmetics manager (part T3) registers this. `skinId` / `accIds[p]` are the

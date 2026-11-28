@@ -13,6 +13,12 @@
 #include "tbo_card.h"
 #include "menu_translation.h"
 #include "net_shop.h"
+#include "net_cosm.h"
+
+/* (part G3) the accessories of the online menu's own model (port/src/bt3_accessory.c) */
+extern int Bt3Acc_MenuWear(int part, const void *data, long len);
+extern int Bt3Acc_MenuParts(void);
+extern void Bt3Acc_MenuClear(void);
 
 /* ------------------------------------------------------------------------------------------------ the things */
 typedef struct {
@@ -864,6 +870,8 @@ static void buy_step(void) {
         PortShop_Want(S.buyBundle ? 3 : 2, 1); /* (a bundle: the shop too, its prices for what is left) */
         if (S.bought != NULL) {
             S.bought();
+        } else {
+            Port_Cosm_Refresh(); /* (part G3) the cosmetics manager: the new item's files */
         }
     } else {
         S.buy.result = reason_of(&r);
@@ -1105,6 +1113,7 @@ static void save_step(void) {
             memcpy(sEdit[c], sSrv[c], sizeof(keep));
         }
         S.save.done++;
+        Port_Cosm_Refresh(); /* (part G3) what this player wears changed */
         save_next();
     } else {
         S.save.result = reason_of(&r);
@@ -1232,6 +1241,8 @@ void PortShop_MenuOpen(void) {
 }
 
 void PortShop_MenuClose(void) {
+    PortShop_WearOff();
+    Bt3Acc_MenuClear(); /* (part G3) the menu model's pieces given back */
     if (S.shopCall) {
         NetHttp_Cancel(S.shopCall);
         S.shopCall = 0;
@@ -1426,6 +1437,186 @@ void PortShop_SetBoughtHook(void (*fn)(void)) {
     S.bought = fn;
 }
 
+/* ---- (part G3) the menu model, from the cosmetics manager (gs/net_cosm.c): its checked files on View 2's viewer (a skin:
+   menu_h_b.c V4_LookApply asks Port_ShopViewSkin for a look from 8 on) and on bt3_accessory.c's menu model ---- */
+static struct {
+    char key[PSHOP_PARTS][PORT_COSM_ID]; /* what each part shows now ("" none) */
+    char skinKey[PORT_COSM_ID];
+    int skinChara, skinCos, skinGen;
+    char asked[32][PSHOP_ID_LEN];        /* previews asked this run (the backend's 20 / minute, 60 / hour) */
+    int nAsked;
+    uint64_t changedAt;
+} W = { { "" }, "", -1, 0, 0, { "" }, 0, 0 };
+
+static void wear_key(int thing, int p, char *out) {
+    const Thing *t = &sT[thing];
+    if (t->type == PSHOP_ACC && t->part == PSHOP_PAIR) { /* a pair's hand: its delivery entry */
+        SDL_snprintf(out, PORT_COSM_ID, "%s:%c", t->id, p == PSHOP_WRIST_R ? 'R' : 'L');
+    } else {
+        SDL_strlcpy(out, t->id, PORT_COSM_ID);
+    }
+}
+
+/* the state of one wanted file: asks for it (owned: the manager's own list; not owned: a preview, once) */
+static int wear_state(int thing, const char *key, int previewOnly, int *pct) {
+    PortCosmItem it;
+    int st, k;
+    if (!Port_Cosm_Item(key, &it)) {
+        if (previewOnly || !sT[thing].owned) {
+            for (k = 0; k < W.nAsked && strcmp(W.asked[k], sT[thing].id) != 0; k++) {
+            }
+            if (k == W.nAsked && W.nAsked < 32) {
+                SDL_strlcpy(W.asked[W.nAsked++], sT[thing].id, PSHOP_ID_LEN);
+                Port_Cosm_PreviewWant(sT[thing].id);
+                fprintf(stderr, "bt3: shop: 3D: a preview of %s asked\n", sT[thing].slug);
+            } else if (k < W.nAsked) {
+                char e[32];
+                if (Port_Cosm_PreviewError(e, sizeof(e)) > 0) {
+                    return PORT_COSM_FAILED;
+                }
+            }
+        }
+        return PORT_COSM_QUEUED;
+    }
+    st = Port_Cosm_State(key, pct);
+    if (st == PORT_COSM_NONE) {
+        Port_Cosm_Want(key, 80);
+    }
+    return st;
+}
+
+static int wear_internal(int chara, int costume, int skin, const int acc[PSHOP_PARTS], int previewOnly, int *percent) {
+    int p, loading = 0, rejected = 0, pct = 0, any = 0;
+    static uint8_t buf[256 * 1024];
+    /* the accessories, part by part */
+    for (p = 0; p < PSHOP_PARTS; p++) {
+        char key[PORT_COSM_ID];
+        int th = acc != NULL ? acc[p] : -1, st, pc = 0;
+        key[0] = 0;
+        if (th >= 0 && th < sTn && PortShop_Allowed(th, chara)) {
+            wear_key(th, p, key);
+        }
+        if (key[0] == 0) {
+            if (W.key[p][0] != 0) {
+                Bt3Acc_MenuWear(p, NULL, 0);
+                W.key[p][0] = 0;
+                W.changedAt = S.frame;
+            }
+            continue;
+        }
+        any = 1;
+        st = wear_state(th, key, !(sT[th].owned || S.dev), &pc);
+        if (st == PORT_COSM_READY) {
+            if (strcmp(W.key[p], key) != 0) {
+                int n = Port_Cosm_CopyFile(key, 0, buf, (int)sizeof(buf));
+                if (n > 0 && n <= (int)sizeof(buf) && Bt3Acc_MenuWear(p, buf, n)) {
+                    SDL_strlcpy(W.key[p], key, sizeof(W.key[p]));
+                    fprintf(stderr, "bt3: shop: 3D: the menu model wears %s on part %d\n", key, p);
+                } else {
+                    rejected = 1;
+                }
+                W.changedAt = S.frame;
+            }
+        } else {
+            if (W.key[p][0] != 0) { /* (what it wore there before goes off while the new one comes) */
+                Bt3Acc_MenuWear(p, NULL, 0);
+                W.key[p][0] = 0;
+                W.changedAt = S.frame;
+            }
+            if (st == PORT_COSM_REJECTED) {
+                rejected = 1;
+            } else {
+                loading = 1;
+                pct = pc > pct ? pc : pct;
+            }
+        }
+    }
+    /* the skin: shown once its file is checked (a new look number for the viewer: it reads the model again) */
+    if (skin >= 0 && skin < sTn && sT[skin].type == PSHOP_SKIN && sT[skin].chara == chara && sT[skin].costume == (costume & 3)) {
+        int st, pc = 0;
+        any = 1;
+        st = wear_state(skin, sT[skin].id, !(sT[skin].owned || S.dev), &pc);
+        if (st == PORT_COSM_READY) {
+            if (strcmp(W.skinKey, sT[skin].id) != 0 || W.skinChara != chara || W.skinCos != (costume & 3)) {
+                SDL_strlcpy(W.skinKey, sT[skin].id, sizeof(W.skinKey));
+                W.skinChara = chara;
+                W.skinCos = costume & 3;
+                W.skinGen++;
+                W.changedAt = S.frame;
+                fprintf(stderr, "bt3: shop: 3D: the menu model shows skin %s (character %d costume %d)\n", sT[skin].slug, chara, costume & 3);
+            }
+        } else if (st == PORT_COSM_REJECTED) {
+            rejected = 1;
+        } else {
+            loading = 1;
+            pct = pc > pct ? pc : pct;
+        }
+    } else {
+        W.skinKey[0] = 0;
+    }
+    if (percent != NULL) {
+        *percent = pct;
+    }
+    if (!any) {
+        return PSHOP_3D_SHOWN;
+    }
+    if (loading) {
+        return PSHOP_3D_LOADING;
+    }
+    if (rejected) {
+        return PSHOP_3D_REJECTED;
+    }
+    if (S.frame > W.changedAt + 60) { /* a piece this character does not show (its anchor not shown), once it settled */
+        int m = Bt3Acc_MenuParts();
+        if ((m & 0x7F & ~(m >> 8)) != 0) {
+            return PSHOP_3D_HIDDEN;
+        }
+    }
+    return PSHOP_3D_SHOWN;
+}
+
+/* (game side) the look the viewer shows for (chara, costume): the skin's look (8 + 4 x a generation + costume) once its file
+   is checked, else the costume */
+int PortShop_ViewLook(int chara, int costume) {
+    if (W.skinKey[0] != 0 && W.skinChara == chara && W.skinCos == (costume & 3)) {
+        return 8 + (W.skinGen % 16) * 4 + (costume & 3);
+    }
+    return costume & 3;
+}
+
+/* (menu_h_b.c V4_LookApply) the skin over the costume's model just read: only the file of the same size */
+int Port_ShopViewSkin(int chara, int look, void *model, int size) {
+    uint8_t *tmp;
+    int n;
+    if (look < 8 || W.skinKey[0] == 0 || chara != W.skinChara || ((look - 8) & 3) != W.skinCos || size <= 0 || model == NULL ||
+        (tmp = (uint8_t *)malloc((size_t)size)) == NULL) {
+        return 0;
+    }
+    n = Port_Cosm_CopyFile(W.skinKey, 0, tmp, size);
+    if (n == size) {
+        memcpy(model, tmp, (size_t)size);
+        fprintf(stderr, "bt3: shop: 3D: the viewer's model of character %d is skin %.8s (%d bytes)\n", chara, W.skinKey, size);
+    } else {
+        fprintf(stderr, "bt3: shop: 3D: skin %.8s not put on the viewer's model (%d bytes, the model %d)\n", W.skinKey, n, size);
+        n = 0;
+    }
+    memset(tmp, 0, (size_t)size);
+    free(tmp);
+    return n == size;
+}
+
+/* (game side) the pages without the model's own pieces: everything off it */
+void PortShop_WearOff(void) {
+    int p;
+    for (p = 0; p < PSHOP_PARTS; p++) {
+        if (W.key[p][0] != 0) {
+            Bt3Acc_MenuWear(p, NULL, 0);
+            W.key[p][0] = 0;
+        }
+    }
+    W.skinKey[0] = 0;
+}
+
 int PortShop_Wear(int chara, int costume, int skin, const int acc[PSHOP_PARTS], int previewOnly, int *percent) {
     const char *ids[PSHOP_PARTS];
     int p;
@@ -1433,7 +1624,7 @@ int PortShop_Wear(int chara, int costume, int skin, const int acc[PSHOP_PARTS], 
         *percent = 0;
     }
     if (S.wear == NULL) {
-        return PSHOP_3D_NONE;
+        return wear_internal(chara, costume, skin, acc, previewOnly, percent);
     }
     for (p = 0; p < PSHOP_PARTS; p++) {
         ids[p] = acc != NULL && acc[p] >= 0 && acc[p] < sTn ? sT[acc[p]].id : "";
