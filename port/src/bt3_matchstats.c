@@ -237,8 +237,9 @@ static void close_fight(void) {
 
 /* (part M3) x1, the 1 vs 2 stretch (bto-back TAGTEAM_API.md 7, the owner's rule of ONLINE_DECISIONS 2026-11-25: "para
    revivir al companero hacen falta 4 PUNTOS DE BLAST..."). Fighter f (alive, its deeds counting) is ALONE when every
-   teammate present in the fight (not merged in a fusion) is knocked out; the stretch starts only against 2 or more living
-   foes (a 1 vs 1 after both sides lost one is not a 1 vs 2) and lasts while f lives and its teammates stay down. A new
+   teammate present in the fight is knocked out (one merged in a fusion is not: fusefix); the stretch starts only against 2
+   or more living foes (a merged foe counts as living; a 1 vs 1 after both sides lost one is not a 1 vs 2) and lasts while
+   f lives and its teammates stay down. A new
    stretch sets x1 = 1 (the last stretch is the one told); in it: the body disintegrated (action 0xEB / flag 0xB, the revive
    code's own test) or the revive option off -> stays 1 (no chance); else f holding 4 skill points (BT3_REVIVE_COST) at any
    frame -> 2 (had the chance); f's revive given in it (Bt3MatchStats_Revive) -> 3. Reads only. */
@@ -254,13 +255,17 @@ static void one_vs_two(int f, MsFighter *m) {
         if (k == f || Bt3TagTeam_Absent(k)) {
             continue;
         }
+        /* (fusefix) a fighter merged in a fusion is hidden with health 0 and the merge's action 0xEB, but it is not knocked
+           out: it is inside the fused fighter (the two together, their health summed) and comes back at the defusion. So
+           it counts as a living teammate (a fused fighter is not alone) and as a living foe (a fusion faced is its two
+           fighters). */
         if (Bt3TagTeam_Team(k) == Bt3TagTeam_Team(f)) {
             mates++;
-            if (BtlChar_IsDead(c)) {
+            if (BtlChar_IsDead(c) && !BtlFuse_PortMerged(k)) {
                 down++;
                 gone |= BtlAct_GetCurrent(c) == 0xEB || BtlChar_TestFlag(c, 0xB);
             }
-        } else if (!BtlChar_IsDead(c)) {
+        } else if (!BtlChar_IsDead(c) || BtlFuse_PortMerged(k)) {
             foes++;
         }
     }
