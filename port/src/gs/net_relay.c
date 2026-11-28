@@ -201,6 +201,25 @@ static struct {
     int nextChan;                    /* the next channel number to give (a number stays with its address) */
     uint64_t lastRefresh, lastPermit;
 } sR;
+static int sRelayErr; /* (part turn4) why the last Relay_Allocate failed: the server's error code, 0 no answer at all */
+static struct sockaddr_in sRelayMapped; /* (part turn4) the last allocation's XOR-MAPPED-ADDRESS */
+static int sRelayMappedOk;
+
+int Relay_LastError(void) {
+    return sRelayErr;
+}
+
+int Relay_Mapped(struct sockaddr_in *out) {
+    if (sR.active && sRelayMappedOk) {
+        *out = sRelayMapped;
+        return 1;
+    }
+    return 0;
+}
+
+int Relay_IsServer(const struct sockaddr_in *a) {
+    return sR.active && a->sin_addr.s_addr == sR.server.sin_addr.s_addr && a->sin_port == sR.server.sin_port;
+}
 
 static void put16(uint8_t *p, unsigned v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 
@@ -316,9 +335,11 @@ int Relay_Allocate(int sock, const char *server, const char *username, const cha
     struct addrinfo hints, *res = NULL;
     char host[128], *colon;
     uint8_t m[768], pkt[768];
-    int round, silent = 0, fresh = 1, at = 0;
+    int round, silent = 0, fresh = 1, at = 0, authed = 0;
 
     memset(&sR, 0, sizeof(sR));
+    sRelayErr = 0;
+    sRelayMappedOk = 0;
     SDL_strlcpy(host, server, sizeof(host));
     colon = strrchr(host, ':');
     if (colon == NULL) {
@@ -349,6 +370,7 @@ int Relay_Allocate(int sock, const char *server, const char *username, const cha
             /* A request that got no answer is sent again as it was, with the same transaction number: if only the
                answer was lost, the server gives it again. A new number would be a second request for an address
                the conversation already has, and refused (437). */
+            authed = sR.haveLogin;
             at = msg_begin(m, 0x0003);
             at = msg_attr(m, at, 0x0019, udp, 4);
             at = msg_sign(m, at);
@@ -385,6 +407,10 @@ int Relay_Allocate(int sock, const char *server, const char *username, const cha
                     return 0;
                 }
                 SDL_snprintf(out, (size_t)size, "%s:%d", text, ntohs(relayed.sin_port));
+                {   /* (part turn4) this socket's public address as the TURN server saw it (XOR-MAPPED-ADDRESS) */
+                    const uint8_t *mv = attr_find(pkt, n, 0x0020, &len);
+                    sRelayMappedOk = xor_addr(mv, len, &sRelayMapped);
+                }
                 sR.active = 1;
                 sR.lastRefresh = sR.lastPermit = SDL_GetTicks();
                 return 1;
@@ -404,6 +430,12 @@ int Relay_Allocate(int sock, const char *server, const char *username, const cha
                     to_server(sock, r, rt);
                     SDL_Delay(150);
                 } else if (code != 401 && code != 438) {
+                    sRelayErr = code;
+                    return 0;
+                } else if (code == 401 && sR.haveLogin && sR.nonce[0] != '\0' && authed) {
+                    /* (part turn4) a 401 to a request that carried the login: the name / password are refused (expired or
+                       wrong): no more requests (asking again with the same login would only be refused again) */
+                    sRelayErr = 401;
                     return 0;
                 } else {
                     take_login(pkt, n);
@@ -599,7 +631,7 @@ int Relay_IsPeer(const struct sockaddr_in *to) {
     return sR.active && (p = peer_find(to)) != NULL && p->via;
 }
 
-void Relay_Send(int sock, const void *data, int len, const struct sockaddr_in *to) {
+int Relay_Send(int sock, const void *data, int len, const struct sockaddr_in *to) {
     uint8_t m[1600];
     int at;
 
@@ -611,7 +643,7 @@ void Relay_Send(int sock, const void *data, int len, const struct sockaddr_in *t
     }
 
     if (len > 1400) {
-        return;
+        return 0;
     }
     {
         const RelayPeer *p = peer_find(to);
@@ -621,7 +653,7 @@ void Relay_Send(int sock, const void *data, int len, const struct sockaddr_in *t
         put16(m + 2, (unsigned)len);
             memcpy(m + 4, data, (size_t)len);
             to_server(sock, m, 4 + len);
-            return;
+            return 4 + len;
         }
     }
     at = msg_begin(m, 0x0016);
@@ -629,6 +661,7 @@ void Relay_Send(int sock, const void *data, int len, const struct sockaddr_in *t
     at = msg_attr(m, at, 0x0013, data, len);
     put16(m + 2, (unsigned)(at - 20));
     to_server(sock, m, at);
+    return at; /* (part turn4) the bytes that went to the server */
 }
 
 void Relay_SawDirect(const struct sockaddr_in *from) {

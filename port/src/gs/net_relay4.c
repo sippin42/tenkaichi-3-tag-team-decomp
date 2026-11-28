@@ -20,7 +20,7 @@
  *     found: their two answers differ) -> start (slot, session key, sid32, the others' candidates, T0 in t0In ms) ->
  *     punching from T0 (signed packets, T_MESH_PUNCH, every 50 ms to every candidate of the 3 others) -> each link's
  *     address = the one its packets came from (the lower slot chooses, the higher follows: both ends keep the same pair)
- *     -> links (direct ok / RTT p50 / loss, or failed: TURN is part D4) -> route -> the mesh runs on those addresses.
+ *     -> links (direct ok / RTT p50 / loss, or failed; part turn4: the TURN way too) -> route -> the mesh runs on those addresses.
  *  3. Each link's packets are signed: sid32 + an 8-byte keyed BLAKE2b (Monocypher, already in the game) of the packet with
  *     the session's key, so a packet of another session or a forged one is never taken as a peer's. The mesh's own
  *     packets stay as they were (signing them is D1).
@@ -56,6 +56,7 @@
 #include "../../third_party/monocypher/monocypher.h"
 #include "../port_release.h"
 #include "net_relay4.h"
+#include "net_relay.h" /* (part turn4: the TURN client) */
 #include "net_login.h"
 #include "net_cosm.h"
 
@@ -861,6 +862,12 @@ static struct {
     char pnick[4][48];
     Cands pc[4];
     int ptry[4]; /* 1: the meeting point asked for TURN on that link */
+    char pmode[4]; /* (part turn4) the link's TURN mode: 'a' both sides' reservations, 'b' one side's (relayOf) */
+    int prelay[4]; /* (part turn4) relayOf: the meeting point's slot whose reservation carries it, 4 = both, -1 not said */
+    int turnOnly;  /* (part turn4) "start".turnOnly (the server's switch) */
+    /* (part turn4) the TURN server and its short-lived login from "welcome" (NEVER in a log; wiped once used) */
+    int turnGot;
+    char turnSrv[200], turnUser[256], turnPass[256];
     int punchGen;
     unsigned punchMask;
     uint64_t punchNs;
@@ -931,6 +938,10 @@ static void parse_cands(const char *s, const JTok *t, int arr, Cands *c) {
             /* (testing: a "host" candidate 10.b.c.d is this machine's 127.b.c.d, see gather_cands) */
             sa.sin_addr.s_addr = htonl((ntohl(sa.sin_addr.s_addr) & 0x00FFFFFFu) | 0x7F000000u);
         }
+        if (envs("BT3_TEST_RELAY_LOOPBACK") != NULL && kind[0] == 'r' && (ntohl(sa.sin_addr.s_addr) & 0xFFFFFF00u) == 0xC6120000u) {
+            /* (part turn4, testing: a "relay" candidate 198.18.0.d is a local TURN server's 127.0.0.d, see cands_finish) */
+            sa.sin_addr.s_addr = htonl((ntohl(sa.sin_addr.s_addr) & 0xFFu) | 0x7F000000u);
+        }
         c->a[c->n] = sa;
         c->kind[c->n] = kind[0];
         c->n++;
@@ -960,6 +971,16 @@ static unsigned parse_peers(const char *s, const JTok *t, int arr) {
         parse_cands(s, t, j_get(s, t, e, "cand"), &R.pc[k]);
         j_str(s, t, j_get(s, t, e, "try"), tr, sizeof(tr));
         R.ptry[k] = strcmp(tr, "turn") == 0;
+        {   /* (part turn4) the link's TURN mode and whose reservation carries it */
+            int ro = j_get(s, t, e, "relayOf");
+            tr[0] = '\0';
+            j_str(s, t, j_get(s, t, e, "mode"), tr, sizeof(tr));
+            R.pmode[k] = tr[0] == 'a' ? 'a' : tr[0] == 'b' ? 'b' : 0;
+            R.prelay[k] = ro >= 0 && t[ro].type == J_NUM ? (int)j_int(s, t, ro, -1) : ro >= 0 && t[ro].type == J_STR ? 4 : -1;
+            if (R.prelay[k] < -1 || R.prelay[k] > 4) {
+                R.prelay[k] = -1;
+            }
+        }
         mask |= 1u << k;
     }
     return mask;
@@ -1108,8 +1129,31 @@ static void on_message(const char *s, int n) {
                 R.roomGen++;
             }
         }
-        fprintf(stderr, "bt3: relay4: welcome: slot %d, nick \"%s\", %d player(s) in the lobby, the meeting point's TURN: %s; control channel %d ms\n", R.slot, R.nick,
-                R.players, j_get(s, t, 0, "turn") >= 0 && t[j_get(s, t, 0, "turn")].type == J_OBJ ? "offered (not used: part D4)" : "none", R.rttMs);
+        {   /* (part turn4) the TURN server (the first UDP one) and its login: kept for this copy's reservation, never logged */
+            int tu = j_get(s, t, 0, "turn"), ul = j_get(s, t, tu, "urls"), i, nu = j_len(t, ul);
+            char u[200];
+            R.turnGot = 0;
+            if (tu >= 0 && t[tu].type == J_OBJ && j_str(s, t, j_get(s, t, tu, "username"), R.turnUser, sizeof(R.turnUser)) &&
+                j_str(s, t, j_get(s, t, tu, "credential"), R.turnPass, sizeof(R.turnPass))) {
+                for (i = 0; i < nu && !R.turnGot; i++) {
+                    char *q, *h;
+                    if (!j_str(s, t, j_at(t, ul, i), u, sizeof(u)) || strncmp(u, "turn:", 5) != 0 || strstr(u, "transport=tcp") != NULL) {
+                        continue;
+                    }
+                    h = u + 5;
+                    if ((q = strchr(h, '?')) != NULL) {
+                        *q = '\0';
+                    }
+                    if (strchr(h, ':') == NULL) {
+                        SDL_strlcat(h, ":3478", sizeof(u) - 5);
+                    }
+                    SDL_strlcpy(R.turnSrv, h, sizeof(R.turnSrv));
+                    R.turnGot = 1;
+                }
+            }
+        }
+        fprintf(stderr, "bt3: relay4: welcome: slot %d, nick \"%s\", %d player(s) in the lobby, the meeting point's TURN: %s%s; control channel %d ms\n", R.slot, R.nick,
+                R.players, R.turnGot ? "offered, server " : "none", R.turnGot ? R.turnSrv : "", R.rttMs);
     } else if (strcmp(type, "seated") == 0) { /* (part randsel) the host moved this player (to play / to watch) */
         int k = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
         if (k >= 1 && k <= 7) {
@@ -1194,6 +1238,7 @@ static void on_message(const char *s, int n) {
             }
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
+        R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
         R.started = 1;
         R.startGen++;
     } else if (strcmp(type, "unready") == 0) { /* (part lobbyfull) the host's start taken back: the places changed */
@@ -1387,14 +1432,109 @@ static int lan_ip(struct in_addr *out) {
     return ok;
 }
 
-static void punch_send(int k, const struct sockaddr_in *to, int flags, uint32_t echoMs, uint32_t echoSeq) {
+/* ================================================================================================================
+ * (part turn4, D4 of DIRECT_CONNECTION_RECON.md) TURN PER LINK. Each copy holds one reservation (allocation) at the
+ * TURN server the meeting point names in "welcome" (its short-lived login: never in a log), on the mesh's own socket,
+ * and gives its relayed address as a "relay" candidate. Each link has two ways: DIRECT (L[k], the punching of part 289)
+ * and TURN (T[k]): in the meeting point's mode "b" one side's reservation carries it (relayOf: that side sends from its
+ * reservation, the other sends plain UDP to the relayed address; the side with the reservation lets the other's IP in
+ * and learns its exact address from its first packets), in mode "a" (TURN-only, or a player hiding his IP) both
+ * sides' (each sends from its own reservation to the other's relayed address). Both ways are punched and measured at
+ * the connection; the meeting point decides (direct unless TURN is clearly better; TURN when direct failed). In the
+ * session a link goes from direct to TURN when the direct way goes quiet for 1 s, or when TURN is clearly better for
+ * 15 s, and NEVER back (the owner's rule, 2026-11-25: in a fight only direct -> TURN). Packets are taken from both ways
+ * always, so the two ends may switch a moment apart. Only the transport: nothing here is the game's state.
+ * ================================================================================================================ */
+enum { PATH_DIRECT = 0, PATH_TURN = 1 };
+static Link T[4]; /* each link's TURN way: its packets, round trips and loss (L[k] = the direct way's) */
+static struct {
+    int on;    /* a TURN way may carry this link */
+    int mine;  /* this copy's reservation carries it: mode "a", or "b" with relayOf = this copy */
+    int both;  /* mode "a" (both sides' reservations) */
+    int tgtKnown;
+    struct sockaddr_in peerRelay; /* the other's relayed address (mode "a", or "b" with relayOf = the other) */
+    struct sockaddr_in tgt;       /* mine: where the reservation sends (mode "a" the other's relayed address; "b" learned) */
+} TX[4];
+static int sTurnHave, sTurnTried;     /* this copy holds a reservation; (one try a lobby) */
+static char sTurnRelay[40];           /* its relayed address, "ip:port" */
+static int sHideIp = -1;              /* "Hide my IP" (BT3_HIDE_IP / online_hide_ip): only the relay goes out, TURN both sides */
+static int sRouteTurn[4];             /* the session's route of each link: 0 direct, 1 TURN (direct -> TURN only) */
+static int sTurnOk[4];                /* the TURN way was measured at the connection (a fallback is there) */
+static unsigned sSwitches[4];         /* route changes in the current fight */
+static int sBetter[4];                /* consecutive checks with TURN clearly better */
+static uint64_t sDirHeardNs[4], sTurnHeardNs[4], sLastTickNs, sLastBetterNs, sLastBackupNs[4];
+static uint64_t sSecDirNs[4], sSecTurnNs[4]; /* the current fight's time on each route */
+/* bytes through TURN as they go on the wire (with TURN's own headers): this copy's sent / received per link of the
+   meeting point, for the current fight (F) and the whole session (S); logged at each fight's result and at the end */
+static unsigned long long sTurnTxF[4], sTurnRxF[4], sTurnTxS[4], sTurnRxS[4];
+
+/* (testing only, with a local meeting point: ws:// to a numeric loopback / private / documentation address) */
+static int test_local(void) {
+    unsigned a = 0, b = 0, c = 0, d = 0;
+    if (sUrl.secure || sscanf(sUrl.host, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) {
+        return 0;
+    }
+    return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 198 && b == 51 && c == 100);
+}
+/* BT3_TEST_NO_DIRECT=<slots of the meeting point, e.g. 13>: the direct way to / from them is dropped (a NAT with no direct
+   way, on one machine); BT3_TEST_CUT_DIRECT=<slot>:<s>: the same from s seconds after the session's mesh began */
+static uint64_t sOnNs;
+static int direct_cut(int k) {
+    static int init, noMask, cutK = -1, cutS;
+    if (!init) {
+        const char *e = SDL_getenv("BT3_TEST_NO_DIRECT"), *c = SDL_getenv("BT3_TEST_CUT_DIRECT");
+        init = 1;
+        if (test_local()) {
+            for (; e != NULL && *e; e++) {
+                if (*e >= '0' && *e <= '3') {
+                    noMask |= 1 << (*e - '0');
+                }
+            }
+            if (c != NULL && c[0] >= '0' && c[0] <= '3' && c[1] == ':') {
+                cutK = c[0] - '0';
+                cutS = atoi(c + 2);
+            }
+            if (noMask || cutK >= 0) {
+                fprintf(stderr, "bt3: relay4: (testing) the direct way is dropped: to slots mask %x always, to slot %d after %d s of session\n", noMask, cutK, cutS);
+            }
+        }
+    }
+    if (noMask & 1 << k) {
+        return 1;
+    }
+    return k == cutK && sOn && sOnNs != 0 && now_ns() - sOnNs >= (uint64_t)cutS * 1000000000ull;
+}
+
+/* Sends on the link's TURN way. 1 = it went out. */
+static int turn_send(int k, const void *buf, int n) {
+    int w;
+    if (!TX[k].on) {
+        return 0;
+    }
+    if (TX[k].mine) {
+        if (!TX[k].tgtKnown || (w = Relay_Send(sSock, buf, n, &TX[k].tgt)) <= 0) {
+            return 0;
+        }
+    } else {
+        if (sendto(sSock, (const char *)buf, n, 0, (const struct sockaddr *)&TX[k].peerRelay, sizeof(TX[k].peerRelay)) != n) {
+            return 0;
+        }
+        w = n;
+    }
+    sTurnTxF[k] += (unsigned)w;
+    sTurnTxS[k] += (unsigned)w;
+    return 1;
+}
+
+static void punch_send_on(int k, int path, const struct sockaddr_in *to, int flags, uint32_t echoMs, uint32_t echoSeq) {
     uint8_t p[PUNCH_LEN];
     uint32_t w[7];
+    Link *lk = path == PATH_TURN ? &T[k] : &L[k];
     w[0] = MAGIC4;
     w[1] = T_MESH_PUNCH;
     w[2] = R.sid32;
     w[3] = (uint32_t)sMe | (uint32_t)k << 8 | (uint32_t)flags << 16;
-    w[4] = ++L[k].seq;
+    w[4] = ++lk->seq;
     w[5] = now_ms32();
     w[6] = flags & F_ECHO ? echoMs : echoSeq;
     memcpy(p, w, sizeof(w));
@@ -1402,10 +1542,20 @@ static void punch_send(int k, const struct sockaddr_in *to, int flags, uint32_t 
         memcpy(p + 16, &echoSeq, 4); /* (an echo carries the request's sequence in place of its own) */
     }
     crypto_blake2b_keyed(p + PUNCH_SIGNED, 8, R.key, 16, p, PUNCH_SIGNED);
+    if (path == PATH_TURN) {
+        turn_send(k, p, PUNCH_LEN);
+        return;
+    }
+    if (direct_cut(k)) {
+        return;
+    }
     if (sOn && Port_NetMeshTestLine(k, p, PUNCH_LEN, to)) {
         return; /* (testing: BT3_NET_LATENCY holds it back as the mesh's packets) */
     }
     sendto(sSock, (const char *)p, PUNCH_LEN, 0, (const struct sockaddr *)to, sizeof(*to));
+}
+static void punch_send(int k, const struct sockaddr_in *to, int flags, uint32_t echoMs, uint32_t echoSeq) {
+    punch_send_on(k, PATH_DIRECT, to, flags, echoMs, echoSeq);
 }
 
 static int link_flags(int k) {
@@ -1419,45 +1569,62 @@ static int link_flags(int k) {
     return f;
 }
 
-static void rtt_add(int k, uint32_t ms) {
+static void rtt_add(int k, int path, uint32_t ms) {
+    Link *lk = path == PATH_TURN ? &T[k] : &L[k];
     if (ms > 10000) {
         return;
     }
-    L[k].rtt[L[k].rttAt++ % RTT_RING] = (uint16_t)ms;
-    __atomic_store_n(&sLinkLastMs[k], (int)ms, __ATOMIC_RELAXED);
-    if (L[k].nrtt < RTT_RING) {
-        L[k].nrtt++;
+    lk->rtt[lk->rttAt++ % RTT_RING] = (uint16_t)ms;
+    if (!sOn || sRouteTurn[k] == (path == PATH_TURN)) { /* (part turn4) the ping shown is the way the link uses */
+        __atomic_store_n(&sLinkLastMs[k], (int)ms, __ATOMIC_RELAXED);
     }
-    L[k].roundSamples++;
+    if (lk->nrtt < RTT_RING) {
+        lk->nrtt++;
+    }
+    lk->roundSamples++;
+    if (path == PATH_TURN && !lk->ready) {
+        lk->ready = 1; /* (the TURN way: open with its first echo) */
+        lk->readyNs = now_ns();
+    }
 }
 
 static int cmp_u16(const void *a, const void *b) {
     return (int)*(const uint16_t *)a - (int)*(const uint16_t *)b;
 }
-/* The link's round trip at percentile pc (0..100) over its recent samples; -1 none. */
-static int rtt_pct(int k, int pc) {
+/* A way's round trip at percentile pc (0..100) over its samples (the last `last` of them; 0 = all); -1 none. */
+static int rtt_pct_of(const Link *lk, int pc, unsigned last) {
     uint16_t v[RTT_RING];
-    unsigned n = L[k].nrtt, i;
+    unsigned n = lk->nrtt, i;
+    if (last != 0 && last < n) {
+        n = last;
+    }
     if (n == 0) {
         return -1;
     }
     for (i = 0; i < n; i++) {
-        v[i] = L[k].rtt[i];
+        v[i] = lk->rtt[(lk->rttAt - 1 - i) % RTT_RING]; /* (the newest first) */
     }
     qsort(v, n, sizeof(v[0]), cmp_u16);
     i = n * (unsigned)pc / 100;
     return v[i < n ? i : n - 1];
 }
-static double loss_pct(int k) {
-    unsigned sent = L[k].reqs > 1 ? L[k].reqs - 1 : 0; /* (the last one may be on its way) */
-    if (sent == 0 || L[k].echoes >= sent) {
+static double loss_of(const Link *lk) {
+    unsigned sent = lk->reqs > 1 ? lk->reqs - 1 : 0; /* (the last one may be on its way) */
+    if (sent == 0 || lk->echoes >= sent) {
         return 0.0;
     }
-    return (double)(sent - L[k].echoes) * 100.0 / sent;
+    return (double)(sent - lk->echoes) * 100.0 / sent;
+}
+/* The link's round trip / loss on the way it uses (TURN once switched) */
+static int rtt_pct(int k, int pc) {
+    return rtt_pct_of(sRouteTurn[k] ? &T[k] : &L[k], pc, 0);
+}
+static double loss_pct(int k) {
+    return loss_of(sRouteTurn[k] ? &T[k] : &L[k]);
 }
 
 /* A punch packet came (connection or mesh): checked; answered; the link's state moves on. */
-static void punch_take(const uint8_t *p, int n, const struct sockaddr_in *from) {
+static void punch_take(const uint8_t *p, int n, const struct sockaddr_in *from, int path) {
     uint32_t w[7];
     uint8_t mac[8], d = 0;
     int k, to, flags, i;
@@ -1479,8 +1646,35 @@ static void punch_take(const uint8_t *p, int n, const struct sockaddr_in *from) 
     if (d != 0) {
         return; /* (another session's, or forged) */
     }
+    if (path == PATH_TURN) { /* (part turn4) the TURN way: measured and answered on it; no choosing of addresses */
+        if (!TX[k].on) {
+            return;
+        }
+        if (TX[k].mine && !TX[k].tgtKnown) {
+            TX[k].tgt = *from; /* (mode "b": the exact address the other's packets reach the reservation from) */
+            TX[k].tgtKnown = 1;
+        }
+        if (flags & F_ECHO) {
+            rtt_add(k, PATH_TURN, now_ms32() - w[6]);
+            T[k].echoes++;
+        }
+        if (!T[k].heard) {
+            T[k].heard = 1;
+            fprintf(stderr, "bt3: relay4: link %d-%d: first signed packet from slot %d through TURN (%s), %u ms after the session began\n", sMe, k, k,
+                    TX[k].both ? "both sides' reservations" : TX[k].mine ? "this copy's reservation" : "its reservation",
+                    (unsigned)((now_ns() - R.startNs) / 1000000ull));
+        }
+        if (flags & F_REQ) {
+            punch_send_on(k, PATH_TURN, NULL, F_ECHO | F_HEARD, w[5], w[4]);
+        }
+        return;
+    }
+    if (direct_cut(k)) {
+        return; /* (testing) */
+    }
+    sDirHeardNs[k] = now_ns();
     if (flags & F_ECHO) {
-        rtt_add(k, now_ms32() - w[6]);
+        rtt_add(k, PATH_DIRECT, now_ms32() - w[6]);
         L[k].echoes++;
     }
     if (!L[k].heard) {
@@ -1535,18 +1729,76 @@ static uint8_t sStunTx[12];
 static int sStunGot;
 static struct sockaddr_in sStunMapped;
 
+/* (part turn4) What came on the socket, before anything else reads it: a packet of this copy's TURN server is unwrapped
+   (the other copy's packet inside it, or the server's own business: consumed), and the packet is placed on a link of
+   the meeting point (its slot) and a way (*path). -1 = on no link known (a STUN answer, a first packet...), -2 = nothing
+   more to do with it. */
+static int inbound(uint8_t *pkt, int *n, struct sockaddr_in *from, int *path) {
+    int k;
+    *path = PATH_DIRECT;
+    if (*n >= 20 && pkt[0] == 0x01 && pkt[1] == 0x01 && memcmp(pkt + 8, sStunTx, 12) == 0) {
+        return -1; /* (a STUN answer: the TURN server may be the STUN server too) */
+    }
+    if (sTurnHave && Relay_IsServer(from)) {
+        uint8_t *d = NULL;
+        int len = 0, wire = *n;
+        if (Relay_Unwrap(pkt, *n, from, &d, &len) != 1 || len <= 0) {
+            return -2;
+        }
+        memmove(pkt, d, (size_t)len);
+        *n = len;
+        *path = PATH_TURN;
+        for (k = 0; k < 4; k++) {
+            if (TX[k].on && TX[k].mine && TX[k].tgtKnown && same_addr4(from, &TX[k].tgt)) {
+                break;
+            }
+        }
+        if (k == 4 && len >= PUNCH_LEN) { /* (not placed yet, mode "b": a punch says whose; punch_take checks it and learns the address) */
+            uint32_t w3;
+            memcpy(&w3, pkt + 12, 4);
+            k = (int)(w3 & 0xFF);
+            if (k < 0 || k > 3 || !TX[k].on || !TX[k].mine || TX[k].tgtKnown) {
+                k = 4;
+            }
+        }
+        if (k == 4) {
+            return -1;
+        }
+        sTurnRxF[k] += (unsigned)wire;
+        sTurnRxS[k] += (unsigned)wire;
+        return k;
+    }
+    for (k = 0; k < 4; k++) {
+        if (TX[k].on && !TX[k].mine && same_addr4(from, &TX[k].peerRelay)) {
+            *path = PATH_TURN; /* (the other's reservation sends from its relayed address) */
+            sTurnRxF[k] += (unsigned)*n;
+            sTurnRxS[k] += (unsigned)*n;
+            return k;
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        if (k != sMe && (L[k].ready || L[k].adopted) && same_addr4(from, &L[k].use)) {
+            return k;
+        }
+    }
+    return -1;
+}
+
 /* Everything that came on the socket: punches answered, a STUN answer kept, the rest dropped. */
 static void pump(void) {
     uint8_t p[1500];
     for (;;) {
         struct sockaddr_in from;
         socklen_t fl = sizeof(from);
-        int n = (int)recvfrom(sSock, (char *)p, (int)sizeof(p), 0, (struct sockaddr *)&from, &fl);
+        int n = (int)recvfrom(sSock, (char *)p, (int)sizeof(p), 0, (struct sockaddr *)&from, &fl), path = PATH_DIRECT;
         uint32_t magic, type;
         if (n < 0) {
             break;
         }
-        if (n >= 20 && p[0] == 0x01 && p[1] == 0x01 && memcmp(p + 8, sStunTx, 12) == 0) {
+        if (inbound(p, &n, &from, &path) == -2) {
+            continue;
+        }
+        if (path == PATH_DIRECT && n >= 20 && p[0] == 0x01 && p[1] == 0x01 && memcmp(p + 8, sStunTx, 12) == 0) {
             int at;
             for (at = 20; at + 4 <= n;) {
                 int ty = p[at] << 8 | p[at + 1], len = p[at + 2] << 8 | p[at + 3];
@@ -1577,8 +1829,8 @@ static void pump(void) {
         }
         memcpy(&magic, p, 4);
         memcpy(&type, p + 4, 4);
-        if (magic == MAGIC4 && type == T_MESH_PUNCH && R.started && envs("BT3_TEST_RELAY_DEAF") == NULL) { /* (testing: DEAF = a NAT that lets nothing in) */
-            punch_take(p, n, &from);
+        if (magic == MAGIC4 && type == T_MESH_PUNCH && R.started && (path == PATH_TURN || envs("BT3_TEST_RELAY_DEAF") == NULL)) { /* (testing: DEAF = a NAT that lets nothing in; part turn4: its answers from the TURN server it asked still come, as in a real NAT) */
+            punch_take(p, n, &from, path);
         }
     }
 }
@@ -1675,14 +1927,14 @@ static void gather_cands(char *json, size_t size, int *symmetric, struct sockadd
         *symmetric = !same_addr4(&m[0], &m[1]);
         addr_text(&m[0], a, sizeof(a));
         addr_text(&m[1], b, sizeof(b));
-        fprintf(stderr, "bt3: relay4: NAT: %s (%s / %s)\n", *symmetric ? "SYMMETRIC (each server saw another mapping): direct links may fail; TURN is part D4"
+        fprintf(stderr, "bt3: relay4: NAT: %s (%s / %s)\n", *symmetric ? "SYMMETRIC (each server saw another mapping): direct links may fail (TURN carries them, part turn4)"
                                                                  : "the same mapping for both servers (not symmetric)", a, b);
     } else if (sServerN == 0) {
         fprintf(stderr, "bt3: relay4: no STUN server is set (BT3_STUN_SERVERS): only the local-network address goes out; players behind other routers "
-                        "will not reach this copy directly (TURN is part D4)\n");
+                        "will not reach this copy directly (only through TURN)\n");
     } else {
         fprintf(stderr, !got[0] && !got[1] ? "bt3: relay4: no STUN server answered: the session goes on with the local-network address only (players behind "
-                                             "other routers will not reach this copy directly; TURN is part D4)\n"
+                                             "other routers will not reach this copy directly: only through TURN)\n"
                                            : "bt3: relay4: NAT: not known (two STUN servers are needed to find a symmetric NAT)\n");
     }
     for (i = 0; i < 2; i++) {
@@ -1701,6 +1953,215 @@ static void gather_cands(char *json, size_t size, int *symmetric, struct sockadd
         }
     }
     SDL_snprintf(json + at, size - at, "]");
+}
+
+/* (part turn4) "Hide my IP": BT3_HIDE_IP=1 / 0, or the setting online_hide_ip (bt3_settings.txt; no menu item yet). */
+extern int Port_Setting(const char *name, int def); /* plat_settings.c */
+static int hide_ip(void) {
+    if (sHideIp < 0) {
+        const char *e = SDL_getenv("BT3_HIDE_IP");
+        sHideIp = e != NULL ? atoi(e) != 0 : Port_Setting("online_hide_ip", 0) != 0;
+        if (sHideIp) {
+            fprintf(stderr, "bt3: relay4: \"Hide my IP\" is on: only the TURN relay address goes out, and every link goes through TURN on both sides\n");
+        }
+    }
+    return sHideIp;
+}
+
+/* (part turn4) This copy's reservation at the meeting point's TURN server ("welcome"), once a lobby: before the first
+   "ready" (PROTOCOL.md: "ready" after the reservation). At most one Relay_Allocate (a refused login stops at its second
+   answer; no answer: 10 tries of 0.7 s, 3478 / 53). The login is wiped from here once used (the TURN client keeps its
+   own copy for the refreshes). */
+static void turn_prepare(void) {
+    char srv[200], user[256], pass[256], out[40];
+    int got;
+    if (sTurnTried) {
+        return;
+    }
+    sTurnTried = 1;
+    r_lock();
+    got = R.turnGot;
+    SDL_strlcpy(srv, R.turnSrv, sizeof(srv));
+    SDL_strlcpy(user, R.turnUser, sizeof(user));
+    SDL_strlcpy(pass, R.turnPass, sizeof(pass));
+    Port_Login_Wipe(R.turnUser, sizeof(R.turnUser));
+    Port_Login_Wipe(R.turnPass, sizeof(R.turnPass));
+    r_unlock();
+    if (!got) {
+        fprintf(stderr, "bt3: relay4: TURN: the meeting point gave no TURN server: links without a direct way cannot be made%s\n",
+                hide_ip() ? " (and \"Hide my IP\" needs TURN: this copy cannot connect)" : "");
+        return;
+    }
+    if (Relay_Allocate(sSock, srv, user, pass, out, (int)sizeof(out))) {
+        sTurnHave = 1;
+        SDL_strlcpy(sTurnRelay, out, sizeof(sTurnRelay));
+        fprintf(stderr, "bt3: relay4: TURN: relay address %s reserved at %s (UDP)\n", out, srv);
+    } else {
+        int e = Relay_LastError();
+        fprintf(stderr, "bt3: relay4: TURN: no relay address at %s (%s): links without a direct way cannot be made%s\n", srv,
+                e == 401 ? "the server refused the login: expired or wrong" : e != 0 ? "the server refused it" : "no answer", hide_ip() ? "; \"Hide my IP\" needs TURN" : "");
+        if (e != 0 && e != 401) {
+            fprintf(stderr, "bt3: relay4: TURN: its error %d\n", e);
+        }
+    }
+    Port_Login_Wipe(user, sizeof(user));
+    Port_Login_Wipe(pass, sizeof(pass));
+}
+
+/* (part turn4) The "cand" array as it goes in "ready": with "Hide my IP" only the relay address (or none), else the
+   gathered ones plus the relay address. Testing (BT3_TEST_RELAY_LOOPBACK): a local TURN server's 127.0.0.d is written
+   198.18.0.d (the meeting point takes no loopback address; the other copies turn it back, parse_cands). */
+static void cands_finish(char *json, size_t size) {
+    char rel[48] = "";
+    size_t at;
+    if (sTurnHave) {
+        unsigned a = 0, b = 0, c = 0, d = 0, port = 0;
+        if (envs("BT3_TEST_RELAY_LOOPBACK") != NULL && sscanf(sTurnRelay, "%u.%u.%u.%u:%u", &a, &b, &c, &d, &port) == 5 && a == 127 && b == 0 && c == 0) {
+            SDL_snprintf(rel, sizeof(rel), "198.18.0.%u:%u", d, port);
+        } else {
+            SDL_strlcpy(rel, sTurnRelay, sizeof(rel));
+        }
+    }
+    if (hide_ip()) {
+        if (rel[0] != '\0') {
+            SDL_snprintf(json, size, "[{\"k\":\"relay\",\"a\":\"%s\"}]", rel);
+        } else {
+            SDL_snprintf(json, size, "[]");
+        }
+        return;
+    }
+    at = strlen(json);
+    {   /* the public address the TURN server saw, when no STUN server gave one (it is the same NAT mapping: a direct way may
+           open on it, and the other's reservation can let this copy's IP in) */
+        struct sockaddr_in mp;
+        char ma[40];
+        if (sTurnHave && Relay_Mapped(&mp) && ip_public(ntohl(mp.sin_addr.s_addr)) && strstr(json, "\"srflx\"") == NULL && at >= 2 && json[at - 1] == ']') {
+            addr_text(&mp, ma, sizeof(ma));
+            SDL_snprintf(json + at - 1, size - (at - 1), "%s{\"k\":\"srflx\",\"a\":\"%s\"}]", at > 2 ? "," : "", ma);
+            at = strlen(json);
+            fprintf(stderr, "bt3: relay4: candidate: the public address the TURN server saw, %s (no STUN answer gave one)\n", ma);
+        }
+    }
+    if (rel[0] == '\0' || at < 2 || json[at - 1] != ']' || strstr(json, rel) != NULL) {
+        return;
+    }
+    SDL_snprintf(json + at - 1, size - (at - 1), "%s{\"k\":\"relay\",\"a\":\"%s\"}]", at > 2 ? "," : "", rel);
+}
+
+/* (part turn4) The TURN way of each link of `mask`, from "start" / "punch": the meeting point's mode and relayOf, the
+   other's relay address. With this copy's reservation, the other's addresses are let in (mode "a": its relay address;
+   "b": the IPs of its candidates, as a TURN permission is by IP only). */
+static void turn_links_setup(unsigned mask) {
+    int k, c;
+    char at[40];
+    for (k = 0; k < 4; k++) {
+        int relayOf, havePeerRelay = 0;
+        char mode;
+        Cands pc;
+        if (!(mask & 1u << k) || k == sMe) {
+            continue;
+        }
+        r_lock();
+        pc = R.pc[k];
+        mode = R.pmode[k];
+        relayOf = R.prelay[k];
+        r_unlock();
+        memset(&TX[k], 0, sizeof(TX[k]));
+        for (c = 0; c < pc.n; c++) {
+            if (pc.kind[c] == 'r' && !havePeerRelay) {
+                TX[k].peerRelay = pc.a[c];
+                havePeerRelay = 1;
+            }
+        }
+        if (mode == 0) { /* (a meeting point before this part: one side, the lower slot) */
+            mode = 'b';
+            relayOf = sMe < k ? sMe : k;
+        }
+        if (mode == 'b' && (relayOf != sMe && relayOf != k)) {
+            relayOf = sMe < k ? sMe : k;
+        }
+        if (mode == 'b' && !(relayOf == sMe ? sTurnHave : havePeerRelay)) {
+            /* the side the meeting point named has no reservation: the other side's carries the link, if it has one (both
+               ends see the same: each knows its own reservation and the other's relay candidate) */
+            relayOf = relayOf == sMe ? k : sMe;
+        }
+        TX[k].both = mode == 'a';
+        TX[k].mine = sTurnHave && (TX[k].both || relayOf == sMe);
+        TX[k].on = TX[k].both ? sTurnHave && havePeerRelay : relayOf == sMe ? sTurnHave : havePeerRelay;
+        if (TX[k].on && TX[k].mine) {
+            if (TX[k].both) {
+                TX[k].tgt = TX[k].peerRelay;
+                TX[k].tgtKnown = 1;
+                Relay_Permit(sSock, &TX[k].peerRelay);
+            } else {
+                int n = 0;
+                for (c = 0; c < pc.n; c++) {
+                    if (pc.kind[c] != 'r') {
+                        Relay_Permit(sSock, &pc.a[c]);
+                        n++;
+                    }
+                }
+                if (n == 0) {
+                    TX[k].on = 0; /* (no address of it to let in) */
+                }
+            }
+        }
+        addr_text(&TX[k].peerRelay, at, sizeof(at));
+        fprintf(stderr, "bt3: relay4: link %d-%d: TURN way %s (mode %c, %s)\n", sMe, k, TX[k].on ? "possible" : "NOT possible", mode,
+                TX[k].both ? "both sides' reservations" : relayOf == sMe ? "this copy's reservation" : havePeerRelay ? at : "the other side has no relay address");
+    }
+}
+
+/* (part turn4) The bytes through TURN of this copy (what it sent / received on the wire), per link: the current fight's
+   (`fight` 1) or the session's. */
+static unsigned sWIn; /* (defined below: the meeting point's slots that have a copy) */
+static void turn_bytes_log(const char *when, int fight) {
+    int k;
+    unsigned long long tx = 0, rx = 0;
+    char line[300] = "";
+    for (k = 0; k < 4; k++) {
+        unsigned long long a = fight ? sTurnTxF[k] : sTurnTxS[k], b = fight ? sTurnRxF[k] : sTurnRxS[k];
+        if (k == sMe || !(sWIn & 1u << k)) {
+            continue;
+        }
+        tx += a;
+        rx += b;
+        SDL_snprintf(line + strlen(line), sizeof(line) - strlen(line), " link %d-%d %s sent %llu B / received %llu B;", sMe, k, sRouteTurn[k] ? "(TURN)" : "(direct)", a, b);
+    }
+    fprintf(stderr, "bt3: relay4: TURN bytes %s:%s this copy %llu B sent + %llu B received = %llu B\n", when, line, tx, rx, tx + rx);
+}
+
+/* (part turn4) The end of a lobby / session with a reservation: its bytes logged (a session) and the reservation given up
+   (one refresh with a lifetime of 0). Only from the thread that uses the socket, while it is open. */
+static void turn_end(void) {
+    if (sTurnHave && sSock >= 0) {
+        if (sOn) {
+            turn_bytes_log("of the whole session", 0);
+        }
+        Relay_Close(sSock);
+        fprintf(stderr, "bt3: relay4: TURN: the relay address was given up\n");
+    }
+    sTurnHave = 0;
+}
+
+/* (part turn4) A new lobby: nothing of the last one's TURN. */
+static void turn_reset(void) {
+    memset(T, 0, sizeof(T));
+    memset(TX, 0, sizeof(TX));
+    memset(sRouteTurn, 0, sizeof(sRouteTurn));
+    memset(sTurnOk, 0, sizeof(sTurnOk));
+    memset(sSwitches, 0, sizeof(sSwitches));
+    memset(sBetter, 0, sizeof(sBetter));
+    memset(sTurnTxF, 0, sizeof(sTurnTxF));
+    memset(sTurnRxF, 0, sizeof(sTurnRxF));
+    memset(sTurnTxS, 0, sizeof(sTurnTxS));
+    memset(sTurnRxS, 0, sizeof(sTurnRxS));
+    memset(sTurnHeardNs, 0, sizeof(sTurnHeardNs));
+    memset(sLastBackupNs, 0, sizeof(sLastBackupNs));
+    sTurnHave = sTurnTried = 0;
+    sTurnRelay[0] = '\0';
+    sHideIp = -1;
+    sOnNs = 0;
 }
 
 static char sMenuTeams[8]; /* (part 297) the host's teams for the Worker's slots 0..3, "A" / "B" each ("" = none chosen) */
@@ -1726,12 +2187,12 @@ static void ready_send(const char *cands, int symmetric) {
             SDL_snprintf(teams + strlen(teams), sizeof(teams) - strlen(teams), ",\"lobby\":{\"rules\":\"%06x\",\"lv\":%d}%s%s%s", sMenuRules & 0xFFFFFFu, sMenuLv,
                          sMenuFree[0] ? ",\"free\":\"" : "", sMenuFree, sMenuFree[0] ? "\"" : "");
         }
-        SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":false,\"cfg\":{\"mesh\":4,\"release\":%d,\"delay\":%d,"
+        SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":%s,\"cfg\":{\"mesh\":4,\"release\":%d,\"delay\":%d,"
                                        "\"rollback\":%d,\"rules\":\"%06lx\"%s}}",
-                     cands, symmetric == 1 ? "true" : "false", PORT_RELEASE, d != NULL ? atoi(d) : 2, rb != NULL ? atoi(rb) : 0,
+                     cands, symmetric == 1 ? "true" : "false", hide_ip() ? "true" : "false", PORT_RELEASE, d != NULL ? atoi(d) : 2, rb != NULL ? atoi(rb) : 0,
                      ru != NULL ? strtoul(ru, NULL, 16) & 0xFFFFFFul : 0xC7ul, teams);
     } else {
-        SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":false}", cands, symmetric == 1 ? "true" : "false");
+        SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":%s}", cands, symmetric == 1 ? "true" : "false", hide_ip() ? "true" : "false");
     }
     r_send(msg);
 }
@@ -1814,6 +2275,7 @@ static void fail_exit(const char *line) {
     if (sMenu) {
         Port_NetMeshFail(sEndKind, line); /* (does not return) */
     }
+    turn_end(); /* (part turn4) */
     exit(2);
 }
 
@@ -1831,7 +2293,7 @@ static void check_fatal(void) {
         SDL_snprintf(line, sizeof(line), "could not connect to the meeting point (%s://%s:%d): %s", sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, R.failWhy);
     } else if (closed) {
         if (strcmp(R.closedWhy, "link_failed") == 0) {
-            SDL_snprintf(line, sizeof(line), "the link between slot %d and slot %d could not be opened (no direct way between those two, and TURN is part D4): "
+            SDL_snprintf(line, sizeof(line), "the link between slot %d and slot %d could not be opened (neither directly nor through TURN): "
                                              "the meeting point closed the session (link_failed)", R.closedSlots[0], R.closedSlots[1]);
         } else {
             SDL_snprintf(line, sizeof(line), "the meeting point closed the session (%s)", R.closedWhy);
@@ -1853,6 +2315,9 @@ static void check_fatal(void) {
 /* Waits a little with the window alive and the socket emptied. */
 static void idle(const char *banner) {
     pump();
+    if (sTurnHave) {
+        Relay_Tick(sSock); /* (part turn4) the reservation, its permissions and channels kept */
+    }
     if (banner != NULL && !sMenu) { /* (part 297: the online menu's last picture says it already, in the game's style) */
         Port_UiBanner(banner, 0);
     }
@@ -1860,8 +2325,18 @@ static void idle(const char *banner) {
     SDL_Delay(10);
 }
 
-/* One punching round for the links in `mask`, from the local T0 to all of them open and measured, or ~5 s. */
+/* One punching round for the links in `mask`, from the local T0 to all of them open and measured, or ~5 s. (part turn4)
+   Both ways of each link at once: the direct one (the candidates) and the TURN one (TX[k]), each measured. */
 static Cands PC[4]; /* (the game's thread's copy of the others' candidates, taken under R.m at each round) */
+static int direct_possible(int k) {
+    int c;
+    for (c = 0; c < PC[k].n; c++) {
+        if (PC[k].kind[c] != 'r') {
+            return 1;
+        }
+    }
+    return 0;
+}
 static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
     uint64_t lastSpray = 0;
     int k;
@@ -1872,6 +2347,8 @@ static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
         if (mask & 1u << k) {
             L[k].roundSamples = 0;
             L[k].failed = 0;
+            T[k].roundSamples = 0;
+            T[k].failed = 0;
         }
     }
     while (now_ns() < t0) {
@@ -1889,6 +2366,15 @@ static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
                 if (!(mask & 1u << k)) {
                     continue;
                 }
+                if (TX[k].on && (!TX[k].mine || TX[k].tgtKnown)) { /* (part turn4) the TURN way (mine in mode "b": once the other's packets came) */
+                    punch_send_on(k, PATH_TURN, NULL, F_REQ | F_HEARD, 0, 0);
+                    if (T[k].heard) {
+                        T[k].reqs++;
+                    }
+                }
+                if (!direct_possible(k)) {
+                    continue; /* (mode "a": no direct address of it is known) */
+                }
                 if (L[k].adopted && sMe < k && !L[k].ready && now - L[k].adoptedNs > 1500000000ull) {
                     L[k].adopted = 0; /* (chosen 1.5 s ago and never confirmed: choose again) */
                 }
@@ -1899,7 +2385,9 @@ static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
                     }
                 } else {
                     for (c = 0; c < PC[k].n; c++) {
-                        punch_send(k, &PC[k].a[c], F_REQ | link_flags(k), 0, 0);
+                        if (PC[k].kind[c] != 'r') { /* (part turn4: the relay address is the TURN way's, not a direct one) */
+                            punch_send(k, &PC[k].a[c], F_REQ | link_flags(k), 0, 0);
+                        }
                     }
                     if (L[k].heard) {
                         int known = 0;
@@ -1914,9 +2402,18 @@ static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
             }
         }
         pump();
+        if (sTurnHave) {
+            Relay_Tick(sSock); /* (part turn4: the channels asked for as soon as the other's address is known) */
+        }
         now = now_ns(); /* (a link may have opened in pump: its time is after `now`) */
         for (k = 0; k < 4; k++) {
-            if ((mask & 1u << k) && !(L[k].ready && (L[k].roundSamples >= 20 || now - L[k].readyNs > 1500000000ull))) {
+            if (!(mask & 1u << k)) {
+                continue;
+            }
+            if (direct_possible(k) && !(L[k].ready && (L[k].roundSamples >= 20 || now - L[k].readyNs > 1500000000ull))) {
+                open = 0;
+            }
+            if (TX[k].on && !(T[k].ready && (T[k].roundSamples >= 20 || now - T[k].readyNs > 1500000000ull))) {
                 open = 0;
             }
         }
@@ -1933,18 +2430,30 @@ static void punch_round(unsigned mask, uint64_t t0, uint64_t limit) {
     for (k = 0; k < 4; k++) {
         if (mask & 1u << k) {
             L[k].failed = !L[k].ready;
+            T[k].failed = !T[k].ready;
             if (L[k].failed) {
-                fprintf(stderr, "bt3: relay4: link %d-%d: FAILED this round (%s; %d candidate(s) of slot %d tried)\n", sMe, k,
-                        L[k].heard ? "its packets came, but no pair of addresses was agreed" : "nothing came from it", PC[k].n, k);
+                fprintf(stderr, "bt3: relay4: link %d-%d: direct way FAILED this round (%s; %d candidate(s) of slot %d tried)\n", sMe, k,
+                        !direct_possible(k) ? "no direct address of it: TURN only" : L[k].heard ? "its packets came, but no pair of addresses was agreed" : "nothing came from it",
+                        PC[k].n, k);
             } else {
-                fprintf(stderr, "bt3: relay4: link %d-%d: round trip p50 %d ms, p90 %d ms (%u samples)\n", sMe, k, rtt_pct(k, 50), rtt_pct(k, 90), L[k].nrtt);
+                fprintf(stderr, "bt3: relay4: link %d-%d: direct round trip p50 %d ms, p90 %d ms (%u samples)\n", sMe, k, rtt_pct_of(&L[k], 50, 0), rtt_pct_of(&L[k], 90, 0),
+                        L[k].nrtt);
+            }
+            if (!TX[k].on) {
+                fprintf(stderr, "bt3: relay4: link %d-%d: no TURN way (%s)\n", sMe, k,
+                        !sTurnHave && (TX[k].both || R.prelay[k] == sMe) ? "this copy has no TURN reservation" : "the other side's relay address is not known");
+            } else if (T[k].failed) {
+                fprintf(stderr, "bt3: relay4: link %d-%d: TURN way FAILED this round (%s)\n", sMe, k, T[k].heard ? "packets came but no echo" : "nothing came through it");
+            } else {
+                fprintf(stderr, "bt3: relay4: link %d-%d: TURN round trip p50 %d ms, p90 %d ms (%u samples)\n", sMe, k, rtt_pct_of(&T[k], 50, 0), rtt_pct_of(&T[k], 90, 0),
+                        T[k].nrtt);
             }
         }
     }
 }
 
 static void links_send(unsigned mask) {
-    char msg[600];
+    char msg[900];
     size_t at = 0;
     int k, first = 1;
     static int extra = -1, fail = -1;
@@ -1963,16 +2472,23 @@ static void links_send(unsigned mask) {
     }
     at +=(size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "{\"t\":\"links\",\"links\":[");
     for (k = 0; k < 4; k++) {
+        char d[80], u[80];
         if (!(mask & 1u << k) || k == sMe) {
             continue;
         }
         if (L[k].ready && !fail) {
-            int p50 = rtt_pct(k, 50);
-            at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":true,\"p50\":%d,\"loss\":%.1f},\"turn\":{\"ok\":false}}", first ? "" : ",",
-                                       k, (p50 < 0 ? 0 : p50) + extra, loss_pct(k));
+            int p50 = rtt_pct_of(&L[k], 50, 0);
+            SDL_snprintf(d, sizeof(d), "{\"ok\":true,\"p50\":%d,\"loss\":%.1f}", (p50 < 0 ? 0 : p50) + extra, loss_of(&L[k]));
         } else {
-            at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":false},\"turn\":{\"ok\":false}}", first ? "" : ",", k);
+            SDL_strlcpy(d, "{\"ok\":false}", sizeof(d));
         }
+        if (TX[k].on && T[k].ready && !fail) { /* (part turn4) the TURN way's measure: the meeting point picks direct unless TURN is clearly better */
+            int p50 = rtt_pct_of(&T[k], 50, 0);
+            SDL_snprintf(u, sizeof(u), "{\"ok\":true,\"p50\":%d,\"loss\":%.1f}", (p50 < 0 ? 0 : p50) + extra, loss_of(&T[k]));
+        } else {
+            SDL_strlcpy(u, "{\"ok\":false}", sizeof(u));
+        }
+        at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":%s,\"turn\":%s}", first ? "" : ",", k, d, u);
         first = 0;
     }
     SDL_snprintf(msg + at, sizeof(msg) - at, "]}");
@@ -2337,8 +2853,12 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
             SDL_snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s %s", R.pc[k].kind[i] == 'h' ? "host" : R.pc[k].kind[i] == 's' ? "srflx" : "relay", at);
         }
         fprintf(stderr, "bt3: relay4: slot %d \"%s\": %d candidate(s):%s%s\n", k, R.pnick[k], R.pc[k].n, line,
-                R.ptry[k] ? " (the meeting point says TURN for this link: symmetric NAT, TURN-only or a hidden IP; TURN is part D4: the direct way is tried anyway)" : "");
+                R.ptry[k] ? " (the meeting point says TURN for this link: symmetric NAT, TURN-only or a hidden IP; the direct way is tried too when there is one)" : "");
     }
+    if (R.turnOnly) {
+        fprintf(stderr, "bt3: relay4: the server's TURN-only switch is on: every link through TURN on both sides\n");
+    }
+    turn_links_setup(sWIn & ~(1u << sMe)); /* (part turn4) */
     punch_round(sWIn & ~(1u << sMe), t0, deadline);
     links_send(sWIn & ~(1u << sMe));
 
@@ -2383,10 +2903,12 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
                 for (k = 0; k < 4; k++) {
                     if (mask & 1u << k) {
                         memset(&L[k], 0, sizeof(L[k]));
+                        memset(&T[k], 0, sizeof(T[k])); /* (part turn4) */
                     }
                 }
                 fprintf(stderr, "bt3: relay4: the meeting point asks for another punching round (links to slots%s%s%s%s)\n", mask & 1 ? " 0" : "", mask & 2 ? " 1" : "",
                         mask & 4 ? " 2" : "", mask & 8 ? " 3" : "");
+                turn_links_setup(mask); /* (part turn4) */
                 punch_round(mask, pt0, deadline);
                 links_send(mask);
                 continue;
@@ -2396,17 +2918,24 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
                     L[k].lastReqNs = now_ns();
                     punch_send(k, &L[k].use, F_REQ | link_flags(k), 0, 0);
                 }
+                if (k != sMe && TX[k].on && T[k].ready && now_ns() - T[k].lastReqNs > 500000000ull) { /* (part turn4) the TURN way too */
+                    T[k].lastReqNs = now_ns();
+                    punch_send_on(k, PATH_TURN, NULL, F_REQ | F_HEARD, 0, 0);
+                }
+                if (sTurnHave) {
+                    Relay_Tick(sSock);
+                }
             }
             if (now_ns() > deadline) {
                 unsigned failedMask = 0;
                 line[0] = '\0';
                 for (k = 0; k < 4; k++) {
-                    if (k != sMe && (sWIn & 1u << k) && R.route[k] != 1) {
+                    if (k != sMe && (sWIn & 1u << k) && R.route[k] == 0) {
                         SDL_snprintf(line + strlen(line), sizeof(line) - strlen(line), " %d (\"%s\")", k, R.pnick[k]);
                         failedMask |= 1u << k;
                     }
                 }
-                SDL_snprintf(banner, sizeof(banner), "could not connect with slot(s)%s in %u s: no direct way (TURN is part D4)", line,
+                SDL_snprintf(banner, sizeof(banner), "could not connect with slot(s)%s in %u s: no way, neither direct nor through TURN", line,
                              (unsigned)(CONNECT_LIMIT_NS / 1000000000ull));
                 sFailHint = R4END_LINKS;
                 sEndWord[0] = '\0';
@@ -2416,20 +2945,36 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
             idle("Connecting to the other players...");
         }
     }
-    for (k = 0; k < 4; k++) {
-        if (k != sMe && (sWIn & 1u << k) && R.route[k] != 1) {
+    for (k = 0; k < 4; k++) { /* (part turn4) the routes: direct, or TURN (its way open here) */
+        sRouteTurn[k] = 0;
+        sSwitches[k] = 0;
+        sTurnOk[k] = k != sMe && TX[k].on && T[k].ready;
+        if (k == sMe || !(sWIn & 1u << k)) {
+            continue;
+        }
+        if (R.route[k] == 2 && sTurnOk[k]) {
+            sRouteTurn[k] = 1;
+        } else if (R.route[k] != 1 || !L[k].ready) {
             sFailHint = R4END_LINKS;
             sEndWord[0] = '\0';
             sEndSlots = 1u << k;
-            fail_exit("the meeting point decided TURN for a link, and TURN is part D4");
+            fail_exit(R.route[k] == 2 ? "the meeting point decided TURN for a link whose TURN way is not open here" : "the meeting point decided a direct link whose direct way is not open here");
         }
+        fprintf(stderr, "bt3: relay4: link %d-%d goes %s%s\n", sMe, k, sRouteTurn[k] ? "THROUGH TURN" : "DIRECT",
+                sRouteTurn[k] ? (TX[k].both ? " (both sides' reservations: mode a)" : TX[k].mine ? " (this copy's reservation: mode b)" : " (slot's reservation: mode b)")
+                              : sTurnOk[k] ? " (TURN open as the fallback)" : " (no TURN fallback)");
     }
     memset(addr, 0, 4 * sizeof(addr[0])); /* (part lobbyfull: a game slot without a copy keeps no address) */
     for (k = 0; k < 4; k++) {
-        sWAddr[k] = k == sMe ? sLocal : L[k].use;
+        sWAddr[k] = k == sMe ? sLocal : L[k].ready ? L[k].use : TX[k].mine ? TX[k].tgt : TX[k].peerRelay; /* (part turn4: a TURN link's address only names it) */
         if (!(sWIn & 1u << k)) {
             continue;
         }
+        sDirHeardNs[k] = now_ns(); /* (part turn4) */
+        sSecDirNs[k] = sSecTurnNs[k] = 0;
+        sTurnTxF[k] = sTurnRxF[k] = 0;
+        T[k].reqs = T[k].echoes = 0;
+        T[k].lastReqNs = now_ns();
         addr[sPerm[k]] = sWAddr[k]; /* (part 297: the mesh's slots are the game's) */
         L[k].reqs = L[k].echoes = 0;
         L[k].fightNs = now_ns();
@@ -2448,6 +2993,7 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
     sAddr = sWAddr;
     *sock = sSock;
     *slot = sPerm[sMe];
+    sOnNs = sLastTickNs = now_ns(); /* (part turn4) */
     sOn = 1;
 }
 
@@ -2524,6 +3070,8 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     fprintf(stderr, "bt3: relay4: LOBBY CODE: %s   (%s)\n", code, k == 0 ? "you created it: give it to the other 3 players" : "joined");
     fprintf(stderr, "bt3: relay4: ==============================================================\n");
     fflush(stderr);
+    turn_prepare(); /* (part turn4) this copy's TURN reservation, its relay address a candidate */
+    cands_finish(cands, sizeof(cands));
     ready_send(cands, symmetric);
 
     /* the lobby: until the 4 are ready (the meeting point closes it at 15 min) */
@@ -2550,6 +3098,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
                 addr_text(&m, at, sizeof(at));
                 fprintf(stderr, "bt3: relay4: the NAT changed this copy's public address (now %s): the candidates go again\n", at);
                 gather_cands(cands, sizeof(cands), &symmetric, &seen);
+                cands_finish(cands, sizeof(cands)); /* (part turn4) */
                 ready_send(cands, symmetric);
             }
         }
@@ -2614,14 +3163,73 @@ int Relay4_MaxFights(void) {
 
 void Relay4_Packet(const uint8_t *pkt, int n, const struct sockaddr_in *from) {
     if (sOn) {
-        punch_take(pkt, n, from);
+        punch_take(pkt, n, from, PATH_DIRECT);
     }
+}
+
+/* (part turn4) mesh_receive, each datagram before anything else: see net_relay4.h. */
+int Relay4_Inbound(uint8_t *pkt, int *n, struct sockaddr_in *from) {
+    int k, path;
+    uint32_t magic, type;
+    if (!sOn) {
+        return -1;
+    }
+    k = inbound(pkt, n, from, &path);
+    if (k == -2) {
+        return -2;
+    }
+    if (path == PATH_TURN && k >= 0 && k < 4) {
+        sTurnHeardNs[k] = now_ns();
+    }
+    if (*n >= 8) {
+        memcpy(&magic, pkt, 4);
+        memcpy(&type, pkt + 4, 4);
+        if (magic == MAGIC4 && type == T_MESH_PUNCH) {
+            punch_take(pkt, *n, from, path); /* (signed; answered on the way it came, measured) */
+            return -2;
+        }
+    }
+    if (k < 0 || k > 3 || k == sMe || !(sWIn & 1u << k)) {
+        return -1;
+    }
+    if (path == PATH_DIRECT) {
+        if (direct_cut(k)) {
+            return -2; /* (testing) */
+        }
+        sDirHeardNs[k] = now_ns();
+    }
+    return sPerm[k];
+}
+
+/* (part turn4) mesh_raw: a mesh packet to the game's slot `to` through TURN when its link goes that way. */
+int Relay4_Outbound(int to, const void *buf, int n) {
+    int k;
+    if (!sOn || to < 0 || to > 3) {
+        return 0;
+    }
+    k = sInv[to];
+    if (k < 0 || k > 3 || k == sMe) {
+        return 0;
+    }
+    if (sRouteTurn[k]) {
+        turn_send(k, buf, n);
+        return 1;
+    }
+    return direct_cut(k); /* (testing: dropped) */
+}
+
+static void switch_to_turn(int k, const char *why) {
+    sRouteTurn[k] = 1;
+    sSwitches[k]++;
+    T[k].reqs = T[k].echoes = 0;
+    fprintf(stderr, "bt3: relay4: link %d-%d: %s: THE LINK GOES THROUGH TURN from now on (never back to direct in this session; blank-independent, the game's state is not touched)\n",
+            sMe, k, why);
 }
 
 void Relay4_Tick(void) {
     static uint64_t last;
-    uint64_t now;
-    int k;
+    uint64_t now, dt;
+    int k, checkBetter;
     if (!sOn) {
         return;
     }
@@ -2629,12 +3237,66 @@ void Relay4_Tick(void) {
     if (now - last < 100000000ull) {
         return;
     }
+    dt = now - last;
     last = now;
+    if (sTurnHave) {
+        Relay_Tick(sSock); /* (part turn4) the reservation, its permissions and channels kept */
+    }
+    if (now - sLastTickNs > 500000000ull) {
+        /* (part turn4) this copy did not look at the socket for a while (a long load, the window held): what it did not
+           hear meanwhile says nothing of the line */
+        for (k = 0; k < 4; k++) {
+            sDirHeardNs[k] = now;
+        }
+        dt = 0;
+    }
+    sLastTickNs = now;
+    checkBetter = now - sLastBetterNs >= 5000000000ull;
+    if (checkBetter) {
+        sLastBetterNs = now;
+    }
     for (k = 0; k < 4; k++) {
-        if (k != sMe && (sWIn & 1u << k) && Port_NetSessionGoneAt(sPerm[k]) == 0 && now - L[k].lastReqNs >= 1000000000ull) { /* (a slot that left: no more; part lobbyfull: a free place has no link) */
-            L[k].lastReqNs = now;
-            punch_send(k, &sAddr[k], F_REQ | F_HEARD, 0, 0);
-            L[k].reqs++;
+        if (k == sMe || !(sWIn & 1u << k) || Port_NetSessionGoneAt(sPerm[k]) != 0) { /* (a slot that left: no more; part lobbyfull: a free place has no link) */
+            continue;
+        }
+        if (sRouteTurn[k]) {
+            sSecTurnNs[k] += dt;
+        } else {
+            sSecDirNs[k] += dt;
+        }
+        if (!sRouteTurn[k] && sTurnOk[k]) { /* (part turn4) direct -> TURN, never back */
+            if (now - sDirHeardNs[k] > 1000000000ull && sTurnHeardNs[k] > sDirHeardNs[k]) {
+                /* (the direct way quiet for 1 s while the TURN way still brings its packets: the direct way is gone; a
+                   copy that stands still, a long load, is quiet on both and changes nothing) */
+                char why[80];
+                SDL_snprintf(why, sizeof(why), "nothing by the direct way for %u ms", (unsigned)((now - sDirHeardNs[k]) / 1000000ull));
+                switch_to_turn(k, why);
+            } else if (checkBetter) {
+                int d = rtt_pct_of(&L[k], 50, 15), u = rtt_pct_of(&T[k], 50, 8);
+                sBetter[k] = d >= 0 && u >= 0 && L[k].nrtt >= 10 && T[k].nrtt >= 4 && u + 20 < d ? sBetter[k] + 1 : 0;
+                if (sBetter[k] >= 3) {
+                    char why[80];
+                    SDL_snprintf(why, sizeof(why), "TURN better for 15 s (%d ms against %d ms direct)", u, d);
+                    switch_to_turn(k, why);
+                }
+            }
+        }
+        if (now - (sRouteTurn[k] ? T[k].lastReqNs : L[k].lastReqNs) >= 1000000000ull) { /* the keep-alive, on the link's way */
+            if (sRouteTurn[k]) {
+                T[k].lastReqNs = now;
+                punch_send_on(k, PATH_TURN, NULL, F_REQ | F_HEARD, 0, 0);
+                T[k].reqs++;
+            } else {
+                L[k].lastReqNs = now;
+                punch_send(k, &sAddr[k], F_REQ | F_HEARD, 0, 0);
+                L[k].reqs++;
+            }
+        }
+        if (!sRouteTurn[k] && sTurnOk[k] && now - sLastBackupNs[k] >= 2000000000ull) {
+            /* (part turn4) the TURN fallback kept open (its permission, channel and the NATs' mappings) and measured: a signed
+               packet every 2 s, echoed */
+            sLastBackupNs[k] = now;
+            punch_send_on(k, PATH_TURN, NULL, F_REQ | F_HEARD, 0, 0);
         }
     }
 }
@@ -2741,12 +3403,25 @@ static void fight_result(int serial) {
         }
         p50 = rtt_pct(k, 50);
         p90 = rtt_pct(k, 90);
-        at += (size_t)SDL_snprintf(links + at, sizeof(links) - at, "%s{\"peer\":%d,\"route\":\"direct\",\"p50\":%d,\"p90\":%d,\"loss\":%.1f,\"secDirect\":%u,\"secTurn\":0,\"switches\":0}",
-                                   at > 1 ? "," : "", k, p50 < 0 ? 0 : p50, p90 < 0 ? 0 : p90, loss_pct(k), (unsigned)((now_ns() - L[k].fightNs) / 1000000000ull));
+        /* (part turn4) the link's route now, its time on each route and its changes in this fight */
+        at += (size_t)SDL_snprintf(links + at, sizeof(links) - at, "%s{\"peer\":%d,\"route\":\"%s\",\"p50\":%d,\"p90\":%d,\"loss\":%.1f,\"secDirect\":%u,\"secTurn\":%u,\"switches\":%u}",
+                                   at > 1 ? "," : "", k, sRouteTurn[k] ? "turn" : "direct", p50 < 0 ? 0 : p50, p90 < 0 ? 0 : p90, loss_pct(k),
+                                   (unsigned)(sSecDirNs[k] / 1000000000ull), (unsigned)(sSecTurnNs[k] / 1000000000ull), sSwitches[k]);
         L[k].reqs = L[k].echoes = 0;
+        T[k].reqs = T[k].echoes = 0;
         L[k].fightNs = now_ns();
     }
     SDL_snprintf(links + at, sizeof(links) - at, "]");
+    {   /* (part turn4) the bytes through TURN of this fight, for the owner's estimate of TURN's cost */
+        char when[40];
+        SDL_snprintf(when, sizeof(when), "of fight %d", sFightN);
+        turn_bytes_log(when, 1);
+        for (k = 0; k < 4; k++) {
+            sTurnTxF[k] = sTurnRxF[k] = 0;
+            sSecDirNs[k] = sSecTurnNs[k] = 0;
+            sSwitches[k] = 0;
+        }
+    }
     msg = (char *)SDL_malloc(8192);
     /* `r`: the same on the 4 copies (the game's state only); `hash` = FNV-1a 64 of the summary (a function of the state at the
        fight's close); `links` = this copy's */
@@ -2893,6 +3568,7 @@ static void at_exit_core(unsigned blank) {
         }
         SDL_Delay(10);
     }
+    turn_end(); /* (part turn4) the session's TURN bytes logged, the reservation given up */
 }
 
 /* ================================================================================================================
@@ -3028,6 +3704,10 @@ hello_made:
             logged = 1;
         }
         r_unlock();
+        if (welcomed && !sTurnTried) { /* (part turn4) this copy's TURN reservation (before its first "ready"), its relay address a candidate */
+            turn_prepare();
+            cands_finish(sMenuCands, sizeof(sMenuCands));
+        }
         if (welcomed && !codeSaid && !sMenuMm) { /* (part R4: a matchmaker's room has no code to share) */
             char code[8];
             codeSaid = 1;
@@ -3062,6 +3742,7 @@ hello_made:
                 addr_text(&m, at, sizeof(at));
                 fprintf(stderr, "bt3: relay4: the NAT changed this copy's public address (now %s): the candidates go again\n", at);
                 gather_cands(c2, sizeof(c2), &sym2, &seen2);
+                cands_finish(c2, sizeof(c2)); /* (part turn4) */
                 SDL_strlcpy(sMenuCands, c2, sizeof(sMenuCands));
                 sMenuSym = sym2;
                 sMenuSeen = seen2;
@@ -3075,12 +3756,16 @@ hello_made:
         r_unlock();
         if (!started) {
             pump(); /* (stray packets out of the socket) */
+            if (sTurnHave) {
+                Relay_Tick(sSock); /* (part turn4) the reservation kept while the lobby fills */
+            }
         }
         SDL_Delay(20);
     }
 out:
     r_lock();
     if (sMenuStop && sSock >= 0) { /* (left meanwhile: the socket is this thread's to close) */
+        turn_end(); /* (part turn4) */
         closesocket(sSock);
         sSock = -1;
     }
@@ -3163,6 +3848,7 @@ static int menu_open(int create, const char *code, int mm) {
     R.m = m;
     R.slot = -1;
     memset(L, 0, sizeof(L));
+    turn_reset(); /* (part turn4) */
     sOn = 0;
     sMe = -1;
     sAddr = NULL;
@@ -3387,6 +4073,7 @@ void Relay4_MenuLeave(void) {
     R.stop = 1;
     sMenuStop = 1;
     if (!sMenuAlive && sSock >= 0) {
+        turn_end(); /* (part turn4) */
         closesocket(sSock);
         sSock = -1;
     }
@@ -3442,6 +4129,7 @@ void Relay4_MenuSessionEnd(unsigned blank) {
     r_lock();
     sMenuStop = 1;
     if (!sMenuAlive && sSock >= 0) {
+        turn_end(); /* (part turn4; after a session: done already by at_exit_core) */
         closesocket(sSock);
         sSock = -1;
     }

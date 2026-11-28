@@ -10,7 +10,7 @@ enum { /* why the menu's last lobby / session ended (Relay4MenuView.end) */
     R4END_LOST,    /* the line to the meeting point was lost */
     R4END_REFUSED, /* the meeting point said no: endWord = its code (no_lobby, full, started, version_mismatch, disc_mismatch...) */
     R4END_CLOSED,  /* the meeting point closed it: endWord = its reason (host_left, host_closed, lobby_expired, link_failed...) */
-    R4END_LINKS,   /* no direct way to the players of endSlots (TURN is part D4) */
+    R4END_LINKS,   /* no way (direct or TURN) to the players of endSlots */
     R4END_LEFT,    /* a player left before the session began (endSlots) */
     R4END_TOKEN,   /* no Tag Team session (sign in again) */
     R4END_BACK,    /* this player went back to the menu (the normal end) */

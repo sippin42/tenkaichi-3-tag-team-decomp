@@ -2367,6 +2367,7 @@ enum { T_MESH_RINPUT = 15, MESH_RHEAD = MESH_HEAD + 4 };
 static uint8_t sMUsed[MESH_MAX][RING][PAD];  /* what each other slot's pad read in each blank (real or guessed) */
 static uint32_t sMChk[MESH_MAX];             /* each other slot: blanks below this were given its real input */
 static int32_t sMTheirAhead[MESH_MAX];       /* each other copy: how far it says it is beyond my input */
+static uint32_t sMTheirOwn[MESH_MAX];        /* (part turn4) each other copy: the most of its own input it has sent */
 static int sMBalance;                        /* the largest (mine - theirs), smoothed, in 1/16 blank */
 static unsigned sMRolls, sMRollTicks, sMRollDeepest, sMStalls, sMSlowed, sMRollWhy[MESH_MAX];
 static struct { int frame; unsigned sel; unsigned long long dig, f4; } sMTr[RING]; /* each blank's values at its start */
@@ -2537,6 +2538,9 @@ int Port_NetMeshCopies(void) {
 static void mesh_raw(int to, const void *buf, int n) {
     if (sMAbsent & 1u << to) {
         return; /* (part lobbyfull) a CPU / empty slot: no copy there */
+    }
+    if (sRelay4 && Relay4_Outbound(to, buf, n)) {
+        return; /* (part turn4) that link goes through TURN */
     }
     if (sendto(sSock, (const char *)buf, n, 0, (const struct sockaddr *)&sMeshAddr[to], sizeof(sMeshAddr[to])) != n) {
         sStatErr++;
@@ -2767,6 +2771,37 @@ static void mesh_send_rinputs(void) {
     for (k = 0; k < MESH_MAX; k++) {
         if (k != sMe) {
             int32_t ahead = (int32_t)sTick - (int32_t)sMHave[k];
+            /* (part turn4) what copy k has of this copy's input: its own count - 1 - delay = its blank, minus its "ahead" of
+               mine. After a gap longer than the last 16 blanks (a direct way that went quiet for a second before its link
+               moved to TURN: both copies ran on to the edge of their windows), the 16 alone never reach what it lacks and
+               both wait for good; then this packet starts where it stands (48 blanks more at most; the ring holds them).
+               Without such a gap (every other time) the packet is the one of before, byte for byte. */
+            int32_t theyHave = sMTheirOwn[k] != 0 ? (int32_t)sMTheirOwn[k] - 1 - sDelay - sMTheirAhead[k] : -1;
+            static int32_t lastHave[MESH_MAX];
+            static uint64_t sinceNs[MESH_MAX];
+            uint64_t now = SDL_GetTicksNS();
+            if (theyHave != lastHave[k]) { /* (only a copy that stands still on what it has: a line that only lags sends as before) */
+                lastHave[k] = theyHave;
+                sinceNs[k] = now;
+            }
+            if (theyHave >= 0 && (uint32_t)theyHave < head[3] && sMHave[sMe] - (uint32_t)theyHave <= RING / 2 && now - sinceNs[k] > 150000000ull) {
+                uint8_t big[MESH_RHEAD + (REDUNDANT + 48) * PAD];
+                uint32_t h2[6], m2 = sMHave[sMe] - (uint32_t)theyHave;
+                if (m2 > REDUNDANT + 48) {
+                    m2 = REDUNDANT + 48;
+                }
+                memcpy(h2, head, sizeof(h2));
+                h2[3] = sMHave[sMe] - m2;
+                h2[4] = m2;
+                memcpy(big, h2, sizeof(h2));
+                memcpy(big + 24, &sSyncOutValue, 8);
+                memcpy(big + MESH_HEAD, &ahead, 4);
+                for (i = 0; i < m2; i++) {
+                    memcpy(big + MESH_RHEAD + i * PAD, sMIn[sMe][(h2[3] + i) % RING], PAD);
+                }
+                mesh_send(k, big, (int)(MESH_RHEAD + m2 * PAD));
+                continue;
+            }
             memcpy(pkt + MESH_HEAD, &ahead, 4);
             mesh_send(k, pkt, (int)(MESH_RHEAD + n * PAD));
         }
@@ -2789,6 +2824,15 @@ static int mesh_receive(void) {
         n = (int)recvfrom(sSock, (char *)pkt, (int)sizeof(pkt), 0, (struct sockaddr *)&from, &fromLen);
         if (n < 0) {
             break;
+        }
+        if (sRelay4) { /* (part turn4) TURN unwrapped, punches handled, the copy it came from named by its mesh address */
+            int g = Relay4_Inbound(pkt, &n, &from);
+            if (g == -2) {
+                continue;
+            }
+            if (g >= 0 && g < MESH_MAX) {
+                from = sMeshAddr[g];
+            }
         }
         if (n < 8) {
             continue;
@@ -2875,6 +2919,9 @@ static int mesh_receive(void) {
             }
             if (type == T_MESH_RINPUT) {
                 memcpy(&sMTheirAhead[j], pkt + MESH_HEAD, 4);
+                if (head[3] + head[4] > sMTheirOwn[j]) {
+                    sMTheirOwn[j] = head[3] + head[4]; /* (part turn4) its own input count: with "ahead", how much of mine it has */
+                }
             }
             got = 1;
             sMeshPkts++;
@@ -3332,6 +3379,7 @@ static void mesh_start(void) {
     sChecked = sLive = 0;
     sResim = sRollBegun = 0;
     memset(sMTheirAhead, 0, sizeof(sMTheirAhead));
+    memset(sMTheirOwn, 0, sizeof(sMTheirOwn)); /* (part turn4) */
     sMBalance = 0;
     sMeshDig = getenv("BT3_TRACE_NETDIG") != NULL && atoi(getenv("BT3_TRACE_NETDIG")) != 0;
     /* (part 221) the match's speed: the online standard (NET_SPEED_STANDARD, 114 %, what a quick match of 2 copies runs

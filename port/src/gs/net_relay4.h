@@ -44,8 +44,17 @@ int Relay4_HostGameSlot(void); /* the game's slot of the lobby's host (the meeti
 void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned long long fp);
 /* mesh_receive: a T_MESH_PUNCH datagram (MAGIC and type already seen) from `from`: checked (session, MAC) and answered. */
 void Relay4_Packet(const uint8_t *pkt, int n, const struct sockaddr_in *from);
-/* mesh_receive, each call: the links' keep-alive (a signed packet a second each way, its echo = the round trip). */
+/* mesh_receive, each call: the links' keep-alive (a signed packet a second each way, its echo = the round trip); (part
+   turn4) the TURN reservation kept, and a link moved from direct to TURN when its direct way goes quiet. */
 void Relay4_Tick(void);
+/* (part turn4) mesh_receive, each datagram before anything else, once connected: a packet of the TURN server is
+   unwrapped in place (*n its new length) and *from becomes the other copy's; punches are handled here. Returns the
+   game's slot of the copy it came from (the caller then names it by its mesh address), -1 = not known here (the caller
+   goes on as before), -2 = handled / nothing more to do. */
+int Relay4_Inbound(uint8_t *pkt, int *n, struct sockaddr_in *from);
+/* (part turn4) mesh_raw: 1 = this packet to the game's slot `to` went through TURN (or was dropped by a test hook); 0 =
+   the caller sends it directly as before. */
+int Relay4_Outbound(int to, const void *buf, int n);
 /* The mesh's waits (its greeting loop): ends the program with the meeting point's reason when the session was closed
    there (another pair's link failed, the host left...). */
 void Relay4_Check(void);
