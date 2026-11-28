@@ -1477,8 +1477,9 @@ static int test_local(void) {
     return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 198 && b == 51 && c == 100);
 }
 /* BT3_TEST_NO_DIRECT=<slots of the meeting point, e.g. 13>: the direct way to / from them is dropped (a NAT with no direct
-   way, on one machine); BT3_TEST_CUT_DIRECT=<slot>:<s>: the same from s seconds after the session's mesh began */
-static uint64_t sOnNs;
+   way, on one machine); BT3_TEST_CUT_DIRECT=<slot>:<s>: the same from s seconds after this copy told / heard of its first
+   fight's start (fight_announce, 60 blanks into the fight) */
+static uint64_t sOnNs, sFight1Ns;
 static int direct_cut(int k) {
     static int init, noMask, cutK = -1, cutS;
     if (!init) {
@@ -1502,7 +1503,7 @@ static int direct_cut(int k) {
     if (noMask & 1 << k) {
         return 1;
     }
-    return k == cutK && sOn && sOnNs != 0 && now_ns() - sOnNs >= (uint64_t)cutS * 1000000000ull;
+    return k == cutK && sOn && sFight1Ns != 0 && now_ns() - sFight1Ns >= (uint64_t)cutS * 1000000000ull;
 }
 
 /* Sends on the link's TURN way. 1 = it went out. */
@@ -2161,7 +2162,7 @@ static void turn_reset(void) {
     sTurnHave = sTurnTried = 0;
     sTurnRelay[0] = '\0';
     sHideIp = -1;
-    sOnNs = 0;
+    sOnNs = sFight1Ns = 0;
 }
 
 static char sMenuTeams[8]; /* (part 297) the host's teams for the Worker's slots 0..3, "A" / "B" each ("" = none chosen) */
@@ -3358,6 +3359,9 @@ static void fight_announce(int serial) {
     int stage = Battle_GetStage();
     sAnnouncedSerial = serial;
     sFightN++;
+    if (sFightN == 1) {
+        sFight1Ns = now_ns(); /* (part turn4: the test hook BT3_TEST_CUT_DIRECT counts from here) */
+    }
     if (sMe != 0) {
         return;
     }
