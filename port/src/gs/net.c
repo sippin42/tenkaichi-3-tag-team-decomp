@@ -2294,6 +2294,16 @@ int Port_HudSwap(void) {
         forced = getenv("BT3_HUD_SWAP") != NULL ? atoi(getenv("BT3_HUD_SWAP")) != 0 : 0;
         pref = Port_Setting("net_hud_own", 1) != 0;
     }
+    /* (integration 10, the owner's report on slot 1's view) A Tag Team fight of 4 fighters already puts each view's
+       OWN fighter on the left panel (side 0) and its target on the right (hud_a.c Hud_PortBankFighter, the owner's rule of
+       playtest 2026-11-09i): swapping on top of that put slot 1's own gauges on the right and drew his partner's mini
+       HUD mirrored towards the middle (slots 0, 2 and 3 never swap). So no swap there; the 2-copy 1 vs 1 keeps it. */
+    {
+        extern int Bt3TagTeam_Enabled(void), Bt3TagTeam_FighterCount(void);
+        if (Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4) {
+            return 0;
+        }
+    }
     return forced || (pref && Port_NetActive() && sMe == 1);
 }
 
