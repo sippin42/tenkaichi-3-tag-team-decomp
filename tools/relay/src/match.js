@@ -46,6 +46,7 @@ export const LIMITS = Object.freeze({
     OUTBOX_BACKOFF_MAX_MS: 10 * 60_000,
     OUTBOX_LEASE_MS: 60_000,      // a flush round in progress (its POSTs can take 20 s each) keeps the alarm away
     MM_JOIN_MS: 45_000,           // (W1) a matchmaker room waits 45 s for the 4 hellos + readies, then closes "no_show"
+    ROOM_MAX_BYTES: 512,          // (part lobbyfull) the host's "room" (rules / free places shown to the others)
 });
 // leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
 export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed" });
@@ -252,6 +253,7 @@ export class Match {
             case "close": out = await this.onClose(ws, a.slot); break;
             case "turn": out = await this.onTurn(ws, a.slot); break;
             case "abort": out = await this.onAbort(ws, a.slot, m); break;
+            case "room": out = await this.onRoom(ws, a.slot, m); break;
             default: return this.send(ws, { t: "error", code: "unknown_type", type: m.t.slice(0, 16) });
         }
         await this.flushEarlyCosmetics(); // (C1b) the session began / a fight closed: the next fight's manifest now
@@ -396,6 +398,7 @@ export class Match {
                 p.caps = caps;
             } else {
                 if (s.phase !== "lobby") return { err: "started" };
+                if (!s.mm && s.players[0]?.ready && lobbyPlan(s.host?.cfg)) return { err: "started" }; // (part lobbyfull) the host is starting
                 slot = s.players.findIndex((p) => p === null);
                 if (slot < 0) return { err: "full" };
                 if (slot === 0 && !cur.creator) return { err: "no_lobby" };
@@ -426,6 +429,7 @@ export class Match {
                 limits: { msgMaxBytes: LIMITS.MSG_MAX_BYTES, msgRate: `${LIMITS.MSG_RATE_N}/${LIMITS.MSG_RATE_WINDOW_MS / 1000}s` },
             };
             if (s.mm) welcome.mm = this.mmInfo();
+            if (s.room && !s.mm) welcome.room = s.room; // (part lobbyfull)
             if (out.reconnect && s.phase === "started") welcome.session = this.sessionFor(out.slot, null);
             this.send(ws, welcome);
             if (out.reconnect && s.phase === "started") this.broadcast({ t: "peer", slot: out.slot, state: "back" }, out.slot);
@@ -469,6 +473,51 @@ export class Match {
         const m = this.s.mm;
         const ranked = m.mode === "ranked";
         return { mode: m.mode, nm: m.mode === "quick" ? m.nm : undefined, rules: m.rules, teams: m.teams, maxFights: ranked ? m.maxFights : undefined, fightsDone: m.fightsDone, nicks: m.slots.map((x) => x.nick) };
+    }
+
+    // ---------- (part lobbyfull) a code lobby with CPU / empty places ----------
+    // The slots of the meeting point that have a player in this session: all 4 (as before), or the host's humans.
+    slotsIn() {
+        return Array.isArray(this.s?.humans) ? this.s.humans : [0, 1, 2, 3];
+    }
+    pairs() {
+        const k = this.slotsIn();
+        return PAIRS.filter(([a, b]) => k.includes(a) && k.includes(b));
+    }
+    // fight / result players: the 4 slots two and two (as before), or exactly the session's humans
+    teamListFits(list) {
+        if (!Array.isArray(this.s?.humans)) return validTeamList(list);
+        const want = this.s.humans;
+        return Array.isArray(list) && list.length === want.length && list.every((p) => want.includes(p.slot));
+    }
+    reportsMatches() {
+        return this.reporting() && !Array.isArray(this.s?.humans);
+    }
+    // The host started (its "ready") with free places and the places changed since (someone joined one, or a player
+    // left): its start is taken back ("unready"); it can start again. true = done.
+    lobbyUnready(plan) {
+        const s = this.s, h = s?.players[0];
+        plan ??= s?.mm ? null : lobbyPlan(s?.host?.cfg);
+        if (!plan || !h?.ready || s.phase !== "lobby") return false;
+        if (s.players.every((q, k) => (q !== null) === plan.humans.includes(k))) return false;
+        h.ready = false;
+        this.sendSlot(0, { t: "unready", why: "places" });
+        return true;
+    }
+    // room {room:{...}}: the host's rules and free places, for the others to see before the start (shown only; the
+    // session's configuration is the host's cfg of "ready"). Host only, lobby only, at most ROOM_MAX_BYTES.
+    async onRoom(ws, slot, m) {
+        if (slot !== 0) return this.send(ws, { t: "error", code: "room_host_only" });
+        const r = m.room;
+        if (!r || typeof r !== "object" || Array.isArray(r) || canonical(r).length > LIMITS.ROOM_MAX_BYTES) return this.send(ws, { t: "error", code: "bad_room" });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.mm || s.phase !== "lobby") return;
+            s.room = r;
+            await this.save();
+            this.broadcast({ t: "room", room: r }, 0);
+        });
     }
 
     freeSlot(slot) {
@@ -521,16 +570,25 @@ export class Match {
             p.ready = true;
             if (cfg && s.host && !s.mm) s.host.cfg = cfg; // (W1) a matchmaker room's rules are the server's (start.mm)
             if (s.phase === "lobby") {
-                const full = s.players.every((q) => q && q.ready && q.connected);
+                // (part lobbyfull) a code lobby whose host chose free places (cfg.free: CPU / empty): only its humans
+                const plan = s.mm ? null : lobbyPlan(s.host?.cfg);
+                const full = plan ? plan.humans.every((k) => s.players[k] && s.players[k].ready && s.players[k].connected) &&
+                                    s.players.every((q, k) => !q || plan.humans.includes(k))
+                                  : s.players.every((q) => q && q.ready && q.connected);
+                if (!full && plan && this.lobbyUnready(plan)) {
+                    await this.save();
+                    return;
+                }
                 if (full) {
+                    s.humans = plan ? plan.humans : null; // (part lobbyfull) null = the 4 slots, as before
                     s.phase = "started";
                     s.turnOnly = turnOnly;
                     s.tags = tags; // (C-T) frozen for the session: every fight's tagsVersion and every start/session message
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
-                    for (const [x, y] of PAIRS) s.links[linkKey(x, y)] = this.planLink(x, y);
+                    for (const [x, y] of this.pairs()) s.links[linkKey(x, y)] = this.planLink(x, y);
                     await this.save();
-                    for (let k = 0; k < 4; k++) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
+                    for (const k of this.slotsIn()) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
                     this.askEarlyCosmetics(s.nextFight); // (C1b) sent after this handler, outside the lock
                 } else {
                     await this.save();
@@ -539,9 +597,9 @@ export class Match {
             } else if (s.phase === "started") {
                 // a player that came back: new candidates, a new punch round on its 3 links
                 const t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
-                for (let k = 0; k < 4; k++) if (k !== slot) s.links[linkKey(slot, k)] = this.planLink(Math.min(slot, k), Math.max(slot, k));
+                for (const k of this.slotsIn()) if (k !== slot) s.links[linkKey(slot, k)] = this.planLink(Math.min(slot, k), Math.max(slot, k));
                 await this.save();
-                this.sendPunch(slot, [0, 1, 2, 3].filter((k) => k !== slot), t0);
+                this.sendPunch(slot, this.slotsIn().filter((k) => k !== slot), t0);
             }
         });
     }
@@ -573,7 +631,7 @@ export class Match {
 
     sessionFor(me, t0, t = "session") {
         const s = this.s, now = this.now();
-        const peers = [0, 1, 2, 3].filter((k) => k !== me).map((k) => ({ slot: k, nick: s.players[k]?.nick ?? null, cand: s.players[k] ? this.candsFor(me, k) : [], ...this.linkHint(me, k) }));
+        const peers = this.slotsIn().filter((k) => k !== me).map((k) => ({ slot: k, nick: s.players[k]?.nick ?? null, cand: s.players[k] ? this.candsFor(me, k) : [], ...this.linkHint(me, k) }));
         const out = { t, slot: me, sessionId: s.sessionId, sid32: s.sid32, key: s.key, cfg: s.mm ? s.mm.rules : (s.host?.cfg ?? null), turnOnly: s.turnOnly, peers, serverTime: now };
         if (s.mm) out.mm = this.mmInfo();
         // (C-T) the frozen awards rules, only to a copy that declared it reads them (the game of today counts JSON tokens)
@@ -657,12 +715,13 @@ export class Match {
     // ---------- fights and results ----------
     async onFight(ws, slot, m) {
         if (slot !== 0) return this.send(ws, { t: "error", code: "fight_host_only" });
-        if (!isInt(m.n, 1, 100000) || !isInt(m.map, 0, 255) || !validTeamList(m.players)) return this.send(ws, { t: "error", code: "bad_fight" });
+        if (!isInt(m.n, 1, 100000) || !isInt(m.map, 0, 255) || !validTeamList(m.players, true)) return this.send(ws, { t: "error", code: "bad_fight" });
         const begun = await this.withLock(async () => {
             await this.load();
             const s = this.s;
             if (s.phase !== "started") { this.send(ws, { t: "error", code: "not_started" }); return false; }
             if (m.n !== s.nextFight || (s.fight && !s.fight.done)) { this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight }); return false; }
+            if (!this.teamListFits(m.players)) { this.send(ws, { t: "error", code: "bad_fight", detail: "players" }); return false; } // (part lobbyfull)
             if (s.mm) {
                 // (W1) the teams are the server's, and in RANKED at most maxFights fights per match (the game's own cap is not
                 // trusted). (W1d) quick has no cap: unlimited rematches, there are no points
@@ -671,7 +730,7 @@ export class Match {
             }
             s.fight = { n: m.n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };
             await this.save();
-            if (this.reporting()) {
+            if (this.reportsMatches()) {
                 await this.enqueue(`live:${this.matchId(m.n)}:started`, "/tagteam/ingest/live", {
                     matchId: this.matchId(m.n), state: "started", ...this.fightMode(), map: m.map,
                     players: s.fight.players.map((p) => ({ accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character })),
@@ -818,6 +877,7 @@ export class Match {
             const s = this.s;
             if (!s.fight || s.fight.n !== m.n || s.fight.done) return this.send(ws, { t: "error", code: "no_such_fight", n: m.n });
             if (s.fight.results[slot]) return; // repeated: ignore (idempotent)
+            if (!this.teamListFits(v.r.players)) return this.send(ws, { t: "error", code: "bad_result", detail: "players" }); // (part lobbyfull)
             s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links };
             s.fight.firstResultAt ??= this.now();
             await this.save();
@@ -851,6 +911,11 @@ export class Match {
         this.broadcast({ t: "fightDone", n: f.n, status: verdict.status, reporters: reps.length });
         if (s.mm) await this.tellHubProgress(s.mm.ref, f.n); // (part Q) the admin panel's "fights so far"
         if (!this.reporting()) return;
+        if (!this.reportsMatches()) { // (part lobbyfull) a lobby with CPU / empty places: no match to the backend (no points
+            // anyway; its contract wants 4 accounts); a player who left is still reported
+            for (const p of verdict.r?.players ?? []) if (p.leftAtFrame !== null && p.leftAtFrame !== undefined) await this.reportLeave(p.slot, mid);
+            return;
+        }
         const base = verdict.r;
         if (base) {
             const body = {
@@ -935,6 +1000,7 @@ export class Match {
         if (s.phase === "lobby") {
             if (slot === 0) return this.closeSession("host_left");
             this.freeSlot(slot);
+            this.lobbyUnready();
             this.broadcast({ t: "roster", players: this.roster() });
             return;
         }
@@ -977,6 +1043,7 @@ export class Match {
             if (this.socketOf(a.slot).some((w) => w !== ws)) return; // already replaced by a reconnection
             if (s.phase === "lobby" && a.slot !== 0 && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
                 this.freeSlot(a.slot);
+                this.lobbyUnready();
                 this.broadcast({ t: "roster", players: this.roster() });
             } else {
                 p.connected = false;
@@ -1247,14 +1314,31 @@ export function decideRoute(L, forceTurn) {
     return { route: "failed" };
 }
 
-function validTeamList(list) {
-    if (!Array.isArray(list) || list.length !== 4) return false;
+// any = (part lobbyfull) 2..4 players with distinct slots (a code lobby with CPU / empty places; the session checks which)
+function validTeamList(list, any = false) {
+    if (!Array.isArray(list) || (any ? list.length < 2 || list.length > 4 : list.length !== 4)) return false;
     const slots = new Set();
     for (const p of list) {
         if (!p || !isInt(p.slot, 0, 3) || !isInt(p.team, 0, 1) || !isInt(p.character, 0, 160)) return false;
         slots.add(p.slot);
     }
-    return slots.size === 4 && list.filter((p) => p.team === 0).length === 2;
+    return slots.size === list.length && (list.length !== 4 || list.filter((p) => p.team === 0).length === 2);
+}
+
+// (part lobbyfull) The host's free places in its cfg: "free" = 4 letters, one per slot of the meeting point (H a player, C a
+// CPU, E empty), "teams" its 4 letters A / B. Valid only with slot 0 a player, at least 2 players, each team 1 or 2 fighters
+// (C and H count, E not) and at least one place that is not a player; else null = the 4 players, as before.
+export function lobbyPlan(cfg) {
+    const f = cfg?.free, t = cfg?.teams;
+    if (typeof f !== "string" || !/^[HCE]{4}$/.test(f) || f[0] !== "H" || !/[CE]/.test(f)) return null;
+    if (typeof t !== "string" || !/^[AB]{4}$/.test(t)) return null;
+    const humans = [0, 1, 2, 3].filter((k) => f[k] === "H");
+    if (humans.length < 2) return null;
+    for (const side of ["A", "B"]) {
+        const n = [0, 1, 2, 3].filter((k) => t[k] === side && f[k] !== "E").length;
+        if (n < 1 || n > 2) return null;
+    }
+    return { humans, free: f, teams: t };
 }
 
 // Same rules as the backend's checkSummary (bto-back src/tagteam/tt-validators.ts, TAGTEAM_API.md §2): a summary the
@@ -1300,7 +1384,7 @@ export function validResult(m) {
     if (![0, 1, -1].includes(r.winnerTeam)) return { err: "winnerTeam" };
     if (!isInt(r.durationSec, 0, 7200)) return { err: "durationSec" };
     if (!isInt(r.map, 0, 255)) return { err: "map" };
-    if (!validTeamList(r.players)) return { err: "players" };
+    if (!validTeamList(r.players, true)) return { err: "players" };
     for (const p of r.players) if (!(p.leftAtFrame === undefined || p.leftAtFrame === null || isInt(p.leftAtFrame, 0, 10_000_000))) return { err: "leftAtFrame" };
     if (r.desync !== undefined && typeof r.desync !== "boolean") return { err: "desync" };
     if (r.series !== undefined && !validSeries(r.series)) return { err: "series" };

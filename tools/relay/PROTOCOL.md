@@ -858,3 +858,30 @@ condición. Si algún día hace falta más, el juego puede subir su `JTOKS` (y e
   campo (rechazaría el cuerpo con 400 y el informe se descartaría); por eso **el backend con C-T (bto-back, DTO con
   `tagsVersion`) se despliega antes o junto con este Worker**.
 - Va en el informe encolado (sección 6): un reintento manda los mismos bytes (la ingesta es idempotente por `matchId`).
+
+## 14. Lobby por código con CPUs / lugares vacíos, reglas de la sala y grupo (parte lobbyfull; opcional)
+
+Nada cambia para un juego sin esta parte: sin `free` en la `cfg` del slot 0, la sala sigue siendo de 4 jugadores.
+
+- **`cfg.free`** (en el `ready` del slot 0, la `cfg` que el servidor reparte tal cual en `start`): 4 letras, una por slot
+  del punto de encuentro: `H` un jugador, `C` una CPU, `E` vacío; con `cfg.teams` (4 letras `A` / `B`). Vale solo con el
+  slot 0 `H`, 2 jugadores como mínimo, cada equipo con 1 o 2 luchadores (`H` y `C` cuentan, `E` no) y algún lugar que no
+  sea `H` (`lobbyPlan` en `src/match.js`); si no, la sala es la de 4 de siempre.
+- La sesión **arranca** cuando los slots `H` tienen su jugador, conectado y en `ready`, y no hay nadie en un slot que no sea
+  `H`. Solo esos slots reciben `start`; `peers`, enlaces (`links`, `route`, `punch`) y `PAIRS` son solo entre ellos.
+- Si el host ya mandó su `ready` con `free` y los lugares cambian (alguien entra a un lugar libre o un jugador se va), el
+  servidor le saca el `ready` y le manda **`{"t":"unready","why":"places"}`**: el host puede volver a empezar. Mientras el host
+  está empezando, un `hello` nuevo recibe `error started`.
+- `fight` / `result`: `players` = exactamente los jugadores de la sesión (2 o 3 entradas; las CPUs no van). La sala de 4
+  sigue exigiendo 4 entradas, 2 por equipo.
+- **Informes**: una sesión con lugares libres NO manda `/ingest/match`, `live` ni `link-quality` al backend (la sala no da
+  puntos y el contrato pide 4 cuentas); el abandono (`report` de `leave`) sí. Los cosméticos de esa sesión no se piden
+  (cuentas `null`): trajes base.
+- **`room`** (juego → servidor, solo el slot 0, solo en `lobby`, objeto de hasta 512 bytes): lo que el host muestra a los
+  demás mientras esperan (el juego usa `{"r":"<reglas hex>","f":"<4: - jugador, C, E>","t":"<4 equipos o ?>","lv":<0..4>}`).
+  El servidor lo guarda y lo reenvía a los demás (`{"t":"room","room":{...}}`) y va en el `welcome` de quien entra después.
+  No es la configuración real: la real es la `cfg` del `ready` del host. El juego manda uno por cambio, con 1,5 s entre dos.
+- **Hub, `partyLobby {code}`**: un miembro de un grupo de 2 manda el código de su sala; su compañero recibe
+  `{"t":"partyLobby","code","from"}` (el juego muestra el aviso de abajo a la izquierda: START entra con ese código); quien
+  lo mandó recibe `partyLobbySent`. Errores: `no_party`, `bad_code`, `party_lobby_wait` (uno cada 10 s por cuenta).
+- Costo: `room` = 1 mensaje por cambio del host; `unready` / `partyLobby` = 1 cada uno. Ningún pedido al backend nuevo.

@@ -180,6 +180,7 @@ export class Hub {
             case "invite": return this.onInvite(ws, m);
             case "inviteReply": return this.onInviteReply(ws, m);
             case "inviteCancel": return this.onInviteCancel(ws, m);
+            case "partyLobby": return this.onPartyLobby(ws, m);
             default: return this.err(ws, "unknown_type", { type: m.t.slice(0, 16) });
         }
     }
@@ -288,6 +289,26 @@ export class Hub {
         for (const t of Object.values(this.s.tickets)) for (const m of t.members) if (m.acc === acc) return m.nick;
         return null;
     }
+    // (part lobbyfull) partyLobby {code}: a group member in a code lobby brings his partner: the partner gets
+    // {t:"partyLobby", code, from} (an offer; joining is the partner's own Join with that code). Only to the partner of the
+    // sender's own group; one every 10 s per account (in memory: a restart only forgets the wait).
+    async onPartyLobby(ws, m) {
+        const acc = this.att(ws).acc, now = this.now();
+        const code = String(m.code ?? "").toUpperCase();
+        if (!/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/.test(code)) return this.err(ws, "bad_code");
+        this.plSent ??= {};
+        if (this.plSent[acc] && now - this.plSent[acc] < 10_000) return this.err(ws, "party_lobby_wait", { retryInMs: 10_000 - (now - this.plSent[acc]) });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, pc = s.partyOf[acc], p = pc ? s.parties[pc] : null;
+            if (!p || p.members.length !== 2) return this.err(ws, "no_party");
+            const mate = p.members.find((x) => x !== acc);
+            this.plSent[acc] = now;
+            this.sendAcc(mate, { t: "partyLobby", code, from: this.nickOf(acc) });
+            this.send(ws, { t: "partyLobbySent", code });
+        });
+    }
+
     async onParty(ws, m) {
         const a = this.att(ws), acc = a.acc;
         await this.withLock(async () => {
