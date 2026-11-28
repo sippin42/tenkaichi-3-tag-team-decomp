@@ -57,6 +57,7 @@
 #include "../port_release.h"
 #include "net_relay4.h"
 #include "net_login.h"
+#include "net_cosm.h"
 
 #define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
 #define STUN_DEFAULT "stun.cloudflare.com:3478,stun.cloudflare.com:53" /* (the code lobby's default, the owner's decision of 2026-11-26) */
@@ -124,7 +125,11 @@ int Relay4_Wanted(void) {
 enum { J_OBJ = 1, J_ARR, J_STR, J_NUM, J_LIT };
 typedef struct { int type, start, end, next; } JTok;
 typedef struct { const char *s; int n, at, count, max; JTok *t; } JParse;
-enum { JTOKS = 768 };
+/* (part T4) 4096 tokens (64 KB, the WebSocket thread's one array): a "cosmetics" message of the Worker is < 32 KB and has up
+   to ~3 600 tokens (64 items with short local addresses and their character lists; measured by tools/relay
+   test/c1b.test.mjs); a "start" with the awards' rules (part C-T) < 768. A "cosmetics" message beyond it still goes to the
+   cosmetics manager (its own reader: 8192 tokens, 40 KB); anything else is logged as not understood (as before). */
+enum { JTOKS = 4096 };
 
 static void j_ws(JParse *p) {
     while (p->at < p->n && (p->s[p->at] == ' ' || p->s[p->at] == '\t' || p->s[p->at] == '\n' || p->s[p->at] == '\r')) {
@@ -864,6 +869,8 @@ static struct {
     int closedSlots[2];
     char err[48], errDetail[96];
     int errGen;
+    /* (part T4) this player's last "zeni" */
+    int zeniN, zeniApplied, zeniDelta, zeniCapLost, zeniBalance, zeniGen;
     /* out */
     char *out[32];
     int outN;
@@ -1026,8 +1033,35 @@ static void on_message(const char *s, int n) {
         return;
     }
     cnt = j_parse(s, n, t, JTOKS);
+    if (cnt <= 0 && n > 15 && n <= 40 * 1024 && memcmp(s, "{\"t\":\"cosmetics\"", 15) == 0) {
+        Port_Cosm_RelayItems(PORT_COSM_SLOT_IN_TEXT, s, n); /* (part T4: too many tokens for this reader; the manager reads it) */
+        return;
+    }
     if (cnt <= 0 || !j_str(s, t, j_get(s, t, 0, "t"), type, sizeof(type))) {
         fprintf(stderr, "bt3: relay4: a message of the meeting point was not understood (%d bytes)\n", n);
+        return;
+    }
+    if (strcmp(type, "cosmetics") == 0) {
+        /* (part T4) what one player of the session wears: to the cosmetics manager (gs/net_cosm.c), outside this lock; its
+           chunks are joined there by (n, slot) */
+        int sl = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
+        if (sl >= 0 && sl < 4) {
+            Port_Cosm_RelayItems(sl, s, n);
+        }
+        return;
+    }
+    if (strcmp(type, "zeni") == 0) {
+        /* (part T4) this player's Zeni of fight n (only its own entry): kept for the screens (Relay4_LastZeni) */
+        r_lock();
+        R.zeniN = (int)j_int(s, t, j_get(s, t, 0, "n"), 0);
+        R.zeniApplied = j_bool(s, t, j_get(s, t, 0, "applied"));
+        R.zeniDelta = (int)j_int(s, t, j_get(s, t, 0, "delta"), 0);
+        R.zeniCapLost = (int)j_int(s, t, j_get(s, t, 0, "capLost"), 0);
+        R.zeniBalance = (int)j_int(s, t, j_get(s, t, 0, "balanceAfter"), -1);
+        R.zeniGen++;
+        fprintf(stderr, "bt3: relay4: Zeni of fight %d: %s, %+d (%d lost to the cap), balance %d\n", R.zeniN, R.zeniApplied ? "applied" : "not applied",
+                R.zeniDelta, R.zeniCapLost, R.zeniBalance);
+        r_unlock();
         return;
     }
     r_lock();
@@ -1036,6 +1070,9 @@ static void on_message(const char *s, int n) {
         fprintf(stderr, "bt3: relay4: the BTLeague server is waking up: the meeting point waits for it (attempt %d, next in %d ms)\n",
                 (int)j_int(s, t, j_get(s, t, 0, "attempt"), 0), (int)j_int(s, t, j_get(s, t, 0, "retryInMs"), 0));
     } else if (strcmp(type, "welcome") == 0) {
+        if (!R.welcomed) {
+            Port_Cosm_RelayReset(); /* (part T4) a new session: the last one's manifests and keys forgotten */
+        }
         R.welcomeNs = now_ns();
         R.slot = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
         j_str(s, t, j_get(s, t, 0, "code"), R.code, sizeof(R.code));
@@ -2271,7 +2308,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     /* the meeting point: hello (the token goes only there, and is not kept after) */
     R.m = SDL_CreateMutex();
     R.slot = -1;
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"}}", token, version, fp);
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, version, fp); /* (part T4: caps) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -2343,6 +2380,26 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
 
 int Relay4_On(void) {
     return sOn;
+}
+
+/* (part T4) For the cosmetics manager (gs/net_cosm.c, Port_Cosm_FightBegin): the meeting point's slot of fighter f of
+   this online session (the host's teams: sInv), -1 when no session runs. */
+int Relay4_CosmSlotOfFighter(int f) {
+    return __atomic_load_n(&sOn, __ATOMIC_ACQUIRE) && f >= 0 && f < 4 ? sInv[f] : -1;
+}
+
+/* (part T4) This player's Zeni of its last fight ("zeni" of the meeting point): 0 = none yet; else *n the fight, and
+   balance -1 when the fight moved nothing (casual, a dev account). */
+int Relay4_LastZeni(int *n, int *applied, int *delta, int *capLost, int *balance) {
+    int g;
+    if (R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    g = R.zeniGen;
+    *n = R.zeniN, *applied = R.zeniApplied, *delta = R.zeniDelta, *capLost = R.zeniCapLost, *balance = R.zeniBalance;
+    r_unlock();
+    return g;
 }
 
 /* (part cfg) Read only: the worst of this copy's links to the slots still in the session, by each one's last round trip;
@@ -2731,7 +2788,7 @@ static int SDLCALL menu_thread(void *arg) {
         goto out;
     }
     game_version(version, sizeof(version));
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"}}", token, version, (Uint64)fp);
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, version, (Uint64)fp); /* (part T4: caps) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3088,6 +3145,7 @@ void Relay4_MenuSessionEnd(unsigned blank) {
     sAddr = NULL;
     sMenu = 0;
     sMenuHold = 0; /* (part Lobby) */
+    Port_Cosm_RelayReset(); /* (part T4) the session ended: the other players' manifests and keys forgotten */
 }
 
 void Relay4_MenuNote(int kind, const char *word, unsigned gameSlots) {

@@ -17,6 +17,10 @@ enum { T_MESH_PUNCH = 18 }; /* (the mesh's packet types: 13..17 are net.c's) */
 int Relay4_Wanted(void);
 /* 1 once Relay4_Connect has connected this copy (the session of 4 runs through the meeting point). */
 int Relay4_On(void);
+/* (part T4) the meeting point's slot of fighter f in this online session (-1 none: gs/net_cosm.c); this player's last Zeni
+   ("zeni": 0 none yet; balance -1 when nothing moved). */
+int Relay4_CosmSlotOfFighter(int f);
+int Relay4_LastZeni(int *n, int *applied, int *delta, int *capLost, int *balance);
 /* (part cfg) Read only, any thread: the worst round trip in ms of this copy's links to the slots still in the session
    (each link's last keep-alive echo, one a second); -1 when not connected or nothing measured yet. For the ping shown. */
 int Relay4_PingMs(void);
