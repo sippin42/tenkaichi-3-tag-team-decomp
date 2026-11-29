@@ -568,7 +568,7 @@ static s32 Om_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, s
 /* (part randsel; the owner: the main menu's blue message window, its top STRAIGHT so it does not reach into the page, down
    to the screen's foot) The window's own textures (the main menu's screen, its message window: sOmMsgTex) cut: its body's
    plain middle stretched from the screen's left edge to its right one and from y0 to the foot, its light border's straight
-   top line along y0 with its two small key ornaments at the ends (hanging down, as the game's). Without the textures: the
+   top line along y0 from the screen's left edge to its right one (the owner: no corner ornaments). Without the textures: the
    Versus Menu's window, as before. */
 static void Om_LowPanel(f32 y0) {
     f32 l = Ps_Left(), r = 512.0f - l;
@@ -577,9 +577,7 @@ static void Om_LowPanel(f32 y0) {
         return;
     }
     Om_TexA(sOmMsgTex, 1, Ps_X(l), y0, Ps_X(r), 448.0f, 150, 24, 460, 120, 0x80);
-    Om_TexA(sOmMsgTex, 0, Ps_X(l + 28.0f), y0, Ps_X(r - 22.0f), y0 + 6.0f, 150, 0, 460, 6, 0x80);
-    Om_TexA(sOmMsgTex, 0, Ps_X(l + 6.0f), y0, Ps_X(l + 28.0f), y0 + 18.0f, 84, 0, 106, 18, 0x80);
-    Om_TexA(sOmMsgTex, 0, Ps_X(r - 22.0f), y0, Ps_X(r - 4.0f), y0 + 18.0f, 490, 0, 508, 18, 0x80);
+    Om_TexA(sOmMsgTex, 0, Ps_X(l), y0, Ps_X(r), y0 + 6.0f, 150, 0, 460, 6, 0x80); /* (the owner: one light line end to end, no corner pieces) */
 }
 
 /* The lower box: the main menu's message window (Om_LowPanel), its text (translated whole) in the game's font so the
