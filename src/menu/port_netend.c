@@ -979,6 +979,7 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
  *  - (testing) BT3_TEST_NETEND_FRIEND=1: Square is pressed for this copy's player 3 s after the menu shows.
  */
 extern void Relay4_PeerNick(int k, char *out, int size);
+extern int Relay4_CosmSlotOfFighter(int f); /* (integration 11) the meeting point's slot of a game slot */
 extern int Port_Friends_CanAdd(const char *nick);
 extern int Port_Friends_SentState(const char *nick);
 extern int Port_Friends_Request(const char *nick);
@@ -1008,7 +1009,9 @@ static s32 ne_friend_kind(void) {
     if (mate < 0) {
         return 0;
     }
-    Relay4_PeerNick(mate, sNeFriendNick, sizeof sNeFriendNick);
+    /* (integration 11) Relay4_PeerNick takes the MEETING POINT's slot (the start's peers); mate is a slot of the game:
+       through sInv, as the HUD names / cosmetics / results (in a lobby the teams make them differ: else a rival's nick) */
+    Relay4_PeerNick(Relay4_CosmSlotOfFighter(mate), sNeFriendNick, sizeof sNeFriendNick);
     if (sNeFriendNick[0] == 0) {
         return 0;
     }
