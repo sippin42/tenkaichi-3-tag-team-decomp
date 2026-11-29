@@ -85,4 +85,14 @@ test("the host watches (WHHC): the session starts without him, he stays in the r
     assert.equal(h.m.s.phase, "lobby");
     assert.ok(h.m.s.players[0].connected, "the host is still connected");
     assert.equal(h.m.s.players[0].awayUntil ?? null, null);
+    // the players ready again in the room: no fight until the watching host starts it
+    const r1 = await h.connect(); await h.hello(r1, 1); // (they come back to the room: a new connection each)
+    const r2 = await h.connect(); await h.hello(r2, 2);
+    assert.equal(r1.last("welcome").slot, 1);
+    await h.ready(r1, 1);
+    await h.ready(r2, 2);
+    assert.equal(h.m.s.phase, "lobby", "no fight without the host");
+    assert.equal(r1.last("start"), undefined);
+    await h.ready(w0, 0, { cfg: { free: "WHHC", teams: "ABAB", rules: "c7" } });
+    assert.equal(h.m.s.phase, "started", "the host starts the next one");
 });

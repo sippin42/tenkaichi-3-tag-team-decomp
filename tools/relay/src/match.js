@@ -652,6 +652,7 @@ export class Match {
                 // (part lobbyfull) a code lobby whose host chose free places (cfg.free: CPU / empty): only its humans
                 const plan = s.mm ? null : lobbyPlan(s.host?.cfg);
                 const full = plan ? plan.humans.every((k) => s.players[k] && s.players[k].ready && s.players[k].connected) &&
+                                    (plan.free[0] !== "W" || s.players[0]?.ready === true) && // (part randsel) a watching host starts it himself
                                     s.players.slice(0, LIMITS.PLAY_PLACES).every((q, k) => !q || plan.humans.includes(k) || (k === 0 && plan.free[0] === "W"))
                                   : s.players.slice(0, LIMITS.PLAY_PLACES).every((q) => q && q.ready && q.connected);
                 if (!full && plan && this.lobbyUnready(plan)) {
