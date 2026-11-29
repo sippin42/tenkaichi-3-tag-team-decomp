@@ -135,6 +135,8 @@ static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 1, 1, 1, 1, 1, 1, 0 };
 static void *sOmWin PORT_HOST, *sOmMain PORT_HOST, *sOmBg PORT_HOST, *sOmBars PORT_HOST, *sOmCursor PORT_HOST;
 static void *sOmIcons PORT_HOST, *sOmTrBars PORT_HOST, *sOmPanel PORT_HOST, *sOmBug PORT_HOST, *sOmZeni PORT_HOST;
 static void *sOmDc PORT_HOST, *sOmHist PORT_HOST;
+static void *sOmMsgTex PORT_HOST; /* (part randsel) the main menu's message window (its body 0, its light border 1) */
+static s32 sOmFsDry PORT_HOST;    /* (part randsel) Om_FsBox only counts its lines */
 static s32 sOmRanks PORT_HOST; /* Ps_RanksLoad succeeded */
 static s32 sOmRgb PORT_HOST = 0x80; /* the tint the icons are drawn with: dimmed when their row is not chosen */
 static s32 sOmIconOn PORT_HOST, sOmFrames PORT_HOST;
@@ -493,6 +495,9 @@ static s32 Om_FsBuild(const char *s, s32 from, s32 to) {
 /* One line at page (x, y = its top), `align` 0 left, 1 centre, 2 right. */
 static void Om_FsLine(f32 x, f32 y, const char *s, f32 scale, s32 align, s32 dim) {
     s32 font, w, fx;
+    if (sOmFsDry) {
+        return;
+    }
     Om_FsBuild(s, 0, Ps_Len(s));
     gFontIconPortScale = 0.7f * scale / 0.62f;
     font = Font_GetCmdCount();
@@ -511,9 +516,11 @@ static void Om_FsLine(f32 x, f32 y, const char *s, f32 scale, s32 align, s32 dim
     Font_Flush(font);
     gFontIconPortScale = 1.0f; /* (after the flush, which draws the icons at it) */
 }
-/* A text wrapped into the page box x0..x1 from y (lines `step` apart), word by word measured in the font. */
-static void Om_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, s32 dim) {
+/* A text wrapped into the page box x0..x1 from y (lines `step` apart), word by word measured in the font. Returns its
+   lines (sOmFsDry: only counted). */
+static s32 Om_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, s32 dim) {
     char line[220];
+    f32 y0 = y;
     s32 len = Ps_Len(s), i = 0, ln = 0, lastOk = 0;
     f32 room = Ps_X(x1) - Ps_X(x0);
     line[0] = 0;
@@ -555,15 +562,46 @@ static void Om_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, 
         }
         i++;
     }
+    return (s32)((y - y0) / step + 0.5f);
 }
 
-/* The lower box: the Versus Menu's window, its text (translated whole) in the game's font so the buttons are icons. */
+/* (part randsel; the owner: the main menu's blue message window, its top STRAIGHT so it does not reach into the page, down
+   to the screen's foot) The window's own textures (the main menu's screen, its message window: sOmMsgTex) cut: its body's
+   plain middle stretched from the screen's left edge to its right one and from y0 to the foot, its light border's straight
+   top line along y0 with its two small key ornaments at the ends (hanging down, as the game's). Without the textures: the
+   Versus Menu's window, as before. */
+static void Om_LowPanel(f32 y0) {
+    f32 l = Ps_Left(), r = 512.0f - l;
+    if (sOmMsgTex == NULL) {
+        Om_Panel9(l + 8.0f, y0 + 4.0f, r - 8.0f, 414.0f, 0x70);
+        return;
+    }
+    Om_TexA(sOmMsgTex, 0, Ps_X(l), y0, Ps_X(r), 448.0f, 150, 24, 460, 120, 0x80);
+    Om_TexA(sOmMsgTex, 1, Ps_X(l + 28.0f), y0, Ps_X(r - 22.0f), y0 + 6.0f, 150, 0, 460, 6, 0x80);
+    Om_TexA(sOmMsgTex, 1, Ps_X(l + 6.0f), y0, Ps_X(l + 28.0f), y0 + 18.0f, 84, 0, 106, 18, 0x80);
+    Om_TexA(sOmMsgTex, 1, Ps_X(r - 22.0f), y0, Ps_X(r - 4.0f), y0 + 18.0f, 490, 0, 508, 18, 0x80);
+}
+
+/* The lower box: the main menu's message window (Om_LowPanel), its text (translated whole) in the game's font so the
+   buttons are icons. (part randsel) The whole text always inside: a smaller letter when 4 lines are not enough. */
 static void Om_LowBox(const char *s) {
     char t[400];
-    f32 l = Ps_Left();
+    f32 l = Ps_Left(), x0 = l + 20.0f, x1 = 512.0f - l - 20.0f, sc = 0.62f, st = 17.0f;
+    s32 n;
     Ps_Copy(t, s, 400);
-    Om_Panel9(l + 8.0f, 338.0f, 512.0f - l - 8.0f, 414.0f, 0x70);
-    Om_FsBox(t, l + 20.0f, 344.0f, 512.0f - l - 20.0f, 0.62f, 17.0f, 0);
+    Om_LowPanel(334.0f);
+    sOmFsDry = 1;
+    n = Om_FsBox(t, x0, 0.0f, x1, sc, st, 0);
+    if (n > 4) {
+        sc = 0.55f;
+        st = 15.0f;
+        if (Om_FsBox(t, x0, 0.0f, x1, sc, st, 0) > 5) {
+            sc = 0.48f;
+            st = 13.0f;
+        }
+    }
+    sOmFsDry = 0;
+    Om_FsBox(t, x0, 342.0f, x1, sc, st, 0);
 }
 
 /* The prompts at the foot, in the game's font and icons, right-aligned at 490 (the mock's): Cross "Enter" (when the
@@ -1967,6 +2005,13 @@ static void Om_Load(void) {
     sOmZeni = Om_SectionPack(gProgress->baseFile + 4, 2, 4);    /* Evolution Z's shop: the Zeni card */
     sOmDc = Om_SectionPack(gProgress->baseFile + 0xB, 1, 10);   /* the Data Center: its cursor */
     sOmHist = Om_SectionPack(gProgress->baseFile + 0xC, 1, 8);  /* Dragon History: its cursor */
+    sOmMsgTex = NULL;
+    if (sOmMain != NULL) { /* (part randsel) the main menu's message window: its pack (21), its textures (1) */
+        u8 *wp = MPACK_AT(sOmMain, 21);
+        void *r = MPACK_AT(wp, 1);
+        Res_RelocateOffsets(&r, r, r);
+        sOmMsgTex = r;
+    }
     sOmRanks = Ps_RanksLoad();                                  /* Mission 100's rank letters (part 260) */
 }
 
@@ -1996,7 +2041,7 @@ static void Om_Free(void) {
     if (sOmWin != NULL) {
         Heap_Free(sOmWin);
     }
-    sOmWin = sOmMain = sOmBg = sOmBars = sOmCursor = sOmIcons = sOmTrBars = sOmPanel = sOmBug = sOmZeni = sOmDc = sOmHist = NULL;
+    sOmWin = sOmMain = sOmBg = sOmBars = sOmCursor = sOmIcons = sOmTrBars = sOmPanel = sOmBug = sOmZeni = sOmDc = sOmHist = sOmMsgTex = NULL;
     sOmRanks = 0;
 }
 

@@ -782,7 +782,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
         return;
     }
     /* the places */
-    for (i = 0, y = 126.0f; i < 4; i++, y += 22.0f) {
+    for (i = 0, y = 133.0f; i < 4; i++, y += 21.0f) {
         s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i, kind = OmLb_PlaceKind(v, i);
         Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on, 0x80);
         if (on) {
@@ -830,7 +830,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     }
     for (i = 4; i < 8; i++) { /* (part randsel) the 4 spectators' places, two by two */
         f32 cx0 = (i & 1) ? mid + 4.0f : x0 + 8.0f, cx1 = (i & 1) ? x1 - 8.0f : mid - 4.0f;
-        f32 cy = 216.0f + 20.0f * (f32)((i - 4) >> 1);
+        f32 cy = 218.0f + 19.0f * (f32)((i - 4) >> 1);
         s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i;
         Om_Pill(cx0, cx1, cy, 9.0f, on, here ? 0x80 : 0x50);
         if (on) {
@@ -850,7 +850,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     }
     if (sLbHost) { /* the leader's rows: the teams' way, the rules, and start */
         s32 can = OmLb_StartOk(v) && v->candsOk && !sLbStartAsked;
-        for (i = 0, y = 260.0f; i < 3; i++, y += 21.0f) {
+        for (i = 0, y = 260.0f; i < 3; i++, y += 20.0f) {
             s32 on = cur == 8 + i, dim = i == 2 && !can;
             Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on, dim ? 0x50 : 0x80);
             if (on) {
@@ -1426,7 +1426,7 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
                 sLbRoomDirty = 0;
                 sLbRoomT = 90; /* (1.5 s at least between two: the meeting point counts every message) */
             }
-            if (sLbStartAsked && sLbV.playing != 0) {
+            if (sLbStartAsked && sLbHostWatch && sLbV.playing != 0) {
                 sLbFightSeen = 1; /* (part randsel) the watching leader: the players' fight began */
             }
             if (sLbStartAsked && !sLbV.started && sLbFightSeen) { /* (part randsel) ... and the players are back: the next one */
