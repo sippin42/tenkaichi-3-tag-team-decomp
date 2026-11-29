@@ -2781,6 +2781,31 @@
       "original": "No free place there: 4 places play and 4 watch.",
       "text": "No hay lugar libre ahí: 4 lugares juegan y 4 miran.",
       "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/198a40f1": {
+      "original": "The leader's place: the leader watches",
+      "text": "El lugar del líder: el líder mira",
+      "note": "the Lobby's room (part randsel, spectators 1b)"
+    },
+    "tbo/69442343": {
+      "original": "When the leader watches, only 3 places play: move a player to watch first, then the leader.",
+      "text": "Cuando el líder mira, juegan solo 3 lugares: primero pasá a un jugador a mirar y después al líder.",
+      "note": "the Lobby's room (part randsel, spectators 1b)"
+    },
+    "tbo/b6f0c59c": {
+      "original": "No free spectator's place: move a spectator to play first.",
+      "text": "No hay lugar de espectador libre: primero pasá a un espectador a jugar.",
+      "note": "the Lobby's room (part randsel, spectators 1b)"
+    },
+    "tbo/80065eca": {
+      "original": "{L1} on a place: the one you picked goes there (a free place: he moves; somebody's: the two swap places, also when the room is full). {T} cancel.",
+      "text": "{L1} en un lugar: el elegido va ahí (un lugar libre: se mueve; el de alguien: los dos se intercambian, también con la sala llena). {T} cancelar.",
+      "note": "the Lobby's room (part randsel, spectators 1b)"
+    },
+    "tbo/4d4c4e25": {
+      "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
+      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part randsel, spectators 1b)"
     }
   }
 }

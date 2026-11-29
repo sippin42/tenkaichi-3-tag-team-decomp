@@ -411,14 +411,14 @@ export class Match {
                 p.caps = caps;
             } else if (!s.mm && s.phase !== "lobby") {
                 // (part randsel) a code lobby whose fight is going on: a newcomer can only watch (a spectator's place)
-                slot = s.players.findIndex((p, k) => p === null && k >= LIMITS.PLAY_PLACES);
+                slot = s.players.findIndex((p, k) => p === null && k >= LIMITS.PLAY_PLACES && k !== this.leaderSeat());
                 if (slot < 0) return { err: "full" };
                 s.players[slot] = this.newPlayer(slot, account, cur.ip, caps);
                 if (account.guest) s.guests = true;
             } else {
                 if (s.phase !== "lobby") return { err: "started" };
                 if (!s.mm && s.players[0]?.ready && lobbyPlan(s.host?.cfg)) return { err: "started" }; // (part lobbyfull) the host is starting
-                slot = s.players.findIndex((p) => p === null);
+                slot = s.players.findIndex((p, k) => p === null && k !== this.leaderSeat());
                 if (slot < 0) return { err: "full" };
                 if (slot === 0 && !cur.creator) return { err: "no_lobby" };
                 s.players[slot] = this.newPlayer(slot, account, cur.ip, caps);
@@ -485,7 +485,7 @@ export class Match {
     roster() {
         const s = this.s, playing = (k) => s.phase === "started" && this.slotsIn().includes(k);
         return s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left,
-            ...(s.mm ? {} : { role: p.slot >= LIMITS.PLAY_PLACES || (p.slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.free?.[0] === "W")) ? "watch" : "play", playing: playing(p.slot) }) }));
+            ...(s.mm ? {} : { role: p.slot >= LIMITS.PLAY_PLACES || (p.slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.f?.[0] === "W")) ? "watch" : "play", playing: playing(p.slot) }) }));
     }
 
     // (W1) what a matchmaker room tells its copies (in welcome, start and session): fixed by the server, not by slot 0.
@@ -579,7 +579,7 @@ export class Match {
         await this.withLock(async () => {
             await this.load();
             const s = this.s;
-            if (!s || s.mm || s.phase !== "lobby" || s.players.length < LIMITS.ROOM_PLACES || !s.players[m.from]) return this.send(ws, { t: "error", code: "bad_seat" });
+            if (!s || s.mm || s.phase !== "lobby" || s.players.length < LIMITS.ROOM_PLACES || !s.players[m.from] || m.to === this.leaderSeat()) return this.send(ws, { t: "error", code: "bad_seat" });
             const a = s.players[m.from], b = s.players[m.to];
             s.players[m.to] = a;
             s.players[m.from] = b;
@@ -597,6 +597,12 @@ export class Match {
             for (const [w, k] of moved) this.send(w, { t: "seated", slot: k });
             this.broadcast({ t: "roster", players: this.roster() });
         });
+    }
+
+    // (part randsel) the spectator's place the watching leader is shown in (his room message's w): nobody else takes it
+    leaderSeat() {
+        const s = this.s, r = s?.room;
+        return !s || s.mm || !r || r.f?.[0] !== "W" || !isInt(r.w, LIMITS.PLAY_PLACES, LIMITS.ROOM_PLACES - 1) ? -1 : r.w;
     }
 
     freeSlot(slot) {

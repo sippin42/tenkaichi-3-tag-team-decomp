@@ -96,3 +96,20 @@ test("the host watches (WHHC): the session starts without him, he stays in the r
     await h.ready(w0, 0, { cfg: { free: "WHHC", teams: "ABAB", rules: "c7" } });
     assert.equal(h.m.s.phase, "started", "the host starts the next one");
 });
+
+test("the watching leader's spectator's place (room w) stays his: no newcomer, no seat there", async () => {
+    const h = setup();
+    const w0 = await h.connect(true);
+    await h.hello(w0, 0);
+    const w = [];
+    for (let i = 1; i < 4; i++) { w.push(await h.connect()); await h.hello(w[i - 1], i); }
+    await h.msg(w0, { t: "room", room: { r: "0002cf", f: "W---", t: "ABAB", lv: 2, w: 4 } });
+    const n = await h.connect();
+    await h.hello(n, 4);
+    assert.equal(n.last("welcome").slot, 5, "place 4 is the leader's");
+    await h.msg(w0, { t: "seat", from: 1, to: 4 });
+    assert.equal(w0.last("error").code, "bad_seat");
+    await h.msg(w0, { t: "room", room: { r: "0002cf", f: "----", t: "ABAB", lv: 2, w: -1 } });
+    await h.msg(w0, { t: "seat", from: 1, to: 4 });
+    assert.equal(w[0].last("seated").slot, 4, "free again once the leader plays");
+});

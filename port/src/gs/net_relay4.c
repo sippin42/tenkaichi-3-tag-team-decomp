@@ -3287,6 +3287,10 @@ void Relay4_MenuView(Relay4MenuView *v) {
                 v->roomTeams[k] = tm[5 + k];
             }
             v->roomLv = atoi(lv + 5);
+            {   /* (part randsel) */
+                const char *wa = strstr(R.room, "\"w\":");
+                v->roomWatchAt = wa != NULL ? atoi(wa + 4) : -1;
+            }
         }
     }
     v->end = sEndKind;
@@ -3338,12 +3342,13 @@ int Relay4_MenuStartLobby(const char *teams, const char *free, unsigned rules, i
 
 /* (part lobbyfull) The host tells the others its room (rules, free places, teams, CPU level) while they wait: a "room" message
    (one, when it changed; the caller holds it 1.5 s at least between two: the meeting point counts every message). */
-void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv) {
+void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv, int watchAt) {
     char msg[200];
     if (!sMenu || free == NULL || teams == NULL || strlen(free) != 4 || strlen(teams) != 4) {
         return;
     }
-    SDL_snprintf(msg, sizeof(msg), "{\"t\":\"room\",\"room\":{\"r\":\"%06x\",\"f\":\"%s\",\"t\":\"%s\",\"lv\":%d}}", rules & 0xFFFFFFu, free, teams, lv);
+    SDL_snprintf(msg, sizeof(msg), "{\"t\":\"room\",\"room\":{\"r\":\"%06x\",\"f\":\"%s\",\"t\":\"%s\",\"lv\":%d,\"w\":%d}}", rules & 0xFFFFFFu, free, teams, lv,
+                 watchAt >= 4 && watchAt <= 7 ? watchAt : -1); /* (part randsel) w: the watching leader's place */
     r_lock();
     if (R.welcomed && R.slot == 0 && !R.started && !R.closed && R.open && R.outN < 32) {
         R.out[R.outN++] = SDL_strdup(msg);

@@ -139,6 +139,7 @@ static void *sOmMsgTex PORT_HOST; /* (part randsel) the main menu's message wind
 static s32 sOmFsDry PORT_HOST;    /* (part randsel) Om_FsBox only counts its lines */
 static s32 sOmRanks PORT_HOST; /* Ps_RanksLoad succeeded */
 static s32 sOmRgb PORT_HOST = 0x80; /* the tint the icons are drawn with: dimmed when their row is not chosen */
+static u32 sOmTint PORT_HOST;       /* (part randsel) 0, or 0xBBGGRR: the colour the next sprites are drawn with (the Lobby's bars) */
 static s32 sOmIconOn PORT_HOST, sOmFrames PORT_HOST;
 static f32 sOmTextEnd PORT_HOST; /* (page x where the longest row's text ended, as last drawn: the plates end after it) */
 
@@ -270,6 +271,11 @@ static void Om_TexA(void *res, s32 tex, f32 x0, f32 y0, f32 x1, f32 y1, s32 u0, 
     s[0].v1 = v1;
     s[0].tex = tex;
     s[0].r = s[0].g = s[0].b = sOmRgb;
+    if (sOmTint != 0) {
+        s[0].r = (s32)(sOmTint & 0xFFu);
+        s[0].g = (s32)(sOmTint >> 8 & 0xFFu);
+        s[0].b = (s32)(sOmTint >> 16 & 0xFFu);
+    }
     s[0].a = a;
     s[1].flags = 2;
     s[1].a = 0x80;

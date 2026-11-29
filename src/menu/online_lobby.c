@@ -51,6 +51,9 @@ static s32 sLbHost PORT_HOST;        /* this player made the lobby (its leader) 
 static s32 sLbHostWatch PORT_HOST;   /* (part randsel) the leader watches the fights (his place has no fighter) */
 static s32 sLbFightSeen PORT_HOST;   /* (part randsel) the watching leader's fight began (the players are in it) */
 static s32 sLbSlotSeen PORT_HOST;    /* (part randsel) this player's place last frame (the leader moves people) */
+static s32 sLbWatchAt PORT_HOST = -1; /* (part randsel) the spectator's place (4..7) the watching leader is in */
+static s32 sLbPick PORT_HOST = -1;    /* (part randsel) the leader's L1: the person picked to move (0 = the leader), -1 none */
+static s32 sLbBarLook PORT_HOST = -1; /* (part randsel) the room's bars (BT3_LOBBY_BARS, testing) */
 static s32 sLbTeam[4] PORT_HOST;     /* the leader's teams of the meeting point's slots 0..3: 0 A, 1 B */
 static s32 sLbDraw PORT_HOST;        /* the teams are drawn at random when the leader starts */
 static s32 sLbStartAsked PORT_HOST, sLbReadyAsked PORT_HOST, sLbWelcomed PORT_HOST;
@@ -195,7 +198,16 @@ static s32 OmLb_Count(u32 m) {
 /* the players here / the players besides the leader who are ready */
 /* (part randsel) the leader watches: his place 0 plays no fighter */
 static s32 OmLb_HostWatches(const Relay4MenuView *v) {
-    return sLbHost ? sLbHostWatch : (s32)(v->watch & 1u);
+    return sLbHost ? sLbHostWatch : (s32)((v->watch & 1u) || (v->roomOn && v->roomFree[0] == 'W'));
+}
+/* (part randsel) the spectator's place the watching leader is shown in, -1 none */
+static s32 OmLb_WatchAt(const Relay4MenuView *v) {
+    s32 k = sLbHost ? (sLbHostWatch ? sLbWatchAt : -1) : (OmLb_HostWatches(v) && v->roomOn ? v->roomWatchAt : -1);
+    return k >= 4 && k <= 7 ? k : -1;
+}
+/* (part randsel) someone is in place k (the watching leader in his spectator's place) */
+static s32 OmLb_Taken(const Relay4MenuView *v, s32 k) {
+    return k == OmLb_WatchAt(v) || (k != 0 && ((v->mask >> k) & 1u)) || (k == 0 && !OmLb_HostWatches(v));
 }
 /* the players who play (places 0..3; not the spectators 4..7, nor a watching leader) */
 static s32 OmLb_Here(const Relay4MenuView *v) {
@@ -446,6 +458,7 @@ static void OmLb_RoomReset(s32 host) {
     }
     sLbDraw = 0;
     sLbHostWatch = sLbFightSeen = 0;
+    sLbWatchAt = sLbPick = -1;
     sLbSlotSeen = -1;
     sLbStartAsked = sLbReadyAsked = sLbWelcomed = 0;
     sLbCopiedT = 0;
@@ -681,6 +694,21 @@ static void OmLb_DrawKeys(void) {
 /* (part randsel; the owner: a colour of its own for the Lobby's window, the same window recoloured) The full pages' look
    (Om_FullPanel) with the Lobby's own copy of the kit's window (TBO_KIT_WINDOW_LOBBY: its inside another colour when it is
    read, port/src/gs/gs_draw.c); only the room's page. */
+/* (part randsel; the owner: bars of a colour that goes with the midnight blue) The room's bars: Ultimate Training's teal
+   pill drawn tinted (the chosen row's yellow one as it is). BT3_LOBBY_BARS (testing): 1 steel blue (the default), 2 ice
+   silver, 0 the teal. */
+extern char *getenv(const char *);
+static void OmLb_Pill(f32 x0, f32 x1, f32 y, f32 half, s32 sel, s32 a) {
+    static const u32 kBar[3] = {0u, 0xC07050u, 0xB0A0A0u};
+    if (sLbBarLook < 0) {
+        const char *e = getenv("BT3_LOBBY_BARS");
+        sLbBarLook = e != NULL && e[0] >= '0' && e[0] <= '2' ? e[0] - '0' : 1;
+    }
+    sOmTint = sel ? 0u : kBar[sLbBarLook];
+    Om_Pill(x0, x1, y, half, sel, a);
+    sOmTint = 0u;
+}
+
 static void OmLb_RoomPanel(f32 p) {
     f32 l = Ps_Left();
     Ps_Rect(l, 56.0f, 512.0f - l, 448.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50));
@@ -775,7 +803,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
         s32 lv = sLbHost ? sLbLv : v->roomOn ? v->roomLv : 2;
         for (i = 0, y = 132.0f; i < OM_LB_RULE_ROWS; i++, y += 20.0f) {
             s32 on = i == sLbRuleCur, dim = (i == 3 || i == 4) && !(rules >> 2 & 1u);
-            Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 9.0f, on && sLbHost, dim ? 0x50 : 0x80);
+            OmLb_Pill(x0 + 8.0f, x1 - 8.0f, y, 9.0f, on && sLbHost, dim ? 0x50 : 0x80);
             if (on && sLbHost) {
                 Om_Bug(x0 + 6.0f, y - 12.0f, x0 + 30.0f, y + 12.0f);
             }
@@ -793,9 +821,14 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     /* the places */
     for (i = 0, y = 133.0f; i < 4; i++, y += 21.0f) {
         s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i, kind = OmLb_PlaceKind(v, i);
-        Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on, 0x80);
+        s32 picked = sLbHost && sLbPick == i && !(i == 0 && sLbHostWatch); /* (part randsel) the person the leader's L1 picked */
+        OmLb_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on || picked, i == 0 && OmLb_WatchAt(v) >= 0 ? 0x50 : 0x80);
         if (on) {
             Om_Bug(x0 + 6.0f, y - 13.0f, x0 + 32.0f, y + 13.0f);
+        }
+        if (i == 0 && OmLb_WatchAt(v) >= 0) { /* (part randsel) the leader watches from a spectator's place: his own stays his */
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), "The leader's place: the leader watches", 0.55f, 300.0f, 4);
+            continue;
         }
         if (here) {
             Ps_CopyRaw(t, v->nick[i], 200);
@@ -840,14 +873,20 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     for (i = 4; i < 8; i++) { /* (part randsel) the 4 spectators' places, two by two */
         f32 cx0 = (i & 1) ? mid + 4.0f : x0 + 8.0f, cx1 = (i & 1) ? x1 - 8.0f : mid - 4.0f;
         f32 cy = 218.0f + 19.0f * (f32)((i - 4) >> 1);
-        s32 here = (v->mask >> i) & 1, on = sLbHost && cur == i;
-        Om_Pill(cx0, cx1, cy, 9.0f, on, here ? 0x80 : 0x50);
+        s32 lead = i == OmLb_WatchAt(v), here = ((v->mask >> i) & 1) || lead, on = sLbHost && cur == i;
+        s32 picked = sLbHost && (sLbPick == i || (lead && sLbPick == 0));
+        OmLb_Pill(cx0, cx1, cy, 9.0f, on || picked, here ? 0x80 : 0x50);
         if (on) {
             Om_Bug(cx0 - 2.0f, cy - 12.0f, cx0 + 22.0f, cy + 12.0f);
         }
+        if (lead) { /* (part randsel) the watching leader, here */
+            Ps_Align(2);
+            Ps_Text(cx1 - 12.0f, Ps_TextTop(cy, 0.45f), "Leader", 0.45f, 60.0f, 1);
+            Ps_Align(0);
+        }
         if (here) {
-            Ps_CopyRaw(t, v->nick[i], 200);
-            if (i == v->slot) {
+            Ps_CopyRaw(t, v->nick[lead ? 0 : i], 200);
+            if (lead ? v->slot == 0 : i == v->slot) {
                 Ps_Copy(u, "(you)", 60);
                 Ps_Cat(t, " ", 200);
                 Ps_Cat(t, u, 200);
@@ -861,7 +900,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
         s32 can = OmLb_StartOk(v) && v->candsOk && !sLbStartAsked;
         for (i = 0, y = 260.0f; i < 3; i++, y += 20.0f) {
             s32 on = cur == 8 + i, dim = i == 2 && !can;
-            Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on, dim ? 0x50 : 0x80);
+            OmLb_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on, dim ? 0x50 : 0x80);
             if (on) {
                 Om_Bug(x0 + 6.0f, y - 13.0f, x0 + 32.0f, y + 13.0f);
             }
@@ -885,7 +924,7 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     } else { /* a player who joined: Ready (once) */
         s32 done = sLbReadyAsked || (v->slot > 0 && v->slot < 4 && ((v->ready >> v->slot) & 1));
         y = 264.0f;
-        Om_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, !done, done ? 0x50 : 0x80);
+        OmLb_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, !done, done ? 0x50 : 0x80);
         if (!done) {
             Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
         }
@@ -922,7 +961,8 @@ static void OmLb_Help(char *out) {
             s = sLbHost ? "{UD} choose. {LR} change: the rules of the lobby, for everyone (no infinite time). {T} back to the lobby."
                         : "The rules the leader chose for this lobby. {T} back to the lobby.";
         } else {
-            s = sLbHost ? "{UD} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you play or watch. {L1} a person: to play / to watch. {X} Rules / Start the fight (2 players at least, the others ready). {L2} copy the code. {T} leave."
+            s = sLbHost && sLbPick >= 0 ? "{L1} on a place: the one you picked goes there (a free place: he moves; somebody's: the two swap places, also when the room is full). {T} cancel."
+              : sLbHost ? "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {X} Rules / Start the fight. {L2} copy the code. {T} leave."
                         : sLbV.slot >= 4 ? "You watch: the leader chooses who plays. {S} the lobby's rules. {L2} copy the code. {T} leave."
                                          : "{X} Ready when you are (leave the lobby to undo it). {S} the lobby's rules. The leader chooses the teams, the CPUs and the rules. {L2} copy the code. {T} leave.";
             {   /* (part lobbyfull) in a group: R1 brings the partner */
@@ -1124,6 +1164,94 @@ static void OmLb_Start(const Relay4MenuView *v) {
     }
 }
 
+/* (part randsel; the owner: the cursor follows the bars as they lie) Up / Down / Left / Right in the room: the 4 places
+   one under the other (0..3), the spectators' 2 x 2 grid (4 5 / 6 7), then Teams, Rules, Start the fight (8..10). */
+static void OmLb_RoomMove(s32 side) {
+    static const s8 kDown[OM_LB_ROOM_ROWS] = {1, 2, 3, 4, 6, 7, 8, 8, 9, 10, 0};
+    static const s8 kUp[OM_LB_ROOM_ROWS] = {10, 0, 1, 2, 3, 3, 4, 5, 6, 8, 9};
+    Pad *pad = &gPad[0];
+    s32 c = sOmCur[OM_LROOM], was;
+    if (c < 0 || c >= OM_LB_ROOM_ROWS) {
+        c = 0;
+    }
+    was = c;
+    if (pad->gameRepeat & (PADG_DOWN | PADG_DOWN2)) {
+        c = kDown[c];
+    } else if (pad->gameRepeat & (PADG_UP | PADG_UP2)) {
+        c = kUp[c];
+    } else if (side != 0 && c >= 4 && c <= 7) {
+        c = (c & 1) ? (side < 0 ? c - 1 : c) : (side > 0 ? c + 1 : c);
+    }
+    sOmCur[OM_LROOM] = c;
+    if (c != was) {
+        Port_OnlineProfile_TestSay("lobby: room cursor", c);
+        Snd_PlaySe(1, 0);
+    }
+}
+
+/* Sends the room now (not 1.5 s later): a seat that follows needs the leader's place told first. */
+static void OmLb_RoomSendNow(const Relay4MenuView *v) {
+    char fr[8], tm[8];
+    s32 k;
+    OmLb_RoomFree(v, fr);
+    for (k = 0; k < 4; k++) {
+        tm[k] = sLbDraw ? '?' : sLbTeam[k] == 0 ? 'A' : 'B';
+    }
+    tm[4] = 0;
+    Relay4_MenuRoom(sLbRules, fr, tm, sLbLv, sLbHostWatch ? sLbWatchAt : -1);
+    sLbRoomDirty = 0;
+    sLbRoomT = 90;
+}
+
+/* (part randsel; the owner: the leader moves himself as anyone else) The leader (picked) put on place `to`: a spectator's
+   place: he watches from there (somebody there goes to play in a free player's place; with none free, a window); a
+   player's place (his own, or somebody's: that one takes the leader's spectator's place): he plays. */
+static void OmLb_PickPlace(const Relay4MenuView *v, s32 who, s32 to) {
+    (void)who;
+    if (to >= 4 && to <= 7) {
+        if (to != sLbWatchAt && ((v->mask >> to) & 1u)) { /* (a spectator there: he goes to play) */
+            s32 k, p = -1;
+            for (k = 1; k < 4 && p < 0; k++) {
+                if (!((v->mask >> k) & 1u)) {
+                    p = k;
+                }
+            }
+            if (p < 0) {
+                OmLb_PopOpen(LB_POP_INFO, "Move a person", "When the leader watches, only 3 places play: move a player to watch first, then the leader.");
+                Snd_PlaySe(1, 7);
+                return;
+            }
+            if (!Relay4_MenuSeat(to, p)) {
+                Snd_PlaySe(1, 7);
+                return;
+            }
+            sLbFree[p] = 0;
+        }
+        sLbHostWatch = 1;
+        sLbWatchAt = to;
+        OmLb_RoomSendNow(v);
+        Port_OnlineProfile_TestSay("lobby: the leader watches from place", to);
+        Snd_PlaySe(1, 0);
+        return;
+    }
+    if (to >= 0 && to <= 3 && sLbHostWatch) {
+        s32 was = sLbWatchAt;
+        sLbHostWatch = 0;
+        sLbWatchAt = -1;
+        OmLb_RoomSendNow(v); /* (his spectator's place free again first) */
+        if (to != 0 && ((v->mask >> to) & 1u) && was >= 4 && Relay4_MenuSeat(to, was)) { /* (that player to the leader's spectator's place) */
+            Port_OnlineProfile_TestSay("lobby: a player took the leader's spectator's place", was);
+        }
+        Port_OnlineProfile_TestSay("lobby: the leader plays again", 1);
+        Snd_PlaySe(1, 0);
+        return;
+    }
+    if (to < 0) {
+        OmLb_PopOpen(LB_POP_INFO, "Move a person", "No free spectator's place: move a spectator to play first.");
+    }
+    Snd_PlaySe(1, 7);
+}
+
 static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
     u32 pr = pad->gamePressed | (sLbScrL1 ? PADG_L1 : 0u);
     sLbScrL1 = 0;
@@ -1166,50 +1294,85 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         return;
     }
     if (pr & PADG_SQUARE) { /* (part lobbyfull) Square: the host makes a free place a CPU or empty; the others see the rules */
+        s32 c0 = sOmCur[OM_LROOM];
         if (!sLbHost) {
             sLbRulesOn = 1;
             sLbRuleCur = 0;
             Snd_PlaySe(1, 1);
-        } else if (!sLbStartAsked && sOmCur[OM_LROOM] == 0) { /* (part randsel) his own place: the leader plays or watches */
-            sLbHostWatch ^= 1;
-            sLbRoomDirty = 1;
-            Port_OnlineProfile_TestSay("lobby: the leader watches (1) / plays (0)", sLbHostWatch);
-            Snd_PlaySe(1, 0);
-        } else if (!sLbStartAsked && sOmCur[OM_LROOM] < 4 && !((v->mask >> sOmCur[OM_LROOM]) & 1)) {
-            sLbFree[sOmCur[OM_LROOM]] ^= 1;
-            sLbRoomDirty = 1;
-            Snd_PlaySe(1, 0);
-        } else {
-            Snd_PlaySe(1, 7);
-        }
-        return;
-    }
-    if (pr & PADG_L1) { /* (part randsel) the leader moves a person: a player to watch, a spectator to play (the first free place) */
-        s32 from = sOmCur[OM_LROOM], to = -1, k;
-        if (sLbHost && !sLbStartAsked && v->playing == 0 && from >= 1 && from <= 7 && ((v->mask >> from) & 1)) {
-            for (k = from < 4 ? 4 : 1; k < (from < 4 ? 8 : 4) && to < 0; k++) {
-                if (!((v->mask >> k) & 1)) {
+        } else if (!sLbStartAsked && v->playing == 0 && (c0 == 0 || (c0 >= 4 && c0 == OmLb_WatchAt(v)))) {
+            /* (part randsel) his own place: the leader goes to watch (the first free spectator's place) or back to play */
+            s32 k, to = -1;
+            for (k = 4; k < 8 && !sLbHostWatch && to < 0; k++) {
+                if (!OmLb_Taken(v, k)) {
                     to = k;
                 }
             }
-        }
-        if (to > 0 && Relay4_MenuSeat(from, to)) {
-            if (to < 4) {
-                sLbFree[to] = 0;
-            }
+            OmLb_PickPlace(v, 0, sLbHostWatch ? 0 : to);
+        } else if (!sLbStartAsked && c0 < 4 && !OmLb_Taken(v, c0)) {
+            sLbFree[c0] ^= 1;
             sLbRoomDirty = 1;
-            sOmCur[OM_LROOM] = to;
-            Port_OnlineProfile_TestSay("lobby: the leader moved a person to place", to);
             Snd_PlaySe(1, 0);
         } else {
-            if (sLbHost && from >= 1 && from <= 7 && ((v->mask >> from) & 1) && to < 0 && v->playing == 0) {
-                OmLb_PopOpen(LB_POP_INFO, "Move a person", "No free place there: 4 places play and 4 watch.");
-            }
             Snd_PlaySe(1, 7);
         }
         return;
     }
-    if (pr & PADG_TRIANGLE) {
+    if (pr & PADG_L1) { /* (part randsel) the leader moves people: L1 on a person picks him, L1 on a place puts him there
+                           (a free place: he moves; somebody's: the two swap, also with every place taken) */
+        s32 c0 = sOmCur[OM_LROOM], who;
+        if (!sLbHost || sLbStartAsked || v->playing != 0 || c0 > 7) {
+            sLbPick = -1;
+            Snd_PlaySe(1, 7);
+            return;
+        }
+        who = c0 == OmLb_WatchAt(v) ? 0 : c0; /* (the leader picked in his spectator's place: 0) */
+        if (sLbPick < 0) {
+            if (OmLb_Taken(v, c0)) {
+                sLbPick = who;
+                Port_OnlineProfile_TestSay("lobby: the leader picked place", c0);
+                Snd_PlaySe(1, 1);
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+            return;
+        }
+        if (who == sLbPick) { /* (L1 on the same one again: nothing) */
+            sLbPick = -1;
+            Snd_PlaySe(1, 2);
+            return;
+        }
+        {
+            s32 from = sLbPick;
+            sLbPick = -1;
+            if (from == 0) {
+                OmLb_PickPlace(v, 0, c0);
+            } else if (who == 0) { /* (a person put on the leader: as the leader put on that person's place) */
+                OmLb_PickPlace(v, 0, from);
+            } else if (Relay4_MenuSeat(from, c0)) {
+                if (c0 < 4) {
+                    sLbFree[c0] = 0;
+                }
+                if (from < 4 && !OmLb_Taken(v, c0)) {
+                    sLbFree[from] = 0;
+                }
+                sLbRoomDirty = 1;
+                Port_OnlineProfile_TestSay("lobby: the leader moved a person to place", c0);
+                Snd_PlaySe(1, 0);
+            } else {
+                Snd_PlaySe(1, 7);
+            }
+        }
+        return;
+    }
+    if (pr & (PADG_TRIANGLE | PADG_CIRCLE)) {
+        if (sLbPick >= 0) { /* (part randsel) Triangle / Circle: the pick undone */
+            sLbPick = -1;
+            Snd_PlaySe(1, 2);
+            return;
+        }
+        if (!(pr & PADG_TRIANGLE)) {
+            return;
+        }
         OmLb_PopOpen(LB_POP_LEAVE, "Leave the lobby?", sLbHost ? "You made this lobby: it closes for everyone." : "You can join it again with its code.");
         Snd_PlaySe(1, 2);
         return;
@@ -1231,9 +1394,11 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
     if (sLbStartAsked) {
         return;
     }
-    Ps_Move(&sOmCur[OM_LROOM], OM_LB_ROOM_ROWS);
+    OmLb_RoomMove(side);
     cur = sOmCur[OM_LROOM];
-    if (side != 0) {
+    if (side != 0 && cur >= 4 && cur <= 7) {
+        /* (the spectators' grid: Left / Right moved the cursor, OmLb_RoomMove) */
+    } else if (side != 0) {
         if (cur < 4 && !sLbDraw && !(cur == 0 && sLbHostWatch)) {
             sLbTeam[cur] ^= 1;
             sLbRoomDirty = 1;
@@ -1258,7 +1423,7 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         } else if (cur == 9) {
             sLbRulesOn = 1;
             Snd_PlaySe(1, 1);
-        } else if (cur < 4 && !((v->mask >> cur) & 1)) {
+        } else if (cur < 4 && !OmLb_Taken(v, cur)) {
             sLbFree[cur] ^= 1; /* (X on a free place: as Square) */
             sLbRoomDirty = 1;
             Snd_PlaySe(1, 0);
@@ -1436,7 +1601,7 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
                     tm[k] = sLbDraw ? '?' : sLbTeam[k] == 0 ? 'A' : 'B';
                 }
                 tm[4] = 0;
-                Relay4_MenuRoom(sLbRules, fr, tm, sLbLv);
+                Relay4_MenuRoom(sLbRules, fr, tm, sLbLv, sLbHostWatch ? sLbWatchAt : -1);
                 sLbRoomDirty = 0;
                 sLbRoomT = 90; /* (1.5 s at least between two: the meeting point counts every message) */
             }

@@ -35,6 +35,7 @@ typedef struct { /* (no pointers: the game's code reads it) */
     /* (part lobbyfull) the host's room as the others see it (its "room" message): rules word, places ('-' a player's, 'C',
        'E') and teams per slot of the meeting point, CPU level; roomOn 0 = none told yet */
     int roomOn, roomGen, roomLv;
+    int roomWatchAt;   /* (part randsel) the spectator's place (4..7) the watching leader is shown in, -1 none */
     unsigned roomRules;
     char roomFree[8], roomTeams[8];
 } Relay4MenuView;
@@ -63,7 +64,7 @@ int Relay4_MenuReady(void);
    meeting point, the rules word (gs/net.c's session configuration, low 24 bits), the CPUs' level 0..4. */
 int Relay4_MenuStartLobby(const char *teams, const char *free, unsigned rules, int lv);
 /* (part lobbyfull) The host shows the others its room (free: '-' for a player's place, C, E). */
-void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv);
+void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv, int watchAt);
 /* (part randsel) The host moves a person between places (1..3 play, 4..7 watch). 1 = sent. */
 int Relay4_MenuSeat(int from, int to);
 int Relay4_MenuTestLocal(void); /* (testing) the meeting point local and STUN off */
