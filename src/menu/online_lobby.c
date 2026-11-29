@@ -187,7 +187,7 @@ static s32 OmLb_CodeOk(char ch) {
 
 static s32 OmLb_Count(u32 m) {
     s32 i, n = 0;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 8; i++) { /* (part randsel: the 8 places) */
         n += (m >> i) & 1;
     }
     return n;
