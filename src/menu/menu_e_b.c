@@ -3118,6 +3118,19 @@ static s32 TeamSel_PortV2Shown(void) {
     return sTsV2.up && TeamSel_PortV2Phase();
 }
 
+/* (part randsel; the owner's crash: a lobby, a fight, back to the character select, the leader's Triangle = everybody back to
+   the room) The session of 4 ends from INSIDE the select (gs/net.c mesh_menu_end, just before the game's state goes back to
+   the menu's): View 2's viewer is ended here, with the session's state still in, as TeamSel_Term would have ended it. Every
+   Port_View4SelBegin keeps its own End: before, the viewer stayed up across the state's swap and the next Begin (the online
+   menu's model) ended it then (part fix11's V4_LeftOver) with the menu's state in: its stage effects (made in the second
+   select's stage, StgFx) were freed from a heap that was not theirs any more = 0xC0000005 in Heap_FreeBlock. */
+void TeamSel_PortSessionEnds(void) {
+    if (sTsV2.up) {
+        printf("bt3: selv2: the session ends inside the select: its viewer ended now (with the session's state)%c", 10);
+    }
+    TeamSel_PortV2End();
+}
+
 static void TeamSel_PortV2End(void) {
     if (sTsV2.up) {
         Port_View4SelEnd(sTsV2.trace);

@@ -4961,6 +4961,10 @@ static void mesh_menu_end(int kind, const char *line, unsigned slots) {
         mesh_goodbye();
     }
     fflush(NULL);
+    {   /* (part randsel) View 2's viewer of a select the session ends in: ended now, with the session's state (menu_e_b.c) */
+        extern void TeamSel_PortSessionEnds(void);
+        TeamSel_PortSessionEnds();
+    }
     Port_SessionReturn(); /* (Port_NetSessionEnd below, then the menu's state: does not return) */
     exit(2);
 }
