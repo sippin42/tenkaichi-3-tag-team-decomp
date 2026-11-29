@@ -1077,6 +1077,11 @@ static void OmLb_KeysInput(Pad *pad) {
 static void OmLb_Start(const Relay4MenuView *v) {
     char teams[8], free[8];
     s32 i, n = OmLb_Here(v);
+    if (sLbRoomDirty && !sLbStartAsked) { /* (part randsel) the room's last change not told yet: the meeting point would take
+                                             the others' ready back on it (a moment: it goes out within 1.5 s) */
+        Snd_PlaySe(1, 7);
+        return;
+    }
     if (n < 2 || OmLb_ReadyOthers(v) < OmLb_ReadyNeed(v) || !v->candsOk || sLbStartAsked) {
         if (n < 2 && !sLbStartAsked) {
             OmLb_PopOpen(LB_POP_INFO, "Start the fight", "A lobby needs 2 players at least. The free places can be CPUs or stay empty.");
