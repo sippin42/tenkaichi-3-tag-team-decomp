@@ -135,7 +135,7 @@ static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 1, 1, 1, 1, 1, 1, 0 };
 static void *sOmWin PORT_HOST, *sOmMain PORT_HOST, *sOmBg PORT_HOST, *sOmBars PORT_HOST, *sOmCursor PORT_HOST;
 static void *sOmIcons PORT_HOST, *sOmTrBars PORT_HOST, *sOmPanel PORT_HOST, *sOmBug PORT_HOST, *sOmZeni PORT_HOST;
 static void *sOmDc PORT_HOST, *sOmHist PORT_HOST;
-static void *sOmMsgTex PORT_HOST; /* (part randsel) the main menu's message window (its body 0, its light border 1) */
+static void *sOmMsgTex PORT_HOST; /* (part randsel) the main menu's message window (its light border 0, its body 1) */
 static s32 sOmFsDry PORT_HOST;    /* (part randsel) Om_FsBox only counts its lines */
 static s32 sOmRanks PORT_HOST; /* Ps_RanksLoad succeeded */
 static s32 sOmRgb PORT_HOST = 0x80; /* the tint the icons are drawn with: dimmed when their row is not chosen */
@@ -576,10 +576,10 @@ static void Om_LowPanel(f32 y0) {
         Om_Panel9(l + 8.0f, y0 + 4.0f, r - 8.0f, 414.0f, 0x70);
         return;
     }
-    Om_TexA(sOmMsgTex, 0, Ps_X(l), y0, Ps_X(r), 448.0f, 150, 24, 460, 120, 0x80);
-    Om_TexA(sOmMsgTex, 1, Ps_X(l + 28.0f), y0, Ps_X(r - 22.0f), y0 + 6.0f, 150, 0, 460, 6, 0x80);
-    Om_TexA(sOmMsgTex, 1, Ps_X(l + 6.0f), y0, Ps_X(l + 28.0f), y0 + 18.0f, 84, 0, 106, 18, 0x80);
-    Om_TexA(sOmMsgTex, 1, Ps_X(r - 22.0f), y0, Ps_X(r - 4.0f), y0 + 18.0f, 490, 0, 508, 18, 0x80);
+    Om_TexA(sOmMsgTex, 1, Ps_X(l), y0, Ps_X(r), 448.0f, 150, 24, 460, 120, 0x80);
+    Om_TexA(sOmMsgTex, 0, Ps_X(l + 28.0f), y0, Ps_X(r - 22.0f), y0 + 6.0f, 150, 0, 460, 6, 0x80);
+    Om_TexA(sOmMsgTex, 0, Ps_X(l + 6.0f), y0, Ps_X(l + 28.0f), y0 + 18.0f, 84, 0, 106, 18, 0x80);
+    Om_TexA(sOmMsgTex, 0, Ps_X(r - 22.0f), y0, Ps_X(r - 4.0f), y0 + 18.0f, 490, 0, 508, 18, 0x80);
 }
 
 /* The lower box: the main menu's message window (Om_LowPanel), its text (translated whole) in the game's font so the
