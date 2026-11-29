@@ -647,7 +647,7 @@ static GsTex tbo_texture(uint32_t id) {
             if ((id == TBO_KIT_WINDOW || id == TBO_KIT_WINDOW_LOBBY) && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] &&
                 c[2] <= c[1] + 15) {
                 /* (part randsel; the owner: the Lobby's room a colour of its own, the same window recoloured) the Lobby's copy:
-                   BT3_LOBBY_LOOK (testing): 1 gold (the default), 2 light gold, 3 cream, 4 night blue, 0 the teal of the others */
+                   BT3_LOBBY_LOOK (testing): 1 gold (the default), 2 light gold, 3 bronze, 4 night blue, 0 the teal of the others */
                 static int look = -1;
                 uint32_t rgb = 27u | (86u << 8) | (92u << 16);
                 if (look < 0) {
@@ -655,7 +655,7 @@ static GsTex tbo_texture(uint32_t id) {
                     look = e != NULL && e[0] >= '0' && e[0] <= '4' ? e[0] - '0' : 1;
                 }
                 if (id == TBO_KIT_WINDOW_LOBBY) {
-                    static const uint32_t kLook[5][3] = {{27, 86, 92}, {122, 86, 22}, {160, 120, 42}, {178, 152, 98}, {24, 48, 104}};
+                    static const uint32_t kLook[5][3] = {{27, 86, 92}, {122, 86, 22}, {160, 120, 42}, {96, 64, 20}, {24, 48, 104}};
                     rgb = kLook[look][0] | (kLook[look][1] << 8) | (kLook[look][2] << 16);
                 }
                 px[y * w + x] = rgb | (a << 24);
