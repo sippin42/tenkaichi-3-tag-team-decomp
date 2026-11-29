@@ -3436,6 +3436,22 @@ static void mesh_start(void) {
                             "this copy is slot %d; the slots %s%s%s%shave no copy\n", sMKind[0], sMKind[1], sMKind[2], sMKind[3], sLobbyLv, sMe,
                     sMAbsent & 1 ? "0 " : "", sMAbsent & 2 ? "1 " : "", sMAbsent & 4 ? "2 " : "", sMAbsent & 8 ? "3 " : "");
         }
+        if (sRelay4) { /* (part randsel; the owner: "que paso con el nombre de cada jugador en el HUD? ... no se ve en las partidas
+                          online") the players' nicks for the HUD and the select (bt3_hudinfo.c, host memory: never the game's
+                          state): game slot g = the meeting point's slot sInv (Relay4_CosmSlotOfFighter), its nick from the
+                          room's roster; a CPU / empty place: no name. Set once here for the whole session (rematches, the
+                          select again); Port_NetSessionEnd forgets them. */
+            extern int Relay4_CosmSlotOfFighter(int f);
+            extern void Bt3HudInfo_SetName(int f, const char *name);
+            static Relay4MenuView nv;
+            Relay4_MenuView(&nv);
+            for (k = 0; k < MESH_MAX; k++) {
+                int m = Relay4_CosmSlotOfFighter(k);
+                const char *n = sMKind[k] == 'H' && m >= 0 && m < 4 ? nv.nick[m] : "";
+                Bt3HudInfo_SetName(k, n);
+                fprintf(stderr, "bt3: net4: game slot %d's name: \"%s\"\n", k, n);
+            }
+        }
     }
     if (getenv("BT3_NET_SCRIPT") != NULL) {
         sScript = fopen(getenv("BT3_NET_SCRIPT"), "rb");
@@ -5182,6 +5198,13 @@ failed:
 
 void Port_NetSessionEnd(void) {
     sSessionsEnded++;
+    {   /* (part randsel) the session's nicks forgotten (bt3_hudinfo.c): nothing of them in a later offline fight */
+        extern void Bt3HudInfo_SetName(int f, const char *name);
+        int g;
+        for (g = 0; g < MESH_MAX; g++) {
+            Bt3HudInfo_SetName(g, "");
+        }
+    }
     sRivalRegion[0] = '\0';
     if (sMeshMenu) { /* (part 297) the online menu's session of 4: closed at the meeting point, everything as before it */
         int k;
