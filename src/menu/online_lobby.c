@@ -87,6 +87,7 @@ static s32 sLbRoomT PORT_HOST, sLbRoomDirty PORT_HOST;
    the partner's notice at the bottom left: START joins that lobby, Circle drops it (60 s) */
 static char sLbOfferCode[8] PORT_HOST, sLbOfferFrom[48] PORT_HOST;
 static s32 sLbOfferT PORT_HOST;
+static s32 sLbOfferFriend PORT_HOST; /* (part friends) the offer came from a friend (the Hub's partyLobby {friend:true}) */
 static s32 OmLb_CodeOk(char ch);
 
 static void OmLb_OfferTake(const char *text) {
@@ -112,6 +113,7 @@ static void OmLb_OfferTake(const char *text) {
         sLbOfferFrom[k] = 0;
     }
     sLbOfferT = 60 * 60;
+    sLbOfferFriend = strstr(text, "\"friend\":true") != NULL; /* (part friends) */
     Snd_PlaySe(1, 1);
     Port_OnlineProfile_TestSay("lobby: the group partner's lobby offered (START joins)", 1);
 }
@@ -125,7 +127,7 @@ static void OmLb_OfferDraw(void) {
     Ps_Align(2);
     Ps_Text(x1 - 12.0f, OM_NOTE_Y0 + 6.0f, sLbOfferCode, 0.5f, 60.0f, 3);
     Ps_Align(0);
-    Om_NickLine(t, 200, "", sLbOfferFrom[0] ? sLbOfferFrom : "-", "(your group) invites you to his lobby.");
+    Om_NickLine(t, 200, "", sLbOfferFrom[0] ? sLbOfferFrom : "-", sLbOfferFriend ? "(your friend) invites you to his lobby." : "(your group) invites you to his lobby.");
     Om_FsBox(t, x0 + 12.0f, OM_NOTE_Y0 + 24.0f, x1 - 12.0f, 0.5f, 13.0f, 0);
     Ps_Copy(a, "Join", 40);
     Ps_Copy(b, "No", 40);
@@ -973,6 +975,13 @@ static void OmLb_Help(char *out) {
                     Ps_Cat(out, " {R1} bring your group partner.", 400);
                     return;
                 }
+                {   /* (part friends) L1: a friend online gets the code (out of a group: the box has room); each piece translated */
+                    char l1[80];
+                    Ps_Copy(out, s, 400);
+                    Ps_Copy(l1, " {L1} invite a friend.", 80);
+                    Ps_Cat(out, l1, 400);
+                    return;
+                }
             }
         }
         break;
@@ -1265,6 +1274,10 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         }
         return;
     }
+    if (pr & PADG_L1) { /* (part friends) L1: the code to a friend online (a window with them) */
+        OmFr_PickOpen(v->code);
+        return;
+    }
     if (pr & PADG_R1) { /* (part lobbyfull) the code to the group partner (any member of the lobby) */
         if (OmLb_OfferSend(v)) {
             Snd_PlaySe(1, 1);
@@ -1434,6 +1447,10 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
 }
 
 static void OmLb_Input(Pad *pad) {
+    if (OmFr_PickUp() && sOmPage == OM_LROOM) { /* (part friends) the "invite a friend" window */
+        OmFr_PickInput(pad);
+        return;
+    }
     if (sLbPop != LB_POP_NONE) {
         OmLb_PopInput(pad);
         return;

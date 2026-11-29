@@ -45,6 +45,7 @@
 #include "../../port/src/gs/net_login.h"
 #include "../../port/src/gs/online_profile.h"
 #include "../../port/src/gs/net_hub.h"
+#include "../../port/src/gs/online_friends.h" /* (part friends) */
 #include "menu/port_shop.h" /* (parts G1-G3) Shop, Inventory, Customize: src/menu/port_shop.c */
 #define PORT_SHOP_GAME_SIDE
 #include "../../port/src/gs/net_shop.h"
@@ -93,7 +94,25 @@ enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and 
        OM_QUICK, OM_RANKED, OM_RSEARCH, OM_SEARCH, OM_FOUND, OM_ROOM, /* (part R4: online_mm.c) */
        OM_LOBBY, OM_LKEYS, OM_LROOM, OM_LGO, /* (part Lobby: online_lobby.c) */
        OM_STORE, /* (parts G1-G3: port_shop.c's pages; integration 10: last, so the test driver's page numbers uN of R4 stay) */
+       OM_FRIENDS, /* (part friends: online_friends.c; after the others, their numbers stay) */
        OM_PAGES };
+/* (part friends) Friends, the friend request's notice, the lobby's "invite a friend": src/menu/online_friends.c */
+static void OmFr_Enter(void);
+static void OmFr_Help(char *out);
+static s32 OmFr_NoticeOn(void);
+static void OmFr_NoticeDraw(void);
+static void OmFr_NoticeInput(Pad *pad);
+static void OmFr_KeysDone(void);
+static void OmFr_HubEvent(const PortHubEvent *e);
+static s32 OmFr_ScriptDone(s32 u);
+static s32 OmFr_ScriptKind(char op);
+static void OmFr_ScriptCursor(s32 n);
+static void OmFr_PickOpen(const char *code);
+static s32 OmFr_PickUp(void);
+static void OmFr_PickInput(Pad *pad);
+extern char *strstr(const char *s, const char *find);
+static s32 sOmKeyFor PORT_HOST;       /* the keyboard is for: 0 Invite (part R6), 1 Add friend (part friends) */
+static s32 sOmToastFriends PORT_HOST; /* the toast is about friends (its title "Friends", not "Group") */
 /* (part R4) Quick Match and Ranked connected to the matchmaker: src/menu/online_mm.c, included below (after the model) */
 static void OmMm_Title(char *out);
 static void OmMm_Help(char *out);
@@ -759,6 +778,7 @@ static void Om_PopInput(Pad *pad) {
         } else if (kind == POP_SIGNOUT) {
             Port_Login_Logout();
             Port_OnlineProfile_Forget();
+            Port_Friends_Forget(); /* (part friends) */
             printf("bt3: online menu: signed out%c", 10);
         }
     } else if (pr & (PADG_TRIANGLE | PADG_CIRCLE)) {
@@ -972,6 +992,10 @@ static void Om_DrawSoon(void) {
 static void Om_Title(char *out) {
     if (sOmPage == OM_SOON) {
         Ps_CopyRaw(out, kOmItem[sOmSoon], 40);
+    } else if (sOmPage == OM_KEYS && sOmKeyFor == 1) { /* (part friends) */
+        Ps_CopyRaw(out, "Add Friend", 40);
+    } else if (sOmPage == OM_FRIENDS) {
+        Ps_CopyRaw(out, kOmItem[4], 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
     } else if (sOmPage == OM_STORE) { /* (parts G1-G3; before R4's range below) */
@@ -1044,7 +1068,14 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     case OM_STORE:
         PortShop_Help(out);
         return;
+    case OM_FRIENDS: /* (part friends) */
+        OmFr_Help(out);
+        return;
     case OM_KEYS:
+        if (sOmKeyFor == 1) { /* (part friends) */
+            s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send the friend request. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
+            break;
+        }
         s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
         break;
     case OM_LOBBY: /* (part Lobby) */
@@ -1069,6 +1100,8 @@ static void Om_HubEnter(const PortLoginStatus *st) {
     } else if (c == OM_ROW_PROFILE) {
         sOmPage = OM_PROFILE;
         Snd_PlaySe(1, 1);
+    } else if (c == 4) { /* (part friends) Friends */
+        OmFr_Enter();
     } else if (c == OM_ROW_INVITE) { /* (part R6) */
         sOmPage = OM_INVITE;
         Snd_PlaySe(1, 1);
@@ -1158,6 +1191,7 @@ static void Om_NickLine(char *out, s32 max, const char *before, const char *nick
     }
 }
 static void Om_ToastSet(const char *before, const char *nick, const char *after) {
+    sOmToastFriends = 0; /* (part friends: the caller sets it after, for a friends' toast) */
     Om_NickLine(sOmToast, 160, before, nick, after);
     sOmToastT = 300;
     Port_OnlineProfile_TestSay("notice (no buttons) shown", Ps_Len(sOmToast));
@@ -1203,8 +1237,13 @@ static void Om_HubEvents(void) {
         } else if (e.kind == PORT_HUB_EV_OTHER && strcmp(e.word, "partyLobby") == 0) { /* (part lobbyfull) */
             OmLb_OfferTake(e.text);
         } else if (e.kind == PORT_HUB_EV_OTHER && strcmp(e.word, "partyLobbySent") == 0) {
-            Om_ToastSet("", "", "Your group partner got the lobby's code.");
+            if (strstr(e.text, "\"nick\"") == NULL) { /* (part friends: to a friend = the window says it) */
+                Om_ToastSet("", "", "Your group partner got the lobby's code.");
+            }
+        } else if (e.kind == PORT_HUB_EV_OTHER) { /* (part friends) the presence when the hook was not there yet */
+            Port_Friends_HubText(e.word, e.text);
         }
+        OmFr_HubEvent(&e); /* (part friends) */
         OmMm_Event(&e); /* (part R4) the search's events: Quick Match / Ranked */
     }
 }
@@ -1273,9 +1312,11 @@ static void Om_DrawNotice(const PortHubParty *p) {
         }
     } else if (OmLb_OfferInput(NULL)) { /* (part lobbyfull) the partner's lobby */
         OmLb_OfferDraw();
+    } else if (OmFr_NoticeOn()) { /* (part friends) a friend request: START accepts, Circle declines */
+        OmFr_NoticeDraw();
     } else if (sOmToastT > 0) {
         Om_NoteBox(&x0, &x1);
-        Ps_CopyRaw(t, "Group", 200);
+        Ps_CopyRaw(t, sOmToastFriends ? "Friends" : "Group", 200);
         Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
         Om_FsBox(sOmToast, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
     }
@@ -1285,6 +1326,10 @@ static void Om_DrawNotice(const PortHubParty *p) {
 static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
     u32 pr = pad->gamePressed;
     if (p->inN == 0 && OmLb_OfferInput(pad)) { /* (part lobbyfull) the partner's lobby: START joins, Circle drops it */
+        return;
+    }
+    if (p->inN == 0 && !OmLb_OfferInput(NULL) && OmFr_NoticeOn()) { /* (part friends) */
+        OmFr_NoticeInput(pad);
         return;
     }
     if (p->inN == 0 || p->in[0].replied || !(pr & (PADG_START | PADG_CIRCLE))) {
@@ -1509,6 +1554,7 @@ static void Om_DrawInvite(const PortHubParty *p, const PortHubView *v) {
 
 static void Om_InviteSend(void) {
     if (sOmNick[0] == 0) {
+        sOmKeyFor = 0; /* (part friends) */
         sOmKeyLen = 0;
         sOmKeyBuf[0] = 0;
         sOmKeyCur = 0;
@@ -1534,6 +1580,7 @@ static void Om_InviteInput(Pad *pad, const PortHubParty *p) {
     Ps_Move(&sOmCur[OM_INVITE], OM_INVITE_ROWS);
     if (pr & PADG_CROSS) {
         if (cur == 0) { /* the keyboard, with the nick there was */
+            sOmKeyFor = 0; /* (part friends) */
             Ps_CopyRaw(sOmKeyBuf, sOmNick, 20);
             sOmKeyLen = Ps_Len(sOmKeyBuf);
             sOmKeyCur = 0;
@@ -1574,6 +1621,10 @@ static void Om_KeysDone(void) {
         Port_OnlineProfile_TestSay("keyboard: OK refused, length", sOmKeyLen);
         return;
     }
+    if (sOmKeyFor == 1) { /* (part friends) Add friend: the request */
+        OmFr_KeysDone();
+        return;
+    }
     Ps_CopyRaw(sOmNick, sOmKeyBuf, 20);
     sOmPage = OM_INVITE;
     sOmCur[OM_INVITE] = 1;
@@ -1602,7 +1653,7 @@ static void Om_KeysTake(void) {
             Om_KeysDone();
             return;
         } else if (c == 27) {
-            sOmPage = OM_INVITE;
+            sOmPage = sOmKeyFor == 1 ? OM_FRIENDS : OM_INVITE;
             Snd_PlaySe(1, 2);
             return;
         } else {
@@ -1688,7 +1739,7 @@ static void Om_KeysInput(Pad *pad) {
             Snd_PlaySe(1, 7);
         }
     } else if (pr & PADG_TRIANGLE) {
-        sOmPage = OM_INVITE;
+        sOmPage = sOmKeyFor == 1 ? OM_FRIENDS : OM_INVITE;
         Snd_PlaySe(1, 2);
     }
 }
@@ -1698,7 +1749,7 @@ static void Om_DrawKeys(void) {
     s32 r, c;
     char t[48], u[8];
     Om_FullPanel(l);
-    Ps_Text(x0 + 14.0f, 68.0f, "Invite to your group: his nick", 0.6f, 300.0f, 2);
+    Ps_Text(x0 + 14.0f, 68.0f, sOmKeyFor == 1 ? "Add a friend: his nick" : "Invite to your group: his nick", 0.6f, 300.0f, 2);
     Om_Pill(x0 + 16.0f, x1 - 16.0f, 100.0f, 14.0f, 0, 0x80);
     Ps_CopyRaw(t, sOmKeyBuf, 48);
     if ((sOmFrames / 20) % 2 == 0 && sOmKeyLen < PORT_HUB_NICK_MAX) {
@@ -1861,7 +1912,8 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     }
     if (sOmScrUntil >= 0) {
         s32 u = sOmScrUntil, done, cap = u >= 200 ? 9000 : 3600;
-        done = u == 690 ? !PortShop_Busy() /* (parts G1-G3) W (integration 10: 690, as 700 + N is R4's uN) */
+        done = u >= 800 ? OmFr_ScriptDone(u) /* (part friends) a b d y z P */
+             : u == 690 ? !PortShop_Busy() /* (parts G1-G3) W (integration 10: 690, as 700 + N is R4's uN) */
              : u >= 700 ? sOmPage == u - 700 /* (part R4) uN: the page N */
              : u == 600 ? Om_MateShown() /* (part R6b) k */
              : u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
@@ -1896,6 +1948,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     case 'c':
         if (sOmPage == OM_STORE) { /* (parts G1-G3) the shop's page's own cursor */
             PortShop_ScriptCursor(Om_ScrNum());
+            break;
+        }
+        if (sOmPage == OM_FRIENDS) { /* (part friends) the page's own cursor */
+            OmFr_ScriptCursor(Om_ScrNum());
             break;
         }
         sOmCur[sOmPage] = Om_ScrNum() % (sOmPage == OM_INVITE ? OM_INVITE_ROWS : OmMm_Rows(sOmPage) > 0 ? OmMm_Rows(sOmPage) : OM_ROWS);
@@ -1998,6 +2054,18 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     case 'q':
         Port_OnlineProfile_TestEnd(0);
         break;
+    case 'a': /* (part friends) waits: a N friends, b N received, d N sent, y the notice (1 / 0), z presence, P action state */
+    case 'b':
+    case 'd':
+    case 'y':
+    case 'z':
+    case 'P':
+        sOmScrUntil = 800 + 20 * OmFr_ScriptKind(op) + Om_ScrNum();
+        sOmScrT = 0;
+        break;
+    case 'v': /* (part friends) L1 */
+        pad->gamePressed |= PADG_L1;
+        break;
     default:
         OmLb_ScriptOp(op); /* (part Lobby) its steps */
         break;
@@ -2007,6 +2075,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
 /* (part Lobby) the Lobby by code: its pages, its room and its session (a file of its own) */
 #define OM_LOBBY_INSIDE
 #include "online_lobby.c"
+
+/* (part friends) Friends, the friend request's notice, the lobby's "invite a friend" (a file of its own) */
+#define OM_FR_INSIDE
+#include "online_friends.c"
 
 /* ---------------------------------------------------------------------------------------------------- the screen */
 static void Om_Load(void) {
@@ -2103,6 +2175,7 @@ static s32 Om_Run(void) {
     sOmLastLogin = st.state;
     if (Om_SignedIn(&st)) { /* (the numbers may have changed since the menu was last up) */
         Port_OnlineProfile_Ask();
+        Port_Friends_Refresh(); /* (part friends) the friends and the requests (their notices) */
     }
     printf("bt3: online menu: open (model viewer %d)%c", (int)sOmView, 10);
     ColorFade_StartIn(0, 0, 0, 0x14);
@@ -2124,8 +2197,10 @@ static s32 Om_Run(void) {
             Port_OnlineProfile_TestSay("sign-in state", st.state); /* (its log line, at once) */
             if (st.state == PORT_LOGIN_SIGNED_IN) {
                 Port_OnlineProfile_Ask();
+                Port_Friends_Refresh(); /* (part friends) */
             } else if (sOmLastLogin == PORT_LOGIN_SIGNED_IN && st.state != PORT_LOGIN_CHECKING) {
                 Port_OnlineProfile_Forget();
+                Port_Friends_Forget(); /* (part friends) */
             }
             sOmLastLogin = st.state;
         }
@@ -2148,6 +2223,11 @@ static s32 Om_Run(void) {
             sOmPage = OM_HUB;
         }
         OmLb_Frame(&st, live); /* (part Lobby) the lobby's news, its session */
+        if (!guest) { /* (part friends) the lists' answers, the notice, and the Hub told in a match / in the menu */
+            Port_Friends_Step();
+            OmFr_NoticeFrame();
+            Port_Friends_HubStatus(sMmRoomSt == 3 || (sOmPage == OM_LGO && sLbGoT < 0));
+        }
         if (sOmToastT > 0 && hp.inN == 0) {
             sOmToastT--;
         }
@@ -2171,6 +2251,12 @@ static s32 Om_Run(void) {
         }
         if (live && sOmPop != POP_NONE) {
             Om_PopInput(pad);
+        } else if (live && sOmPage == OM_FRIENDS) { /* (part friends) */
+            if (guest) {
+                sOmPage = OM_HUB;
+            } else {
+                OmFr_Input(pad, &hp);
+            }
         } else if (live) {
             switch (sOmPage) {
             case OM_HUB:
@@ -2275,6 +2361,9 @@ static s32 Om_Run(void) {
         case OM_STORE: /* (parts G1-G3) */
             PortShop_Draw(sOmFrames);
             break;
+        case OM_FRIENDS: /* (part friends) */
+            OmFr_Draw(&hp);
+            break;
         case OM_LOBBY: /* (part Lobby) */
         case OM_LKEYS:
         case OM_LROOM:
@@ -2304,6 +2393,8 @@ static s32 Om_Run(void) {
             Om_PopDraw();
         }
         OmLb_PopDraw(); /* (part Lobby) its window */
+        OmFr_PopDraw();  /* (part friends) "Remove friend?" */
+        OmFr_PickDraw(); /* (part friends) the lobby's "invite a friend" */
         if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
             Om_Prompts(sOmPage != OM_SOON);
         }
@@ -2335,6 +2426,8 @@ static s32 Om_Run(void) {
         sOmView = 0;
     }
     PortShop_MenuClose(); /* (parts G1-G3) */
+    OmFr_PortraitsFree(); /* (part friends) */
+    sFrPick = sFrPop = 0;
     Om_Free();
     printf("bt3: online menu: closed%c", 10);
     return 0;

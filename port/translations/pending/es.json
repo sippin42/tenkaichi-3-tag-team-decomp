@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 546,
+  "labels_count": 614,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -2806,6 +2806,276 @@
       "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
       "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part randsel, spectators 1b)"
+    },
+    "tbo/340586f3": {
+      "original": "Requests",
+      "text": "Solicitudes",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/486de037": {
+      "original": "Loading your friends...",
+      "text": "Cargando tus amigos...",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/697ed7f0": {
+      "original": "Could not load your friends. Try again later.",
+      "text": "No se pudieron cargar tus amigos. Probá de nuevo más tarde.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/97402144": {
+      "original": "No requests: the ones you get and the ones you send show here.",
+      "text": "No hay solicitudes: acá aparecen las que recibís y las que mandás.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/6a7bbb34": {
+      "original": "Add friend",
+      "text": "Añadir amigo",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/49cb973b": {
+      "original": "Wants to be your friend",
+      "text": "Quiere ser tu amigo",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/b1f340fc": {
+      "original": "Request sent",
+      "text": "Solicitud enviada",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/4115d182": {
+      "original": "Random",
+      "text": "Aleatorio",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/88917b24": {
+      "original": "In a match",
+      "text": "En partida",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/c47c37c8": {
+      "original": "Offline",
+      "text": "Desconectado",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/77fc9327": {
+      "original": "Friend request sent to",
+      "text": "Solicitud de amistad enviada a",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/8fc91776": {
+      "original": ". He has to accept it.",
+      "text": ". Tiene que aceptarla.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/de772595": {
+      "original": "You and",
+      "text": "Vos y",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/18621588": {
+      "original": "are friends now (he had asked you too).",
+      "text": "ya son amigos (también te la había pedido).",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/f45deffa": {
+      "original": "are friends now.",
+      "text": "ya son amigos.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/cd400d2a": {
+      "original": "The request of",
+      "text": "La solicitud de",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/aa5415ea": {
+      "original": "was declined (he is not told).",
+      "text": "fue rechazada (no se le avisa).",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/43ff0c38": {
+      "original": "Your request to",
+      "text": "Tu solicitud a",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/1a54521d": {
+      "original": "was cancelled.",
+      "text": "fue cancelada.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/08b8801e": {
+      "original": "is not your friend any more.",
+      "text": "ya no es tu amigo.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/c27067b8": {
+      "original": "Your friend list is full (10 friends). Remove one first.",
+      "text": "Tu lista de amigos está llena (10). Eliminá uno primero.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/e18acbf5": {
+      "original": "The friend list of",
+      "text": "La lista de amigos de",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/42418fec": {
+      "original": "is full.",
+      "text": "está llena.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/7e67006c": {
+      "original": "You have 10 requests waiting for an answer: cancel one first.",
+      "text": "Tenés 10 solicitudes esperando respuesta: cancelá una primero.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/b40da85e": {
+      "original": "You already sent",
+      "text": "Ya le mandaste a",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/6022147d": {
+      "original": "a request: wait for the answer (or cancel it).",
+      "text": "una solicitud: esperá la respuesta (o cancelala).",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/7ad6022e": {
+      "original": "are friends already.",
+      "text": "ya son amigos.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/d0bd3c8b": {
+      "original": "Too many requests. Wait a while and try again.",
+      "text": "Demasiadas solicitudes. Esperá un rato y probá de nuevo.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/2c901a82": {
+      "original": "It is not there any more (the list was updated).",
+      "text": "Ya no está (la lista se actualizó).",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/1b75493b": {
+      "original": "Choose your nick first (BTLeague's page).",
+      "text": "Primero elegí tu nick (en la página de BTLeague).",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/0c938ac6": {
+      "original": "Could not reach the online service. Try again.",
+      "text": "No se pudo conectar con el servicio online. Probá de nuevo.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/687521a8": {
+      "original": "Group invitation sent to",
+      "text": "Invitación de grupo enviada a",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/12dfa700": {
+      "original": "Up to 10 friends. {X} invite to your group (or add a friend). {S} remove. {L1} {R1} requests.",
+      "text": "Hasta 10 amigos. {X} invitar a tu grupo (o añadir un amigo). {S} eliminar. {L1} {R1} solicitudes.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/2c8f9d51": {
+      "original": "Requests you got and sent (up to 10 each). {X} accept. {S} decline (he is not told) or cancel yours. {L1} {R1} friends.",
+      "text": "Solicitudes recibidas y enviadas (hasta 10 de cada una). {X} aceptar. {S} rechazar (no se le avisa) o cancelar la tuya. {L1} {R1} amigos.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/0ca74f1c": {
+      "original": "Remove friend?",
+      "text": "¿Eliminar amigo?",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/ab27fa9f": {
+      "original": "leaves your friend list (and you leave his). He is not told.",
+      "text": "sale de tu lista de amigos (y vos de la suya). No se le avisa.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/21a5901d": {
+      "original": "Remove",
+      "text": "Eliminar",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/0a83fdc8": {
+      "original": "Friend request",
+      "text": "Solicitud de amistad",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/50afbd6f": {
+      "original": "wants to be your friend.",
+      "text": "quiere ser tu amigo.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/385ee14e": {
+      "original": "accepted your friend request.",
+      "text": "aceptó tu solicitud de amistad.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/6d0cd9e1": {
+      "original": "Invite a friend",
+      "text": "Invitar a un amigo",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/3533cf18": {
+      "original": "None of your friends is in Dragon Online now (or they are in a match).",
+      "text": "Ninguno de tus amigos está en Dragon Online ahora (o están en partida).",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/6d49e8b9": {
+      "original": "Send the code",
+      "text": "Mandar el código",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/054777ce": {
+      "original": "The code went to",
+      "text": "El código le llegó a",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/637ef437": {
+      "original": "Not connected to the online service.",
+      "text": "Sin conexión con el servicio online.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/5d45005d": {
+      "original": "That friend is not in Dragon Online any more.",
+      "text": "Ese amigo ya no está en Dragon Online.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/4ff60eb4": {
+      "original": "Wait a few seconds before sending it again.",
+      "text": "Esperá unos segundos antes de mandarlo de nuevo.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/df48af54": {
+      "original": "Add Friend",
+      "text": "Añadir amigo",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/46f82a14": {
+      "original": "Add a friend: his nick",
+      "text": "Añadir un amigo: su nick",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/f5781a4c": {
+      "original": "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send the friend request. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} mandar la solicitud de amistad. {T} volver. De 3 a 16: letras, números, _ y -. O escribí con el teclado de la PC: Enter manda, Esc vuelve, Ctrl+V pega.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/490be6d7": {
+      "original": "(your friend) invites you to his lobby.",
+      "text": "(tu amigo) te invita a su sala.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/e9487f14": {
+      "original": "Add partner:",
+      "text": "Añadir compañero:",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/71080a22": {
+      "original": "The friend request could not be sent.",
+      "text": "No se pudo mandar la solicitud de amistad.",
+      "note": "the online menu's Friends (part friends)"
+    },
+    "tbo/e317fd0e": {
+      "original": " {L1} invite a friend.",
+      "text": " {L1} invitar a un amigo.",
+      "note": "the Lobby's room (part friends)"
     }
   }
 }

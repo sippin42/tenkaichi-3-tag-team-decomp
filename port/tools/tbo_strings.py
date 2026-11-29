@@ -130,6 +130,8 @@ SOURCES = [
     source("src/menu/online_mm.c", "the online menu (Dragon Online): Quick Match and Ranked", raw_shown={"t", "out"}),
     # (part Lobby: its Lobby page, a file of its own that online_menu.c includes)
     source("src/menu/online_lobby.c", "the online menu's Lobby (Dragon Online)", raw_shown={"t", "out", "text"}),
+    # (part friends: Friends, the friend request's notice, the lobby's "invite a friend"; a part of online_menu.c)
+    source("src/menu/online_friends.c", "the online menu's Friends (Dragon Online)", raw_shown={"t", "out", "title", "u"}),
     # (parts G1-G3: the online menu's Shop, Inventory and Customize pages; the title is Ps_CopyRaw'd into out)
     source("src/menu/port_shop.c", "the online menu's shop (Shop, Inventory, Customize)", raw_shown={"out"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
