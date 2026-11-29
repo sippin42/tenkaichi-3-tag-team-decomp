@@ -334,6 +334,20 @@ static s32 OmLb_ClosedText(const char *w, char *out) {
 }
 
 /* The window that says why: `title` and the body for v->end (nothing for the player's own going back). */
+/* (part randsel; the owner, 2026-11-28: with TURN a failed link is no longer "no direct way": neither direct nor TURN worked)
+   "Could not connect with everybody: <the players>. Try again (make or join a lobby again)." */
+static void OmLb_LinkFailText(char *body, char *t, const char *nicks) {
+    Ps_Copy(body, nicks[0] != 0 ? "Could not connect with everybody:" : "Could not connect with everybody.", 400);
+    if (nicks[0] != 0) {
+        Ps_Cat(body, " ", 400);
+        Ps_Cat(body, nicks, 400);
+        Ps_Cat(body, ".", 400);
+    }
+    Ps_Copy(t, "Try again (make or join a lobby again).", 300);
+    Ps_Cat(body, " ", 400);
+    Ps_Cat(body, t, 400);
+}
+
 static void OmLb_EndSay(const Relay4MenuView *v, const char *title) {
     char body[400], t[300], nicks[120];
     const char *s = NULL;
@@ -369,13 +383,7 @@ static void OmLb_EndSay(const Relay4MenuView *v, const char *title) {
     case R4END_CLOSED:
         if (strcmp(w, "link_failed") == 0) {
             /* (the owner, 2026-11-28: link_failed in plain words, and the lobby can be made / joined again at once) */
-            Ps_Copy(body, "Could not connect with everyone: try again (make or join a lobby again).", 400);
-            Ps_Copy(t, "No direct way between:", 300);
-            Ps_Cat(body, " ", 400);
-            Ps_Cat(body, t, 400);
-            Ps_Cat(body, " ", 400);
-            Ps_Cat(body, nicks, 400);
-            Ps_Cat(body, ".", 400);
+            OmLb_LinkFailText(body, t, nicks); /* (part randsel: "Could not connect with everybody", the names kept) */
         } else if (!OmLb_ClosedText(w, body)) {
             Ps_Copy(body, "The lobby was closed:", 400);
             Ps_Cat(body, " ", 400);
@@ -383,13 +391,7 @@ static void OmLb_EndSay(const Relay4MenuView *v, const char *title) {
         }
         break;
     case R4END_LINKS:
-        Ps_Copy(body, "Could not connect with everyone: try again (make or join a lobby again).", 400);
-        Ps_Copy(t, "No direct way to:", 300);
-        Ps_Cat(body, " ", 400);
-        Ps_Cat(body, t, 400);
-        Ps_Cat(body, " ", 400);
-        Ps_Cat(body, nicks, 400);
-        Ps_Cat(body, ".", 400);
+        OmLb_LinkFailText(body, t, nicks); /* (part randsel: "Could not connect with everybody", the names kept) */
         break;
     case R4END_LEFT:
         Ps_Copy(body, "A player left before the fight began:", 400);

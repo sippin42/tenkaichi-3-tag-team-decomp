@@ -1923,7 +1923,12 @@ static void links_send(unsigned mask) {
     char msg[600];
     size_t at = 0;
     int k, first = 1;
-    static int extra = -1;
+    static int extra = -1, fail = -1;
+    if (fail < 0) { /* (part randsel, testing) BT3_TEST_LINK_FAIL=1: this copy reports every link failed (direct and TURN), so a
+                       local test can see the lobby's link_failed text; only with a local meeting point */
+        const char *e = SDL_getenv("BT3_TEST_LINK_FAIL"), *u = SDL_getenv("BT3_RELAY_URL");
+        fail = e != NULL && atoi(e) == 1 && u != NULL && strncmp(u, "ws://127.0.0.1:", 15) == 0;
+    }
     if (extra < 0) { /* (part R4, testing) BT3_TEST_LINK_MS=<ms>: added to the round trips this copy reports, so a local test can
                         see a matchmaker's room closed for latency; only with a local meeting point (ws://127.0.0.1:...) */
         const char *e = SDL_getenv("BT3_TEST_LINK_MS"), *u = SDL_getenv("BT3_RELAY_URL");
@@ -1937,7 +1942,7 @@ static void links_send(unsigned mask) {
         if (!(mask & 1u << k) || k == sMe) {
             continue;
         }
-        if (L[k].ready) {
+        if (L[k].ready && !fail) {
             int p50 = rtt_pct(k, 50);
             at += (size_t)SDL_snprintf(msg + at, sizeof(msg) - at, "%s{\"peer\":%d,\"direct\":{\"ok\":true,\"p50\":%d,\"loss\":%.1f},\"turn\":{\"ok\":false}}", first ? "" : ",",
                                        k, (p50 < 0 ? 0 : p50) + extra, loss_pct(k));

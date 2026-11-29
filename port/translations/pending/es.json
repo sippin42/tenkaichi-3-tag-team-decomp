@@ -1637,24 +1637,9 @@
       "text": "El servicio online lo rechazó:",
       "note": "in OmLb_EndSay"
     },
-    "tbo/b0e9f302": {
-      "original": "Could not connect with everyone: try again (make or join a lobby again).",
-      "text": "No se pudo conectar con todos: volvé a intentarlo (creá o entrá a una sala de nuevo).",
-      "note": "in OmLb_EndSay"
-    },
-    "tbo/040a8e7a": {
-      "original": "No direct way between:",
-      "text": "Sin camino directo entre:",
-      "note": "in OmLb_EndSay"
-    },
     "tbo/0ff84b9f": {
       "original": "The lobby was closed:",
       "text": "La sala se cerró:",
-      "note": "in OmLb_EndSay"
-    },
-    "tbo/13fff3dd": {
-      "original": "No direct way to:",
-      "text": "Sin camino directo con:",
       "note": "in OmLb_EndSay"
     },
     "tbo/1669a9e1": {
@@ -2736,6 +2721,21 @@
       "original": "%s took everybody back to the lobby.",
       "text": "%s llevó a todos de vuelta a la sala.",
       "note": "in OmLb_Frame (part randsel)"
+    },
+    "tbo/cbff70da": {
+      "original": "Could not connect with everybody:",
+      "text": "No se pudo conectar con todos:",
+      "note": "in OmLb_EndSay (part randsel)"
+    },
+    "tbo/b7ff515e": {
+      "original": "Could not connect with everybody.",
+      "text": "No se pudo conectar con todos.",
+      "note": "in OmLb_EndSay (part randsel)"
+    },
+    "tbo/02c19477": {
+      "original": "Try again (make or join a lobby again).",
+      "text": "Volvé a intentarlo (creá o entrá a una sala de nuevo).",
+      "note": "in OmLb_EndSay (part randsel)"
     }
   }
 }
