@@ -930,7 +930,7 @@ con el token del jugador): el Hub no guarda amistades. Solo comparte la **presen
 - `{t:"partyLobby", code, nick}` (con `nick`): el código de MI lobby a un **amigo conectado** (lista de `friends/of`).
   Le llega `{t:"partyLobby", code, from, friend:true}` (una oferta: entrar es su propio Join con ese código) y a mí
   `{t:"partyLobbySent", code, nick}`. No es amigo o no está conectado: `not_friend_online`. 10 s por cuenta (como al
-  compañero) y 30 s por amigo (`party_lobby_wait` + `retryInMs`). Sin `nick` sigue igual que en la sección 14.
+  compañero) y 10 s por amigo (dueño 2026-11-29; antes 30 s) (`party_lobby_wait` + `retryInMs`). Sin `nick` sigue igual que en la sección 14.
 
 ### Costo (plan gratis)
 Un pedido al backend por `hello` (subpedido del Durable Object) y uno por `friendPing` (solo tras una acción del jugador);

@@ -43,7 +43,7 @@ export const HUB_LIMITS = Object.freeze({
     INVITES_PENDING_MAX: 3,         // open at once per inviting account
     INVITE_DECLINE_COOL_MS: 5 * 60_000, // after a "no" the same inviter cannot reach the same account for 5 min (silent)
     FRIEND_PINGS_PER_MIN: 10,       // (part friends) friendPing per account (each one asks the backend once)
-    FRIEND_LOBBY_PAIR_MS: 30_000,   // (part friends) the same friend gets a lobby invitation at most every 30 s
+    FRIEND_LOBBY_PAIR_MS: 10_000,   // (part friends) the same friend gets a lobby invitation at most every 10 s (owner 2026-11-29)
 });
 
 // (part Q) size cap of the admin snapshot (GET /v1/hub/admin/queue): the counts are always complete, the lists are cut
@@ -400,7 +400,7 @@ export class Hub {
     }
     // partyLobby {code, nick}: a lobby's code to a FRIEND who is in Dragon Online (the backend's list; never a stranger).
     // The friend gets {t:"partyLobby", code, from, friend:true} (an offer: joining is his own Join with that code). 10 s
-    // per account (as to the partner) and 30 s per friend.
+    // per account (as to the partner) and 10 s per friend.
     async onFriendLobby(ws, m, code) {
         const a = this.att(ws), acc = a.acc, now = this.now();
         const nick = typeof m.nick === "string" ? m.nick : "";

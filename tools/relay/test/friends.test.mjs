@@ -102,7 +102,7 @@ test("friends: friendPing asks the backend what links them, tells the other one 
     assert.equal(A.last("error").code, "friend_ping_rate");
 });
 
-test("friends: partyLobby {code, nick} reaches only a friend who is online (not a stranger); 30 s per friend; the partner path unchanged", async () => {
+test("friends: partyLobby {code, nick} reaches only a friend who is online (not a stranger); 10 s per friend (owner 2026-11-29); the partner path unchanged", async () => {
     const h = friendsSetup();
     h.befriend(0, 1);
     const A = await h.player(0), B = await h.player(1), C = await h.player(2);
@@ -114,11 +114,15 @@ test("friends: partyLobby {code, nick} reaches only a friend who is online (not 
     await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M2" }); // M2 is online but not a friend
     assert.equal(A.last("error").code, "not_friend_online");
     assert.equal(C.last("partyLobby"), undefined);
-    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 11 s later: the same friend waits 30 s
-    assert.equal(A.last("error").code, "party_lobby_wait");
-    h.c.t += 20_000;
-    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 11 s after the first: the same friend may get it again (10 s)
     assert.equal(B.all("partyLobby").length, 2);
+    h.c.t += 5_000;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 5 s later: wait
+    assert.equal(A.last("error").code, "party_lobby_wait");
+    assert.ok(A.last("error").retryInMs <= 5_000);
+    h.c.t += 6_000;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    assert.equal(B.all("partyLobby").length, 3);
     await h.hub.webSocketClose(B);
     h.c.t += 31_000;
     await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
