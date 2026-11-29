@@ -384,6 +384,7 @@ s32 PortNetEnd_LeftWhy(s32 k) {
     return Port_NetSessionGoneWhy(k);
 }
 
+static void ne_friend_frame(void); /* (part friends) */
 /* btl_seq.c BtlSeqEnd_Update, once a fight frame while the battle's end state runs its menu: 1 = the session of 4 (this
    file handled the frame: the game's result menu is not run), 0 = elsewhere. The battle ends (BattleResult_Set) when the
    four chose to stay; a player who leaves is left to his copy (gs/net.c). */
@@ -428,6 +429,7 @@ s32 PortNetEnd_Frame(void) {
     if (sNE.result != 0) {
         return 1;
     }
+    ne_friend_frame(); /* (part friends) Square: this copy's player only, host side (no game state) */
     for (k = 0; k < NE_SLOTS; k++) {
         if (sNE.pick[k] != NE_GONE && ne_gone(k)) {
             sNE.pick[k] = NE_GONE;
@@ -552,6 +554,8 @@ static BtlMenuItem sNeItem[10] NE_HOST;
 static BtlMenu sNeMenu NE_HOST;
 static u16 sNeText[10][96] NE_HOST;
 static s32 sNeShown NE_HOST, sNeCursorWas NE_HOST = -1;
+static s32 sNeFriendShow NE_HOST; /* (part friends) */
+static void ne_friend_draw(s32 x0, s32 y1);
 extern BtlMenu gPauseMenuVersus;
 extern s32 BtlMenu_PortLive(void);
 extern void BtlMenu_PortDrawMenu(BtlMenu *menu);
@@ -577,9 +581,10 @@ s32 PortNetEnd_TextOn(void) {
     return sNeShown;
 }
 
-/* Not possible before accounts exist (the server's friend lists): Square's "Add partner" is not shown. */
+/* (part friends) Square's "Add partner" (the friend request to the partner): its line, ne_friend_* at the end of the file. */
+static s32 ne_friend_kind(void);
 static s32 PortNetEnd_FriendPossible(void) {
-    return 0;
+    return ne_friend_kind() != 0;
 }
 
 static const char *ne_choice(s32 pick) {
@@ -961,6 +966,115 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
     BtlMenu_PortDrawBox(x0, y0, x0 + w, y0 + h, sAwLine, nl);
 }
 
+/*
+ * (part friends) SQUARE = A FRIEND REQUEST TO THE PARTNER (ONLINE_DECISIONS.md: "MENU FINAL DE LA PELEA: con CUADRADO se le
+ * envia una solicitud de amistad al companero"; 18: "si no se puede pedir amistad (ya amigos, lista llena, etc.) NO aparece
+ * el icono de cuadrado ni el texto"). HOST SIDE ONLY: nothing here is the game's state (the four copies' menus are; Square
+ * is read only for THIS copy's player, only on a frame that is not run again by the rollback, and only sends the request):
+ *  - possible = this copy is signed in, the partner (slot me ^ 2) is a person (not a lobby's CPU / empty place), his nick is
+ *    known (the meeting point's), not a guest-<number>, not a friend yet, no request to him waiting, my friends and my
+ *    pending requests not full (gs/online_friends.c Port_Friends_CanAdd; the list the online menu last read);
+ *  - the line under the menu (only while the menu is shown, not the awards): "<Square> Add partner: <nick>"; once asked,
+ *    "Friend request sent to <nick>" (or why not); nothing at all when it is not possible.
+ *  - (testing) BT3_TEST_NETEND_FRIEND=1: Square is pressed for this copy's player 3 s after the menu shows.
+ */
+extern void Relay4_PeerNick(int k, char *out, int size);
+extern int Port_Friends_CanAdd(const char *nick);
+extern int Port_Friends_SentState(const char *nick);
+extern int Port_Friends_Request(const char *nick);
+extern void Port_Friends_Step(void);
+static char sNeFriendNick[24] NE_HOST;
+static u16 sNeFriendText[AW_CH] NE_HOST;
+static s32 sNeFriendTest NE_HOST = -1, sNeFriendTested NE_HOST;
+
+/* 0 nothing to show, 1 Square possible, 2 under way / sent, 3 refused */
+/* the partner: the other player of my team (a person: not a lobby's CPU / empty place), -1 none */
+static s32 ne_friend_mate(s32 me) {
+    s32 k, t = Bt3TagTeam_Team(me);
+    for (k = 0; k < NE_SLOTS; k++) {
+        if (k != me && !ne_absent(k) && (t == 0 || t == 1 ? Bt3TagTeam_Team(k) == t : k == (me ^ 2))) {
+            return k;
+        }
+    }
+    return -1;
+}
+static s32 ne_friend_kind(void) {
+    s32 me, st, mate;
+    if (!ne_mesh() || ne_demo()) {
+        return 0;
+    }
+    me = ne_me();
+    mate = ne_friend_mate(me);
+    if (mate < 0) {
+        return 0;
+    }
+    Relay4_PeerNick(mate, sNeFriendNick, sizeof sNeFriendNick);
+    if (sNeFriendNick[0] == 0) {
+        return 0;
+    }
+    st = Port_Friends_SentState(sNeFriendNick);
+    if (st != 0) {
+        return st == 3 ? 3 : 2;
+    }
+    return Port_Friends_CanAdd(sNeFriendNick) ? 1 : 0;
+}
+
+static void ne_friend_frame(void) {
+    s32 me = ne_me();
+    u32 press;
+    if (gPortResim || !sNE.on) {
+        return;
+    }
+    Port_Friends_Step(); /* (the request's answer and the Hub told, while the fight's end runs) */
+    if (ne_awards_shown(me)) {
+        return;
+    }
+    press = PAD_AT(me)->gamePressed;
+    if (sNeFriendTest < 0) {
+        char *e = getenv("BT3_TEST_NETEND_FRIEND");
+        sNeFriendTest = e != 0 && e[0] == '1';
+    }
+    if (sNeFriendTest && !sNeFriendTested && sNE.frames >= NE_AWARDS_SECONDS * NE_FRAMES_PER_SECOND + 90) {
+        sNeFriendTested = 1;
+        press |= PADG_SQUARE;
+        printf("bt3: netend: (BT3_TEST_NETEND_FRIEND) Square for this copy's player%c", 10);
+    }
+    if ((press & PADG_SQUARE) && ne_friend_kind() == 1) {
+        s32 ok = Port_Friends_Request(sNeFriendNick);
+        printf("bt3: netend: Square: friend request to the partner (slot %d): %s%c", (int)ne_friend_mate(me), ok ? "asked" : "not asked", 10);
+    }
+}
+
+static void ne_friend_draw(s32 x0, s32 y1) {
+    static const u16 kSq[] = {'<', 'P', 'A', 'D', '=', 0x25A1, '>', ' ', 0};
+    char tr[200], line[200];
+    s32 kind = ne_friend_kind(), n = 0;
+    BtlPortText *L = &sAwLine[1];
+    if (kind == 0) {
+        return;
+    }
+    if (kind == 1) {
+        while (kSq[n] != 0) {
+            sNeFriendText[n] = kSq[n];
+            n++;
+        }
+        sprintf(line, "%s %s", aw_tr("Add partner:", tr, sizeof tr), sNeFriendNick);
+    } else if (kind == 2) {
+        sprintf(line, "%s %s", aw_tr("Friend request sent to", tr, sizeof tr), sNeFriendNick);
+    } else {
+        sprintf(line, "%s", aw_tr("The friend request could not be sent.", tr, sizeof tr));
+    }
+    aw_put(sNeFriendText + n, line);
+    sNeFriendShow = 1;
+    L->text = sNeFriendText;
+    L->x = x0 + gPauseMenuVersus.padX;
+    L->y = y1 + 24;
+    L->scale = (gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f) * 0.7f;
+    L->align = 0;
+    L->r = kind == 1 ? 0xF4 : 0xD0, L->g = kind == 1 ? 0xFF : 0xD0, L->b = kind == 1 ? 0x3F : 0xD0;
+    BtlMenu_PortDrawBox(0, 0, 0, 0, L, 1);
+}
+
 /* (part G-T2) The hint under the end menu's box while the menu is shown: L1 / R1 and "Highlights" (no frame of its own). */
 static void ne_menu_hint(s32 x0, s32 y1) {
     f32 s = (gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f) * 0.7f;
@@ -1056,9 +1170,7 @@ void PortNetEnd_Draw(void) {
         sNeItem[rows].disabled = 1;
         rows++;
     }
-    if (PortNetEnd_FriendPossible()) {
-        /* (Square: "Add partner" would be a row here; never before accounts exist) */
-    }
+    sNeFriendShow = 0; /* (part friends: drawn under the menu's L1 / R1 hint, below) */
     sNeMenu.items = sNeItem;
     sNeMenu.count = rows;
     sNeMenu.scale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
@@ -1084,6 +1196,7 @@ void PortNetEnd_Draw(void) {
         } else {
             BtlMenu_PortDrawMenu(&sNeMenu);
             ne_menu_hint((512 - w) >> 1, ((448 - h) >> 1) + h);
+            ne_friend_draw((512 - w) >> 1, ((448 - h) >> 1) + h); /* (part friends) */
         }
     }
 }
