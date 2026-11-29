@@ -678,11 +678,31 @@ static void OmLb_DrawKeys(void) {
 
 /* The room (a full page, the mock's P_LROOM without its watchers): the code, the 4 places in the meeting point's slot
    order (slot 0 = its leader), the leader's rows (Teams, Start the fight) or the Ready row of a player who joined. */
+/* (part randsel; the owner: a colour of its own for the Lobby's window) Over the kit window's teal inside, a veil of the
+   room's colour (top darker, foot lighter), its border left as it is. BT3_LOBBY_LOOK (testing): 0 the teal as before,
+   1 night blue (the default: with the blue window below), 2 deep violet. */
+extern char *getenv(const char *);
+static s32 sLbLook PORT_HOST = -1;
+static void OmLb_RoomLook(f32 l) {
+    s32 look;
+    if (sLbLook < 0) {
+        const char *e = getenv("BT3_LOBBY_LOOK");
+        sLbLook = e != NULL && e[0] >= '0' && e[0] <= '2' ? e[0] - '0' : 1;
+    }
+    look = sLbLook;
+    if (look == 1) {
+        Ps_Rect(l + 14.0f, 66.0f, 512.0f - l - 14.0f, 326.0f, Ps_Rgba(0x06, 0x10, 0x38, 0x58), Ps_Rgba(0x0A, 0x20, 0x48, 0x48));
+    } else if (look == 2) {
+        Ps_Rect(l + 14.0f, 66.0f, 512.0f - l - 14.0f, 326.0f, Ps_Rgba(0x26, 0x08, 0x3A, 0x58), Ps_Rgba(0x1C, 0x10, 0x40, 0x48));
+    }
+}
+
 static void OmLb_DrawRoom(const Relay4MenuView *v) {
     f32 l = 40.0f, x0 = l + 8.0f, x1 = 512.0f - l - 8.0f, mid = 256.0f, y;
     s32 i, cur = sOmCur[OM_LROOM], n = OmLb_Here(v), nr = OmLb_ReadyOthers(v);
     char t[200], u[60];
     Om_FullPanel(l);
+    OmLb_RoomLook(l);
     if (cur >= OM_LB_ROOM_ROWS) {
         cur = OM_LB_ROOM_ROWS - 1;
     }

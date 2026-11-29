@@ -565,44 +565,63 @@ static s32 Om_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, s
     return (s32)((y - y0) / step + 0.5f);
 }
 
-/* (part randsel; the owner: the main menu's blue message window, its top STRAIGHT so it does not reach into the page, down
-   to the screen's foot) The window's own textures (the main menu's screen, its message window: sOmMsgTex) cut: its body's
-   plain middle stretched from the screen's left edge to its right one and from y0 to the foot, its light border's straight
-   top line along y0 from the screen's left edge to its right one (the owner: no corner ornaments). Without the textures: the
-   Versus Menu's window, as before. */
+/* (part randsel; the owner: the main menu's blue message window down to the screen's foot, its top corners in little
+   steps with the light border following them, more room for the text, the buttons at the far right) The window's own body
+   texture (the main menu's screen, its message window: sOmMsgTex 1) cut to its plain middle, from the screen's left edge to
+   its right one: its top at y0 in the middle, two steps lower at each end; the light border (the window's own light blue,
+   OM_LOW_LINE) along that whole edge. Without the texture: the Versus Menu's window, as before. */
+#define OM_LOW_Y0 342.0f   /* the lower box's top (the full pages' window ends at 332) */
+#define OM_LOW_STEP_W 8.0f /* one step: across */
+#define OM_LOW_STEP_H 5.0f /* one step: down */
+static void Om_LowBody(f32 x0, f32 y0, f32 x1) {
+    Om_TexA(sOmMsgTex, 1, Ps_X(x0), y0, Ps_X(x1), 448.0f, 150, 24, 460, 120, 0x80);
+}
 static void Om_LowPanel(f32 y0) {
-    f32 l = Ps_Left(), r = 512.0f - l;
+    f32 l = Ps_Left(), r = 512.0f - l, w = OM_LOW_STEP_W, h = OM_LOW_STEP_H, t = 1.4f;
+    u32 c = Ps_Rgba(0x68, 0x78, 0x80, 0x80); /* (the window's light border; the screen's colours are 0..0x80) */
+    s32 side;
     if (sOmMsgTex == NULL) {
         Om_Panel9(l + 8.0f, y0 + 4.0f, r - 8.0f, 414.0f, 0x70);
         return;
     }
-    Om_TexA(sOmMsgTex, 1, Ps_X(l), y0, Ps_X(r), 448.0f, 150, 24, 460, 120, 0x80);
-    Om_TexA(sOmMsgTex, 0, Ps_X(l), y0, Ps_X(r), y0 + 6.0f, 150, 0, 460, 6, 0x80); /* (the owner: one light line end to end, no corner pieces) */
+    Om_LowBody(l + 2.0f * w, y0, r - 2.0f * w);
+    Om_LowBody(l + w, y0 + h, l + 2.0f * w);
+    Om_LowBody(r - 2.0f * w, y0 + h, r - w);
+    Om_LowBody(l, y0 + 2.0f * h, l + w);
+    Om_LowBody(r - w, y0 + 2.0f * h, r);
+    Ps_Rect(l + 2.0f * w, y0, r - 2.0f * w, y0 + t, c, c); /* the middle's top */
+    for (side = 0; side < 2; side++) { /* each end's two steps: a riser, a tread, a riser, a tread to the screen's edge */
+        f32 k = side == 0 ? 1.0f : -1.0f, e = side == 0 ? l : r;
+        f32 xa = e + k * 2.0f * w, xb = e + k * w;
+        Ps_Rect(side == 0 ? xa - t : xa, y0, side == 0 ? xa : xa + t, y0 + h + t, c, c);
+        Ps_Rect(side == 0 ? xb : xa, y0 + h, side == 0 ? xa : xb, y0 + h + t, c, c);
+        Ps_Rect(side == 0 ? xb - t : xb, y0 + h, side == 0 ? xb : xb + t, y0 + 2.0f * h + t, c, c);
+        Ps_Rect(side == 0 ? e : xb, y0 + 2.0f * h, side == 0 ? xb : e, y0 + 2.0f * h + t, c, c);
+    }
 }
 
 /* The lower box: the main menu's message window (Om_LowPanel), its text (translated whole) in the game's font so the
-   buttons are icons. (part randsel) The whole text always inside: a smaller letter when 4 lines are not enough. */
+   buttons are icons, with room above and between the lines. (part randsel) The whole text always inside: a smaller
+   letter when 4 lines are not enough. */
 static void Om_LowBox(const char *s) {
     char t[400];
-    f32 l = Ps_Left(), x0 = l + 20.0f, x1 = 512.0f - l - 20.0f, sc = 0.62f, st = 17.0f;
-    s32 n;
+    f32 l = Ps_Left(), x0 = l + 24.0f, x1 = 512.0f - l - 24.0f, sc = 0.58f, st = 16.0f;
     Ps_Copy(t, s, 400);
-    Om_LowPanel(334.0f);
+    Om_LowPanel(OM_LOW_Y0);
     sOmFsDry = 1;
-    n = Om_FsBox(t, x0, 0.0f, x1, sc, st, 0);
-    if (n > 4) {
-        sc = 0.55f;
-        st = 15.0f;
+    if (Om_FsBox(t, x0, 0.0f, x1, sc, st, 0) > 4) {
+        sc = 0.52f;
+        st = 14.0f;
         if (Om_FsBox(t, x0, 0.0f, x1, sc, st, 0) > 5) {
-            sc = 0.48f;
-            st = 13.0f;
+            sc = 0.46f;
+            st = 12.0f;
         }
     }
     sOmFsDry = 0;
-    Om_FsBox(t, x0, 342.0f, x1, sc, st, 0);
+    Om_FsBox(t, x0, OM_LOW_Y0 + 14.0f, x1, sc, st, 0);
 }
 
-/* The prompts at the foot, in the game's font and icons, right-aligned at 490 (the mock's): Cross "Enter" (when the
+/* The prompts at the foot, in the game's font and icons, right-aligned at the screen's right (part randsel; was 490): Cross "Enter" (when the
    page has something to enter), Triangle "Back". */
 static void Om_Prompts(s32 enter) {
     char a[60], t[200];
@@ -628,7 +647,7 @@ static void Om_Prompts(s32 enter) {
         Font_SetScaleXY(0.8f, 0.8f);
         Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
         Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x80);
-        Font_PrintAt((s32)Ps_X(490.0f) - Font_GetWidth(sOmFs) * 8 / 10, 418, sOmFs);
+        Font_PrintAt((s32)Ps_X(512.0f - Ps_Left() - 18.0f) - Font_GetWidth(sOmFs) * 8 / 10, 426, sOmFs); /* (part randsel: at the far right, under the text) */
         Font_PopStyle();
         Font_Flush(font);
     }
