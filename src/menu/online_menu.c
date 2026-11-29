@@ -577,8 +577,8 @@ static void Om_LowBody(f32 x0, f32 y0, f32 x1) {
     Om_TexA(sOmMsgTex, 1, Ps_X(x0), y0, Ps_X(x1), 448.0f, 150, 24, 460, 120, 0x80);
 }
 static void Om_LowPanel(f32 y0) {
-    f32 l = Ps_Left(), r = 512.0f - l, w = OM_LOW_STEP_W, h = OM_LOW_STEP_H, t = 1.4f;
-    u32 c = Ps_Rgba(0x68, 0x78, 0x80, 0x80); /* (the window's light border; the screen's colours are 0..0x80) */
+    f32 l = Ps_Left(), r = 512.0f - l, w = OM_LOW_STEP_W, h = OM_LOW_STEP_H, t = 2.0f;
+    u32 c = Ps_Rgba(0x74, 0x7E, 0x80, 0x80); /* (the window's light border; the screen's colours are 0..0x80) */
     s32 side;
     if (sOmMsgTex == NULL) {
         Om_Panel9(l + 8.0f, y0 + 4.0f, r - 8.0f, 414.0f, 0x70);

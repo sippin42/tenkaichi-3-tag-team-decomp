@@ -26,6 +26,7 @@ static const u16 sTboSize[TBO_ART_COUNT][3] = {
     {289, 120, 0}, /* btn_start */
     {2420, 2728, 0}, /* radar */
     {128, 128, 0}, /* ranks_sd */
+    {465, 224, 49}, /* kit_window (part randsel: the Lobby's, recoloured) */
 };
 
 #endif

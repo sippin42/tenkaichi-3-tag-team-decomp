@@ -644,8 +644,22 @@ static GsTex tbo_texture(uint32_t id) {
             /* the window: its inside is bands of two teals, which fall anywhere under the lines at the sizes it is
                drawn (src/menu/port_tbo.c, Tb_Panel). Every teal pixel is the darker one; the frame (grey, nearly
                black) is not teal and stays, its round corners with it. */
-            if (id == TBO_KIT_WINDOW && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] && c[2] <= c[1] + 15) {
-                px[y * w + x] = 27u | (86u << 8) | (92u << 16) | (a << 24);
+            if ((id == TBO_KIT_WINDOW || id == TBO_KIT_WINDOW_LOBBY) && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] &&
+                c[2] <= c[1] + 15) {
+                /* (part randsel; the owner: the Lobby's room a colour of its own, the same window recoloured) the Lobby's copy:
+                   BT3_LOBBY_LOOK (testing) 1 night blue (the default), 2 deep violet, 0 the teal of the others */
+                static int look = -1;
+                uint32_t rgb = 27u | (86u << 8) | (92u << 16);
+                if (look < 0) {
+                    const char *e = getenv("BT3_LOBBY_LOOK");
+                    look = e != NULL && e[0] >= '0' && e[0] <= '2' ? e[0] - '0' : 1;
+                }
+                if (id == TBO_KIT_WINDOW_LOBBY && look == 1) {
+                    rgb = 24u | (48u << 8) | (104u << 16);
+                } else if (id == TBO_KIT_WINDOW_LOBBY && look == 2) {
+                    rgb = 64u | (34u << 8) | (100u << 16);
+                }
+                px[y * w + x] = rgb | (a << 24);
             }
         }
     }
