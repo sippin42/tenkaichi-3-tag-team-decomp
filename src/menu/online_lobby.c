@@ -975,7 +975,10 @@ static void OmLb_Help(char *out) {
                     Ps_Cat(out, " {R1} bring your group partner.", 400);
                     return;
                 }
-                {   /* (part friends) L1: a friend online gets the code (out of a group: the box has room); each piece translated */
+                if (!sLbHost || (sLbPick < 0 && sOmCur[OM_LROOM] > 7)) {
+                    /* (part friends) L1: a friend online gets the code (out of a group: the box has room); each piece translated.
+                       (integ11) the leader's L1 on a place moves people (part randsel): his "invite a friend" is L1 on
+                       Teams / Rules / Start */
                     char l1[80];
                     Ps_Copy(out, s, 400);
                     Ps_Copy(l1, " {L1} invite a friend.", 80);
@@ -1274,7 +1277,9 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         }
         return;
     }
-    if (pr & PADG_L1) { /* (part friends) L1: the code to a friend online (a window with them) */
+    if ((pr & PADG_L1) && (!sLbHost || (sLbPick < 0 && sOmCur[OM_LROOM] > 7))) {
+        /* (part friends) L1: the code to a friend online (a window with them). (integ11) the leader's L1 on a place (0..7)
+           is part randsel's "move a person" below; on Teams / Rules / Start it invites a friend */
         OmFr_PickOpen(v->code);
         return;
     }

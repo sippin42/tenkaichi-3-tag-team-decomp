@@ -2060,6 +2060,11 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
     case 'y':
     case 'z':
     case 'P':
+        if (op == 'P' && sOmPage == OM_LROOM && !OmFr_PickUp()) { /* (integration 11) P is the Lobby's step too (part randsel: the
+                                                                      leader's L1): theirs in the room, the friends' wait elsewhere */
+            OmLb_ScriptOp(op);
+            break;
+        }
         sOmScrUntil = 800 + 20 * OmFr_ScriptKind(op) + Om_ScrNum();
         sOmScrT = 0;
         break;
