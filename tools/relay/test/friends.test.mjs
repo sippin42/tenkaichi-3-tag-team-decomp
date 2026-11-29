@@ -1,0 +1,141 @@
+// Part friends: presence between friends (friends / friendStatus / status), the live "look at your list" notice
+// (friendPing -> friendsDirty) and a lobby's code to a friend (partyLobby {code, nick}). Fake backend with the two new
+// ingest routes of bto-back (friends/of, friends/relation) over an in-memory friendship list.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FAKE } from "./fakes.mjs";
+import { accOf, mmSetup } from "./mmfakes.mjs";
+
+function friendsSetup() {
+    const h = mmSetup();
+    const be = h.be;
+    be.friendships = new Set(); // "a|b" sorted
+    be.pending = new Set();     // "from>to"
+    be.ofCalls = 0;
+    be.relCalls = 0;
+    const key = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+    h.befriend = (i, j) => be.friendships.add(key(accOf(i), accOf(j)));
+    h.unfriend = (i, j) => be.friendships.delete(key(accOf(i), accOf(j)));
+    const inner = be.fetch;
+    be.fetch = async (url, init = {}) => {
+        const u = new URL(url);
+        const res = (j, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { "content-type": "application/json" } });
+        if (u.origin === FAKE.BACKEND && init.headers?.["x-tagteam-key"] === FAKE.INGEST_KEY) {
+            if (u.pathname === "/tagteam/ingest/friends/of") {
+                be.ofCalls++;
+                const a = JSON.parse(init.body).accountId;
+                const list = [...be.friendships].map((k) => k.split("|")).filter((p) => p.includes(a)).map((p) => (p[0] === a ? p[1] : p[0]));
+                return res({ ok: true, friends: list });
+            }
+            if (u.pathname === "/tagteam/ingest/friends/relation") {
+                be.relCalls++;
+                const b = JSON.parse(init.body);
+                const hit = [...be.accounts.values()].find((x) => x.nick.toLowerCase() === String(b.nick).toLowerCase());
+                if (!hit || hit.accountId === b.accountId) return res({ ok: false });
+                return res({ ok: true, accountId: hit.accountId, nick: hit.nick, friends: be.friendships.has(key(b.accountId, hit.accountId)),
+                    pendingToThem: be.pending.has(`${b.accountId}>${hit.accountId}`), pendingToMe: be.pending.has(`${hit.accountId}>${b.accountId}`) });
+            }
+        }
+        return inner(url, init);
+    };
+    return h;
+}
+
+test("friends: the hello brings the friends online (only friends) and tells them; status match / menu; offline at the drop", async () => {
+    const h = friendsSetup();
+    h.befriend(0, 1);
+    h.befriend(0, 2);
+    const A = await h.player(0);
+    assert.deepEqual(A.last("friends"), { t: "friends", known: true, list: [] });
+    const B = await h.player(1);
+    assert.deepEqual(B.last("friends").list, [{ nick: "M0", s: "on" }]);
+    assert.deepEqual(A.last("friendStatus"), { t: "friendStatus", nick: "M1", s: "on" });
+    const C = await h.player(3); // not a friend of anybody: sees nobody, nobody hears of it
+    assert.deepEqual(C.last("friends").list, []);
+    assert.equal(A.all("friendStatus").filter((x) => x.nick === "M3").length, 0);
+    await h.msg(B, { t: "status", s: "match" });
+    assert.deepEqual(A.last("friendStatus"), { t: "friendStatus", nick: "M1", s: "match" });
+    await h.msg(B, { t: "status", s: "match" }); // the same again: nothing sent
+    assert.equal(A.all("friendStatus").filter((x) => x.s === "match").length, 1);
+    await h.msg(B, { t: "status", s: "menu" });
+    assert.equal(A.last("friendStatus").s, "on");
+    await h.msg(A, { t: "friends" });
+    assert.deepEqual(A.last("friends").list, [{ nick: "M1", s: "on" }]);
+    await h.msg(B, { t: "status", s: "fighting" });
+    assert.equal(B.last("error").code, "bad_status");
+    await h.hub.webSocketClose(B);
+    assert.deepEqual(A.last("friendStatus"), { t: "friendStatus", nick: "M1", s: "off" });
+    assert.equal(h.be.ofCalls, 3); // once per hello, no clock
+});
+
+test("friends: friendPing asks the backend what links them, tells the other one friendsDirty, keeps presence right; no answer to the sender; rate", async () => {
+    const h = friendsSetup();
+    const A = await h.player(0), B = await h.player(1);
+    // A asked B for friendship (backend), then pings: B looks at his list; A hears nothing
+    h.be.pending.add(`${accOf(0)}>${accOf(1)}`);
+    const before = A.sent.length;
+    await h.msg(A, { t: "friendPing", nick: "m1" });
+    assert.deepEqual(B.last("friendsDirty"), { t: "friendsDirty" });
+    assert.equal(A.sent.length, before, "the sender gets nothing back");
+    // B accepts (backend) and pings: both see each other at once
+    h.be.pending.clear();
+    h.befriend(0, 1);
+    await h.msg(B, { t: "friendPing", nick: "M0" });
+    assert.equal(A.all("friendsDirty").length, 1);
+    assert.deepEqual(B.last("friendStatus"), { t: "friendStatus", nick: "M0", s: "on" });
+    assert.deepEqual(A.last("friendStatus"), { t: "friendStatus", nick: "M1", s: "on" });
+    await h.msg(B, { t: "status", s: "match" });
+    assert.equal(A.last("friendStatus").s, "match");
+    // A removes B and pings: B refreshes; presence no longer flows
+    h.unfriend(0, 1);
+    await h.msg(A, { t: "friendPing", nick: "M1" });
+    assert.equal(B.all("friendsDirty").length, 2);
+    const n = A.all("friendStatus").length;
+    await h.msg(B, { t: "status", s: "menu" });
+    assert.equal(A.all("friendStatus").length, n, "not friends any more: no presence");
+    // unknown nick / bad nick: nothing to anybody
+    await h.msg(A, { t: "friendPing", nick: "nobody_here" });
+    await h.msg(A, { t: "friendPing", nick: "bad nick!" });
+    assert.equal(A.last("error").code, "bad_nick");
+    // 10 per minute
+    for (let i = 0; i < 10; i++) await h.msg(A, { t: "friendPing", nick: "M1" });
+    assert.equal(A.last("error").code, "friend_ping_rate");
+});
+
+test("friends: partyLobby {code, nick} reaches only a friend who is online (not a stranger); 30 s per friend; the partner path unchanged", async () => {
+    const h = friendsSetup();
+    h.befriend(0, 1);
+    const A = await h.player(0), B = await h.player(1), C = await h.player(2);
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    assert.deepEqual(B.last("partyLobby"), { t: "partyLobby", code: "ABCDE", from: "M0", friend: true });
+    assert.deepEqual(A.last("partyLobbySent"), { t: "partyLobbySent", code: "ABCDE", nick: "M1" });
+    await h.c.advance?.(0);
+    h.c.t += 11_000;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M2" }); // M2 is online but not a friend
+    assert.equal(A.last("error").code, "not_friend_online");
+    assert.equal(C.last("partyLobby"), undefined);
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 11 s later: the same friend waits 30 s
+    assert.equal(A.last("error").code, "party_lobby_wait");
+    h.c.t += 20_000;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    assert.equal(B.all("partyLobby").length, 2);
+    await h.hub.webSocketClose(B);
+    h.c.t += 31_000;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    assert.equal(A.last("error").code, "not_friend_online");
+    // the group partner's path (no nick) as before: no group = no_party
+    await h.msg(C, { t: "partyLobby", code: "ABCDE" });
+    assert.equal(C.last("error").code, "no_party");
+});
+
+test("friends: a backend without the routes = no presence lists (known:false), friendPing still reaches a connected nick", async () => {
+    const h = mmSetup();
+    const inner = h.be.fetch; // an older backend: friends/of and relation answer 404 (Nest's "Cannot POST")
+    h.be.fetch = async (url, init) => (/\/ingest\/friends\/(of|relation)$/.test(new URL(url).pathname)
+        ? new Response(JSON.stringify({ statusCode: 404, message: "Cannot POST" }), { status: 404, headers: { "content-type": "application/json" } })
+        : inner(url, init));
+    const A = await h.player(0), B = await h.player(1);
+    assert.deepEqual(A.last("friends"), { t: "friends", known: false, list: [] });
+    await h.msg(A, { t: "friendPing", nick: "M1" });
+    assert.deepEqual(B.last("friendsDirty"), { t: "friendsDirty" });
+});

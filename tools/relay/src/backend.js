@@ -266,3 +266,21 @@ export async function inviteCheck(env, fromAccountId, nick, fetchFn, timeoutMs =
     if (j.ok !== true || typeof j.accountId !== "string" || !/^[0-9a-f]{24}$/i.test(j.accountId)) return { ok: true, found: false };
     return { ok: true, found: true, accountId: j.accountId.toLowerCase(), nick: typeof j.nick === "string" ? j.nick.slice(0, 32) : null, friends: j.friends === true, blocked: j.blocked === true };
 }
+
+// (part friends) the friends of an account (their ids), for the Hub's presence: {ok, friends:[id]} / {ok:false, code}
+export async function friendsOf(env, accountId, fetchFn, timeoutMs = 8000) {
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/friends/of", { accountId }, true, timeoutMs);
+    if (r.status === 404) return { ok: false, code: "no_route" };
+    if (r.status !== 200 || !r.json || r.json.ok !== true || !Array.isArray(r.json.friends)) return { ok: false, code: "unavailable" };
+    return { ok: true, friends: r.json.friends.filter((x) => typeof x === "string" && /^[0-9a-f]{24}$/i.test(x)).slice(0, 200).map((x) => x.toLowerCase()) };
+}
+
+// (part friends) what links `accountId` and `nick` now (after a friend action of accountId): the Hub tells the other one
+export async function friendsRelation(env, accountId, nick, fetchFn, timeoutMs = 8000) {
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/friends/relation", { accountId, nick }, true, timeoutMs);
+    if (r.status === 404) return { ok: false, code: "no_route" };
+    if (r.status !== 200 || !r.json || typeof r.json !== "object") return { ok: false, code: "unavailable" };
+    const j = r.json;
+    if (j.ok !== true || typeof j.accountId !== "string" || !/^[0-9a-f]{24}$/i.test(j.accountId)) return { ok: true, found: false };
+    return { ok: true, found: true, accountId: j.accountId.toLowerCase(), friends: j.friends === true, pendingToThem: j.pendingToThem === true, pendingToMe: j.pendingToMe === true };
+}

@@ -901,3 +901,37 @@ Nada cambia para un juego sin esta parte: sin `free` en la `cfg` del slot 0, la 
   `relobby {by, players}`. Cada copia vuelve a entrar con el mismo código (hello de reconexión por cuenta: mismo lugar) y
   tiene `RELOBBY_MS` (60 s) para hacerlo; si no, su lugar se libera (si es el líder, la sala se cierra `host_left`). El líder
   también manda `leave why 6` (no `close`). Probado: `test/lobbyfull.test.mjs` "back to the lobby".
+
+## 15. Amigos: presencia, aviso en vivo y Lobby a un amigo (parte friends; opcional)
+
+La lista de amigos, las solicitudes y los topes son del **backend** (rutas `/tagteam/me/friends*` de TAGTEAM_API.md §9.5,
+con el token del jugador): el Hub no guarda amistades. Solo comparte la **presencia** entre amigos y avisa en vivo.
+
+### Presencia
+- Estado de una cuenta para sus amigos: `off` (no está conectada al Hub = no está en Dragon Online), `on` (en el menú
+  online), `match` (en una partida: el juego lo dice con `status`, o una partida que armó el Hub).
+- En el `hello` (cuenta, no invitado) el Hub pide **una vez** `POST /tagteam/ingest/friends/of {accountId}` →
+  `{ok, friends:[accountId]}` y lo guarda mientras la cuenta está conectada (se borra 20 s después de irse). Sin la ruta
+  (backend viejo, 404) o sin backend: nadie (`known:false`). La presencia solo viaja entre esas cuentas.
+- Después del `welcome`: `{t:"friends", known, list:[{nick, s:"on"|"match"}]}` (solo los conectados) y a cada amigo
+  conectado `{t:"friendStatus", nick, s}`. Al irse: `friendStatus ... s:"off"`.
+
+### Juego → Hub
+- `{t:"status", s:"menu"|"match"}`: al empezar / terminar la sesión de 4 (Quick, Ranked o Lobby). Igual al anterior =
+  nada. Otro valor: `error bad_status` (no fatal).
+- `{t:"friends"}`: la foto de los amigos conectados otra vez (`friends`). Sin pedido al backend.
+- `{t:"friendPing", nick}`: después de hacer con ese apodo algo de amistad en el backend (pedir, aceptar, rechazar,
+  cancelar, eliminar). El Hub pregunta `POST /tagteam/ingest/friends/relation {accountId, nick}` →
+  `{ok:false}` | `{ok:true, accountId, nick, friends, pendingToThem, pendingToMe}`, corrige sus listas de presencia y, si
+  esa cuenta está conectada, le manda `{t:"friendsDirty"}` (= "mirá tu lista de nuevo": el juego vuelve a pedir
+  `GET /me/friends`). Si quedaron amigos, cada uno recibe enseguida el `friendStatus` del otro. **A quien manda no se le
+  contesta nada** (no enumera cuentas). 10 por minuto por cuenta (`friend_ping_rate` + `retryInMs`); apodo malo:
+  `bad_nick`; invitado: `friends_need_account`. Backend sin la ruta: solo se avisa a un apodo conectado ahora.
+- `{t:"partyLobby", code, nick}` (con `nick`): el código de MI lobby a un **amigo conectado** (lista de `friends/of`).
+  Le llega `{t:"partyLobby", code, from, friend:true}` (una oferta: entrar es su propio Join con ese código) y a mí
+  `{t:"partyLobbySent", code, nick}`. No es amigo o no está conectado: `not_friend_online`. 10 s por cuenta (como al
+  compañero) y 30 s por amigo (`party_lobby_wait` + `retryInMs`). Sin `nick` sigue igual que en la sección 14.
+
+### Costo (plan gratis)
+Un pedido al backend por `hello` (subpedido del Durable Object) y uno por `friendPing` (solo tras una acción del jugador);
+nada con reloj; los `friendStatus` son mensajes del WebSocket ya abierto (uno por amigo conectado y por cambio).

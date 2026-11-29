@@ -14,7 +14,7 @@
 // a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
 // Protocol: PROTOCOL.md section 10. (part Q) /admin/queue: read-only snapshot for the BTLeague admin panel (section 12).
 
-import { backendBase, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, friendsOf, friendsRelation, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
 import { CAPS, parseCaps } from "./cosmetics.js";
 import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
@@ -42,6 +42,8 @@ export const HUB_LIMITS = Object.freeze({
     INVITES_PER_MIN: 5,             // per inviting account
     INVITES_PENDING_MAX: 3,         // open at once per inviting account
     INVITE_DECLINE_COOL_MS: 5 * 60_000, // after a "no" the same inviter cannot reach the same account for 5 min (silent)
+    FRIEND_PINGS_PER_MIN: 10,       // (part friends) friendPing per account (each one asks the backend once)
+    FRIEND_LOBBY_PAIR_MS: 30_000,   // (part friends) the same friend gets a lobby invitation at most every 30 s
 });
 
 // (part Q) size cap of the admin snapshot (GET /v1/hub/admin/queue): the counts are always complete, the lists are cut
@@ -83,6 +85,7 @@ export class Hub {
         if (this.s === undefined) {
             this.s = (await this.storage.get("s")) ?? this.fresh();
             this.s.invites ??= {}; this.s.invRate ??= {}; this.s.invCool ??= {}; // state saved before W1b
+            this.s.fr ??= {}; // (part friends) the friends of each connected account (ids, from the backend at its hello)
         }
         return this.s;
     }
@@ -181,6 +184,9 @@ export class Hub {
             case "inviteReply": return this.onInviteReply(ws, m);
             case "inviteCancel": return this.onInviteCancel(ws, m);
             case "partyLobby": return this.onPartyLobby(ws, m);
+            case "status": return this.onStatus(ws, m);         // (part friends) presence: in the menu / in a match
+            case "friends": return this.onFriends(ws);          // (part friends) the friends online now
+            case "friendPing": return this.onFriendPing(ws, m); // (part friends) "look at your list" to the other one
             default: return this.err(ws, "unknown_type", { type: m.t.slice(0, 16) });
         }
     }
@@ -241,6 +247,8 @@ export class Hub {
         const cfg = await this.cfg();
         const prof = account.guest ? null : await this.readProfile(account.accountId);
         if (prof?.banned) return this.fail(ws, "banned");
+        // (part friends) who the friends are (presence is shared only between friends); no backend / no route: nobody
+        const frl = account.guest || !backendOn ? null : await friendsOf(this.env, account.accountId, this.fetchFn);
 
         await this.withLock(async () => {
             await this.load();
@@ -259,6 +267,11 @@ export class Hub {
                 cfg: { acceptS: cfg.acceptS, windows: cfg.windows, suggestQuickS: cfg.suggestQuickS, maxFights: cfg.maxFights, connMs: cfg.connMs },
                 limits: { msgMaxBytes: HUB_LIMITS.MSG_MAX_BYTES, msgRate: `${HUB_LIMITS.MSG_RATE_N}/${HUB_LIMITS.MSG_RATE_WINDOW_MS / 1000}s`, searchesPerMin: HUB_LIMITS.SEARCHES_PER_MIN },
             });
+            // (part friends) the friends online now, and this account is online for them
+            if (frl?.ok) s.fr[acc] = frl.friends.filter((x) => x !== acc).slice(0, 50);
+            else delete s.fr[acc];
+            this.send(ws, this.friendsMsg(acc));
+            this.pushPresence(acc);
             const code = s.partyOf[acc];
             if (code && s.parties[code]) this.send(ws, this.partyMsg(s.parties[code], acc));
             const t = s.tickets[s.byAcc[acc]];
@@ -296,6 +309,7 @@ export class Hub {
         const acc = this.att(ws).acc, now = this.now();
         const code = String(m.code ?? "").toUpperCase();
         if (!/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/.test(code)) return this.err(ws, "bad_code");
+        if (m.nick !== undefined) return this.onFriendLobby(ws, m, code); // (part friends) to a friend online, by nick
         this.plSent ??= {};
         if (this.plSent[acc] && now - this.plSent[acc] < 10_000) return this.err(ws, "party_lobby_wait", { retryInMs: 10_000 - (now - this.plSent[acc]) });
         await this.withLock(async () => {
@@ -306,6 +320,105 @@ export class Hub {
             this.plSent[acc] = now;
             this.sendAcc(mate, { t: "partyLobby", code, from: this.nickOf(acc) });
             this.send(ws, { t: "partyLobbySent", code });
+        });
+    }
+
+    // ---------- (part friends) presence between friends, live notices of friend actions, a lobby to a friend ----------
+    // presence: "off" (not connected to the Hub: not in Dragon Online), "on" (in the online menu), "match" (in a match: the
+    // client says so with status, or a match the Hub made). Only friends see it (the backend's list, read at the hello).
+    presenceOf(acc) {
+        if (!acc || !this.online(acc) || this.s.gone[acc]) return "off";
+        if (this.socketsOf(acc).some((w) => this.att(w).st === "match")) return "match";
+        if (Object.values(this.s.live).some((L) => (L.accounts ?? []).includes(acc))) return "match";
+        return "on";
+    }
+    friendsMsg(acc) {
+        const list = [];
+        for (const f of this.s.fr?.[acc] ?? []) {
+            const st = this.presenceOf(f);
+            if (st !== "off") list.push({ nick: this.nickOf(f), s: st });
+        }
+        return { t: "friends", known: Array.isArray(this.s.fr?.[acc]), list };
+    }
+    pushPresence(acc) {
+        if (!acc) return;
+        this.lastNick ??= {};
+        const st = this.presenceOf(acc), nick = this.nickOf(acc) ?? this.lastNick[acc] ?? null;
+        if (!nick) return;
+        this.lastNick[acc] = nick;
+        for (const f of this.s.fr?.[acc] ?? []) if (this.online(f)) this.sendAcc(f, { t: "friendStatus", nick, s: st });
+    }
+    async onStatus(ws, m) {
+        if (m.s !== "menu" && m.s !== "match") return this.err(ws, "bad_status");
+        const a = this.att(ws), st = m.s === "match" ? "match" : null;
+        if ((a.st ?? null) === st) return;
+        this.setAtt(ws, { ...a, st });
+        await this.load();
+        this.pushPresence(a.acc);
+    }
+    async onFriends(ws) {
+        await this.load();
+        this.send(ws, this.friendsMsg(this.att(ws).acc));
+    }
+    // friendPing {nick}: the client did a friend action with nick (request / accept / decline / cancel / remove) through the
+    // backend's own routes; the Hub asks the backend what links them now, keeps its presence lists right, and tells the
+    // other one "friendsDirty" (look at your list again) when connected. The sender hears nothing back (no enumeration).
+    async onFriendPing(ws, m) {
+        const a = this.att(ws), acc = a.acc, now = this.now();
+        const nick = typeof m.nick === "string" ? m.nick : "";
+        if (!/^[A-Za-z0-9_-]{1,32}$/.test(nick)) return this.err(ws, "bad_nick");
+        if (a.guest) return this.err(ws, "friends_need_account");
+        this.fpRate ??= {};
+        const rate = (this.fpRate[acc] ?? []).filter((t) => now - t < 60_000);
+        if (rate.length >= HUB_LIMITS.FRIEND_PINGS_PER_MIN) return this.err(ws, "friend_ping_rate", { retryInMs: 60_000 - (now - rate[0]) });
+        this.fpRate[acc] = [...rate, now];
+        let rel = backendBase(this.env) ? await friendsRelation(this.env, acc, nick, this.fetchFn) : { ok: false, code: "no_route" };
+        if (!rel.ok && rel.code === "no_route") { // (a backend without the route: only the nicks connected now, no lists)
+            const w = this.sockets().find((x) => { const b = this.att(x); return b.acc && !b.guest && String(b.nick ?? "").toLowerCase() === nick.toLowerCase(); });
+            rel = w ? { ok: true, found: true, accountId: this.att(w).acc, friends: null } : { ok: true, found: false };
+        }
+        if (!rel.ok || !rel.found || rel.accountId === acc) return;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s, t = rel.accountId;
+            if (rel.friends === true || rel.friends === false) {
+                for (const [x, y] of [[acc, t], [t, acc]]) {
+                    if (!Array.isArray(s.fr[x])) continue;
+                    const has = s.fr[x].includes(y);
+                    if (rel.friends && !has) s.fr[x] = [...s.fr[x], y].slice(0, 50);
+                    if (!rel.friends && has) s.fr[x] = s.fr[x].filter((z) => z !== y);
+                }
+            }
+            if (this.online(t)) this.sendAcc(t, { t: "friendsDirty" });
+            if (rel.friends === true) { // now friends: each sees the other's presence at once
+                const pt = this.presenceOf(t), pa = this.presenceOf(acc);
+                if (pt !== "off") this.send(ws, { t: "friendStatus", nick: this.nickOf(t), s: pt });
+                if (pa !== "off" && this.online(t)) this.sendAcc(t, { t: "friendStatus", nick: this.nickOf(acc), s: pa });
+            }
+            await this.save();
+        });
+    }
+    // partyLobby {code, nick}: a lobby's code to a FRIEND who is in Dragon Online (the backend's list; never a stranger).
+    // The friend gets {t:"partyLobby", code, from, friend:true} (an offer: joining is his own Join with that code). 10 s
+    // per account (as to the partner) and 30 s per friend.
+    async onFriendLobby(ws, m, code) {
+        const a = this.att(ws), acc = a.acc, now = this.now();
+        const nick = typeof m.nick === "string" ? m.nick : "";
+        if (!/^[A-Za-z0-9_-]{1,32}$/.test(nick)) return this.err(ws, "bad_nick");
+        this.plSent ??= {};
+        this.plPair ??= {};
+        if (this.plSent[acc] && now - this.plSent[acc] < 10_000) return this.err(ws, "party_lobby_wait", { retryInMs: 10_000 - (now - this.plSent[acc]) });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            const t = (s.fr[acc] ?? []).find((f) => this.online(f) && String(this.nickOf(f) ?? "").toLowerCase() === nick.toLowerCase());
+            if (!t) return this.err(ws, "not_friend_online");
+            const k = acc + ">" + t;
+            if (this.plPair[k] && now - this.plPair[k] < HUB_LIMITS.FRIEND_LOBBY_PAIR_MS) return this.err(ws, "party_lobby_wait", { retryInMs: HUB_LIMITS.FRIEND_LOBBY_PAIR_MS - (now - this.plPair[k]) });
+            this.plSent[acc] = now;
+            this.plPair[k] = now;
+            this.sendAcc(t, { t: "partyLobby", code, from: this.nickOf(acc), friend: true });
+            this.send(ws, { t: "partyLobbySent", code, nick: this.nickOf(t) });
         });
     }
 
@@ -925,6 +1038,7 @@ export class Hub {
             this.setAtt(ws, { ...a, acc: null });
             this.s.gone[a.acc] = this.now();
             this.cancelInvites(a.acc, "cancelled"); // (W1b) an inviter that leaves the online menu takes its invitations along
+            this.pushPresence(a.acc); // (part friends) its friends see it offline
             await this.save();
         });
         await this.armAlarm();
@@ -1013,6 +1127,7 @@ export class Hub {
                 if (now < at + HUB_LIMITS.TICKET_GRACE_MS) continue;
                 delete s.gone[acc];
                 if (this.online(acc)) continue;
+                delete s.fr[acc]; // (part friends) read again at its next hello
                 const t = s.tickets[s.byAcc[acc]];
                 if (t && t.state === "queued") this.dropTicket(t, "partner_gone", (x) => (x === acc ? "gone" : "partner_gone"));
                 if (s.partyOf[acc]) await this.leaveParty(acc, "gone");
