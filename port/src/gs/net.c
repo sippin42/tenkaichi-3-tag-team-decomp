@@ -3439,7 +3439,7 @@ static void mesh_start(void) {
         if (sRelay4) { /* (part randsel; the owner: "que paso con el nombre de cada jugador en el HUD? ... no se ve en las partidas
                           online") the players' nicks for the HUD and the select (bt3_hudinfo.c, host memory: never the game's
                           state): game slot g = the meeting point's slot sInv (Relay4_CosmSlotOfFighter), its nick from the
-                          room's roster; a CPU / empty place: no name. Set once here for the whole session (rematches, the
+                          room's roster; a CPU place "CPU", an empty one no name. Set once here for the whole session (rematches, the
                           select again); Port_NetSessionEnd forgets them. */
             extern int Relay4_CosmSlotOfFighter(int f);
             extern void Bt3HudInfo_SetName(int f, const char *name);
@@ -3447,7 +3447,7 @@ static void mesh_start(void) {
             Relay4_MenuView(&nv);
             for (k = 0; k < MESH_MAX; k++) {
                 int m = Relay4_CosmSlotOfFighter(k);
-                const char *n = sMKind[k] == 'H' && m >= 0 && m < 4 ? nv.nick[m] : "";
+                const char *n = sMKind[k] == 'H' && m >= 0 && m < 4 ? nv.nick[m] : sMKind[k] == 'C' ? "CPU" : ""; /* (the owner: a CPU place "CPU") */
                 Bt3HudInfo_SetName(k, n);
                 fprintf(stderr, "bt3: net4: game slot %d's name: \"%s\"\n", k, n);
             }

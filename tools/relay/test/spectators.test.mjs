@@ -30,6 +30,8 @@ test("spectators: places 4..7, they may only leave, the host seats people, the s
     assert.equal(w[1].last("error").code, "seat_host_only");
     await h.msg(w[0], { t: "seat", from: 3, to: 6 });
     await h.msg(w[0], { t: "seat", from: 4, to: 3 });
+    assert.equal(w[3].last("seated").slot, 6, "the one moved is told his new place");
+    assert.equal(w[4].last("seated").slot, 3);
     const r = w[0].last("roster").players;
     assert.equal(r.find((p) => p.slot === 6).nick, "P3");
     assert.equal(r.find((p) => p.slot === 3).nick, "P4");
@@ -42,6 +44,7 @@ test("spectators: places 4..7, they may only leave, the host seats people, the s
     assert.ok(w[0].last("start"), "started");
     assert.equal(w[3].last("start"), undefined, "the one moved to watch gets no start");
     assert.equal(w[5].last("start"), undefined, "a spectator gets no start");
+    assert.deepEqual(w[5].last("roster").players.filter((p) => p.playing).map((p) => p.slot).sort(), [0, 1, 2, 3], "the spectators hear the fight began");
     assert.deepEqual(w[0].last("start").peers.map((p) => p.slot).sort(), [1, 2, 3]);
     // a newcomer while the fight goes on: a spectator's place
     const w7 = await h.connect();

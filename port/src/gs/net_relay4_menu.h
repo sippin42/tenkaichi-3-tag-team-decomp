@@ -24,7 +24,9 @@ typedef struct { /* (no pointers: the game's code reads it) */
     int slot;         /* this copy's slot of the meeting point (0 = the lobby's creator, the host), -1 not yet */
     char code[8];     /* the lobby's code */
     unsigned mask, ready, conn; /* the slots present / ready (their addresses known) / connected */
-    char nick[4][48];
+    char nick[8][48];  /* (part randsel: 8 places in a code lobby: 0..3 play, 4..7 watch) */
+    unsigned watch;    /* (part randsel) the places that watch (4..7, and 0 when the host watches) */
+    unsigned playing;  /* (part randsel) the places in the session going on (the others wait in the room) */
     int candsOk;      /* this copy's addresses are known (the host can start) */
     int started;      /* the host asked to start */
     int end;          /* R4END_* */
@@ -62,6 +64,8 @@ int Relay4_MenuReady(void);
 int Relay4_MenuStartLobby(const char *teams, const char *free, unsigned rules, int lv);
 /* (part lobbyfull) The host shows the others its room (free: '-' for a player's place, C, E). */
 void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv);
+/* (part randsel) The host moves a person between places (1..3 play, 4..7 watch). 1 = sent. */
+int Relay4_MenuSeat(int from, int to);
 int Relay4_MenuTestLocal(void); /* (testing) the meeting point local and STUN off */
 int Relay4_MenuTestCode(char *out, int max); /* (part 297, testing) a code to join from BT3_P297_AUTO_CODE / _CODEFILE */
 

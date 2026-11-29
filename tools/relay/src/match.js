@@ -586,13 +586,15 @@ export class Match {
             a.slot = m.to;
             a.ready = false;
             if (b) { b.slot = m.from; b.ready = false; }
-            for (const w of this.sockets()) { // the sockets follow their people
+            const moved = [];
+            for (const w of this.sockets()) { // the sockets follow their people (and are told their new place)
                 const at = this.att(w);
-                if (at.slot === m.from) this.setAtt(w, { ...at, slot: m.to });
-                else if (b && at.slot === m.to) this.setAtt(w, { ...at, slot: m.from });
+                if (at.slot === m.from) { this.setAtt(w, { ...at, slot: m.to }); moved.push([w, m.to]); }
+                else if (b && at.slot === m.to) { this.setAtt(w, { ...at, slot: m.from }); moved.push([w, m.from]); }
             }
             this.lobbyUnready();
             await this.save();
+            for (const [w, k] of moved) this.send(w, { t: "seated", slot: k });
             this.broadcast({ t: "roster", players: this.roster() });
         });
     }
@@ -666,6 +668,10 @@ export class Match {
                     for (const [x, y] of this.pairs()) s.links[linkKey(x, y)] = this.planLink(x, y);
                     await this.save();
                     for (const k of this.slotsIn()) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
+                    if (!s.mm) { // (part randsel) the ones who wait in the room (spectators, a watching host): the fight began
+                        const inS = this.slotsIn(), ro = { t: "roster", players: this.roster() };
+                        for (let k = 0; k < s.players.length; k++) if (s.players[k] && !inS.includes(k)) this.sendSlot(k, ro);
+                    }
                     this.askEarlyCosmetics(s.nextFight); // (C1b) sent after this handler, outside the lock
                 } else {
                     await this.save();

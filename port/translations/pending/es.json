@@ -2736,6 +2736,51 @@
       "original": "Try again (make or join a lobby again).",
       "text": "Volvé a intentarlo (creá o entrá a una sala de nuevo).",
       "note": "in OmLb_EndSay (part randsel)"
+    },
+    "tbo/0f1bc384": {
+      "original": "A fight is going on: the players come back to this room after it.",
+      "text": "Hay una pelea en curso: los jugadores vuelven a esta sala al terminar.",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/e99edb37": {
+      "original": "Fighting",
+      "text": "Peleando",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/84db86ac": {
+      "original": "Watches",
+      "text": "Mira",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/01a31f5e": {
+      "original": "Spectator: free",
+      "text": "Espectador: libre",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/97f5653e": {
+      "original": "You watch this lobby. The leader chooses who plays and who watches.",
+      "text": "Mirás esta sala. El líder elige quién juega y quién mira.",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/27179c6f": {
+      "original": "{UD} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you play or watch. {L1} a person: to play / to watch. {X} Rules / Start the fight (2 players at least, the others ready). {L2} copy the code. {T} leave.",
+      "text": "{UD} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: jugás o mirás. {L1} una persona: a jugar / a mirar. {X} Reglas / Empezar la pelea (2 jugadores como mínimo, los demás listos). {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/5ac7a101": {
+      "original": "You watch: the leader chooses who plays. {S} the lobby's rules. {L2} copy the code. {T} leave.",
+      "text": "Mirás: el líder elige quién juega. {S} las reglas de la sala. {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/d8d1dd40": {
+      "original": "Move a person",
+      "text": "Mover a una persona",
+      "note": "the Lobby's room (part randsel, spectators)"
+    },
+    "tbo/c80f1199": {
+      "original": "No free place there: 4 places play and 4 watch.",
+      "text": "No hay lugar libre ahí: 4 lugares juegan y 4 miran.",
+      "note": "the Lobby's room (part randsel, spectators)"
     }
   }
 }

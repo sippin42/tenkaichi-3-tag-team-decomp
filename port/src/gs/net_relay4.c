@@ -839,7 +839,10 @@ static struct {
     /* lobby */
     int players, readyN, rosterGen;
     unsigned rMask, rReady, rConn; /* (part 297, the menu's list) the roster's slots present / ready / connected */
-    char rNick[4][48];
+    char rNick[8][48];             /* (part randsel: 8 places) */
+    unsigned rWatch, rPlaying;     /* (part randsel) the roster's spectators / the session's players */
+    int seatGen;                   /* (part randsel) "seated": the host moved this player to another place (R.slot) */
+    int relobbyGen;                /* (part randsel) "relobby" heard: the room is a lobby again (the watching host may start again) */
     /* start / punch rounds */
     int started, startGen;
     uint64_t startNs;
@@ -998,10 +1001,10 @@ static const char *err_text(const char *code) {
 /* (part 297) The lobby's list ("players" of welcome / roster: slot, nick, ready, connected, left), under R.m. */
 static void parse_roster(const char *s, const JTok *t, int arr) {
     int i, np = j_len(t, arr);
-    R.rMask = R.rReady = R.rConn = 0;
+    R.rMask = R.rReady = R.rConn = R.rWatch = R.rPlaying = 0;
     for (i = 0; i < np; i++) {
         int e = j_at(t, arr, i), k = (int)j_int(s, t, j_get(s, t, e, "slot"), -1);
-        if (k < 0 || k > 3 || j_bool(s, t, j_get(s, t, e, "left"))) {
+        if (k < 0 || k > 7 || j_bool(s, t, j_get(s, t, e, "left"))) {
             continue;
         }
         R.rMask |= 1u << k;
@@ -1012,6 +1015,16 @@ static void parse_roster(const char *s, const JTok *t, int arr) {
         }
         if (j_get(s, t, e, "connected") < 0 || j_bool(s, t, j_get(s, t, e, "connected"))) {
             R.rConn |= 1u << k;
+        }
+        {   /* (part randsel) role / playing (code lobbies only) */
+            char role[8] = "";
+            j_str(s, t, j_get(s, t, e, "role"), role, sizeof(role));
+            if (strcmp(role, "watch") == 0) {
+                R.rWatch |= 1u << k;
+            }
+            if (j_bool(s, t, j_get(s, t, e, "playing"))) {
+                R.rPlaying |= 1u << k;
+            }
         }
     }
 }
@@ -1097,6 +1110,17 @@ static void on_message(const char *s, int n) {
         }
         fprintf(stderr, "bt3: relay4: welcome: slot %d, nick \"%s\", %d player(s) in the lobby, the meeting point's TURN: %s; control channel %d ms\n", R.slot, R.nick,
                 R.players, j_get(s, t, 0, "turn") >= 0 && t[j_get(s, t, 0, "turn")].type == J_OBJ ? "offered (not used: part D4)" : "none", R.rttMs);
+    } else if (strcmp(type, "seated") == 0) { /* (part randsel) the host moved this player (to play / to watch) */
+        int k = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
+        if (k >= 1 && k <= 7) {
+            R.slot = k;
+            R.seatGen++;
+            fprintf(stderr, "bt3: relay4: the leader moved this player to place %d (%s)\n", k, k >= 4 ? "watching" : "playing");
+        }
+    } else if (strcmp(type, "relobby") == 0) { /* (part randsel) the players are back from their fight: the room again */
+        parse_roster(s, t, j_get(s, t, 0, "players"));
+        R.rosterGen++;
+        R.relobbyGen++;
     } else if (strcmp(type, "roster") == 0) {
         int arr = j_get(s, t, 0, "players"), i, np = j_len(t, arr), nr = 0;
         for (i = 0; i < np; i++) {
@@ -2143,18 +2167,18 @@ static int lobby_layout(const char *cfg) {
     f += 8;
     t += 9;
     for (k = 0; k < 4; k++) {
-        if ((f[k] != 'H' && f[k] != 'C' && f[k] != 'E') || (t[k] != 'A' && t[k] != 'B')) {
+        if ((f[k] != 'H' && f[k] != 'C' && f[k] != 'E' && !(k == 0 && f[k] == 'W')) || (t[k] != 'A' && t[k] != 'B')) {
             return 0;
         }
         fr[k] = f[k];
         tm[k] = t[k];
         humans += f[k] == 'H';
-        if (f[k] != 'E') {
+        if (f[k] != 'E' && f[k] != 'W') { /* (part randsel: W = the host watches, no fighter) */
             n[t[k] == 'B']++;
         }
     }
     fr[4] = tm[4] = '\0';
-    if (fr[0] != 'H' || humans < 2 || humans == 4 || n[0] < 1 || n[0] > 2 || n[1] < 1 || n[1] > 2) {
+    if ((fr[0] != 'H' && fr[0] != 'W') || humans < 2 || humans == 4 || n[0] < 1 || n[0] > 2 || n[1] < 1 || n[1] > 2) {
         return 0; /* (the meeting point's own check: lobbyPlan) */
     }
     {   /* team A (the game's slots 0 / 2) needs a player: the game's slot 0 is the mesh's host (its rollback window) */
@@ -2905,7 +2929,8 @@ static void menu_fail(int kind, const char *word, const char *line) {
 /* the meeting point's error codes after which it closes the connection */
 static int err_fatal(const char *code) {
     return code[0] != '\0' && strcmp(code, "bad_links") != 0 && strcmp(code, "unknown_type") != 0 && strcmp(code, "bad_cfg") != 0 &&
-           strcmp(code, "cfg_host_only") != 0 && strcmp(code, "close_host_only") != 0;
+           strcmp(code, "cfg_host_only") != 0 && strcmp(code, "close_host_only") != 0 &&
+           strcmp(code, "spectator_readonly") != 0 && strcmp(code, "bad_seat") != 0 && strcmp(code, "seat_host_only") != 0; /* (part randsel) */
 }
 
 static int SDLCALL menu_thread(void *arg) {
@@ -2995,7 +3020,10 @@ hello_made:
                 }
             }
         }
-        if (welcomed && !sMenuReadySent && (sMenuStartAsk || (slot != 0 && (!sMenuHold || sMenuReadyAsk)))) { /* (part Lobby: held) */
+        if (R.rPlaying != 0) {
+            t0 = now_ns(); /* (part randsel) the players' fight goes on (this copy waits in the room: a watching host, a spectator) */
+        }
+        if (welcomed && !sMenuReadySent && (sMenuStartAsk || (slot != 0 && slot < 4 && (!sMenuHold || sMenuReadyAsk)))) { /* (part Lobby: held) */
             sMenuReadySent = 1;
             logged = 1;
         }
@@ -3220,9 +3248,31 @@ void Relay4_MenuView(Relay4MenuView *v) {
     v->mask = R.rMask;
     v->ready = R.rReady;
     v->conn = R.rConn;
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 8; k++) {
         SDL_strlcpy(v->nick[k], R.rNick[k], sizeof(v->nick[k]));
     }
+    v->watch = R.rWatch;
+    {   /* (part randsel) moved by the host: this player's ready again from nothing (he says it again where he plays) */
+        static int seatSeen;
+        if (R.seatGen != seatSeen) {
+            seatSeen = R.seatGen;
+            if (!R.started) {
+                sMenuReadySent = 0;
+                sMenuReadyAsk = 0;
+            }
+        }
+    }
+    {   /* (part randsel) a watching host started the players' fight; once they are back, he may start the next one */
+        static int seen;
+        if (R.relobbyGen != seen) {
+            seen = R.relobbyGen;
+            if (!R.started) {
+                sMenuStartAsk = 0;
+                sMenuReadySent = 0;
+            }
+        }
+    }
+    v->playing = R.rPlaying;
     v->candsOk = sMenuCandsOk;
     v->started = sMenuStartAsk;
     {   /* (part lobbyfull) the host's room as the others see it: {"r":"<rules hex>","f":"<4: - a player's place, C, E>",
@@ -3271,7 +3321,8 @@ int Relay4_MenuStartLobby(const char *teams, const char *free, unsigned rules, i
         return 0;
     }
     r_lock();
-    SDL_strlcpy(sMenuFree, free != NULL && strlen(free) == 4 && strcspn(free, "HCE") == 0 && strspn(free, "HCE") == 4 ? free : "", sizeof(sMenuFree));
+    /* (part randsel) free[0] 'W': the host watches */
+    SDL_strlcpy(sMenuFree, free != NULL && strlen(free) == 4 && strchr("HW", free[0]) != NULL && strspn(free + 1, "HCE") == 3 ? free : "", sizeof(sMenuFree));
     if (strcmp(sMenuFree, "HHHH") == 0) {
         sMenuFree[0] = '\0';
     }
@@ -3298,6 +3349,23 @@ void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv
         R.out[R.outN++] = SDL_strdup(msg);
     }
     r_unlock();
+}
+
+/* (part randsel) The host moves a person from place `from` to `to` (1..7: 1..3 play, 4..7 watch; swapping when taken). */
+int Relay4_MenuSeat(int from, int to) {
+    char msg[64];
+    int ok = 0;
+    if (!sMenu || from < 1 || from > 7 || to < 1 || to > 7 || from == to) {
+        return 0;
+    }
+    SDL_snprintf(msg, sizeof(msg), "{\"t\":\"seat\",\"from\":%d,\"to\":%d}", from, to);
+    r_lock();
+    if (R.welcomed && R.slot == 0 && !R.started && !R.closed && R.open && R.outN < 32) {
+        R.out[R.outN++] = SDL_strdup(msg);
+        ok = 1;
+    }
+    r_unlock();
+    return ok;
 }
 
 void Relay4_MenuLeave(void) {
