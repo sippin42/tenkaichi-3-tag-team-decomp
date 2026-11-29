@@ -28,7 +28,7 @@ export const LIMITS = Object.freeze({
     MSG_MAX_BYTES: 8192,          // one incoming message
     MSG_RATE_N: 20,               // at most 20 messages ...
     MSG_RATE_WINDOW_MS: 10_000,   // ... per 10 s per connection
-    SOCKETS_MAX: 8,               // open connections per session (4 players + reconnections / late arrivals)
+    SOCKETS_MAX: 12,              // open connections per session (4 players + 4 spectators + reconnections / late arrivals)
     AUTH_TIMEOUT_MS: 30_000,      // a connection must say hello within 30 s (plus the backend wait)
     BACKEND_WAIT_MS: 90_000,      // how long a hello waits for a sleeping backend (Render free: ~1 min to wake)
     LOBBY_TTL_MS: 15 * 60_000,    // a lobby that never fills is closed after 15 min; its code is free again
@@ -52,7 +52,12 @@ export const LIMITS = Object.freeze({
     SELECT_TIMEOUT_MIN_MS: 40_000,
     // (part randsel) a code lobby's "back to the lobby": each player has this long to come back to the room (the same code)
     RELOBBY_MS: 60_000,
+    // (part randsel, spectators) a code lobby: places 0..3 play (0 = the host), 4..7 watch
+    PLAY_PLACES: 4,
+    ROOM_PLACES: 8,
 });
+// (part randsel) what a spectator may send: only leaving (no chat, no input, nothing the players would carry)
+const WATCH_MSGS = new Set(["leave", "close"]);
 // leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
 export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed", 5: "select_time", 6: "lobby" });
 export const ABORT_REASONS = Object.freeze(["select_timeout", "select_back"]);
@@ -168,7 +173,7 @@ export class Match {
                     v: 1, code, phase: "lobby", createdAt: now, sessionId: newSessionId(),
                     key: hex(randomBytes(16)), sid32: hex(randomBytes(4)), host: null, guests: false,
                     lobbyExpiresAt: now + LIMITS.LOBBY_TTL_MS, sessionExpiresAt: now + LIMITS.SESSION_TTL_MS,
-                    players: [null, null, null, null], links: {}, fight: null, nextFight: 1, turnOnly: false,
+                    players: new Array(LIMITS.ROOM_PLACES).fill(null), links: {}, fight: null, nextFight: 1, turnOnly: false,
                     t0: null, closedReason: null, allGoneAt: null, obNext: null,
                 };
                 await this.save();
@@ -248,6 +253,8 @@ export class Match {
 
         if (m.t === "hello") return this.onHello(ws, m);
         if (!(a.slot >= 0)) return this.fail(ws, "hello_first");
+        if (a.slot >= LIMITS.PLAY_PLACES && !WATCH_MSGS.has(m.t)) return this.send(ws, { t: "error", code: "spectator_readonly", type: m.t.slice(0, 16) });
+        if (m.t === "seat") return this.onSeat(ws, a.slot, m);
         let out;
         switch (m.t) {
             case "ready": out = await this.onReady(ws, a.slot, m); break;
@@ -402,6 +409,12 @@ export class Match {
                 p.awayUntil = null; // (part randsel) back in the room after the fight
                 p.ip = cur.ip || p.ip;
                 p.caps = caps;
+            } else if (!s.mm && s.phase !== "lobby") {
+                // (part randsel) a code lobby whose fight is going on: a newcomer can only watch (a spectator's place)
+                slot = s.players.findIndex((p, k) => p === null && k >= LIMITS.PLAY_PLACES);
+                if (slot < 0) return { err: "full" };
+                s.players[slot] = this.newPlayer(slot, account, cur.ip, caps);
+                if (account.guest) s.guests = true;
             } else {
                 if (s.phase !== "lobby") return { err: "started" };
                 if (!s.mm && s.players[0]?.ready && lobbyPlan(s.host?.cfg)) return { err: "started" }; // (part lobbyfull) the host is starting
@@ -470,7 +483,9 @@ export class Match {
     }
 
     roster() {
-        return this.s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left }));
+        const s = this.s, playing = (k) => s.phase === "started" && this.slotsIn().includes(k);
+        return s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left,
+            ...(s.mm ? {} : { role: p.slot >= LIMITS.PLAY_PLACES || (p.slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.free?.[0] === "W")) ? "watch" : "play", playing: playing(p.slot) }) }));
     }
 
     // (W1) what a matchmaker room tells its copies (in welcome, start and session): fixed by the server, not by slot 0.
@@ -505,7 +520,7 @@ export class Match {
         const s = this.s, h = s?.players[0];
         plan ??= s?.mm ? null : lobbyPlan(s?.host?.cfg);
         if (!plan || !h?.ready || s.phase !== "lobby") return false;
-        if (s.players.every((q, k) => (q !== null) === plan.humans.includes(k))) return false;
+        if (s.players.slice(0, LIMITS.PLAY_PLACES).every((q, k) => (q !== null) === (plan.humans.includes(k) || (k === 0 && plan.free[0] === "W")))) return false;
         h.ready = false;
         this.sendSlot(0, { t: "unready", why: "places" });
         return true;
@@ -537,6 +552,7 @@ export class Match {
         s.links = {};
         s.fight = null;
         s.t0 = null;
+        const inS = this.slotsIn();
         s.humans = null;
         s.allGoneAt = null;
         s.lobbyExpiresAt = now + LIMITS.LOBBY_TTL_MS;
@@ -545,6 +561,7 @@ export class Match {
             const p = s.players[k];
             if (!p) continue;
             if (p.left) { s.players[k] = null; continue; }
+            if (!inS.includes(k)) { p.ready = false; continue; } // (a spectator / the watching host: still in the room)
             p.ready = false;
             p.cand = [];
             if (!p.awayUntil) p.awayUntil = now + LIMITS.RELOBBY_MS; // (still in the session: its leave comes next)
@@ -552,6 +569,32 @@ export class Match {
             p.goneAt = null;
         }
         this.broadcast({ t: "relobby", by, players: this.roster() });
+    }
+
+    // (part randsel) seat {from, to}: the HOST moves a person between the places (0..3 play, 4..7 watch; to an empty place,
+    // or swapping two people), in the lobby only. The host's own place stays 0 (he watches with free[0] = "W").
+    async onSeat(ws, slot, m) {
+        if (slot !== 0) return this.send(ws, { t: "error", code: "seat_host_only" });
+        if (!isInt(m.from, 1, LIMITS.ROOM_PLACES - 1) || !isInt(m.to, 1, LIMITS.ROOM_PLACES - 1) || m.from === m.to) return this.send(ws, { t: "error", code: "bad_seat" });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.mm || s.phase !== "lobby" || s.players.length < LIMITS.ROOM_PLACES || !s.players[m.from]) return this.send(ws, { t: "error", code: "bad_seat" });
+            const a = s.players[m.from], b = s.players[m.to];
+            s.players[m.to] = a;
+            s.players[m.from] = b;
+            a.slot = m.to;
+            a.ready = false;
+            if (b) { b.slot = m.from; b.ready = false; }
+            for (const w of this.sockets()) { // the sockets follow their people
+                const at = this.att(w);
+                if (at.slot === m.from) this.setAtt(w, { ...at, slot: m.to });
+                else if (b && at.slot === m.to) this.setAtt(w, { ...at, slot: m.from });
+            }
+            this.lobbyUnready();
+            await this.save();
+            this.broadcast({ t: "roster", players: this.roster() });
+        });
     }
 
     freeSlot(slot) {
@@ -607,8 +650,8 @@ export class Match {
                 // (part lobbyfull) a code lobby whose host chose free places (cfg.free: CPU / empty): only its humans
                 const plan = s.mm ? null : lobbyPlan(s.host?.cfg);
                 const full = plan ? plan.humans.every((k) => s.players[k] && s.players[k].ready && s.players[k].connected) &&
-                                    s.players.every((q, k) => !q || plan.humans.includes(k))
-                                  : s.players.every((q) => q && q.ready && q.connected);
+                                    s.players.slice(0, LIMITS.PLAY_PLACES).every((q, k) => !q || plan.humans.includes(k) || (k === 0 && plan.free[0] === "W"))
+                                  : s.players.slice(0, LIMITS.PLAY_PLACES).every((q) => q && q.ready && q.connected);
                 if (!full && plan && this.lobbyUnready(plan)) {
                     await this.save();
                     return;
@@ -821,7 +864,7 @@ export class Match {
             const now = this.now(), c = s.cosm ?? { calls: 0, last: 0 };
             // (C1b) the fight's call is not needed when this fight's early manifest went out a moment ago
             if (!early && c.earlyN === n && c.earlyOk && now - c.earlyAt < COSM_LIMITS.EARLY_FRESH_MS) return null;
-            const accounts = s.players.map((p) => p?.accountId ?? null);
+            const accounts = s.players.slice(0, LIMITS.PLAY_PLACES).map((p) => p?.accountId ?? null); // (part randsel: the 4 play places)
             if (!this.reporting() || accounts.some((a) => !a)) return early ? null : { accounts, why: "unavailable" };
             if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return early ? null : { accounts, why: "rate" };
             s.cosm = { ...c, calls: c.calls + 1, last: now, ...(early ? { earlyN: n, earlyAt: now, earlyOk: false } : {}) };
@@ -922,7 +965,8 @@ export class Match {
     }
 
     expectedReporters() {
-        return this.s.players.map((p, k) => (p && p.connected && !p.left ? k : -1)).filter((k) => k >= 0);
+        const inS = this.slotsIn();
+        return this.s.players.map((p, k) => (p && p.connected && !p.left && inS.includes(k) ? k : -1)).filter((k) => k >= 0);
     }
 
     // All copies agree -> the result; otherwise the fight is a "problem" match (no result, no points) and the backend
@@ -1045,6 +1089,12 @@ export class Match {
         const s = this.s, p = s.players[slot];
         if (!p) return;
         if (s.phase === "lobby" && s.mm) return this.closeSession("no_show", { slot }, { dropSlots: [slot] }); // before start: no blame
+        if (!s.mm && s.phase === "started" && !this.slotsIn().includes(slot) && slot !== 0) {
+            // (part randsel) a spectator who leaves during the fight: only out of the room's list; nothing for the players
+            this.freeSlot(slot);
+            this.broadcast({ t: "roster", players: this.roster() });
+            return;
+        }
         if (s.phase === "lobby") {
             if (slot === 0) return this.closeSession("host_left");
             this.freeSlot(slot);
@@ -1098,7 +1148,10 @@ export class Match {
             const p = s.players[a.slot];
             if (!p || !p.connected) return;
             if (this.socketOf(a.slot).some((w) => w !== ws)) return; // already replaced by a reconnection
-            if (p.awayUntil && !s.mm && s.phase === "lobby") { // (part randsel) away between the fight and the room: kept
+            if (!s.mm && s.phase === "started" && a.slot !== 0 && !this.slotsIn().includes(a.slot)) { // (part randsel) a spectator dropped: out
+                this.freeSlot(a.slot);
+                this.broadcast({ t: "roster", players: this.roster() });
+            } else if (p.awayUntil && !s.mm && s.phase === "lobby") { // (part randsel) away between the fight and the room: kept
                 p.connected = false;
             } else if (s.phase === "lobby" && a.slot !== 0 && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
                 this.freeSlot(a.slot);
@@ -1411,12 +1464,13 @@ function validTeamList(list, any = false) {
 // (C and H count, E not) and at least one place that is not a player; else null = the 4 players, as before.
 export function lobbyPlan(cfg) {
     const f = cfg?.free, t = cfg?.teams;
-    if (typeof f !== "string" || !/^[HCE]{4}$/.test(f) || f[0] !== "H" || !/[CE]/.test(f)) return null;
+    // (part randsel) f[0] "W": the host watches (no fighter there, not a player)
+    if (typeof f !== "string" || !/^[HW][HCE]{3}$/.test(f) || !/[CEW]/.test(f)) return null;
     if (typeof t !== "string" || !/^[AB]{4}$/.test(t)) return null;
     const humans = [0, 1, 2, 3].filter((k) => f[k] === "H");
     if (humans.length < 2) return null;
     for (const side of ["A", "B"]) {
-        const n = [0, 1, 2, 3].filter((k) => t[k] === side && f[k] !== "E").length;
+        const n = [0, 1, 2, 3].filter((k) => t[k] === side && f[k] !== "E" && f[k] !== "W").length;
         if (n < 1 || n > 2) return null;
     }
     return { humans, free: f, teams: t };

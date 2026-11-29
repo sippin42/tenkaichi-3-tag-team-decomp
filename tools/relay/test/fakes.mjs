@@ -123,7 +123,7 @@ export function fakeBackend() {
         }
         return res({}, 404);
     };
-    for (let i = 0; i < 6; i++) b.accounts.set(`token-player-${i}-xxxxxxxx`, { accountId: (`a${i}`).padEnd(24, "0").replace(/[^0-9a-f]/g, "a"), nick: `P${i}`, banned: false, dev: false });
+    for (let i = 0; i < 10; i++) b.accounts.set(`token-player-${i}-xxxxxxxx`, { accountId: (`a${i}`).padEnd(24, "0").replace(/[^0-9a-f]/g, "a"), nick: `P${i}`, banned: false, dev: false });
     return b;
 }
 

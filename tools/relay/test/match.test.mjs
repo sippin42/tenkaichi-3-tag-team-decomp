@@ -30,15 +30,17 @@ test("lobby by code: creator = slot 0, then slots in arrival order; welcome carr
     assert.equal(w0.last("roster").players.length, 4);
 });
 
-test("sala llena: a fifth player is refused with 'full'", async () => {
+test("sala llena (part randsel): 4 play + 4 watch; a ninth person is refused with 'full'", async () => {
     const h = setup();
     const ws = [await h.connect(true)];
     await h.hello(ws[0], 0);
-    for (let i = 1; i < 4; i++) { ws.push(await h.connect()); await h.hello(ws[i], i); }
-    const w5 = await h.connect();
-    await h.hello(w5, 4);
-    assert.equal(w5.last("error").code, "full");
-    assert.ok(w5.closed);
+    for (let i = 1; i < 8; i++) { ws.push(await h.connect()); await h.hello(ws[i], i); }
+    assert.equal(ws[4].last("welcome").slot, 4, "the fifth watches");
+    assert.equal(ws[7].last("welcome").players.find((p) => p.slot === 7).role, "watch");
+    const w9 = await h.connect();
+    await h.hello(w9, 8);
+    assert.equal(w9.last("error").code, "full");
+    assert.ok(w9.closed);
 });
 
 test("same game version and same disc fingerprint for the 4: otherwise a clear refusal", async () => {
