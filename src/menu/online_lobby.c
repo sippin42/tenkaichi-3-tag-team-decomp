@@ -69,6 +69,7 @@ static char sLbPopTitle[80] PORT_HOST, sLbPopBody[400] PORT_HOST;
 static f32 sLbTextEnd PORT_HOST;     /* (the list's longest text end, as last drawn: its pills end after it) */
 static Relay4MenuView sLbV PORT_HOST; /* the lobby as this frame sees it */
 static s32 sLbScrUntil PORT_HOST = -1, sLbScrT PORT_HOST;
+static s32 sLbScrL1 PORT_HOST; /* (part randsel, testing) the script's L1 (P) */
 /* (part lobbyfull) the room: each free place's choice (the owner: "se elige por separado": 0 empty, 1 a CPU), the rules (the
    session's configuration word of gs/net.c: bit 0 New mechanics, 1 revive, 2 fusion, 3 CPU assists clashes, 4..5 fusion
    time 30 / 60 / no limit, 6 fusion buffs, 7 1 vs 2 buffs, 8..11 the time 180 / 240 / 360 / 480, never infinite), the
@@ -1110,7 +1111,8 @@ static void OmLb_Start(const Relay4MenuView *v) {
 }
 
 static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
-    u32 pr = pad->gamePressed;
+    u32 pr = pad->gamePressed | (sLbScrL1 ? PADG_L1 : 0u);
+    sLbScrL1 = 0;
     s32 side = Ps_Side(), cur;
     if (pr & PADG_L2) { /* the code onto the system's clipboard */
         if (v->code[0] != 0) {
@@ -1538,6 +1540,20 @@ static s32 OmLb_ScriptOp(char op) {
         sLbRoomDirty = 1;
         return 1;
     }
+    case 'P': /* (part randsel, testing) L1 on the room (the leader moves the person of his cursor) */
+        sLbScrL1 = 1;
+        return 1;
+    case 'N': /* (part randsel, testing) NN: the room's cursor on row N (0..10) */
+        sOmCur[OM_LROOM] = Om_ScrNum() % OM_LB_ROOM_ROWS;
+        return 1;
+    case 'H': /* (part randsel, testing) HN: wait for N people in the room (players and spectators) */
+        sLbScrUntil = 1000 + Om_ScrNum();
+        sLbScrT = 0;
+        return 1;
+    case 'I': /* (part randsel, testing) I1: wait for a fight going on in the room (the ones who wait there), I0: none */
+        sLbScrUntil = 1100 + (Om_ScrNum() != 0);
+        sLbScrT = 0;
+        return 1;
     case 'M': /* (part lobbyfull) MN: the room's rules word (decimal) */
         sLbRules = (u32)Om_ScrNum() & 0xFFFu;
         sLbRoomDirty = 1;
@@ -1578,6 +1594,8 @@ static s32 OmLb_ScriptBusy(void) {
         }
     } else {
         done = u == 1 ? sLbPop != LB_POP_NONE
+             : u >= 1100 ? (sLbV.playing != 0) == (u == 1101)
+             : u >= 1000 ? OmLb_Count(sLbV.mask) >= u - 1000
              : u >= 500 ? sLbBacks >= u - 500
              : u >= 400 ? sOmPage == (u == 400 ? OM_LOBBY : u == 401 ? OM_LKEYS : u == 402 ? OM_LROOM : OM_LGO)
              : u >= 300 ? (u == 309 ? sLbV.phase == -1 : sLbV.phase == u - 300)
@@ -1588,7 +1606,7 @@ static s32 OmLb_ScriptBusy(void) {
         sLbScrUntil = -1;
         return 0;
     }
-    if (++sLbScrT > (u >= 500 ? 2 * OM_LB_SCR_CAP : OM_LB_SCR_CAP)) {
+    if (++sLbScrT > (u >= 500 ? 2 * OM_LB_SCR_CAP : OM_LB_SCR_CAP)) { /* (the 1000s too: 10 minutes) */
         Port_OnlineProfile_TestSay("test script: still waiting (lobby), step", sOmScrAt);
         Port_OnlineProfile_TestSay("test script: the wait was (lobby)", u);
         Port_OnlineProfile_TestEnd(4);
