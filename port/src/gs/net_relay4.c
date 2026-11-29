@@ -4335,3 +4335,18 @@ void Relay4_GameVersion(char *out, size_t size) {
 const char *Relay4_DefaultUrl(void) {
     return RELAY_URL_DEFAULT;
 }
+
+/* (part friends) The nick the meeting point gave slot k of this session (its "start" peers; "" none / not known): the
+   end-of-fight menu's friend request to the partner (src/menu/port_netend.c). Host code only. */
+void Relay4_PeerNick(int k, char *out, int size) {
+    if (out == NULL || size <= 0) {
+        return;
+    }
+    out[0] = 0;
+    if (k < 0 || k > 3 || R.m == NULL) {
+        return;
+    }
+    SDL_LockMutex(R.m);
+    SDL_strlcpy(out, R.pnick[k], (size_t)size);
+    SDL_UnlockMutex(R.m);
+}
