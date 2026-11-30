@@ -55,9 +55,21 @@ export const LIMITS = Object.freeze({
     // (part randsel, spectators) a code lobby: places 0..3 play (0 = the host), 4..7 watch
     PLAY_PLACES: 4,
     ROOM_PLACES: 8,
+    BANS_MAX: 32,                 // (part espect12) people banned from one code lobby (for as long as it exists)
+    // (part espect12) the spectators' feed: ONE copy of the fight (the emitter) sends its confirmed inputs here, the object
+    // hands them out (outgoing messages are not billed). Hard caps so that a modified client cannot inflate the bill:
+    FEED_MSG_MAX_CHARS: 6000,     // one feed message's data (base64): ~4.4 KB of inputs (500 ms of 4 pads, worst case)
+    FEED_RATE_N: 30,              // at most 30 feed messages per 10 s (the game sends 2 a second) ...
+    FEED_RATE_CUT: 90,            // ... and the emitter's socket is closed past 90 (a client that floods)
+    FEED_TOTAL_MAX_CHARS: 32_000_000, // per session (in memory and storage); past it the feed stops (feedOff)
+    FEED_CHUNK_MSGS: 16,          // feed messages per storage row (~8 s; <= 96 KB a row)
+    FEED_BULK_MAX_CHARS: 400_000, // a late spectator's backlog goes in messages of at most this
+    FEED_BACKLOG_GAP_MS: 10_000,  // one backlog per spectator's socket every 10 s at most
 });
 // (part randsel) what a spectator may send: only leaving (no chat, no input, nothing the players would carry)
-const WATCH_MSGS = new Set(["leave", "close"]);
+const WATCH_MSGS = new Set(["leave", "close", "watch", "unwatch"]); // (part espect12: watch / unwatch the fight going on)
+const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const PC_RE = /^[0-9a-f]{32}$/; // (part espect12, the shared contract "pc": the copy's random id, kept in the attachment only)
 // leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
 export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed", 5: "select_time", 6: "lobby" });
 export const ABORT_REASONS = Object.freeze(["select_timeout", "select_back"]);
@@ -240,6 +252,8 @@ export class Match {
     async webSocketMessage(ws, data) {
         const a = this.att(ws);
         const now = this.now();
+        // (part espect12) the emitter's feed has its own caps (it sends 2 a second for the whole session)
+        if (typeof data === "string" && data.startsWith('{"t":"feed",')) return this.onFeed(ws, a, data, now);
         // rate limit per connection
         if (now - (a.w ?? 0) > LIMITS.MSG_RATE_WINDOW_MS) { a.w = now; a.n = 0; }
         a.n = (a.n ?? 0) + 1;
@@ -253,8 +267,14 @@ export class Match {
 
         if (m.t === "hello") return this.onHello(ws, m);
         if (!(a.slot >= 0)) return this.fail(ws, "hello_first");
-        if (a.slot >= LIMITS.PLAY_PLACES && !WATCH_MSGS.has(m.t)) return this.send(ws, { t: "error", code: "spectator_readonly", type: m.t.slice(0, 16) });
+        if (this.s === undefined) await this.load();
+        // (part espect12) the leader may sit in a spectator's place (he watches) and keeps his powers there
+        if (a.slot >= LIMITS.PLAY_PLACES && a.slot !== this.lead() && !WATCH_MSGS.has(m.t)) return this.send(ws, { t: "error", code: "spectator_readonly", type: m.t.slice(0, 16) });
         if (m.t === "seat") return this.onSeat(ws, a.slot, m);
+        if (m.t === "kick") return this.onKick(ws, a.slot, m);
+        if (m.t === "tolobby") return this.onToLobby(ws, a.slot);
+        if (m.t === "watch") return this.onWatch(ws, true);
+        if (m.t === "unwatch") return this.onWatch(ws, false);
         let out;
         switch (m.t) {
             case "ready": out = await this.onReady(ws, a.slot, m); break;
@@ -294,6 +314,7 @@ export class Match {
         const caps = parseCaps(m.caps); // optional (part C1): which new messages this copy understands
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
         const version = String(g.version), fp = String(g.fp).toLowerCase();
+        if (typeof m.pc === "string" && PC_RE.test(m.pc)) { a.pcId = m.pc; this.setAtt(ws, a); } // (contract "pc"; malformed: ignored)
         const guestMode = flag(this.env.DEV_ALLOW_GUESTS);
         await this.load();
         const mm = Boolean(this.s?.mm); // (W1) a matchmaker room: entered with the pass the Hub gave, not with a token
@@ -381,6 +402,7 @@ export class Match {
                 if (version !== s.host.version) return { err: "version_mismatch", extra: { need: s.host.version } };
                 if (fp !== s.host.fp) return { err: "disc_mismatch" };
             }
+            if (!s.mm && (await this.isBanned(account, cur))) return { err: "banned_room" }; // (part espect12)
             let slot = resumeSlot;
             if (mmSlot >= 0) {
                 // the pass is spent here, under the lock: a second hello with it is refused
@@ -420,10 +442,10 @@ export class Match {
                 if (!s.mm && s.players[0]?.ready && lobbyPlan(s.host?.cfg)) return { err: "started" }; // (part lobbyfull) the host is starting
                 slot = s.players.findIndex((p, k) => p === null && k !== this.leaderSeat());
                 if (slot < 0) return { err: "full" };
-                if (slot === 0 && !cur.creator) return { err: "no_lobby" };
+                if (slot === 0 && !cur.creator && !s.host) return { err: "no_lobby" }; // (part espect12: place 0 is free when the leader moved away)
                 s.players[slot] = this.newPlayer(slot, account, cur.ip, caps);
                 if (account.guest) s.guests = true;
-                if (slot === 0) s.host = { version, fp, cfg: null };
+                if (slot === 0 && !s.host) s.host = { version, fp, cfg: null };
             }
             s.allGoneAt = null;
             this.setAtt(ws, { ...cur, slot, helloBusy: false });
@@ -449,6 +471,7 @@ export class Match {
             };
             if (s.mm) welcome.mm = this.mmInfo();
             if (s.room && !s.mm) welcome.room = s.room; // (part lobbyfull)
+            if (!s.mm) welcome.lead = this.lead(); // (part espect12) the leader's place (0..7)
             if (out.reconnect && s.phase === "started") welcome.session = this.sessionFor(out.slot, null);
             this.send(ws, welcome);
             if (out.reconnect && s.phase === "started") this.broadcast({ t: "peer", slot: out.slot, state: "back" }, out.slot);
@@ -483,9 +506,18 @@ export class Match {
     }
 
     roster() {
-        const s = this.s, playing = (k) => s.phase === "started" && this.slotsIn().includes(k);
+        const s = this.s, playing = (k) => s.phase === "started" && this.slotsIn().includes(k), lead = this.lead();
         return s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left,
-            ...(s.mm ? {} : { role: p.slot >= LIMITS.PLAY_PLACES || (p.slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.f?.[0] === "W")) ? "watch" : "play", playing: playing(p.slot) }) }));
+            ...(s.mm ? {} : { role: p.slot >= LIMITS.PLAY_PLACES || (p.slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.f?.[0] === "W")) ? "watch" : "play", playing: playing(p.slot),
+                ...(p.slot === lead ? { lead: true } : {}) }) }));
+    }
+    // (part espect12) the leader's place: 0 (the creator's) until he moves himself (seat); a matchmaker room has none (0)
+    lead() {
+        const k = this.s?.lead;
+        return !this.s || this.s.mm || !isInt(k, 0, LIMITS.ROOM_PLACES - 1) ? 0 : k;
+    }
+    leadWatches() {
+        return this.lead() >= LIMITS.PLAY_PLACES;
     }
 
     // (W1) what a matchmaker room tells its copies (in welcome, start and session): fixed by the server, not by slot 0.
@@ -517,18 +549,18 @@ export class Match {
     // The host started (its "ready") with free places and the places changed since (someone joined one, or a player
     // left): its start is taken back ("unready"); it can start again. true = done.
     lobbyUnready(plan) {
-        const s = this.s, h = s?.players[0];
-        plan ??= s?.mm ? null : lobbyPlan(s?.host?.cfg);
+        const s = this.s, lead = this.lead(), h = s?.players[lead];
+        plan ??= s?.mm ? null : lobbyPlan(s?.host?.cfg, this.leadWatches());
         if (!plan || !h?.ready || s.phase !== "lobby") return false;
         if (s.players.slice(0, LIMITS.PLAY_PLACES).every((q, k) => (q !== null) === (plan.humans.includes(k) || (k === 0 && plan.free[0] === "W")))) return false;
         h.ready = false;
-        this.sendSlot(0, { t: "unready", why: "places" });
+        this.sendSlot(lead, { t: "unready", why: "places" });
         return true;
     }
     // room {room:{...}}: the host's rules and free places, for the others to see before the start (shown only; the
     // session's configuration is the host's cfg of "ready"). Host only, lobby only, at most ROOM_MAX_BYTES.
     async onRoom(ws, slot, m) {
-        if (slot !== 0) return this.send(ws, { t: "error", code: "room_host_only" });
+        if (slot !== this.lead()) return this.send(ws, { t: "error", code: "room_host_only" });
         const r = m.room;
         if (!r || typeof r !== "object" || Array.isArray(r) || canonical(r).length > LIMITS.ROOM_MAX_BYTES) return this.send(ws, { t: "error", code: "bad_room" });
         await this.withLock(async () => {
@@ -537,17 +569,18 @@ export class Match {
             if (!s || s.mm || s.phase !== "lobby") return;
             s.room = r;
             await this.save();
-            this.broadcast({ t: "room", room: r }, 0);
+            this.broadcast({ t: "room", room: r }, slot);
         });
     }
 
     // (part randsel) The code lobby's session is over and the room is a lobby again: same code, players, host's cfg and room
     // message; who had left it (Back to Online Menu, gone) is out; the others are kept RELOBBY_MS to come back (each
     // copy leaves the session with why 6 and says hello again with the same code). The host gone = the room closes.
-    async relobby(by) {
-        const s = this.s, now = this.now();
+    async relobby(by, why) {
+        const s = this.s, now = this.now(), lead = this.lead();
         if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
-        if (s.players[0]?.left || !s.players[0]) return this.closeSession("host_left");
+        if (s.players[lead]?.left || !s.players[lead]) return this.closeSession("host_left");
+        await this.feedEnd(); // (part espect12) the session's feed is deleted
         s.phase = "lobby";
         s.links = {};
         s.fight = null;
@@ -568,24 +601,30 @@ export class Match {
             p.connected = false;
             p.goneAt = null;
         }
-        this.broadcast({ t: "relobby", by, players: this.roster() });
+        // (part espect12) why: "kick" (the leader removed a player of the fight) / "leader" (the watching leader's Everybody
+        // back to the room): the players' copies still in the session leave it (back to the room) when they hear it
+        this.broadcast({ t: "relobby", by, players: this.roster(), ...(why ? { why } : {}) });
     }
 
     // (part randsel) seat {from, to}: the HOST moves a person between the places (0..3 play, 4..7 watch; to an empty place,
     // or swapping two people), in the lobby only. The host's own place stays 0 (he watches with free[0] = "W").
+    // (part espect12) the leader moves himself too (from / to his own place): he may watch from a spectator's place with
+    // the 4 play places taken (the full room, 4 + 4); s.lead follows him. A watching leader keeps his powers.
     async onSeat(ws, slot, m) {
-        if (slot !== 0) return this.send(ws, { t: "error", code: "seat_host_only" });
-        if (!isInt(m.from, 1, LIMITS.ROOM_PLACES - 1) || !isInt(m.to, 1, LIMITS.ROOM_PLACES - 1) || m.from === m.to) return this.send(ws, { t: "error", code: "bad_seat" });
+        if (slot !== this.lead()) return this.send(ws, { t: "error", code: "seat_host_only" });
+        if (!isInt(m.from, 0, LIMITS.ROOM_PLACES - 1) || !isInt(m.to, 0, LIMITS.ROOM_PLACES - 1) || m.from === m.to) return this.send(ws, { t: "error", code: "bad_seat" });
         await this.withLock(async () => {
             await this.load();
             const s = this.s;
             if (!s || s.mm || s.phase !== "lobby" || s.players.length < LIMITS.ROOM_PLACES || !s.players[m.from] || m.to === this.leaderSeat()) return this.send(ws, { t: "error", code: "bad_seat" });
-            const a = s.players[m.from], b = s.players[m.to];
+            const a = s.players[m.from], b = s.players[m.to], lead = this.lead();
             s.players[m.to] = a;
             s.players[m.from] = b;
             a.slot = m.to;
             a.ready = false;
             if (b) { b.slot = m.from; b.ready = false; }
+            if (m.from === lead) s.lead = m.to;
+            else if (m.to === lead) s.lead = m.from;
             const moved = [];
             for (const w of this.sockets()) { // the sockets follow their people (and are told their new place)
                 const at = this.att(w);
@@ -599,6 +638,196 @@ export class Match {
         });
     }
 
+    // (part espect12) kick {slot, ban}: the LEADER removes a person from his code lobby (the owner: Circle in the room, a
+    // window Cancel / Remove / Ban). Removed: he may join again with the code. Banned: his account, his PC (contract "pc")
+    // and his connection (CF-Connecting-IP), as salted hashes, are refused at hello for as long as this lobby exists.
+    // In the room (lobby) or while the players fight (the leader watches, back in the room): a player of the fight going on
+    // removed = the fight ends, everybody back to the room (relobby why "kick"); a spectator removed = the fight goes on.
+    // The one removed is told ("kicked", then his socket closes).
+    async onKick(ws, slot, m) {
+        if (this.s?.mm) return this.send(ws, { t: "error", code: "not_lobby" });
+        if (slot !== this.lead()) return this.send(ws, { t: "error", code: "kick_host_only" });
+        if (!isInt(m.slot, 0, LIMITS.ROOM_PLACES - 1) || m.slot === slot || (m.ban !== undefined && typeof m.ban !== "boolean")) return this.send(ws, { t: "error", code: "bad_kick" });
+        const ban = m.ban === true;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.mm || (s.phase !== "lobby" && s.phase !== "started")) return this.send(ws, { t: "error", code: "bad_kick" });
+            const p = s.players[m.slot];
+            if (!p || p.left) return this.send(ws, { t: "error", code: "bad_kick" });
+            if (ban) {
+                s.banSalt ??= hex(randomBytes(16));
+                s.bans ??= [];
+                const pcIds = new Set(), ips = new Set([p.ip].filter(Boolean));
+                for (const w of this.socketOf(m.slot)) { const at = this.att(w); if (at.pcId) pcIds.add(at.pcId); if (at.ip) ips.add(at.ip); }
+                const rec = { a: p.accountId ?? null, pc: [], ip: [] };
+                for (const v of pcIds) rec.pc.push(await sha256hex(`${s.banSalt}|pc|${v}`));
+                for (const v of ips) rec.ip.push(await sha256hex(`${s.banSalt}|ip|${v}`));
+                s.bans.push(rec);
+                if (s.bans.length > LIMITS.BANS_MAX) s.bans.shift();
+            }
+            const inFight = s.phase === "started" && this.slotsIn().includes(m.slot);
+            for (const w of this.socketOf(m.slot)) {
+                this.send(w, { t: "kicked", ban });
+                this.setAtt(w, { ...this.att(w), slot: -2 });
+                try { w.close(4002, ban ? "banned" : "kicked"); } catch { /* */ }
+            }
+            if (inFight) {
+                p.left = true;
+                p.connected = false;
+                if (s.fight && !s.fight.done) s.fight.leftIn = { ...(s.fight.leftIn ?? {}), [m.slot]: 0 };
+                await this.relobby(slot, "kick");
+            } else {
+                this.freeSlot(m.slot);
+                if (s.phase === "lobby") this.lobbyUnready();
+                this.broadcast({ t: "roster", players: this.roster() });
+            }
+            await this.save();
+            this.send(ws, { t: "kickDone", slot: m.slot, ban });
+        });
+        await this.armAlarm();
+    }
+    // (part espect12) Is this hello one the leader banned? The account, or this copy's pc, or its connection.
+    async isBanned(account, att) {
+        const s = this.s;
+        if (!s?.bans?.length) return false;
+        const pc = att.pcId ? await sha256hex(`${s.banSalt}|pc|${att.pcId}`) : null;
+        // DEV_BAN_IP_OFF=1 (local tests only: every bot comes from 127.0.0.1) leaves the connection out
+        // (only with a local backend or none: production's backend URL is https, there it is always on)
+        const ipOff = flag(this.env.DEV_BAN_IP_OFF) && !(backendBase(this.env) ?? "").startsWith("https://");
+        const ip = att.ip && !ipOff ? await sha256hex(`${s.banSalt}|ip|${att.ip}`) : null;
+        return s.bans.some((b) => (b.a && account?.accountId && b.a === account.accountId) || (pc && b.pc.includes(pc)) || (ip && b.ip.includes(ip)));
+    }
+    // (part espect12) tolobby: the WATCHING leader's "Everybody back to the room" (his own menu while he watches): the fight
+    // ends, the players' copies go back to the room (relobby why "leader"). Code lobbies, the leader only, a fight going on.
+    async onToLobby(ws, slot) {
+        if (this.s?.mm || slot !== this.lead()) return this.send(ws, { t: "error", code: "tolobby_host_only" });
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase !== "started") return;
+            await this.relobby(slot, "leader");
+            await this.save();
+        });
+        await this.armAlarm();
+    }
+
+    // ---------- (part espect12) the spectators' feed (option A of the owner: one copy sends the fight ONCE, the server
+    // hands it out; PROTOCOL.md section 16) ----------
+    // Only in a code lobby, only from the copy "start" named (feed: true), only while its session runs, contiguous blanks,
+    // each message and the session's total capped. Kept in memory and, every FEED_CHUNK_MSGS messages, in one storage row
+    // (fd:<n>), for a spectator who comes later; all of it deleted when the session ends (back to the room or closed).
+    // Never waited for: the emitter does not hear back unless the feed stops (feedOff).
+    feedState() {
+        if (!this.feed) this.feed = { msgs: [], chars: 0, rows: 0, pending: [], lost: false, loaded: false };
+        return this.feed;
+    }
+    async feedLoad() {
+        const f = this.feedState(), s = this.s;
+        if (f.loaded || !s?.feedOn) return f;
+        f.loaded = true;
+        if ((s.feedRows ?? 0) > 0 && f.msgs.length === 0) { // memory lost (the object was evicted): back from the rows
+            const rows = await this.storage.list({ prefix: "fd:" });
+            for (const items of rows.values()) for (const x of items) { f.msgs.push(x); f.chars += x.d.length; }
+            f.rows = rows.size;
+            const next = f.msgs.length ? f.msgs[f.msgs.length - 1].b + f.msgs[f.msgs.length - 1].n : 0;
+            if (next !== s.feedNext) f.lost = true; // (the last messages before the eviction were not in a row yet)
+        }
+        return f;
+    }
+    async onFeed(ws, a, data, now) {
+        if (now - (a.fw ?? 0) > LIMITS.MSG_RATE_WINDOW_MS) { a.fw = now; a.fn = 0; }
+        a.fn = (a.fn ?? 0) + 1;
+        this.setAtt(ws, a);
+        if (a.fn > LIMITS.FEED_RATE_CUT) return this.fail(ws, "rate_limited");
+        if (data.length > LIMITS.MSG_MAX_BYTES) return this.fail(ws, "too_big", { max: LIMITS.MSG_MAX_BYTES });
+        await this.load();
+        const s = this.s;
+        if (!s || s.mm || s.phase !== "started" || !s.feedOn || a.slot !== s.feedSlot) return; // (not the emitter: nothing)
+        if (s.feedStopped) return;
+        let m;
+        try { m = JSON.parse(data); } catch { return; }
+        if (!isInt(m.b, 0, 100_000_000) || !isInt(m.n, 1, 240) || typeof m.d !== "string" || m.d.length > LIMITS.FEED_MSG_MAX_CHARS || !B64_RE.test(m.d) ||
+            (m.c !== undefined && (typeof m.c !== "string" || m.c.length > 512 || !B64_RE.test(m.c)))) return;
+        const f = await this.feedLoad();
+        const stop = (why) => { s.feedStopped = why; this.send(ws, { t: "feedOff", why }); for (const w of this.watchers()) this.send(w, { t: "feedOff", why }); };
+        if (a.fn > LIMITS.FEED_RATE_N) return stop("rate");
+        if (m.b !== (s.feedNext ?? 0)) return stop("gap"); // (the emitter dropped some: the spectators cannot follow on)
+        if (f.chars + m.d.length > LIMITS.FEED_TOTAL_MAX_CHARS) { await this.save(); return stop("total"); }
+        const x = { b: m.b, n: m.n, d: m.d, ...(m.c ? { c: m.c } : {}) };
+        f.msgs.push(x);
+        f.chars += m.d.length;
+        f.pending.push(x);
+        s.feedNext = m.b + m.n;
+        const out = JSON.stringify({ t: "feed", ...x });
+        for (const w of this.watchers()) { try { w.send(out); } catch { /* closed */ } }
+        if (f.pending.length >= LIMITS.FEED_CHUNK_MSGS) {
+            await this.storage.put(`fd:${String(f.rows).padStart(6, "0")}`, f.pending);
+            f.rows++;
+            f.pending = [];
+            s.feedRows = f.rows;
+            await this.save(); // (one row for the chunk, one for the state: every ~8 s)
+        }
+    }
+    watchers() {
+        return this.sockets().filter((w) => this.att(w).watch === true);
+    }
+    // what a spectator needs to compute the fight from its first blank: the session's cfg (the leader's, as in "start"),
+    // which places play, their nicks; then the feed. (C1 cosmetics of the players go to the spectators in part 3.)
+    feedStartMsg() {
+        const s = this.s;
+        return { t: "feedStart", sessionId: s.sessionId, cfg: s.host?.cfg ?? null, humans: this.slotsIn(), emitter: s.feedSlot,
+            nicks: this.slotsIn().map((k) => s.players[k]?.nick ?? null), next: s.feedNext ?? 0 };
+    }
+    // watch / unwatch: a spectator (or the watching leader) follows the fight or stops. A late one gets the backlog first.
+    async onWatch(ws, on) {
+        await this.load();
+        const s = this.s, a = this.att(ws);
+        if (!s || s.mm) return;
+        if (!on) { this.setAtt(ws, { ...a, watch: false }); return; }
+        if (s.phase !== "started" || !s.feedOn || this.slotsIn().includes(a.slot)) return this.send(ws, { t: "feedNone" });
+        if (this.now() - (a.bkAt ?? 0) < LIMITS.FEED_BACKLOG_GAP_MS) return this.send(ws, { t: "feedWait", retryInMs: LIMITS.FEED_BACKLOG_GAP_MS });
+        await this.withLock(async () => {
+            const f = await this.feedLoad();
+            this.setAtt(ws, { ...this.att(ws), watch: true, bkAt: this.now() });
+            this.send(ws, { ...this.feedStartMsg(), lost: f.lost || Boolean(s.feedStopped) });
+            let part = [], chars = 0;
+            for (const x of f.msgs) {
+                if (chars + x.d.length > LIMITS.FEED_BULK_MAX_CHARS && part.length) { this.send(ws, { t: "feedBulk", items: part }); part = []; chars = 0; }
+                part.push(x);
+                chars += x.d.length;
+            }
+            if (part.length) this.send(ws, { t: "feedBulk", items: part });
+        });
+    }
+    // at the session's start: the emitter is the lowest place that plays; the ones waiting in the room follow it at once
+    feedBegin() {
+        const s = this.s;
+        s.feedOn = !s.mm && !flag(this.env.SPECTATE_OFF);
+        s.feedSlot = s.feedOn ? Math.min(...this.slotsIn()) : null;
+        s.feedNext = 0;
+        s.feedRows = 0;
+        s.feedStopped = null;
+        this.feed = undefined;
+        this.feedState().loaded = true;
+    }
+    feedWatchersAtStart() {
+        const s = this.s;
+        if (!s.feedOn) return;
+        const inS = this.slotsIn(), msg = this.feedStartMsg();
+        for (const w of this.sockets()) {
+            const a = this.att(w);
+            if (a.slot >= 0 && !inS.includes(a.slot)) { this.setAtt(w, { ...a, watch: true, bkAt: this.now() }); this.send(w, msg); }
+        }
+    }
+    async feedEnd() {
+        const s = this.s;
+        if (s && (s.feedRows ?? 0) > 0) for (const k of (await this.storage.list({ prefix: "fd:" })).keys()) await this.storage.delete(k);
+        if (s) { s.feedOn = false; s.feedSlot = null; s.feedRows = 0; s.feedNext = 0; s.feedStopped = null; }
+        this.feed = undefined;
+        for (const w of this.watchers()) { this.setAtt(w, { ...this.att(w), watch: false }); this.send(w, { t: "feedEnd" }); }
+    }
+
     // (part randsel) the spectator's place the watching leader is shown in (his room message's w): nobody else takes it
     leaderSeat() {
         const s = this.s, r = s?.room;
@@ -610,7 +839,7 @@ export class Match {
         if (!s.players[slot]) return;
         if (s.mm) s.mm.slots[slot].used = false; // TURN refused at hello: the pass can be used again
         s.players[slot] = null;
-        if (slot === 0) s.host = null;
+        if (slot === this.lead()) s.host = null;
     }
 
     // ---------- ready: candidates ----------
@@ -633,7 +862,7 @@ export class Match {
         if (!cand) return this.send(ws, { t: "error", code: "bad_candidates" });
         let cfg = null;
         if (m.cfg !== undefined) {
-            if (slot !== 0) return this.send(ws, { t: "error", code: "cfg_host_only" });
+            if (slot !== this.lead()) return this.send(ws, { t: "error", code: "cfg_host_only" });
             if (!m.cfg || typeof m.cfg !== "object" || Array.isArray(m.cfg) || canonical(m.cfg).length > LIMITS.CFG_MAX_BYTES) return this.send(ws, { t: "error", code: "bad_cfg" });
             cfg = m.cfg;
         }
@@ -656,11 +885,13 @@ export class Match {
             if (cfg && s.host && !s.mm) s.host.cfg = cfg; // (W1) a matchmaker room's rules are the server's (start.mm)
             if (s.phase === "lobby") {
                 // (part lobbyfull) a code lobby whose host chose free places (cfg.free: CPU / empty): only its humans
-                const plan = s.mm ? null : lobbyPlan(s.host?.cfg);
+                const plan = s.mm ? null : lobbyPlan(s.host?.cfg, this.leadWatches());
+                // (part espect12) a leader who watches from a spectator's place starts it himself (his own ready)
+                const leadOk = !this.leadWatches() || s.players[this.lead()]?.ready === true;
                 const full = plan ? plan.humans.every((k) => s.players[k] && s.players[k].ready && s.players[k].connected) &&
-                                    (plan.free[0] !== "W" || s.players[0]?.ready === true) && // (part randsel) a watching host starts it himself
+                                    (plan.free[0] !== "W" || s.players[0]?.ready === true) && leadOk && // (part randsel) a watching host starts it himself
                                     s.players.slice(0, LIMITS.PLAY_PLACES).every((q, k) => !q || plan.humans.includes(k) || (k === 0 && plan.free[0] === "W"))
-                                  : s.players.slice(0, LIMITS.PLAY_PLACES).every((q) => q && q.ready && q.connected);
+                                  : s.players.slice(0, LIMITS.PLAY_PLACES).every((q) => q && q.ready && q.connected) && leadOk;
                 if (!full && plan && this.lobbyUnready(plan)) {
                     await this.save();
                     return;
@@ -673,11 +904,13 @@ export class Match {
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
                     for (const [x, y] of this.pairs()) s.links[linkKey(x, y)] = this.planLink(x, y);
+                    this.feedBegin(); // (part espect12)
                     await this.save();
                     for (const k of this.slotsIn()) this.sendSlot(k, this.sessionFor(k, s.t0, "start"));
                     if (!s.mm) { // (part randsel) the ones who wait in the room (spectators, a watching host): the fight began
                         const inS = this.slotsIn(), ro = { t: "roster", players: this.roster() };
                         for (let k = 0; k < s.players.length; k++) if (s.players[k] && !inS.includes(k)) this.sendSlot(k, ro);
+                        this.feedWatchersAtStart(); // (part espect12) they follow the select and the fight at once
                     }
                     this.askEarlyCosmetics(s.nextFight); // (C1b) sent after this handler, outside the lock
                 } else {
@@ -726,6 +959,7 @@ export class Match {
         if (s.mm) out.mm = this.mmInfo();
         // (C-T) the frozen awards rules, only to a copy that declared it reads them (the game of today counts JSON tokens)
         if (s.tags && s.players[me]?.caps?.includes(CAPS.TAGS)) out.tags = s.tags;
+        if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0 }; // (part espect12) this copy sends the spectators' feed
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
     }
@@ -1108,14 +1342,14 @@ export class Match {
         const s = this.s, p = s.players[slot];
         if (!p) return;
         if (s.phase === "lobby" && s.mm) return this.closeSession("no_show", { slot }, { dropSlots: [slot] }); // before start: no blame
-        if (!s.mm && s.phase === "started" && !this.slotsIn().includes(slot) && slot !== 0) {
+        if (!s.mm && s.phase === "started" && !this.slotsIn().includes(slot) && slot !== this.lead()) {
             // (part randsel) a spectator who leaves during the fight: only out of the room's list; nothing for the players
             this.freeSlot(slot);
             this.broadcast({ t: "roster", players: this.roster() });
             return;
         }
         if (s.phase === "lobby") {
-            if (slot === 0) return this.closeSession("host_left");
+            if (slot === this.lead()) return this.closeSession("host_left");
             this.freeSlot(slot);
             this.lobbyUnready();
             this.broadcast({ t: "roster", players: this.roster() });
@@ -1167,12 +1401,12 @@ export class Match {
             const p = s.players[a.slot];
             if (!p || !p.connected) return;
             if (this.socketOf(a.slot).some((w) => w !== ws)) return; // already replaced by a reconnection
-            if (!s.mm && s.phase === "started" && a.slot !== 0 && !this.slotsIn().includes(a.slot)) { // (part randsel) a spectator dropped: out
+            if (!s.mm && s.phase === "started" && a.slot !== this.lead() && !this.slotsIn().includes(a.slot)) { // (part randsel) a spectator dropped: out
                 this.freeSlot(a.slot);
                 this.broadcast({ t: "roster", players: this.roster() });
             } else if (p.awayUntil && !s.mm && s.phase === "lobby") { // (part randsel) away between the fight and the room: kept
                 p.connected = false;
-            } else if (s.phase === "lobby" && a.slot !== 0 && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
+            } else if (s.phase === "lobby" && a.slot !== this.lead() && !s.mm) { // (W1) a matchmaker room keeps the slot (the pass is spent)
                 this.freeSlot(a.slot);
                 this.lobbyUnready();
                 this.broadcast({ t: "roster", players: this.roster() });
@@ -1190,7 +1424,7 @@ export class Match {
     async onClose(ws, slot) {
         await this.load();
         if (this.s?.mm) return this.onLeave(ws, slot, {}); // (W1) nobody owns a matchmaker room: "close" = this copy leaves
-        if (slot !== 0) return this.send(ws, { t: "error", code: "close_host_only" });
+        if (slot !== this.lead()) return this.send(ws, { t: "error", code: "close_host_only" });
         await this.withLock(async () => {
             await this.load();
             await this.closeSession("host_closed");
@@ -1285,6 +1519,7 @@ export class Match {
         const outcome = s.mm && !s.mm.told ? this.mmOutcome(reason, info) : null;
         if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
         else if (s.fight && !s.fight.done && this.reporting()) await this.enqueue(`live:${this.matchId(s.fight.n)}:ended`, "/tagteam/ingest/live", { matchId: this.matchId(s.fight.n), state: "ended" });
+        await this.feedEnd(); // (part espect12) the session's feed is deleted
         s.phase = "closed";
         s.closedReason = reason;
         for (const w of this.sockets()) {
@@ -1392,7 +1627,7 @@ export class Match {
             if (s.allGoneAt) d.push(s.allGoneAt + LIMITS.ALL_GONE_MS);
             if (s.fight && !s.fight.done && s.fight.firstResultAt) d.push(s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS);
             for (const w of this.sockets()) { const a = this.att(w); if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy) d.push((a.at ?? 0) + LIMITS.AUTH_TIMEOUT_MS); }
-            if (!s.players[0] && !s.mm) d.push(s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS);
+            if (!s.players[this.lead()] && !s.mm) d.push(s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS);
             if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !s.fight && s.mm.selectBy) d.push(s.mm.selectBy);
         }
         return d.length ? Math.min(...d) : null;
@@ -1423,12 +1658,12 @@ export class Match {
                 }
                 if (now >= s.sessionExpiresAt) await this.closeSession("session_expired");
                 else if (s.phase === "lobby" && now >= s.lobbyExpiresAt) await this.closeSession(s.mm ? "no_show" : "lobby_expired");
-                else if (!s.mm && !s.players[0] && now >= s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS) await this.closeSession("host_missing");
+                else if (!s.mm && !s.players[this.lead()] && /* (part espect12: the leader may sit elsewhere) */  now >= s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS) await this.closeSession("host_missing");
                 else if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !s.fight && s.mm.selectBy && now >= s.mm.selectBy) await this.closeSession("select_stall");
                 else if (s.allGoneAt && now >= s.allGoneAt + LIMITS.ALL_GONE_MS) await this.closeSession("abandoned");
                 else if (!s.mm && s.phase === "lobby" && s.players.some((p) => p && p.awayUntil && now >= p.awayUntil)) {
                     // (part randsel) who did not come back to the room after the fight is out (the host: the room closes)
-                    if (s.players[0]?.awayUntil && now >= s.players[0].awayUntil) await this.closeSession("host_left");
+                    if (s.players[this.lead()]?.awayUntil && now >= s.players[this.lead()].awayUntil) await this.closeSession("host_left");
                     else {
                         for (const p of s.players) if (p && p.awayUntil && now >= p.awayUntil) this.freeSlot(p.slot);
                         this.broadcast({ t: "roster", players: this.roster() });
@@ -1481,10 +1716,11 @@ function validTeamList(list, any = false) {
 // (part lobbyfull) The host's free places in its cfg: "free" = 4 letters, one per slot of the meeting point (H a player, C a
 // CPU, E empty), "teams" its 4 letters A / B. Valid only with slot 0 a player, at least 2 players, each team 1 or 2 fighters
 // (C and H count, E not) and at least one place that is not a player; else null = the 4 players, as before.
-export function lobbyPlan(cfg) {
+// (part espect12) leadWatches: the leader sits in a spectator's place, so place 0 is a place like the others (H, C or E).
+export function lobbyPlan(cfg, leadWatches = false) {
     const f = cfg?.free, t = cfg?.teams;
     // (part randsel) f[0] "W": the host watches (no fighter there, not a player)
-    if (typeof f !== "string" || !/^[HW][HCE]{3}$/.test(f) || !/[CEW]/.test(f)) return null;
+    if (typeof f !== "string" || !(leadWatches ? /^[HCE]{4}$/ : /^[HW][HCE]{3}$/).test(f) || !/[CEW]/.test(f)) return null;
     if (typeof t !== "string" || !/^[AB]{4}$/.test(t)) return null;
     const humans = [0, 1, 2, 3].filter((k) => f[k] === "H");
     if (humans.length < 2) return null;

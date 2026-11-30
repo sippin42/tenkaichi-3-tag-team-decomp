@@ -935,3 +935,51 @@ con el token del jugador): el Hub no guarda amistades. Solo comparte la **presen
 ### Costo (plan gratis)
 Un pedido al backend por `hello` (subpedido del Durable Object) y uno por `friendPing` (solo tras una acción del jugador);
 nada con reloj; los `friendStatus` son mensajes del WebSocket ya abierto (uno por amigo conectado y por cambio).
+
+## 16. Expulsar / banear, el líder en cualquier lugar y el reparto a los espectadores (parte espect12; opcional)
+
+Nada cambia para un juego sin esta parte (sin `kick`, `tolobby`, `watch`, `feed`, `pc`).
+
+### Identidad de la PC (contrato `pc`, REGLAS_AGENTES_INTEG12.md)
+- `hello` (Match y Hub) puede llevar `"pc":"<32 hex>"`: un id al azar de la copia (`<BT3_SAVES o saves>/tagteam_pc.txt`).
+  Mal formado: se ignora. Se guarda SOLO en el attachment (`pcId`); nunca va a otro jugador, a un log ni al backend.
+
+### El líder se sienta en cualquier lugar
+- `s.lead` = el lugar del líder (0 al crear). `seat {from, to}` acepta 0..7 y puede mover al propio líder (a un lugar libre
+  o intercambiando, también con la sala llena 4 + 4); el líder sigue al moverse. `welcome.lead` y la entrada del roster
+  `lead:true` dicen dónde está. Todo lo "solo el host" (`room`, `seat`, `cfg` del `ready`, `close`, `kick`, `tolobby`) es
+  del lugar del líder, no del 0. Con el líder en un lugar de espectador (4..7) él puede mandar esos mensajes; los demás
+  espectadores siguen sin poder (`spectator_readonly`).
+- Con el líder mirando: el lugar 0 es un lugar más (H / C / E en `cfg.free`, `lobbyPlan(cfg, true)`); la sesión arranca
+  solo con el `ready` del líder (y los jugadores listos). `cfg.lobby.ld` = el lugar del líder (las copias saben si juega).
+
+### `kick {slot, ban}` (juego → servidor, solo el líder, sala por código, en la sala o con la pelea en curso)
+- Al echado: `{"t":"kicked","ban":bool}` y se cierra su socket (4002). Al líder: `kickDone`.
+- Expulsado: puede volver a entrar con el código. Baneado: su cuenta, su `pc` y su conexión (`CF-Connecting-IP`), como
+  SHA-256 con una sal de la sala, se rechazan en el `hello` (`error banned_room`) mientras exista la sala (hasta 32).
+  `DEV_BAN_IP_OFF=1` deja afuera la conexión SOLO con un backend local o sin backend (pruebas: todos en 127.0.0.1).
+- Un jugador de la pelea en curso: la pelea se corta, todos a la sala (`relobby` con `why:"kick"`; las copias que
+  siguen en la sesión la dejan al oírlo). Un espectador: la pelea sigue. Errores no fatales: `kick_host_only`, `bad_kick`.
+
+### `tolobby` (el líder que mira: "Todos a la sala")
+- Con la pelea en curso: `relobby` con `why:"leader"`; las copias de la sesión vuelven a la sala. Otro: `tolobby_host_only`.
+
+### El reparto a los espectadores (opción A del dueño)
+- Al empezar la sesión de una sala por código, el lugar más bajo que juega recibe en `start` `"feed":{"next":0}`: esa copia
+  (la emisora) manda, 2 veces por segundo, las entradas CONFIRMADAS de los 4 mandos: `{"t":"feed","b":<primer cuadro>,
+  "n":<cuadros>,"d":"<base64>"}` (formato en `port/src/gs/net.c` `mesh_feed`). Nunca espera respuesta; si no puede
+  encolar, descarta y deja de mandar en esa sesión.
+- El servidor acepta solo: sala por código, sesión en curso, la emisora nombrada, cuadros contiguos, `d` base64 de hasta
+  6000 caracteres, hasta 30 por 10 s (más: `feedOff {why:"rate"}`; más de 90: se cierra el socket), hasta 32 M de
+  caracteres por sesión (`feedOff {why:"total"}`); un hueco = `feedOff {why:"gap"}`. Matchmaker: nunca. `SPECTATE_OFF=1`:
+  nunca.
+- Lo reparte (mensajes salientes, sin costo) a los sockets que miran: los que esperan en la sala al empezar
+  (`feedStart {sessionId, cfg, humans, emitter, nicks, next}` y después cada `feed`), y los que piden `watch` (un
+  espectador / el líder que mira; el que llega tarde recibe `feedStart` + `feedBulk {items}` con toda la historia, uno cada
+  10 s por socket). `unwatch` deja de recibir. Un jugador que pide `watch`: `feedNone`.
+- Historia: en memoria y cada 16 mensajes una fila `fd:<n>` (~8 s); se borra entera al terminar la sesión (vuelta a la
+  sala o cierre: `feedEnd` a los que miran).
+
+### Costo (tarifa oficial vigente al 2026-11-29; cálculo en PARTE_espect12.md)
+- Por hora de pelea: 7.200 mensajes entrantes = 360 pedidos (20:1), ~450 filas escritas, duración ~0,9 GB-s (peor caso sin
+  hibernar: 460,8 GB-s). Igual con 1 o 4 espectadores (lo saliente no se cobra).

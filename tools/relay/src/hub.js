@@ -198,6 +198,7 @@ export class Hub {
         const a = this.att(ws);
         if (a.acc || a.helloBusy) return this.err(ws, "already_hello");
         a.helloBusy = true;
+        if (typeof m.pc === "string" && /^[0-9a-f]{32}$/.test(m.pc)) a.pcId = m.pc; // (part espect12, contract "pc": attachment only)
         this.setAtt(ws, a);
         const g = m.game ?? {};
         if (m.p !== HUB_PROTO) return this.fail(ws, "protocol_mismatch", { need: HUB_PROTO });
