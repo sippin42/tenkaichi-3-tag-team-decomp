@@ -114,6 +114,8 @@ export function fakeBackend() {
             if (st !== 200) return res({ statusCode: st }, st);
             return b.cosm ? res(b.cosm(body)) : res({ statusCode: 404, message: "Cannot POST" }, 404);
         }
+        // (part espect12) the lobby's rank letters: b.mmProfile(body) answers; none = an older backend without the route (404)
+        if (u.pathname === "/tagteam/ingest/mm/profile") return b.mmProfile ? res(b.mmProfile(body)) : res({ statusCode: 404 }, 404);
         if (u.pathname.startsWith("/tagteam/ingest/")) {
             const st = b.ingestFail.length ? b.ingestFail.shift() : 200;
             b.ingest.push({ path: u.pathname, body, status: st });

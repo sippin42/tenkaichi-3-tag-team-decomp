@@ -849,6 +849,7 @@ static struct {
        slot 0); removed / banned by the leader (1 / 2); the room again because the leader removed a fighter or took everybody
        back (the copies still in the session leave it: toLobbyGen) */
     int rLead, kicked, toLobbyGen;
+    char rRank[8]; /* (part espect12) each place's ranked rank letter (Z S A B C D; 0 none: guest, CPU, not ranked yet) */
     char relobbyWhy[12];
     /* (part espect12) this copy sends the spectators' feed of its session (start "feed"); off again on "feedOff" or when
        a message could not be queued (it is never waited for) */
@@ -1034,6 +1035,7 @@ static const char *err_text(const char *code) {
 static void parse_roster(const char *s, const JTok *t, int arr) {
     int i, np = j_len(t, arr);
     R.rMask = R.rReady = R.rConn = R.rWatch = R.rPlaying = 0;
+    memset(R.rRank, 0, sizeof(R.rRank)); /* (part espect12) */
     for (i = 0; i < np; i++) {
         int e = j_at(t, arr, i), k = (int)j_int(s, t, j_get(s, t, e, "slot"), -1);
         if (k < 0 || k > 7 || j_bool(s, t, j_get(s, t, e, "left"))) {
@@ -1056,6 +1058,11 @@ static void parse_roster(const char *s, const JTok *t, int arr) {
             }
             if (j_bool(s, t, j_get(s, t, e, "playing"))) {
                 R.rPlaying |= 1u << k;
+            }
+            {   /* (part espect12) the account's ranked rank letter, when it has one */
+                char rk[4] = "";
+                j_str(s, t, j_get(s, t, e, "rank"), rk, sizeof(rk));
+                R.rRank[k] = rk[0] != '\0' && rk[1] == '\0' && strchr("ZSABCD", rk[0]) != NULL ? rk[0] : 0;
             }
             if (j_bool(s, t, j_get(s, t, e, "lead"))) {
                 R.rLead = k; /* (part espect12) the leader's place (he may sit in a spectator's one) */
@@ -4058,6 +4065,7 @@ void Relay4_MenuView(Relay4MenuView *v) {
     }
     v->watch = R.rWatch;
     v->lead = R.rLead; /* (part espect12) */
+    memcpy(v->rank, R.rRank, sizeof(v->rank));
     {   /* (part randsel) moved by the host: this player's ready again from nothing (he says it again where he plays) */
         static int seatSeen;
         if (R.seatGen != seatSeen) {

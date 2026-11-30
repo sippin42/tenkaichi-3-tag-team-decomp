@@ -230,3 +230,18 @@ test("the leader away from place 0 with place 0 empty: the room is not closed as
     assert.equal(h.m.s.phase, "lobby");
     assert.equal(w[1].last("closed"), undefined);
 });
+
+test("the lobby shows each account's ranked rank letter (backend mm/profile, once per account); none without one", async () => {
+    const h = setup();
+    let calls = 0;
+    h.be.mmProfile = (body) => { calls++; return { accounts: body.accounts.map((id) => ({ accountId: id, ok: true, rank: id.startsWith("a1") ? "B" : null })) }; };
+    const w = await room(h, 3);
+    const r = w[2].last("roster")?.players ?? w[2].last("welcome").players;
+    assert.equal(r.find((p) => p.slot === 1).rank, "B");
+    assert.equal(r.find((p) => p.slot === 0).rank, undefined, "not ranked yet: no letter");
+    assert.equal(calls, 3);
+    const again = await h.connect(false, "203.0.113.21");
+    await h.msg(w[1], { t: "leave", frame: 0, why: 6 });
+    await helloPc(h, again, 1, PC(1));
+    assert.equal(calls, 3, "known: not read again");
+});

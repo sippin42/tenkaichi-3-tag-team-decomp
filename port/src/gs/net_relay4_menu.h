@@ -39,6 +39,7 @@ typedef struct { /* (no pointers: the game's code reads it) */
     unsigned roomRules;
     char roomFree[8], roomTeams[8];
     int lead;          /* (part espect12) the leader's place 0..7 (4..7: he watches from there) */
+    char rank[8];      /* (part espect12) each place's ranked rank letter (Z S A B C D), 0 none (guest, CPU, not ranked yet) */
 } Relay4MenuView;
 /* (part espect12) The leader removes (ban 0) / bans (ban 1) the person at place `slot` (also while the players fight). */
 int Relay4_MenuKick(int slot, int ban);

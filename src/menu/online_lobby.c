@@ -201,6 +201,11 @@ static s32 OmLb_Count(u32 m) {
     return n;
 }
 /* the players here / the players besides the leader who are ready */
+/* (part espect12; the owner: "el rango de los jugadores con cuenta ... a la izquierda de su nombre") a rank letter (the
+   meeting point's roster: the backend's ranked rank, as the profile's) as the ranks' sprite, -1 none (guest, CPU, not ranked yet) */
+static s32 OmLb_RankIdx(char r) {
+    return r == 'Z' ? PS_RANK_Z : r == 'S' ? PS_RANK_S : r == 'A' ? PS_RANK_A : r == 'B' ? PS_RANK_B : r == 'C' ? PS_RANK_C : r == 'D' ? PS_RANK_D : -1;
+}
 /* (part espect12) the leader's place 0..7: he sits in it like anyone (4..7: he watches from there; the meeting point's lead) */
 static s32 OmLb_Lead(const Relay4MenuView *v) {
     return v->lead >= 0 && v->lead <= 7 ? v->lead : 0;
@@ -895,13 +900,17 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
             Om_Bug(x0 + 6.0f, y - 13.0f, x0 + 32.0f, y + 13.0f);
         }
         if (here) {
+            s32 rk = OmLb_RankIdx(v->rank[i]); /* (part espect12; the owner) the ranked rank letter left of the nick */
             Ps_CopyRaw(t, v->nick[i], 200);
             if (i == v->slot) {
                 Ps_Copy(u, "(you)", 60);
                 Ps_Cat(t, " ", 200);
                 Ps_Cat(t, u, 200);
             }
-            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), t, 0.55f, 160.0f, 0);
+            if (rk >= 0) {
+                Ps_Rank(rk, x0 + 45.0f, y, 17.0f, 0x80);
+            }
+            Ps_Text(x0 + 57.0f, Ps_TextTop(y, 0.55f), t, 0.55f, 139.0f, 0); /* (the nicks in one column, with or without a letter) */
         } else { /* (part lobbyfull) a free place: a CPU or empty (the host chooses each one; a player may still join it) */
             Ps_Copy(t, "Free", 200);
             Ps_Cat(t, ": ", 200);
@@ -956,7 +965,14 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
         } else {
             Ps_Copy(t, "Spectator: free", 200);
         }
-        Ps_Text(cx0 + 28.0f, Ps_TextTop(cy, 0.5f), t, 0.5f, cx1 - cx0 - 34.0f, here ? 0 : 4);
+        if (here) { /* (part espect12) the rank letter left of the nick (the nicks in one column) */
+            if (OmLb_RankIdx(v->rank[i]) >= 0) {
+                Ps_Rank(OmLb_RankIdx(v->rank[i]), cx0 + 36.0f, cy, 15.0f, 0x80);
+            }
+            Ps_Text(cx0 + 46.0f, Ps_TextTop(cy, 0.5f), t, 0.5f, cx1 - cx0 - 52.0f, 0);
+        } else {
+            Ps_Text(cx0 + 28.0f, Ps_TextTop(cy, 0.5f), t, 0.5f, cx1 - cx0 - 34.0f, here ? 0 : 4);
+        }
     }
     if (sLbHost) { /* the leader's rows: the teams' way, the rules, and start */
         s32 can = OmLb_StartOk(v) && v->candsOk && !sLbStartAsked;

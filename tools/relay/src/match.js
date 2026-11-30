@@ -17,7 +17,7 @@
 //     fight to /ingest/match (tagsVersion). No table (backend away, none cached) = no "tags" and no tagsVersion.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
-import { backendBase, cosmeticsSession, getStatus, getTags, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, cosmeticsSession, getStatus, getTags, mmProfile, postIngestFull, verifySession } from "./backend.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
@@ -389,6 +389,17 @@ export class Match {
                 if (account.banned) return this.fail(ws, "banned");
             }
         }
+        // (part espect12; the owner: the rank of the players with an account, left of their nick in the Lobby) the ranked rank
+        // letter of the backend (the same as the profile's; null = not ranked yet), read once per account per room
+        let rank = null;
+        if (!mm && account.accountId && !account.guest && backendOn) {
+            await this.load();
+            const known = this.s?.players.find((q) => q && q.accountId === account.accountId && q.rank !== undefined);
+            if (known) rank = known.rank;
+            else {
+                try { const pr = await mmProfile(this.env, [account.accountId], this.fetchFn, 4000); rank = pr.ok ? (pr.byId.get(account.accountId.toLowerCase())?.rank ?? null) : undefined; } catch { rank = undefined; }
+            }
+        }
 
         // 3) slot, version and disc (under the lock: two hellos may interleave while the backend answers)
         const out = await this.withLock(async () => {
@@ -447,6 +458,7 @@ export class Match {
                 if (account.guest) s.guests = true;
                 if (slot === 0 && !s.host) s.host = { version, fp, cfg: null };
             }
+            if (!s.mm && s.players[slot] && rank !== undefined && (rank !== null || s.players[slot].rank === undefined)) s.players[slot].rank = rank; // (part espect12)
             s.allGoneAt = null;
             this.setAtt(ws, { ...cur, slot, helloBusy: false });
             await this.save();
@@ -509,7 +521,7 @@ export class Match {
         const s = this.s, playing = (k) => s.phase === "started" && this.slotsIn().includes(k), lead = this.lead();
         return s.players.filter(Boolean).map((p) => ({ slot: p.slot, nick: p.nick, ready: p.ready, connected: p.connected, left: p.left,
             ...(s.mm ? {} : { role: p.slot >= LIMITS.PLAY_PLACES || (p.slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.f?.[0] === "W")) ? "watch" : "play", playing: playing(p.slot),
-                ...(p.slot === lead ? { lead: true } : {}) }) }));
+                ...(p.slot === lead ? { lead: true } : {}), ...(p.rank ? { rank: p.rank } : {}) }) }));
     }
     // (part espect12) the leader's place: 0 (the creator's) until he moves himself (seat); a matchmaker room has none (0)
     lead() {
