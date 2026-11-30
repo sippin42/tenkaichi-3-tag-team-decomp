@@ -158,7 +158,10 @@ static const s32 kOmIcon[OM_ROWS] = { 3, -3, 2, -8, 7, 5, -2, -9, 8 };
 /* The entries locked without an account (ONLINE_DECISIONS: ranked, shop, friends, inventory, customize; part R6:
    invite too, "sin cuenta (guest) no puede invitar ni recibir": the Hub refuses a guest's invitation; part Lobby: the
    lobby too, its meeting point takes a signed-in account's token). */
-static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 1, 1, 1, 1, 1, 1, 0 };
+/* (part menus12; the owner, 2026-11-29: "lobby y quickmatch, los que no tengan cuenta lo unico que pueden hacer es eso")
+   Quick Match and Lobby are open without an account (a guest-<number> of the Worker); Profile only signs in. */
+static const s32 kOmNeedsAccount[OM_ROWS] = { 0, 1, 0, 1, 1, 1, 1, 1, 0 };
+static s32 sOmHubGuest PORT_HOST; /* (part menus12) the Hub connected as a guest (no account) */
 
 /* The screens' pictures, read from the disc when the menu opens and let go when it closes (the game's heap). */
 static void *sOmWin PORT_HOST, *sOmMain PORT_HOST, *sOmBg PORT_HOST, *sOmBars PORT_HOST, *sOmCursor PORT_HOST;
@@ -767,11 +770,11 @@ static void Om_PopDraw(void) {
     f32 l = Ps_Left();
     if (sOmPop == POP_NEEDLOGIN) {
         Ps_CopyRaw(title, "Sign in first", 80);
-        Ps_Copy(body, "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?", 400);
+        Ps_Copy(body, "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Without one you can play Quick Match and Lobby as a guest. Sign in now, in Profile?", 400);
         Ps_Copy(a, "Sign in", 40);
     } else {
         Ps_CopyRaw(title, "Sign out?", 80);
-        Ps_Copy(body, "To change the account. Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.", 400);
+        Ps_Copy(body, "To change the account. Ranked, Invite, Friends, Customize, Shop and Inventory lock again until you sign in (Quick Match and Lobby stay open, as a guest).", 400);
         Ps_Copy(a, "Sign out", 40);
     }
     Ps_Copy(b, "Cancel", 40);
@@ -1046,7 +1049,7 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     switch (sOmPage) {
     case OM_HUB:
         if (!Om_SignedIn(st) && kOmNeedsAccount[c]) {
-            s = "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.";
+            s = "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile. Without one: Quick Match and Lobby, as a guest.";
             break;
         }
         switch (c) {
@@ -1204,6 +1207,30 @@ static void Om_ProfileInput(Pad *pad, const PortLoginStatus *st) {
    to it), disconnected when signed out and when the menu closes (the Hub keeps a group 20 s for a return). A refusal
    that would only repeat (net_hub.c FAILED) is not tried again until the menu opens again. */
 static void Om_HubKeep(const PortLoginStatus *st) {
+    if (Om_SignedIn(st) && sOmHubAsked && sOmHubGuest) { /* (part menus12) signed in now: the guest's Hub goes, the account's comes */
+        Port_Hub_Disconnect();
+        sOmHubAsked = 0;
+        sOmHubGuest = 0;
+        Port_OnlineProfile_TestSay("hub disconnected (the guest signed in)", 0);
+        return;
+    }
+    if (!Om_SignedIn(st) && sOmHubAsked && !sOmHubGuest) { /* signed out: the account's Hub goes */
+        Port_Hub_Disconnect();
+        sOmHubAsked = 0;
+        Port_OnlineProfile_TestSay("hub disconnected (signed out)", 0);
+        return;
+    }
+    if (!Om_SignedIn(st) && st->state != PORT_LOGIN_CHECKING) { /* (part menus12) a guest: the Hub only for Quick Match */
+        if (!sOmHubAsked && sOmPage >= OM_QUICK && sOmPage <= OM_ROOM && sOmPage != OM_RANKED && sOmPage != OM_RSEARCH) {
+            s32 r = Port_Hub_Connect(NULL, "guest");
+            if (r != 0) {
+                sOmHubAsked = 1;
+                sOmHubGuest = 1;
+                Port_OnlineProfile_TestSay("hub connect asked (guest)", r);
+            }
+        }
+        return;
+    }
     if (Om_SignedIn(st)) {
         if (!sOmHubAsked) {
             s32 r = Port_Hub_Connect(NULL, NULL);
@@ -2224,6 +2251,7 @@ static s32 Om_Run(void) {
     sOmFrames = 0;
     sOmTextEnd = 0.0f;
     sOmHubAsked = 0;
+    sOmHubGuest = 0; /* (part menus12) */
     sOmToastT = 0;
     sOmTyping = 0;
     sMmRoomSt = 0; /* (part R4) */
@@ -2542,6 +2570,7 @@ static s32 Om_Run(void) {
     if (sOmHubAsked) { /* (part R6) presence ends with the menu (the Hub keeps a group 20 s for a return) */
         Port_Hub_Disconnect();
         sOmHubAsked = 0;
+        sOmHubGuest = 0;
     }
     if (sOmView) {
         Port_View4SelEnd(1);

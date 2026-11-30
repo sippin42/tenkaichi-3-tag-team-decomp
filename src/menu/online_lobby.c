@@ -333,7 +333,9 @@ static s32 OmLb_RefusedText(const char *w, char *out) {
     } else if (strcmp(w, "tagteam_off") == 0) {
         Ps_Copy(out, "Online play is turned off right now.", 400);
     } else if (strcmp(w, "guests_disabled") == 0) {
-        Ps_Copy(out, "The online service needs a signed-in account.", 400);
+        Ps_Copy(out, "Playing without an account is turned off right now: sign in with your BTLeague account (Profile).", 400); /* (part menus12) */
+    } else if (strcmp(w, "too_many_guests") == 0) {
+        Ps_Copy(out, "Too many tries without an account from this connection. Wait a while, or sign in (Profile).", 400); /* (part menus12) */
     } else if (strcmp(w, "backend_unavailable") == 0) {
         Ps_Copy(out, "BTLeague's server did not answer. Try again in a minute.", 400);
     } else if (strcmp(w, "rate_limited") == 0 || strcmp(w, "too_many_lobbies") == 0 || strcmp(w, "too_many_connections") == 0) {
@@ -591,7 +593,12 @@ static void OmLb_Leave(void) {
 }
 
 /* The Lobby row of the first page (online_menu.c Om_HubEnter; it needs the account there). */
+static s32 sLbAsAccount PORT_HOST; /* (part menus12) the Lobby was entered signed in (signing out meanwhile leaves it); else a guest */
 static void OmLb_Enter(void) {
+    PortLoginStatus st;
+    Port_Login_Status(&st);
+    sLbAsAccount = st.state == PORT_LOGIN_SIGNED_IN;
+    Relay4_MenuGuest(!sLbAsAccount); /* (part menus12: the meeting point's hello with token "guest") */
     sOmPage = OM_LOBBY;
     Snd_PlaySe(1, 1);
 }
@@ -1277,6 +1284,10 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         }
         return;
     }
+    if ((pr & PADG_L1) && !sLbAsAccount && (!sLbHost || (sLbPick < 0 && sOmCur[OM_LROOM] > 7))) {
+        Snd_PlaySe(1, 7); /* (part menus12) a guest has no friends to invite */
+        return;
+    }
     if ((pr & PADG_L1) && (!sLbHost || (sLbPick < 0 && sOmCur[OM_LROOM] > 7))) {
         /* (part friends) L1: the code to a friend online (a window with them). (integ11) the leader's L1 on a place (0..7)
            is part randsel's "move a person" below; on Teams / Rules / Start it invites a friend */
@@ -1576,7 +1587,7 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
             OmLb_PopOpen(LB_POP_INFO, "Back to the Lobby", "The lobby is not there any more.");
         }
     }
-    if (!Om_SignedIn(st) && sOmPage >= OM_LOBBY && sOmPage <= OM_LROOM) { /* (signed out meanwhile) */
+    if (sLbAsAccount && !Om_SignedIn(st) && sOmPage >= OM_LOBBY && sOmPage <= OM_LROOM) { /* (signed out meanwhile; part menus12: a guest stays) */
         if (sOmPage == OM_LROOM) {
             Relay4_MenuLeave();
         }

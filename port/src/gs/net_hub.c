@@ -195,7 +195,7 @@ static void matched_clear(void) {
 /* The errors after which trying again would only repeat the refusal (the Hub closes after them). */
 static int permanent(const char *code) {
     static const char *const k[] = {"banned", "version_too_old", "maintenance", "tagteam_off", "protocol_mismatch", "guests_disabled",
-                                    "server_not_configured", "bad_message", "too_big", "hello_first"};
+                                    "too_many_guests" /* (part menus12) */, "server_not_configured", "bad_message", "too_big", "hello_first"};
     size_t i;
     for (i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
         if (strcmp(code, k[i]) == 0) {

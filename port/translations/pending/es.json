@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 733,
+  "labels_count": 734,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -1182,11 +1182,6 @@
       "text": "En la sala de la partida:",
       "note": "in OmMm_DrawRoom"
     },
-    "tbo/03d1fc85": {
-      "original": "Sign in first (Profile): searching needs your BTLeague account.",
-      "text": "Primero iniciá sesión (Perfil): para buscar hace falta tu cuenta de BTLeague.",
-      "note": "in OmMm_Search"
-    },
     "tbo/904def5a": {
       "original": "In a group only its leader searches: his search shows here when he starts it.",
       "text": "En un grupo solo busca el líder: su búsqueda aparece acá cuando la empieza.",
@@ -1507,21 +1502,6 @@
       "text": "Listo",
       "note": "a button of the lobby's page"
     },
-    "tbo/7f95814e": {
-      "original": "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?",
-      "text": "Clasificatoria, Sala, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). ¿Iniciar sesión ahora, en Perfil?",
-      "note": "in Om_PopDraw"
-    },
-    "tbo/df1aff79": {
-      "original": "To change the account. Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory lock again until you sign in.",
-      "text": "Para cambiar de cuenta. Clasificatoria, Sala, Invitar, Amigos, Personalizar, Tienda e Inventario se bloquean de nuevo hasta que inicies sesión.",
-      "note": "in Om_PopDraw"
-    },
-    "tbo/a104a55b": {
-      "original": "Ranked, Lobby, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.",
-      "text": "Clasificatoria, Sala, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Iniciá sesión en Perfil.",
-      "note": "in Om_Help"
-    },
     "tbo/0de55895": {
       "original": "Create a lobby and give its code to your friends, or join one with a code: 2 vs 2, 4 players. You choose the teams when you lead it; it gives no points.",
       "text": "Creá una sala y pasales su código a tus amigos, o entrá a una con un código: 2 contra 2, 4 jugadores. Si sos el líder, elegís los equipos; no da puntos.",
@@ -1575,11 +1555,6 @@
     "tbo/ba7c5ced": {
       "original": "Online play is turned off right now.",
       "text": "El juego online está apagado en este momento.",
-      "note": "in OmLb_RefusedText"
-    },
-    "tbo/651be92d": {
-      "original": "The online service needs a signed-in account.",
-      "text": "El servicio online necesita una cuenta con sesión iniciada.",
       "note": "in OmLb_RefusedText"
     },
     "tbo/e6e83704": {
@@ -3671,6 +3646,36 @@
       "original": "- Powers with timing -1 now have timing 0.",
       "text": "- Los poderes con timing -1 ahora tienen timing 0.",
       "note": "ranked Rules, page 3, paragraph 0 (keep the word timing)"
+    },
+    "tbo/d54b5b8b": {
+      "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Without one you can play Quick Match and Lobby as a guest. Sign in now, in Profile?",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Sin cuenta podés jugar Partida rápida y Sala como invitado. ¿Iniciar sesión ahora, en Perfil?",
+      "note": "the online menu's window: a locked row without an account"
+    },
+    "tbo/2c77855d": {
+      "original": "To change the account. Ranked, Invite, Friends, Customize, Shop and Inventory lock again until you sign in (Quick Match and Lobby stay open, as a guest).",
+      "text": "Para cambiar de cuenta. Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario se bloquean hasta que inicies sesión (Partida rápida y Sala siguen abiertas, como invitado).",
+      "note": "the online menu's window: sign out?"
+    },
+    "tbo/040eb8d3": {
+      "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile. Without one: Quick Match and Lobby, as a guest.",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Iniciá sesión en Perfil. Sin cuenta: Partida rápida y Sala, como invitado.",
+      "note": "the online menu's lower box: a locked row"
+    },
+    "tbo/dd6b64b6": {
+      "original": "Sign in first (Profile): ranked needs your BTLeague account.",
+      "text": "Primero iniciá sesión (Perfil): la clasificatoria necesita tu cuenta de BTLeague.",
+      "note": "the online menu's Ranked: a guest"
+    },
+    "tbo/8e6908c9": {
+      "original": "Playing without an account is turned off right now: sign in with your BTLeague account (Profile).",
+      "text": "Jugar sin cuenta está desactivado en este momento: iniciá sesión con tu cuenta de BTLeague (Perfil).",
+      "note": "the online menu's Lobby: the Worker's guests_disabled"
+    },
+    "tbo/2dc87201": {
+      "original": "Too many tries without an account from this connection. Wait a while, or sign in (Profile).",
+      "text": "Demasiados intentos sin cuenta desde esta conexión. Esperá un rato o iniciá sesión (Perfil).",
+      "note": "the online menu's Lobby: the Worker's too_many_guests"
     }
   }
 }

@@ -442,8 +442,8 @@ static void OmMm_DrawRoom(void) {
    with the reason on the page, when it cannot go (nothing is sent then). */
 static s32 OmMm_Search(s32 mode, const PortLoginStatus *st, const PortHubView *v, const PortHubParty *p) {
     s32 ok;
-    if (!Om_SignedIn(st)) {
-        OmMm_Note("Sign in first (Profile): searching needs your BTLeague account.", 4);
+    if (!Om_SignedIn(st) && mode != PORT_HUB_MODE_QUICK) { /* (part menus12: a guest searches Quick Match only) */
+        OmMm_Note("Sign in first (Profile): ranked needs your BTLeague account.", 4);
         return 0;
     }
     if (p->members == 2 && !p->leader) {

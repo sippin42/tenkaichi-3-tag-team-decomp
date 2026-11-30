@@ -3593,6 +3593,10 @@ static volatile int sMenuStop, sMenuAlive, sMenuStartAsk, sMenuReadySent, sMenuC
    says he is ready (Relay4_MenuOpenHeld / Relay4_MenuReady); a lobby opened by Relay4_MenuOpen does not hold it */
 static volatile int sMenuHold, sMenuReadyAsk;
 static int sMenuCreate;
+static int sMenuGuest; /* (part menus12) the lobby without an account: token "guest" */
+void Relay4_MenuGuest(int on) {
+    sMenuGuest = on != 0;
+}
 static char sMenuCode[8];
 static char sMenuCands[600];
 static int sMenuSym = -1;
@@ -3650,6 +3654,8 @@ static int SDLCALL menu_thread(void *arg) {
     /* the player's Tag Team session (gs/net_login.c), renewed if needed; a test copy's BT3_TT_TOKEN */
     if (tt != NULL) {
         SDL_strlcpy(token, tt, sizeof(token));
+    } else if (sMenuGuest) { /* (part menus12) a guest (no sign-in): the Worker gives him a guest-<number> */
+        SDL_strlcpy(token, "guest", sizeof(token));
     } else if (!Port_Login_GetAccessToken(token, sizeof(token), 120000, why, sizeof(why))) {
         menu_fail(R4END_TOKEN, "", why[0] != '\0' ? why : "no Tag Team session");
         goto out;
