@@ -18,7 +18,7 @@ import { backendBase, friendsOf, friendsRelation, getStatus, inviteCheck, mmConf
 import { CAPS, parseCaps } from "./cosmetics.js";
 import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
-import { CODE_ALPHABET, FP_RE, VERSION_RE, cmpVersion, hex, newSessionId, randomBytes, sha256hex } from "./util.js";
+import { CODE_ALPHABET, FP_RE, VERSION_RE, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, newSessionId, randomBytes, sha256hex } from "./util.js";
 
 export const HUB_NAME = "hub:v1";
 export const HUB_PROTO = 1;
@@ -205,7 +205,7 @@ export class Hub {
         if (!FP_RE.test(String(g.fp ?? ""))) return this.fail(ws, "bad_message", { detail: "game.fp" });
         const caps = parseCaps(m.caps);
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
-        const guestMode = flag(this.env.DEV_ALLOW_GUESTS), wantsGuest = m.token === "guest";
+        const guestMode = guestsAllowed(this.env, backendBase(this.env) !== null), wantsGuest = m.token === "guest"; // (part menus12: real guests)
         if (!wantsGuest && (typeof m.token !== "string" || m.token.length < 16 || m.token.length > 4096)) return this.fail(ws, "bad_message", { detail: "token" });
         const deadline = this.now() + HUB_LIMITS.BACKEND_WAIT_MS;
         const backendOn = backendBase(this.env) !== null;
@@ -230,8 +230,11 @@ export class Hub {
         let account;
         if (wantsGuest) {
             if (!guestMode) return this.fail(ws, "guests_disabled");
-            const b = randomBytes(2);
-            account = { accountId: "g" + hex(randomBytes(11)) + "0", nick: `guest-${1000 + ((b[0] << 8) | b[1]) % 9000}`, dev: true, guest: true };
+            // (part menus12) a real guest: the same queue as the accounts (dev false), a per-IP limit, the identity of his PC
+            // (contract "pc"); the test switch without a backend keeps its dev queue as before
+            if (!(await guestGate(this.env, this.att(ws).ip))) return this.fail(ws, "too_many_guests");
+            const gi = await guestIdentity(typeof m.pc === "string" ? m.pc : null);
+            account = { accountId: gi.hubId, nick: gi.nick, dev: !backendOn, guest: true };
         } else {
             for (let attempt = 1; ; attempt++) {
                 const v = await verifySession(this.env, m.token, this.fetchFn);

@@ -377,8 +377,8 @@ test("creating on a code in use answers 409 (the Worker tries another code)", as
     assert.equal(r.status, 409);
 });
 
-test("dev guests: off by default; with DEV_ALLOW_GUESTS=1 and no backend a session runs and reports nothing", async () => {
-    const h = setup();
+test("dev guests: off with GUESTS=0 (part menus12: on by default with a backend, guests.test.mjs); with DEV_ALLOW_GUESTS=1 and no backend a session runs and reports nothing", async () => {
+    const h = setup({ GUESTS: "0" });
     const w = await h.connect(true);
     await h.hello(w, "guest");
     assert.equal(w.last("error").code, "guests_disabled");

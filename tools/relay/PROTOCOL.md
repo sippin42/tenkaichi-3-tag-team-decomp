@@ -59,7 +59,7 @@ Por jugador: `conectado` → (`gone`: se cortó; tiene 60 s para volver) → `ba
 {"t":"hello","p":1,"token":"<token de sesión del Tag Team>","game":{"version":"0.1.0","fp":"<huella del disco, 16-128 hex>"}}
 ```
 - `token`: el token de acceso del jugador (B2). El servidor lo verifica con `POST /tagteam/ingest/verify-session`.
-- Solo pruebas: `"token":"guest"` si el Worker tiene `DEV_ALLOW_GUESTS=1`.
+- Invitados (parte menus12): `"token":"guest"` = un jugador SIN cuenta, en la Lobby por código y en la partida rápida del Hub (sección 16). Antes era solo de pruebas (`DEV_ALLOW_GUESTS=1`).
 - Volver a una sesión sin pasar por el backend: `{"t":"hello","p":1,"resume":"<rejoin de welcome>","game":{...}}`.
 - Volver con el mismo token también sirve: la misma cuenta recupera su slot si ese slot está desconectado.
 - `game.version` (`[0-9A-Za-z._-]{1,32}`) y `game.fp` tienen que ser **iguales a los del creador**.
@@ -935,3 +935,13 @@ con el token del jugador): el Hub no guarda amistades. Solo comparte la **presen
 ### Costo (plan gratis)
 Un pedido al backend por `hello` (subpedido del Durable Object) y uno por `friendPing` (solo tras una acción del jugador);
 nada con reloj; los `friendStatus` son mensajes del WebSocket ya abierto (uno por amigo conectado y por cambio).
+
+## 16. Invitados sin cuenta en la Lobby y la partida rápida (parte menus12)
+
+- Decisión del dueño (2026-11-29): sin cuenta se puede jugar SOLO Lobby y partida rápida; nada de cuenta (ranked, amigos, invitaciones, tienda, perfil, puntos, Zeni).
+- `hello` con `"token":"guest"` (Hub y sala). El Worker lo acepta con un backend real si `GUESTS` no es `"0"` (por defecto `"1"` en wrangler.toml; `"0"` = `guests_disabled` al instante). Sin backend solo con `DEV_ALLOW_GUESTS=1` (pruebas, como antes).
+- Identidad: del `pc` del contrato (32 hex, si viene bien formado): SHA-256 de `tt-guest|<pc>` da su id del Hub (`g` + 22 hex + `0`) y su `guest-<1000..9999>`: la misma PC es el mismo invitado; el `pc` no sale del objeto. Sin `pc` válido: uno al azar.
+- Tope por IP: cada `hello` de invitado (Hub o sala) cuenta en `GATE_LIMITS.guest` (20 por hora por IP; `too_many_guests`, permanente para esa conexión). Las cuentas no cuentan en ese tope.
+- En el Hub: misma cola de partida rápida que las cuentas (no es la cola de desarrollo); `ranked_needs_account`, `friends_need_account`, `invite_needs_account` como antes.
+- Informes: una pelea con algún invitado NO se informa al backend (`/ingest/match` pide cuentas; ni puntos ni estadísticas casual para nadie de esa pelea), igual que las sesiones de invitados de antes.
+- Cosméticos: un solo pedido con las cuentas presentes (1..4); el lugar de un invitado, de una CPU o vacío recibe `none` (traje base) en todas las copias; un invitado recibe los cosméticos de las cuentas como cualquier rival (lo entregado para esa pelea), nada de cuenta. Sin ninguna cuenta: ningún pedido ni mensaje.

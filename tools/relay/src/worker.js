@@ -21,6 +21,8 @@
 //   TAGTEAM_BACKEND_URL               BTLeague backend base URL (a secret too, so it is not in the repository)
 // Variables (wrangler.toml [vars]):
 //   DEV_ALLOW_GUESTS                  "1" = accept token "guest" (test without backend); default "0"
+//   GUESTS                            (part menus12) "1" = players without an account in the Lobby and Quick Match (token
+//                                     "guest", with a real backend; GATE_LIMITS.guest per IP); "0" = off ("guests_disabled")
 //   FORCE_TURN_ONLY                   "1" = every link relayed whatever the backend says; default "0"
 //   LIVE_ROUTE_MIXED                  "1" = send route "mixed" to /ingest/live (the real backend accepts it: "1")
 //   DEV_LOBBY_RANKED                  "1" = (tests, part C1) lobby fights reported as ranked; only with a local http backend
@@ -37,6 +39,7 @@ export const GATE_LIMITS = Object.freeze({
     create: { n: 6, windowMs: 60 * 60_000 },  // lobbies created per IP per hour
     join: { n: 40, windowMs: 10 * 60_000 },   // connections per IP per 10 min (joins, rejoins)
     hub: { n: 30, windowMs: 10 * 60_000 },    // (W1) matchmaker connections per IP per 10 min
+    guest: { n: 20, windowMs: 60 * 60_000 },  // (part menus12) guest hellos (Hub + lobbies) per IP per hour
 });
 export const MM_ID_RE = /^[0-9a-f]{32}$/;
 

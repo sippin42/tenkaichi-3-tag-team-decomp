@@ -21,7 +21,7 @@ import { backendBase, cosmeticsSession, getStatus, getTags, postIngestFull, veri
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
-import { FP_RE, VERSION_RE, canonical, cmpVersion, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
+import { FP_RE, VERSION_RE, canonical, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
 
 export const PROTO = 1;
 export const LIMITS = Object.freeze({
@@ -294,7 +294,7 @@ export class Match {
         const caps = parseCaps(m.caps); // optional (part C1): which new messages this copy understands
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
         const version = String(g.version), fp = String(g.fp).toLowerCase();
-        const guestMode = flag(this.env.DEV_ALLOW_GUESTS);
+        const guestMode = guestsAllowed(this.env, backendBase(this.env) !== null); // (part menus12: real guests)
         await this.load();
         const mm = Boolean(this.s?.mm); // (W1) a matchmaker room: entered with the pass the Hub gave, not with a token
         const wantsGuest = !mm && m.token === "guest";
@@ -352,8 +352,11 @@ export class Match {
         if (!account) {
             if (wantsGuest) {
                 if (!guestMode) return this.fail(ws, "guests_disabled");
-                const b = randomBytes(2);
-                account = { accountId: null, nick: `guest-${1000 + ((b[0] << 8) | b[1]) % 9000}`, dev: true, guest: true };
+                // (part menus12) a real guest in a code lobby: a per-IP limit, his PC's guest-<number> (contract "pc"); no
+                // account: nothing of his goes to the backend
+                if (!(await guestGate(this.env, this.att(ws).ip))) return this.fail(ws, "too_many_guests");
+                const gi = await guestIdentity(typeof m.pc === "string" ? m.pc : null);
+                account = { accountId: null, nick: gi.nick, dev: true, guest: true };
             } else {
                 if (typeof m.token !== "string") return this.fail(ws, "bad_session");
                 for (let attempt = 1; ; attempt++) {
@@ -868,7 +871,7 @@ export class Match {
         const plan = await this.withLock(async () => {
             await this.load();
             const s = this.s;
-            if (!s || s.phase !== "started" || s.guests) return null;
+            if (!s || s.phase !== "started") return null; // (part menus12: a session with guests too: the accounts' cosmetics)
             if (early) {
                 // (C1b) before fight n's selection closes: no fight running, n the next one (and within a ranked room's cap)
                 if (s.nextFight !== n || (s.fight && !s.fight.done) || (s.mm?.mode === "ranked" && n > s.mm.maxFights)) return null;
@@ -878,21 +881,25 @@ export class Match {
             // (C1b) the fight's call is not needed when this fight's early manifest went out a moment ago
             if (!early && c.earlyN === n && c.earlyOk && now - c.earlyAt < COSM_LIMITS.EARLY_FRESH_MS) return null;
             const accounts = s.players.slice(0, LIMITS.PLAY_PLACES).map((p) => p?.accountId ?? null); // (part randsel: the 4 play places)
-            if (!this.reporting() || accounts.some((a) => !a)) return early ? null : { accounts, why: "unavailable" };
+            // (part menus12; the owner: "cada jugador con cuenta muestra sus skins y accesorios; las CPU y los invitados salen
+            // con traje base; un lugar vacio no tiene luchador") only the accounts present are asked for (the backend takes
+            // 1..4); a place without an account (a guest, a CPU, an empty place) gets "none" = its base costume
+            const present = [...new Set(accounts.filter(Boolean).map((a) => String(a).toLowerCase()))];
+            if (backendBase(this.env) === null || !present.length) return null; // (nobody to show: nothing sent, every copy keeps the base costumes, as a guests-only session always did)
             if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return early ? null : { accounts, why: "rate" };
             s.cosm = { ...c, calls: c.calls + 1, last: now, ...(early ? { earlyN: n, earlyAt: now, earlyOk: false } : {}) };
             await this.save();
             // the slot's character: this fight's, or (early) the last fight's, a first guess of what it will pick again
             const pl = early ? s.lastFightPlayers ?? null : s.fight.players;
             const chosen = [0, 1, 2, 3].map((k) => pl?.find((p) => p.slot === k)?.character ?? null);
-            return { accounts, chosen, prevLast: c.last };
+            return { accounts, present, chosen, prevLast: c.last };
         });
         if (!plan) return;
         let answer = null;
         if (!plan.why) {
             // no "characters" filter: each form (transformation, fusion) is another character id with its own model, and
             // neither the Worker nor the contract knows a character's forms; the character of this fight goes first
-            const r = await cosmeticsSession(this.env, { accountIds: plan.accounts, sessionId: this.matchId(n) }, this.fetchFn, this.sleep, 2, this.env.__testCosmTimeoutMs);
+            const r = await cosmeticsSession(this.env, { accountIds: plan.present, sessionId: this.matchId(n) }, this.fetchFn, this.sleep, 2, this.env.__testCosmTimeoutMs);
             if (r.ok) answer = r.json;
             else plan.why = "unavailable";
         }
@@ -912,7 +919,7 @@ export class Match {
                 s.cosm = { ...(s.cosm ?? {}), earlyOk: true };
                 await this.save();
             }
-            const per = answer ? readSession(answer, plan.accounts) : null;
+            const per = answer ? readSession(answer, plan.present) : null;
             const expiresAt = answer ? expiresOf(answer) : null;
             answer = null;
             const entries = plan.accounts.map((a, k) => {
