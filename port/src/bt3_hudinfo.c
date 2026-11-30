@@ -75,6 +75,7 @@ extern float gPortHudQuadS, gPortHudQuadOx, gPortHudQuadOy;
 #define NAME_BASE 63.0f
 #define NAME_CAP 9.0f
 #define NAME_MINI_CAP 15.0f /* (in the mini panel's own units: 45 % of it on screen, ~6.8 frame units) */
+#define NAME_MINI_DROP 8.0f /* (part espect12h, the owner: the partner's name sat on the mini panel's ki bars: this much lower, in its units) */
 #define NAME_MAX_W 120.0f
 #define SCORE_BASE 50.5f    /* under the timer's box (y 12..36) */
 #define SCORE_CAP 10.0f
@@ -234,7 +235,11 @@ void Bt3HudInfo_SetMini(int on) {
 /* The widescreen placement of a piece anchored at frame x `at` (0 left, 256 middle, 512 right): what hud_a.c
    Hud_PortMarker2D sends for the HUD's own pieces (without its memory of the last placement: nothing of the game's). */
 static int place_marker(float at) {
-    if (gPortHudQuadPass) {
+    /* (part espect12h, the owner: with HUD Style "In the middle, as in 4:3" the names were under the HUD) a quadrant pass that
+       fills the whole screen (a session of 4's own view, a match setup's only view) sends the plain markers, as the HUD's own
+       pieces do there since part espect12b (hud_a.c Hud_PortMarker2D): the player's HUD style moves the names with the panels.
+       The partner mini HUD (a smaller pass) keeps its edge markers: always at the edges, whatever the style. */
+    if (gPortHudQuadPass && !(gPortHudQuadS == 1.0f && gPortHudQuadOx == 0.0f && gPortHudQuadOy == 0.0f)) {
         int x16 = (int)((gPortHudQuadOx + gPortHudQuadS * at) * 16.0f);
         return (int)(0x51000000u | (unsigned)((x16 + 0x10000) & 0x1FFFF));
     }
@@ -278,7 +283,7 @@ static void queue(const char *text, float x, float base, float cap, float maxw, 
    slid `away` (0 on screen .. 1 gone). Its name goes under its health bar, through the panel's own transform. */
 void Bt3HudInfo_Gauge(int place, int f, float away) {
     const char *name = name_of(f);
-    float s, ox, oy, hx, cap;
+    float s, ox, oy, hx, cap, base;
     int alpha;
     if (name[0] == '\0' || away >= 1.0f) {
         return;
@@ -286,14 +291,15 @@ void Bt3HudInfo_Gauge(int place, int f, float away) {
     hud_xf(&s, &ox, &oy);
     alpha = (int)(128.0f * (1.0f - (away < 0.0f ? 0.0f : away)));
     cap = sMini ? NAME_MINI_CAP : NAME_CAP;
+    base = sMini ? NAME_BASE + NAME_MINI_DROP : NAME_BASE;
     /* the panel slides up / out by (-256, -224) x away in its own units (hud_b.c HudGauge_UpdateRoot / UpdatePanel);
        the right panel is the left one mirrored about the frame's middle (x' = 511 - x) */
     hx = (Bt3TagTeam_Enabled() ? NAME_X : NAME_X_TEAM) - 256.0f * away; /* (without Tag Team the team panel may be under the gauges) */
     if (place == 0) {
-        queue(name, ox + s * hx, oy + s * (NAME_BASE - 224.0f * away), s * cap, s * NAME_MAX_W, 0, NAME_TOP, NAME_BOTTOM, NAME_EDGE, alpha,
+        queue(name, ox + s * hx, oy + s * (base - 224.0f * away), s * cap, s * NAME_MAX_W, 0, NAME_TOP, NAME_BOTTOM, NAME_EDGE, alpha,
               place_marker(0.0f));
     } else {
-        queue(name, ox + s * (511.0f - hx), oy + s * (NAME_BASE - 224.0f * away), s * cap, s * NAME_MAX_W, 2, NAME_TOP, NAME_BOTTOM, NAME_EDGE,
+        queue(name, ox + s * (511.0f - hx), oy + s * (base - 224.0f * away), s * cap, s * NAME_MAX_W, 2, NAME_TOP, NAME_BOTTOM, NAME_EDGE,
               alpha, place_marker(512.0f));
     }
     if (sTrace) { /* what each place shows, on each change (the target's name follows a target switch) */
