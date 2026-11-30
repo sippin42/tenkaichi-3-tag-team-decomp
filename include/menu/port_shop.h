@@ -17,7 +17,10 @@ void PortShop_Title(char *out);               /* the page's title, 40 bytes */
 void PortShop_Help(char *out);                /* the lower box's line, 400 bytes */
 s32 PortShop_Model(s32 fav, s32 *chara, s32 *look); /* 1 = the model shows (chara, look) on this page */
 void PortShop_ScriptCursor(s32 n);            /* (testing) the page's cursor */
-void PortShop_Frame(s32 onStore);             /* (part G3) once a frame: the menu model's pieces on / off */
+/* (part G3) once a frame: the menu model's pieces on / off. (part menus12) Off the store, chara >= 0 = the model shown (the
+   favourite, or Profile's drafts) in `costume` (0..3): it wears what is SAVED for it (skin and accessories); returns the
+   look the viewer must show (the skin's look once its file is checked), else `look` as it came. */
+s32 PortShop_Frame(s32 onStore, s32 chara, s32 look);
 s32 PortShop_ScriptState(void);               /* (testing) page * 16 + pop, for the test's log */
 
 /* the online menu's drawing pieces (src/menu/online_menu.c), so these pages look the same */

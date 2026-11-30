@@ -665,6 +665,57 @@ static void tbo_ranks_override(uint32_t *px, uint32_t w, uint32_t h) {
     }
 }
 
+/* (part menus12, the owner: the top 3's pills "tienen que quedar como la parte izquierda y la de arriba") The disc's
+   Ultimate Training pills (gold, grey: the online menu's medal bars, online_rank.c OmRk_MedalPill) are 326 x 64 texels
+   drawn about 0.4 of that size: a game texture has no smaller copies, so the drawing skipped texels and the rim came out
+   jagged, differently at each end (round at the left, cut at the right and the bottom). When the game decodes one of
+   them, a copy of its 336 x 72 corner becomes a picture of ours with its smaller copies (tbo_upload), drawn by the menu
+   as TBO_MEDAL_GOLD / GREY: smooth at any size. Nothing of it is a file: it is read from the player's disc each run.
+   Recognised exactly: 512 x 128, its texels only in 3..326 x 2..65 (row 34 and column 160 end there, the rest clear),
+   gold / grey by its middle texel. */
+static GsTex sMedalTex[2];
+
+static void medal_capture(const uint32_t *px, uint32_t tw, uint32_t th) {
+    uint32_t x, y, first = 9999, last = 0, top = 9999, bottom = 0, c, r, g, b, *copy;
+    int kind;
+    if (tw != 512 || th != 128 || (sMedalTex[0] != 0 && sMedalTex[1] != 0)) {
+        return;
+    }
+    for (x = 0; x < 512; x++) {
+        if ((px[34 * 512 + x] >> 24) != 0) {
+            first = x < first ? x : first;
+            last = x;
+        }
+    }
+    for (y = 0; y < 128; y++) {
+        if ((px[y * 512 + 160] >> 24) != 0) {
+            top = y < top ? y : top;
+            bottom = y;
+        }
+    }
+    if (first != 3 || last != 326 || top != 2 || bottom != 65 || (px[100 * 512 + 100] >> 24) != 0 || (px[34 * 512 + 400] >> 24) != 0) {
+        return;
+    }
+    c = px[34 * 512 + 160];
+    r = c & 0xFF;
+    g = (c >> 8) & 0xFF;
+    b = (c >> 16) & 0xFF;
+    kind = r > b + 60 ? 0 : (r + 24 > g && g + 24 > r && g + 24 > b && b + 24 > g) ? 1 : -1;
+    if (kind < 0 || sMedalTex[kind] != 0 || sBackend->texSlotsLeft() < 12 || (copy = malloc(336 * 72 * 4)) == NULL) {
+        return;
+    }
+    for (y = 0; y < 72; y++) {
+        memcpy(copy + y * 336, px + y * 512, 336 * 4);
+    }
+    sMedalTex[kind] = tbo_upload(copy, 336, 72); /* (it keeps `copy` and its smaller copies: the upload owns them, as tbo_texture's) */
+    fprintf(stderr, "bt3: artwork: the %s pill copied from the disc (336x72, with its smaller copies)\n", kind == 0 ? "gold" : "grey");
+}
+
+/* (game side) 1 = the medal pill (0 gold, 1 grey) can be drawn as TBO_MEDAL_GOLD / GREY */
+int Port_MedalReady(int grey) {
+    return sMedalTex[grey != 0] != 0;
+}
+
 static GsTex tbo_texture(uint32_t id) {
     char path[1024] = {0};
     SDL_Surface *png = NULL, *rgba = NULL;
@@ -685,6 +736,10 @@ static GsTex tbo_texture(uint32_t id) {
     }
     if (id >= TBO_ART_COUNT && !languageArt) {
         return gsWhite;
+    }
+    if (id == TBO_MEDAL_GOLD || id == TBO_MEDAL_GREY) { /* (part menus12) no file: the copy from the disc (medal_capture) */
+        GsTex m = sMedalTex[id == TBO_MEDAL_GREY];
+        return m != 0 ? m : gsWhite;
     }
     cached = languageArt ? &sLangTex[id - TBO_LANG_BG] : &sTboTex[id];
     missing = languageArt ? &sLangMissing[id - TBO_LANG_BG] : &sTboMissing[id];
@@ -1101,6 +1156,9 @@ static GsTex texture_get(int ctx) {
     }
     if (px != NULL && !replaced && bits <= 8) {
         MenuLabels_ArtSwap((unsigned char *)px, (int)tw, (int)th); /* the European picture, in the chosen language */
+    }
+    if (px != NULL && !replaced) {
+        medal_capture(px, tw, th); /* (part menus12) the medal pills, copied with smaller copies */
     }
     if (px != NULL) {
         MenuText_NewTexture(); /* (its label hash is worked out once, for this check and MenuText_Render below) */

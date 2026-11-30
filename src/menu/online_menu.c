@@ -2434,7 +2434,6 @@ static s32 Om_Run(void) {
         mate = Port_OnlineProfile_MateFav(!guest && sOmHubAsked && hp.members == 2 ? hp.mateNick : "");
         mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
         look = 0;
-        PortShop_Frame(sOmPage == OM_STORE); /* (part G3) the shop's pieces on the model only on Customize / the item view */
         if (sOmPage == OM_STORE) { /* (parts G1-G3) Customize / the view: the character being dressed, its costume */
             s32 c2 = -1, l2 = 0;
             if (PortShop_Model(fav, &c2, &l2) && c2 >= 0) {
@@ -2452,6 +2451,8 @@ static s32 Om_Run(void) {
                 look = l3;
                 favMap = m3;
             }
+            /* (part G3) the shop's pieces on Customize / the item view; (part menus12) elsewhere what is saved for the model shown */
+            look = PortShop_Frame(sOmPage == OM_STORE, sOmPage == OM_STORE ? -1 : fav, look);
             Om_ViewFrame(pad, fav, look, favMap, mate, sOmPage == OM_HUB);
         }
         model = sOmView && fav >= 0 && (sOmPage == OM_HUB || (sOmPage == OM_PROFILE && !guest) || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */

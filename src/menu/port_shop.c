@@ -1525,13 +1525,33 @@ s32 PortShop_Model(s32 fav, s32 *chara, s32 *look) {
 
 /* (part G3) once a frame: on Customize and the item view the menu model (the viewer's place 1) wears the shop's pieces;
    anywhere else nothing of the shop is on any model */
-void PortShop_Frame(s32 onStore) {
+s32 PortShop_Frame(s32 onStore, s32 chara, s32 look) {
     if (onStore && (sPg == PS_CUST || sPg == PS_VIEW)) {
         Bt3Acc_MenuObject(Port_View4SelObjId(1));
-    } else {
-        Bt3Acc_MenuObject(-1);
-        PortShop_WearOff();
+        return look;
     }
+    if (chara >= 0 && chara < PSHOP_CHARAS) {
+        /* (part menus12, the owner: "deberían verse en el menu siempre si es que están así guardados") the saved skin and
+           accessories of the model shown, on every page that shows it (the lists asked once: PortShop_Want does not repeat) */
+        s32 acc[PSHOP_PARTS], skin, p, any, cos = look & 3, wl;
+        PortShop_Want(6, 0);
+        skin = PortShop_CustServer(chara, cos, 0);
+        any = skin >= 0;
+        for (p = 0; p < PSHOP_PARTS; p++) {
+            acc[p] = PortShop_CustServer(chara, cos, 1 + p);
+            any |= acc[p] >= 0;
+        }
+        if (any) {
+            s32 pct = 0;
+            PortShop_Wear(chara, cos, skin, (const int *)acc, 0, (int *)&pct);
+            Bt3Acc_MenuObject(Port_View4SelObjId(1));
+            wl = PortShop_ViewLook(chara, cos);
+            return wl >= 8 ? wl : look; /* (a skin once checked; else the costume, with its battle-damaged version) */
+        }
+    }
+    Bt3Acc_MenuObject(-1);
+    PortShop_WearOff();
+    return look;
 }
 
 void PortShop_ScriptCursor(s32 n) {

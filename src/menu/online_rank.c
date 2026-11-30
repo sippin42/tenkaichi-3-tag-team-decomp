@@ -30,24 +30,35 @@ static s32 sRkFirst PORT_HOST = -1; /* your top: the first row shown (-1: around
 static s32 sRkRules PORT_HOST;  /* the rules' page */
 static s32 sRkTop10 PORT_HOST = -1; /* the Top 10 shown (1) / hidden (0); -1 not read yet */
 
-/* The top 3's pills (the mock's P257_MedalPill: Ultimate Training's entries 7 / 4, gold, silver, bronze tints) */
+/* The top 3's pills (the mock's P257_MedalPill: Ultimate Training's entries 7 / 4, gold, silver, bronze tints).
+   (part menus12, the owner twice: "cortes rectos en la parte de abajo y derecha ... tienen que quedar como la parte
+   izquierda y la de arriba") The picture is whole and round (its texels 3..326 x 2..65), but it is drawn at about 0.4 of
+   its size and a game texture has no smaller copies: the drawing skipped texels and the rim came out jagged, round at the
+   left and cut straight at the right and the bottom (measured on the screen; mirrored halves and whole-unit edges did not
+   help). Now the copy gs_draw.c makes of it when the game decodes it (TBO_MEDAL_GOLD / GREY, with its smaller copies) is
+   drawn instead, at the page's exact positions: the same picture, smooth all round. Until that copy exists (the first
+   frame) the game's texture is drawn as before, which is what makes the game decode it. */
+extern int Port_MedalReady(int grey); /* port/src/gs/gs_draw.c */
 static void OmRk_MedalPill(f32 x0, f32 x1, f32 y, f32 half, s32 medal) {
     f32 cap = half * 1.0f * 0.857f;
     s32 tex = medal == 1 ? 7 : 4;
+    u32 tint = medal == 1 ? 0x808080 : medal == 2 ? 0xC8D0E4 : 0xF0985C;
+    if (Port_MedalReady(medal != 1)) {
+        s32 id = medal == 1 ? TBO_MEDAL_GOLD : TBO_MEDAL_GREY;
+        f32 capL = cap * 33.0f / 32.0f, capR = cap * 34.0f / 32.0f, h2 = half * 66.0f / 64.0f;
+        f32 v0 = 1.0f / 72.0f, v1 = 67.0f / 72.0f;
+        Ps_Sprite(id, x0, y - h2, x0 + capL, y + h2, 2.0f / 336.0f, v0, 35.0f / 336.0f, v1, tint, 0x80);
+        Ps_Sprite(id, x0 + capL, y - h2, x1 - capR, y + h2, 35.0f / 336.0f, v0, 294.0f / 336.0f, v1, tint, 0x80);
+        Ps_Sprite(id, x1 - capR, y - h2, x1, y + h2, 294.0f / 336.0f, v0, 328.0f / 336.0f, v1, tint, 0x80);
+        return;
+    }
     if (sOmTrBars == NULL) {
         return;
     }
-    sOmTint = medal == 1 ? 0x808080 : medal == 2 ? 0xC8D0E4 : 0xF0985C;
-    /* (part menus12, the owner: "el corte recto abajo y a la derecha") the disc's picture has a soft rim at the top and
-       the left only (measured on its texels: alpha fades over rows 2..3 and columns 3..4; row 65 and column 325 are
-       opaque, cut by the picture's edge). Drawn from its top-left quarter only: the top half as it is, the bottom half
-       the top one upside down, the right end the left one mirrored; round and whole on all four sides. */
-    Om_TexA(sOmTrBars, tex, Ps_X(x0), y - half, Ps_X(x0 + cap), y, 3, 2, 35, 34, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x0 + cap), y - half, Ps_X(x1 - cap), y, 35, 2, 294, 34, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x1 - cap), y - half, Ps_X(x1), y, 35, 2, 3, 34, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x0), y, Ps_X(x0 + cap), y + half, 3, 34, 35, 2, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x0 + cap), y, Ps_X(x1 - cap), y + half, 35, 34, 294, 2, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x1 - cap), y, Ps_X(x1), y + half, 35, 34, 3, 2, 0x80);
+    sOmTint = tint;
+    Om_TexA(sOmTrBars, tex, Ps_X(x0), y - half, Ps_X(x0 + cap), y + half, 3, 2, 35, 66, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x0 + cap), y - half, Ps_X(x1 - cap), y + half, 35, 2, 294, 66, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x1 - cap), y - half, Ps_X(x1), y + half, 294, 2, 326, 66, 0x80);
     sOmTint = 0;
 }
 
