@@ -364,18 +364,24 @@ static void Om_Panel9(f32 x0, f32 y0, f32 x1, f32 y1, s32 a) {
     }
 }
 
-/* Ultimate Training's rounded pill (entry 8 teal, 11 yellow = chosen) between page x0 and x1. */
+/* Ultimate Training's rounded pill (entry 8 teal, 11 yellow = chosen) between page x0 and x1. (part menus12; the owner,
+   2026-11-29: the submenu bars "a la derecha como que se corta, tanto la seleccionada como la no seleccionada, tendrian
+   que estar completas a la derecha") The picture's right end reaches texel ~348 (its dark outline's arc; measured on the
+   picture drawn 1:1): the right piece took 328..346 and cut the middle of that arc off, leaving two little ticks of
+   outline above and below. Now the right piece is 328..352 and the left one 0..20 (the picture is empty around its art),
+   each as wide on the screen as its texels, in every page that draws this pill (the Lobby's tinted ones too). */
 static void Om_Pill(f32 x0, f32 x1, f32 y, f32 half, s32 sel, s32 a) {
     f32 cap = half * 1.05f * 0.857f;
+    f32 capL = cap * 20.0f / 18.0f, capR = cap * 24.0f / 18.0f;
     if (sOmTrBars == NULL) {
         return;
     }
-    if (x1 - x0 < cap * 2.0f + 2.0f) {
-        x1 = x0 + cap * 2.0f + 2.0f;
+    if (x1 - x0 < capL + capR + 2.0f) {
+        x1 = x0 + capL + capR + 2.0f;
     }
-    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0), y - half, Ps_X(x0 + cap), y + half, 2, 2, 20, 38, a);
-    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0 + cap), y - half, Ps_X(x1 - cap), y + half, 20, 2, 328, 38, a);
-    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x1 - cap), y - half, Ps_X(x1), y + half, 328, 2, 346, 38, a);
+    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0), y - half, Ps_X(x0 + capL), y + half, 0, 2, 20, 38, a);
+    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0 + capL), y - half, Ps_X(x1 - capR), y + half, 20, 2, 328, 38, a);
+    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x1 - capR), y - half, Ps_X(x1), y + half, 328, 2, 352, 38, a);
 }
 
 /* A row's text in the Menu font with the disc's labels' look (kind 3; 4 the gold of the cursor); style 4 = grey (locked).
