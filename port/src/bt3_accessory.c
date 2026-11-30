@@ -552,17 +552,21 @@ static void acc_place_fight(void) {
 /* (part G3) The online menu's own model (Customize, the item view with Square: src/menu/port_shop.c): the pieces it wears
    (the cosmetics manager's checked files, port/src/gs/net_shop.c), drawn on the viewer object the menu names, outside a
    fight only. Placed in the view region at its next drawing (game thread); its old pieces given back then. Drawing only. */
-PORT_HOST static AccSrc sMSrc[ACC_PARTS];
-PORT_HOST static AccPiece sMPiece[ACC_PARTS];
-PORT_HOST static int sMHas[ACC_PARTS], sMDirty, sMAny, sMObjId = -1;
-PORT_HOST static volatile int sMParts;
+/* (part menus12, B) two models: 0 = the player's own (the first page, Profile, Customize), 1 = the group partner's on the
+   first page (his saved skin and accessories, the Hub's groupCosmetics: port/src/gs/net_shop.c PortShop_MateWear) */
+#define ACC_MENU_MODELS 2
+PORT_HOST static AccSrc sMSrc[ACC_MENU_MODELS][ACC_PARTS];
+PORT_HOST static AccPiece sMPiece[ACC_MENU_MODELS][ACC_PARTS];
+PORT_HOST static int sMHas[ACC_MENU_MODELS][ACC_PARTS], sMDirty[ACC_MENU_MODELS], sMAny[ACC_MENU_MODELS], sMObjId[ACC_MENU_MODELS] = {-1, -1};
+PORT_HOST static volatile int sMParts[ACC_MENU_MODELS];
 
-/* The menu model wears this piece on its part (0 head .. 6 waist; a checked .bt3acc of that part, copied); NULL takes it off. 1 = taken. */
-int Bt3Acc_MenuWear(int part, const void *data, long len) {
+/* Menu model m (0 own, 1 the partner's) wears this piece on its part (0 head .. 6 waist; a checked .bt3acc of that part,
+   copied); NULL takes it off. 1 = taken. */
+int Bt3Acc_MenuWearOn(int m, int part, const void *data, long len) {
     int p = -1, i;
     uint8_t *copy = NULL;
     AccSrc old;
-    if (part < 0 || part >= ACC_PARTS) {
+    if (m < 0 || m >= ACC_MENU_MODELS || part < 0 || part >= ACC_PARTS) {
         return 0;
     }
     if (data != NULL && (Bt3Acc_Check(data, len, &p, NULL, NULL, 0) != NULL || p != part || (copy = (uint8_t *)malloc((size_t)len)) == NULL)) {
@@ -572,67 +576,85 @@ int Bt3Acc_MenuWear(int part, const void *data, long len) {
         memcpy(copy, data, (size_t)len);
     }
     acc_lock();
-    old = sMSrc[part];
-    sMSrc[part].data = copy;
-    sMSrc[part].len = copy != NULL ? len : 0;
-    sMDirty = 1;
-    sMAny = 0;
+    old = sMSrc[m][part];
+    sMSrc[m][part].data = copy;
+    sMSrc[m][part].len = copy != NULL ? len : 0;
+    sMDirty[m] = 1;
+    sMAny[m] = 0;
     for (i = 0; i < ACC_PARTS; i++) {
-        sMAny |= sMSrc[i].data != NULL;
+        sMAny[m] |= sMSrc[m][i].data != NULL;
     }
     acc_unlock();
     free(old.data);
     return 1;
 }
 
-/* The menu's own model this frame: the viewer object of this id (BtlObj.id), -1 none (nothing drawn on any model). */
-void Bt3Acc_MenuObject(int id) {
-    sMObjId = id;
+/* The menu model wears this piece on its part (0 head .. 6 waist; a checked .bt3acc of that part, copied); NULL takes it off. 1 = taken. */
+int Bt3Acc_MenuWear(int part, const void *data, long len) {
+    return Bt3Acc_MenuWearOn(0, part, data, len);
 }
 
-/* parts worn | parts drawn << 8 of the menu model's last drawing (a worn part not drawn: this character does not show it) */
+/* Menu model m's viewer object this frame (BtlObj.id), -1 none. */
+void Bt3Acc_MenuObjectOn(int m, int id) {
+    if (m >= 0 && m < ACC_MENU_MODELS) {
+        sMObjId[m] = id;
+    }
+}
+
+/* The menu's own model this frame: the viewer object of this id (BtlObj.id), -1 none (nothing drawn on any model). */
+void Bt3Acc_MenuObject(int id) {
+    sMObjId[0] = id;
+}
+
+/* parts worn | parts drawn << 8 of menu model m's last drawing (a worn part not drawn: this character does not show it) */
+int Bt3Acc_MenuPartsOf(int m) {
+    return m >= 0 && m < ACC_MENU_MODELS ? sMParts[m] : 0;
+}
+
 int Bt3Acc_MenuParts(void) {
-    return sMParts;
+    return sMParts[0];
 }
 
 /* (game thread, the menu closed) everything taken off and its pieces given back */
 void Bt3Acc_MenuClear(void) {
-    int p;
-    sMObjId = -1;
-    for (p = 0; p < ACC_PARTS; p++) {
-        free(sMSrc[p].data);
-        memset(&sMSrc[p], 0, sizeof(sMSrc[p]));
-        if (sMHas[p]) {
-            acc_piece_free(&sMPiece[p]);
-            sMHas[p] = 0;
+    int p, m;
+    for (m = 0; m < ACC_MENU_MODELS; m++) {
+        sMObjId[m] = -1;
+        for (p = 0; p < ACC_PARTS; p++) {
+            free(sMSrc[m][p].data);
+            memset(&sMSrc[m][p], 0, sizeof(sMSrc[m][p]));
+            if (sMHas[m][p]) {
+                acc_piece_free(&sMPiece[m][p]);
+                sMHas[m][p] = 0;
+            }
         }
+        sMAny[m] = sMDirty[m] = 0;
+        sMParts[m] = 0;
     }
-    sMAny = sMDirty = 0;
-    sMParts = 0;
 }
 
-static void acc_place_menu(void) {
+static void acc_place_menu(int m) {
     int p;
     acc_lock();
     for (p = 0; p < ACC_PARTS; p++) {
         const char *why;
         int verts = 0;
-        if (sMHas[p]) {
-            acc_piece_free(&sMPiece[p]);
-            sMHas[p] = 0;
+        if (sMHas[m][p]) {
+            acc_piece_free(&sMPiece[m][p]);
+            sMHas[m][p] = 0;
         }
-        if (sMSrc[p].data == NULL) {
+        if (sMSrc[m][p].data == NULL) {
             continue;
         }
-        why = acc_validate(sMSrc[p].data, sMSrc[p].len, &verts);
+        why = acc_validate(sMSrc[m][p].data, sMSrc[m][p].len, &verts);
         if (why == NULL) {
-            why = acc_place(sMSrc[p].data, sMSrc[p].len, &sMPiece[p]);
+            why = acc_place(sMSrc[m][p].data, sMSrc[m][p].len, &sMPiece[m][p]);
         }
-        sMHas[p] = why == NULL;
-        printf("bt3: acc: the menu model %s: \"%s\" %s%s\n", kPartName[p], why == NULL ? sMPiece[p].name : "", why == NULL ? "placed" : "NOT placed: ",
-               why == NULL ? "" : why);
+        sMHas[m][p] = why == NULL;
+        printf("bt3: acc: the menu model%s %s: \"%s\" %s%s\n", m ? " (the group partner's)" : "", kPartName[p], why == NULL ? sMPiece[m][p].name : "",
+               why == NULL ? "placed" : "NOT placed: ", why == NULL ? "" : why);
     }
-    sMDirty = 0;
+    sMDirty[m] = 0;
     acc_unlock();
     fflush(stdout);
 }
@@ -677,10 +699,12 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
     unsigned clut;
     int own = 0; /* (part T3) the fighter wears pieces of its own (the cosmetics manager's) */
     int menu = 0; /* (part G3) the online menu's own model */
+    int mm = -1;  /* (part menus12, B) which menu model (0 own, 1 the group partner's) */
+    int menuAny = (sMObjId[0] >= 0 && (sMAny[0] || sMDirty[0])) || (sMObjId[1] >= 0 && (sMAny[1] || sMDirty[1]));
     if (sMode < 0) {
         acc_init();
     }
-    if ((sMode <= 0 && !(sAccFrozen && sAccActAny) && !(sMObjId >= 0 && (sMAny || sMDirty))) || obj == NULL) {
+    if ((sMode <= 0 && !(sAccFrozen && sAccActAny) && !menuAny) || obj == NULL) {
         return;
     }
     if (sMode >= 2) {
@@ -701,9 +725,14 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
             own |= sFHas[f][part];
         }
     }
-    if (!own && !sAccFrozen && sMObjId >= 0 && id == sMObjId && (sMAny || sMDirty)) { /* (part G3) the online menu's own model */
-        if (sMDirty) {
-            acc_place_menu();
+    for (part = 0; part < ACC_MENU_MODELS && !own && !sAccFrozen; part++) { /* (part G3) the online menu's own model; (B) the partner's */
+        if (sMObjId[part] >= 0 && id == sMObjId[part] && (sMAny[part] || sMDirty[part])) {
+            mm = part;
+        }
+    }
+    if (mm >= 0) {
+        if (sMDirty[mm]) {
+            acc_place_menu(mm);
         }
         menu = 1;
     }
@@ -723,10 +752,10 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
             }
             pc = &sFPiece[f][part];
         } else if (menu) {
-            if (!sMHas[part]) {
+            if (!sMHas[mm][part]) {
                 continue;
             }
-            pc = &sMPiece[part];
+            pc = &sMPiece[mm][part];
         } else {
             for (k = 0; k < sPieceCount; k++) {
                 n += sPieces[k].part == part;
@@ -755,7 +784,7 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
         }
     }
     if (menu) {
-        sMParts = worn | drawn << 8;
+        sMParts[mm] = worn | drawn << 8;
     }
     if (sMode >= 2 || own) { /* (part T3: a fighter's own pieces are always logged when they change) */
         sCostUs += (unsigned)((int)Port_ViewUs() - t0);

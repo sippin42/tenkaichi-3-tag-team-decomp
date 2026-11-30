@@ -87,7 +87,7 @@ enum { MAX_ITEMS = 512, CHARS = 161, FIGHTERS = 6, SLOTS = 4 };
 #define PRIO_PREVIEW 80
 
 static const char *const kPart[PORT_COSM_PARTS] = {"head", "face", "neck", "back", "wrist_left", "wrist_right", "waist"};
-enum { SRC_OWN = 1, SRC_RELAY = 2, SRC_PREVIEW = 4 };
+enum { SRC_OWN = 1, SRC_RELAY = 2, SRC_PREVIEW = 4, SRC_MATE = 8 }; /* (part menus12, B: SRC_MATE the group partner's, from the Hub) */
 
 typedef struct CFile {
     TtAssetFile a;          /* hashes, sizes, key (SECRET), iv, url */
@@ -150,6 +150,8 @@ static struct {
     CWear own;
     /* relay */
     RSlot slot[SLOTS];
+    RSlot mate; /* (part menus12, B) the group partner's (the Hub's groupCosmetics): not a session's, never reset by one */
+    int mateC, mateCos, mateDmg, mateLook; /* (part menus12, B) his look (character -1 none); mateLook 1 = the Hub said it */
     int relayOn;
     uint64_t prefetched;
     Delayed *delayed;
@@ -516,6 +518,8 @@ static void start(void) {
             wear_clear(&C.slot[s].wear);
             C.slot[s].character = -1;
         }
+        wear_clear(&C.mate.wear);
+        C.mate.character = -1;
         (void)i;
         if (envs("BT3_TT_TOKEN") != NULL) {
             NetHttp_SetTokenSource(tt_token, NULL); /* (a test copy: its own token, BT3_TT_TOKEN) */
@@ -1343,6 +1347,138 @@ void Port_Cosm_RelayItems(int slot, const char *json, int len) {
     wake();
     unlock();
     Json_Free(&d);
+}
+
+/* ------------------------------------------------------------------------------------------------ the group partner */
+
+/* (part menus12, B) The Hub's "groupCosmetics" about this player's group partner (gs/net_hub.c, its WebSocket's thread):
+   the same manifest as a session's "cosmetics" (PROTOCOL.md 17), kept apart from the sessions' slots (a session's start
+   or end does not forget it; its items are SRC_MATE). Its files are asked for at once (the menu shows the partner's
+   model now), the partner's character first. */
+void Port_Cosm_MateItems(const char *json, int len) {
+    JsonDoc d;
+    char st[16] = "", until[40] = "";
+    int chunk, chunks, items, i, cnt = 0;
+    int64_t u;
+    if (json == NULL || len <= 0 || len > MSG_MAX) {
+        return;
+    }
+    start();
+    if (Json_Parse(&d, json, (size_t)len, 8192, 8) != JSON_OK) {
+        fprintf(stderr, "bt3: cosm: the Hub's \"groupCosmetics\" was not understood (%d bytes): the partner's base costume\n", len);
+        return;
+    }
+    chunk = (int)Json_IntOr(&d, Json_Get(&d, 0, "chunk"), 1);
+    chunks = (int)Json_IntOr(&d, Json_Get(&d, 0, "chunks"), 1);
+    Json_String(&d, Json_Get(&d, 0, "state"), st, sizeof(st));
+    Json_String(&d, Json_Get(&d, 0, "expiresAt"), until, sizeof(until));
+    u = iso_secs(until);
+    if (chunks < 1 || chunks > 4 || chunk < 1 || chunk > chunks) {
+        Json_Free(&d);
+        return;
+    }
+    lock();
+    if (chunk == 1) { /* (his look: in every message; read once) */
+        int lk = Json_Get(&d, 0, "look");
+        C.mateLook = 1;
+        C.mateC = lk >= 0 && Json_Type(&d, lk) == JSON_OBJECT ? (int)Json_IntOr(&d, Json_Get(&d, lk, "c"), -1) : -1;
+        C.mateC = C.mateC >= 0 && C.mateC < CHARS ? C.mateC : -1;
+        C.mateCos = C.mateC >= 0 ? (int)Json_IntOr(&d, Json_Get(&d, lk, "cos"), 0) & 3 : 0;
+        C.mateDmg = C.mateC >= 0 && Json_Bool(&d, Json_Get(&d, lk, "dmg"), 0);
+    }
+    if (strcmp(st, "ok") != 0 && C.mate.state == 1) {
+        char why[24] = "";
+        Json_String(&d, Json_Get(&d, 0, "why"), why, sizeof(why));
+        if (strcmp(why, "rate") == 0 || strcmp(why, "unavailable") == 0) { /* (the backend could not be asked: what he wore stays) */
+            unlock();
+            Json_Free(&d);
+            return;
+        }
+    }
+    if (chunk == 1) {
+        wear_clear(&C.mate.wear);
+        C.mate.chunks = chunks;
+        C.mate.gotChunks = 0;
+    }
+    C.mate.gotChunks++;
+    C.mate.character = (int)Json_IntOr(&d, Json_Get(&d, 0, "character"), -1);
+    if (strcmp(st, "ok") != 0) {
+        C.mate.state = 2;
+        wear_clear(&C.mate.wear);
+    } else {
+        C.mate.state = 1;
+        items = Json_Get(&d, 0, "items");
+        for (i = 0; i < Json_Count(&d, items) && i < 64; i++) {
+            char key[PORT_COSM_ID] = "";
+            int kt = Json_KeyAt(&d, items, i);
+            if (Json_String(&d, kt, key, sizeof(key)) && merge_item(&d, Json_ValueOfKey(&d, kt), key, SRC_MATE, u) >= 0) {
+                cnt++;
+            }
+        }
+        merge_chars(&d, Json_Get(&d, 0, "chars"), &C.mate.wear);
+        if (C.mate.character >= 0 && C.mate.character < CHARS) {
+            int k;
+            for (k = 0; k < PORT_COSM_PARTS; k++) {
+                want(C.mate.wear.acc[C.mate.character][k], 60, 0);
+            }
+            for (k = 0; k < PORT_COSM_COSTUMES; k++) {
+                want(C.mate.wear.skin[C.mate.character][k], 60, 0);
+            }
+        }
+    }
+    fprintf(stderr, "bt3: cosm: the group partner's manifest (part %d of %d): %s, %d item(s), character %d\n", chunk, chunks,
+            C.mate.state == 1 ? "ok" : "none (base costume)", cnt, C.mate.character);
+    wake();
+    unlock();
+    Json_Free(&d);
+}
+
+/* (part menus12, B) No group partner any more: what he wore is forgotten (his items' keys stay until the program ends; the
+   encrypted copies stay in the cache). */
+void Port_Cosm_MateReset(void) {
+    start();
+    lock();
+    memset(&C.mate, 0, sizeof(C.mate));
+    wear_clear(&C.mate.wear);
+    C.mate.character = -1;
+    C.mateLook = C.mateC = C.mateCos = C.mateDmg = 0;
+    unlock();
+}
+
+/* (part menus12, B) The group partner's look as the Hub said it: 1 = said (*c -1 = no favourite), 0 = not yet. */
+int Port_Cosm_MateLook(int *c, int *cos, int *dmg) {
+    int ok;
+    start();
+    lock();
+    ok = C.mateLook;
+    *c = C.mateC;
+    *cos = C.mateCos;
+    *dmg = C.mateDmg;
+    unlock();
+    return ok;
+}
+
+/* (part menus12, B) What the group partner wears on `chara`, as Port_Cosm_Worn: 1 = his manifest is there. */
+int Port_Cosm_MateWorn(int chara, PortCosmWorn *out) {
+    int k, ok;
+    memset(out, 0, sizeof(*out));
+    if (!C.started || chara < 0 || chara >= CHARS) {
+        return 0;
+    }
+    lock();
+    for (k = 0; k < PORT_COSM_COSTUMES; k++) {
+        if (C.mate.wear.skin[chara][k] >= 0) {
+            SDL_strlcpy(out->skin[k], C.item[C.mate.wear.skin[chara][k]]->id, sizeof(out->skin[k]));
+        }
+    }
+    for (k = 0; k < PORT_COSM_PARTS; k++) {
+        if (C.mate.wear.acc[chara][k] >= 0) {
+            SDL_strlcpy(out->acc[k], C.item[C.mate.wear.acc[chara][k]]->id, sizeof(out->acc[k]));
+        }
+    }
+    ok = C.mate.state == 1;
+    unlock();
+    return ok;
 }
 
 /* ------------------------------------------------------------------------------------------------ the fight */

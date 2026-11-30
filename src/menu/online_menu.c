@@ -1903,7 +1903,14 @@ static s32 Om_MateShown(void) {
    first page (`show`) and once the viewer shows HIS model; otherwise (another page, out of the group, no favourite,
    another partner's model still there while his loads) he is moved far off to the side, out of the picture: no restart
    of the viewer (my model and the map stay), and a full page's window never has him sticking out at its side. */
-static void Om_ViewFrame(Pad *pad, s32 fav, s32 look, s32 map, s32 mate, s32 show) {
+/* (part menus12, B) the group partner: his look as the Hub said it, his saved skin / accessories (port/src/gs/net_cosm.c,
+   net_shop.c, bt3_accessory.c), this player's look told the Hub (net_hub.c) */
+extern int Port_Cosm_MateLook(int *c, int *cos, int *dmg);
+extern int PortShop_MateWear(int chara, int costume);
+extern void Bt3Acc_MenuObjectOn(int m, int id);
+extern s32 Port_View4SelObjId(s32 q); /* menu_h_b.c */
+extern int Port_Hub_Look(int c, int cos, int dmg);
+static void Om_ViewFrame(Pad *pad, s32 fav, s32 look, s32 map, s32 mate, s32 mateLook, s32 show) {
     if (sOmView && sOmShowing >= 0 && fav < 0) {
         Port_View4SelEnd(1);
         Om_ViewStart();
@@ -1920,7 +1927,7 @@ static void Om_ViewFrame(Pad *pad, s32 fav, s32 look, s32 map, s32 mate, s32 sho
         Port_View4SelWant(1, fav, look); /* (parts G1-G3: Customize's costume) */
     }
     if (mate >= 0) {
-        Port_View4SelWant(3, mate, 0);
+        Port_View4SelWant(3, mate, mateLook); /* (part menus12, B: his costume, battle-damaged version or skin) */
     }
     sOmShowing = fav;
     sOmMateShowing = mate;
@@ -2280,7 +2287,7 @@ static s32 Om_Run(void) {
     ColorFade_StartIn(0, 0, 0, 0x14);
     while (1) {
         Pad *pad;
-        s32 live, guest, fav, look, model, mate, mateModel;
+        s32 live, guest, fav, look, model, mate, mateModel, mateLook;
 
         Job_Run();
         Gfx_BeginFrame();
@@ -2433,6 +2440,23 @@ static s32 Om_Run(void) {
         /* (part R6b) and the group partner's favourite (his public profile, asked once per partner), behind mine */
         mate = Port_OnlineProfile_MateFav(!guest && sOmHubAsked && hp.members == 2 ? hp.mateNick : "");
         mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
+        mateLook = 0;
+        if (!guest && pr.state == PORT_OPROF_READY) { /* (part menus12, B) this player's saved favourite, for the partner's menu */
+            Port_Hub_Look(pr.favChara, pr.favCostume, pr.favDamaged);
+        }
+        if (mate >= 0 || (!guest && sOmHubAsked && hp.members == 2)) { /* (part menus12, B) the partner as he saved himself */
+            s32 mc = -1, mcos = 0, mdmg = 0;
+            if (Port_Cosm_MateLook((int *)&mc, (int *)&mcos, (int *)&mdmg)) {
+                mate = mc;
+                mateLook = (mdmg ? 4 : 0) + (mcos & 3);
+            }
+        }
+        {
+            s32 ml = PortShop_MateWear(mate, mateLook & 3); /* (his skin's look once checked; -1: his costume) */
+            if (ml >= 0) {
+                mateLook = ml;
+            }
+        }
         look = 0;
         if (sOmPage == OM_STORE) { /* (parts G1-G3) Customize / the view: the character being dressed, its costume */
             s32 c2 = -1, l2 = 0;
@@ -2453,10 +2477,11 @@ static s32 Om_Run(void) {
             }
             /* (part G3) the shop's pieces on Customize / the item view; (part menus12) elsewhere what is saved for the model shown */
             look = PortShop_Frame(sOmPage == OM_STORE, sOmPage == OM_STORE ? -1 : fav, look);
-            Om_ViewFrame(pad, fav, look, favMap, mate, sOmPage == OM_HUB);
+            Om_ViewFrame(pad, fav, look, favMap, mate, mateLook, sOmPage == OM_HUB);
         }
         model = sOmView && fav >= 0 && (sOmPage == OM_HUB || (sOmPage == OM_PROFILE && !guest) || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
+        Bt3Acc_MenuObjectOn(1, sOmView && mate >= 0 ? Port_View4SelObjId(3) : -1); /* (part menus12, B) his accessories on his model */
         {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
                pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
             s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES;

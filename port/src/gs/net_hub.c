@@ -17,6 +17,7 @@
 #include "net_relay4.h"
 #include "net_login.h"
 #include "net_hub.h"
+#include "net_cosm.h" /* (part menus12, B) the group partner's cosmetics */
 
 extern int Port_DataFingerprint(unsigned long long *out); /* plat_fprint.c: 1 = known */
 extern int Port_DataFingerprintNeed(void);
@@ -48,6 +49,7 @@ static struct {
     int ownToken;
     PortHubView v;
     int welcomed;
+    int lookSent, lookC, lookCos, lookDmg; /* (part menus12, B) the look last told the Hub (this connection) */
     char key[40];         /* the open Match found's key */
     int hasSince;
     int64_t since;        /* the Hub's since (its clock, ms) */
@@ -543,6 +545,13 @@ static void on_message(const char *s, int n) {
     PortHubEvent *e;
     PortHubOtherHook hook;
     memset(&d, 0, sizeof(d));
+    if (n > 21 && n <= PORT_HUB_IN_MAX && memcmp(s, "{\"t\":\"groupCosmetics\"", 21) == 0) {
+        /* (part menus12, B) the group partner's look and manifest: the cosmetics manager reads it (its own reader: a
+           manifest has more tokens than this one takes) */
+        Port_Cosm_MateItems(s, n);
+        fprintf(stderr, "bt3: hub: <- groupCosmetics (%d bytes)\n", n);
+        return;
+    }
     if (n > PORT_HUB_IN_MAX) {
         fprintf(stderr, "bt3: hub: a message of %d bytes (more than %d): ignored\n", n, PORT_HUB_IN_MAX);
         return;
@@ -559,9 +568,14 @@ static void on_message(const char *s, int n) {
         return;
     }
     if (party_type(type)) { /* (part R6) the group and the invitations */
+        int alone;
         h_lock();
         party_message(type, &d);
+        alone = H.P.members < 2;
         h_unlock();
+        if (alone && strcmp(type, "party") == 0) {
+            Port_Cosm_MateReset(); /* (part menus12, B) no partner: his look and cosmetics are forgotten */
+        }
         Json_Free(&d);
         return;
     }
@@ -598,6 +612,7 @@ static void on_message(const char *s, int n) {
         int me = Json_Get(&d, 0, "me"), cfg = Json_Get(&d, 0, "cfg"), rk = Json_Get(&d, 0, "ranked"), cm = Json_Get(&d, cfg, "connMs");
         int64_t st, cd;
         H.welcomed = 1;
+        H.lookSent = 0; /* (part menus12, B) this connection has not been told the look yet */
         H.v.waking = 0;
         H.v.attempt = 0;
         H.v.retryInMs = 0;
@@ -1477,6 +1492,32 @@ int Port_Hub_InviteReply(int accept) {
     return ok;
 }
 
+/* (part menus12, B) This player's saved favourite for the group partner's menu ({t:"look"}): sent once a connection and
+   whenever it changes (the menu calls it every frame; nothing goes while it is the same). 1 = sent. */
+int Port_Hub_Look(int c, int cos, int dmg) {
+    char j[80];
+    int send;
+    ensure_mutex();
+    c = c >= 0 && c <= 160 ? c : -1;
+    cos = c >= 0 && cos >= 0 && cos <= 3 ? cos : 0;
+    dmg = c >= 0 && dmg != 0;
+    h_lock();
+    send = H.welcomed && (!H.lookSent || H.lookC != c || H.lookCos != cos || H.lookDmg != dmg);
+    if (send) {
+        H.lookSent = 1;
+        H.lookC = c;
+        H.lookCos = cos;
+        H.lookDmg = dmg;
+    }
+    h_unlock();
+    if (!send) {
+        return 0;
+    }
+    SDL_snprintf(j, sizeof(j), "{\"t\":\"look\",\"c\":%d,\"cos\":%d,\"dmg\":%s}", c, cos, dmg ? "true" : "false");
+    fprintf(stderr, "bt3: hub: -> look: character %d, costume %d%s\n", c, cos, dmg ? " (battle-damaged)" : "");
+    return Port_Hub_SendJson(j);
+}
+
 int Port_Hub_PartyLeave(void) {
     int ok = 0;
     ensure_mutex();
@@ -1505,7 +1546,7 @@ int Port_Hub_PartyLeave(void) {
  *   sleep:<seconds> | send:<unknown|big|bad|hello|search|badkey|cancel> (Port_Hub_SendJson with a test message) |
  *   flood:<n> (n unknown messages at once: the send cap refuses the extra) | say:<text> | end[:<exit code>]
  *   (part R6) invite:<nick> | rawinvite:<nick> (sent as it is, past this client's checks: the Hub's rules) | invcancel |
- *   reply:<yes|no> | leave | party (the group now, only shown) |
+ *   reply:<yes|no> | leave | party (the group now, only shown) | (part menus12, B) look:<c>:<cos>:<dmg> (Port_Hub_Look) |
  *   partywant:<members>[:<leader 0|1>[:<partner>]] | outwant:<our invitation's state>[:<word>] | inwant:<count>[:<nick>]
  *   (exit 6 when not so) | bot:<nick> (the last step: see bot_step); wait: also party inviteSent invited inviteResult
  *   inviteExpired (the word: the result / why)
@@ -1925,6 +1966,8 @@ void Port_HubTest(void) {
         fprintf(stderr, "bt3: hub test: invcancel -> %d\n", Port_Hub_InviteCancel());
     } else if (strcmp(arg[0], "reply") == 0) {
         fprintf(stderr, "bt3: hub test: reply %s -> %d\n", arg[1], Port_Hub_InviteReply(strcmp(arg[1], "yes") == 0));
+    } else if (strcmp(arg[0], "look") == 0) { /* (part menus12, B) look:<c>:<cos>:<dmg 0|1>: this copy's saved favourite */
+        fprintf(stderr, "bt3: hub test: look -> %d\n", Port_Hub_Look(arg[1] ? SDL_atoi(arg[1]) : -1, arg[2] ? SDL_atoi(arg[2]) : 0, arg[3] ? SDL_atoi(arg[3]) : 0));
     } else if (strcmp(arg[0], "leave") == 0) {
         fprintf(stderr, "bt3: hub test: leave -> %d\n", Port_Hub_PartyLeave());
     } else if (strcmp(arg[0], "party") == 0) {

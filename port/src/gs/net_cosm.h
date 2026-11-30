@@ -108,6 +108,13 @@ enum { PORT_COSM_SLOT_IN_TEXT = 99 };
 void Port_Cosm_RelayItems(int slot, const char *json, int len);
 /* A new session begins / the session ended: the other players' manifests and their keys are forgotten. */
 void Port_Cosm_RelayReset(void);
+/* (part menus12, B) The Hub's "groupCosmetics" (the group partner's manifest), no partner any more, and what the partner
+   wears on a character (as Port_Cosm_Worn; 1 = his manifest is there). */
+void Port_Cosm_MateItems(const char *json, int len);
+void Port_Cosm_MateReset(void);
+int Port_Cosm_MateWorn(int chara, PortCosmWorn *out);
+/* (part menus12, B) his look as the Hub said it (c -1 = no favourite): 1 = said, 0 = not yet (the menu uses his public profile). */
+int Port_Cosm_MateLook(int *c, int *cos, int *dmg);
 
 /* ---- the fight (plat_skin.c Port_Skin_Freeze / Port_Skin_Thaw: game thread, at Battle_Load / Battle_Unload) ---- */
 void Port_Cosm_FightBegin(void);
