@@ -245,3 +245,45 @@ test("the lobby shows each account's ranked rank letter (backend mm/profile, onc
     await helloPc(h, again, 1, PC(1));
     assert.equal(calls, 3, "known: not read again");
 });
+
+// (part espect12b) the spectators see the players' skins and accessories; a late one's backlog fits the game's 64 KB a message
+test("espect12b: the spectators get the 4 players' cosmetics (a late one after its backlog); feedBulk messages <= 48 000 characters", async () => {
+    const h = setup({ COSM_EARLY: "0" });
+    const hexId = (k) => (`b${k}`).padEnd(24, "0");
+    h.be.cosm = (body) => ({
+        expiresAt: "2026-11-25T21:10:00.000Z",
+        accounts: body.accountIds.map((a, k) => ({ accountId: a, ok: true, chars: k === 0 ? { 5: { skins: {}, acc: { head: hexId(1) } } } : {} })),
+        items: { [hexId(1)]: { itemId: hexId(1), slug: "hat", type: "accessory", version: 2, skin: null, accessory: { part: "head", allowChars: null, denyChars: [] }, available: true,
+            files: [{ role: "main", sha256: "a".repeat(64), size: 1000, sha256Cipher: "c".repeat(64), sizeCipher: 1016, alg: "AES-256-GCM", iv: "I".repeat(16), key: "S".repeat(43) + "=", url: "https://x.r2.cloudflarestorage.com/b/c?X-Amz-Signature=f" }] } },
+    });
+    const w = [];
+    for (let i = 0; i < 5; i++) {
+        w.push(await h.connect(i === 0, `203.0.113.${30 + i}`));
+        await h.msg(w[i], { t: "hello", p: 1, token: `token-player-${i}-xxxxxxxx`, pc: PC(i), game: { version: "0.1.0", fp: "ab".repeat(16) }, caps: ["cosmetics", "zeni"] });
+    }
+    for (let i = 1; i < 4; i++) await h.ready(w[i], i);
+    await h.ready(w[0], 0, { cfg: { teams: "ABAB" } });
+    assert.equal(h.m.s.phase, "started");
+    assert.ok(w[4].last("feedStart"), "the spectator follows at once");
+    await h.msg(w[0], { t: "fight", n: 1, map: 3, players: [0, 1, 2, 3].map((s) => ({ slot: s, team: s & 1, character: 5 + s })) });
+    const seen = w[4].all("cosmetics");
+    assert.deepEqual(seen.map((m) => m.slot).sort(), [0, 1, 2, 3], "the 4 players' (none is \"self\")");
+    assert.ok(seen.every((m) => !m.self));
+    assert.ok(seen.find((m) => m.slot === 0).items[hexId(1)], "slot 0's hat, with what it takes to fetch it");
+    // a long session: the backlog in messages the game can read
+    const big = "A".repeat(5800);
+    for (let i = 0; i < 30; i++) { h.c.t += 500; await h.m.webSocketMessage(w[0], JSON.stringify({ t: "feed", b: i * 240, n: 240, d: big, ...(i === 0 ? { c: "AQM=" } : {}) })); }
+    await h.msg(w[4], { t: "unwatch" });
+    h.c.t += 11_000;
+    const before = w[4].all("cosmetics").length;
+    await h.msg(w[4], { t: "watch" });
+    const bulks = w[4].all("feedBulk");
+    assert.ok(bulks.length >= 4);
+    assert.ok(bulks.every((m) => JSON.stringify(m).length < 60_000), "each feedBulk < 60 KB");
+    assert.equal(bulks.flatMap((m) => m.items).length, 30);
+    assert.equal(bulks[0].items[0].c, "AQM=", "the emitter's configuration rides in the first item");
+    assert.equal(w[4].all("cosmetics").length - before, 4, "the late spectator: the players' cosmetics again");
+    // the session ends: nothing kept
+    await h.msg(w[1], { t: "leave", frame: 0, why: 6 });
+    assert.equal(h.m.cosmLast, null);
+});

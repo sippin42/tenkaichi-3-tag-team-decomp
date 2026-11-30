@@ -63,7 +63,7 @@ export const LIMITS = Object.freeze({
     FEED_RATE_CUT: 120,           // ... and the emitter's socket is closed past 120 (a client that floods)
     FEED_TOTAL_MAX_CHARS: 32_000_000, // per session (in memory and storage); past it the feed stops (feedOff)
     FEED_CHUNK_MSGS: 16,          // feed messages per storage row (~8 s; <= 96 KB a row)
-    FEED_BULK_MAX_CHARS: 400_000, // a late spectator's backlog goes in messages of at most this
+    FEED_BULK_MAX_CHARS: 48_000,  // a late spectator's backlog goes in messages of at most this (espect12b: the game reads 64 KB a message)
     FEED_BACKLOG_GAP_MS: 10_000,  // one backlog per spectator's socket every 10 s at most
 });
 // (part randsel) what a spectator may send: only leaving (no chat, no input, nothing the players would carry)
@@ -784,6 +784,12 @@ export class Match {
     watchers() {
         return this.sockets().filter((w) => this.att(w).watch === true);
     }
+    // (part espect12b) the last fight's cosmetics of the 4 players to a socket that watches (when it reads them)
+    sendCosmTo(w) {
+        const a = this.att(w), p = this.s?.players?.[a.slot];
+        if (!this.cosmLast || !p?.caps?.includes(CAPS.COSMETICS)) return;
+        for (const msg of this.cosmLast) this.send(w, msg);
+    }
     // what a spectator needs to compute the fight from its first blank: the session's cfg (the leader's, as in "start"),
     // which places play, their nicks; then the feed. (C1 cosmetics of the players go to the spectators in part 3.)
     feedStartMsg() {
@@ -810,6 +816,7 @@ export class Match {
                 chars += x.d.length;
             }
             if (part.length) this.send(ws, { t: "feedBulk", items: part });
+            this.sendCosmTo(ws); // (part espect12b) what the players wear
         });
     }
     // at the session's start: the emitter is the lowest place that plays; the ones waiting in the room follow it at once
@@ -837,6 +844,7 @@ export class Match {
         if (s && (s.feedRows ?? 0) > 0) for (const k of (await this.storage.list({ prefix: "fd:" })).keys()) await this.storage.delete(k);
         if (s) { s.feedOn = false; s.feedSlot = null; s.feedRows = 0; s.feedNext = 0; s.feedStopped = null; }
         this.feed = undefined;
+        this.cosmLast = null; // (part espect12b)
         for (const w of this.watchers()) { this.setAtt(w, { ...this.att(w), watch: false }); this.send(w, { t: "feedEnd" }); }
     }
 
@@ -1174,6 +1182,10 @@ export class Match {
                     else for (const msg of peerMsgs[k]) this.sendSlot(me, msg);
                 }
             }
+            // (part espect12b; the owner: spectators see skins and accessories) the ones who watch get the 4 players' as the
+            // others do (outgoing messages: no cost); kept in memory only (never in storage) for one who starts watching later
+            this.cosmLast = s.mm ? null : peerMsgs.flat();
+            for (const w of this.watchers()) this.sendCosmTo(w);
         });
     }
 

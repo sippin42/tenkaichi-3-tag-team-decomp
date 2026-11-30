@@ -980,6 +980,20 @@ Nada cambia para un juego sin esta parte (sin `kick`, `tolobby`, `watch`, `feed`
 - Historia: en memoria y cada 16 mensajes una fila `fd:<n>` (~8 s); se borra entera al terminar la sesión (vuelta a la
   sala o cierre: `feedEnd` a los que miran).
 
+### El espectador en el juego (parte espect12b)
+- `c` de cada mensaje del feed (base64, ≤ 116 caracteres; el Worker lo guarda y lo reparte tal cual): byte 0 = 1, byte 1 =
+  bit 0 la configuración de la sesión (solo en el mensaje del cuadro 0: lo que las copias toman de los saludos de la malla:
+  retardo, reglas y palabra de sesión del lugar 0 del juego, cámara/temblor de cada lugar, tipo de cada lugar H/C/E, nivel de
+  CPU, anfitrión y líder, el lugar del juego de la emisora, el lugar del Worker de cada luchador, la versión y la huella de
+  datos; 72 bytes), bit 1 el último valor de control seguro de la emisora (cuadro, valor: 12 bytes). Formato en
+  `port/src/gs/net.c` `mesh_feed_c`.
+- `feedBulk`: mensajes de hasta 48.000 caracteres (el juego lee hasta 64 KB por mensaje).
+- Cosméticos: los que miran reciben los `cosmetics` de los 4 lugares que juegan (ninguno `self`), cuando se mandan a
+  las copias; el último juego queda en memoria (nunca en storage) y va a quien empieza a mirar después de su historia; se
+  olvida al terminar la sesión.
+- El espectador solo manda `watch` / `unwatch` (elecciones suyas, sin temporizador) y, si es el líder, `tolobby` o
+  `close` como antes.
+
 ### Costo (tarifa oficial vigente al 2026-11-29; cálculo en PARTE_espect12.md)
 - Por hora de pelea: 7.200 mensajes entrantes = 360 pedidos (20:1), ~450 filas escritas, duración ~0,9 GB-s (peor caso sin
   hibernar: 460,8 GB-s). Igual con 1 o 4 espectadores (lo saliente no se cobra).
