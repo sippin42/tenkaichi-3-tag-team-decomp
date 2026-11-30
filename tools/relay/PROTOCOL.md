@@ -945,3 +945,26 @@ nada con reloj; los `friendStatus` son mensajes del WebSocket ya abierto (uno po
 - En el Hub: misma cola de partida rápida que las cuentas (no es la cola de desarrollo); `ranked_needs_account`, `friends_need_account`, `invite_needs_account` como antes.
 - Informes: una pelea con algún invitado NO se informa al backend (`/ingest/match` pide cuentas; ni puntos ni estadísticas casual para nadie de esa pelea), igual que las sesiones de invitados de antes.
 - Cosméticos: un solo pedido con las cuentas presentes (1..4); el lugar de un invitado, de una CPU o vacío recibe `none` (traje base) en todas las copias; un invitado recibe los cosméticos de las cuentas como cualquier rival (lo entregado para esa pelea), nada de cuenta. Sin ninguna cuenta: ningún pedido ni mensaje.
+
+## 17. El compañero de grupo en el menú: su aspecto y sus cosméticos guardados (parte menus12, B; Hub)
+
+El menú online muestra el modelo del compañero de grupo (sección 10, grupos de 2) como él lo tiene guardado: personaje
+favorito, traje, versión dañada, skin y accesorios.
+
+- **`look` (juego → Hub)**: `{"t":"look","c":<-1..160>,"cos":<0..3>,"dmg":<bool>}`: el favorito guardado de ESTE jugador
+  (`c` -1 = ninguno; sin favorito, `cos` 0 y `dmg` false). El juego lo manda una vez por conexión (después del `welcome`) y
+  cada vez que cambia. Valores fuera de rango: `error` `bad_look`. Igual al anterior: no hace nada. El Hub lo guarda con la
+  conexión (el adjunto del WebSocket: sobrevive a la hibernación del objeto) y una copia en memoria; nunca en el storage
+  ni en el backend.
+- **`groupCosmetics` (Hub → juego)**: a cada miembro de un grupo de 2, sobre su compañero, cuando el grupo se forma, cuando
+  uno de los dos vuelve a conectarse y cuando cambia un `look`:
+  `{"t":"groupCosmetics","n":0,"slot":4,"state":"ok"|"none","character":<c>|null,"expiresAt":...,"chars":{...},"items":{...},"look":{"c","cos","dmg"}|null}`
+  = el mismo manifiesto que `cosmetics` (sección 4: `chars`, `items` con sus URL de 10 min, claves, iv y hashes; `chunk` /
+  `chunks` si no entra en uno; `why` con `state:"none"`), sacado de `POST /tagteam/ingest/cosmetics/session` (la ruta de
+  siempre, `X-TagTeam-Key`) con `characters` = el favorito de cada uno (solo ese personaje). `look` null = el compañero
+  todavía no dijo el suyo (el juego usa su perfil público). Un invitado no tiene cosméticos (no se pide nada para él).
+- **Topes**: un pedido al backend por grupo cada 5 s como mucho (los cambios en el medio esperan y sale uno, con el último
+  `look`), 30 por hora por grupo (`why:"rate"`); un pedido que falla espera 5 s, 10 s, 20 s ... hasta 5 min (`why:
+  "unavailable"`; el juego conserva lo que el compañero llevaba). Cada mensaje <= 12 KB (`GC_LIMITS`, `src/hub.js`: el
+  lector del Hub en el juego toma 16 KB; el juego lee `groupCosmetics` con el lector del gestor de cosméticos).
+- Nada nuevo en el backend. Pruebas: `test/group_cosmetics.test.mjs`.

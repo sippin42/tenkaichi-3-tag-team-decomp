@@ -14,11 +14,18 @@
 // a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
 // Protocol: PROTOCOL.md section 10. (part Q) /admin/queue: read-only snapshot for the BTLeague admin panel (section 12).
 
-import { backendBase, friendsOf, friendsRelation, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
-import { CAPS, parseCaps } from "./cosmetics.js";
+import { backendBase, cosmeticsSession, friendsOf, friendsRelation, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { CAPS, expiresOf, parseCaps, peerMessages, readSession } from "./cosmetics.js";
 import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
 import { CODE_ALPHABET, FP_RE, VERSION_RE, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, newSessionId, randomBytes, sha256hex } from "./util.js";
+
+// (part menus12, B) The group partner's look and cosmetics in the online menu (PROTOCOL.md 17): each player tells the Hub
+// its saved favourite ({t:"look"}: character, costume, battle-damaged; kept in memory only), and each member of a group of
+// 2 gets the partner's look and what the partner wears on that character ({t:"groupCosmetics"}: the "cosmetics" manifest
+// of the backend's /ingest/cosmetics/session, the same route as a session's, filtered to that character). Caps: one
+// backend call per group every 5 s at most, 30 an hour; a failure waits 5 s, 10 s, 20 s ... up to 5 min.
+export const GC_LIMITS = Object.freeze({ MIN_MS: 5_000, PER_HOUR: 30, BACKOFF_MS: 5_000, BACKOFF_MAX_MS: 300_000, MSG_MAX_BYTES: 12 * 1024, LOOKS_MAX: 2000 });
 
 export const HUB_NAME = "hub:v1";
 export const HUB_PROTO = 1;
@@ -70,6 +77,9 @@ export class Hub {
         this.fetchFn = env.__testFetch ?? ((u, i) => fetch(u, i));
         this.sleep = env.__testSleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
         this.now = env.__testNow ?? (() => Date.now());
+        this.looks = new Map(); // (part menus12, B) account -> {c, cos, dmg}: its saved favourite, as its game said (memory only)
+        this.gc = new Map();    // (part menus12, B) group code -> {last, calls[], fails, nextAt, timer}
+        this.gcWait = Promise.resolve(); // (tests) the last deferred groupCosmetics
         try {
             if (typeof WebSocketRequestResponsePair === "function") ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
         } catch { /* tests */ }
@@ -172,16 +182,17 @@ export class Hub {
         if (!m || typeof m !== "object" || typeof m.t !== "string") return this.fail(ws, "bad_message", { detail: "no t" });
         await this.load();
         this.s.stats.messages++; // kept with the next save (no extra write per message)
-        if (m.t === "hello") return this.onHello(ws, m);
+        if (m.t === "hello") { await this.onHello(ws, m); return this.gcFor(this.att(ws).acc); } // (part menus12, B: a returning member's partner look)
         if (!a.acc) return this.fail(ws, "hello_first");
         switch (m.t) {
             case "search": return this.onSearch(ws, m);
             case "cancel": return this.onCancel(ws);
             case "accept": return this.onAccept(ws, m);
             case "decline": return this.onDecline(ws, m);
-            case "party": return this.onParty(ws, m);
+            case "party": await this.onParty(ws, m); return this.gcFor(a.acc); // (part menus12, B)
             case "invite": return this.onInvite(ws, m);
-            case "inviteReply": return this.onInviteReply(ws, m);
+            case "inviteReply": await this.onInviteReply(ws, m); return this.gcFor(a.acc); // (part menus12, B)
+            case "look": return this.onLook(ws, m);             // (part menus12, B) this player's saved favourite
             case "inviteCancel": return this.onInviteCancel(ws, m);
             case "partyLobby": return this.onPartyLobby(ws, m);
             case "status": return this.onStatus(ws, m);         // (part friends) presence: in the menu / in a match
@@ -190,6 +201,72 @@ export class Hub {
             default: return this.err(ws, "unknown_type", { type: m.t.slice(0, 16) });
         }
     }
+    // ---------- (part menus12, B) the group partner's look and cosmetics ----------
+    // look {c: -1..160 (-1 none), cos: 0..3, dmg: bool}
+    async onLook(ws, m) {
+        const acc = this.att(ws).acc;
+        const ok = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+        if (!ok(m.c, -1, 160) || !ok(m.cos, 0, 3) || typeof m.dmg !== "boolean") return this.err(ws, "bad_look");
+        const prev = this.lookOf(acc), look = { c: m.c, cos: m.c >= 0 ? m.cos : 0, dmg: m.c >= 0 && m.dmg };
+        if (prev && prev.c === look.c && prev.cos === look.cos && prev.dmg === look.dmg) return; // (the same: nothing to tell)
+        // kept with the connection (its attachment survives the object's hibernation; the map is only a quick copy)
+        this.setAtt(ws, { ...this.att(ws), look });
+        if (!this.looks.has(acc) && this.looks.size >= GC_LIMITS.LOOKS_MAX) this.looks.delete(this.looks.keys().next().value);
+        this.looks.set(acc, look);
+        return this.gcFor(acc);
+    }
+    // an account's look: from its connection (survives hibernation), else the memory copy; null unknown
+    lookOf(acc) {
+        for (const w of this.socketsOf(acc)) { const l = this.att(w).look; if (l) return l; }
+        return this.looks.get(acc) ?? null;
+    }
+    async gcFor(acc) {
+        if (!acc) return;
+        await this.load();
+        const code = this.s?.partyOf[acc];
+        const p = code ? this.s.parties[code] : null;
+        if (p && p.members.length === 2) await this.groupCosm(code);
+    }
+    // to each member of the group of 2: the partner's look and what he wears on that character
+    async groupCosm(code) {
+        await this.load();
+        const p = this.s.parties[code];
+        if (!p || p.members.length !== 2) { this.gc.delete(code); return; }
+        const now = this.now(), g = this.gc.get(code) ?? { last: 0, calls: [], fails: 0, nextAt: 0, timer: false };
+        this.gc.set(code, g);
+        const [a, b] = p.members, la = this.lookOf(a), lb = this.lookOf(b);
+        const want = [[a, la], [b, lb]].filter(([x, l]) => l && l.c >= 0 && /^[0-9a-f]{24}$/.test(x)); // (a guest has no cosmetics)
+        let per = null, expiresAt = null, why = null;
+        if (want.length && backendBase(this.env) !== null) {
+            const wait = Math.max(g.last + GC_LIMITS.MIN_MS, g.nextAt) - now;
+            if (wait > 0) { // too soon: once more when it is time (one waiting at a time)
+                if (!g.timer) {
+                    g.timer = true;
+                    this.gcWait = this.sleep(wait).then(() => { g.timer = false; return this.groupCosm(code); }).catch(() => { g.timer = false; });
+                }
+                return;
+            }
+            g.calls = g.calls.filter((t) => now - t < 3_600_000);
+            if (g.calls.length >= GC_LIMITS.PER_HOUR) why = "rate";
+            else {
+                g.last = now;
+                g.calls.push(now);
+                const ids = want.map(([x]) => x);
+                const r = await cosmeticsSession(this.env, { accountIds: ids, characters: want.map(([x, l]) => ({ accountId: x, character: l.c })) }, this.fetchFn, this.sleep, 1, this.env.__testCosmTimeoutMs);
+                if (r.ok) { per = readSession(r.json, ids); expiresAt = expiresOf(r.json); g.fails = 0; g.nextAt = 0; }
+                else { why = "unavailable"; g.fails++; g.nextAt = now + Math.min(GC_LIMITS.BACKOFF_MAX_MS, GC_LIMITS.BACKOFF_MS * 2 ** (g.fails - 1)); }
+            }
+        }
+        await this.load();
+        const p2 = this.s.parties[code];
+        if (!p2 || p2.members.length !== 2 || !p2.members.includes(a) || !p2.members.includes(b)) return; // the group changed meanwhile
+        for (const [me, mate, look] of [[a, b, lb], [b, a, la]]) {
+            const entry = per?.get(mate) ?? { ok: false, why: why ?? (look && look.c >= 0 ? "account" : "none") };
+            const lk = look ? { c: look.c, cos: look.cos, dmg: look.dmg } : null;
+            for (const msg of peerMessages(0, 4, entry, expiresAt, look?.c ?? null, false, GC_LIMITS.MSG_MAX_BYTES)) this.sendAcc(me, { ...msg, t: "groupCosmetics", look: lk });
+        }
+    }
+
     async webSocketClose(ws) { await this.onDrop(ws); }
     async webSocketError(ws) { await this.onDrop(ws); }
 
