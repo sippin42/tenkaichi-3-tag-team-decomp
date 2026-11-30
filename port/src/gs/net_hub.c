@@ -50,9 +50,6 @@ static struct {
     PortHubView v;
     int welcomed;
     int lookSent, lookC, lookCos, lookDmg; /* (part menus12, B) the look last told the Hub (this connection) */
-    int mateTaunts;                        /* (part menus12) taunts of the group partner the Hub passed on (a counter) */
-    uint64_t tauntAtNs[30];                /* (part menus12) this copy's last taunts sent (the per-minute cap) */
-    int tauntAt;
     char key[40];         /* the open Match found's key */
     int hasSince;
     int64_t since;        /* the Hub's since (its clock, ms) */
@@ -567,14 +564,6 @@ static void on_message(const char *s, int n) {
     }
     if (Json_Type(&d, 0) != JSON_OBJECT || !Json_String(&d, Json_Get(&d, 0, "t"), type, sizeof(type)) || type[0] == '\0') {
         fprintf(stderr, "bt3: hub: a message without a usable \"t\" (%d bytes): ignored\n", n);
-        Json_Free(&d);
-        return;
-    }
-    if (strcmp(type, "taunt") == 0) { /* (part menus12) the group partner's taunt (L1 in his menu): his model plays it */
-        h_lock();
-        H.mateTaunts++;
-        h_unlock();
-        fprintf(stderr, "bt3: hub: <- taunt (the group partner's)\n");
         Json_Free(&d);
         return;
     }
@@ -1529,35 +1518,6 @@ int Port_Hub_Look(int c, int cos, int dmg) {
     return Port_Hub_SendJson(j);
 }
 
-/* (part menus12) L1 in the online menu: the taunt told the group partner ({t:"taunt"}, PROTOCOL.md 18). Only in a group of
-   2 and at most one every 700 ms and 30 a minute (the Hub drops more as well): spamming L1 replays it here every press, the
-   partner sees at most these. 1 = sent. */
-int Port_Hub_Taunt(void) {
-    uint64_t now = now_ns(), last, oldest;
-    int ok;
-    ensure_mutex();
-    h_lock();
-    last = H.tauntAtNs[(H.tauntAt + 29) % 30];
-    oldest = H.tauntAtNs[H.tauntAt];
-    ok = H.welcomed && H.P.members == 2 && (last == 0 || now - last >= 700000000ull) && (oldest == 0 || now - oldest >= 60000000000ull);
-    if (ok) {
-        H.tauntAtNs[H.tauntAt] = now;
-        H.tauntAt = (H.tauntAt + 1) % 30;
-    }
-    h_unlock();
-    return ok ? Port_Hub_SendJson("{\"t\":\"taunt\"}") : 0;
-}
-
-/* (part menus12) the group partner's taunts passed on so far (a counter: the menu plays his model's when it grows) */
-int Port_Hub_MateTaunts(void) {
-    int n;
-    ensure_mutex();
-    h_lock();
-    n = H.mateTaunts;
-    h_unlock();
-    return n;
-}
-
 int Port_Hub_PartyLeave(void) {
     int ok = 0;
     ensure_mutex();
@@ -2006,8 +1966,6 @@ void Port_HubTest(void) {
         fprintf(stderr, "bt3: hub test: invcancel -> %d\n", Port_Hub_InviteCancel());
     } else if (strcmp(arg[0], "reply") == 0) {
         fprintf(stderr, "bt3: hub test: reply %s -> %d\n", arg[1], Port_Hub_InviteReply(strcmp(arg[1], "yes") == 0));
-    } else if (strcmp(arg[0], "taunt") == 0) { /* (part menus12) taunt: Port_Hub_Taunt (its caps apply) */
-        fprintf(stderr, "bt3: hub test: taunt -> %d\n", Port_Hub_Taunt());
     } else if (strcmp(arg[0], "look") == 0) { /* (part menus12, B) look:<c>:<cos>:<dmg 0|1>: this copy's saved favourite */
         fprintf(stderr, "bt3: hub test: look -> %d\n", Port_Hub_Look(arg[1] ? SDL_atoi(arg[1]) : -1, arg[2] ? SDL_atoi(arg[2]) : 0, arg[3] ? SDL_atoi(arg[3]) : 0));
     } else if (strcmp(arg[0], "leave") == 0) {

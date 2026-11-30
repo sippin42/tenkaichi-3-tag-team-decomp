@@ -1925,9 +1925,6 @@ extern int PortShop_MateWear(int chara, int costume);
 extern void Bt3Acc_MenuObjectOn(int m, int id);
 extern s32 Port_View4SelObjId(s32 q); /* menu_h_b.c */
 extern s32 Port_View4SelTaunt(s32 q); /* (part menus12) menu_h_b.c: a place's taunt again */
-extern int Port_Hub_Taunt(void);
-extern int Port_Hub_MateTaunts(void);
-static s32 sOmMateTaunts PORT_HOST; /* (part menus12) the partner's taunts already played */
 /* (part menus12, the owner: L1 = the model's taunt on every page that shows it on the right, except the Inventory, whose
    L1 / R1 change its tabs; the Shop's list too) */
 static s32 Om_TauntPage(void) {
@@ -2383,15 +2380,12 @@ static s32 Om_Run(void) {
             Om_NoticeInput(pad, &hp); /* (START / Circle on an invitation's notice, on every page) */
         }
         if (live && sOmPop == POP_NONE && !OmLb_PopUp() && (pad->gamePressed & PADG_L1) && Om_TauntPage()) {
-            /* (part menus12) L1: the model's taunt, from its start each press (a playing one is cut); told the group partner
-               (net_hub.c caps it) */
-            s32 played, told = 0;
+            /* (part menus12) L1: the model's taunt, from its start each press (a playing one is cut). Only on this screen: the
+               owner did not want it sent to the group partner (Cloudflare bills per message) */
+            s32 played;
             pad->gamePressed &= ~(u32)PADG_L1;
             played = Port_View4SelTaunt(1);
-            if (played) {
-                told = Port_Hub_Taunt();
-            }
-            printf("bt3: online menu: L1: taunt %d (told the partner %d)%c", (int)played, (int)told, 10);
+            printf("bt3: online menu: L1: taunt %d%c", (int)played, 10);
         }
         if (live && sOmPop != POP_NONE) {
             Om_PopInput(pad);
@@ -2519,16 +2513,6 @@ static s32 Om_Run(void) {
         model = sOmView && fav >= 0 && (sOmPage == OM_HUB || (sOmPage == OM_PROFILE && !guest) || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && (sOmPage == OM_HUB || sOmPage == OM_QUICK || sOmPage == OM_RANKED || sOmPage == OM_RSEARCH);
         Bt3Acc_MenuObjectOn(1, sOmView && mate >= 0 ? Port_View4SelObjId(3) : -1); /* (part menus12, B) his accessories on his model */
-        {   /* (part menus12) the partner's taunt (his L1, the Hub's "taunt"): his model plays it where it is shown */
-            s32 n = Port_Hub_MateTaunts();
-            if (n != sOmMateTaunts) {
-                sOmMateTaunts = n;
-                printf("bt3: online menu: the partner's taunt (his model shown %d)%c", (int)mateModel, 10);
-                if (mateModel) {
-                    Port_View4SelTaunt(3);
-                }
-            }
-        }
         {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
                pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
             s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES;
