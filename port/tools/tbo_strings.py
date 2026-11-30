@@ -136,6 +136,8 @@ SOURCES = [
     source("src/menu/port_shop.c", "the online menu's shop (Shop, Inventory, Customize)", raw_shown={"out"}),
     # (part menus12: Ranked > Ranking, Ranked > Rules, the first page's Top 10; a part of online_menu.c)
     source("src/menu/online_rank.c", "the online menu's Ranking, ranked Rules and Top 10 (Dragon Online)", raw_shown={"out"}),
+    # (part menus12: Profile with an account, editable; a part of online_menu.c)
+    source("src/menu/online_prof.c", "the online menu's Profile (Dragon Online)", raw_shown={"out", "u", "title"}),
     source("src/menu/port_ttmenu.c", "the Tag Team menu",
            pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
            pending_draw="window"),

@@ -101,6 +101,11 @@ enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and 
 static void OmRk_EnterRanking(void);
 static void OmRk_EnterRules(void);
 static void OmRk_Help(char *out);
+/* (part menus12) Profile with an account, editable: src/menu/online_prof.c */
+static void OmPf_Enter(void);
+static void OmPf_Help(char *out);
+static void OmPf_KeysDone(void);
+static void OmPf_ScriptCursor(s32 n);
 /* (part friends) Friends, the friend request's notice, the lobby's "invite a friend": src/menu/online_friends.c */
 static void OmFr_Enter(void);
 static void OmFr_Help(char *out);
@@ -1015,6 +1020,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, kOmItem[sOmSoon], 40);
     } else if (sOmPage == OM_KEYS && sOmKeyFor == 1) { /* (part friends) */
         Ps_CopyRaw(out, "Add Friend", 40);
+    } else if (sOmPage == OM_KEYS && sOmKeyFor == 2) { /* (part menus12) */
+        Ps_CopyRaw(out, "Profile", 40);
     } else if (sOmPage == OM_FRIENDS) {
         Ps_CopyRaw(out, kOmItem[4], 40);
     } else if (sOmPage == OM_RANKING || sOmPage == OM_RULES) { /* (part menus12) */
@@ -1068,12 +1075,16 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
             s = "What you own: accessories and skins.";
             break;
         default:
-            s = Om_SignedIn(st) ? "Your profile: your BTLeague account (sign out to change it). Your nick, favourite character and map: coming soon."
+            s = Om_SignedIn(st) ? "Your profile: your numbers and last ranked fights, your favourite character (and its costume), your favourite map, your nick. Sign out to change the account."
                                 : "Sign in with your BTLeague account (Google).";
             break;
         }
         break;
     case OM_PROFILE:
+        if (st->state == PORT_LOGIN_SIGNED_IN) { /* (part menus12) */
+            OmPf_Help(out);
+            return;
+        }
         s = st->state == PORT_LOGIN_WAITING ? "Sign in on BTLeague's page with Google and approve the code shown here. {X} cancels."
             : st->state == PORT_LOGIN_SIGNED_IN ? "{X} sign out (to change the account). {T} back."
             : st->state == PORT_LOGIN_ERROR ? "{X} try again. {T} back."
@@ -1099,6 +1110,10 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
         OmRk_Help(out);
         return;
     case OM_KEYS:
+        if (sOmKeyFor == 2) { /* (part menus12) */
+            s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} done (then Save profile). {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter done, Esc back, Ctrl+V paste.";
+            break;
+        }
         if (sOmKeyFor == 1) { /* (part friends) */
             s = "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send the friend request. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.";
             break;
@@ -1125,7 +1140,11 @@ static void Om_HubEnter(const PortLoginStatus *st) {
         sOmPop = POP_NEEDLOGIN;
         Snd_PlaySe(1, 7);
     } else if (c == OM_ROW_PROFILE) {
-        sOmPage = OM_PROFILE;
+        if (Om_SignedIn(st)) { /* (part menus12) the editable profile */
+            OmPf_Enter();
+        } else {
+            sOmPage = OM_PROFILE;
+        }
         Snd_PlaySe(1, 1);
     } else if (c == 4) { /* (part friends) Friends */
         OmFr_Enter();
@@ -1652,6 +1671,10 @@ static void Om_KeysDone(void) {
         OmFr_KeysDone();
         return;
     }
+    if (sOmKeyFor == 2) { /* (part menus12) Profile's new nick (sent with Save) */
+        OmPf_KeysDone();
+        return;
+    }
     Ps_CopyRaw(sOmNick, sOmKeyBuf, 20);
     sOmPage = OM_INVITE;
     sOmCur[OM_INVITE] = 1;
@@ -1680,7 +1703,7 @@ static void Om_KeysTake(void) {
             Om_KeysDone();
             return;
         } else if (c == 27) {
-            sOmPage = sOmKeyFor == 1 ? OM_FRIENDS : OM_INVITE;
+            sOmPage = sOmKeyFor == 1 ? OM_FRIENDS : sOmKeyFor == 2 ? OM_PROFILE : OM_INVITE;
             Snd_PlaySe(1, 2);
             return;
         } else {
@@ -1766,7 +1789,7 @@ static void Om_KeysInput(Pad *pad) {
             Snd_PlaySe(1, 7);
         }
     } else if (pr & PADG_TRIANGLE) {
-        sOmPage = sOmKeyFor == 1 ? OM_FRIENDS : OM_INVITE;
+        sOmPage = sOmKeyFor == 1 ? OM_FRIENDS : sOmKeyFor == 2 ? OM_PROFILE : OM_INVITE;
         Snd_PlaySe(1, 2);
     }
 }
@@ -1776,7 +1799,7 @@ static void Om_DrawKeys(void) {
     s32 r, c;
     char t[48], u[8];
     Om_FullPanel(l);
-    Ps_Text(x0 + 14.0f, 68.0f, sOmKeyFor == 1 ? "Add a friend: his nick" : "Invite to your group: his nick", 0.6f, 300.0f, 2);
+    Ps_Text(x0 + 14.0f, 68.0f, sOmKeyFor == 1 ? "Add a friend: his nick" : sOmKeyFor == 2 ? "Your new nick" : "Invite to your group: his nick", 0.6f, 300.0f, 2);
     Om_Pill(x0 + 16.0f, x1 - 16.0f, 100.0f, 14.0f, 0, 0x80);
     Ps_CopyRaw(t, sOmKeyBuf, 48);
     if ((sOmFrames / 20) % 2 == 0 && sOmKeyLen < PORT_HUB_NICK_MAX) {
@@ -1982,6 +2005,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
             OmFr_ScriptCursor(Om_ScrNum());
             break;
         }
+        if (sOmPage == OM_PROFILE) { /* (part menus12) Profile's rows */
+            OmPf_ScriptCursor(Om_ScrNum());
+            break;
+        }
         sOmCur[sOmPage] = Om_ScrNum() % (sOmPage == OM_INVITE ? OM_INVITE_ROWS : OmMm_Rows(sOmPage) > 0 ? OmMm_Rows(sOmPage) : OM_ROWS);
         break;
     case 'L': /* (parts G1-G3) Left, Right, Up, Down, Square, R1; W waits until the shop has no request under way */
@@ -2116,6 +2143,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
 /* (part menus12) Ranked > Ranking, Ranked > Rules, the first page's Top 10 (a file of its own; after Friends: its renders) */
 #define OM_RK_INSIDE
 #include "online_rank.c"
+
+/* (part menus12) Profile with an account: its page, its Save (a file of its own) */
+#define OM_PF_INSIDE
+#include "online_prof.c"
 
 /* ---------------------------------------------------------------------------------------------------- the screen */
 static void Om_Load(void) {
@@ -2311,7 +2342,13 @@ static s32 Om_Run(void) {
                 }
                 break;
             case OM_PROFILE:
-                Om_ProfileInput(pad, &st);
+                if (Om_SignedIn(&st) && sOmPop == POP_NONE) { /* (part menus12) */
+                    if (!OmPf_Input(pad, &st, &pr)) {
+                        sOmPage = OM_HUB;
+                    }
+                } else {
+                    Om_ProfileInput(pad, &st);
+                }
                 break;
             case OM_RANKING: /* (part menus12) */
                 if (guest) {
@@ -2374,8 +2411,19 @@ static s32 Om_Run(void) {
                 look = l2;
             }
         }
-        Om_ViewFrame(pad, fav, look, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
-        model = sOmView && fav >= 0 && (sOmPage == OM_HUB || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
+        {   /* (part menus12) the favourite's costume (and its battle-damaged version) everywhere; on Profile the drafts */
+            s32 favMap = !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, c3, l3, m3;
+            if (sOmPage != OM_STORE && fav >= 0) {
+                look = (pr.favDamaged ? 4 : 0) + (pr.favCostume & 3);
+            }
+            if (!guest && OmPf_Model(&c3, &l3, &m3)) {
+                fav = c3;
+                look = l3;
+                favMap = m3;
+            }
+            Om_ViewFrame(pad, fav, look, favMap, mate, sOmPage == OM_HUB);
+        }
+        model = sOmView && fav >= 0 && (sOmPage == OM_HUB || (sOmPage == OM_PROFILE && !guest) || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
         {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
                pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
@@ -2415,7 +2463,12 @@ static s32 Om_Run(void) {
             OmRk_DrawRules();
             break;
         case OM_PROFILE:
-            Om_DrawProfile(&st);
+            if (Om_SignedIn(&st)) { /* (part menus12) */
+                OmPf_Draw(&st, &pr);
+                OmPf_DrawUnder();
+            } else {
+                Om_DrawProfile(&st);
+            }
             break;
         case OM_SOON:
             Om_DrawSoon();
@@ -2462,6 +2515,7 @@ static s32 Om_Run(void) {
         }
         OmLb_PopDraw(); /* (part Lobby) its window */
         OmFr_PopDraw();  /* (part friends) "Remove friend?" */
+        OmPf_PopDraw();  /* (part menus12) "Save the changes?" */
         OmFr_PickDraw(); /* (part friends) the lobby's "invite a friend" */
         if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
             Om_Prompts(sOmPage != OM_SOON && sOmPage != OM_RANKING && sOmPage != OM_RULES); /* (part menus12: nothing to enter there) */

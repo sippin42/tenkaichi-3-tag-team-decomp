@@ -8,9 +8,10 @@
 #include "net_http.h"
 #include "online_profile.h"
 
-static PortOnlineProfile sProf = { PORT_OPROF_NONE, 0, "", 0, 0, -1, -1, 0, 0 };
+static PortOnlineProfile sProf = { PORT_OPROF_NONE, 0, "", 0, 0, -1, -1, 0, 0, 0, 0 };
 static int sMeId, sWalletId; /* the calls under way (0 none) */
 
+static int mate_nick_ok(const char *n); /* (part menus12: below) */
 static void forget_calls(void) {
     if (sMeId != 0) {
         NetHttp_Cancel(sMeId);
@@ -96,6 +97,9 @@ void Port_OnlineProfile_Step(void) {
                 sProf.favChara = v >= 0 && v <= 160 ? (int)v : -1;
                 v = Json_IntOr(&d, Json_Get(&d, 0, "favoriteMap"), -1);
                 sProf.favMap = v >= 0 && v <= 34 ? (int)v : -1;
+                v = Json_IntOr(&d, Json_Get(&d, 0, "favoriteCostume"), 0); /* (part menus12) */
+                sProf.favCostume = v >= 0 && v <= 3 ? (int)v : 0;
+                sProf.favDamaged = Json_Bool(&d, Json_Get(&d, 0, "favoriteDamaged"), 0) ? 1 : 0;
                 sProf.state = PORT_OPROF_READY;
                 fprintf(stderr, "bt3: online menu: profile: %s, %d points, rank %c, favourite %d, map %d\n", sProf.nick, sProf.points,
                         sProf.rank ? sProf.rank : '-', sProf.favChara, sProf.favMap);
@@ -131,10 +135,239 @@ void Port_OnlineProfile_Get(PortOnlineProfile *out) {
 }
 
 void Port_OnlineProfile_Forget(void) {
+    extern void Port_OnlineProfile_StatsForget(void);
     forget_calls();
     memset(&sProf, 0, sizeof(sProf));
     sProf.state = PORT_OPROF_NONE;
     sProf.favChara = sProf.favMap = -1;
+    Port_OnlineProfile_StatsForget(); /* (part menus12) */
+}
+
+/* ---------- (part menus12) Profile's numbers and its Save (online_profile.h) ---------- */
+#define PST_KEEP_MS (60 * 1000)
+#define PST_CAP 10
+#define PST_CAP_MS (10 * 60 * 1000)
+static PortProfileStats sStats;
+static uint64_t sStatsAt, sStatsCalls[PST_CAP];
+static int sStatsId, sSaveId, sSaveState;
+static char sSaveCode[32];
+static int sSaveFav, sSaveCos, sSaveDmg, sSaveMap;
+static char sSaveNick[20];
+
+static int pst_room(void) {
+    uint64_t now = SDL_GetTicks();
+    int k, used = 0, old = 0;
+    for (k = 0; k < PST_CAP; k++) {
+        if (sStatsCalls[k] != 0 && now - sStatsCalls[k] < PST_CAP_MS) {
+            used++;
+        }
+        if (sStatsCalls[k] < sStatsCalls[old]) {
+            old = k;
+        }
+    }
+    if (used >= PST_CAP) {
+        return 0;
+    }
+    sStatsCalls[old] = now == 0 ? 1 : now;
+    return 1;
+}
+
+void Port_OnlineProfile_AskStats(void) {
+    uint64_t now = SDL_GetTicks();
+    if (sStatsId != 0 || (sStatsAt != 0 && now - sStatsAt < PST_KEEP_MS)) {
+        return;
+    }
+    if (!pst_room()) {
+        fprintf(stderr, "bt3: online menu: profile's numbers: too many calls lately, not asked\n");
+        return;
+    }
+    sStatsId = submit("/tagteam/me/profile", "profile's numbers");
+    if (sStats.state != PORT_PSTAT_READY) {
+        sStats.state = sStatsId != 0 ? PORT_PSTAT_LOADING : PORT_PSTAT_ERROR;
+    }
+}
+
+static void pst_nick(const JsonDoc *d, int t, char *out, int size) {
+    if (!Json_String(d, Json_Get(d, t, "nick"), out, (size_t)size)) {
+        SDL_strlcpy(out, "-", (size_t)size);
+    }
+}
+
+static void pst_take(void) {
+    JsonDoc d;
+    NetHttpResult r;
+    int got;
+    if (sStatsId == 0) {
+        return;
+    }
+    memset(&d, 0, sizeof(d));
+    memset(&r, 0, sizeof(r));
+    got = take(sStatsId, "profile's numbers", &d, &r);
+    if (got < 0) {
+        return;
+    }
+    sStatsId = 0;
+    if (got == 1) {
+        int rec = Json_Get(&d, 0, "recentMatches"), k, n = Json_Count(&d, rec);
+        PortProfileStats s;
+        memset(&s, 0, sizeof(s));
+        s.state = PORT_PSTAT_READY;
+        s.position = (int)Json_IntOr(&d, Json_Get(&d, 0, "position"), 0);
+        s.played = (int)Json_IntOr(&d, Json_Get(&d, 0, "rankedPlayed"), 0);
+        s.wins = (int)Json_IntOr(&d, Json_Get(&d, 0, "rankedWins"), 0);
+        s.perfects = (int)Json_IntOr(&d, Json_Get(&d, 0, "rankedPerfects"), 0);
+        s.wins1v2 = (int)Json_IntOr(&d, Json_Get(&d, 0, "ranked1v2Wins"), 0);
+        s.revives = (int)Json_IntOr(&d, Json_Get(&d, 0, "rankedRevives"), 0);
+        for (k = 0; k < n && s.nRecent < 3; k++) {
+            int m = Json_At(&d, rec, k), pl = Json_Get(&d, m, "players"), j, np = Json_Count(&d, pl), r1 = 0;
+            int64_t my = Json_IntOr(&d, Json_Get(&d, m, "myTeam"), -1), win = Json_IntOr(&d, Json_Get(&d, m, "winnerTeam"), -1);
+            PortProfileFight *f = &s.recent[s.nRecent++];
+            f->result = win != 0 && win != 1 ? -1 : win == my ? 1 : 0;
+            f->delta = (int)Json_IntOr(&d, Json_Get(&d, m, "myPointsDelta"), 0);
+            SDL_strlcpy(f->mate, "-", sizeof(f->mate));
+            SDL_strlcpy(f->rival1, "-", sizeof(f->rival1));
+            SDL_strlcpy(f->rival2, "-", sizeof(f->rival2));
+            for (j = 0; j < np; j++) {
+                int p = Json_At(&d, pl, j);
+                int64_t team = Json_IntOr(&d, Json_Get(&d, p, "team"), -1);
+                char nk[20];
+                pst_nick(&d, p, nk, sizeof(nk));
+                if (team == my) {
+                    if (SDL_strcasecmp(nk, sProf.nick) != 0) {
+                        SDL_strlcpy(f->mate, nk, sizeof(f->mate));
+                    }
+                } else if (r1++ == 0) {
+                    SDL_strlcpy(f->rival1, nk, sizeof(f->rival1));
+                } else {
+                    SDL_strlcpy(f->rival2, nk, sizeof(f->rival2));
+                }
+            }
+        }
+        sStats = s;
+        sStatsAt = SDL_GetTicks();
+        fprintf(stderr, "bt3: online menu: profile's numbers: place %d, %d ranked, %d wins, %d perfects, %d 2 vs 1, %d revives, %d fights\n",
+                s.position, s.played, s.wins, s.perfects, s.wins1v2, s.revives, s.nRecent);
+        Json_Free(&d);
+    } else if (sStats.state != PORT_PSTAT_READY) {
+        sStats.state = PORT_PSTAT_ERROR;
+    }
+    NetHttp_ResultFree(&r);
+}
+
+void Port_OnlineProfile_Stats(PortProfileStats *out) {
+    pst_take();
+    *out = sStats;
+}
+
+void Port_OnlineProfile_StatsForget(void) {
+    if (sStatsId != 0) {
+        NetHttp_Cancel(sStatsId);
+    }
+    if (sSaveId != 0) {
+        NetHttp_Cancel(sSaveId);
+    }
+    sStatsId = sSaveId = 0;
+    memset(&sStats, 0, sizeof(sStats));
+    sStatsAt = 0;
+    sSaveState = PORT_PSAVE_NONE;
+}
+
+int Port_OnlineProfile_Save(int fav, int costume, int damaged, int map, const char *nick) {
+    NetHttpCall c;
+    char body[200], part[64], why[96];
+    if (sSaveId != 0) {
+        return 0;
+    }
+    body[0] = 0;
+    if (fav >= 0 && fav <= 160) {
+        SDL_snprintf(body, sizeof(body), "{\"favoriteCharacter\":%d,\"favoriteCostume\":%d,\"favoriteDamaged\":%s", fav,
+                     costume >= 0 && costume <= 3 ? costume : 0, damaged ? "true" : "false");
+    } else {
+        SDL_strlcpy(body, "{\"favoriteCharacter\":null", sizeof(body));
+    }
+    if (map >= 0 && map <= 34) {
+        SDL_snprintf(part, sizeof(part), ",\"favoriteMap\":%d", map);
+    } else {
+        SDL_strlcpy(part, ",\"favoriteMap\":null", sizeof(part));
+    }
+    SDL_strlcat(body, part, sizeof(body));
+    if (nick != NULL && nick[0] != 0) {
+        if (!mate_nick_ok(nick)) {
+            sSaveState = PORT_PSAVE_FAILED;
+            SDL_strlcpy(sSaveCode, "nick_format", sizeof(sSaveCode));
+            return 0;
+        }
+        SDL_snprintf(part, sizeof(part), ",\"nick\":\"%s\"", nick); /* (letters, digits, _ and - only: checked above) */
+        SDL_strlcat(body, part, sizeof(body));
+    }
+    SDL_strlcat(body, "}", sizeof(body));
+    memset(&c, 0, sizeof(c));
+    c.kind = NET_HTTP_API;
+    c.method = "PATCH";
+    c.target = "/tagteam/me/profile";
+    c.body = body;
+    c.auth = 1;
+    c.idempotent = 1; /* (the same values again change nothing) */
+    c.maxBytes = 64 * 1024;
+    c.label = "profile save";
+    sSaveId = NetHttp_Submit(&c, why, sizeof(why));
+    if (sSaveId == 0) {
+        fprintf(stderr, "bt3: online menu: profile save not sent: %s\n", why);
+        sSaveState = PORT_PSAVE_FAILED;
+        SDL_strlcpy(sSaveCode, "network", sizeof(sSaveCode));
+        return 0;
+    }
+    sSaveFav = fav;
+    sSaveCos = costume;
+    sSaveDmg = damaged;
+    sSaveMap = map;
+    SDL_strlcpy(sSaveNick, nick != NULL ? nick : "", sizeof(sSaveNick));
+    sSaveState = PORT_PSAVE_BUSY;
+    sSaveCode[0] = 0;
+    fprintf(stderr, "bt3: online menu: profile save sent (favourite %d, costume %d, damaged %d, map %d, nick %s)\n", fav, costume, damaged,
+            map, nick != NULL && nick[0] != 0 ? "changed" : "kept");
+    return 1;
+}
+
+int Port_OnlineProfile_SaveState(char *code, int size) {
+    NetHttpResult r;
+    if (sSaveId != 0 && NetHttp_Take(sSaveId, &r)) {
+        sSaveId = 0;
+        if (r.error == NETHTTP_OK && r.status == 200) {
+            sSaveState = PORT_PSAVE_DONE;
+            sProf.favChara = sSaveFav >= 0 && sSaveFav <= 160 ? sSaveFav : -1;
+            sProf.favCostume = sProf.favChara >= 0 ? sSaveCos : 0;
+            sProf.favDamaged = sProf.favChara >= 0 ? sSaveDmg : 0;
+            sProf.favMap = sSaveMap >= 0 && sSaveMap <= 34 ? sSaveMap : -1;
+            if (sSaveNick[0] != 0) {
+                SDL_strlcpy(sProf.nick, sSaveNick, sizeof(sProf.nick));
+            }
+            sStatsAt = 0; /* (the numbers' nicks: asked again next time) */
+            fprintf(stderr, "bt3: online menu: profile saved\n");
+        } else {
+            sSaveState = PORT_PSAVE_FAILED;
+            SDL_strlcpy(sSaveCode, r.code[0] ? r.code : r.status == 429 ? "rate_limited" : r.status == 401 ? "session" : r.error != NETHTTP_OK ? "network" : "server",
+                        sizeof(sSaveCode));
+            fprintf(stderr, "bt3: online menu: profile not saved (status %d, %s)\n", r.status, sSaveCode);
+        }
+        NetHttp_ResultFree(&r);
+    }
+    if (code != NULL && size > 0) {
+        SDL_strlcpy(code, sSaveCode, (size_t)size);
+    }
+    return sSaveState;
+}
+
+void Port_OnlineProfile_MapName(int id, char *out, int max) {
+    extern const char *const *MenuTranslation_StageNames(void);
+    const char *const *names = MenuTranslation_StageNames();
+    if (max <= 0) {
+        return;
+    }
+    out[0] = 0;
+    if (id >= 0 && id <= 34 && names != NULL && names[id] != NULL) {
+        SDL_strlcpy(out, names[id], (size_t)max);
+    }
 }
 
 /* ---------- (part R6b) the group partner's favourite (his public profile: online_profile.h) ---------- */

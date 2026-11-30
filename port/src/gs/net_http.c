@@ -796,7 +796,8 @@ static int run(const Ctx *x0, const NetHttpCall *c, NetHttpResult *r) {
     tok[0] = '\0';
     why[0] = '\0';
     idem = c->idempotent || strcmp(method, "GET") == 0 || strcmp(method, "PUT") == 0 || strcmp(method, "DELETE") == 0;
-    if (strcmp(method, "GET") != 0 && strcmp(method, "POST") != 0 && strcmp(method, "PUT") != 0 && strcmp(method, "DELETE") != 0) {
+    if (strcmp(method, "GET") != 0 && strcmp(method, "POST") != 0 && strcmp(method, "PUT") != 0 && strcmp(method, "DELETE") != 0 &&
+        strcmp(method, "PATCH") != 0) { /* (part menus12: PATCH /tagteam/me/profile) */
         r->error = NETHTTP_ERR_CONFIG;
         SDL_strlcpy(r->why, "method not allowed", sizeof(r->why));
         goto end;
