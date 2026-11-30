@@ -823,8 +823,12 @@ static void Om_DrawHub(s32 cur, s32 guest) {
         if (end > left + 322.0f * s) {
             end = left + 322.0f * s;
         }
+        /* (part menus12; the owner, 2026-11-29: these bars "cortado a la derecha recto, asi queda mejor eso redondo y completo",
+           the same plate, not another one) the plate's round end reaches texel ~324 (its outline, measured with the picture
+           drawn 1:1): the end piece took 282..322 and cut its outermost arc off. Now 282..326, as wide on the screen as
+           its texels (cap x 44 / 40). */
         Om_TexA(sOmBars, on ? 1 : 0, Ps_X(left), y - half, Ps_X(end - cap), y + half, 0, 0, 282, 32, locked ? 0x50 : 0x80);
-        Om_TexA(sOmBars, on ? 1 : 0, Ps_X(end - cap), y - half, Ps_X(end), y + half, 282, 0, 322, 32, locked ? 0x50 : 0x80);
+        Om_TexA(sOmBars, on ? 1 : 0, Ps_X(end - cap), y - half, Ps_X(end - cap + cap * 44.0f / 40.0f), y + half, 282, 0, 326, 32, locked ? 0x50 : 0x80);
         if (on) { /* the plate's glyphs (a row of 4, a few frames each) and the ladybug */
             s32 row = (sOmFrames / 8) % 4;
             Om_TexA(sOmCursor, 2, Ps_X(end - 72.0f * s), y - half / 3.0f, Ps_X(end - 10.0f * s), y + half / 3.0f, 0, row * 16, 64,
