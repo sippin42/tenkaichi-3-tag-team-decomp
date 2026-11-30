@@ -146,6 +146,10 @@ SOURCES = [
     source("src/battle/port_trainpage.c", "the training technique page", pending_all=True, pending_draw="window"),
     source("src/menu/port_screen.c", "the PC screens", skip_functions={"PsRanks_TestRun"}),
     source("src/menu/port_language.c", "the language screen"),
+    # (part menus12) the character select's banner of a lobby fight (Port_TrLine in TeamSel_PortMapDraw): only this line
+    # of the select's big file (the others stay English for now; Spanish of 60 bytes at most or the English is shown)
+    source("src/menu/menu_e_b.c", "the character select, after a lobby fight's pause menu",
+           only_texts={"%s took everybody to the character select"}),
 ]
 # Not words: the name keypad's case key (its rows are the table sTbKeys).
 NOT_WORDS = re.compile(r"Aa")
@@ -258,6 +262,8 @@ def collect(path, bt4=False, rules=None):
         whole = "".join(re.findall(r'"((?:[^"\\\n]|\\.)*)"', m.group(0)))
         text = c_unescape(whole)
         if not re.search(r"[A-Za-z]{2}", text):
+            continue
+        if "only_texts" in rules and text not in rules["only_texts"]:  # (part menus12: one line of a big file)
             continue
         if re.fullmatch(r"[a-z0-9_./]+", text) or NOT_WORDS.fullmatch(text):  # a setting's or a file's name
             continue
