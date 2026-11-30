@@ -820,7 +820,7 @@ Especificación: `tagteam_pc_port/TAGS_RECON.md` (secciones 2 y 6, fila C-T) y `
 - Las etiquetas **nunca** frenan ni rompen una sesión: cualquier problema = `start` sin `tags` e ingesta sin `tagsVersion`.
 
 ### `start.tags` (forma compacta)
-Solo a las copias que declararon `"caps":["tags"]` en el `hello` (el juego de hoy no manda `caps`: su `start` no cambia).
+Solo a las copias que declararon `"caps":["tags"]` en el `hello`. (Parte menus12, L: el juego lo declara en todos sus `hello` de sala, también en la del emparejador; guarda la tabla como texto, hasta 16 383 bytes, y la lee con `Bt3Tags_ParseWire` de `port/src/bt3_tags.c`, que la controla como `tagsWire`; si falta o no sirve usa la de su build. Una regla cuyo id el juego no conoce no tiene nombre ni frase en el juego: el menú de fin de pelea muestra el siguiente premio conocido del jugador, y si no hay ninguno, el id como nombre.)
 Todas las copias con la capacidad reciben **los mismos bytes**.
 ```json
 "tags":{"v":2,"b":180,"m":30,"f":60,"x":2,"t":[
@@ -853,7 +853,7 @@ Medido con `test/tags.test.mjs` (tabla v2, 19 etiquetas):
 | el mismo `start` con la forma del backend | 609 | — |
 | `start` de una sala del emparejador (3 candidatos por par, bloque `mm`), sin reglas | 154 | 1056 |
 
-Presupuesto del Worker para `tags`: **320 tokens y 2048 bytes** (`TAGS_WIRE_MAX_TOKENS` / `TAGS_WIRE_MAX_BYTES` en
+(Parte menus12, L: desde la parte T4 el lector del juego tiene `JTOKS = 4096` y 64 KB por mensaje. El presupuesto subió a **800 tokens y 12 288 bytes**: entra la tabla más grande que admite el panel, 40 etiquetas de 4 condiciones con nombres de 24 letras = 773 tokens / 10 655 bytes; un `start` entero con ella y 8 candidatos por par = 978 tokens / 12 111 bytes, medido en `test/tags.test.mjs`. Lo que sigue es la medición de antes.) Presupuesto anterior del Worker para `tags`: **320 tokens y 2048 bytes** (`TAGS_WIRE_MAX_TOKENS` / `TAGS_WIRE_MAX_BYTES` en
 `src/backend.js`). La v2 usa 222. Una tabla más grande (el panel admite hasta 40 etiquetas con 4 condiciones) se trata como
 "sin tabla": `start` sin `tags`, ingesta sin `tagsVersion`, el juego usa la de su build y el backend la vigente. Con la
 forma compacta, cada etiqueta cuesta 7 tokens + 3 por condición: sobre la v2 entran unas 9 etiquetas más de una
@@ -861,7 +861,7 @@ condición. Si algún día hace falta más, el juego puede subir su `JTOKS` (y e
 
 ### `tagsVersion` en `/ingest/match`
 - Campo de primer nivel del cuerpo (fuera de `summary`, no le suma claves): la `v` de la tabla congelada de la sesión.
-- Solo si la sesión tiene tabla, o sea si el backend contestó `/public/tags`. Un backend sin esa ruta tampoco conoce el
+- Solo si la sesión tiene tabla, o sea si el backend contestó `/public/tags`, **y** (parte menus12, L) todas las copias de los luchadores de la pelea declararon `caps` `tags`: una copia sin la capacidad mostró los premios de la tabla de su build, y la versión congelada registraría premios que nadie vio. Sin `tagsVersion` el backend usa sus reglas vigentes. Un backend sin esa ruta tampoco conoce el
   campo (rechazaría el cuerpo con 400 y el informe se descartaría); por eso **el backend con C-T (bto-back, DTO con
   `tagsVersion`) se despliega antes o junto con este Worker**.
 - Va en el informe encolado (sección 6): un reintento manda los mismos bytes (la ingesta es idempotente por `matchId`).

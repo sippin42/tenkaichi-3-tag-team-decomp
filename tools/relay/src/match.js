@@ -1038,7 +1038,10 @@ export class Match {
             if (base.summary) body.summary = base.summary;
             // (C-T) the rules version frozen at the start of the session (outside the summary); only when the backend gave
             // a table, i.e. it has /public/tags (and with it, the field: an older backend refuses unknown fields with 400)
-            if (Number.isSafeInteger(s.tags?.v)) body.tagsVersion = s.tags.v;
+            // (part menus12, L) and only when every fighter's copy declared caps "tags" (it got the table in start and
+            // showed its awards with it): a copy without it shows its build's table, so the frozen version would record
+            // awards nobody saw; without tagsVersion the backend takes its current rules, as before C-T
+            if (Number.isSafeInteger(s.tags?.v) && base.players.every((p) => s.players[p.slot]?.caps?.includes(CAPS.TAGS))) body.tagsVersion = s.tags.v;
             // (W1) the fields of B8 (bto-back eda40be), only to a backend that has the matchmaker routes (its config
             // answered): older ones refuse unknown fields with 400 and the outbox would drop the whole match
             if (s.mm?.backendMm) {
