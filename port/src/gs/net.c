@@ -5529,9 +5529,22 @@ static void mesh_menu_begin(void) {
     mesh_start();
 }
 
+/* (part espect12g, the owner's "no menu sounds after leaving a fight I watched, until another fight") the sound effects'
+   bank table and sound memory are the program's, not the game's: the menu's state that comes back when the spectator's
+   session ends (state.c Port_SessionReturn) found the fight's bank tables there, and the menu does not give its own
+   again (traced: after a late entry and Back to the Lobby the lobby's Cross was "bank 0 set, effect not in it").
+   Kept when the spectator's session begins, put back when it ends.
+   The spectator's only: nothing of a player's copy, nothing on the network. */
+static void *sSpecSeKept;
+extern size_t PortSe_SlotKeep(void **kept);
+extern void PortSe_SlotBack(void *kept);
+
 /* (part espect12b) The online menu's room asks for the spectator's session (role 5): as mesh_menu_begin, without the mesh. */
 static void mesh_spec_menu_begin(void) {
     int k;
+    if ((getenv)("BT3_TEST_SPEC_SE_OLD") == NULL) { /* (testing: the old way, to compare) */
+        PortSe_SlotKeep(&sSpecSeKept); /* (part espect12g) */
+    }
     for (k = 0; k < 7; k++) {
         const char *v = (getenv)(kMenuEnv[k]);
         sMenuEnvSet[k] = v != NULL;
@@ -5831,6 +5844,9 @@ void Port_NetSessionEnd(void) {
     sRivalRegion[0] = '\0';
     if (sMeshMenu && sMSpec) { /* (part espect12b) the spectator's: the room stays (its line to the meeting point too) */
         int k;
+        if (sSpecSeKept != NULL) {
+            PortSe_SlotBack(sSpecSeKept); /* (part espect12g: the menu's sound effects, above mesh_spec_menu_begin) */
+        }
         Relay4_SpecSession(0);
         if (sMSpecEnd == SPEC4_END_MENU) {
             Relay4_MenuLeave(); /* (back to the online menu: the room left; the leader's "close" closes it, without a notice) */

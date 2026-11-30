@@ -393,6 +393,9 @@ static void play(int mask, int id, int volume, int pan, int pitch, int handle) {
     Voice *v;
 
     if (slot < 0 || muted(slot, id, handle) || !sBanks[slot].set || !lookup(&sBanks[slot], id, &start, &rate)) {
+        if (slot >= 0 && !gPortResim && getenv("BT3_SND_VERBOSE") != NULL) { /* (part espect12g, testing) */
+            fprintf(stderr, "se: not played: bank %d effect %d (bank %s)\n", slot, id, sBanks[slot].set ? "set, effect not in it" : "not set");
+        }
         return;
     }
     for (k = 0; k < VOICES; k++) {
@@ -422,7 +425,13 @@ static void play(int mask, int id, int volume, int pan, int pitch, int handle) {
     v->serial = ++sSerial;
     heard(slot, id, pick);
     if (getenv("BT3_SND_VERBOSE") != NULL) {
-        fprintf(stderr, "se: play bank %d effect %d: %u Hz, volume %d, pan %d, pitch %d, handle %d\n", slot, id, rate, volume, pan, pitch, handle);
+        /* (part espect12g, testing) which samples it mixes: their first bytes' hash (the same effect, the same samples) */
+        uint32_t n = start < SPU_TOTAL ? (SPU_TOTAL - start < 512 ? SPU_TOTAL - start : 512) : 0, i, h = 2166136261u;
+        for (i = 0; i < n; i++) {
+            h = (h ^ sSpu[start + i]) * 16777619u;
+        }
+        fprintf(stderr, "se: play bank %d effect %d: %u Hz, volume %d, pan %d, pitch %d, handle %d, samples %08x, gain %.3f / %.3f%s\n", slot, id, rate,
+                volume, pan, pitch, handle, (unsigned)h, (double)v->gl, (double)v->gr, sBanks[slot].paused ? " (bank paused: not heard)" : "");
     }
 }
 

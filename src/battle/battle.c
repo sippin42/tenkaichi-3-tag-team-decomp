@@ -562,7 +562,14 @@ void Battle_Loop(void) {
                the picture comes back (no damage trail played at once). Measured: the fight's blanks, their digest and the
                game's three generators the same as the 4 players' copies. Nothing here runs on a player's copy. */
             extern void Hud_PortAheadTick(void);
+            extern void EftVram_Reset(void);
             Hud_PortAheadTick();
+            /* (part espect12g, the owner's "hit effects gone, then blocks of colour" after a late entry) the effects still
+               queue their textures every blank (eft_u_b.c EftPtcl_UploadTexture, in their update); the frame's rewind of
+               that queue ran only in the skipped scene drawing (btl_scene.c BtlScene_Draw), so its cursors grew past the
+               effects' VRAM during the catch-up -- the bug of part 111 -- and the first pictures drew effects with TEX0s
+               into the stage's and fighters' textures. The rewind runs here too; nothing is uploaded (nothing is shown). */
+            EftVram_Reset();
             Font_FlushAll();
         } else if (Bt3Trainer_LeadFast()) {
             /* (part 250) a clip's hidden lead-in after its first (frozen) picture: none of its pictures is ever shown, so
