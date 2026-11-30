@@ -227,6 +227,15 @@ void Hud_PortMarker2D(s32 effect) {
     if (effect >= 0x10 && effect <= 0x18 && effect != 0x13) {
         sPortHud2D = effect;
     }
+    /* (part espect12b; the owner: the HUD "no está respetando la configuración del usuario" in a pre-cinematic) a quadrant
+       pass that fills the whole screen (one view full screen: a session of 4's own view, a match setup's only view) is
+       the ordinary HUD's place and size: its plain markers, so the player's HUD style (hud_layout: edges, long bars, the
+       middle; gs/gs_draw.c) applies as in every other full-screen frame. Before, it always went to the edges, and the
+       ordinary HUD of a pre-cinematic followed the setting: the HUD jumped. Drawing only. */
+    if (gPortHudQuadPass && gPortHudQuadS == 1.0f && gPortHudQuadOx == 0.0f && gPortHudQuadOy == 0.0f) {
+        Port_GsMarker(effect);
+        return;
+    }
     if (gPortHudQuadPass && effect >= 0x10 && effect <= 0x18 && effect != 0x13) {
         f32 at = (effect == PORT_2D_LEFT || effect == 0x15) ? 0.0f : (effect == PORT_2D_RIGHT || effect == 0x16) ? 512.0f
                                                                                                                : 256.0f;
