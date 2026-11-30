@@ -760,6 +760,23 @@ void Ps_Rank(s32 rank, f32 cx, f32 cy, f32 h, s32 alpha) {
     if (rank < 0 || rank >= PS_RANK_COUNT || alpha <= 0) {
         return;
     }
+    {   /* (part menus12; the owner: "aumentar la resolucion de la textura del rango ... prefiero que tengamos la textura con
+           alta resolucion") the six ranks redrawn at 256 x 256 (tbo/ui/ranks_hd.png, port/tools/rank_art.py --hd: Z, A, B,
+           C in the game's colours and style, S and D as before), drawn with the picture's smaller copies at any size: the
+           top right, Friends, Ranking, Top 10, Profile, the Lobby... every caller of this function. BT3_RANKS_DISC=1
+           (testing) the old letters (the disc's 32 / 64-pixel ones and ranks_sd.png). */
+        static s32 disc PORT_HOST = -1;
+        static const f32 kU[PS_RANK_COUNT] = { 0.0f, 1.0f / 6.0f, 2.0f / 6.0f, 3.0f / 6.0f, 4.0f / 6.0f, 5.0f / 6.0f };
+        if (disc < 0) {
+            extern int Port_ViewEnv(const char *name, int def);
+            disc = Port_ViewEnv("BT3_RANKS_DISC", 0) != 0;
+        }
+        if (!disc) {
+            f32 u0 = kU[rank]; /* (no int to float here: a stub on some targets) */
+            Ps_SpriteScreen(TBO_RANKS_HD, x0, y0, x1, y1, u0, 0.0f, u0 + 1.0f / (f32)PS_RANK_COUNT, 1.0f, PS_PLAIN, alpha);
+            return;
+        }
+    }
     if (kDiscCell[rank] < 0) { /* S or D: the port's picture */
         f32 col = rank == PS_RANK_S ? 0.0f : 0.5f;
         if (lists) {

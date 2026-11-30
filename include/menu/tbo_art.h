@@ -30,7 +30,8 @@
     X(TBO_RANKS_SD, "ranks_sd")             /* (part 260) the online ranks S and D the game does not have (port/tools/rank_art.py) */ \
     X(TBO_KIT_WINDOW_LOBBY, "kit_window")   /* (part randsel) the same window recoloured when it is read: the Lobby's room */ \
     X(TBO_KIT_WINDOW_SHOP, "kit_window")    /* (part menus12) the same window recoloured: the shop's background (BT3_SHOP_LOOK) */ \
-    X(TBO_KIT_CARD, "kit_card")             /* (part menus12) the shop's card, round all round (port/tools/card_art.py) */
+    X(TBO_KIT_CARD, "kit_card")             /* (part menus12) the shop's card, round all round (port/tools/card_art.py) */ \
+    X(TBO_RANKS_HD, "ranks_hd")             /* (part menus12) the six online ranks Z S A B C D, 256 x 256 each (port/tools/rank_art.py --hd) */
 
 #define TBO_ART_ENUM(id, name) id,
 enum { TBO_ART_LIST(TBO_ART_ENUM) TBO_ART_COUNT };

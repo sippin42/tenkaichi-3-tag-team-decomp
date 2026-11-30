@@ -29,6 +29,7 @@ static const u16 sTboSize[TBO_ART_COUNT][3] = {
     {465, 224, 49}, /* kit_window (part randsel: the Lobby's, recoloured) */
     {465, 224, 49}, /* kit_window (part menus12: the shop's, recoloured) */
     {160, 160, 40}, /* kit_card */
+    {1536, 256, 0}, /* ranks_hd */
 };
 
 #endif
