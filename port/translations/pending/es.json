@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 650,
+  "labels_count": 667,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3256,6 +3256,91 @@
       "original": "The players are fighting: {X} watch their fight. {S} the lobby's rules. {L2} copy the code. {T} leave.",
       "text": "Los jugadores están peleando: {X} mirar su pelea. {S} las reglas de la sala. {L2} copiar el código. {T} salir.",
       "note": "the room's help, a spectator"
+    },
+    "tbo/8257c039": {
+      "original": "{X} on a place: he moves there (somebody's place: the two swap). {T} cancel.",
+      "text": "{X} en un lugar: va ahí (si está ocupado, se intercambian). {T} cancelar.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/edab84ba": {
+      "original": "You are in this fight's place.",
+      "text": "Estás en un lugar de esta pelea.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/52557f2a": {
+      "original": "Fighting. {O} remove him (the fight ends).",
+      "text": "Peleando. {O} sacarlo (la pelea termina).",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/d04e32cc": {
+      "original": "A free fighter's place.",
+      "text": "Lugar de luchador libre.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/38542401": {
+      "original": "{L1} add or remove a CPU. {LR} change the team.",
+      "text": "{L1} poner o sacar una CPU. {LR} cambiar el equipo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/a8eb46f5": {
+      "original": "{X} move yourself. {S} watch. {LR} change the team.",
+      "text": "{X} moverte. {S} mirar. {LR} cambiar el equipo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/8c5e17f7": {
+      "original": "{X} move him. {O} remove him. {LR} change the team.",
+      "text": "{X} moverlo. {O} sacarlo. {LR} cambiar el equipo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/a9f6ac25": {
+      "original": "You watch from here.",
+      "text": "Mirás desde acá.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/ab13f8a2": {
+      "original": "{X} move yourself. {S} play.",
+      "text": "{X} moverte. {S} jugar.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/6d21ed82": {
+      "original": "{O} remove him.",
+      "text": "{O} sacarlo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/54b4fe93": {
+      "original": "{X} move him. {O} remove him.",
+      "text": "{X} moverlo. {O} sacarlo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/1609559b": {
+      "original": "A free spectator's place. {L1} invite a friend.",
+      "text": "Lugar de espectador libre. {L1} invitar a un amigo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/8fa4a08c": {
+      "original": "{LR} the teams: chosen by the leader or drawn at random.",
+      "text": "{LR} los equipos: los elige el líder o se sortean.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/6ab4ce26": {
+      "original": "{X} the advanced rules. {LR} the CPU level.",
+      "text": "{X} las reglas avanzadas. {LR} el nivel de la CPU.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/c6c923c0": {
+      "original": "{X} watch the fight. {L1} invite a friend.",
+      "text": "{X} mirar la pelea. {L1} invitar a un amigo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/e2782459": {
+      "original": "{X} start the fight. {L1} invite a friend.",
+      "text": "{X} empezar la pelea. {L1} invitar a un amigo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/a493b9a3": {
+      "original": "No free place there: pick yourself with X, then X on a person to swap places with him.",
+      "text": "No hay lugar libre ahí: elegite con X y después X sobre una persona para intercambiar lugares.",
+      "note": "the room (part espect12b)"
     }
   }
 }

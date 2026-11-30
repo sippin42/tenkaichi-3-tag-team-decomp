@@ -1059,10 +1059,25 @@ static void OmLb_Help(char *out) {
             s = sLbHost ? "{UD} choose. {LR} change: the rules of the lobby, for everyone (no infinite time). {T} back to the lobby."
                         : "The rules the leader chose for this lobby. {T} back to the lobby.";
         } else {
-            s = sLbHost && sLbPick >= 0 ? "{L1} on a place: the one you picked goes there (a free place: he moves; somebody's: the two swap places, also when the room is full). {T} cancel."
-              : sLbHost && sLbV.playing != 0 ? "The players are fighting. {UD}{LR} choose. {X} Watch the fight. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave." /* (part espect12) */
-              : sLbHost ? "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {O} a person: remove or ban him. {X} Rules / Start the fight. {L2} copy the code. {T} leave."
-                        : sLbV.slot >= 4 && sLbV.playing != 0 ? "The players are fighting: {X} watch their fight. {S} the lobby's rules. {L2} copy the code. {T} leave."
+            if (sLbHost) { /* (part espect12b; the owner: the panel follows the cursor, the options of the row it is on, short) */
+                s32 c = sOmCur[OM_LROOM], taken = c <= 7 && OmLb_Taken(&sLbV, c), me = c == OmLb_Lead(&sLbV), fight = sLbV.playing != 0;
+                s = sLbPick >= 0 ? "{X} on a place: he moves there (somebody's place: the two swap). {T} cancel."
+                  : c < 4 && fight && taken ? (me ? "You are in this fight's place." : "Fighting. {O} remove him (the fight ends).")
+                  : c < 4 && fight ? "A free fighter's place."
+                  : c < 4 && !taken ? "{L1} add or remove a CPU. {LR} change the team."
+                  : c < 4 && me ? "{X} move yourself. {S} watch. {LR} change the team."
+                  : c < 4 ? "{X} move him. {O} remove him. {LR} change the team."
+                  : c <= 7 && taken && me ? (fight ? "You watch from here." : "{X} move yourself. {S} play.")
+                  : c <= 7 && taken ? (fight ? "{O} remove him." : "{X} move him. {O} remove him.")
+                  : c <= 7 ? "A free spectator's place. {L1} invite a friend."
+                  : c == 8 ? "{LR} the teams: chosen by the leader or drawn at random."
+                  : c == 9 ? "{X} the advanced rules. {LR} the CPU level."
+                  : fight ? "{X} watch the fight. {L1} invite a friend."
+                          : "{X} start the fight. {L1} invite a friend.";
+                Ps_CopyRaw(out, s, 400); /* (translated whole where it is drawn, as the others) */
+                return;
+            }
+            s = sLbV.slot >= 4 && sLbV.playing != 0 ? "The players are fighting: {X} watch their fight. {S} the lobby's rules. {L2} copy the code. {T} leave."
                         : sLbV.slot >= 4 ? "You watch: the leader chooses who plays. {S} the lobby's rules. {L2} copy the code. {T} leave."
                                          : "{X} Ready when you are (leave the lobby to undo it). {S} the lobby's rules. The leader chooses the teams, the CPUs and the rules. {L2} copy the code. {T} leave.";
             {   /* (part lobbyfull) in a group: R1 brings the partner */
@@ -1317,7 +1332,7 @@ static void OmLb_PickPlace(const Relay4MenuView *v, s32 who, s32 to) {
     s32 from = OmLb_Lead(v);
     (void)who;
     if (to < 0) {
-        OmLb_PopOpen(LB_POP_INFO, "Move a person", "No free place there: pick yourself with L1, then L1 on a person to swap places with him.");
+        OmLb_PopOpen(LB_POP_INFO, "Move a person", "No free place there: pick yourself with X, then X on a person to swap places with him.");
         Snd_PlaySe(1, 7);
         return;
     }
@@ -1334,7 +1349,7 @@ static void OmLb_PickPlace(const Relay4MenuView *v, s32 who, s32 to) {
 }
 
 static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
-    u32 pr = pad->gamePressed | (sLbScrL1 ? PADG_L1 : 0u);
+    u32 pr = pad->gamePressed | (sLbScrL1 ? PADG_CROSS : 0u); /* (part espect12b: the script's P is the leader's move, X now) */
     sLbScrL1 = 0;
     s32 side = Ps_Side(), cur;
     if (pr & PADG_L2) { /* the code onto the system's clipboard */
@@ -1346,9 +1361,21 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         }
         return;
     }
-    if ((pr & PADG_L1) && (!sLbHost || (sLbPick < 0 && sOmCur[OM_LROOM] > 7))) {
-        /* (part friends) L1: the code to a friend online (a window with them). (integ11) the leader's L1 on a place (0..7)
-           is part randsel's "move a person" below; on Teams / Rules / Start it invites a friend */
+    if ((pr & PADG_L1) && sLbHost && sOmCur[OM_LROOM] < 4 && !OmLb_Taken(v, sOmCur[OM_LROOM])) {
+        /* (part espect12b; the owner: "que el L1 sea el que reemplaza un espacio vacio por una CPU") the leader's L1 on a free
+           fighter's place: a CPU there or empty again (it was Square) */
+        if (!sLbStartAsked && v->playing == 0) {
+            sLbFree[sOmCur[OM_LROOM]] ^= 1;
+            sLbRoomDirty = 1;
+            Snd_PlaySe(1, 0);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+        return;
+    }
+    if ((pr & PADG_L1) && sLbPick < 0) {
+        /* (part friends) L1: the code to a friend online (a window with them). (part espect12b) the leader's too, everywhere but a
+           free fighter's place (there it is the CPU, above) */
         OmFr_PickOpen(v->code);
         return;
     }
@@ -1396,23 +1423,16 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
                 }
             }
             OmLb_PickPlace(v, 0, to);
-        } else if (!sLbStartAsked && c0 < 4 && !OmLb_Taken(v, c0)) {
-            sLbFree[c0] ^= 1;
-            sLbRoomDirty = 1;
-            Snd_PlaySe(1, 0);
         } else {
-            Snd_PlaySe(1, 7);
+            Snd_PlaySe(1, 7); /* (part espect12b: a free place's CPU is L1 now) */
         }
         return;
     }
-    if (pr & PADG_L1) { /* (part randsel) the leader moves people: L1 on a person picks him, L1 on a place puts him there
-                           (a free place: he moves; somebody's: the two swap, also with every place taken) */
+    if (sLbHost && (pr & PADG_CROSS) && sOmCur[OM_LROOM] <= 7 && (sLbPick >= 0 || OmLb_Taken(v, sOmCur[OM_LROOM])) &&
+        !sLbStartAsked && v->playing == 0) {
+        /* (part randsel; espect12b, the owner: "que sea con la X, no con el L1") the leader moves people: X on a person picks
+           him, X on a place puts him there (a free place: he moves; somebody's: the two swap, also with every place taken) */
         s32 c0 = sOmCur[OM_LROOM], who;
-        if (!sLbHost || sLbStartAsked || v->playing != 0 || c0 > 7) {
-            sLbPick = -1;
-            Snd_PlaySe(1, 7);
-            return;
-        }
         who = c0; /* (part espect12: the leader is in his own place like anyone) */
         if (sLbPick < 0) {
             if (OmLb_Taken(v, c0)) {
@@ -1424,7 +1444,7 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
             }
             return;
         }
-        if (who == sLbPick) { /* (L1 on the same one again: nothing) */
+        if (who == sLbPick) { /* (X on the same one again: nothing) */
             sLbPick = -1;
             Snd_PlaySe(1, 2);
             return;
@@ -1534,10 +1554,6 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         } else if (cur == 9) {
             sLbRulesOn = 1;
             Snd_PlaySe(1, 1);
-        } else if (cur < 4 && !OmLb_Taken(v, cur)) {
-            sLbFree[cur] ^= 1; /* (X on a free place: as Square) */
-            sLbRoomDirty = 1;
-            Snd_PlaySe(1, 0);
         } else {
             Snd_PlaySe(1, 7);
         }
