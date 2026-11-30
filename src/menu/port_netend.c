@@ -560,11 +560,26 @@ extern BtlMenu gPauseMenuVersus;
 extern s32 BtlMenu_PortLive(void);
 extern void BtlMenu_PortDrawMenu(BtlMenu *menu);
 
+/* (part menus12; the owner: "Rematch", "Character Select", "Back to Online Menu", "Find Another Match" had no Spanish) a
+   row's English text through the online menus' translation file (Port_TrLine, as the awards' aw_tr below), its
+   accents (2- / 3-byte UTF-8) into the font's 16-bit letters. */
+extern int Port_TrLine(const char *original, char *out, int size);
+static const char *ne_tr(const char *english, char *buf, s32 size) {
+    return english[0] != 0 && Port_TrLine(english, buf, size) ? buf : english;
+}
 static void ne_put(s32 row, const char *s) {
+    char tr[160];
+    const unsigned char *p = (const unsigned char *)ne_tr(s, tr, sizeof tr);
     s32 n = 0;
-    while (s[n] != 0 && n < 95) {
-        sNeText[row][n] = (u16)(u8)s[n];
-        n++;
+    while (*p != 0 && n < 95) {
+        unsigned c = *p++;
+        if (c >= 0xC0 && c < 0xE0 && *p) {
+            c = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+        } else if (c >= 0xE0 && c < 0xF0 && p[0] && p[1]) {
+            c = ((c & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F);
+            p += 2;
+        }
+        sNeText[row][n++] = (u16)c;
     }
     sNeText[row][n] = 0;
 }
@@ -599,8 +614,10 @@ static const char *ne_choice(s32 pick) {
 }
 
 static void ne_line(s32 row, const char *a, const char *b) {
-    char line[96];
+    char line[96], ta[96], tb[96];
     s32 n = 0;
+    a = ne_tr(a, ta, sizeof ta); /* (part menus12: each part translated, then put together; ne_put finds no line for it) */
+    b = ne_tr(b, tb, sizeof tb);
     while (*a != 0 && n < 60) {
         line[n++] = *a++;
     }
@@ -1116,8 +1133,9 @@ void PortNetEnd_Draw(void) {
         }
         sNeText[9][n++] = (u16)('0' + (sNE.played > 9 ? 9 : sNE.played));
         if (cap > 0) {
-            const char *t = " of ";
-            while (*t) {
+            char tof[24];
+            const char *t = ne_tr(" of ", tof, sizeof tof); /* (part menus12: translated; plain letters) */
+            while (*t && n < 90) {
                 sNeText[9][n++] = (u16)*t++;
             }
             if (cap > 9) {
