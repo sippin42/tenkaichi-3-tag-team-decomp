@@ -21,6 +21,7 @@ void PortShop_ScriptCursor(s32 n);            /* (testing) the page's cursor */
    favourite, or Profile's drafts) in `costume` (0..3): it wears what is SAVED for it (skin and accessories); returns the
    look the viewer must show (the skin's look once its file is checked), else `look` as it came. */
 s32 PortShop_Frame(s32 onStore, s32 chara, s32 look);
+s32 PortShop_TauntOk(void);                    /* (part menus12) 1 = L1 is the model's taunt here (Customize, the item view; not the Inventory / Shop tabs) */
 s32 PortShop_ScriptState(void);               /* (testing) page * 16 + pop, for the test's log */
 
 /* the online menu's drawing pieces (src/menu/online_menu.c), so these pages look the same */

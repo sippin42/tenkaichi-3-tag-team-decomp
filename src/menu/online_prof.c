@@ -312,7 +312,7 @@ static void OmPf_PopDraw(void) {
     Om_Row(256.0f, 152.0f, title, 0.8f, 340.0f, 1);
     Ps_Align(0);
     Om_FsBox(body, 90.0f, 172.0f, 422.0f, 0.6f, 17.0f, 0);
-    Om_FsLine(256.0f, 280.0f, foot, 0.58f, 1, 0);
+    Om_FsLineFit(256.0f, 280.0f, foot, 0.58f, 344.0f, 1, 0); /* (part menus12: a long translation stays inside the window) */
 }
 
 /* one step of a row's value: Left / Right */

@@ -566,6 +566,21 @@ static void Om_FsLine(f32 x, f32 y, const char *s, f32 scale, s32 align, s32 dim
     Font_Flush(font);
     gFontIconPortScale = 1.0f; /* (after the flush, which draws the icons at it) */
 }
+/* (part menus12, the owner: "Seguir editando ... se está saliendo del borde") Om_FsLine made smaller when it is wider than
+   `width` page units (a translation longer than the English): never past a window's edge. */
+static void Om_FsLineFit(f32 x, f32 y, const char *s, f32 scale, f32 width, s32 align, s32 dim) {
+    f32 room = Ps_X(width) - Ps_X(0.0f), w;
+    if (!sOmFsDry) {
+        Om_FsBuild(s, 0, Ps_Len(s));
+        gFontIconPortScale = 0.7f * scale / 0.62f;
+        w = (f32)Font_GetWidth(sOmFs) * scale;
+        gFontIconPortScale = 1.0f;
+        if (w > room && w > 0.0f) {
+            scale = scale * room / w;
+        }
+    }
+    Om_FsLine(x, y, s, scale, align, dim);
+}
 /* A text wrapped into the page box x0..x1 from y (lines `step` apart), word by word measured in the font. Returns its
    lines (sOmFsDry: only counted). */
 static s32 Om_FsBox(const char *s, f32 x0, f32 y, f32 x1, f32 scale, f32 step, s32 dim) {
@@ -1909,6 +1924,16 @@ extern int Port_Cosm_MateLook(int *c, int *cos, int *dmg);
 extern int PortShop_MateWear(int chara, int costume);
 extern void Bt3Acc_MenuObjectOn(int m, int id);
 extern s32 Port_View4SelObjId(s32 q); /* menu_h_b.c */
+extern s32 Port_View4SelTaunt(s32 q); /* (part menus12) menu_h_b.c: a place's taunt again */
+extern int Port_Hub_Taunt(void);
+extern int Port_Hub_MateTaunts(void);
+static s32 sOmMateTaunts PORT_HOST; /* (part menus12) the partner's taunts already played */
+/* (part menus12, the owner: L1 = the model's taunt on every page that shows it on the right, except the Inventory, whose
+   L1 / R1 change its tabs; the Shop's list too) */
+static s32 Om_TauntPage(void) {
+    return sOmPage == OM_HUB || sOmPage == OM_QUICK || sOmPage == OM_RANKED || sOmPage == OM_RSEARCH || sOmPage == OM_LOBBY ||
+           sOmPage == OM_PROFILE || (sOmPage == OM_STORE && PortShop_TauntOk());
+}
 extern int Port_Hub_Look(int c, int cos, int dmg);
 static void Om_ViewFrame(Pad *pad, s32 fav, s32 look, s32 map, s32 mate, s32 mateLook, s32 show) {
     if (sOmView && sOmShowing >= 0 && fav < 0) {
@@ -2357,6 +2382,17 @@ static s32 Om_Run(void) {
         if (live && sOmPop == POP_NONE && !OmLb_PopUp()) {
             Om_NoticeInput(pad, &hp); /* (START / Circle on an invitation's notice, on every page) */
         }
+        if (live && sOmPop == POP_NONE && !OmLb_PopUp() && (pad->gamePressed & PADG_L1) && Om_TauntPage()) {
+            /* (part menus12) L1: the model's taunt, from its start each press (a playing one is cut); told the group partner
+               (net_hub.c caps it) */
+            s32 played, told = 0;
+            pad->gamePressed &= ~(u32)PADG_L1;
+            played = Port_View4SelTaunt(1);
+            if (played) {
+                told = Port_Hub_Taunt();
+            }
+            printf("bt3: online menu: L1: taunt %d (told the partner %d)%c", (int)played, (int)told, 10);
+        }
         if (live && sOmPop != POP_NONE) {
             Om_PopInput(pad);
         } else if (live && sOmPage == OM_FRIENDS) { /* (part friends) */
@@ -2477,11 +2513,22 @@ static s32 Om_Run(void) {
             }
             /* (part G3) the shop's pieces on Customize / the item view; (part menus12) elsewhere what is saved for the model shown */
             look = PortShop_Frame(sOmPage == OM_STORE, sOmPage == OM_STORE ? -1 : fav, look);
-            Om_ViewFrame(pad, fav, look, favMap, mate, mateLook, sOmPage == OM_HUB);
+            /* (part menus12, the owner: the partner also on Quick Match, Ranked and the ranked search) */
+            Om_ViewFrame(pad, fav, look, favMap, mate, mateLook, sOmPage == OM_HUB || sOmPage == OM_QUICK || sOmPage == OM_RANKED || sOmPage == OM_RSEARCH);
         }
         model = sOmView && fav >= 0 && (sOmPage == OM_HUB || (sOmPage == OM_PROFILE && !guest) || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
-        mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
+        mateModel = mate >= 0 && Om_MateShown() && (sOmPage == OM_HUB || sOmPage == OM_QUICK || sOmPage == OM_RANKED || sOmPage == OM_RSEARCH);
         Bt3Acc_MenuObjectOn(1, sOmView && mate >= 0 ? Port_View4SelObjId(3) : -1); /* (part menus12, B) his accessories on his model */
+        {   /* (part menus12) the partner's taunt (his L1, the Hub's "taunt"): his model plays it where it is shown */
+            s32 n = Port_Hub_MateTaunts();
+            if (n != sOmMateTaunts) {
+                sOmMateTaunts = n;
+                printf("bt3: online menu: the partner's taunt (his model shown %d)%c", (int)mateModel, 10);
+                if (mateModel) {
+                    Port_View4SelTaunt(3);
+                }
+            }
+        }
         {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
                pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
             s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES;

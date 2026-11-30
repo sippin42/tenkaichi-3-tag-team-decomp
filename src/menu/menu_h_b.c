@@ -1104,6 +1104,7 @@ typedef struct V4Slot {
     u32 taunt;           /* (part 201) its taunt, decoded (port view region), 0 none */
     s32 tauntOn;         /* the taunt is playing: at its end the resting animation again */
     s32 tauntF0;         /* the viewer frame it started */
+    s32 tauntAsk;        /* (part menus12) L1 asked it again (played at the viewer's next frame, where its objects exist) */
 } V4Slot;
 
 typedef struct V4 {
@@ -1993,6 +1994,9 @@ static void V4_LoadTaunt(s32 chara) {
         sV4.ltauntBytes = -raw; /* (larger than the buffer: no taunt, reported) */
     }
     sV4.ltauntUs = Port_ViewUs() - t0;
+    if (sV4Sel) { /* (part menus12: L1's taunt in the online menu; a character without one is told) */
+        printf("bt3: view4: the taunt of character %d: %d packed, %d bytes%c", (int)chara, (int)packed, (int)sV4.ltauntBytes, 10);
+    }
 }
 
 /* (part 201) Starts a decoded motion on the object's layer 0 once, as BtlObjAnim_PlayModel does for the model's own. */
@@ -2262,6 +2266,14 @@ static void V4_Draw3D(void) {
         if (s->obj >= 0) {
             u8 *o = BtlObj_Get(s->obj);
             V4_Place(q, o, s->shown);
+            if (s->tauntAsk) { /* (part menus12) L1's taunt: from its first frame, cutting one that plays */
+                s->tauntAsk = 0;
+                if (s->taunt != 0) {
+                    V4_PlayTaunt(o, s->taunt);
+                    s->tauntOn = 1;
+                    s->tauntF0 = sV4.frame;
+                }
+            }
             if (s->tauntOn && *(u32 *)(o + V4_AP + 0x134) == 0) { /* (part 201) the taunt is over (BOBJ_PLAY_NONE): resting again */
                 if (sV4.trace) {
                     printf("bt3: view4: slot %d chara %d: taunt over after %d frames (length %d, step x100 %d)\n",
@@ -3314,6 +3326,22 @@ void Port_View4SelDraw(void) {
 
 /* (testing) What quadrant q shows: its character (-1 none) and look; the loads so far. */
 /* (part G3) the BtlObj id of quadrant q's model (-1 none): the online menu's accessories are drawn on it */
+/* (part menus12, the owner: L1 in the online menu = the model's taunt; "se debe poder cortar la animación en medio con el
+   L1 y spamearla") Place q plays its character's taunt again from its first frame (cutting one that is playing); at its
+   end the resting animation, as after a new model's. 1 = played (0: no model there yet, or the character has no taunt). */
+s32 Port_View4SelTaunt(s32 q) {
+    V4Slot *s;
+    if (!sV4Sel || q < 0 || q >= 4) {
+        return 0;
+    }
+    s = &sV4.slot[q];
+    if (s->obj < 0 || s->taunt == 0) {
+        return 0;
+    }
+    s->tauntAsk = 1; /* (the viewer's objects exist only inside its frame: played there, Port_View4SelFrame) */
+    return 1;
+}
+
 s32 Port_View4SelObjId(s32 q) {
     return sV4Sel && q >= 0 && q < 4 ? sV4.slot[q].obj : -1;
 }

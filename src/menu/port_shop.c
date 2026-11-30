@@ -1564,6 +1564,10 @@ void PortShop_ScriptCursor(s32 n) {
     }
 }
 
+s32 PortShop_TauntOk(void) {
+    return (sPg == PS_CUST || sPg == PS_VIEW) && sPop == PP_NONE;
+}
+
 s32 PortShop_ScriptState(void) {
     return sPg * 16 + sPop;
 }

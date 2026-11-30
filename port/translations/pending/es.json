@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 735,
+  "labels_count": 736,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3681,6 +3681,11 @@
       "original": "%s took everybody to the character select",
       "text": "%s llevó a todos a la selección de personajes",
       "note": "the character select, after a lobby fight's pause menu"
+    },
+    "tbo/590c4a2e": {
+      "original": "New mechanics (the Quick Match row)",
+      "text": "Reglas ranked",
+      "note": "the online menu: Quick Match, the New mechanics row (only this row; the Lobby keeps New mechanics)"
     }
   }
 }

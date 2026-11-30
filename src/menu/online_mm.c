@@ -121,10 +121,18 @@ static s32 OmMm_Rows(s32 page) {
 static s32 OmMm_ShowsModel(s32 page) {
     return page == OM_QUICK || page == OM_RANKED || page == OM_RSEARCH;
 }
+extern int Port_TrLine(const char *original, char *out, int size);
 static void OmMm_Item(s32 page, s32 i, char *out) {
     out[0] = 0;
     if (page == OM_QUICK) {
         Ps_CopyRaw(out, i == 0 ? "Mode" : i == 1 ? "New mechanics" : i == 2 ? "Connection" : "Search", 32);
+        if (i == 1) { /* (part menus12, the owner: "Reglas ranked" in Quick Match in Spanish, "Nuevas mecánicas" is too long there)
+                         a line of its own for this row only (the Lobby's rule keeps "New mechanics"'s); none = "New mechanics" */
+            char tr[48];
+            if (Port_TrLine("New mechanics (the Quick Match row)", tr, (int)sizeof(tr))) {
+                Ps_CopyRaw(out, tr, 32);
+            }
+        }
     } else if (page == OM_RANKED) {
         Ps_CopyRaw(out, i == 0 ? "Search" : i == 1 ? "Ranking" : "Rules", 32);
     } else if (page == OM_RSEARCH) {
