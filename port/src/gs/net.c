@@ -3153,11 +3153,15 @@ static void mesh_leave_send(uint32_t from) {
    per blank one byte, 0x80 | n = the next n + 1 blanks are the same as the one before, else bits 0..3 = the slots whose pad
    changed (the message's first blank: all 4), then those pads (PAD bytes each, slot order). Host memory only (not the
    game's state); nothing waits for it: Relay4_FeedSend drops what it cannot queue and the feed stops. BT3_FEED=0: off. */
-enum { FEED_BLANKS = 30 };
+/* A message closes at 30 blanks while the feed is up to date, or at up to 240 blanks / ~4 KB while it catches up (the
+   start-up's blanks without picture, a busy line): never more than 2-3 messages a second on average (the meeting point
+   allows 40 per 10 s). A closed message the line cannot take yet stays here (pend) and goes a blank later: nothing waits;
+   a feed that falls a RING behind the session stops. */
+enum { FEED_BLANKS = 30, FEED_BLANKS_MAX = 240, FEED_BYTES_MAX = 4000 };
 static void mesh_feed(uint32_t sure) {
-    static int gen;
+    static int gen, pend;
     static uint32_t next, first;
-    static uint8_t prev[MESH_MAX][PAD], buf[FEED_BLANKS * (1 + MESH_MAX * PAD)];
+    static uint8_t prev[MESH_MAX][PAD], buf[FEED_BYTES_MAX + 1 + MESH_MAX * PAD];
     static int len, count, run = -1;
     int g, k;
     if (!sRelay4 || gPortResim) {
@@ -3173,6 +3177,22 @@ static void mesh_feed(uint32_t sure) {
         next = first = 0;
         len = count = 0;
         run = -1;
+        pend = 0;
+    }
+    if (pend) {
+        int r = Relay4_FeedSend(first, count, buf, len);
+        if (r == 0) {
+            if (sure - next >= RING - 64) {
+                Relay4_FeedStop("it fell too far behind the session (the line to the meeting point is too slow)");
+            }
+            return;
+        }
+        pend = 0;
+        len = count = 0;
+        run = -1;
+        if (r < 0) {
+            return;
+        }
     }
     while (next < sure && sure - next < RING) {
         uint8_t mask = 0;
@@ -3205,10 +3225,18 @@ static void mesh_feed(uint32_t sure) {
             memcpy(prev[k], sMIn[k][next % RING], PAD);
         }
         next++;
-        if (++count == FEED_BLANKS) {
-            Relay4_FeedSend(first, count, buf, len);
+        count++;
+        if ((count >= FEED_BLANKS && sure - next < FEED_BLANKS) || count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX) {
+            int r = Relay4_FeedSend(first, count, buf, len);
+            if (r == 0) {
+                pend = 1; /* (the line is busy: this message goes a blank later) */
+                return;
+            }
             len = count = 0;
             run = -1;
+            if (r < 0) {
+                return;
+            }
         }
     }
 }

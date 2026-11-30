@@ -86,7 +86,8 @@ int Relay4_SessionOrder(void);
 int Relay4_LeaderGameSlot(void);
 /* (part espect12) the spectators' feed: on (the session's number) / one message (never waited for) */
 int Relay4_FeedOn(void);
-void Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len);
+int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len); /* 1 queued, 0 busy (again later), -1 off */
+void Relay4_FeedStop(const char *why);
 
 #include "net_relay4_menu.h"
 

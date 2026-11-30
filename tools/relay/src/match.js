@@ -59,8 +59,8 @@ export const LIMITS = Object.freeze({
     // (part espect12) the spectators' feed: ONE copy of the fight (the emitter) sends its confirmed inputs here, the object
     // hands them out (outgoing messages are not billed). Hard caps so that a modified client cannot inflate the bill:
     FEED_MSG_MAX_CHARS: 6000,     // one feed message's data (base64): ~4.4 KB of inputs (500 ms of 4 pads, worst case)
-    FEED_RATE_N: 30,              // at most 30 feed messages per 10 s (the game sends 2 a second) ...
-    FEED_RATE_CUT: 90,            // ... and the emitter's socket is closed past 90 (a client that floods)
+    FEED_RATE_N: 40,              // at most 40 feed messages per 10 s (the game sends 2 a second; more while it catches up) ...
+    FEED_RATE_CUT: 120,           // ... and the emitter's socket is closed past 120 (a client that floods)
     FEED_TOTAL_MAX_CHARS: 32_000_000, // per session (in memory and storage); past it the feed stops (feedOff)
     FEED_CHUNK_MSGS: 16,          // feed messages per storage row (~8 s; <= 96 KB a row)
     FEED_BULK_MAX_CHARS: 400_000, // a late spectator's backlog goes in messages of at most this

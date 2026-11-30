@@ -966,11 +966,11 @@ Nada cambia para un juego sin esta parte (sin `kick`, `tolobby`, `watch`, `feed`
 
 ### El reparto a los espectadores (opción A del dueño)
 - Al empezar la sesión de una sala por código, el lugar más bajo que juega recibe en `start` `"feed":{"next":0}`: esa copia
-  (la emisora) manda, 2 veces por segundo, las entradas CONFIRMADAS de los 4 mandos: `{"t":"feed","b":<primer cuadro>,
+  (la emisora) manda, 2 veces por segundo (mensajes de hasta 240 cuadros mientras se pone al día), las entradas CONFIRMADAS de los 4 mandos: `{"t":"feed","b":<primer cuadro>,
   "n":<cuadros>,"d":"<base64>"}` (formato en `port/src/gs/net.c` `mesh_feed`). Nunca espera respuesta; si no puede
   encolar, descarta y deja de mandar en esa sesión.
 - El servidor acepta solo: sala por código, sesión en curso, la emisora nombrada, cuadros contiguos, `d` base64 de hasta
-  6000 caracteres, hasta 30 por 10 s (más: `feedOff {why:"rate"}`; más de 90: se cierra el socket), hasta 32 M de
+  6000 caracteres y hasta 240 cuadros, hasta 40 por 10 s (más: `feedOff {why:"rate"}`; más de 120: se cierra el socket), hasta 32 M de
   caracteres por sesión (`feedOff {why:"total"}`); un hueco = `feedOff {why:"gap"}`. Matchmaker: nunca. `SPECTATE_OFF=1`:
   nunca.
 - Lo reparte (mensajes salientes, sin costo) a los sockets que miran: los que esperan en la sala al empezar

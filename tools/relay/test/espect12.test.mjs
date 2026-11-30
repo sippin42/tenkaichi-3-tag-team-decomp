@@ -203,14 +203,14 @@ test("feed caps: a gap or a flood stops it, a big flood closes the socket; too b
     assert.equal(w[0].last("feedOff").why, "gap");
     assert.equal(w[3].last("feedOff").why, "gap");
     // a flood: the feed already stopped; past FEED_RATE_CUT in 10 s the socket is closed
-    for (let i = 0; i < 95; i++) await h.m.webSocketMessage(w[0], feedMsg(30, 30));
+    for (let i = 0; i < 125; i++) await h.m.webSocketMessage(w[0], feedMsg(30, 30));
     assert.equal(w[0].closed?.reason, "rate_limited");
 });
 
-test("feed rate: more than 30 in 10 s stops it (feedOff rate)", async () => {
+test("feed rate: more than 40 in 10 s stops it (feedOff rate)", async () => {
     const h = setup();
     const w = await watchedSession(h, 1);
-    for (let i = 0; i < 31; i++) await h.m.webSocketMessage(w[0], feedMsg(i * 30, 30));
+    for (let i = 0; i < 41; i++) await h.m.webSocketMessage(w[0], feedMsg(i * 30, 30));
     assert.equal(w[0].last("feedOff").why, "rate");
     assert.ok(!w[0].closed);
 });

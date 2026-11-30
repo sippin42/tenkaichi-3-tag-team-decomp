@@ -4244,12 +4244,15 @@ int Relay4_FeedOn(void) {
    the meeting point's thread and NEVER waited for: when the queue is not short (the line is slow or gone), it is dropped
    and the feed stops for this session (the meeting point needs every blank in order: the spectators stop, the players
    notice nothing). */
-void Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
+int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
     static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    static char msg[4400];
+    static char msg[6200];
     int at, i, ok = 0;
-    if (R.m == NULL || !R.feedOn || len <= 0 || len > 3000 || n <= 0) {
-        return;
+    if (R.m == NULL || !R.feedOn || len <= 0 || len > 4400 || n <= 0) {
+        return -1;
+    }
+    if (R.outN >= 16) { /* (the line is busy: not now; gs/net.c keeps the message and tries again next blank) */
+        return 0;
     }
     at = SDL_snprintf(msg, sizeof(msg), "{\"t\":\"feed\",\"b\":%u,\"n\":%d,\"d\":\"", b, n);
     for (i = 0; i < len; i += 3) {
@@ -4263,7 +4266,7 @@ void Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
     msg[at++] = '}';
     msg[at] = '\0';
     r_lock();
-    if (R.feedOn && R.open && !R.closed && R.outN < 24) {
+    if (R.feedOn && R.open && !R.closed && R.outN < 30) {
         R.out[R.outN++] = SDL_strdup(msg);
         R.feedMsgs++;
         R.feedBytes += (unsigned long long)at;
@@ -4280,6 +4283,18 @@ void Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
     if (!ok) {
         fprintf(stderr, "bt3: relay4: the spectators' feed could not be queued (the line to the meeting point is busy): stopped for this session\n");
     }
+    return ok ? 1 : -1;
+}
+/* (part espect12) gs/net.c gave up (the feed fell too far behind the session): off for this session */
+void Relay4_FeedStop(const char *why) {
+    if (R.m == NULL || !R.feedOn) {
+        return;
+    }
+    r_lock();
+    R.feedOn = 0;
+    R.feedDropped++;
+    r_unlock();
+    fprintf(stderr, "bt3: relay4: the spectators' feed stopped for this session: %s\n", why);
 }
 
 /* (part espect12) For the room after the fight: 1 the leader removed a fighter, 2 he took everybody back, 0 neither (once). */
