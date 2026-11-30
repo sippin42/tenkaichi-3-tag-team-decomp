@@ -554,7 +554,17 @@ void Battle_Loop(void) {
         }
 #endif
 #ifdef PORT
-        if (Bt3Trainer_LeadFast()) {
+        if (({ extern int Port_NetSpec4Ahead(void); Port_NetSpec4Ahead(); })) {
+            /* (part espect12b, the owner's choice: a spectator who joins a fight already begun gets there faster) the
+               spectator of a session of 4 running ahead without picture (gs/net.c) skips the scene's preparation (stage,
+               effects, fighters, HUD: none of it is shown, and it drew from the drawing's own generators, part 221, never the
+               fight's); the HUD's gauges are only updated (hud_a.c Hud_PortAheadTick), so they are where the fight is when
+               the picture comes back (no damage trail played at once). Measured: the fight's blanks, their digest and the
+               game's three generators the same as the 4 players' copies. Nothing here runs on a player's copy. */
+            extern void Hud_PortAheadTick(void);
+            Hud_PortAheadTick();
+            Font_FlushAll();
+        } else if (Bt3Trainer_LeadFast()) {
             /* (part 250) a clip's hidden lead-in after its first (frozen) picture: none of its pictures is ever shown, so
                the game's drawing is not even prepared (about half of each hidden tick's time); the fight's steps are all
                computed as always, checked tick by tick against the clip (BT3_TRAINER_POSLOG: "lead-in: N of N ticks equal") */

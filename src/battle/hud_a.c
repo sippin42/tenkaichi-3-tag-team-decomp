@@ -1513,6 +1513,47 @@ static void Hud_PortTickRest(void) {
     }
 }
 
+/* (part espect12b) A spectator of a session of 4 running ahead without picture (src/battle/battle.c: the frame's drawing is
+   skipped): every bank's gauges and team panel are updated as when they are not shown (Hud_PortTickRest), and the timer, so
+   that the bars are where the fight is when the picture comes back (no damage trail for all of it at once). Nothing drawn. */
+void Hud_PortAheadTick(void) {
+    s32 b, s;
+    if (gHud == NULL) {
+        return;
+    }
+    sPortHudTicked = 0;
+    Hud_PortTickRest();
+    if (gHud->flags & HUD_SHOW_TIMER) {
+        HudNode_Update(gHud->timer);
+    }
+    /* the parts that show something for a while (combo counters, button prompts) of each bank, and the announcements and
+       captions: run out too, else the picture came back with an old "Fight!" and an old combo count */
+    for (b = 0; b < (Hud_PortBankOn() ? HUD_PORT_BANKS : 1); b++) {
+        if (Hud_PortBankOn()) {
+            Hud_PortBankSwap(b);
+            sPortHudDrawBank = b;
+        }
+        for (s = 0; s < 2; s++) {
+            if (gHud->flags & HUD_SHOW_COMBO) {
+                HudCombo_SelectSide(Hud_PortFighterDataSide(s));
+                HudNode_Update(gHud->combo);
+            }
+            if (gHud->flags & HUD_SHOW_PROMPT) {
+                HudPrompt_SelectSide(Hud_PortFighterDataSide(s));
+                HudNode_Update(gHud->prompt);
+            }
+        }
+        if (Hud_PortBankOn()) {
+            sPortHudDrawBank = 0;
+            Hud_PortBankSwap(b);
+        }
+    }
+    if (gHud->flags & HUD_SHOW_NOTICE) {
+        HudNode_Update(gHud->notice);
+    }
+    HudNode_Update(gHud->caption);
+}
+
 static void Hud_PortDrawQuads(void) {
     extern int Bt3TagTeam_PortFollowed(void);
     s32 follow = Bt3TagTeam_PortFollowed();

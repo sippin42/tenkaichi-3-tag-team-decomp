@@ -4971,6 +4971,11 @@ static void spec_hold(const char *line) {
 int Port_NetSpecCatchingUp(void) {
     return sMSpec && sMode == MESH_MODE ? (sMSpecSkip || !sArrived) : sMode == 3 && sSpecSkip;
 }
+/* (part espect12b) 1 while the spectator of a session of 4 runs far behind without picture (not the one blank in 16 that
+   only paces it): src/battle/battle.c skips the scene's drawing then. 0 on every player's copy. */
+int Port_NetSpec4Ahead(void) {
+    return sMSpec && sMode == MESH_MODE && sMSpecSkip;
+}
 int Port_NetSpecSkip(void) {
     if (sMSpec && sMode == MESH_MODE) { /* (part espect12b) the spectator of a session of 4 */
         return sMSpecSkip || sMSpecNudge;
