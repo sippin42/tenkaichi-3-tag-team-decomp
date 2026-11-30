@@ -1470,7 +1470,7 @@ static const V4MapPlace kV4MapPlace[V4_MAPS] = {
     /*  2 stage  1 Rocky Area - Noon */ { 0, 0, 0, 0, 0, 0 },
     /*  3 stage  2 Planet Namek      */ { 0, 0, 0, 0, 0, 0 },
     /*  4 stage  3 Dying Namek       */ { 0, 0, 0, 0, 0, 0 },
-    /*  5 stage  4 World Tournament  */ { 0, 0, 0, 0, 0, 0 }, /* (not offered in Tag Team) */
+    /*  5 stage  4 World Tournament  */ { V4_CELL_RING_DOWN, 0, 0, 0, 0, 0 }, /* (not offered in Tag Team; part 267b, brought by menus12: on its ring) */
     /*  6 stage  5 Kami's Lookout    */ { 0, 0, 0, 0, 0, 0 },
     /*  7 stage  6 Cell Games Arena  */ { V4_CELL_RING_DOWN, 0, 0, 0, 0, 0 }, /* (part 207: the ring at the feet) */
     /*  8 stage  7 Supreme Kai       */ { 0, 0, 0, 0, 0, 0 },
@@ -1493,7 +1493,7 @@ static const V4MapPlace kV4MapPlace[V4_MAPS] = {
     /* 25 stage 24 Wasteland - Night */ { 0, 0, 0, 0, 0, 0 },
     /* 26 stage 25 Rocky Area - Even.*/ { 0, 0, 0, 0, 0, 0 },
     /* 27 stage 26 Rocky Area - Night*/ { 0, 0, 0, 0, 0, 0 },
-    /* 28 stage 27 World Tourn. Even.*/ { 0, 0, 0, 0, 0, 0 }, /* (not offered in Tag Team) */
+    /* 28 stage 27 World Tourn. Even.*/ { V4_CELL_RING_DOWN, 0, 0, 0, 0, 0 }, /* (not offered in Tag Team; part 267b, brought by menus12: on its ring) */
     /* 29 stage 28 Cell Game - Noon  */ { V4_CELL_RING_DOWN, 0, 0, 0, 0, 0 }, /* (part 207: the ring at the feet) */
     /* 30 stage 29 City Ruins - Even.*/ { 0, 0, 0, 0, 0, 0 },
     /* 31 stage 30 City Ruins - Night*/ { 0, 0, 0, 0, 0, 0 },
