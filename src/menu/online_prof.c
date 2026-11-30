@@ -285,7 +285,7 @@ static void OmPf_DrawUnder(void) {
     s32 save = Port_OnlineProfile_SaveState(code, 32);
     OmPf_SaveText(save, code, t, 200);
     if (t[0] != 0) {
-        Om_FsBox(t, 316.0f, 300.0f, 512.0f - Ps_Left() - 12.0f, 0.48f, 12.0f, 0);
+        Om_FsBox(t, Ps_Left() * 0.25f + 22.0f, 219.0f, 292.0f, 0.42f, 10.0f, 0); /* (inside the window, over the rows: the nick under the model stays clear) */
     }
 }
 

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 734,
+  "labels_count": 733,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -330,11 +330,6 @@
     "tbo/c87684e7": {
       "original": "What you own: accessories and skins.",
       "text": "Lo que tenés: accesorios y skins.",
-      "note": "in Om_Help"
-    },
-    "tbo/8255cb9d": {
-      "original": "Your profile: your BTLeague account (sign out to change it). Your nick, favourite character and map: coming soon.",
-      "text": "Tu perfil: tu cuenta de BTLeague (cerrá sesión para cambiarla). Tu nick, tu personaje favorito y tu mapa: próximamente.",
       "note": "in Om_Help"
     },
     "tbo/7a648afc": {
