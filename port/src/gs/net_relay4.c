@@ -856,7 +856,7 @@ static struct {
     char relobbyWhy[12];
     /* (part espect12) this copy sends the spectators' feed of its session (start "feed"); off again on "feedOff" or when
        a message could not be queued (it is never waited for) */
-    int feedOn;
+    int feedOn, feedSeq; /* (part espect12b) feedSeq: this run's number of the session (never 0, never again) */
     unsigned feedMsgs, feedDropped;
     unsigned long long feedBytes;
     /* start / punch rounds */
@@ -939,6 +939,7 @@ static struct {
     uint64_t lastNs;      /* when the last feed message came */
     unsigned msgs, bulks;
 } SP;
+static int sFeedSeq; /* (part espect12b) sessions begun in this run (R.feedSeq) */
 static int sSpecOn; /* (part espect12b) the spectator's session runs: Relay4_CosmSlotOfFighter answers from the emitter's sInv */
 
 static void r_lock(void) {
@@ -1551,6 +1552,7 @@ static void on_message(const char *s, int n) {
         }
         R.started = 1;
         R.startGen++;
+        R.feedSeq = ++sFeedSeq; /* (part espect12b) */
     } else if (strcmp(type, "unready") == 0) { /* (part lobbyfull) the host's start taken back: the places changed */
         R.unreadyGen++;
         fprintf(stderr, "bt3: relay4: the meeting point took the start back (someone joined a free place, or a player left): start again\n");
@@ -4500,7 +4502,8 @@ int Relay4_SessionOrder(void) {
 /* (part espect12) The spectators' feed (PROTOCOL.md 16), for gs/net.c (the game's thread): the session's start number while
    this copy sends it (a new session = a new number), 0 when it does not. */
 int Relay4_FeedOn(void) {
-    return R.m != NULL && R.feedOn && R.started ? R.startGen : 0;
+    return R.m != NULL && R.feedOn && R.started ? R.feedSeq : 0; /* (part espect12b: not startGen, which starts again at 1 in each lobby opened: the
+                                                                   second fight of a room after Back to the Lobby went on from the first one's blanks, "gap") */
 }
 /* One feed message: blanks b .. b + n - 1 of the session, encoded (gs/net.c mesh_feed), as base64 in the JSON. Queued for
    the meeting point's thread and NEVER waited for: when the queue is not short (the line is slow or gone), it is dropped
