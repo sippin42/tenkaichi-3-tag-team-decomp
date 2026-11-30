@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 614,
+  "labels_count": 630,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -2806,6 +2806,86 @@
       "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
       "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part randsel, spectators 1b)"
+    },
+    "tbo/310798d8": {
+      "original": "Remove from the lobby",
+      "text": "Sacar de la sala",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/bfbc51a6": {
+      "original": "Ban",
+      "text": "Banear",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/25e9ceff": {
+      "original": ": banned, he cannot come back to this lobby while it exists (his account, his PC and his connection).",
+      "text": ": baneado, no puede volver a esta sala mientras exista (su cuenta, su PC y su conexión).",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/1c582bc3": {
+      "original": ": removed, he may join again with the lobby's code.",
+      "text": ": expulsado, puede volver a entrar con el código de la sala.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/0b912b33": {
+      "original": ": remove him from the lobby, or ban him?",
+      "text": ": ¿expulsarlo de la sala o banearlo?",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/61ba3933": {
+      "original": "No free place there: pick yourself with L1, then L1 on a person to swap places with him.",
+      "text": "No hay lugar libre ahí: elegite con L1 y después L1 sobre una persona para intercambiar lugares con ella.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/e8798f7d": {
+      "original": "The leader of that lobby banned you: you cannot join it while it exists.",
+      "text": "El líder de esa sala te baneó: no podés entrar mientras exista.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/ea817524": {
+      "original": "Banned from the lobby",
+      "text": "Baneado de la sala",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/8becd50a": {
+      "original": "Removed from the lobby",
+      "text": "Expulsado de la sala",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/d9c3f211": {
+      "original": "The lobby's leader banned you: you cannot join that lobby again while it exists.",
+      "text": "El líder de la sala te baneó: no podés volver a entrar a esa sala mientras exista.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/125bbc3a": {
+      "original": "The lobby's leader removed you from the lobby. You can join it again with its code.",
+      "text": "El líder de la sala te expulsó. Podés volver a entrar con su código.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/4cef0f2d": {
+      "original": "The leader removed a player of the fight: everybody back to the lobby.",
+      "text": "El líder expulsó a un jugador de la pelea: todos vuelven a la sala.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/d4facc2a": {
+      "original": "The leader took everybody back to the lobby.",
+      "text": "El líder llevó a todos de vuelta a la sala.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/121a400d": {
+      "original": "The players are fighting. {UD}{LR} choose. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave.",
+      "text": "Los jugadores están peleando. {UD}{LR} elegir. {O} una persona: expulsarla o banearla (un jugador: se termina la pelea). {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/ca82f998": {
+      "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {O} a person: remove or ban him. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
+      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {O} una persona: expulsarla o banearla. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/2cfbaa3f": {
+      "original": "Kick",
+      "text": "Expulsar",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
     },
     "tbo/340586f3": {
       "original": "Requests",

@@ -2486,6 +2486,15 @@ static int sLobbyHost;           /* the game's slot of the lobby's host (it choo
 int Port_NetLobbyHostSlot(void) {
     return Port_NetMeshCopies() == MESH_MAX && sLobbyLv >= 0 ? sLobbyHost : -1;
 }
+/* (part espect12) For the select: the game's slot of the lobby's LEADER when he plays, -1 when he watches (or outside a code
+   lobby). His Triangle alone takes everybody back to the room. The same on every copy (the "start" cfg). */
+int Port_NetLobbyLeaderSlot(void) {
+    extern int Relay4_LeaderGameSlot(void);
+    if (Port_NetMeshCopies() != MESH_MAX || sLobbyLv < 0) {
+        return -1;
+    }
+    return sRelay4 ? Relay4_LeaderGameSlot() : sLobbyHost;
+}
 
 /* For the game: 0 a player's slot, 1 a CPU slot, 2 no fighter; -1 outside a session of 4. */
 int Port_NetSlotKind(int g) {
@@ -3138,6 +3147,72 @@ static void mesh_leave_send(uint32_t from) {
     }
 }
 
+/* (part espect12) THE SPECTATORS' FEED (the owner's option A: one copy sends the fight once to the meeting point, which hands
+   it out; tools/relay/PROTOCOL.md 16). Only the copy "start" named (Relay4_FeedOn), only blanks every copy ran with the 4
+   real inputs (below `sure`), never while blanks run again. 30 blanks a message (500 ms), each message readable by itself:
+   per blank one byte, 0x80 | n = the next n + 1 blanks are the same as the one before, else bits 0..3 = the slots whose pad
+   changed (the message's first blank: all 4), then those pads (PAD bytes each, slot order). Host memory only (not the
+   game's state); nothing waits for it: Relay4_FeedSend drops what it cannot queue and the feed stops. BT3_FEED=0: off. */
+enum { FEED_BLANKS = 30 };
+static void mesh_feed(uint32_t sure) {
+    static int gen;
+    static uint32_t next, first;
+    static uint8_t prev[MESH_MAX][PAD], buf[FEED_BLANKS * (1 + MESH_MAX * PAD)];
+    static int len, count, run = -1;
+    int g, k;
+    if (!sRelay4 || gPortResim) {
+        return;
+    }
+    g = Relay4_FeedOn();
+    if (g == 0) {
+        gen = 0;
+        return;
+    }
+    if (g != gen) { /* a new session: from its blank 0 */
+        gen = g;
+        next = first = 0;
+        len = count = 0;
+        run = -1;
+    }
+    while (next < sure && sure - next < RING) {
+        uint8_t mask = 0;
+        if (count == 0) {
+            first = next;
+            mask = 0x0F;
+        } else {
+            for (k = 0; k < MESH_MAX; k++) {
+                if (memcmp(prev[k], sMIn[k][next % RING], PAD) != 0) {
+                    mask |= (uint8_t)(1u << k);
+                }
+            }
+        }
+        if (mask == 0 && run >= 0 && (buf[run] & 0x7F) < 0x7F) {
+            buf[run]++;
+        } else if (mask == 0) {
+            run = len;
+            buf[len++] = 0x80;
+        } else {
+            run = -1;
+            buf[len++] = mask;
+            for (k = 0; k < MESH_MAX; k++) {
+                if (mask & (1u << k)) {
+                    memcpy(buf + len, sMIn[k][next % RING], PAD);
+                    len += PAD;
+                }
+            }
+        }
+        for (k = 0; k < MESH_MAX; k++) {
+            memcpy(prev[k], sMIn[k][next % RING], PAD);
+        }
+        next++;
+        if (++count == FEED_BLANKS) {
+            Relay4_FeedSend(first, count, buf, len);
+            len = count = 0;
+            run = -1;
+        }
+    }
+}
+
 /* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
 static void mesh_leave_due(uint32_t sure) {
     static const char *const kWhere[7] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",
@@ -3145,6 +3220,18 @@ static void mesh_leave_due(uint32_t sure) {
     if (sMeshMenu && Relay4_MmClosed()) { /* (part R4) the server closed the matchmaker's room (latency, no_show, select_abort...):
                                              nothing more can be told there, so this copy goes back to the online menu, which says why */
         mesh_menu_end(R4END_NONE, "the meeting point closed the matchmaker's room: back to the online menu", 0);
+    }
+    if (sMeshMenu && sRelay4 && sLeaveKind == 0 && !gPortResim) { /* (part espect12) the lobby's leader, from the room: */
+        extern int Relay4_SessionOrder(void);
+        int o = Relay4_SessionOrder();
+        if (o == 2) { /* he removed this player: out of the session, back to the online menu (it says so) */
+            fprintf(stderr, "bt3: net4: slot %d: the lobby's leader removed this player: leaving the session\n", sMe);
+            sLeaveKind = 2;
+            sLeaveAt = sTick;
+        } else if (o == 1) { /* he removed another fighter / took everybody back: back to the room */
+            fprintf(stderr, "bt3: net4: slot %d: the lobby's leader ended the fight: back to the room\n", sMe);
+            Port_NetSessionLeaveLobby();
+        }
     }
     if (sLeaveKind == 0 || sure <= sLeaveAt) {
         return;
@@ -3885,6 +3972,7 @@ static void mesh_roll_tick(unsigned tick) {
         }
         mesh_sync_check(sure, tick); /* (every blank below `sure` was run with the 4 real inputs) */
         mesh_trace_out(sure);
+        mesh_feed(sure); /* (part espect12) */
         mesh_leave_due(sure); /* (part 237) */
         {   /* the log, every 30 s of blanks: how the last ones went (for a session played by hand) */
             static uint64_t lastNs;
@@ -4047,6 +4135,7 @@ static void mesh_tick(unsigned tick) {
     }
     sync_note(tick); /* (nothing is guessed: every blank is sure when it begins) */
     mesh_sync_check(tick, tick);
+    mesh_feed(tick); /* (part espect12) */
     mesh_leave_due(tick); /* (part 237) */
     if (sMeshTrace) {
         extern unsigned TeamSel_PortParHash(void); /* src/menu/menu_e_b.c: the parallel select's state (BT3_SEL_PAR) */

@@ -823,6 +823,7 @@ typedef struct {
     char kind[MAX_CANDS];
     int n;
 } Cands;
+static int sFeedStallMs; /* (part espect12, testing: BT3_TEST_FEED_STALL_MS with a local meeting point) */
 
 static struct {
     SDL_Mutex *m;
@@ -844,6 +845,16 @@ static struct {
     unsigned rWatch, rPlaying;     /* (part randsel) the roster's spectators / the session's players */
     int seatGen;                   /* (part randsel) "seated": the host moved this player to another place (R.slot) */
     int relobbyGen;                /* (part randsel) "relobby" heard: the room is a lobby again (the watching host may start again) */
+    /* (part espect12) the leader's place (welcome / roster "lead"; -1 none told: a matchmaker room, an older meeting point =
+       slot 0); removed / banned by the leader (1 / 2); the room again because the leader removed a fighter or took everybody
+       back (the copies still in the session leave it: toLobbyGen) */
+    int rLead, kicked, toLobbyGen;
+    char relobbyWhy[12];
+    /* (part espect12) this copy sends the spectators' feed of its session (start "feed"); off again on "feedOff" or when
+       a message could not be queued (it is never waited for) */
+    int feedOn;
+    unsigned feedMsgs, feedDropped;
+    unsigned long long feedBytes;
     /* start / punch rounds */
     int started, startGen;
     uint64_t startNs;
@@ -1046,8 +1057,17 @@ static void parse_roster(const char *s, const JTok *t, int arr) {
             if (j_bool(s, t, j_get(s, t, e, "playing"))) {
                 R.rPlaying |= 1u << k;
             }
+            if (j_bool(s, t, j_get(s, t, e, "lead"))) {
+                R.rLead = k; /* (part espect12) the leader's place (he may sit in a spectator's one) */
+            }
         }
     }
+}
+
+/* (part espect12) this copy is the lobby's leader (under R.m): the meeting point's "lead"; without it (a matchmaker room, an
+   older meeting point) R.rLead stays 0 = slot 0, as before */
+static int r_lead(void) {
+    return R.slot >= 0 && R.slot == R.rLead;
 }
 
 /* One message of the meeting point (the WebSocket thread). */
@@ -1156,15 +1176,34 @@ static void on_message(const char *s, int n) {
                 R.players, R.turnGot ? "offered, server " : "none", R.turnGot ? R.turnSrv : "", R.rttMs);
     } else if (strcmp(type, "seated") == 0) { /* (part randsel) the host moved this player (to play / to watch) */
         int k = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
-        if (k >= 1 && k <= 7) {
+        if (k >= 0 && k <= 7) { /* (part espect12: 0 too, and the leader himself moves) */
+            if (R.slot == R.rLead) {
+                R.rLead = k;
+            }
             R.slot = k;
             R.seatGen++;
-            fprintf(stderr, "bt3: relay4: the leader moved this player to place %d (%s)\n", k, k >= 4 ? "watching" : "playing");
+            fprintf(stderr, "bt3: relay4: moved to place %d (%s)\n", k, k >= 4 ? "watching" : "playing");
         }
     } else if (strcmp(type, "relobby") == 0) { /* (part randsel) the players are back from their fight: the room again */
         parse_roster(s, t, j_get(s, t, 0, "players"));
         R.rosterGen++;
         R.relobbyGen++;
+        R.relobbyWhy[0] = '\0';
+        j_str(s, t, j_get(s, t, 0, "why"), R.relobbyWhy, sizeof(R.relobbyWhy));
+        if (R.started && R.relobbyWhy[0] != '\0') { /* (part espect12) the leader ended the fight (removed a fighter / everybody back) */
+            R.toLobbyGen++;
+            fprintf(stderr, "bt3: relay4: the leader ended the fight (%s): this copy goes back to the room\n", R.relobbyWhy);
+        }
+    } else if (strcmp(type, "feedOff") == 0) { /* (part espect12) the meeting point stopped the spectators' feed */
+        char why[12] = "";
+        j_str(s, t, j_get(s, t, 0, "why"), why, sizeof(why));
+        if (R.feedOn) {
+            fprintf(stderr, "bt3: relay4: the meeting point stopped the spectators' feed (%s)\n", why);
+        }
+        R.feedOn = 0;
+    } else if (strcmp(type, "kicked") == 0) { /* (part espect12) the leader removed (or banned) this player from his lobby */
+        R.kicked = j_bool(s, t, j_get(s, t, 0, "ban")) ? 2 : 1;
+        fprintf(stderr, "bt3: relay4: the lobby's leader %s this player\n", R.kicked == 2 ? "BANNED" : "removed");
     } else if (strcmp(type, "roster") == 0) {
         int arr = j_get(s, t, 0, "players"), i, np = j_len(t, arr), nr = 0;
         for (i = 0; i < np; i++) {
@@ -1239,6 +1278,18 @@ static void on_message(const char *s, int n) {
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
         R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
+        {   /* (part espect12) the meeting point chose this copy to send the spectators' feed (BT3_FEED=0: never, testing) */
+            const char *fe = getenv("BT3_FEED");
+            const char *st = getenv("BT3_TEST_FEED_STALL_MS"), *ru = getenv("BT3_RELAY_URL");
+            R.feedOn = j_get(s, t, 0, "feed") >= 0 && !(fe != NULL && strcmp(fe, "0") == 0);
+            /* (testing only, a local meeting point) each feed message waits this long in the line: a slow / stuck upload */
+            sFeedStallMs = st != NULL && ru != NULL && strncmp(ru, "ws://127.0.0.1:", 15) == 0 ? atoi(st) : 0;
+            R.feedMsgs = R.feedDropped = 0;
+            R.feedBytes = 0;
+            if (R.feedOn) {
+                fprintf(stderr, "bt3: relay4: this copy sends the spectators' feed of the session (2 messages a second, never waited for)\n");
+            }
+        }
         R.started = 1;
         R.startGen++;
     } else if (strcmp(type, "unready") == 0) { /* (part lobbyfull) the host's start taken back: the places changed */
@@ -1369,6 +1420,9 @@ static int SDLCALL relay_thread(void *arg) {
         }
         r_unlock();
         for (i = 0; i < outN; i++) {
+            if (sFeedStallMs > 0 && strncmp(out[i], "{\"t\":\"feed\"", 11) == 0) {
+                SDL_Delay((Uint32)sFeedStallMs); /* (part espect12, testing: a slow line under the feed; local meeting point only) */
+            }
             if (!ws_send(w, out[i])) {
                 fprintf(stderr, "bt3: relay4: a message to the meeting point could not be sent\n");
             }
@@ -2173,9 +2227,10 @@ static char sMenuTeams[8]; /* (part 297) the host's teams for the Worker's slots
 static char sMenuFree[8];
 static unsigned sMenuRules;
 static int sMenuLv = -1;
+static int sMenuLd; /* (part espect12) the leader's place when he starts (0..3 he plays, 4..7 he watches): cfg lobby.ld */
 static void ready_send(const char *cands, int symmetric) {
     char msg[1400];
-    if (R.slot == 0) {
+    if (r_lead()) { /* (part espect12: the leader's place; slot 0 as before when nobody moved him) */
         /* slot 0's configuration (informative: the mesh's greeting of slot 0 carries the real one to the 3 others);
            (part 297) with the online menu, also the teams its host chose: "teams" = the team of each slot of the meeting
            point, in slot order (the meeting point hands slot 0's cfg as it is to all 4 in "start") */
@@ -2185,8 +2240,8 @@ static void ready_send(const char *cands, int symmetric) {
             SDL_snprintf(teams, sizeof(teams), ",\"teams\":\"%s\"", sMenuTeams);
         }
         if (sMenuLv >= 0) { /* (part lobbyfull) */
-            SDL_snprintf(teams + strlen(teams), sizeof(teams) - strlen(teams), ",\"lobby\":{\"rules\":\"%06x\",\"lv\":%d}%s%s%s", sMenuRules & 0xFFFFFFu, sMenuLv,
-                         sMenuFree[0] ? ",\"free\":\"" : "", sMenuFree, sMenuFree[0] ? "\"" : "");
+            SDL_snprintf(teams + strlen(teams), sizeof(teams) - strlen(teams), ",\"lobby\":{\"rules\":\"%06x\",\"lv\":%d,\"ld\":%d}%s%s%s", sMenuRules & 0xFFFFFFu, sMenuLv,
+                         sMenuLd, sMenuFree[0] ? ",\"free\":\"" : "", sMenuFree, sMenuFree[0] ? "\"" : "");
         }
         SDL_snprintf(msg, sizeof(msg), "{\"t\":\"ready\",\"cand\":%s,\"nat\":{\"symmetric\":%s},\"hideIp\":%s,\"cfg\":{\"mesh\":4,\"release\":%d,\"delay\":%d,"
                                        "\"rollback\":%d,\"rules\":\"%06lx\"%s}}",
@@ -2213,7 +2268,9 @@ static void end_note(int kind, const char *word, unsigned slots) {
 }
 /* the kind of a failure, from the meeting point's state (under R.m) */
 static void end_from_state(void) {
-    if (sFailHint != 0) {
+    if (R.kicked != 0) { /* (part espect12) removed / banned by the lobby's leader: said so, whatever closed after it */
+        end_note(R4END_CLOSED, R.kicked == 2 ? "banned" : "kicked", 0);
+    } else if (sFailHint != 0) {
         end_note(sFailHint, sEndWord, sEndSlots);
     } else if (R.failed) {
         fprintf(stderr, "bt3: relay4: could not connect to the meeting point (%s://%s:%d): %s\n", sUrl.secure ? "wss" : "ws", sUrl.host, sUrl.port, R.failWhy);
@@ -2255,7 +2312,7 @@ static void fail_exit(const char *line) {
     }
     if (R.welcomed && !R.closed && R.open) {
         R.bye = 1;
-        R.out[R.outN < 32 ? R.outN++ : 31] = SDL_strdup(R.slot == 0 ? "{\"t\":\"close\"}" : "{\"t\":\"leave\",\"frame\":0}");
+        R.out[R.outN < 32 ? R.outN++ : 31] = SDL_strdup(r_lead() ? "{\"t\":\"close\"}" : "{\"t\":\"leave\",\"frame\":0}"); /* (part espect12: the leader) */
     }
     r_unlock();
     for (t0 = now_ns(); now_ns() - t0 < 1500000000ull;) {
@@ -2626,6 +2683,42 @@ static void game_version(char *version, size_t size) {
     }
 }
 
+/* (part espect12, the shared contract "pc" of REGLAS_AGENTES_INTEG12.md) This copy's id: 32 hex digits drawn at random the
+   first time and kept in the game's user data (<BT3_SAVES or saves>/tagteam_pc.txt). Not the hardware's nor the person's:
+   only so that a lobby's leader can ban a copy (with its account and its connection) for as long as his lobby exists. It
+   goes in the hello to the meeting point and to the Hub, never in a log. 1 = out has it. */
+int Port_PcId(char out[33]) {
+    static char id[33];
+    int k;
+    if (id[0] == '\0') {
+        char path[400], buf[40] = "";
+        const char *root = getenv("BT3_SAVES") != NULL ? getenv("BT3_SAVES") : "saves";
+        FILE *f;
+        SDL_snprintf(path, sizeof(path), "%s/tagteam_pc.txt", root);
+        f = fopen(path, "rb");
+        if (f != NULL) {
+            size_t n = fread(buf, 1, 32, f);
+            buf[n] = '\0';
+            fclose(f);
+        }
+        if (strlen(buf) != 32 || strspn(buf, "0123456789abcdef") != 32) {
+            for (k = 0; k < 32; k++) {
+                uint32_t r = SDL_rand_bits() ^ (uint32_t)SDL_GetPerformanceCounter() ^ (uint32_t)(SDL_GetTicksNS() >> (k % 8));
+                buf[k] = "0123456789abcdef"[(r >> (k % 5)) & 15u];
+            }
+            buf[32] = '\0';
+            f = fopen(path, "wb");
+            if (f != NULL) {
+                fwrite(buf, 1, 32, f);
+                fclose(f);
+            }
+        }
+        SDL_strlcpy(id, buf, sizeof(id));
+    }
+    SDL_strlcpy(out, id, 33);
+    return 1;
+}
+
 /* 1 when `token` looks like a session token (or "guest"); its length in *n */
 static int token_ok(const char *token, int *n) {
     int i;
@@ -2674,10 +2767,13 @@ static unsigned sWIn = 0xFu;
 static int sLobbyCfgOn, sLobbyLv = 2;
 static unsigned sLobbyRules;
 
+static int sLobbyLd; /* (part espect12) the leader's place of the meeting point (cfg lobby.ld: 4..7 = he watches) */
 static int lobby_layout(const char *cfg) {
-    const char *f = strstr(cfg, "\"free\":\""), *t = strstr(cfg, "\"teams\":\"");
+    const char *f = strstr(cfg, "\"free\":\""), *t = strstr(cfg, "\"teams\":\""), *ld = strstr(cfg, "\"ld\":");
     int k, side, humans = 0, n[2] = {0, 0}, order[2][4], cnt[2] = {0, 0};
     char fr[5], tm[5];
+    sLobbyLd = ld != NULL ? atoi(ld + 5) : 0;
+    sLobbyLd = sLobbyLd < 0 || sLobbyLd > 7 ? 0 : sLobbyLd;
     if (f == NULL || t == NULL) {
         return 0;
     }
@@ -2695,7 +2791,7 @@ static int lobby_layout(const char *cfg) {
         }
     }
     fr[4] = tm[4] = '\0';
-    if ((fr[0] != 'H' && fr[0] != 'W') || humans < 2 || humans == 4 || n[0] < 1 || n[0] > 2 || n[1] < 1 || n[1] > 2) {
+    if ((fr[0] != 'H' && fr[0] != 'W' && sLobbyLd < 4) || humans < 2 || humans == 4 || n[0] < 1 || n[0] > 2 || n[1] < 1 || n[1] > 2) { /* (part espect12: place 0 free when the leader watches) */
         return 0; /* (the meeting point's own check: lobbyPlan) */
     }
     {   /* team A (the game's slots 0 / 2) needs a player: the game's slot 0 is the mesh's host (its rollback window) */
@@ -2748,6 +2844,7 @@ static int lobby_layout(const char *cfg) {
 static void lobby_cfg(const char *cfg) {
     const char *l = strstr(cfg, "\"lobby\":{");
     sLobbyCfgOn = 0;
+    sLobbyLd = 0; /* (part espect12; lobby_layout reads it) */
     if (l != NULL) {
         const char *r = strstr(l, "\"rules\":\""), *v = strstr(l, "\"lv\":");
         if (r != NULL && v != NULL) {
@@ -2764,9 +2861,21 @@ static void lobby_cfg(const char *cfg) {
 void Relay4_GameKinds(char out[5]) {
     SDL_strlcpy(out, sGameKind, 5);
 }
-/* (part lobbyfull) The game's slot of the lobby's host (the meeting point's slot 0). */
+/* (part espect12) The game's slot of the lobby's LEADER when he plays in this session, -1 when he watches (his place 4..7,
+   or the older free[0] W). Every copy computes it from the same "start" cfg (lobby.ld): the select's Triangle of the leader
+   (everybody back to the room) is his alone, never the game slot 0's player's when the leader watches. */
+int Relay4_LeaderGameSlot(void) {
+    int ld = sLobbyLd >= 0 && sLobbyLd < 4 ? sLobbyLd : -1;
+    if (ld < 0 || sPerm[ld] < 0 || sPerm[ld] > 3 || sGameKind[sPerm[ld]] != 'H') {
+        return -1;
+    }
+    return sPerm[ld];
+}
+/* (part lobbyfull) The game's slot of the lobby's host (the meeting point's slot 0). (part espect12) The leader's, when he
+   plays (he may sit in any place); when he watches, the game's slot 0 (always a player: lobby_layout) chooses the CPUs. */
 int Relay4_HostGameSlot(void) {
-    return sPerm[0] >= 0 && sPerm[0] < 4 ? sPerm[0] : 0;
+    int g = Relay4_LeaderGameSlot();
+    return g >= 0 ? g : 0;
 }
 /* (part lobbyfull) The lobby's rules word (the low 24 bits of the session's configuration) and its CPU level; 0 = none (a
    lobby before this part, the matchmaker's rooms). */
@@ -3000,7 +3109,7 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
 
 void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned long long fp) {
     const char *lobby = getenv("BT3_LOBBY"), *token = envs("BT3_TT_TOKEN");
-    char code[8] = "", version[40], cands[600], banner[160], at[40];
+    char code[8] = "", version[40], cands[600], banner[160], at[40], pcid[33];
     struct sockaddr_in seen;
     int symmetric, k, n, lastPlayers = -1;
     uint64_t t0, lastStun;
@@ -3038,7 +3147,8 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     /* the meeting point: hello (the token goes only there, and is not kept after) */
     R.m = SDL_CreateMutex();
     R.slot = -1;
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, version, fp); /* (part T4: caps) */
+    Port_PcId(pcid); /* (part espect12: the contract "pc") */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, pcid, version, fp); /* (part T4: caps) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3592,6 +3702,7 @@ static volatile int sMenuStop, sMenuAlive, sMenuStartAsk, sMenuReadySent, sMenuC
 /* (part Lobby) the online menu's Lobby page (src/menu/online_lobby.c): a player who joined holds his "ready" until he
    says he is ready (Relay4_MenuOpenHeld / Relay4_MenuReady); a lobby opened by Relay4_MenuOpen does not hold it */
 static volatile int sMenuHold, sMenuReadyAsk;
+static int sToLobbySeen, sKickedNote, sLeaderEnded; /* (part espect12) Relay4_SessionOrder / Relay4_MenuKickedTake */
 static int sMenuCreate;
 static char sMenuCode[8];
 static char sMenuCands[600];
@@ -3610,12 +3721,13 @@ static void menu_fail(int kind, const char *word, const char *line) {
 static int err_fatal(const char *code) {
     return code[0] != '\0' && strcmp(code, "bad_links") != 0 && strcmp(code, "unknown_type") != 0 && strcmp(code, "bad_cfg") != 0 &&
            strcmp(code, "cfg_host_only") != 0 && strcmp(code, "close_host_only") != 0 &&
-           strcmp(code, "spectator_readonly") != 0 && strcmp(code, "bad_seat") != 0 && strcmp(code, "seat_host_only") != 0; /* (part randsel) */
+           strcmp(code, "spectator_readonly") != 0 && strcmp(code, "bad_seat") != 0 && strcmp(code, "seat_host_only") != 0 && /* (part randsel) */
+           strcmp(code, "bad_kick") != 0 && strcmp(code, "kick_host_only") != 0 && strcmp(code, "tolobby_host_only") != 0 && strcmp(code, "not_lobby") != 0; /* (part espect12) */
 }
 
 static int SDLCALL menu_thread(void *arg) {
     static char token[4200];
-    char why[200] = "", version[40], at[40];
+    char why[200] = "", version[40], at[40], pcid[33];
     const char *tt = envs("BT3_TT_TOKEN");
     unsigned long long fp = 0;
     uint64_t t0, lastStun;
@@ -3639,8 +3751,9 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
-        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\"]}", /* (integration 10: T4's caps in the matchmaker's room too) */
-                     sMenuMmPass, version, (Uint64)fp);
+        Port_PcId(pcid); /* (part espect12: the contract "pc") */
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\"]}", /* (integration 10: T4's caps in the matchmaker's room too) */
+                     sMenuMmPass, pcid, version, (Uint64)fp);
         Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
         SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
         fprintf(stderr, "bt3: relay4: (online menu) entering the matchmaker's room %.18s... at %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3660,7 +3773,8 @@ static int SDLCALL menu_thread(void *arg) {
         goto out;
     }
     game_version(version, sizeof(version));
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, version, (Uint64)fp); /* (part T4: caps) */
+    Port_PcId(pcid); /* (part espect12: the contract "pc") */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, pcid, version, (Uint64)fp); /* (part T4: caps) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3694,7 +3808,7 @@ hello_made:
             static int unreadySeen;
             if (R.unreadyGen != unreadySeen) {
                 unreadySeen = R.unreadyGen;
-                if (slot == 0 && sMenuReadySent && !started) {
+                if (r_lead() && sMenuReadySent && !started) { /* (part espect12: the leader's place) */
                     sMenuReadySent = 0;
                     sMenuStartAsk = 0;
                 }
@@ -3703,7 +3817,7 @@ hello_made:
         if (R.rPlaying != 0) {
             t0 = now_ns(); /* (part randsel) the players' fight goes on (this copy waits in the room: a watching host, a spectator) */
         }
-        if (welcomed && !sMenuReadySent && (sMenuStartAsk || (slot != 0 && slot < 4 && (!sMenuHold || sMenuReadyAsk)))) { /* (part Lobby: held) */
+        if (welcomed && !sMenuReadySent && (sMenuStartAsk || (!r_lead() && slot >= 0 && slot < 4 && (!sMenuHold || sMenuReadyAsk)))) { /* (part Lobby: held; espect12: not the leader) */
             sMenuReadySent = 1;
             logged = 1;
         }
@@ -3851,6 +3965,7 @@ static int menu_open(int create, const char *code, int mm) {
     memset(&R, 0, sizeof(R));
     R.m = m;
     R.slot = -1;
+    sToLobbySeen = 0; /* (part espect12; R.toLobbyGen starts again at 0) */
     memset(L, 0, sizeof(L));
     turn_reset(); /* (part turn4) */
     sOn = 0;
@@ -3942,6 +4057,7 @@ void Relay4_MenuView(Relay4MenuView *v) {
         SDL_strlcpy(v->nick[k], R.rNick[k], sizeof(v->nick[k]));
     }
     v->watch = R.rWatch;
+    v->lead = R.rLead; /* (part espect12) */
     {   /* (part randsel) moved by the host: this player's ready again from nothing (he says it again where he plays) */
         static int seatSeen;
         if (R.seatGen != seatSeen) {
@@ -3995,16 +4111,17 @@ int Relay4_MenuStart(const char *teams) {
         return 0;
     }
     r_lock();
-    slot = R.slot;
-    if (slot == 0) {
+    slot = r_lead() ? R.slot : -1; /* (part espect12: the leader, wherever he sits) */
+    if (slot >= 0) {
         SDL_strlcpy(sMenuTeams, teams, sizeof(sMenuTeams));
+        sMenuLd = slot;
         sMenuStartAsk = 1;
     }
     r_unlock();
-    if (slot == 0) {
-        fprintf(stderr, "bt3: relay4: (online menu) the host starts the session, teams %s (the meeting point's slots 0-3)\n", teams);
+    if (slot >= 0) {
+        fprintf(stderr, "bt3: relay4: (online menu) the host starts the session, teams %s (the meeting point's slots 0-3; the leader at place %d)\n", teams, slot);
     }
-    return slot == 0;
+    return slot >= 0;
 }
 
 /* (part lobbyfull) The host starts a lobby with its room: `free` = 4 letters H / C / E per slot of the meeting point (or "" /
@@ -4016,7 +4133,8 @@ int Relay4_MenuStartLobby(const char *teams, const char *free, unsigned rules, i
     }
     r_lock();
     /* (part randsel) free[0] 'W': the host watches */
-    SDL_strlcpy(sMenuFree, free != NULL && strlen(free) == 4 && strchr("HW", free[0]) != NULL && strspn(free + 1, "HCE") == 3 ? free : "", sizeof(sMenuFree));
+    /* (part espect12) the leader in a spectator's place: place 0 is a place as any (H / C / E) */
+    SDL_strlcpy(sMenuFree, free != NULL && strlen(free) == 4 && strchr(R.slot >= 4 ? "HCE" : "HW", free[0]) != NULL && strspn(free + 1, "HCE") == 3 ? free : "", sizeof(sMenuFree));
     if (strcmp(sMenuFree, "HHHH") == 0) {
         sMenuFree[0] = '\0';
     }
@@ -4040,27 +4158,147 @@ void Relay4_MenuRoom(unsigned rules, const char *free, const char *teams, int lv
     SDL_snprintf(msg, sizeof(msg), "{\"t\":\"room\",\"room\":{\"r\":\"%06x\",\"f\":\"%s\",\"t\":\"%s\",\"lv\":%d,\"w\":%d}}", rules & 0xFFFFFFu, free, teams, lv,
                  watchAt >= 4 && watchAt <= 7 ? watchAt : -1); /* (part randsel) w: the watching leader's place */
     r_lock();
-    if (R.welcomed && R.slot == 0 && !R.started && !R.closed && R.open && R.outN < 32) {
+    if (R.welcomed && r_lead() && !R.started && !R.closed && R.open && R.outN < 32) { /* (part espect12: the leader) */
         R.out[R.outN++] = SDL_strdup(msg);
     }
     r_unlock();
 }
 
-/* (part randsel) The host moves a person from place `from` to `to` (1..7: 1..3 play, 4..7 watch; swapping when taken). */
+/* (part randsel) The host moves a person from place `from` to `to` (1..7: 1..3 play, 4..7 watch; swapping when taken).
+   (part espect12) 0..7: the leader moves himself too (to watch, also with the 4 play places taken: a swap). */
 int Relay4_MenuSeat(int from, int to) {
     char msg[64];
     int ok = 0;
-    if (!sMenu || from < 1 || from > 7 || to < 1 || to > 7 || from == to) {
+    if (!sMenu || from < 0 || from > 7 || to < 0 || to > 7 || from == to) {
         return 0;
     }
     SDL_snprintf(msg, sizeof(msg), "{\"t\":\"seat\",\"from\":%d,\"to\":%d}", from, to);
     r_lock();
-    if (R.welcomed && R.slot == 0 && !R.started && !R.closed && R.open && R.outN < 32) {
+    if (R.welcomed && r_lead() && !R.started && !R.closed && R.open && R.outN < 32) {
         R.out[R.outN++] = SDL_strdup(msg);
         ok = 1;
     }
     r_unlock();
     return ok;
+}
+
+/* (part espect12) The leader removes (ban 0) or bans (1) the person at place `slot` (the room's Circle). 1 = sent. In the
+   room, also while the players fight (this copy waits in the room). */
+int Relay4_MenuKick(int slot, int ban) {
+    char msg[64];
+    int ok = 0;
+    if (!sMenu || slot < 0 || slot > 7) {
+        return 0;
+    }
+    SDL_snprintf(msg, sizeof(msg), "{\"t\":\"kick\",\"slot\":%d,\"ban\":%s}", slot, ban ? "true" : "false");
+    r_lock();
+    if (R.welcomed && r_lead() && slot != R.slot && !R.started && !R.closed && R.open && R.outN < 32) {
+        R.out[R.outN++] = SDL_strdup(msg);
+        ok = 1;
+    }
+    r_unlock();
+    if (ok) {
+        fprintf(stderr, "bt3: relay4: (online menu) the leader %s the person at place %d\n", ban ? "bans" : "removes", slot);
+    }
+    return ok;
+}
+/* (part espect12) The WATCHING leader's "Everybody back to the room": the players' fight ends. 1 = sent. */
+int Relay4_MenuToLobby(void) {
+    int ok = 0;
+    if (!sMenu) {
+        return 0;
+    }
+    r_lock();
+    if (R.welcomed && r_lead() && !R.started && !R.closed && R.open && R.outN < 32 && R.rPlaying != 0) {
+        R.out[R.outN++] = SDL_strdup("{\"t\":\"tolobby\"}");
+        ok = 1;
+    }
+    r_unlock();
+    return ok;
+}
+/* (part espect12) For gs/net.c, a copy in the session (each blank): 2 = the leader removed this player (leave the session,
+   back to the online menu), 1 = the leader ended the fight (back to the room, as Back to the Lobby), 0 nothing. */
+int Relay4_SessionOrder(void) {
+    int r = 0;
+    if (!sMenu || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    if (R.kicked != 0) {
+        sKickedNote = R.kicked;
+        r = 2;
+    } else if (R.toLobbyGen != sToLobbySeen) {
+        sToLobbySeen = R.toLobbyGen;
+        sLeaderEnded = strcmp(R.relobbyWhy, "kick") == 0 ? 1 : 2;
+        r = 1;
+    }
+    r_unlock();
+    return r;
+}
+/* (part espect12) The spectators' feed (PROTOCOL.md 16), for gs/net.c (the game's thread): the session's start number while
+   this copy sends it (a new session = a new number), 0 when it does not. */
+int Relay4_FeedOn(void) {
+    return R.m != NULL && R.feedOn && R.started ? R.startGen : 0;
+}
+/* One feed message: blanks b .. b + n - 1 of the session, encoded (gs/net.c mesh_feed), as base64 in the JSON. Queued for
+   the meeting point's thread and NEVER waited for: when the queue is not short (the line is slow or gone), it is dropped
+   and the feed stops for this session (the meeting point needs every blank in order: the spectators stop, the players
+   notice nothing). */
+void Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
+    static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    static char msg[4400];
+    int at, i, ok = 0;
+    if (R.m == NULL || !R.feedOn || len <= 0 || len > 3000 || n <= 0) {
+        return;
+    }
+    at = SDL_snprintf(msg, sizeof(msg), "{\"t\":\"feed\",\"b\":%u,\"n\":%d,\"d\":\"", b, n);
+    for (i = 0; i < len; i += 3) {
+        unsigned v = (unsigned)data[i] << 16 | (i + 1 < len ? (unsigned)data[i + 1] << 8 : 0u) | (i + 2 < len ? (unsigned)data[i + 2] : 0u);
+        msg[at++] = kB64[v >> 18 & 63u];
+        msg[at++] = kB64[v >> 12 & 63u];
+        msg[at++] = i + 1 < len ? kB64[v >> 6 & 63u] : '=';
+        msg[at++] = i + 2 < len ? kB64[v & 63u] : '=';
+    }
+    msg[at++] = '"';
+    msg[at++] = '}';
+    msg[at] = '\0';
+    r_lock();
+    if (R.feedOn && R.open && !R.closed && R.outN < 24) {
+        R.out[R.outN++] = SDL_strdup(msg);
+        R.feedMsgs++;
+        R.feedBytes += (unsigned long long)at;
+        ok = 1;
+    } else if (R.feedOn) {
+        R.feedOn = 0;
+        R.feedDropped++;
+    }
+    if (ok && R.feedMsgs % 120 == 0) {
+        fprintf(stderr, "bt3: relay4: spectators' feed so far: %u messages, %llu bytes (%llu B/s), blanks up to %u\n", R.feedMsgs, R.feedBytes,
+                R.feedBytes * 2ull / (unsigned long long)R.feedMsgs, b + (unsigned)n);
+    }
+    r_unlock();
+    if (!ok) {
+        fprintf(stderr, "bt3: relay4: the spectators' feed could not be queued (the line to the meeting point is busy): stopped for this session\n");
+    }
+}
+
+/* (part espect12) For the room after the fight: 1 the leader removed a fighter, 2 he took everybody back, 0 neither (once). */
+int Relay4_MenuLeaderEndedTake(void) {
+    int k = sLeaderEnded;
+    sLeaderEnded = 0;
+    return k;
+}
+/* (part espect12) For the online menu: 1 removed / 2 banned by the lobby's leader since the last call, else 0 (taken once). */
+int Relay4_MenuKickedTake(void) {
+    int k = sKickedNote;
+    if (k == 0 && R.m != NULL) {
+        r_lock();
+        k = R.kicked;
+        R.kicked = 0;
+        r_unlock();
+    }
+    sKickedNote = 0;
+    return k;
 }
 
 void Relay4_MenuLeave(void) {
@@ -4071,7 +4309,7 @@ void Relay4_MenuLeave(void) {
     if (R.welcomed && !R.closed && R.open && !R.bye) {
         R.bye = 1;
         if (R.outN < 32) {
-            R.out[R.outN++] = SDL_strdup(R.slot == 0 ? "{\"t\":\"close\"}" : "{\"t\":\"leave\",\"frame\":0}");
+            R.out[R.outN++] = SDL_strdup(r_lead() ? "{\"t\":\"close\"}" : "{\"t\":\"leave\",\"frame\":0}"); /* (part espect12: the leader) */
         }
     }
     R.stop = 1;
@@ -4268,20 +4506,21 @@ int Relay4_MenuOpenHeld(int create, const char *code) {
 /* The player who joined is ready: his "ready" goes as soon as the meeting point welcomed him (at once if it did). 1 =
    taken; 0 = not a held lobby of a player who joined, or said already. */
 int Relay4_MenuReady(void) {
-    int slot;
+    int slot, ok;
     if (!sMenu || !sMenuHold || sMenuReadyAsk || R.m == NULL) {
         return 0;
     }
     r_lock();
     slot = R.slot;
-    if (slot != 0) {
+    ok = !r_lead(); /* (part espect12: the leader, wherever he sits; a player at place 0 is ready as any other) */
+    if (ok) {
         sMenuReadyAsk = 1;
     }
     r_unlock();
-    if (slot != 0) {
+    if (ok) {
         fprintf(stderr, "bt3: relay4: (online menu) the player is ready (slot %d)\n", slot);
     }
-    return slot != 0;
+    return ok;
 }
 /* (part Lobby, testing) 1 when the meeting point is a local one (BT3_RELAY_URL = ws://127.0.0.1:<port>) and STUN is
    off (BT3_STUN_SERVERS=none): the online menu's test script opens no lobby otherwise (no request to anyone). */

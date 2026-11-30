@@ -79,6 +79,14 @@ int Relay4_WsCloseCode(void *w);
 void Relay4_WsClose(void *w);
 void Relay4_GameVersion(char *out, size_t size);
 const char *Relay4_DefaultUrl(void); /* the owner's meeting point (BT3_RELAY_URL unset) */
+/* (part espect12, contract "pc") this copy's random id (32 hex, <BT3_SAVES or saves>/tagteam_pc.txt), for the hellos */
+int Port_PcId(char out[33]);
+/* (part espect12) for gs/net.c each blank of a session: 2 removed by the leader, 1 the leader ended the fight, 0 */
+int Relay4_SessionOrder(void);
+int Relay4_LeaderGameSlot(void);
+/* (part espect12) the spectators' feed: on (the session's number) / one message (never waited for) */
+int Relay4_FeedOn(void);
+void Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len);
 
 #include "net_relay4_menu.h"
 
