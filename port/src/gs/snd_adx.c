@@ -531,6 +531,15 @@ static void start(Player *p, const char *path) {
     if (gPortResim && (p->stream != NULL || p->ma != NULL) && strcmp(p->path, path) == 0) {
         return; /* a frame that is only being re-run starts the stream that is playing already: it plays on */
     }
+    {   /* (part espect12b) a spectator running ahead without picture (gs/net.c): nothing heard; the game's own view of the
+           stream (plat_sndstate.c, counted in blanks) goes on as always; once caught up Port_AdxResync starts what plays */
+        extern int Port_NetSpecCatchingUp(void);
+        if (gPortResim && Port_NetSpecCatchingUp()) {
+            stop(p);
+            snprintf(p->path, sizeof(p->path), "%s", path);
+            return;
+        }
+    }
     stop(p);
     snprintf(p->path, sizeof(p->path), "%s", path);
     if (!device()) {

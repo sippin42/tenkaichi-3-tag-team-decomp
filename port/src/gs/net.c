@@ -2501,6 +2501,7 @@ static int sMSpecEnd;                 /* how the last one ended (the room reads 
 static volatile int sMSpecFollow;     /* the fighter the picture follows */
 static int sMSpecLeader = -1;         /* the session's leader's game slot when he plays (the emitter's word), -1 */
 static unsigned sMSpecCompared, sMSpecDiffered, sMSpecSkipped, sMSpecWaits;
+static int sMSpecSound;               /* the streams were started again after the start-up (they are not played while it runs ahead) */
 static uint32_t sMSpecApartAt;
 enum { SPEC4_LEAD = 45, SPEC4_END_ROOM = 1, SPEC4_END_MENU = 2, SPEC4_END_OVER = 3, SPEC4_END_KICKED = 4, SPEC4_END_CLOSED = 5,
        SPEC4_END_NOTSAME = 6, SPEC4_END_LOST = 7, SPEC4_END_APART = 8 };
@@ -4289,6 +4290,15 @@ static void mesh_tick(unsigned tick) {
     }
 }
 
+/* (part espect12b; the owner's bug, 2026-11-30: "un loop intermitente ... entre la captura 2 y 3") While the spectator waits or
+   runs ahead without picture, the window's events are taken WITHOUT presenting a picture: Gs_HoldFrame presents again with
+   nothing new drawn, and with two buffers that showed the last two pictures in turn (the room, the joining page). The window
+   keeps the last picture it presented (the joining page, or the fight's last frame). */
+static void spec4_pump(void) {
+    extern void PortInput_Fresh(void); /* gs_input.c: the window's events (the render thread's own when it has the window) */
+    PortInput_Fresh();
+}
+
 /* (part espect12b) The spectator's session ends (does not return): why (SPEC4_END_*) kept for the room, the log, then back
    to the menu as it was (Port_NetSessionEnd tells the meeting point what is needed: "unwatch", or the room left). */
 static void mesh_spec_end(int why, const char *line) {
@@ -4351,7 +4361,7 @@ static void mesh_spec_start(void) {
         }
         if (now - last > 16000000ull) {
             last = now;
-            Gs_HoldFrame(); /* (the room's "joining" page stays) */
+            spec4_pump(); /* (the room's "joining" page stays: nothing presented) */
         }
         SDL_Delay(2);
     }
@@ -4403,6 +4413,7 @@ static void mesh_spec_start(void) {
     sChecked = sLive = 0;
     sResim = sRollBegun = 0;
     sMSpecSkip = sMSpecNudge = 0;
+    sMSpecSound = 0;
     sMSpecFollow = sMe;
     for (k = 0; k < MESH_MAX; k++) { /* (the blanks before any input, as the copies: idle; the feed has them too) */
         for (i = 0; i <= (uint32_t)sDelay; i++) {
@@ -4455,7 +4466,7 @@ static void mesh_spec_tick(unsigned tick) {
             }
             if (now - last > 16000000ull) {
                 last = now;
-                Gs_HoldFrame(); /* (the last picture, the window alive) */
+                spec4_pump(); /* (the last picture stays, the window alive) */
             }
             SDL_DelayNS(1000000ull);
             (void)t0;
@@ -4509,7 +4520,9 @@ static void mesh_spec_tick(unsigned tick) {
             sMSpecSkip = 1;
             fprintf(stderr, "bt3: net4: spectator: %u blanks behind the feed at blank %u: catching up without picture\n", behind, tick);
         } else if (sMSpecSkip && behind <= (uint32_t)SPEC4_LEAD) {
+            extern void Port_AdxResync(void); /* gs/snd_adx.c */
             sMSpecSkip = 0;
+            Port_AdxResync(); /* (the streams the game's state says play now: none was started while it ran ahead) */
             fprintf(stderr, "bt3: net4: spectator: caught up at blank %u (%u blanks without picture so far)\n", tick, sMSpecSkipped);
         }
         sMSpecNudge = !sMSpecSkip && behind > (uint32_t)SPEC4_LEAD + 24u && tick % 16 == 0;
@@ -4519,7 +4532,7 @@ static void mesh_spec_tick(unsigned tick) {
             sMSpecSkipped++;
             if (now - lastHold > 100000000ull) { /* (the window alive while it runs ahead) */
                 lastHold = now;
-                Gs_HoldFrame();
+                spec4_pump();
             }
         }
         if (tick % 1800 == 0) {
@@ -4533,6 +4546,13 @@ static void mesh_spec_tick(unsigned tick) {
             lastNs = now;
             lastTick = tick;
             lastSkipped = sMSpecSkipped;
+        }
+    }
+    if (!sMSpecSound) { /* (the start-up's streams were not played: once it is over, what plays now; espect12b) */
+        extern void Port_AdxResync(void);
+        sMSpecSound = 1;
+        if (!sMSpecSkip) {
+            Port_AdxResync();
         }
     }
     if (sLeaveKind != 0) { /* the session ends for everybody (the same blank on every copy): this copy too, after the fade */
@@ -4946,6 +4966,11 @@ static void spec_hold(const char *line) {
 }
 
 /* 1 while a spectator runs blanks without picture and not held to real time, to catch up (plat_stub.c). */
+/* (part espect12b) 1 while a spectator runs far behind without picture (not the one blank in 16 that only paces it): the
+   sound streams the game starts meanwhile are not played (gs/snd_adx.c), Port_AdxResync starts what plays once caught up. */
+int Port_NetSpecCatchingUp(void) {
+    return sMSpec && sMode == MESH_MODE ? (sMSpecSkip || !sArrived) : sMode == 3 && sSpecSkip;
+}
 int Port_NetSpecSkip(void) {
     if (sMSpec && sMode == MESH_MODE) { /* (part espect12b) the spectator of a session of 4 */
         return sMSpecSkip || sMSpecNudge;
