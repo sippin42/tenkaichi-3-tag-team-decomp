@@ -260,6 +260,151 @@ int main(int argc, char **argv) {
             }
         }
     }
+    /* (part menus12, L) the meeting point's rules (start.tags, the compact form): Bt3Tags_ParseWire */
+    {
+        static Bt3TagRules w, w2;
+        static char store[8192], json[16384], big[16384];
+        static const char *const ops[3] = {">=", "<=", "<"};
+        int at, ok, a, ci;
+        /* 1. the build's table written in the Worker's form (tagsWire) reads back the same, and gives every vector */
+        at = snprintf(json, sizeof json, "{\"v\":%d,\"b\":%d,\"m\":%d,\"f\":%d,\"x\":%d,\"t\":[", gBt3TagRulesDefault.version,
+                      gBt3TagRulesDefault.baseSec, gBt3TagRulesDefault.minSec, gBt3TagRulesDefault.scaleFloorSec,
+                      gBt3TagRulesDefault.maxPerPlayer);
+        for (i = 0; i < gBt3TagRulesDefault.nTags; i++) {
+            const Bt3TagRule *r = &gBt3TagRulesDefault.tags[i];
+            at += snprintf(json + at, sizeof json - at, "%s[\"%s\",%d,%d,%d,\"%s\",\"%s\"", i ? "," : "", r->id, r->rarity, r->need,
+                           r->scale, r->show, r->family ? r->family : "");
+            for (a = 0; a < r->nAll; a++) {
+                at += snprintf(json + at, sizeof json - at, ",\"%s\",\"%s\",%lld", r->all[a].key, ops[r->all[a].op], r->all[a].n);
+            }
+            at += snprintf(json + at, sizeof json - at, "]");
+        }
+        at += snprintf(json + at, sizeof json - at, "]}");
+        ok = Bt3Tags_ParseWire(json, at, &w, store, sizeof store);
+        check(ok, "the build's table in the compact form is usable", "wire");
+        if (ok) {
+            int same = w.version == gBt3TagRulesDefault.version && w.nTags == gBt3TagRulesDefault.nTags &&
+                       w.baseSec == gBt3TagRulesDefault.baseSec && w.minSec == gBt3TagRulesDefault.minSec &&
+                       w.scaleFloorSec == gBt3TagRulesDefault.scaleFloorSec && w.maxPerPlayer == gBt3TagRulesDefault.maxPerPlayer;
+            for (i = 0; same && i < w.nTags; i++) {
+                const Bt3TagRule *x = &w.tags[i], *y = &gBt3TagRulesDefault.tags[i];
+                same = strcmp(x->id, y->id) == 0 && x->rarity == y->rarity && x->need == y->need && x->scale == y->scale &&
+                       strcmp(x->show, y->show) == 0 && (x->family == NULL) == (y->family == NULL) &&
+                       (x->family == NULL || strcmp(x->family, y->family) == 0) && x->nAll == y->nAll;
+                for (a = 0; same && a < x->nAll; a++) {
+                    same = strcmp(x->all[a].key, y->all[a].key) == 0 && x->all[a].op == y->all[a].op && x->all[a].n == y->all[a].n;
+                }
+            }
+            check(same, "read back = the build's table, field by field", "wire");
+            for (ci = 0; (c = arr_at(cases, e, ci)) != NULL; ci++) {
+                run_case(c, e, &w, 0); /* (the same order: the vectors' rule indices hold) */
+            }
+        }
+        /* 2. a changed table is what counts: contra from 10 Z-Counters down to 3, cap 1, a new rule this build has no
+              phrase for ("nueva_regla", rarest of all: ul >= 1) */
+        {
+            char changed[16384], *p;
+            int n2;
+            snprintf(changed, sizeof changed, "%s", json);
+            p = strstr(changed, "\"zc\",\">=\",10]");
+            check(p != NULL, "the compact table has contra's zc >= 10", "wire");
+            if (p != NULL) {
+                memmove(p + 11, p + 12, strlen(p + 12) + 1); /* "10]" -> "3]" */
+                p[10] = '3';
+            }
+            p = strstr(changed, "\"x\":2");
+            if (p != NULL) {
+                p[4] = '1';
+            }
+            p = strstr(changed, "\"t\":[");
+            n2 = (int)strlen(changed);
+            if (p != NULL) {
+                char tail[16384];
+                snprintf(tail, sizeof tail, "%s", p + 5);
+                snprintf(p + 5, sizeof changed - (size_t)(p + 5 - changed), "[\"nueva_regla\",9999,1,0,\"ul\",\"\",\"ul\",\">=\",1],%s", tail);
+                n2 = (int)strlen(changed);
+            }
+            ok = Bt3Tags_ParseWire(changed, n2, &w2, store, sizeof store);
+            check(ok && w2.nTags == gBt3TagRulesDefault.nTags + 1 && w2.maxPerPlayer == 1 && strcmp(w2.tags[0].id, "nueva_regla") == 0,
+                  "a changed table reads (20 tags, cap 1, the new rule first)", "wire");
+            if (ok) {
+                Bt3TagPlayer p1[1] = {{0, 0}};
+                Bt3TagSlot o[1];
+                const char *s3 = "{\"v\":2,\"sec\":180,\"win\":0,\"p\":[{\"s\":0,\"t\":0,\"zc\":3}]}";
+                const char *s4 = "{\"v\":2,\"sec\":180,\"win\":0,\"p\":[{\"s\":0,\"t\":0,\"zc\":3,\"ul\":1}]}";
+                Bt3Tags_ComputeAwards(&w2, s3, (int)strlen(s3), p1, 1, o);
+                check(o[0].nAwards == 1 && strcmp(w2.tags[o[0].awards[0].rule].id, "contra") == 0 && o[0].awards[0].value == 3,
+                      "changed table: 3 Z-Counters = contra (the build's table: none)", "wire");
+                Bt3Tags_ComputeAwards(&gBt3TagRulesDefault, s3, (int)strlen(s3), p1, 1, o);
+                check(o[0].nAwards == 0, "the build's table: 3 Z-Counters = nothing", "wire");
+                Bt3Tags_ComputeAwards(&w2, s4, (int)strlen(s4), p1, 1, o);
+                check(o[0].nAwards == 1 && strcmp(w2.tags[o[0].awards[0].rule].id, "nueva_regla") == 0 && o[0].nQualified >= 2,
+                      "changed table, cap 1: the unknown rule is the rarest (the end menu shows the next known one)", "wire");
+            }
+        }
+        /* 3. the largest table the panel allows (40 tags of 4 conditions, every name 24 letters, the largest numbers) */
+        at = snprintf(big, sizeof big, "{\"v\":1000000000,\"b\":3600,\"m\":3600,\"f\":3600,\"x\":5,\"t\":[");
+        for (i = 0; i < 40; i++) {
+            at += snprintf(big + at, sizeof big - at, "%s[\"r%023d\",10000,9,1,\"s%023d\",\"f%023d\"", i ? "," : "", i, i, i);
+            for (a = 0; a < 4; a++) {
+                at += snprintf(big + at, sizeof big - at, ",\"k%023d\",\"<=\",1000000000", i * 4 + a);
+            }
+            at += snprintf(big + at, sizeof big - at, "]");
+        }
+        at += snprintf(big + at, sizeof big - at, "]}");
+        ok = Bt3Tags_ParseWire(big, at, &w2, store, sizeof store);
+        {
+            char what[96];
+            snprintf(what, sizeof what, "the largest table (%d bytes, < 16384 the game keeps) is usable", at);
+            check(ok && at < 16384 && w2.nTags == 40 && w2.tags[39].nAll == 4 && w2.tags[39].all[3].n == 1000000000LL, what, "wire");
+            printf("the largest compact table: %d bytes\n", at);
+        }
+        /* 4. not usable: the build's table is kept (each one a single change of a good table) */
+        {
+            static const char *const bad[] = {
+                "", "null", "[]", "{}", "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[]}",
+                "{\"v\":0,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":29,\"m\":0,\"f\":0,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":90,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":6,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1.5,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"Ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"a\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"a\\u0062\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",0,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,10,0,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,2,\"ul\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"\",\"\",\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",1,\"ul\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\"]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\"]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",-1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1000000001]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"a\",\">=\",1,\"b\",\">=\",1,\"c\",\">=\",1,\"d\",\">=\",1,\"e\",\">=\",1]]}",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]} x",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]",
+                "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":{\"0\":1}}",
+            };
+            char what[400];
+            const char *good = "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]]}";
+            check(Bt3Tags_ParseWire(good, (int)strlen(good), &w2, store, sizeof store) == 1 && w2.tags[0].family == NULL,
+                  "the small good table is usable (family \"\" = none)", "wire");
+            for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++) {
+                snprintf(what, sizeof what, "not usable %d: %s", i, bad[i]);
+                check(Bt3Tags_ParseWire(bad[i], (int)strlen(bad[i]), &w2, store, sizeof store) == 0, what, "wire");
+            }
+            /* 41 tags */
+            at = snprintf(big, sizeof big, "{\"v\":1,\"b\":180,\"m\":30,\"f\":60,\"x\":2,\"t\":[");
+            for (i = 0; i < 41; i++) {
+                at += snprintf(big + at, sizeof big - at, "%s[\"ab\",1,1,0,\"ul\",\"\",\"ul\",\">=\",1]", i ? "," : "");
+            }
+            at += snprintf(big + at, sizeof big - at, "]}");
+            check(Bt3Tags_ParseWire(big, at, &w2, store, sizeof store) == 0, "41 tags: not usable", "wire");
+            /* a store too small: not usable (never past it) */
+            check(Bt3Tags_ParseWire(json, (int)strlen(json), &w2, store, 64) == 0, "a 64-byte store: not usable", "wire");
+        }
+    }
     printf("%d vectors, %d checks, %d failed: %s\n", nCases, sChecks, sFail, sFail ? "FAIL" : "PASS");
     free(t);
     return sFail ? 1 : 0;

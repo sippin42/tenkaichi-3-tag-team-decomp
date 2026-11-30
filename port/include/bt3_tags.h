@@ -61,6 +61,14 @@ extern const Bt3TagRules gBt3TagRulesDefault;
 int Bt3Tags_Evaluate(const Bt3TagRules *rules, const char *summary, int len, const Bt3TagPlayer *players, int n,
                      Bt3TagSlot *out);
 
+/* (part menus12, L) The meeting point's rules (start.tags, tools/relay/PROTOCOL.md 13: {v,b,m,f,x,t:[[id, rarity, need,
+ * scale, show, family, key, op, n, ...]]}) into *out, every name copied into store (size bytes; 8192 hold 40 tags of 4
+ * conditions with the longest names). Checked as the Worker's tagsWire: one valid JSON object, v 1..1e9, b 30..3600,
+ * m 0..b, f m..b, x 1..5, 1..40 tags, id [a-z][a-z0-9_]{1,23}, rarity 1..10000, need 1..9, scale 0|1, show / keys
+ * [a-z][a-z0-9_]{0,23}, family the same or "", 1..4 conditions of op >= <= < and n 0..1e9. 1 = usable; 0 = not (then
+ * *out is garbage: keep the build's table). */
+int Bt3Tags_ParseWire(const char *json, int len, Bt3TagRules *out, char *store, int size);
+
 /* computeAwards: as Bt3Tags_Evaluate (the awards only are the computeAwards result). */
 #define Bt3Tags_ComputeAwards Bt3Tags_Evaluate
 
