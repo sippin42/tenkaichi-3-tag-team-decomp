@@ -1161,7 +1161,8 @@ static void Om_HubEnter(const PortLoginStatus *st) {
     } else if (c >= 5 && c <= 7) { /* (parts G1-G3) Customize, Shop, Inventory */
         PortOnlineProfile pr;
         Port_OnlineProfile_Get(&pr);
-        PortShop_Open(c == 5 ? PORT_SHOP_CUSTOMIZE : c == 6 ? PORT_SHOP_SHOP : PORT_SHOP_INVENTORY, pr.state == PORT_OPROF_READY ? pr.favChara : -1);
+        PortShop_Open(c == 5 ? PORT_SHOP_CUSTOMIZE : c == 6 ? PORT_SHOP_SHOP : PORT_SHOP_INVENTORY, pr.state == PORT_OPROF_READY ? pr.favChara : -1,
+                      pr.state == PORT_OPROF_READY ? (pr.favDamaged ? 4 : 0) + (pr.favCostume & 3) : 0);
         sOmPage = OM_STORE;
         Snd_PlaySe(1, 1);
     } else {
@@ -1430,7 +1431,9 @@ static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
 static void Om_DrawMate(const PortHubParty *p, const PortHubView *v, f32 y) {
     char t[120];
     if (v->state == PORT_HUB_RETRY || v->state == PORT_HUB_CONNECTING) {
-        Ps_CopyRaw(t, v->state == PORT_HUB_RETRY ? "Reconnecting..." : "Connecting...", 120);
+        /* (part menus12, the owner's "Reconectando todo el tiempo": a Hub never reached, e.g. no Worker at that address)
+           "Reconnecting..." only after a welcome of this connection (its nick), else it is still "Connecting..." */
+        Ps_CopyRaw(t, v->state == PORT_HUB_RETRY && v->nick[0] != 0 ? "Reconnecting..." : "Connecting...", 120);
         Ps_Align(2);
         Ps_Text(498.0f, y, t, 0.5f, 220.0f, 4);
         Ps_Align(0);

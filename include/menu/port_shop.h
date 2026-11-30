@@ -9,7 +9,7 @@
 /* which page an entry of the online menu opens */
 enum { PORT_SHOP_CUSTOMIZE, PORT_SHOP_SHOP, PORT_SHOP_INVENTORY };
 
-void PortShop_Open(s32 which, s32 fav);
+void PortShop_Open(s32 which, s32 fav, s32 favLook); /* (part menus12: favLook the favourite's costume 0..3, + 4 its battle-damaged version: Customize starts on it) */
 s32 PortShop_Input(Pad *pad);                 /* 0 = back to the online menu's first page */
 void PortShop_Draw(s32 frames);               /* the page (under the lower box) */
 void PortShop_DrawPop(void);                  /* its message window (over everything but the prompts) */

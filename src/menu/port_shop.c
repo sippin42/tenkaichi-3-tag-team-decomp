@@ -61,6 +61,7 @@ static const char kPsPart[PSHOP_PARTS + 1][16] = { "Head", "Face", "Neck", "On t
 static s32 sPg PORT_HOST, sPop PORT_HOST, sPopArg PORT_HOST, sFrom PORT_HOST;
 static s32 sShopTab PORT_HOST, sShopCur PORT_HOST, sInvTab PORT_HOST, sInvCur PORT_HOST;
 static s32 sCustRow PORT_HOST, sCustChar PORT_HOST = -1, sCustCos PORT_HOST, sCustLeave PORT_HOST;
+static s32 sFavLook PORT_HOST; /* (part menus12) the profile's favourite look: costume 0..3, + 4 battle-damaged */
 static s32 sViewThing PORT_HOST = -1, sViewChara PORT_HOST, sViewCos PORT_HOST, sViewOwned PORT_HOST;
 static s32 sFav PORT_HOST = -1, sFrames PORT_HOST;
 static s32 sBuyThing PORT_HOST = -1, sBuyPrice PORT_HOST, sBuyBundle PORT_HOST = -1;
@@ -1413,8 +1414,9 @@ s32 PortShop_Input(Pad *pad) {
 }
 
 /* ---------------------------------------------------------------------------------------------------- the page */
-void PortShop_Open(s32 which, s32 fav) {
+void PortShop_Open(s32 which, s32 fav, s32 favLook) {
     sFav = fav;
+    sFavLook = favLook >= 0 ? favLook & 7 : 0;
     sPop = PP_NONE;
     sCustLeave = 0;
     if (which == PORT_SHOP_SHOP) {
@@ -1427,7 +1429,7 @@ void PortShop_Open(s32 which, s32 fav) {
         sPg = PS_CUST;
         if (PortShop_CustDirty() == 0) {
             sCustChar = fav;
-            sCustCos = 0;
+            sCustCos = fav >= 0 ? sFavLook & 3 : 0; /* (part menus12, the owner: the favourite's costume too; Psh_CustFix keeps it within the character's) */
         }
         Psh_CustFix();
         PortShop_Want(6, 0);
@@ -1506,6 +1508,9 @@ s32 PortShop_Model(s32 fav, s32 *chara, s32 *look) {
         Psh_CustFix();
         *chara = sCustChar;
         *look = PortShop_ViewLook(sCustChar, sCustCos); /* (part G3: its skin once checked) */
+        if (*look < 8 && sCustChar == fav && sCustCos == (sFavLook & 3) && (sFavLook & 4)) {
+            *look += 4; /* (part menus12) the favourite in its saved costume: its battle-damaged version too, as saved */
+        }
         return 1;
     }
     if (sPg == PS_VIEW) {

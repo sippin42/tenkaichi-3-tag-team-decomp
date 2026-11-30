@@ -38,9 +38,16 @@ static void OmRk_MedalPill(f32 x0, f32 x1, f32 y, f32 half, s32 medal) {
         return;
     }
     sOmTint = medal == 1 ? 0x808080 : medal == 2 ? 0xC8D0E4 : 0xF0985C;
-    Om_TexA(sOmTrBars, tex, Ps_X(x0), y - half, Ps_X(x0 + cap), y + half, 3, 2, 35, 66, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x0 + cap), y - half, Ps_X(x1 - cap), y + half, 35, 2, 294, 66, 0x80);
-    Om_TexA(sOmTrBars, tex, Ps_X(x1 - cap), y - half, Ps_X(x1), y + half, 294, 2, 326, 66, 0x80);
+    /* (part menus12, the owner: "el corte recto abajo y a la derecha") the disc's picture has a soft rim at the top and
+       the left only (measured on its texels: alpha fades over rows 2..3 and columns 3..4; row 65 and column 325 are
+       opaque, cut by the picture's edge). Drawn from its top-left quarter only: the top half as it is, the bottom half
+       the top one upside down, the right end the left one mirrored; round and whole on all four sides. */
+    Om_TexA(sOmTrBars, tex, Ps_X(x0), y - half, Ps_X(x0 + cap), y, 3, 2, 35, 34, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x0 + cap), y - half, Ps_X(x1 - cap), y, 35, 2, 294, 34, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x1 - cap), y - half, Ps_X(x1), y, 35, 2, 3, 34, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x0), y, Ps_X(x0 + cap), y + half, 3, 34, 35, 2, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x0 + cap), y, Ps_X(x1 - cap), y + half, 35, 34, 294, 2, 0x80);
+    Om_TexA(sOmTrBars, tex, Ps_X(x1 - cap), y, Ps_X(x1), y + half, 35, 34, 3, 2, 0x80);
     sOmTint = 0;
 }
 

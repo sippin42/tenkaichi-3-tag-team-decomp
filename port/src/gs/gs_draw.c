@@ -578,6 +578,93 @@ static const uint32_t *Tbo_ShopLook(int which) {
     return kLook[look][which != 0];
 }
 
+/* (part menus12, the owner redraws the rank letters himself) tbo/ui/ranks/<letter>.png (z s a b c d, lower case), each
+   one letter on a transparent background, square (another shape is fitted inside, centred, keeping its proportion),
+   16 to 2048 pixels a side (256 x 256 is the size the sheet keeps; a bigger one is reduced, averaging its pixels): it
+   replaces that letter's cell of ranks_hd.png when the picture is loaded. A letter without its file (or one that cannot
+   be read) keeps the built-in one. Nothing to compile: drop the files in and start the game. */
+static SDL_Surface *tbo_load_png(const char *rel) {
+    char path[1024];
+    const char *base = SDL_GetBasePath();
+    SDL_Surface *png;
+    snprintf(path, sizeof(path), "%stbo/ui/%s", base != NULL ? base : "", rel);
+    png = SDL_LoadPNG(path);
+    if (png == NULL) {
+        snprintf(path, sizeof(path), "tbo/ui/%s", rel);
+        png = SDL_LoadPNG(path);
+    }
+    if (png == NULL) {
+        snprintf(path, sizeof(path), "port/tbo/ui/%s", rel);
+        png = SDL_LoadPNG(path);
+    }
+    return png;
+}
+
+static void tbo_ranks_override(uint32_t *px, uint32_t w, uint32_t h) {
+    static const char kLetters[6] = {'z', 's', 'a', 'b', 'c', 'd'}; /* (the sheet's order, Ps_Rank's PS_RANK_*) */
+    uint32_t cell = w / 6, k;
+    if (cell == 0 || cell != h) {
+        return;
+    }
+    for (k = 0; k < 6; k++) {
+        char rel[32];
+        SDL_Surface *png, *rgba;
+        uint32_t sw, sh, side, ox, oy, x, y;
+        snprintf(rel, sizeof(rel), "ranks/%c.png", kLetters[k]);
+        png = tbo_load_png(rel);
+        if (png == NULL) {
+            continue;
+        }
+        rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
+        SDL_DestroySurface(png);
+        if (rgba == NULL) {
+            continue;
+        }
+        sw = (uint32_t)rgba->w;
+        sh = (uint32_t)rgba->h;
+        if (sw < 16 || sh < 16 || sw > 2048 || sh > 2048) {
+            fprintf(stderr, "bt3: artwork: tbo/ui/%s is %ux%u (16 to 2048 a side): the built-in letter\n", rel, (unsigned)sw, (unsigned)sh);
+            SDL_DestroySurface(rgba);
+            continue;
+        }
+        side = sw > sh ? sw : sh; /* the letter's square in the file's pixels; (ox, oy) where the file sits in it */
+        ox = (side - sw) / 2;
+        oy = (side - sh) / 2;
+        for (y = 0; y < cell; y++) {
+            for (x = 0; x < cell; x++) {
+                /* the cell's pixel covers [x0, x1) x [y0, y1) of the square: the average of the file's pixels there
+                   (premultiplied by their alpha, so the see-through ones add no colour) */
+                uint32_t x0 = x * side / cell, x1 = (x + 1) * side / cell, y0 = y * side / cell, y1 = (y + 1) * side / cell;
+                uint64_t r = 0, g = 0, b = 0, a = 0, n = 0;
+                uint32_t sx, sy, out;
+                if (x1 <= x0) x1 = x0 + 1;
+                if (y1 <= y0) y1 = y0 + 1;
+                for (sy = y0; sy < y1; sy++) {
+                    for (sx = x0; sx < x1; sx++) {
+                        n++;
+                        if (sx >= ox && sx - ox < sw && sy >= oy && sy - oy < sh) {
+                            const uint8_t *c = (const uint8_t *)rgba->pixels + (size_t)(sy - oy) * rgba->pitch + (size_t)(sx - ox) * 4;
+                            r += (uint64_t)c[0] * c[3];
+                            g += (uint64_t)c[1] * c[3];
+                            b += (uint64_t)c[2] * c[3];
+                            a += c[3];
+                        }
+                    }
+                }
+                if (a == 0) {
+                    out = 0;
+                } else {
+                    uint32_t al = (uint32_t)((a + n / 2) / n), ga = (al * 128 + 127) / 255; /* (the GS's alpha: 0x80 opaque) */
+                    out = (uint32_t)(r / a) | ((uint32_t)(g / a) << 8) | ((uint32_t)(b / a) << 16) | (ga << 24);
+                }
+                px[y * w + k * cell + x] = out;
+            }
+        }
+        fprintf(stderr, "bt3: artwork: rank letter %c from tbo/ui/%s (%ux%u)\n", kLetters[k] - 32, rel, (unsigned)sw, (unsigned)sh);
+        SDL_DestroySurface(rgba);
+    }
+}
+
 static GsTex tbo_texture(uint32_t id) {
     char path[1024] = {0};
     SDL_Surface *png = NULL, *rgba = NULL;
@@ -693,6 +780,9 @@ static GsTex tbo_texture(uint32_t id) {
     }
     free(native);
     if (rgba != NULL) SDL_DestroySurface(rgba);
+    if (id == TBO_RANKS_HD && px != NULL) {
+        tbo_ranks_override(px, w, h);
+    }
     tex = tbo_upload(px, w, h);
     if (tex == 0) {
         return gsWhite;
