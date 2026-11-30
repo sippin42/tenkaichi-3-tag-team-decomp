@@ -137,3 +137,24 @@ test("B group cosmetics: a look survives the Hub's hibernation (kept with the co
     await h.hub.gcWait;
     assert.deepEqual(B.all("groupCosmetics").at(-1).look, { c: 3, cos: 2, dmg: true });
 });
+
+test("taunt: passed on to the group partner only, at most one every 500 ms and 300 an hour; the excess dropped silently", async () => {
+    const h = mmSetup();
+    const { TAUNT_LIMITS } = await import("../src/hub.js");
+    const A = await h.player(0), B = await h.player(1), C = await h.player(2);
+    await h.msg(A, { t: "taunt" });
+    assert.equal(B.all("taunt").length, 0, "no group: nobody");
+    await h.msg(A, { t: "party", op: "create" });
+    await h.msg(B, { t: "party", op: "join", code: A.last("party").code });
+    await h.advance(TAUNT_LIMITS.MIN_MS);
+    await h.msg(A, { t: "taunt" });
+    assert.equal(B.all("taunt").length, 1);
+    assert.equal(C.all("taunt").length, 0, "nobody else");
+    for (let k = 0; k < 10; k++) await h.msg(A, { t: "taunt" }); // spam in the same instant
+    assert.equal(B.all("taunt").length, 1, "within 500 ms: dropped");
+    assert.equal(A.all("error").length, 0, "no error back");
+    let sent = 1;
+    for (let k = 0; k < 400; k++) { await h.advance(TAUNT_LIMITS.MIN_MS); await h.msg(A, { t: "taunt" }); sent++; }
+    assert.equal(B.all("taunt").length, TAUNT_LIMITS.PER_HOUR - 1, "the hour's cap (the first one, alone, counted too)");
+    assert.ok(sent > TAUNT_LIMITS.PER_HOUR);
+});

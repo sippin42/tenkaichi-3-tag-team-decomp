@@ -27,6 +27,10 @@ import { CODE_ALPHABET, FP_RE, VERSION_RE, cmpVersion, guestGate, guestIdentity,
 // backend call per group every 5 s at most, 30 an hour; a failure waits 5 s, 10 s, 20 s ... up to 5 min.
 export const GC_LIMITS = Object.freeze({ MIN_MS: 5_000, PER_HOUR: 30, BACKOFF_MS: 5_000, BACKOFF_MAX_MS: 300_000, MSG_MAX_BYTES: 12 * 1024, LOOKS_MAX: 2000 });
 
+// (part menus12) L1's taunt in the online menu passed on to the group partner (PROTOCOL.md 18): at most one every 500 ms and
+// 300 an hour per account; more are dropped without an answer (no error message either: spamming L1 sends nothing back).
+export const TAUNT_LIMITS = Object.freeze({ MIN_MS: 500, PER_HOUR: 300 });
+
 export const HUB_NAME = "hub:v1";
 export const HUB_PROTO = 1;
 export const HUB_LIMITS = Object.freeze({
@@ -193,6 +197,7 @@ export class Hub {
             case "invite": return this.onInvite(ws, m);
             case "inviteReply": await this.onInviteReply(ws, m); return this.gcFor(a.acc); // (part menus12, B)
             case "look": return this.onLook(ws, m);             // (part menus12, B) this player's saved favourite
+            case "taunt": return this.onTaunt(ws);              // (part menus12) L1: the model's taunt, to the group partner
             case "inviteCancel": return this.onInviteCancel(ws, m);
             case "partyLobby": return this.onPartyLobby(ws, m);
             case "status": return this.onStatus(ws, m);         // (part friends) presence: in the menu / in a match
@@ -214,6 +219,18 @@ export class Hub {
         if (!this.looks.has(acc) && this.looks.size >= GC_LIMITS.LOOKS_MAX) this.looks.delete(this.looks.keys().next().value);
         this.looks.set(acc, look);
         return this.gcFor(acc);
+    }
+    // (part menus12) taunt: to the partner of a group of 2, capped per account (kept with the connection's attachment)
+    async onTaunt(ws) {
+        const a = this.att(ws), acc = a.acc, now = this.now();
+        const hour = (a.taunts ?? []).filter((x) => now - x < 3_600_000);
+        if ((hour.length && now - hour[hour.length - 1] < TAUNT_LIMITS.MIN_MS) || hour.length >= TAUNT_LIMITS.PER_HOUR) return; // dropped
+        this.setAtt(ws, { ...a, taunts: [...hour, now] });
+        await this.load();
+        const code = this.s?.partyOf[acc], p = code ? this.s.parties[code] : null;
+        if (!p || p.members.length !== 2) return;
+        const mate = p.members.find((x) => x !== acc);
+        if (mate) this.sendAcc(mate, { t: "taunt" });
     }
     // an account's look: from its connection (survives hibernation), else the memory copy; null unknown
     lookOf(acc) {

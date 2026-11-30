@@ -968,3 +968,14 @@ favorito, traje, versión dañada, skin y accesorios.
   "unavailable"`; el juego conserva lo que el compañero llevaba). Cada mensaje <= 12 KB (`GC_LIMITS`, `src/hub.js`: el
   lector del Hub en el juego toma 16 KB; el juego lee `groupCosmetics` con el lector del gestor de cosméticos).
 - Nada nuevo en el backend. Pruebas: `test/group_cosmetics.test.mjs`.
+
+## 18. El taunt del menú online (L1) al compañero de grupo (parte menus12; Hub)
+
+- **`taunt` (juego → Hub)**: `{"t":"taunt"}` cuando el jugador aprieta L1 en una página del menú que muestra su modelo (su
+  personaje hace el taunt del juego; en su pantalla se repite en cada L1, cortando el anterior).
+- **`taunt` (Hub → juego)**: `{"t":"taunt"}` solo al compañero de un grupo de 2 (su menú hace que el modelo del compañero haga
+  el taunt donde se muestra). Sin grupo: no va a nadie.
+- **Topes** (Cloudflare cobra por mensaje): el juego manda uno cada 700 ms como mucho y 30 por minuto, y solo en un grupo de 2;
+  el Hub pasa uno cada 500 ms y 300 por hora por cuenta (`TAUNT_LIMITS`, `src/hub.js`, contados con la conexión) y descarta
+  el resto SIN contestar (ni error). Además siguen valiendo los 20 mensajes por 10 s de cualquier conexión. Spamear L1 no
+  genera un mensaje por pulsación. Pruebas: `test/group_cosmetics.test.mjs` ("taunt").
