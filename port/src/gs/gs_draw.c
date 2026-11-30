@@ -565,6 +565,19 @@ static GsTex tbo_card_texture(uint32_t id) {
     return tex != 0 ? tex : gsWhite;
 }
 
+/* (part menus12; the owner: the shop's background and cards "a otros 2 colores que peguen entre si") the shop's two
+   colours, read once: BT3_SHOP_LOOK 1 (the default) navy behind steel blue cards (the Lobby's blues), 2 deep plum behind
+   violet cards, 0 the teal of the other pages. which 0: the background, 1: the cards' colour (their grey's 144). */
+static const uint32_t *Tbo_ShopLook(int which) {
+    static const uint32_t kLook[3][2][3] = {{{27, 86, 92}, {40, 104, 112}}, {{18, 32, 70}, {50, 84, 146}}, {{44, 20, 66}, {94, 60, 138}}};
+    static int look = -1;
+    if (look < 0) {
+        const char *e = getenv("BT3_SHOP_LOOK");
+        look = e != NULL && e[0] >= '0' && e[0] <= '2' && e[1] == 0 ? e[0] - '0' : 1;
+    }
+    return kLook[look][which != 0];
+}
+
 static GsTex tbo_texture(uint32_t id) {
     char path[1024] = {0};
     SDL_Surface *png = NULL, *rgba = NULL;
@@ -644,6 +657,22 @@ static GsTex tbo_texture(uint32_t id) {
             /* the window: its inside is bands of two teals, which fall anywhere under the lines at the sizes it is
                drawn (src/menu/port_tbo.c, Tb_Panel). Every teal pixel is the darker one; the frame (grey, nearly
                black) is not teal and stays, its round corners with it. */
+            if (id == TBO_KIT_CARD && c[3] != 0 && c[0] == c[1] && c[1] == c[2]) {
+                /* (part menus12) the shop's card: its grey inside becomes the look's card colour, the grey's value
+                   scaling it (144 = the colour itself; the frame is not grey and stays) */
+                uint32_t k, rgb = 0;
+                const uint32_t *col = Tbo_ShopLook(1);
+                for (k = 0; k < 3; k++) {
+                    uint32_t v = col[k] * c[0] / 144u;
+                    rgb |= (v > 255u ? 255u : v) << (8u * k);
+                }
+                px[y * w + x] = rgb | (a << 24);
+            }
+            if (id == TBO_KIT_WINDOW_SHOP && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] &&
+                c[2] <= c[1] + 15) {
+                const uint32_t *col = Tbo_ShopLook(0); /* (part menus12) the shop's background: the same window, the look's colour */
+                px[y * w + x] = col[0] | (col[1] << 8) | (col[2] << 16) | (a << 24);
+            }
             if ((id == TBO_KIT_WINDOW || id == TBO_KIT_WINDOW_LOBBY) && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] &&
                 c[2] <= c[1] + 15) {
                 /* (part randsel; the owner: the Lobby's room a colour of its own, the same window recoloured) the Lobby's copy:

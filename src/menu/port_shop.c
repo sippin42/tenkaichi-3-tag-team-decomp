@@ -203,12 +203,25 @@ static s32 Psh_ShopCount(s32 tab) {
     return tab == PS_TAB_BUNDLES ? PortShop_BundleCount() : PortShop_Count(tab);
 }
 
+/* (part menus12; the owner, 2026-11-29: the cards "sin el corte de la izquierda ... una textura totalmente redonda", "el
+   precio ... y las ofertas ... no tan pegadas al borde de abajo", "cambiarle los colores al fondo y a las tarjetitas a
+   otros 2 que peguen entre si") the shop's own window (TBO_KIT_WINDOW_SHOP: the kit's window in the look's colour) under
+   the full pages' veil, and the cards: a box round all round (TBO_KIT_CARD, port/tools/card_art.py) in the look's other
+   colour (BT3_SHOP_LOOK: port/src/gs/gs_draw.c), its lines higher so the price has room under it. */
+#define PSH_CARD_TOP 104.0f /* the first row's top (was 106) */
+#define PSH_CARD_H 110.0f   /* a card's height (was 108; two rows end at 328, the window at 332) */
+static void Psh_FullPanel(f32 p) {
+    f32 l = Ps_Left();
+    Ps_Rect(l, 56.0f, 512.0f - l, 448.0f, Ps_Rgba(0, 0, 0, 0x50), Ps_Rgba(0, 0, 0, 0x50));
+    Ps_Panel(TBO_KIT_WINDOW_SHOP, p + 8.0f, 60.0f, 512.0f - p - 8.0f, 332.0f, 0x80);
+}
+
 static void Psh_DrawShop(const PortShopView *v) {
     f32 l = 64.0f, x0 = l + 8.0f, x1 = 512.0f - l - 8.0f;
-    f32 cw = (x1 - x0 - 16.0f - 6.0f * (PS_COLS - 1)) / PS_COLS, ch = 108.0f;
+    f32 cw = (x1 - x0 - 16.0f - 6.0f * (PS_COLS - 1)) / PS_COLS, ch = PSH_CARD_H;
     s32 n = Psh_ShopCount(sShopTab), k, top, rows = (n + PS_COLS - 1) / PS_COLS;
     char t[80], u[40];
-    PortOm_FullPanel(l);
+    Psh_FullPanel(l);
     /* the heading: the season and its time left (the server's clock); a developer account says so */
     if (v->season > 0) {
         Ps_CopyRaw(t, v->seasonName, 80);
@@ -250,23 +263,24 @@ static void Psh_DrawShop(const PortShopView *v) {
         top = 0;
     }
     for (k = top * PS_COLS; k < n && k < (top + 2) * PS_COLS; k++) {
-        f32 cx = x0 + 8.0f + (f32)(k % PS_COLS) * (cw + 6.0f), cy = 106.0f + (f32)(k / PS_COLS - top) * (ch + 4.0f);
-        f32 iw = 60.0f * 0.857f, ix = cx + (cw - iw) * 0.5f;
+        f32 cx = x0 + 8.0f + (f32)(k % PS_COLS) * (cw + 6.0f), cy = PSH_CARD_TOP + (f32)(k / PS_COLS - top) * (ch + 4.0f);
+        f32 iw = 54.0f * 0.857f, ix = cx + (cw - iw) * 0.5f;
         s32 on = k == sShopCur, card, items;
+        f32 yName = cy + 68.0f, yRar = cy + 81.0f, yPrice = cy + 94.0f; /* (was 76 / 89 / 101 of 108: now 16 over the bottom) */
         PortShopEntry e;
         PortShopThing th;
         if (!Psh_ShopEntry(sShopTab, k, &e, &items) || !PortShop_Thing(e.thing, &th)) {
             continue;
         }
-        PortOm_Panel9(cx, cy, cx + cw, cy + ch, on ? 0x80 : 0x58);
+        Ps_Panel(TBO_KIT_CARD, cx, cy, cx + cw, cy + ch, on ? 0x80 : 0x6C);
         card = PortShop_Card(e.thing);
         if (card >= 0) {
-            Ps_CardFit(card, ix - 6.0f, cy + 6.0f, ix + iw + 6.0f, cy + 66.0f, 0x80);
+            Ps_CardFit(card, ix - 6.0f, cy + 7.0f, ix + iw + 6.0f, cy + 59.0f, 0x80);
         }
-        PortOm_Pill(cx + 3.0f, cx + cw - 3.0f, cy + 76.0f, 8.5f, on, 0x80);
+        PortOm_Pill(cx + 5.0f, cx + cw - 5.0f, yName, 8.5f, on, 0x80);
         Ps_Align(1);
         Ps_CopyRaw(t, th.name, 80);
-        Ps_TextEx(cx + cw * 0.5f, Ps_TextTop(cy + 76.0f, 0.46f), t, 0.46f, cw - 12.0f, Ps_Rgba(0xFF, 0xFF, 0xFF, 0x80),
+        Ps_TextEx(cx + cw * 0.5f, Ps_TextTop(yName, 0.46f), t, 0.46f, cw - 14.0f, Ps_Rgba(0xFF, 0xFF, 0xFF, 0x80),
                   Ps_Rgba(0xE4, 0xD8, 0xFF, 0x80), Ps_Rgba(0x40, 0x14, 0x64, 0x80)); /* (a server's name: never looked up) */
         if (items >= 0) { /* (a bundle has no quality: how many items it has) */
             char nb[12];
@@ -275,12 +289,12 @@ static void Psh_DrawShop(const PortShopView *v) {
             Ps_CopyRaw(t, nb, 80);
             Ps_Cat(t, " ", 80);
             Ps_Cat(t, u, 80);
-            Ps_Text(cx + cw * 0.5f, Ps_TextTop(cy + 89.0f, 0.42f), t, 0.42f, cw - 8.0f, 3);
+            Ps_Text(cx + cw * 0.5f, Ps_TextTop(yRar, 0.42f), t, 0.42f, cw - 8.0f, 3);
         } else {
-            Psh_Rarity(cx + cw * 0.5f, Ps_TextTop(cy + 89.0f, 0.42f), th.rarity, 0.42f, cw - 8.0f);
+            Psh_Rarity(cx + cw * 0.5f, Ps_TextTop(yRar, 0.42f), th.rarity, 0.42f, cw - 8.0f);
         }
         if (e.owned) {
-            Ps_Text(cx + cw * 0.5f, Ps_TextTop(cy + 101.0f, 0.46f), "Owned", 0.46f, cw - 8.0f, 5);
+            Ps_Text(cx + cw * 0.5f, Ps_TextTop(yPrice, 0.46f), "Owned", 0.46f, cw - 8.0f, 5);
             Ps_Align(0);
         } else {
             s32 poor = v->hasBalance && e.effective > v->balance;
@@ -292,14 +306,14 @@ static void Psh_DrawShop(const PortShopView *v) {
                 PortOm_Num(u, e.effective, 1, 1);
                 w1 = Ps_TextWidth(u, 0.46f);
                 px = cx + (cw - (w0 + 6.0f + 14.0f + w1)) * 0.5f;
-                Ps_Text(px, Ps_TextTop(cy + 101.0f, 0.38f), t, 0.38f, 40.0f, 4);
-                Ps_Rect(px - 1.0f, cy + 100.5f, px + w0 + 1.0f, cy + 102.0f, Ps_Rgba(0xFF, 0x50, 0x40, 0x80), Ps_Rgba(0xFF, 0x50, 0x40, 0x80));
-                Psh_Price(px + w0 + 6.0f, cy + 101.0f, e.effective, 0.46f, poor ? 4 : 5);
+                Ps_Text(px, Ps_TextTop(yPrice, 0.38f), t, 0.38f, 40.0f, 4);
+                Ps_Rect(px - 1.0f, yPrice - 0.5f, px + w0 + 1.0f, yPrice + 1.0f, Ps_Rgba(0xFF, 0x50, 0x40, 0x80), Ps_Rgba(0xFF, 0x50, 0x40, 0x80));
+                Psh_Price(px + w0 + 6.0f, yPrice, e.effective, 0.46f, poor ? 4 : 5);
             } else {
                 f32 pw;
                 PortOm_Num(t, e.effective, 1, 1);
                 pw = Ps_TextWidth(t, 0.46f) + 14.0f;
-                Psh_Price(cx + (cw - pw) * 0.5f, cy + 101.0f, e.effective, 0.46f, poor ? 4 : 1);
+                Psh_Price(cx + (cw - pw) * 0.5f, yPrice, e.effective, 0.46f, poor ? 4 : 1);
             }
         }
         if (on) { /* the ladybug on the chosen card's corner */
@@ -311,7 +325,7 @@ static void Psh_DrawShop(const PortShopView *v) {
         Ps_Text(256.0f, 98.0f, "^", 0.6f, 0.0f, 1);
     }
     if (top + 2 < rows) {
-        Ps_Text(256.0f, 322.0f, "v", 0.6f, 0.0f, 1);
+        Ps_Text(256.0f, 325.0f, "v", 0.6f, 0.0f, 1);
     }
     Ps_Align(0);
 }

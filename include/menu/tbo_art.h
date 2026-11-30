@@ -28,7 +28,9 @@
     X(TBO_BTN_START, "btn_start") \
     X(TBO_RADAR, "radar")                   /* the Dragon Radar of the search: its frames, 11 a row (src/menu/port_tbo.c Tb_Radar) */ \
     X(TBO_RANKS_SD, "ranks_sd")             /* (part 260) the online ranks S and D the game does not have (port/tools/rank_art.py) */ \
-    X(TBO_KIT_WINDOW_LOBBY, "kit_window")   /* (part randsel) the same window recoloured when it is read: the Lobby's room */
+    X(TBO_KIT_WINDOW_LOBBY, "kit_window")   /* (part randsel) the same window recoloured when it is read: the Lobby's room */ \
+    X(TBO_KIT_WINDOW_SHOP, "kit_window")    /* (part menus12) the same window recoloured: the shop's background (BT3_SHOP_LOOK) */ \
+    X(TBO_KIT_CARD, "kit_card")             /* (part menus12) the shop's card, round all round (port/tools/card_art.py) */
 
 #define TBO_ART_ENUM(id, name) id,
 enum { TBO_ART_LIST(TBO_ART_ENUM) TBO_ART_COUNT };
