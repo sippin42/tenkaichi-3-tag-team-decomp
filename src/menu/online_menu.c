@@ -95,7 +95,12 @@ enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and 
        OM_LOBBY, OM_LKEYS, OM_LROOM, OM_LGO, /* (part Lobby: online_lobby.c) */
        OM_STORE, /* (parts G1-G3: port_shop.c's pages; integration 10: last, so the test driver's page numbers uN of R4 stay) */
        OM_FRIENDS, /* (part friends: online_friends.c; after the others, their numbers stay) */
+       OM_RANKING, OM_RULES, /* (part menus12: online_rank.c; after the others, their numbers stay) */
        OM_PAGES };
+/* (part menus12) Ranked > Ranking, Ranked > Rules and the first page's Top 10: src/menu/online_rank.c */
+static void OmRk_EnterRanking(void);
+static void OmRk_EnterRules(void);
+static void OmRk_Help(char *out);
 /* (part friends) Friends, the friend request's notice, the lobby's "invite a friend": src/menu/online_friends.c */
 static void OmFr_Enter(void);
 static void OmFr_Help(char *out);
@@ -169,6 +174,7 @@ static s32 sOmResumed PORT_HOST;   /* the saved session was looked at once this 
 static s32 sOmLastLogin PORT_HOST; /* the sign-in's state last frame (a new sign-in asks for the profile) */
 /* the model: the viewer started, the character it was asked to show (-1 none) */
 static s32 sOmView PORT_HOST, sOmShowing PORT_HOST;
+static s32 sOmModelAway PORT_HOST; /* (part menus12) the model moved out of the picture (Ranked > Ranking / Rules) */
 static s32 sOmMateShowing PORT_HOST; /* (part R6b) the group partner's favourite asked of place 3 (-1 none) */
 static s32 sOmMateSaid PORT_HOST = -1;
 /* (part R6) the Hub (connected while the menu is up with an account), the nick to invite, the keyboard, the notice */
@@ -1002,6 +1008,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, "Add Friend", 40);
     } else if (sOmPage == OM_FRIENDS) {
         Ps_CopyRaw(out, kOmItem[4], 40);
+    } else if (sOmPage == OM_RANKING || sOmPage == OM_RULES) { /* (part menus12) */
+        Ps_CopyRaw(out, sOmPage == OM_RANKING ? "Ranking" : "Rules", 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
     } else if (sOmPage == OM_STORE) { /* (parts G1-G3; before R4's range below) */
@@ -1076,6 +1084,10 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
         return;
     case OM_FRIENDS: /* (part friends) */
         OmFr_Help(out);
+        return;
+    case OM_RANKING: /* (part menus12) */
+    case OM_RULES:
+        OmRk_Help(out);
         return;
     case OM_KEYS:
         if (sOmKeyFor == 1) { /* (part friends) */
@@ -1811,6 +1823,7 @@ static void Om_DrawKeys(void) {
 static void Om_ViewStart(void) {
     sOmView = Port_View4SelBegin(1, 1);
     sOmShowing = sOmMateShowing = -1;
+    sOmModelAway = 0;
     if (sOmView) {
         Port_View4SelMenuLook(1, 1500, 0, 1500, 4800, -800, 8, 2750);
         Port_View4SelMenuMate(30000, -1700); /* (part R6b: the partner out of the picture until his model is there) */
@@ -2091,6 +2104,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
 #define OM_FR_INSIDE
 #include "online_friends.c"
 
+/* (part menus12) Ranked > Ranking, Ranked > Rules, the first page's Top 10 (a file of its own; after Friends: its renders) */
+#define OM_RK_INSIDE
+#include "online_rank.c"
+
 /* ---------------------------------------------------------------------------------------------------- the screen */
 static void Om_Load(void) {
     void *icons;
@@ -2204,6 +2221,7 @@ static s32 Om_Run(void) {
         Ps_PromptsClear();
         Port_Login_Status(&st);
         Port_OnlineProfile_Step();
+        Port_Ranking_Step(); /* (part menus12) the ranking's answers */
         if (st.state != sOmLastLogin) { /* a sign-in that ended: the profile; signed out (or lost): forgotten */
             Port_OnlineProfile_TestSay("sign-in state", st.state); /* (its log line, at once) */
             if (st.state == PORT_LOGIN_SIGNED_IN) {
@@ -2212,6 +2230,7 @@ static s32 Om_Run(void) {
             } else if (sOmLastLogin == PORT_LOGIN_SIGNED_IN && st.state != PORT_LOGIN_CHECKING) {
                 Port_OnlineProfile_Forget();
                 Port_Friends_Forget(); /* (part friends) */
+                Port_Ranking_Forget(); /* (part menus12) */
             }
             sOmLastLogin = st.state;
         }
@@ -2274,6 +2293,8 @@ static s32 Om_Run(void) {
                 Ps_Move(&sOmCur[OM_HUB], OM_ROWS);
                 if (pad->gamePressed & PADG_CROSS) {
                     Om_HubEnter(&st);
+                } else if ((pad->gamePressed & PADG_CIRCLE) && hp.inN == 0 && !OmFr_NoticeOn() && !OmLb_OfferInput(NULL)) {
+                    OmRk_Top10Toggle(); /* (part menus12: the Top 10; a notice at the bottom left takes Circle first) */
                 } else if (pad->gamePressed & PADG_TRIANGLE) {
                     Snd_PlaySe(1, 2);
                     leaving = 1;
@@ -2282,6 +2303,16 @@ static s32 Om_Run(void) {
                 break;
             case OM_PROFILE:
                 Om_ProfileInput(pad, &st);
+                break;
+            case OM_RANKING: /* (part menus12) */
+                if (guest) {
+                    sOmPage = OM_HUB;
+                } else {
+                    OmRk_RankingInput(pad);
+                }
+                break;
+            case OM_RULES:
+                OmRk_RulesInput(pad);
                 break;
             case OM_SOON:
                 if (pad->gamePressed & (PADG_TRIANGLE | PADG_CIRCLE | PADG_CROSS)) {
@@ -2337,6 +2368,16 @@ static s32 Om_Run(void) {
         Om_ViewFrame(pad, fav, look, !guest && pr.state == PORT_OPROF_READY ? pr.favMap : -1, mate, sOmPage == OM_HUB);
         model = sOmView && fav >= 0 && (sOmPage == OM_HUB || OmMm_ShowsModel(sOmPage) || OmLb_ShowsModel(sOmPage)); /* (part R4 / Lobby: the lists keep it) */
         mateModel = mate >= 0 && Om_MateShown() && sOmPage == OM_HUB;
+        {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
+               pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
+            s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES;
+            if (sOmView && away != sOmModelAway) {
+                Port_View4SelMenuLook(1, away ? 30000 : 1500, 0, 1500, 4800, -800, 8, 2750);
+                sOmModelAway = away;
+            } else if (!sOmView) {
+                sOmModelAway = 0;
+            }
+        }
 
         /* ---- the picture ---- */
         Port_MenuPage(52);
@@ -2356,6 +2397,13 @@ static s32 Om_Run(void) {
         switch (sOmPage) {
         case OM_HUB:
             Om_DrawHub(sOmCur[OM_HUB], guest);
+            OmRk_DrawTop10(); /* (part menus12) */
+            break;
+        case OM_RANKING: /* (part menus12) */
+            OmRk_DrawRanking();
+            break;
+        case OM_RULES:
+            OmRk_DrawRules();
             break;
         case OM_PROFILE:
             Om_DrawProfile(&st);
@@ -2389,7 +2437,7 @@ static s32 Om_Run(void) {
         if (sOmPage == OM_HUB && sOmHubAsked) { /* (part R6) the group's partner, under the account's numbers */
             Om_DrawMate(&hp, &hv, model ? 80.0f : 98.0f);
         }
-        if (mateModel) { /* (part R6b) his nick over his model */
+        if (mateModel && !OmRk_Top10On()) { /* (part R6b) his nick over his model (part menus12: not under the Top 10, as the mock) */
             Om_DrawMateNick(&hp);
         }
         Om_Help(&st, help);
@@ -2407,7 +2455,7 @@ static s32 Om_Run(void) {
         OmFr_PopDraw();  /* (part friends) "Remove friend?" */
         OmFr_PickDraw(); /* (part friends) the lobby's "invite a friend" */
         if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
-            Om_Prompts(sOmPage != OM_SOON);
+            Om_Prompts(sOmPage != OM_SOON && sOmPage != OM_RANKING && sOmPage != OM_RULES); /* (part menus12: nothing to enter there) */
         }
         ColorFade_Draw();
         Port_MenuPage(0);
@@ -2439,6 +2487,7 @@ static s32 Om_Run(void) {
     PortShop_MenuClose(); /* (parts G1-G3) */
     OmFr_PortraitsFree(); /* (part friends) */
     sFrPick = sFrPop = 0;
+    Port_Ranking_Forget(); /* (part menus12: asked again, at most, the next time the menu opens) */
     Om_Free();
     printf("bt3: online menu: closed%c", 10);
     return 0;

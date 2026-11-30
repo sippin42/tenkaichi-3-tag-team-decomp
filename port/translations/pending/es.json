@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 614,
+  "labels_count": 682,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -1475,16 +1475,6 @@
     "tbo/e0ab80a2": {
       "original": "Search a ranked 2 vs 2 match: points, ranks and online Zeni. New mechanics always on; up to 3 fights with the same players.",
       "text": "Buscá una partida clasificatoria 2 vs 2: puntos, rangos y Zeni online. Nuevas mecánicas siempre encendidas; hasta 3 peleas con los mismos jugadores.",
-      "note": "in OmMm_Help"
-    },
-    "tbo/4db9b4dd": {
-      "original": "The ranking (the top 100 and your own top): coming soon.",
-      "text": "La clasificación (el top 100 y tu propio top): próximamente.",
-      "note": "in OmMm_Help"
-    },
-    "tbo/e1338162": {
-      "original": "The ranked rules: coming soon.",
-      "text": "Las reglas de clasificatoria: próximamente.",
       "note": "in OmMm_Help"
     },
     "tbo/a9ecfb19": {
@@ -3076,6 +3066,356 @@
       "original": " {L1} invite a friend.",
       "text": " {L1} invitar a un amigo.",
       "note": "the Lobby's room (part friends)"
+    },
+    "tbo/3557c571": {
+      "original": "Rematch",
+      "text": "Revancha",
+      "note": "the online end-of-fight menu (port_netend.c): a choice"
+    },
+    "tbo/5b9eb178": {
+      "original": "Character Select",
+      "text": "Selección de personajes",
+      "note": "the online end-of-fight menu: a choice"
+    },
+    "tbo/193dc0dc": {
+      "original": "Find Another Match",
+      "text": "Buscar otra partida",
+      "note": "the online end-of-fight menu: a choice"
+    },
+    "tbo/d57cf38d": {
+      "original": "Back to Online Menu",
+      "text": "Volver al menú online",
+      "note": "the online end-of-fight menu: a choice"
+    },
+    "tbo/617068a7": {
+      "original": "Choosing...",
+      "text": "Eligiendo...",
+      "note": "the online end-of-fight menu: what another player chose (not yet)"
+    },
+    "tbo/b1d75e79": {
+      "original": "Fight over",
+      "text": "Fin de la pelea",
+      "note": "the online end-of-fight menu: its header (the seconds left follow)"
+    },
+    "tbo/59cbd657": {
+      "original": "Ranked  -  fight ",
+      "text": "Clasificatoria  -  pelea ",
+      "note": "the online end-of-fight menu: its header, followed by the fight's number (keep the space at the end)"
+    },
+    "tbo/8f7412e6": {
+      "original": " of ",
+      "text": " de ",
+      "note": "the online end-of-fight menu: 'fight 2 of 3' (keep the spaces)"
+    },
+    "tbo/4225a56a": {
+      "original": "P1 (Team A leader): ",
+      "text": "J1 (líder del equipo A): ",
+      "note": "the online end-of-fight menu: before another player's choice (keep the space at the end)"
+    },
+    "tbo/43fecbc2": {
+      "original": "P2 (Team B leader): ",
+      "text": "J2 (líder del equipo B): ",
+      "note": "the online end-of-fight menu: before another player's choice (keep the space at the end)"
+    },
+    "tbo/cce56619": {
+      "original": "P3 (Team A partner): ",
+      "text": "J3 (compañero del equipo A): ",
+      "note": "the online end-of-fight menu: before another player's choice (keep the space at the end)"
+    },
+    "tbo/2a42ca5d": {
+      "original": "P4 (Team B partner): ",
+      "text": "J4 (compañero del equipo B): ",
+      "note": "the online end-of-fight menu: before another player's choice (keep the space at the end)"
+    },
+    "tbo/f248b263": {
+      "original": "Top 100 - page",
+      "text": "Top 100 - página",
+      "note": "the online menu's Ranking: the heading (the page's number follows)"
+    },
+    "tbo/d73e5757": {
+      "original": "Your place in the top 100 - page",
+      "text": "Tu puesto en el top 100 - página",
+      "note": "the online menu's Ranking: the heading (the page's number follows)"
+    },
+    "tbo/23acbe45": {
+      "original": "Your top: 10 above and 10 below you",
+      "text": "Tu top: 10 por encima y 10 por debajo de vos",
+      "note": "the online menu's Ranking: the heading"
+    },
+    "tbo/1c70fc20": {
+      "original": "Player",
+      "text": "Jugador",
+      "note": "the online menu's Ranking: a column"
+    },
+    "tbo/a9f0a4e6": {
+      "original": "Points",
+      "text": "Puntos",
+      "note": "the online menu's Ranking: a column"
+    },
+    "tbo/d329b424": {
+      "original": "Loading the ranking...",
+      "text": "Cargando la clasificación...",
+      "note": "the online menu's Ranking"
+    },
+    "tbo/8210df49": {
+      "original": "Could not load the ranking. Try again later.",
+      "text": "No se pudo cargar la clasificación. Probá más tarde.",
+      "note": "the online menu's Ranking"
+    },
+    "tbo/583dee6a": {
+      "original": "You are not in the ranking yet: it takes at least",
+      "text": "Todavía no estás en la clasificación: hacen falta al menos",
+      "note": "the online menu's Ranking: a number follows"
+    },
+    "tbo/eab9d534": {
+      "original": "ranked fights this season. Yours:",
+      "text": "peleas clasificatorias en esta temporada. Las tuyas:",
+      "note": "the online menu's Ranking: after the number; yours follows"
+    },
+    "tbo/a6ab0083": {
+      "original": "Developer accounts are never in the ranking.",
+      "text": "Las cuentas de desarrollo nunca figuran en la clasificación.",
+      "note": "the online menu's Ranking"
+    },
+    "tbo/06b030cb": {
+      "original": "Nobody is in the ranking yet this season.",
+      "text": "Todavía no hay nadie en la clasificación de esta temporada.",
+      "note": "the online menu's Ranking"
+    },
+    "tbo/e83d9196": {
+      "original": "Page",
+      "text": "Página",
+      "note": "the online menu's ranked Rules: 'Page 1 / 7'"
+    },
+    "tbo/d497cebd": {
+      "original": "Top 10",
+      "text": "Top 10",
+      "note": "the online menu's first page: the Top 10's window"
+    },
+    "tbo/a725d1ae": {
+      "original": "{O} Top 10",
+      "text": "{O} Top 10",
+      "note": "the online menu's first page: the hidden Top 10 (keep {O}: the Circle button)"
+    },
+    "tbo/f66e0d72": {
+      "original": "{O} Hide",
+      "text": "{O} Ocultar",
+      "note": "the online menu's first page: the Top 10's window (keep {O}: the Circle button)"
+    },
+    "tbo/f20a9ae0": {
+      "original": "Nobody yet",
+      "text": "Nadie todavía",
+      "note": "the online menu's Top 10: nobody in the ranking"
+    },
+    "tbo/9d3d3927": {
+      "original": "The rules of ranked, the same for everybody. {LR} pages. {T} back.",
+      "text": "Las reglas de la clasificatoria, iguales para todos. {LR} páginas. {T} volver.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/e95bfe90": {
+      "original": "The top 100 of this season. {LR} pages. {L1} {R1} your top (10 above and 10 below you). Your row is the yellow one. {T} back.",
+      "text": "El top 100 de esta temporada. {LR} páginas. {L1} {R1} tu top (10 por encima y 10 por debajo de vos). Tu fila es la amarilla. {T} volver.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/316da91f": {
+      "original": "Your top: 10 above and 10 below you (in the top 100: its page). {LR} more rows. {L1} {R1} the top 100. {T} back.",
+      "text": "Tu top: 10 por encima y 10 por debajo de vos (si estás en el top 100: su página). {LR} más filas. {L1} {R1} el top 100. {T} volver.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/9b5658fd": {
+      "original": "The ranking of this season: the top 100 and your own top (10 above and 10 below you).",
+      "text": "La clasificación de esta temporada: el top 100 y tu propio top (10 por encima y 10 por debajo de vos).",
+      "note": "the online menu's lower box: Ranked's row"
+    },
+    "tbo/67d6234d": {
+      "original": "The rules of ranked: the fights, leaving, points and ranks, the search, Zeni.",
+      "text": "Las reglas de la clasificatoria: las peleas, irse, puntos y rangos, la búsqueda, el Zeni.",
+      "note": "the online menu's lower box: Ranked's row"
+    },
+    "tbo/9747c2d2": {
+      "original": "FORMAT",
+      "text": "FORMATO",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/8968cc30": {
+      "original": "BATTLE RULES",
+      "text": "REGLAS DE LA PELEA",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/c4238e07": {
+      "original": "WHAT NEW MECHANICS DOES",
+      "text": "QUÉ HACE NEW MECHANICS",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/945c22d9": {
+      "original": "SERIES AND LEAVING",
+      "text": "SERIES Y ABANDONOS",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/bf393060": {
+      "original": "POINTS AND RANKS",
+      "text": "PUNTOS Y RANGOS",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/0e26678c": {
+      "original": "FINDING A MATCH",
+      "text": "BUSCAR PARTIDA",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/3767c050": {
+      "original": "ZENI AND FAIR PLAY",
+      "text": "ZENI Y JUEGO LIMPIO",
+      "note": "ranked Rules: a page's title"
+    },
+    "tbo/fe631fb9": {
+      "original": "Ranked is 2 vs 2, only with a BTLeague account: search alone or with a friend (a group of 2).",
+      "text": "La clasificatoria es 2 contra 2, solo con cuenta de BTLeague: buscá solo o con un amigo (un grupo de 2).",
+      "note": "ranked Rules, page 1, paragraph 1"
+    },
+    "tbo/e48132dc": {
+      "original": "Every fight lasts up to 6 minutes. Time up: the team with more total health wins.",
+      "text": "Cada pelea dura hasta 6 minutos. Si se acaba el tiempo, gana el equipo con más salud total.",
+      "note": "ranked Rules, page 1, paragraph 2"
+    },
+    "tbo/91bf4533": {
+      "original": "The game speed is fixed at 114%.",
+      "text": "La velocidad del juego es fija: 114%.",
+      "note": "ranked Rules, page 1, paragraph 3"
+    },
+    "tbo/bbdc8021": {
+      "original": "The rules are the same for everyone and cannot be changed.",
+      "text": "Las reglas son iguales para todos y no se pueden cambiar.",
+      "note": "ranked Rules, page 1, paragraph 4"
+    },
+    "tbo/8c534b70": {
+      "original": "NEW MECHANICS: ON (next page).",
+      "text": "NEW MECHANICS: SÍ (página siguiente).",
+      "note": "ranked Rules, page 2, paragraph 1"
+    },
+    "tbo/e3b73f1f": {
+      "original": "REVIVE: ON. L2 + Down + Circle near your knocked-out partner. It costs 4 skill points. Not possible if your partner was disintegrated.",
+      "text": "REVIVIR: SÍ. L2 + Abajo + Círculo cerca de tu compañero caído. Cuesta 4 puntos de habilidad. No se puede si tu compañero fue desintegrado.",
+      "note": "ranked Rules, page 2, paragraph 2"
+    },
+    "tbo/d7ecfdbd": {
+      "original": "FUSION: ON. Only the pairs the game fuses (the skill list's Transformation page): hold R3 + the row's direction, your partner answers with the same command. Once per team, 30 seconds, it costs that row's skill points. Then both come back with their full starting health and a debuff until the fight ends.",
+      "text": "FUSIÓN: SÍ. Solo las parejas que el juego fusiona (la página Transformación de la lista de habilidades): mantené R3 + la dirección de esa fila y tu compañero responde con el mismo comando. Una vez por equipo, 30 segundos, cuesta los puntos de habilidad de esa fila. Después los dos vuelven con toda su salud inicial y una desventaja hasta el final de la pelea.",
+      "note": "ranked Rules, page 2, paragraph 3"
+    },
+    "tbo/ed7918b3": {
+      "original": "FUSION BUFFS: ON. The fused fighter gets rank, armour and fast ki buffs.",
+      "text": "MEJORAS DE FUSIÓN: SÍ. El fusionado recibe mejoras de rango, armadura y ki rápido.",
+      "note": "ranked Rules, page 2, paragraph 4"
+    },
+    "tbo/800c4312": {
+      "original": "2 VS 1 BUFFS: ON. A fighter left alone gets armour and buffs.",
+      "text": "MEJORAS 2 CONTRA 1: SÍ. El que queda solo recibe armadura y mejoras.",
+      "note": "ranked Rules, page 2, paragraph 5"
+    },
+    "tbo/8607ba0a": {
+      "original": "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Counter Z still works).",
+      "text": "- No se puede esquivar en una guerra de vanish ni en un Dragon Homing sin al menos 1 barra de ki (el Contra Z sigue funcionando).",
+      "note": "ranked Rules, page 3, paragraph 1"
+    },
+    "tbo/3247d3be": {
+      "original": "- Counter Z works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.",
+      "text": "- El Contra Z se puede hacer durante una guerra de vanish, su margen es el doble y cada uno te da 1 barra de ki.",
+      "note": "ranked Rules, page 3, paragraph 2"
+    },
+    "tbo/f641ac3d": {
+      "original": "- No stun when you move up or down with R1 / R2 right after being hit.",
+      "text": "- No hay aturdimiento al subir o bajar con R1 / R2 justo después de recibir un golpe.",
+      "note": "ranked Rules, page 3, paragraph 3"
+    },
+    "tbo/8db65c47": {
+      "original": "- No endless ground grab: if a power or a combo of fewer than 10 hits knocks you down, you can get up with Circle.",
+      "text": "- Se acabó el agarre de pata infinito: si un poder o un combo de menos de 10 golpes te tira al piso, te podés levantar con Círculo.",
+      "note": "ranked Rules, page 3, paragraph 4"
+    },
+    "tbo/5b9b5eca": {
+      "original": "- Balance: fighters of DP 6 or more push armoured characters with plain blows; a fighter with a broken guard and no ki loses no ki to grabs or to blows its armour takes; an uncharged ki blast does not push a giant.",
+      "text": "- Balance: los personajes de PD 6 o más mueven a los blindados con golpes normales; con la guardia rota y sin ki no perdés ki por agarres ni por golpes que absorbe tu armadura; una ráfaga de ki sin cargar no mueve a un gigante.",
+      "note": "ranked Rules, page 3, paragraph 5"
+    },
+    "tbo/a340e41e": {
+      "original": "- All of this applies in every fight with New mechanics ON.",
+      "text": "- Todo esto vale en cada pelea con New mechanics en SÍ.",
+      "note": "ranked Rules, page 3, paragraph 6"
+    },
+    "tbo/34c17a9d": {
+      "original": "A ranked match is up to 3 fights with the same 4 players (the first one and 2 rematches); each fight gives or takes points on its own. After the third you can only search another match or go back to the online menu. If a player leaves, nobody can ask for a rematch.",
+      "text": "Una partida clasificatoria son hasta 3 peleas con los mismos 4 jugadores (la primera y 2 revanchas); cada pelea da o quita puntos por separado. Después de la tercera solo podés buscar otra partida o volver al menú online. Si un jugador se va, nadie puede pedir revancha.",
+      "note": "ranked Rules, page 4, paragraph 1"
+    },
+    "tbo/a15a77f0": {
+      "original": "If a player leaves during a fight, the CPU takes his fighter and the fight goes on; if both players of a team leave, that team loses.",
+      "text": "Si un jugador se va durante una pelea, la CPU toma su luchador y la pelea sigue; si se van los dos jugadores de un equipo, ese equipo pierde.",
+      "note": "ranked Rules, page 4, paragraph 2"
+    },
+    "tbo/f1312b23": {
+      "original": "Leaving a fight costs 100 points (Surrender, in the pause menu, is a normal defeat).",
+      "text": "Irse de una pelea cuesta 100 puntos (Rendirse, en el menú de pausa, es una derrota normal).",
+      "note": "ranked Rules, page 4, paragraph 3"
+    },
+    "tbo/27876b43": {
+      "original": "Character select: 45 seconds to choose. Not choosing in time, or going back out of it, costs 40 points and takes you out of the queue.",
+      "text": "Selección de personajes: 45 segundos para elegir. No elegir a tiempo, o volver atrás desde ahí, cuesta 40 puntos y te saca de la cola.",
+      "note": "ranked Rules, page 4, paragraph 4"
+    },
+    "tbo/b85c0489": {
+      "original": "Everyone starts with 1000 points and rank D. Winning gives points and losing takes them, never fewer than 5; beating a stronger team gives more, losing to one takes less.",
+      "text": "Todos empiezan con 1000 puntos y rango D. Ganar suma puntos y perder resta, nunca menos de 5; ganarle a un equipo más fuerte da más, perder contra uno quita menos.",
+      "note": "ranked Rules, page 5, paragraph 1"
+    },
+    "tbo/eea965a8": {
+      "original": "Ranks: D, C, B, A, S and Z, by points (you can go down too). Z: only the top 20 of the season, with a minimum of points.",
+      "text": "Rangos: D, C, B, A, S y Z, según los puntos (también se baja). Z: solo el top 20 de la temporada, con un mínimo de puntos.",
+      "note": "ranked Rules, page 5, paragraph 2"
+    },
+    "tbo/fb3bc1a5": {
+      "original": "You appear in the ranking and get a rank after 5 ranked fights in the season. Developer accounts are never in it.",
+      "text": "Aparecés en la clasificación y tenés rango después de 5 peleas clasificatorias en la temporada. Las cuentas de desarrollo nunca figuran.",
+      "note": "ranked Rules, page 5, paragraph 3"
+    },
+    "tbo/88ac23e5": {
+      "original": "A season lasts a month. Then everybody starts again with 1000 points and rank D; if you reached Z, you start in C.",
+      "text": "Una temporada dura un mes. Después todos vuelven a 1000 puntos y rango D; si llegaste a Z, empezás en C.",
+      "note": "ranked Rules, page 5, paragraph 4"
+    },
+    "tbo/78559625": {
+      "original": "Choose the connection (Very good: up to 150 ms between every two players; Good: up to 250 ms; Any) and the rank you prefer (Similar, Higher or Any: only a priority). The connection limit never relaxes; the gap of points allowed widens by itself while you wait.",
+      "text": "Elegí la conexión (Muy buena: hasta 150 ms entre cada par de jugadores; Buena: hasta 250 ms; Cualquiera) y el rango que preferís (Similar, Más alto o Cualquiera: solo es una prioridad). El límite de conexión nunca se afloja; la diferencia de puntos permitida se abre sola mientras esperás.",
+      "note": "ranked Rules, page 6, paragraph 1"
+    },
+    "tbo/82d10d13": {
+      "original": "Accept the match found within 10 seconds. Missing it 3 times in 15 minutes: 5 minutes without ranked.",
+      "text": "Aceptá la partida encontrada dentro de 10 segundos. Si no aceptás 3 veces en 15 minutos: 5 minutos sin clasificatoria.",
+      "note": "ranked Rules, page 6, paragraph 2"
+    },
+    "tbo/375f5dcb": {
+      "original": "In a group, the two friends can be at most 2 ranks apart. You do not meet again the last 2 teams you played, nor your last 2 partners when you search alone. After 5 minutes the game suggests Quick Match (the search goes on).",
+      "text": "En grupo, los dos amigos pueden tener como máximo 2 rangos de diferencia. No te vuelven a tocar los últimos 2 equipos contra los que jugaste, ni tus últimos 2 compañeros si buscás solo. A los 5 minutos el juego te sugiere Partida rápida (la búsqueda sigue).",
+      "note": "ranked Rules, page 6, paragraph 3"
+    },
+    "tbo/cb25a515": {
+      "original": "Only ranked fights give online Zeni: 100 for a win, 40 for a defeat (none if you leave).",
+      "text": "Solo las peleas clasificatorias dan Zeni online: 100 por victoria, 40 por derrota (nada si te vas).",
+      "note": "ranked Rules, page 7, paragraph 1"
+    },
+    "tbo/c56c1e37": {
+      "original": "Bonuses: a perfect win +50; 3 or more Counter Z +10; 5 or more dodges +10; reviving your partner +10; winning with a Random character +10; winning a 2 vs 1 +200. Not reviving a partner you could have revived (you had 4 skill points during the 2 vs 1): -100.",
+      "text": "Bonos: victoria perfecta +50; 3 o más Contra Z +10; 5 o más esquivas +10; revivir a tu compañero +10; ganar con un personaje Aleatorio +10; ganar un 2 contra 1 +200. No revivir a un compañero que podías revivir (tuviste 4 puntos de habilidad durante el 2 contra 1): -100.",
+      "note": "ranked Rules, page 7, paragraph 2"
+    },
+    "tbo/cb4f1be8": {
+      "original": "You can keep up to 50,000 Zeni: what you win above that is lost. Your Zeni stay from season to season.",
+      "text": "Podés guardar hasta 50.000 Zeni: lo que ganes por encima se pierde. Tu Zeni se conserva de una temporada a otra.",
+      "note": "ranked Rules, page 7, paragraph 3"
+    },
+    "tbo/adc6e95d": {
+      "original": "Every copy of the game checks the result, and results may be reviewed by hand: abuse can remove points.",
+      "text": "Cada copia del juego comprueba el resultado y los resultados se pueden revisar a mano: los abusos pueden quitar puntos.",
+      "note": "ranked Rules, page 7, paragraph 4"
     }
   }
 }
