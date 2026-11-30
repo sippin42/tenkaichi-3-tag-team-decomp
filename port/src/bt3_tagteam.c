@@ -493,7 +493,10 @@ int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1) {
        BtlCam_PortViewerDraw, set only while the frame is drawn); the overlay draws later, when the fight's four views are
        back, and placed its texts in that view's quadrant. There: the own fighter's view alone, over the whole screen, as
        the frame showed it; the other three views' texts are not on this copy's screen at all. Drawing only. */
-    own = Port_NetOwnFighter();
+    {   /* (part espect12b) the fighter this copy draws: a spectator's followed one */
+        extern int Port_NetDrawFighter(void);
+        own = Port_NetDrawFighter();
+    }
     if (own >= 0 && Bt3TagTeam_FighterCount() == 4) {
         if (Bt3TagTeam_FighterView(own) != v) {
             return 0;

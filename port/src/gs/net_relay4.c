@@ -320,11 +320,14 @@ static WsSend_fn pWsSend;
 static WsRecv_fn pWsRecv;
 static WsCloseStatus_fn pWsCloseStatus; /* (part R3: the close code, for gs/net_hub.c; may be missing) */
 
+/* (part espect12b) a late spectator's backlog comes as a burst of messages (feedStart + feedBulk, up to ~50 KB each): the
+   reader's queue holds 256 (it held 32, the rest dropped) */
+enum { WS_QMAX = 256 };
 typedef struct {
     HINTERNET ses, con, ws;
     SDL_Mutex *m;
     SDL_Condition *c;
-    char *q[32];
+    char *q[WS_QMAX];
     int qn, gone;
     int closeCode; /* (part R3) the other side's close code, 0 none */
     SDL_Thread *reader;
@@ -359,7 +362,7 @@ static int SDLCALL ws_reader(void *arg) {
         if (type == WS_UTF8_MSG) {
             buf[used] = '\0';
             SDL_LockMutex(w->m);
-            if (w->qn < 32) {
+            if (w->qn < WS_QMAX) {
                 w->q[w->qn++] = SDL_strdup(buf);
             }
             SDL_SignalCondition(w->c);
@@ -909,6 +912,35 @@ static struct sockaddr_in *sAddr; /* the mesh's 4 addresses (net.c sMeshAddr) */
 static WsUrl sUrl;
 static char sHello[4600];        /* (holds the token: never logged) */
 
+/* (part espect12b) THE SPECTATOR'S SIDE OF THE FEED (PROTOCOL.md 16): a copy that waits in the room of a code lobby (a
+   spectator, the watching leader) gets "feedStart" (the session's cfg, its emitter) and then every "feed" (live) or
+   "feedBulk" (the history, for one that came late): decoded here, on the WebSocket's thread, into the 4 pads of every blank
+   from blank 0 (SPEC_PAD bytes each, gs/net.c's PAD), plus the emitter's configuration of the session (its first
+   message's "c") and its check values (every message's "c"). The game's thread (gs/net.c, the spectator's session of 4)
+   reads them. Host memory only; under R.m. */
+enum { SPEC_PAD = 18, SPEC_C_MARK = 0x31435053u /* "SPC1" */ };
+static struct {
+    int gen;              /* feedStart count (a new one = from blank 0 again) */
+    int on, ended, lost;  /* following a session's feed; it ended (feedEnd / feedOff / a hole); its start is not there */
+    int none, waitMs;     /* "feedNone" (no fight to watch / this copy plays); "feedWait": ask again in this long */
+    char sid[48];
+    char cfg[600];
+    int emitter;          /* the meeting point's slot of the emitter */
+    unsigned told;        /* feedStart's next: the blanks the session had when this copy began following it */
+    unsigned next;        /* blanks decoded, contiguous from 0 */
+    uint8_t *in;          /* [blank][4][SPEC_PAD] */
+    unsigned cap;
+    uint8_t prev[4][SPEC_PAD];
+    int confOk;
+    Relay4SpecCfg conf;
+    uint32_t *noteTick;   /* the emitter's check values (blank, value), in the order they came */
+    uint64_t *noteVal;
+    unsigned notes, noteCap;
+    uint64_t lastNs;      /* when the last feed message came */
+    unsigned msgs, bulks;
+} SP;
+static int sSpecOn; /* (part espect12b) the spectator's session runs: Relay4_CosmSlotOfFighter answers from the emitter's sInv */
+
 static void r_lock(void) {
     SDL_LockMutex(R.m);
 }
@@ -1077,6 +1109,184 @@ static int r_lead(void) {
     return R.slot >= 0 && R.slot == R.rLead;
 }
 
+/* (part espect12b) base64 (no line breaks, no escapes: what the feed's "d" / "c" are) into out; its length, -1 bad / too long */
+static int spec_b64(const char *s, int n, uint8_t *out, int room) {
+    int i, o = 0, bits = 0;
+    unsigned acc = 0;
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : c == '=' ? -2 : -1;
+        if (v == -2) {
+            break;
+        }
+        if (v < 0) {
+            return -1;
+        }
+        acc = acc << 6 | (unsigned)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (o >= room) {
+                return -1;
+            }
+            out[o++] = (uint8_t)(acc >> bits & 0xFFu);
+        }
+    }
+    return o;
+}
+
+/* (part espect12b) The emitter's "c" (gs/net.c mesh_feed_c): byte 0 = 1, byte 1 = what follows: bit 0 the session's
+   configuration (the first message), bit 1 a check value. Under R.m. */
+static void spec_take_c(const uint8_t *c, int n) {
+    int at = 2;
+    uint32_t w[16];
+    if (n < 2 || c[0] != 1) {
+        return;
+    }
+    if ((c[1] & 1) && n >= at + 4 * 16 + 8) {
+        int k;
+        memcpy(w, c + at, sizeof(w));
+        at += (int)sizeof(w);
+        if (w[0] == SPEC_C_MARK && !SP.confOk) {
+            Relay4SpecCfg *f = &SP.conf;
+            memset(f, 0, sizeof(*f));
+            f->delay = w[1];
+            f->rules = w[2];
+            f->sesscfg = w[3];
+            for (k = 0; k < 4; k++) {
+                f->opts[k] = w[4 + k];
+                f->kinds[k] = (char)(w[8] >> (8 * k) & 0xFFu);
+                f->inv[k] = (int)(int8_t)(w[13] >> (8 * k) & 0xFFu);
+            }
+            f->kinds[4] = '\0';
+            f->lv = (int)w[9];
+            f->host = (int)w[10];
+            f->leader = (int)w[11];
+            f->me = (int)w[12];
+            f->rollMax = (int)(w[14] & 0xFFu);
+            f->release = w[15];
+            memcpy(&f->fp, c + at, 8);
+            at += 8;
+            SP.confOk = f->me >= 0 && f->me < 4 && strspn(f->kinds, "HCE") == 4;
+            fprintf(stderr, "bt3: relay4: spectator: the session's configuration from the emitter (game slot %d): delay %u, rules %08x, session %08x, "
+                            "slots %s, CPU level %d, leader's game slot %d%s\n", f->me, f->delay, f->rules, f->sesscfg, f->kinds, f->lv, f->leader,
+                    SP.confOk ? "" : " (NOT understood)");
+        }
+    }
+    if ((c[1] & 2) && n >= at + 12) {
+        uint32_t tick;
+        uint64_t v;
+        memcpy(&tick, c + at, 4);
+        memcpy(&v, c + at + 4, 8);
+        if (tick != 0 && (SP.notes == 0 || SP.noteTick[SP.notes - 1] != tick)) {
+            if (SP.notes == SP.noteCap) {
+                unsigned nc = SP.noteCap ? SP.noteCap * 2 : 1024;
+                uint32_t *t2 = (uint32_t *)SDL_realloc(SP.noteTick, nc * sizeof(uint32_t));
+                uint64_t *v2 = t2 != NULL ? (uint64_t *)SDL_realloc(SP.noteVal, nc * sizeof(uint64_t)) : NULL;
+                if (t2 != NULL) {
+                    SP.noteTick = t2;
+                }
+                if (v2 == NULL) {
+                    return;
+                }
+                SP.noteVal = v2;
+                SP.noteCap = nc;
+            }
+            SP.noteTick[SP.notes] = tick;
+            SP.noteVal[SP.notes] = v;
+            SP.notes++;
+        }
+    }
+}
+
+/* (part espect12b) One feed item {b, n, d, c} (the live "feed" or one of "feedBulk"'s): its blanks decoded on (gs/net.c
+   mesh_feed's format: per blank one byte, 0x80 | k = the next k + 1 blanks as the one before, else the slots whose pad
+   changed, then those pads; each message starts with all 4). A hole or anything not understood: the feed ends here for
+   this copy (it cannot compute the fight past it). Under R.m. */
+static void spec_take_item(const char *s, const JTok *t, int obj) {
+    static uint8_t raw[6000];
+    int di = j_get(s, t, obj, "d"), ci = j_get(s, t, obj, "c"), len, p = 0, k;
+    long long b = j_int(s, t, j_get(s, t, obj, "b"), -1), n = j_int(s, t, j_get(s, t, obj, "n"), -1);
+    unsigned got = 0;
+    if (!SP.on || SP.ended) {
+        return;
+    }
+    if (b < 0 || n < 1 || n > 240 || di < 0 || t[di].type != J_STR) {
+        SP.ended = SP.lost = 1;
+        fprintf(stderr, "bt3: relay4: spectator: a feed message was not understood: the feed ends here\n");
+        return;
+    }
+    if ((unsigned)b < SP.next) {
+        return; /* (already taken: the history again) */
+    }
+    if ((unsigned)b > SP.next) {
+        SP.ended = SP.lost = 1;
+        fprintf(stderr, "bt3: relay4: spectator: a hole in the feed (blank %lld, this copy has %u): the feed ends here\n", b, SP.next);
+        return;
+    }
+    if (ci >= 0 && t[ci].type == J_STR) {
+        uint8_t cb[400];
+        int cn = spec_b64(s + t[ci].start, t[ci].end - t[ci].start, cb, (int)sizeof(cb));
+        if (cn > 0) {
+            spec_take_c(cb, cn);
+        }
+    }
+    len = spec_b64(s + t[di].start, t[di].end - t[di].start, raw, (int)sizeof(raw));
+    if (SP.next + (unsigned)n > SP.cap) {
+        unsigned nc = SP.cap ? SP.cap : 65536;
+        uint8_t *m;
+        while (nc < SP.next + (unsigned)n) {
+            nc *= 2;
+        }
+        m = (uint8_t *)SDL_realloc(SP.in, (size_t)nc * 4 * SPEC_PAD);
+        if (m == NULL) {
+            SP.ended = 1;
+            return;
+        }
+        SP.in = m;
+        SP.cap = nc;
+    }
+    while (len > 0 && got < (unsigned)n && p < len) {
+        uint8_t x = raw[p++];
+        unsigned reps = 1;
+        if (x & 0x80) {
+            reps = (unsigned)(x & 0x7F) + 1;
+            if (got == 0) {
+                break; /* (a message starts with its 4 pads) */
+            }
+        } else {
+            if (got == 0 && x != 0x0F) {
+                break;
+            }
+            for (k = 0; k < 4; k++) {
+                if (x & (1u << k)) {
+                    if (p + SPEC_PAD > len) {
+                        reps = 0;
+                        break;
+                    }
+                    memcpy(SP.prev[k], raw + p, SPEC_PAD);
+                    p += SPEC_PAD;
+                }
+            }
+            if (reps == 0) {
+                break;
+            }
+        }
+        while (reps-- > 0 && got < (unsigned)n) {
+            memcpy(SP.in + (size_t)(SP.next + got) * 4 * SPEC_PAD, SP.prev, 4 * SPEC_PAD);
+            got++;
+        }
+    }
+    if (got != (unsigned)n || p != len) {
+        SP.ended = SP.lost = 1;
+        fprintf(stderr, "bt3: relay4: spectator: a feed message did not decode (blank %lld, %u of %lld blanks): the feed ends here\n", b, got, n);
+        return;
+    }
+    SP.next += got;
+    SP.msgs++;
+    SP.lastNs = now_ns();
+}
+
 /* One message of the meeting point (the WebSocket thread). */
 static void on_message(const char *s, int n) {
     static JTok t[JTOKS];
@@ -1208,6 +1418,48 @@ static void on_message(const char *s, int n) {
             fprintf(stderr, "bt3: relay4: the meeting point stopped the spectators' feed (%s)\n", why);
         }
         R.feedOn = 0;
+        if (SP.on && !SP.ended) { /* (part espect12b) a spectator: the fight cannot be followed past what came */
+            SP.ended = 1;
+            fprintf(stderr, "bt3: relay4: spectator: the meeting point stopped the feed (%s) at blank %u\n", why, SP.next);
+        }
+    } else if (strcmp(type, "feedStart") == 0) { /* (part espect12b) a spectator: the session to watch, from its blank 0 */
+        char sid[48] = "";
+        int c = j_get(s, t, 0, "cfg"), len = c >= 0 ? t[c].end - t[c].start : 0;
+        j_str(s, t, j_get(s, t, 0, "sessionId"), sid, sizeof(sid));
+        SP.gen++;
+        SP.on = 1;
+        SP.ended = SP.none = 0;
+        SP.waitMs = 0;
+        SP.lost = j_bool(s, t, j_get(s, t, 0, "lost"));
+        SDL_strlcpy(SP.sid, sid, sizeof(SP.sid));
+        SDL_snprintf(SP.cfg, sizeof(SP.cfg), "%.*s", len < (int)sizeof(SP.cfg) - 1 ? len : (int)sizeof(SP.cfg) - 1, c >= 0 ? s + t[c].start : "");
+        SP.emitter = (int)j_int(s, t, j_get(s, t, 0, "emitter"), -1);
+        SP.told = (unsigned)j_int(s, t, j_get(s, t, 0, "next"), 0);
+        SP.next = 0;
+        SP.confOk = 0;
+        SP.notes = 0;
+        SP.msgs = SP.bulks = 0;
+        SP.lastNs = now_ns();
+        memset(SP.prev, 0, sizeof(SP.prev));
+        fprintf(stderr, "bt3: relay4: spectator: following session %s (the emitter is the meeting point's slot %d; it has %u blanks%s)\n", SP.sid,
+                SP.emitter, SP.told, SP.lost ? "; ITS START IS NOT THERE ANY MORE" : "");
+    } else if (strcmp(type, "feed") == 0) { /* (part espect12b) a spectator: the next blanks, live */
+        spec_take_item(s, t, 0);
+    } else if (strcmp(type, "feedBulk") == 0) { /* (part espect12b) a spectator who came late: the history, in order */
+        int arr = j_get(s, t, 0, "items"), i, ni = j_len(t, arr);
+        for (i = 0; i < ni; i++) {
+            spec_take_item(s, t, j_at(t, arr, i));
+        }
+        SP.bulks++;
+    } else if (strcmp(type, "feedEnd") == 0) { /* (part espect12b) the session is over (back to the room, or closed) */
+        if (SP.on && !SP.ended) {
+            fprintf(stderr, "bt3: relay4: spectator: the session's feed ended at blank %u (%u messages)\n", SP.next, SP.msgs);
+        }
+        SP.ended = 1;
+    } else if (strcmp(type, "feedNone") == 0) { /* (part espect12b) nothing to watch now (no fight, or this copy plays) */
+        SP.none = 1;
+    } else if (strcmp(type, "feedWait") == 0) { /* (part espect12b) a backlog was sent a moment ago: again in a while */
+        SP.waitMs = (int)j_int(s, t, j_get(s, t, 0, "retryInMs"), 10000);
     } else if (strcmp(type, "kicked") == 0) { /* (part espect12) the leader removed (or banned) this player from his lobby */
         R.kicked = j_bool(s, t, j_get(s, t, 0, "ban")) ? 2 : 1;
         fprintf(stderr, "bt3: relay4: the lobby's leader %s this player\n", R.kicked == 2 ? "BANNED" : "removed");
@@ -3235,7 +3487,7 @@ int Relay4_On(void) {
 /* (part T4) For the cosmetics manager (gs/net_cosm.c, Port_Cosm_FightBegin): the meeting point's slot of fighter f of
    this online session (the host's teams: sInv), -1 when no session runs. */
 int Relay4_CosmSlotOfFighter(int f) {
-    return __atomic_load_n(&sOn, __ATOMIC_ACQUIRE) && f >= 0 && f < 4 ? sInv[f] : -1;
+    return (__atomic_load_n(&sOn, __ATOMIC_ACQUIRE) || __atomic_load_n(&sSpecOn, __ATOMIC_ACQUIRE)) && f >= 0 && f < 4 ? sInv[f] : -1; /* (part espect12b: a spectator's too) */
 }
 
 /* (part T4) This player's Zeni of its last fight ("zeni" of the meeting point): 0 = none yet; else *n the fight, and
@@ -3972,6 +4224,8 @@ static int menu_open(int create, const char *code, int mm) {
     memset(&R, 0, sizeof(R));
     R.m = m;
     R.slot = -1;
+    SP.on = SP.ended = SP.none = SP.waitMs = 0; /* (part espect12b) no feed followed in a new lobby */
+    SP.next = 0;
     sToLobbySeen = 0; /* (part espect12; R.toLobbyGen starts again at 0) */
     memset(L, 0, sizeof(L));
     turn_reset(); /* (part turn4) */
@@ -4252,10 +4506,23 @@ int Relay4_FeedOn(void) {
    the meeting point's thread and NEVER waited for: when the queue is not short (the line is slow or gone), it is dropped
    and the feed stops for this session (the meeting point needs every blank in order: the spectators stop, the players
    notice nothing). */
-int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
+static int b64_put(char *out, const unsigned char *data, int len) {
     static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    static char msg[6200];
-    int at, i, ok = 0;
+    int at = 0, i;
+    for (i = 0; i < len; i += 3) {
+        unsigned v = (unsigned)data[i] << 16 | (i + 1 < len ? (unsigned)data[i + 1] << 8 : 0u) | (i + 2 < len ? (unsigned)data[i + 2] : 0u);
+        out[at++] = kB64[v >> 18 & 63u];
+        out[at++] = kB64[v >> 12 & 63u];
+        out[at++] = i + 1 < len ? kB64[v >> 6 & 63u] : '=';
+        out[at++] = i + 2 < len ? kB64[v & 63u] : '=';
+    }
+    return at;
+}
+/* (part espect12b) `c` (clen <= 300 bytes, NULL none): the emitter's configuration of the session / its check value, for the
+   spectators (gs/net.c mesh_feed_c; the meeting point takes up to 512 base64 characters and hands it on as it is) */
+int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen) {
+    static char msg[6700];
+    int at, ok = 0;
     if (R.m == NULL || !R.feedOn || len <= 0 || len > 4400 || n <= 0) {
         return -1;
     }
@@ -4263,14 +4530,14 @@ int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len) {
         return 0;
     }
     at = SDL_snprintf(msg, sizeof(msg), "{\"t\":\"feed\",\"b\":%u,\"n\":%d,\"d\":\"", b, n);
-    for (i = 0; i < len; i += 3) {
-        unsigned v = (unsigned)data[i] << 16 | (i + 1 < len ? (unsigned)data[i + 1] << 8 : 0u) | (i + 2 < len ? (unsigned)data[i + 2] : 0u);
-        msg[at++] = kB64[v >> 18 & 63u];
-        msg[at++] = kB64[v >> 12 & 63u];
-        msg[at++] = i + 1 < len ? kB64[v >> 6 & 63u] : '=';
-        msg[at++] = i + 2 < len ? kB64[v & 63u] : '=';
-    }
+    at += b64_put(msg + at, data, len);
     msg[at++] = '"';
+    if (c != NULL && clen > 0 && clen <= 300) {
+        memcpy(msg + at, ",\"c\":\"", 6);
+        at += 6;
+        at += b64_put(msg + at, c, clen);
+        msg[at++] = '"';
+    }
     msg[at++] = '}';
     msg[at] = '\0';
     r_lock();
@@ -4305,6 +4572,156 @@ void Relay4_FeedStop(const char *why) {
     fprintf(stderr, "bt3: relay4: the spectators' feed stopped for this session: %s\n", why);
 }
 
+/* (part espect12b) THE SPECTATOR'S FEED for gs/net.c and the room (src/menu/online_lobby.c). Any thread; under R.m. */
+/* The feed this copy follows: its number (a new session = a new number), 0 none. */
+int Relay4_SpecGen(void) {
+    int g;
+    if (R.m == NULL || !sMenu) {
+        return 0;
+    }
+    r_lock();
+    g = SP.on ? SP.gen : 0;
+    r_unlock();
+    return g;
+}
+/* The emitter's configuration of the session (its first message's "c"): 1 once it came. */
+int Relay4_SpecCfg(Relay4SpecCfg *c) {
+    int ok;
+    if (R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    ok = SP.on && SP.confOk;
+    if (ok) {
+        *c = SP.conf;
+    }
+    r_unlock();
+    return ok;
+}
+/* The blanks known (contiguous from 0); *ended: no more will come (the session is over, the feed stopped, a hole);
+   *lost: its start is not there (it cannot be computed); *quietMs: since the last feed message. */
+unsigned Relay4_SpecHave(int *ended, int *lost, unsigned *quietMs) {
+    unsigned n;
+    if (R.m == NULL) {
+        *ended = 1;
+        *lost = 0;
+        *quietMs = 0;
+        return 0;
+    }
+    r_lock();
+    n = SP.on ? SP.next : 0;
+    *ended = !SP.on || SP.ended || R.closed || R.lost || !R.open;
+    *lost = SP.lost;
+    *quietMs = (unsigned)((now_ns() - SP.lastNs) / 1000000ull);
+    r_unlock();
+    return n;
+}
+/* The 4 pads of blank b (game slot order: the emitter's sMIn), 1 if known. */
+int Relay4_SpecBlank(unsigned b, unsigned char out[4][18]) {
+    int ok;
+    if (R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    ok = SP.on && b < SP.next && SP.in != NULL;
+    if (ok) {
+        memcpy(out, SP.in + (size_t)b * 4 * SPEC_PAD, 4 * SPEC_PAD);
+    }
+    r_unlock();
+    return ok;
+}
+/* The emitter's check value of blank `tick` (a multiple of 32), 1 if it sent one. From the newest down: a spectator asks
+   in blank order, a little behind. */
+int Relay4_SpecNote(unsigned tick, unsigned long long *v) {
+    int ok = 0;
+    unsigned i;
+    if (R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    for (i = SP.notes; i > 0; i--) {
+        if (SP.noteTick[i - 1] == tick) {
+            *v = SP.noteVal[i - 1];
+            ok = 1;
+            break;
+        }
+        if (SP.noteTick[i - 1] < tick) {
+            break;
+        }
+    }
+    r_unlock();
+    return ok;
+}
+/* "watch" (follow the fight going on, its history first) / "unwatch" (stop: the feed is forgotten). 1 = sent. Only the
+   player's own choices call it (no timer): a spectator's two messages count in the meeting point's bill. */
+int Relay4_SpecWatch(int on) {
+    int ok = 0;
+    if (R.m == NULL || !sMenu) {
+        return 0;
+    }
+    r_lock();
+    if (R.welcomed && !R.closed && R.open && R.outN < 30) {
+        R.out[R.outN++] = SDL_strdup(on ? "{\"t\":\"watch\"}" : "{\"t\":\"unwatch\"}");
+        ok = 1;
+    }
+    if (!on) {
+        SP.on = 0;
+        SP.ended = 1;
+    } else {
+        SP.none = 0;
+        SP.waitMs = 0;
+    }
+    r_unlock();
+    fprintf(stderr, "bt3: relay4: spectator: %s%s\n", on ? "watch the fight" : "stop watching", ok ? "" : " (not sent: no line to the meeting point)");
+    return ok;
+}
+/* What the room shows: 1 following a feed (*gen its number), 0 not; *none: the meeting point said there is nothing to
+   watch; *waitMs: ask again after that long (0 no). */
+int Relay4_SpecRoom(int *gen, int *none, int *waitMs) {
+    int on;
+    *gen = *none = *waitMs = 0;
+    if (R.m == NULL || !sMenu) {
+        return 0;
+    }
+    r_lock();
+    on = SP.on && !SP.ended;
+    *gen = SP.gen;
+    *none = SP.none;
+    *waitMs = SP.waitMs;
+    SP.none = 0;
+    SP.waitMs = 0;
+    r_unlock();
+    return on;
+}
+/* The spectator's session cannot go on: 2 the leader removed / banned this copy, 1 the room is closed or the line lost, 0. */
+int Relay4_SpecGone(void) {
+    int g = 0;
+    if (R.m == NULL || !sMenu) {
+        return 1;
+    }
+    r_lock();
+    if (R.kicked != 0) {
+        g = 2;
+    } else if (R.closed || R.failed || (R.lost && !R.stop) || !R.open) {
+        g = 1;
+    }
+    r_unlock();
+    return g;
+}
+/* The spectator's session begins (1) / ends (0): the fighters' places of the meeting point (nicks, cosmetics) are the
+   emitter's (its sInv, in the configuration). */
+void Relay4_SpecSession(int on) {
+    int k;
+    if (on && R.m != NULL) {
+        r_lock();
+        for (k = 0; k < 4; k++) {
+            sInv[k] = SP.conf.inv[k] >= 0 && SP.conf.inv[k] < 4 ? SP.conf.inv[k] : -1;
+        }
+        r_unlock();
+    }
+    __atomic_store_n(&sSpecOn, on, __ATOMIC_RELEASE);
+}
+
 /* (part espect12) For the room after the fight: 1 the leader removed a fighter, 2 he took everybody back, 0 neither (once). */
 int Relay4_MenuLeaderEndedTake(void) {
     int k = sLeaderEnded;
@@ -4337,6 +4754,8 @@ void Relay4_MenuLeave(void) {
     }
     R.stop = 1;
     sMenuStop = 1;
+    SP.on = 0; /* (part espect12b) */
+    SP.ended = 1;
     if (!sMenuAlive && sSock >= 0) {
         turn_end(); /* (part turn4) */
         closesocket(sSock);

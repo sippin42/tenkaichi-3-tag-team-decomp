@@ -45,6 +45,11 @@ typedef struct { /* (no pointers: the game's code reads it) */
 int Relay4_MenuKick(int slot, int ban);
 /* (part espect12) The watching leader's "Everybody back to the room": the players' fight ends. */
 int Relay4_MenuToLobby(void);
+/* (part espect12b) The room's spectator: "watch" (1, the fight going on, its history first) / "unwatch" (0). 1 = sent. */
+int Relay4_SpecWatch(int on);
+/* (part espect12b) 1 while this copy follows a fight's feed (*gen its number); *none: nothing to watch (said once);
+   *waitMs: the meeting point asks to try again after that long (said once). */
+int Relay4_SpecRoom(int *gen, int *none, int *waitMs);
 /* (part espect12) 1 removed / 2 banned by the lobby's leader (taken once), else 0. */
 int Relay4_MenuKickedTake(void);
 /* (part espect12) The fight ended by the leader from the room: 1 he removed a fighter, 2 everybody back (taken once). */

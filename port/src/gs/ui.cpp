@@ -59,6 +59,7 @@ int GsDraw_HudShown(void);                     // ... and 1 while the game is dr
 const char *Port_NetName(int player);          // the name of the player of side 0 or 1 ("" outside a match)
 int Port_HudSwap(void);                        // the two sides of the HUD are in each other's places on this copy
 int Port_NetActive(void);
+int Port_NetWatching4(void);                    // gs/net.c (part espect12b): this copy watches a session of 4
 int Port_NetMe(void);                          // gs/net.c: this copy's side, 0 or 1
 void *BtlChar_FindByObjId(int objId);          // the game: the fighter of a side, NULL outside a fight
 int Port_NetStats(int *out);                   // gs/net.c: the meter's numbers of an online match
@@ -1239,7 +1240,7 @@ static void bind(int value) {
 }
 
 static bool chat_can_open(void) {
-    return sReady && !sOpen && !sQuit && PortChat_Enabled() && Port_NetActive() && !Port_NetSpectating();
+    return sReady && !sOpen && !sQuit && PortChat_Enabled() && Port_NetActive() && !Port_NetSpectating() && !Port_NetWatching4(); // (espect12b: spectators read, never send)
 }
 
 static void chat_open(void) {
@@ -1486,7 +1487,7 @@ int Ui_Event(const SDL_Event *ev) {
     if (sChat && !sOpen && !sQuit) {
         return chat_event(ev);
     }
-    if (!sOpen && !sQuit && Port_NetSpectating() && ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat && ev->key.scancode == SDL_SCANCODE_ESCAPE) {
+    if (!sOpen && !sQuit && (Port_NetSpectating() || Port_NetWatching4()) && ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat && ev->key.scancode == SDL_SCANCODE_ESCAPE) {
         gPortSpecMenuAsk = 1; // a spectator's own pause menu (the game's, over the match: only on this screen)
         return 1;
     }
@@ -4082,7 +4083,7 @@ static bool frame_build(void) {
         }
         fade = sReady && gPortExitFade > 0.0f;
     }
-    bool online = sReady && Port_NetActive() && PortChat_Enabled() && !Port_NetSpectating(); // (a spectator has no one to talk to)
+    bool online = sReady && Port_NetActive() && PortChat_Enabled() && !Port_NetSpectating() && !Port_NetWatching4(); // (a spectator has no one to talk to)
     if (sChat && !online) { // (the match ended while a line was typed)
         chat_close();
     }

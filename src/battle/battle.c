@@ -568,7 +568,7 @@ void Battle_Loop(void) {
         } else if (Port_NetOwnFighter() >= 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && draw) {
             /* (part 221) a session of 4 copies: this player's own view alone, full screen, the same way (drawing only;
                the fight keeps its four views on every copy: gs/net.c Port_NetView) */
-            BtlCam_PortViewerDraw(Port_NetOwnFighter());
+            { extern int Port_NetDrawFighter(void); BtlCam_PortViewerDraw(Port_NetDrawFighter()); } /* (part espect12b: a spectator's followed fighter) */
         } else
 #endif
         if (Battle_IsSplitScreen() && draw) {

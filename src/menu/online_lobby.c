@@ -38,6 +38,8 @@
 
 extern int Port_NetMenuSessionAsk(void); /* gs/net.c (part 297 / R1): the menu's session in this same run */
 extern int Port_NetSessionsEnded(void);
+extern int Port_NetSpecSessionAsk(void); /* gs/net.c (part espect12b): the room's spectator watches the fight (role 5) */
+extern int Port_NetSpec4LastEnd(void);   /* ... and how that ended (1 back to the room, 2 to the online menu, 3 the fight over ...) */
 extern void PortTbo_Copy(const char *text);
 extern char *strstr(const char *s, const char *find); /* (part lobbyfull: the Hub's partyLobby) */
 
@@ -64,6 +66,10 @@ static s32 sLbCopiedT PORT_HOST;     /* frames the "Copied!" notice stays */
 static s32 sLbOpenWant PORT_HOST, sLbOpenTries PORT_HOST; /* 1 create / 2 join asked while the last lobby was closing */
 static s32 sLbGoT PORT_HOST;         /* OM_LGO: frames shown before the session is asked for; -1 asked */
 static s32 sLbEnded PORT_HOST;       /* Port_NetSessionsEnded when the session was asked for */
+/* (part espect12b) the room's spectator (a spectator, the watching leader): OM_LGO asks his session (the fight computed from the
+   meeting point's feed) instead of a player's; the feed's number already watched (once each: back in the room he watches again
+   with "Watch the fight") */
+static s32 sLbSpecGo PORT_HOST, sLbSpecSeen PORT_HOST, sLbSpecView PORT_HOST;
 static s32 sLbBacks PORT_HOST;       /* sessions come back from (the test script's E) */
 static u32 sLbSeed PORT_HOST = 0x2975u;
 static char sLbKeyBuf[8] PORT_HOST;
@@ -976,13 +982,14 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
     }
     if (sLbHost) { /* the leader's rows: the teams' way, the rules, and start */
         s32 can = OmLb_StartOk(v) && v->candsOk && !sLbStartAsked;
+        s32 watch = v->playing != 0 && v->slot >= 0 && !((v->playing >> v->slot) & 1); /* (part espect12b) the fight goes on: watch it */
         for (i = 0, y = 260.0f; i < 3; i++, y += 20.0f) {
-            s32 on = cur == 8 + i, dim = i == 2 && !can;
+            s32 on = cur == 8 + i, dim = i == 2 && !can && !watch;
             OmLb_Pill(x0 + 8.0f, x1 - 8.0f, y, 10.0f, on, dim ? 0x50 : 0x80);
             if (on) {
                 Om_Bug(x0 + 6.0f, y - 13.0f, x0 + 32.0f, y + 13.0f);
             }
-            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), i == 0 ? "Teams" : i == 1 ? "Rules" : "Start the fight", 0.55f, 200.0f, dim ? 4 : 0);
+            Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), i == 0 ? "Teams" : i == 1 ? "Rules" : watch ? "Watch the fight" : "Start the fight", 0.55f, 200.0f, dim ? 4 : 0);
             Ps_Align(2);
             if (i == 0) {
                 Ps_Text(x1 - 20.0f, Ps_TextTop(y, 0.55f), sLbDraw ? "< Drawn at random >" : "< Chosen by the leader >", 0.55f, 220.0f, 1);
@@ -995,6 +1002,14 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
             }
             Ps_Align(0);
         }
+    } else if (v->slot >= 4 && v->playing != 0) { /* (part espect12b) a spectator while the fight goes on: Watch the fight */
+        y = 264.0f;
+        OmLb_Pill(x0 + 8.0f, x1 - 8.0f, y, 11.0f, 1, 0x80);
+        Om_Bug(x0 + 6.0f, y - 14.0f, x0 + 32.0f, y + 14.0f);
+        Ps_Text(x0 + 36.0f, Ps_TextTop(y, 0.55f), "Watch the fight", 0.55f, 200.0f, 0);
+        Ps_Align(1);
+        Ps_Text(mid, 288.0f, "The players are fighting: watch their fight (you cannot send messages).", 0.5f, 380.0f, 4);
+        Ps_Align(0);
     } else if (v->slot >= 4) { /* (part randsel) a spectator: no Ready (the leader may move him to play) */
         Ps_Align(1);
         Ps_Text(mid, 266.0f, "You watch this lobby. The leader chooses who plays and who watches.", 0.5f, 380.0f, 3);
@@ -1016,7 +1031,12 @@ static void OmLb_DrawRoom(const Relay4MenuView *v) {
 static void OmLb_DrawGo(void) {
     Om_FullPanel(40.0f);
     Ps_Align(1);
-    Om_Row(256.0f, 180.0f, "Connecting to the other players...", 1.0f, 380.0f, 1);
+    if (sLbSpecGo) { /* (part espect12b) the spectator's loading page: held on the screen while the fight is computed from its start */
+        Om_Row(256.0f, 170.0f, "Joining the fight as a spectator...", 1.0f, 380.0f, 1);
+        Ps_Text(256.0f, 200.0f, "The fight is computed from its start: a moment, then it goes on live.", 0.5f, 380.0f, 3);
+    } else {
+        Om_Row(256.0f, 180.0f, "Connecting to the other players...", 1.0f, 380.0f, 1);
+    }
     Ps_Align(0);
 }
 
@@ -1040,8 +1060,9 @@ static void OmLb_Help(char *out) {
                         : "The rules the leader chose for this lobby. {T} back to the lobby.";
         } else {
             s = sLbHost && sLbPick >= 0 ? "{L1} on a place: the one you picked goes there (a free place: he moves; somebody's: the two swap places, also when the room is full). {T} cancel."
-              : sLbHost && sLbV.playing != 0 ? "The players are fighting. {UD}{LR} choose. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave." /* (part espect12) */
+              : sLbHost && sLbV.playing != 0 ? "The players are fighting. {UD}{LR} choose. {X} Watch the fight. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave." /* (part espect12) */
               : sLbHost ? "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {O} a person: remove or ban him. {X} Rules / Start the fight. {L2} copy the code. {T} leave."
+                        : sLbV.slot >= 4 && sLbV.playing != 0 ? "The players are fighting: {X} watch their fight. {S} the lobby's rules. {L2} copy the code. {T} leave."
                         : sLbV.slot >= 4 ? "You watch: the leader chooses who plays. {S} the lobby's rules. {L2} copy the code. {T} leave."
                                          : "{X} Ready when you are (leave the lobby to undo it). {S} the lobby's rules. The leader chooses the teams, the CPUs and the rules. {L2} copy the code. {T} leave.";
             {   /* (part lobbyfull) in a group: R1 brings the partner */
@@ -1066,7 +1087,7 @@ static void OmLb_Help(char *out) {
         }
         break;
     default:
-        s = "Connecting to the other players...";
+        s = sLbSpecGo ? "Joining the fight as a spectator..." : "Connecting to the other players..."; /* (part espect12b) */
         break;
     }
     Ps_CopyRaw(out, s, 400);
@@ -1454,6 +1475,16 @@ static void OmLb_RoomInput(Pad *pad, const Relay4MenuView *v) {
         Snd_PlaySe(1, 2);
         return;
     }
+    if (v->playing != 0 && v->slot >= 0 && !((v->playing >> v->slot) & 1) && (pr & PADG_CROSS) && (!sLbHost || sOmCur[OM_LROOM] == 10)) {
+        /* (part espect12b; the owner: "Mirar la pelea" from the room while it goes on) */
+        if (Relay4_SpecWatch(1)) {
+            Port_OnlineProfile_TestSay("lobby: watch the fight asked", 1);
+            Snd_PlaySe(1, 1);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
+        return;
+    }
     if (!sLbHost) { /* a player who joined: Ready, once */
         if (pr & (PADG_CROSS | PADG_START)) {
             if (v->slot < 4 && !sLbReadyAsked && Relay4_MenuReady()) {
@@ -1584,8 +1615,42 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
     if (sOmPage == OM_LKEYS && !live) {
         OmLb_KeysTake();
     }
+    if (sOmPage == OM_LGO && sLbGoT < 0 && sLbSpecGo && Port_NetSessionsEnded() != sLbEnded) {
+        /* (part espect12b) back from watching: the same room (its line to the meeting point stayed open), or the online menu */
+        s32 e = Port_NetSpec4LastEnd();
+        sLbSpecGo = 0;
+        sLbGoT = 0;
+        sLbBacks++;
+        sOmPage = e == 2 ? OM_LOBBY : OM_LROOM;
+        if (sLbSpecView && !sOmView) {
+            Om_ViewStart();
+        }
+        Port_OnlineProfile_TestSay("lobby: back from watching the fight, end", e);
+        if (e == 6) {
+            OmLb_PopOpen(LB_POP_INFO, "Watch the fight", "Your game is not the same as the players' (another version or other game data): it cannot show their fight.");
+        } else if (e == 7) {
+            OmLb_PopOpen(LB_POP_INFO, "Watch the fight", "The fight could not be shown: its start is not available any more, or the server stopped sending it.");
+        } else if (e == 8) {
+            OmLb_PopOpen(LB_POP_INFO, "Watch the fight", "Your copy of the fight came apart from the players': watching stopped.");
+        } else if (e == 3) {
+            extern int Port_NetLobbyAskTake(char *name, int max);
+            char who[32], tmpl[160], body[200];
+            s32 w = Port_NetLobbyAskTake(who, (int)sizeof(who));
+            if (w == 1 || w == 3 || w == 4) {
+                Ps_Copy(tmpl, w == 3 ? "%s (the leader) took everybody back to the lobby."
+                              : w == 4 ? "%s left the fight: everybody back to the lobby."
+                                       : "%s took everybody back to the lobby.", 160);
+                if (strstr(tmpl, "%s") == NULL) {
+                    Ps_CopyRaw(tmpl, "%s", 160);
+                }
+                sprintf(body, tmpl, who);
+                OmLb_PopOpen(LB_POP_INFO, "Back to the Lobby", body);
+            }
+        }
+        Relay4_MenuView(&sLbV);
+    }
     /* back from the lobby's session (the game's state as it was when it was asked for: this page, OM_LGO) */
-    if (sOmPage == OM_LGO && sLbGoT < 0 && Port_NetSessionsEnded() != sLbEnded) {
+    if (sOmPage == OM_LGO && sLbGoT < 0 && !sLbSpecGo && Port_NetSessionsEnded() != sLbEnded) {
         sLbBacks++;
         sOmPage = OM_LOBBY;
         sLbGoT = 0;
@@ -1708,6 +1773,24 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
                 OmLb_PopOpen(LB_POP_INFO, "Start the fight", "The players changed before the start: check the places and start again.");
             }
         }
+        if (sLbV.phase == 2 && sLbV.slot >= 0) { /* (part espect12b) a fight's feed for this one (it waits here): watch it */
+            s32 gen, none, wait, on = Relay4_SpecRoom(&gen, &none, &wait);
+            if (none) {
+                OmLb_PopOpen(LB_POP_INFO, "Watch the fight", "There is no fight to watch now.");
+            } else if (wait > 0) {
+                OmLb_PopOpen(LB_POP_INFO, "Watch the fight", "The fight was sent a moment ago: try again in a few seconds.");
+            }
+            if (on && gen != sLbSpecSeen) {
+                sLbSpecSeen = gen;
+                sLbSpecGo = 1;
+                sOmPage = OM_LGO;
+                sLbGoT = 6;
+                sLbPop = LB_POP_NONE;
+                sLbKickAt = -1;
+                sLbRulesOn = 0;
+                Port_OnlineProfile_TestSay("lobby: watching the fight (spectator)", sLbV.slot);
+            }
+        }
         if (sLbV.phase == -1) {
             s32 was = sLbWelcomed;
             Relay4_MenuLeave();
@@ -1728,12 +1811,23 @@ static void OmLb_Frame(const PortLoginStatus *st, s32 live) {
     if (sOmPage == OM_LGO && sLbGoT > 0 && --sLbGoT == 0) {
         /* (a few frames of "Connecting..." first) the viewer put away: the session starts the game again from its
            first blank (as part R4's room) */
+        sLbSpecView = sOmView; /* (part espect12b) */
         if (sOmView) {
             Port_View4SelEnd(1);
             sOmView = 0;
         }
         sLbEnded = Port_NetSessionsEnded();
         sLbGoT = -1;
+        if (sLbSpecGo) { /* (part espect12b) the spectator's session: the room stays (no rejoin after it) */
+            Port_OnlineProfile_TestSay("lobby: the spectator's session begins, place", sLbV.slot);
+            if (!Port_NetSpecSessionAsk()) {
+                sLbSpecGo = 0;
+                sLbGoT = 0;
+                sOmPage = OM_LROOM;
+                OmLb_PopOpen(LB_POP_INFO, "Watch the fight", "This build of the game cannot show an online fight.");
+            }
+            return;
+        }
         memcpy(sLbRoomCode, sLbV.code, sizeof(sLbRoomCode)); /* (part randsel) */
         sLbRoomCode[sizeof(sLbRoomCode) - 1] = 0;
         Port_OnlineProfile_TestSay("lobby: the session begins, slot", sLbV.slot);

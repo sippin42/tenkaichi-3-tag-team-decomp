@@ -86,8 +86,24 @@ int Relay4_SessionOrder(void);
 int Relay4_LeaderGameSlot(void);
 /* (part espect12) the spectators' feed: on (the session's number) / one message (never waited for) */
 int Relay4_FeedOn(void);
-int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len); /* 1 queued, 0 busy (again later), -1 off */
+int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen); /* 1 queued, 0 busy (again later), -1 off */
 void Relay4_FeedStop(const char *why);
+/* (part espect12b) the spectator's side of the feed (net_relay4.c "THE SPECTATOR'S SIDE OF THE FEED"): what the emitter's
+   first message says of the session (the values the other copies take from the greetings), the inputs by blank, the
+   emitter's check values, watch / unwatch. */
+typedef struct {
+    unsigned delay, rules, sesscfg, opts[4];
+    char kinds[5];
+    int lv, host, leader, me, inv[4], rollMax;
+    unsigned release;
+    unsigned long long fp;
+} Relay4SpecCfg;
+int Relay4_SpecGen(void);
+int Relay4_SpecCfg(Relay4SpecCfg *c);
+unsigned Relay4_SpecHave(int *ended, int *lost, unsigned *quietMs);
+int Relay4_SpecBlank(unsigned b, unsigned char out[4][18]);
+int Relay4_SpecNote(unsigned tick, unsigned long long *v);
+void Relay4_SpecSession(int on);
 
 #include "net_relay4_menu.h"
 

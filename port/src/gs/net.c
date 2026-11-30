@@ -2482,6 +2482,55 @@ static char sMKind[5] = "HHHH";  /* each game slot: H a player's copy, C a CPU, 
 static int sLobbyLv = -1;        /* the code lobby's CPU level 0..4 (-1: not a code lobby with its room) */
 static int sLobbyHost;           /* the game's slot of the lobby's host (it chooses the CPUs' characters) */
 
+/* (part espect12b) THE SPECTATOR OF A SESSION OF 4 (ONLINE_DECISIONS.md 2026-11-29 / 11-30): a copy that waits in a code
+   lobby's room (a spectator, the watching leader) computes the players' session itself from the meeting point's feed
+   (net_relay4.c "THE SPECTATOR'S SIDE OF THE FEED"; the emitter's mesh_feed): the session of 4 of the online menu (the
+   game back at its first blank, the same start-up, the same select, the same fights) with NO mesh: no socket, no
+   greeting, nothing sent to the players (watching cannot touch their connection), every blank run with the 4 inputs the
+   players' copies ran it with (all sure: no rollback), the session's values the copies take from slot 0's greeting from
+   the emitter's first message instead. sMe = the emitter's game slot (what the copies show of "this player", the select's
+   own screen, the end menu, follow him); the picture follows the fighter the spectator picks (Port_NetDrawFighter, drawing
+   only). It keeps ~0.75 s behind the feed's newest blank, runs without picture and not held to real time while it is
+   further behind (a late one: the whole session from its start, behind the room's "joining" page), and compares its check
+   value with the emitter's (each message's): a difference ends it. Its own ways out (spec_menu.c): back to the room (only
+   it: "unwatch"), back to the online menu (the room left; the leader's closes it). Without role 5 nothing of this runs. */
+static int sMSpec;                    /* this copy watches the session (role 5) */
+static int sMSpecSkip, sMSpecNudge;   /* this blank runs without picture: far behind the feed / a little behind */
+static volatile int sMSpecAsk;        /* the player's own choice (any thread): 1 back to the room, 2 back to the online menu */
+static int sMSpecEnd;                 /* how the last one ended (the room reads it): SPEC4_END_* */
+static volatile int sMSpecFollow;     /* the fighter the picture follows */
+static int sMSpecLeader = -1;         /* the session's leader's game slot when he plays (the emitter's word), -1 */
+static unsigned sMSpecCompared, sMSpecDiffered, sMSpecSkipped, sMSpecWaits;
+static uint32_t sMSpecApartAt;
+enum { SPEC4_LEAD = 45, SPEC4_END_ROOM = 1, SPEC4_END_MENU = 2, SPEC4_END_OVER = 3, SPEC4_END_KICKED = 4, SPEC4_END_CLOSED = 5,
+       SPEC4_END_NOTSAME = 6, SPEC4_END_LOST = 7, SPEC4_END_APART = 8 };
+
+/* For the game: 1 while this copy watches a session of 4 (no player of it). */
+int Port_NetWatching4(void) {
+    return sMSpec && sMode == MESH_MODE;
+}
+/* The fighter whose picture this copy draws full screen in a session of 4 (battle.c, bt3_tagteam.c): the player's own; a
+   spectator's, the one it follows. Drawing only: the game's state never reads it. -1 outside a session of 4. */
+int Port_NetDrawFighter(void) {
+    if (!Port_NetActive() || sMode != MESH_MODE) {
+        return -1;
+    }
+    return sMSpec ? (sMSpecFollow & 3) : sMe;
+}
+void Port_NetSpec4FollowSet(int f) {
+    sMSpecFollow = f & 3;
+}
+/* The spectator's own choice (spec_menu.c): 1 back to the room, 2 back to the online menu (the room left / closed). */
+void Port_NetSpec4Leave(int where) {
+    if (sMSpec) {
+        sMSpecAsk = where == 2 ? 2 : 1;
+    }
+}
+/* How the last spectator's session ended (the room, src/menu/online_lobby.c): SPEC4_END_*; 0 none / not a spectator. */
+int Port_NetSpec4LastEnd(void) {
+    return sMSpecEnd;
+}
+
 /* For the select: the game's slot of the lobby's host, -1 outside a code lobby with its room. */
 int Port_NetLobbyHostSlot(void) {
     return Port_NetMeshCopies() == MESH_MAX && sLobbyLv >= 0 ? sLobbyHost : -1;
@@ -2492,6 +2541,9 @@ int Port_NetLobbyLeaderSlot(void) {
     extern int Relay4_LeaderGameSlot(void);
     if (Port_NetMeshCopies() != MESH_MAX || sLobbyLv < 0) {
         return -1;
+    }
+    if (sMSpec) {
+        return sMSpecLeader; /* (part espect12b) the emitter's word: what the players' copies computed from "start" */
     }
     return sRelay4 ? Relay4_LeaderGameSlot() : sLobbyHost;
 }
@@ -3066,7 +3118,7 @@ void Port_NetSessionClose(void) {
 static int sSelTimeoutMask = -1;
 void Port_NetSelectTimeout(int gameSlots) {
     extern void Relay4_MmSelectTimeout(unsigned gameSlots); /* net_relay4.c */
-    if (Port_NetMeshCopies() != MESH_MAX || gPortResim || sSelTimeoutMask >= 0) {
+    if (Port_NetMeshCopies() != MESH_MAX || gPortResim || sSelTimeoutMask >= 0 || sMSpec) { /* (espect12b: a spectator tells nobody) */
         return;
     }
     sSelTimeoutMask = gameSlots & 15;
@@ -3158,6 +3210,55 @@ static void mesh_leave_send(uint32_t from) {
    allows 40 per 10 s). A closed message the line cannot take yet stays here (pend) and goes a blank later: nothing waits;
    a feed that falls a RING behind the session stops. */
 enum { FEED_BLANKS = 30, FEED_BLANKS_MAX = 240, FEED_BYTES_MAX = 4000 };
+/* (part espect12b) Each message's "c" (net_relay4.c spec_take_c reads it): byte 0 = 1, byte 1 = bit 0 the session's
+   configuration follows (the message of blank 0: what the other copies take from the greetings of the mesh, which a
+   spectator never hears: slot 0's delay, rules and session word, each slot's camera / shake word, the kinds of the slots,
+   the lobby's CPU level, host and leader, this copy's game slot and the meeting point's slot of each fighter, the release
+   and the gameplay fingerprint: 72 bytes), bit 1 this copy's newest sure check value (blank, value: 12 bytes; the spectator
+   compares its own). 86 bytes at most (116 base64 characters of the meeting point's 512). */
+static int mesh_feed_c(uint32_t first, uint8_t *c) {
+    extern int Relay4_CosmSlotOfFighter(int f);
+    int n = 2, k;
+    c[0] = 1;
+    c[1] = 0;
+    if (first == 0) {
+        uint32_t w[16];
+        unsigned long long fp = 0;
+        unsigned inv = 0, kinds = 0;
+        for (k = 0; k < MESH_MAX; k++) {
+            kinds |= (unsigned)(uint8_t)sMKind[k] << (8 * k);
+            inv |= (unsigned)(uint8_t)(int8_t)Relay4_CosmSlotOfFighter(k) << (8 * k);
+        }
+        fprint_mine(&fp);
+        w[0] = 0x31435053u; /* "SPC1" */
+        w[1] = (uint32_t)sDelay;
+        w[2] = sRules;
+        w[3] = sSessCfg;
+        for (k = 0; k < MESH_MAX; k++) {
+            w[4 + k] = sMOpts[k];
+        }
+        w[8] = kinds;
+        w[9] = (uint32_t)sLobbyLv;
+        w[10] = (uint32_t)sLobbyHost;
+        w[11] = (uint32_t)Port_NetLobbyLeaderSlot();
+        w[12] = (uint32_t)sMe;
+        w[13] = inv;
+        w[14] = (uint32_t)sRollMax;
+        w[15] = PORT_RELEASE;
+        memcpy(c + n, w, sizeof(w));
+        n += (int)sizeof(w);
+        memcpy(c + n, &fp, 8);
+        n += 8;
+        c[1] |= 1;
+    }
+    if (sSyncOutTick != 0) {
+        memcpy(c + n, &sSyncOutTick, 4);
+        memcpy(c + n + 4, &sSyncOutValue, 8);
+        n += 12;
+        c[1] |= 2;
+    }
+    return n;
+}
 static void mesh_feed(uint32_t sure) {
     static int gen, pend;
     static uint32_t next, first;
@@ -3180,7 +3281,8 @@ static void mesh_feed(uint32_t sure) {
         pend = 0;
     }
     if (pend) {
-        int r = Relay4_FeedSend(first, count, buf, len);
+        uint8_t c[96];
+        int r = Relay4_FeedSend(first, count, buf, len, c, mesh_feed_c(first, c));
         if (r == 0) {
             if (sure - next >= RING - 64) {
                 Relay4_FeedStop("it fell too far behind the session (the line to the meeting point is too slow)");
@@ -3227,7 +3329,8 @@ static void mesh_feed(uint32_t sure) {
         next++;
         count++;
         if ((count >= FEED_BLANKS && sure - next < FEED_BLANKS) || count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX) {
-            int r = Relay4_FeedSend(first, count, buf, len);
+            uint8_t c[96];
+            int r = Relay4_FeedSend(first, count, buf, len, c, mesh_feed_c(first, c));
             if (r == 0) {
                 pend = 1; /* (the line is busy: this message goes a blank later) */
                 return;
@@ -3288,7 +3391,7 @@ static void mesh_leave_due(uint32_t sure) {
 
 static void mesh_goodbye(void);
 static void mesh_at_exit(void) {
-    if (sMode != MESH_MODE) { /* (part 297: a session of the online menu that has ended already) */
+    if (sMode != MESH_MODE || sMSpec) { /* (part 297: a session of the online menu that has ended already; espect12b: a spectator has no mesh) */
         return;
     }
     mesh_goodbye();
@@ -3353,7 +3456,9 @@ static void mesh_sess_begin(void) {
     }
     sMOpts[sMe] = own_options(); /* (part 288: the same, his camera type and screen shake) */
     if (e != NULL && e[0] != '\0') {
-        snprintf(folder, sizeof(folder), "%s", e);
+        snprintf(folder, sizeof(folder), "%s%s", e, sMSpec ? "_spec" : ""); /* (part espect12b: a spectator's own) */
+    } else if (sMSpec) {
+        snprintf(folder, sizeof(folder), "net_session4_spec");
     } else {
         snprintf(folder, sizeof(folder), "net_session4_%d", sMe);
     }
@@ -4122,11 +4227,16 @@ static void mesh_meet(unsigned tick) {
     fprintf(stderr, "bt3: net4: all 4 at the character select (blank %u), %u ms after connecting\n", tick, (unsigned)(now_ms() - sStartedMs));
 }
 
+static void mesh_spec_tick(unsigned tick); /* (part espect12b, below) */
 /* A blank of a copy of 4: its input out, and on only with all 4 inputs of this blank. */
 static void mesh_tick(unsigned tick) {
     uint64_t t0, last;
     int k;
 
+    if (sMSpec) { /* (part espect12b) a spectator: the feed's inputs, no mesh */
+        mesh_spec_tick(tick);
+        return;
+    }
     if (sMeshSess && !sArrived) { /* (part 277) the session mode's start-up, then the meeting */
         mesh_warp_tick(tick);
         return;
@@ -4177,6 +4287,262 @@ static void mesh_tick(unsigned tick) {
         mesh_trace_note(tick);
         printf("bt3: net4: blank %u digest %016llx gens %016llx\n", tick, sMTr[tick % RING].dig, sMTr[tick % RING].f4);
     }
+}
+
+/* (part espect12b) The spectator's session ends (does not return): why (SPEC4_END_*) kept for the room, the log, then back
+   to the menu as it was (Port_NetSessionEnd tells the meeting point what is needed: "unwatch", or the room left). */
+static void mesh_spec_end(int why, const char *line) {
+    extern void Port_SessionReturn(void); /* gs/state.c */
+    static const char *const kWhy[9] = {"", "back to the room (the spectator's choice)", "back to the online menu (the spectator's choice)",
+                                        "the players' session is over", "the lobby's leader removed this spectator", "the room was closed / the line lost",
+                                        "another game (release or game data) than the players'", "the fight cannot be followed (its feed stopped or has a hole)",
+                                        "this copy's fight came apart from the players'"};
+    sMSpecEnd = why;
+    fprintf(stderr, "bt3: net4: spectator: the end at blank %u: %s%s%s; %u checks against the emitter, %u differed%s; %u blanks run without picture, "
+                    "%u waits for the feed\n", (unsigned)sTick, why >= 1 && why <= 8 ? kWhy[why] : "?", line != NULL ? ": " : "", line != NULL ? line : "",
+            sMSpecCompared, sMSpecDiffered, sMSpecApartAt != 0 ? " (see above)" : "", sMSpecSkipped, sMSpecWaits);
+    gPortExitFade = 1.0f; /* (the room comes in from black, as after a player's session) */
+    gPortExitFadeDir = -1;
+    fflush(NULL);
+    {
+        extern void TeamSel_PortSessionEnds(void);
+        TeamSel_PortSessionEnds();
+    }
+    Port_SessionReturn(); /* (Port_NetSessionEnd, then the menu's state: does not return) */
+    exit(2);
+}
+
+/* (part espect12b) What can end the spectator's session at any blank: its own choice, the leader's removal, the room gone. */
+static void mesh_spec_service(void) {
+    extern int Relay4_SpecGone(void);
+    int a = sMSpecAsk, g;
+    if (a != 0) {
+        sMSpecAsk = 0;
+        mesh_spec_end(a == 2 ? SPEC4_END_MENU : SPEC4_END_ROOM, NULL);
+    }
+    g = Relay4_SpecGone();
+    if (g != 0) {
+        mesh_spec_end(g == 2 ? SPEC4_END_KICKED : SPEC4_END_CLOSED, NULL);
+    }
+}
+
+/* (part espect12b) The spectator's start (mesh_spec_menu_begin): the emitter's configuration of the session first (its
+   first message; 30 s at most), the same game (release, gameplay fingerprint), then the session's start as a copy's,
+   without the mesh. */
+static void mesh_spec_start(void) {
+    Relay4SpecCfg c;
+    unsigned long long fp = 0;
+    uint64_t t0 = SDL_GetTicksNS(), last = 0;
+    uint32_t i;
+    int k;
+
+    fprintf(stderr, "bt3: net4: spectator: the session of the room's fight, from its first blank, without the mesh (the meeting point's feed)\n");
+    for (;;) {
+        int ended, lost;
+        unsigned quiet;
+        uint64_t now = SDL_GetTicksNS();
+        if (Relay4_SpecCfg(&c)) {
+            break;
+        }
+        Relay4_SpecHave(&ended, &lost, &quiet);
+        mesh_spec_service();
+        if (lost || ended || now - t0 > 30000000000ull) {
+            mesh_spec_end(lost ? SPEC4_END_LOST : SPEC4_END_OVER, ended || lost ? "before the session's configuration came" : "the session's configuration did not come in 30 s");
+        }
+        if (now - last > 16000000ull) {
+            last = now;
+            Gs_HoldFrame(); /* (the room's "joining" page stays) */
+        }
+        SDL_Delay(2);
+    }
+    fp_wait();
+    if (c.release != PORT_RELEASE || !fprint_mine(&fp) || fp != c.fp) {
+        char line[200];
+        snprintf(line, sizeof(line), "the players' release %u, gameplay fingerprint %016llx; this copy's %u, %016llx", c.release, c.fp, (unsigned)PORT_RELEASE, fp);
+        mesh_spec_end(SPEC4_END_NOTSAME, line);
+    }
+    sMe = c.me;
+    sMeshSess = 1;
+    mesh_sess_begin(); /* (the session's own save folder, emptied; the select; this player's voice language) */
+    sMode = MESH_MODE;
+    sTick = 0;
+    memset(sMIn, 0, sizeof(sMIn));
+    memset(sMHave, 0, sizeof(sMHave));
+    memset(sMSync, 0, sizeof(sMSync));
+    memset(sMGone, 0, sizeof(sMGone));
+    sLeaveKind = 0;
+    sSelTimeoutMask = -1;
+    memset(sSyncMine, 0, sizeof(sSyncMine));
+    sSyncOutTick = 0;
+    sSyncOutValue = 0;
+    sMeshHeard = sMeshDone = sMeshSessOk = 0xFu;
+    sMeshCfg = 1;
+    sMeshMet = 1; /* (no meeting: the feed is the players' own blanks) */
+    sMQn = 0;
+    sLoss = sLatencyMs = sMeshJitter = 0;
+    sMeshTrace = getenv("BT3_TRACE_NETSEL") != NULL && atoi(getenv("BT3_TRACE_NETSEL")) != 0;
+    sMeshDig = getenv("BT3_TRACE_NETDIG") != NULL && atoi(getenv("BT3_TRACE_NETDIG")) != 0;
+    sScript = NULL;
+    sDelay = (int)c.delay > 30 ? 30 : (int)c.delay;
+    sRules = c.rules;
+    sSessCfg = c.sesscfg;
+    for (k = 0; k < MESH_MAX; k++) {
+        sMOpts[k] = c.opts[k];
+    }
+    SDL_strlcpy(sMKind, c.kinds, sizeof(sMKind));
+    sMAbsent = 0;
+    for (k = 0; k < MESH_MAX; k++) {
+        if (sMKind[k] != 'H') {
+            sMAbsent |= 1u << k;
+        }
+    }
+    sLobbyLv = c.lv;
+    sLobbyHost = c.host;
+    sMSpecLeader = c.leader;
+    sRollMax = 0;
+    sChecked = sLive = 0;
+    sResim = sRollBegun = 0;
+    sMSpecSkip = sMSpecNudge = 0;
+    sMSpecFollow = sMe;
+    for (k = 0; k < MESH_MAX; k++) { /* (the blanks before any input, as the copies: idle; the feed has them too) */
+        for (i = 0; i <= (uint32_t)sDelay; i++) {
+            memcpy(sMIn[k][i], kIdle, PAD);
+        }
+    }
+    Relay4_SpecSession(1); /* (the fighters' places of the meeting point: the emitter's) */
+    {   /* the players' nicks for the HUD and the select, as the copies set them (mesh_start) */
+        extern int Relay4_CosmSlotOfFighter(int f);
+        extern void Bt3HudInfo_SetName(int f, const char *name);
+        static Relay4MenuView nv;
+        Relay4_MenuView(&nv);
+        for (k = 0; k < MESH_MAX; k++) {
+            int m = Relay4_CosmSlotOfFighter(k);
+            const char *n = sMKind[k] == 'H' && m >= 0 && m < 4 ? nv.nick[m] : sMKind[k] == 'C' ? "CPU" : "";
+            Bt3HudInfo_SetName(k, n);
+        }
+    }
+    sStartedMs = now_ms();
+    fprintf(stderr, "bt3: net4: spectator: the session's rules word %08x, slots %s, CPU level %d, input delay %d; the emitter is game slot %d (followed first); "
+                    "the configuration came in %u ms\n", (unsigned)sSessCfg, sMKind, sLobbyLv, sDelay, sMe, (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull));
+}
+
+/* (part espect12b) A blank of the spectator: its 4 inputs from the feed (waiting for them when they have not come), the
+   start-up without picture as the copies', then kept ~SPEC4_LEAD blanks behind the feed's newest. */
+static void mesh_spec_tick(unsigned tick) {
+    uint8_t in[MESH_MAX][PAD];
+    int ended, lost, k;
+    unsigned quiet, have = Relay4_SpecHave(&ended, &lost, &quiet);
+    uint32_t want = sArrived ? (uint32_t)SPEC4_LEAD : 1u;
+
+    mesh_spec_service();
+    if (have <= tick) {
+        uint64_t t0 = SDL_GetTicksNS(), last = 0;
+        if (sArrived) {
+            sMSpecWaits++;
+        }
+        for (;;) {
+            uint64_t now = SDL_GetTicksNS();
+            have = Relay4_SpecHave(&ended, &lost, &quiet);
+            if (have > tick && (ended || have >= tick + want)) {
+                break;
+            }
+            mesh_spec_service();
+            if (ended && have <= tick) {
+                mesh_spec_end(lost ? SPEC4_END_LOST : SPEC4_END_OVER, NULL);
+            }
+            if (quiet > 12000) {
+                mesh_spec_end(SPEC4_END_LOST, "nothing of the feed for 12 s");
+            }
+            if (now - last > 16000000ull) {
+                last = now;
+                Gs_HoldFrame(); /* (the last picture, the window alive) */
+            }
+            SDL_DelayNS(1000000ull);
+            (void)t0;
+        }
+    }
+    if (!Relay4_SpecBlank(tick, in)) {
+        mesh_spec_end(SPEC4_END_LOST, "a blank of the feed is missing");
+    }
+    for (k = 0; k < MESH_MAX; k++) {
+        memcpy(sMIn[k][tick % RING], in[k], PAD);
+        sMHave[k] = tick + 1;
+    }
+    if (sMeshSess && !sArrived) { /* (the session's start-up, as the copies': no picture, not held to real time) */
+        gPortResim = 1;
+        return;
+    }
+    if (tick % SYNC_EVERY == 0) { /* this copy's check value against the emitter's for the same blank (each feed message's) */
+        unsigned long long theirs;
+        sync_note(tick);
+        if (tick != 0 && Relay4_SpecNote(tick, &theirs)) {
+            uint64_t mine = sSyncMine[tick / SYNC_EVERY % SYNC_SLOTS].value;
+            sMSpecCompared++;
+            if (getenv("BT3_TEST_SPEC4_APART") != NULL && tick >= (unsigned)atoi(getenv("BT3_TEST_SPEC4_APART"))) {
+                mine ^= 1; /* (testing: this copy claims another fight) */
+            }
+            if (mine != theirs) {
+                char line[120];
+                sMSpecDiffered++;
+                sMSpecApartAt = tick;
+                snprintf(line, sizeof(line), "blank %u: this copy %016llx, the emitter %016llx", tick, (unsigned long long)mine, theirs);
+                fprintf(stderr, "bt3: net4: spectator: %s\n", line);
+                mesh_spec_end(SPEC4_END_APART, line);
+            }
+        }
+    }
+    if (sMeshDig) { /* (BT3_TRACE_NETDIG: the same line as the copies', to compare) */
+        mesh_trace_note(tick);
+        printf("bt3: net4: blank %u digest %016llx gens %016llx\n", tick, sMTr[tick % RING].dig, sMTr[tick % RING].f4);
+    }
+    if (sMeshTrace) {
+        extern unsigned TeamSel_PortParHash(void);
+        extern int TeamSel_PortParFrame(void);
+        int frame = TeamSel_PortParFrame();
+        if (frame >= 0) {
+            printf("bt3: net4: blank %u selpar frame %d hash %08x\n", tick, frame, TeamSel_PortParHash());
+        }
+    }
+    {   /* the pace: ~SPEC4_LEAD blanks behind the newest; far behind: without picture until back there; a little: one blank in 16 */
+        uint32_t behind = have - tick;
+        if (!sMSpecSkip && behind > (uint32_t)SPEC4_LEAD + 90u) {
+            sMSpecSkip = 1;
+            fprintf(stderr, "bt3: net4: spectator: %u blanks behind the feed at blank %u: catching up without picture\n", behind, tick);
+        } else if (sMSpecSkip && behind <= (uint32_t)SPEC4_LEAD) {
+            sMSpecSkip = 0;
+            fprintf(stderr, "bt3: net4: spectator: caught up at blank %u (%u blanks without picture so far)\n", tick, sMSpecSkipped);
+        }
+        sMSpecNudge = !sMSpecSkip && behind > (uint32_t)SPEC4_LEAD + 24u && tick % 16 == 0;
+        if (sMSpecSkip) {
+            static uint64_t lastHold;
+            uint64_t now = SDL_GetTicksNS();
+            sMSpecSkipped++;
+            if (now - lastHold > 100000000ull) { /* (the window alive while it runs ahead) */
+                lastHold = now;
+                Gs_HoldFrame();
+            }
+        }
+        if (tick % 1800 == 0) {
+            static uint64_t lastNs;
+            static unsigned lastTick, lastSkipped;
+            uint64_t now = SDL_GetTicksNS();
+            if (lastNs != 0 && tick > lastTick) {
+                fprintf(stderr, "bt3: net4: spectator: blank %u, %u blanks behind the feed's newest; %u checks, %u differed; %.0f blanks a second (%u without picture)\n",
+                        tick, behind, sMSpecCompared, sMSpecDiffered, (double)(tick - lastTick) * 1e9 / (double)(now - lastNs), sMSpecSkipped - lastSkipped);
+            }
+            lastNs = now;
+            lastTick = tick;
+            lastSkipped = sMSpecSkipped;
+        }
+    }
+    if (sLeaveKind != 0) { /* the session ends for everybody (the same blank on every copy): this copy too, after the fade */
+        if (sTick < sLeaveAt + EXIT_FADE_BLANKS) {
+            gPortExitFadeDir = 1;
+        } else {
+            mesh_spec_end(SPEC4_END_OVER, "the players leave the session");
+        }
+    }
+    gPortResim = sMSpecSkip || sMSpecNudge;
 }
 
 int Port_NetActive(void) {
@@ -4581,6 +4947,9 @@ static void spec_hold(const char *line) {
 
 /* 1 while a spectator runs blanks without picture and not held to real time, to catch up (plat_stub.c). */
 int Port_NetSpecSkip(void) {
+    if (sMSpec && sMode == MESH_MODE) { /* (part espect12b) the spectator of a session of 4 */
+        return sMSpecSkip || sMSpecNudge;
+    }
     return sMode == 3 && (sSpecSkip || sSpecNudge);
 }
 
@@ -5073,6 +5442,18 @@ int Port_NetMenuSessionAsk(void) {
     return 1;
 }
 
+/* (part espect12b) The room's spectator watches the fight going on (its feed began: net_relay4.c): at the game's next blank
+   the menu's state is kept and the game starts again from its first blank as the players' session, computed from the feed
+   (role 5, mesh_spec_menu_begin). 0 = this program cannot. */
+int Port_NetSpecSessionAsk(void) {
+    if (!Port_SessionCan()) {
+        return 0;
+    }
+    fprintf(stderr, "bt3: net4: the room's spectator watches the fight: the menu is kept, the game starts again as the players' session\n");
+    Port_SessionRequest(5, "", 0);
+    return 1;
+}
+
 static void mesh_menu_begin(void) {
     int k;
     for (k = 0; k < 7; k++) { /* (taken back when the session ends) */
@@ -5116,6 +5497,49 @@ static void mesh_menu_begin(void) {
     sMet = 0;
     sBannerSaid[0] = 0;
     mesh_start();
+}
+
+/* (part espect12b) The online menu's room asks for the spectator's session (role 5): as mesh_menu_begin, without the mesh. */
+static void mesh_spec_menu_begin(void) {
+    int k;
+    for (k = 0; k < 7; k++) {
+        const char *v = (getenv)(kMenuEnv[k]);
+        sMenuEnvSet[k] = v != NULL;
+        snprintf(sMenuEnvWas[k], sizeof(sMenuEnvWas[k]), "%s", v != NULL ? v : "");
+    }
+    put_env("BT3_NET_PEERS", "4");
+    put_env("BT3_NET_SESSION", "1");
+    put_env("BT3_MENU_MODE", NULL);
+    if (sSock >= 0) {
+        closesocket(sSock);
+        sSock = -1;
+    }
+    sMeshCopies = MESH_MAX;
+    sMeshMenu = 1;
+    sMSpec = 1;
+    sSession = 0;
+    sRelay4 = 0;
+    memset(sMSync, 0, sizeof(sMSync));
+    sMeshCompared = sMeshDiffer = sMeshPkts = 0;
+    sMeshApartAt = 0;
+    memset(sMUsed, 0, sizeof(sMUsed));
+    memset(sMChk, 0, sizeof(sMChk));
+    sMRolls = sMRollTicks = sMRollDeepest = sMStalls = sMSlowed = 0;
+    memset(sMRollWhy, 0, sizeof(sMRollWhy));
+    memset(sMTr, 0, sizeof(sMTr));
+    sMTrOut = 0;
+    memset(sMArr, 0, sizeof(sMArr));
+    memset(sMOpts, 0, sizeof(sMOpts));
+    memset(sMGoneWhy, 0, sizeof(sMGoneWhy));
+    sArrived = 0;
+    sGoPending = 0;
+    sMet = 0;
+    sBannerSaid[0] = 0;
+    sMSpecAsk = 0;
+    sMSpecEnd = 0;
+    sMSpecCompared = sMSpecDiffered = sMSpecSkipped = sMSpecWaits = 0;
+    sMSpecApartAt = 0;
+    mesh_spec_start();
 }
 
 /* (part R4) How this copy's player left the menu's last session (1 Find Another Match, 2 Back to Online Menu, 3 Surrender,
@@ -5167,6 +5591,10 @@ void Port_NetSessionBegin(int role, const char *address, int port) {
 
     if (role == 4) { /* (part 297) the online menu's session of 4 */
         mesh_menu_begin();
+        return;
+    }
+    if (role == 5) { /* (part espect12b) the room's spectator of that session */
+        mesh_spec_menu_begin();
         return;
     }
     if (!known) { /* the player's own save folder, as the program was started */
@@ -5371,6 +5799,32 @@ void Port_NetSessionEnd(void) {
         }
     }
     sRivalRegion[0] = '\0';
+    if (sMeshMenu && sMSpec) { /* (part espect12b) the spectator's: the room stays (its line to the meeting point too) */
+        int k;
+        Relay4_SpecSession(0);
+        if (sMSpecEnd == SPEC4_END_MENU) {
+            Relay4_MenuLeave(); /* (back to the online menu: the room left; the leader's "close" closes it, without a notice) */
+        } else if (sMSpecEnd == SPEC4_END_ROOM || sMSpecEnd == SPEC4_END_NOTSAME || sMSpecEnd == SPEC4_END_LOST || sMSpecEnd == SPEC4_END_APART) {
+            Relay4_SpecWatch(0); /* (the fight goes on: this copy stops receiving it) */
+        }
+        sSock = -1;
+        sMode = 0;
+        sMeshSess = 0;
+        sMeshMenu = 0;
+        sMSpec = 0;
+        sMSpecSkip = sMSpecNudge = 0;
+        sMeshCopies = 0;
+        sArrived = 0;
+        sMeshMet = 0;
+        sLeaveKind = 0;
+        sRollMax = 0;
+        sMe = 0;
+        PortChat_Reset();
+        for (k = 0; k < 7; k++) {
+            put_env(kMenuEnv[k], sMenuEnvSet[k] ? sMenuEnvWas[k] : NULL);
+        }
+        return;
+    }
     if (sMeshMenu) { /* (part 297) the online menu's session of 4: closed at the meeting point, everything as before it */
         int k;
         Relay4_MenuSessionEnd(sMe >= 0 && sMe < MESH_MAX ? sMHave[sMe] : 0);

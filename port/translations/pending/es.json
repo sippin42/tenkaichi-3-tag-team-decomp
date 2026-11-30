@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 630,
+  "labels_count": 650,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3156,6 +3156,106 @@
       "original": " {L1} invite a friend.",
       "text": " {L1} invitar a un amigo.",
       "note": "the Lobby's room (part friends)"
+    },
+    "tbo/d57cf38d": {
+      "original": "Back to Online Menu",
+      "text": "Volver al menú online",
+      "note": "the spectator's menu in a fight (part espect12b)"
+    },
+    "tbo/9c02b177": {
+      "original": "Everybody Back to the Lobby",
+      "text": "Todos a la sala",
+      "note": "the watching leader's menu in a fight / the players' pause menu"
+    },
+    "tbo/ab43d664": {
+      "original": "Continue",
+      "text": "Continuar",
+      "note": "the spectator's menu"
+    },
+    "tbo/d720e6b8": {
+      "original": "Your screen only: the fight goes on",
+      "text": "Solo tu pantalla: la pelea sigue",
+      "note": "the spectator's menu header"
+    },
+    "tbo/c56e0440": {
+      "original": "Watching",
+      "text": "Mirando",
+      "note": "the spectator's line at the foot of the screen"
+    },
+    "tbo/3560676e": {
+      "original": "You are watching the players",
+      "text": "Estás mirando a los jugadores",
+      "note": "the spectator's line"
+    },
+    "tbo/c618cabb": {
+      "original": "L1 / R1: CHANGE   START: MENU",
+      "text": "L1 / R1: CAMBIAR   START: MENÚ",
+      "note": "the spectator's line"
+    },
+    "tbo/96dc9d3a": {
+      "original": "TRIANGLE: BACK TO THE LOBBY",
+      "text": "TRIÁNGULO: VOLVER A LA SALA",
+      "note": "the spectator's line"
+    },
+    "tbo/632bcb6e": {
+      "original": "Joining the fight as a spectator...",
+      "text": "Entrando a la pelea como espectador...",
+      "note": "the room's loading page"
+    },
+    "tbo/ebe17539": {
+      "original": "The fight is computed from its start: a moment, then it goes on live.",
+      "text": "La pelea se calcula desde el principio: un momento y después sigue en vivo.",
+      "note": "the room's loading page"
+    },
+    "tbo/a8df36ed": {
+      "original": "Watch the fight",
+      "text": "Mirar la pelea",
+      "note": "the room"
+    },
+    "tbo/1d25ef02": {
+      "original": "Your game is not the same as the players' (another version or other game data): it cannot show their fight.",
+      "text": "Tu juego no es igual al de los jugadores (otra versión u otros datos del juego): no puede mostrar su pelea.",
+      "note": "the room"
+    },
+    "tbo/941dabda": {
+      "original": "The fight could not be shown: its start is not available any more, or the server stopped sending it.",
+      "text": "No se pudo mostrar la pelea: su comienzo ya no está disponible o el servidor dejó de mandarla.",
+      "note": "the room"
+    },
+    "tbo/b60a1d3f": {
+      "original": "Your copy of the fight came apart from the players': watching stopped.",
+      "text": "Tu copia de la pelea se separó de la de los jugadores: dejaste de mirar.",
+      "note": "the room"
+    },
+    "tbo/e7aee91c": {
+      "original": "There is no fight to watch now.",
+      "text": "Ahora no hay ninguna pelea para mirar.",
+      "note": "the room"
+    },
+    "tbo/b8a3140f": {
+      "original": "The fight was sent a moment ago: try again in a few seconds.",
+      "text": "La pelea se mandó hace un momento: probá de nuevo en unos segundos.",
+      "note": "the room"
+    },
+    "tbo/1b19f8f9": {
+      "original": "This build of the game cannot show an online fight.",
+      "text": "Esta versión del juego no puede mostrar una pelea online.",
+      "note": "the room"
+    },
+    "tbo/2611763e": {
+      "original": "The players are fighting: watch their fight (you cannot send messages).",
+      "text": "Los jugadores están peleando: mirá su pelea (no podés mandar mensajes).",
+      "note": "the room"
+    },
+    "tbo/b24127bf": {
+      "original": "The players are fighting. {UD}{LR} choose. {X} Watch the fight. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave.",
+      "text": "Los jugadores están peleando. {UD}{LR} elegir. {X} Mirar la pelea. {O} una persona: sacarla o banearla (un jugador: la pelea termina). {L2} copiar el código. {T} salir.",
+      "note": "the room's help, the watching leader"
+    },
+    "tbo/48a117b4": {
+      "original": "The players are fighting: {X} watch their fight. {S} the lobby's rules. {L2} copy the code. {T} leave.",
+      "text": "Los jugadores están peleando: {X} mirar su pelea. {S} las reglas de la sala. {L2} copiar el código. {T} salir.",
+      "note": "the room's help, a spectator"
     }
   }
 }
