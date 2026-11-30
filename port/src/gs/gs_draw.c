@@ -566,14 +566,14 @@ static GsTex tbo_card_texture(uint32_t id) {
 }
 
 /* (part menus12; the owner: the shop's background and cards "a otros 2 colores que peguen entre si") the shop's two
-   colours, read once: BT3_SHOP_LOOK 1 (the default) navy behind steel blue cards (the Lobby's blues), 2 deep plum behind
-   violet cards, 0 the teal of the other pages. which 0: the background, 1: the cards' colour (their grey's 144). */
+   colours, read once: BT3_SHOP_LOOK 1 navy behind steel blue cards (the Lobby's blues), 2 deep plum behind
+   violet cards (the default, the owner's choice 2026-11-30), 0 the teal of the other pages. which 0: the background, 1: the cards' colour (their grey's 144). */
 static const uint32_t *Tbo_ShopLook(int which) {
     static const uint32_t kLook[3][2][3] = {{{27, 86, 92}, {40, 104, 112}}, {{18, 32, 70}, {50, 84, 146}}, {{44, 20, 66}, {94, 60, 138}}};
     static int look = -1;
     if (look < 0) {
         const char *e = getenv("BT3_SHOP_LOOK");
-        look = e != NULL && e[0] >= '0' && e[0] <= '2' && e[1] == 0 ? e[0] - '0' : 1;
+        look = e != NULL && e[0] >= '0' && e[0] <= '2' && e[1] == 0 ? e[0] - '0' : 2; /* (the owner chose 2, plum + violet) */
     }
     return kLook[look][which != 0];
 }

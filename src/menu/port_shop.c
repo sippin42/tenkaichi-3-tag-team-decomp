@@ -161,6 +161,35 @@ static f32 Psh_Price(f32 x, f32 mid, s32 v, f32 scale, s32 style) {
     return 14.0f + Ps_TextWidth(t, scale);
 }
 
+/* (part menus12; the owner: "limitar el maximo del nombre que se muestra sino queda muy apretado los nombres largos") a
+   server's name cut to fit `width` at `scale` with "..." (whole letters: a 2- or 3-byte UTF-8 letter goes out whole),
+   never squeezed */
+static void Psh_Fit(char *t, f32 scale, f32 width) {
+    s32 n = Ps_Len(t); /* (t holds 80 or more: n + 3 always fits) */
+    if (Ps_TextWidth(t, scale) <= width) {
+        return;
+    }
+    n = n > 72 ? 72 : n;
+    while (n > 0) {
+        n--;
+        while (n > 0 && ((u8)t[n] & 0xC0) == 0x80) { /* (back to the start of a letter) */
+            n--;
+        }
+        while (n > 0 && t[n - 1] == ' ') {
+            n--;
+        }
+        t[n] = 0;
+        t[n] = (char)46;
+        t[n + 1] = (char)46;
+        t[n + 2] = (char)46;
+        t[n + 3] = 0;
+        if (Ps_TextWidth(t, scale) <= width) {
+            return;
+        }
+        t[n] = 0;
+    }
+}
+
 /* ---------------------------------------------------------------------------------------------------- Shop */
 static void Psh_Tabs(f32 x0, f32 x1, f32 y, s32 tab, s32 tabs) {
     f32 w = (x1 - x0 + 8.0f) / (f32)tabs;
@@ -280,6 +309,7 @@ static void Psh_DrawShop(const PortShopView *v) {
         PortOm_Pill(cx + 5.0f, cx + cw - 5.0f, yName, 8.5f, on, 0x80);
         Ps_Align(1);
         Ps_CopyRaw(t, th.name, 80);
+        Psh_Fit(t, 0.46f, cw - 20.0f); /* (part menus12: long names cut with "...", not squeezed) */
         Ps_TextEx(cx + cw * 0.5f, Ps_TextTop(yName, 0.46f), t, 0.46f, cw - 14.0f, Ps_Rgba(0xFF, 0xFF, 0xFF, 0x80),
                   Ps_Rgba(0xE4, 0xD8, 0xFF, 0x80), Ps_Rgba(0x40, 0x14, 0x64, 0x80)); /* (a server's name: never looked up) */
         if (items >= 0) { /* (a bundle has no quality: how many items it has) */
@@ -752,6 +782,7 @@ static void Psh_DrawBundlePop(void) {
             continue;
         }
         Ps_CopyRaw(t, it.name, 96);
+        Psh_Fit(t, 0.48f, 150.0f); /* (part menus12) */
         Ps_TextEx(88.0f, Ps_TextTop(y, 0.48f), t, 0.48f, 150.0f, Ps_Rgba(0xFF, 0xFF, 0xFF, 0x80), Ps_Rgba(0xE4, 0xD8, 0xFF, 0x80),
                   Ps_Rgba(0x40, 0x14, 0x64, 0x80));
         if (it.type == PSHOP_SKIN) {

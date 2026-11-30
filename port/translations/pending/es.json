@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 682,
+  "labels_count": 734,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3416,6 +3416,266 @@
       "original": "Every copy of the game checks the result, and results may be reviewed by hand: abuse can remove points.",
       "text": "Cada copia del juego comprueba el resultado y los resultados se pueden revisar a mano: los abusos pueden quitar puntos.",
       "note": "ranked Rules, page 7, paragraph 4"
+    },
+    "tbo/d720e6b8": {
+      "original": "Your screen only: the fight goes on",
+      "text": "Solo tu pantalla: la pelea sigue",
+      "note": "the online pause menu (port/src/spec_menu.c): its header"
+    },
+    "tbo/ab43d664": {
+      "original": "Continue",
+      "text": "Continuar",
+      "note": "the online pause menu (spectator): a row"
+    },
+    "tbo/3c612e52": {
+      "original": "View: ",
+      "text": "Vista: ",
+      "note": "the online pause menu (spectator): before the view's name (keep the space at the end)"
+    },
+    "tbo/b3a43630": {
+      "original": "Yes",
+      "text": "Sí",
+      "note": "the online pause menu: a confirmation's answer"
+    },
+    "tbo/5321e9e6": {
+      "original": "Continue Battle",
+      "text": "Seguir peleando",
+      "note": "the online pause menu: a row"
+    },
+    "tbo/416c7ed7": {
+      "original": "View Skill List",
+      "text": "Ver lista de habilidades",
+      "note": "the online pause menu: a row"
+    },
+    "tbo/efe12ecd": {
+      "original": "Surrender",
+      "text": "Rendirse",
+      "note": "the online pause menu: a row"
+    },
+    "tbo/6ccc15fb": {
+      "original": "Surrender this match?",
+      "text": "¿Rendirte en esta pelea?",
+      "note": "the online pause menu: the confirmation"
+    },
+    "tbo/3c19a2c6": {
+      "original": "Everybody to Character Select",
+      "text": "Todos a la selección de personajes",
+      "note": "the online pause menu of a lobby's leader: a row (part randsel)"
+    },
+    "tbo/9c02b177": {
+      "original": "Everybody Back to the Lobby",
+      "text": "Todos de vuelta a la sala",
+      "note": "the online pause menu of a lobby's leader: a row (part randsel)"
+    },
+    "tbo/a72d6544": {
+      "original": "of the season",
+      "text": "de la temporada",
+      "note": "the online menu's Profile: '#12 of the season'"
+    },
+    "tbo/f668a45e": {
+      "original": "not in the ranking yet",
+      "text": "todavía sin clasificación",
+      "note": "the online menu's Profile: after the points"
+    },
+    "tbo/a37bcccd": {
+      "original": "Ranked fights",
+      "text": "Peleas clasif.",
+      "note": "the online menu's Profile: a number's label (short)"
+    },
+    "tbo/81411f3e": {
+      "original": "Wins",
+      "text": "Victorias",
+      "note": "the online menu's Profile: a number's label"
+    },
+    "tbo/81e73a07": {
+      "original": "Perfects",
+      "text": "Perfectas",
+      "note": "the online menu's Profile: a number's label (wins without damage)"
+    },
+    "tbo/ce933ed9": {
+      "original": "Revives",
+      "text": "Revividas",
+      "note": "the online menu's Profile: a number's label (revives done)"
+    },
+    "tbo/5ba1869a": {
+      "original": "2 vs 1 wins",
+      "text": "Gan. 2 vs 1",
+      "note": "the online menu's Profile: a number's label (short)"
+    },
+    "tbo/544dd7af": {
+      "original": "Last ranked fights",
+      "text": "Últimas peleas clasificatorias",
+      "note": "the online menu's Profile"
+    },
+    "tbo/786bc275": {
+      "original": "None yet.",
+      "text": "Todavía ninguna.",
+      "note": "the online menu's Profile: no ranked fight"
+    },
+    "tbo/4e327eb9": {
+      "original": "WIN",
+      "text": "VICTORIA",
+      "note": "the online menu's Profile: a fight's result"
+    },
+    "tbo/252613da": {
+      "original": "LOSS",
+      "text": "DERROTA",
+      "note": "the online menu's Profile: a fight's result"
+    },
+    "tbo/8dc1d607": {
+      "original": "NO RESULT",
+      "text": "SIN RESULTADO",
+      "note": "the online menu's Profile: a fight's result"
+    },
+    "tbo/0c4afe69": {
+      "original": "with",
+      "text": "con",
+      "note": "the online menu's Profile: 'with <partner> vs <rival> & <rival>'"
+    },
+    "tbo/5649e4ce": {
+      "original": "vs",
+      "text": "contra",
+      "note": "the online menu's Profile: 'with <partner> vs <rival> & <rival>'"
+    },
+    "tbo/e9617fdb": {
+      "original": "Could not load your numbers. Try again later.",
+      "text": "No se pudieron cargar tus números. Probá más tarde.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/746afb7e": {
+      "original": "Loading your numbers...",
+      "text": "Cargando tus números...",
+      "note": "the online menu's Profile"
+    },
+    "tbo/bd9111c4": {
+      "original": "Favourite",
+      "text": "Favorito",
+      "note": "the online menu's Profile: a row"
+    },
+    "tbo/fdb71872": {
+      "original": "Favourite map",
+      "text": "Mapa favorito",
+      "note": "the online menu's Profile: a row"
+    },
+    "tbo/917e9cbc": {
+      "original": "Change nick",
+      "text": "Cambiar nick",
+      "note": "the online menu's Profile: a row"
+    },
+    "tbo/9bf48ffd": {
+      "original": "Save profile",
+      "text": "Guardar perfil",
+      "note": "the online menu's Profile: a row"
+    },
+    "tbo/ae42dcac": {
+      "original": "damaged",
+      "text": "dañado",
+      "note": "the online menu's Profile: the costume's battle-damaged version"
+    },
+    "tbo/e2078623": {
+      "original": "* Not saved",
+      "text": "* Sin guardar",
+      "note": "the online menu's Profile: Save profile's value"
+    },
+    "tbo/95c4997d": {
+      "original": "Your profile was saved.",
+      "text": "Tu perfil se guardó.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/93f400a0": {
+      "original": "That nick is taken: choose another one.",
+      "text": "Ese nick ya está en uso: elegí otro.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/08a7820a": {
+      "original": "That nick is not allowed: choose another one.",
+      "text": "Ese nick no está permitido: elegí otro.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/8488d6ab": {
+      "original": "Too many changes: wait a moment and try again.",
+      "text": "Demasiados cambios: esperá un momento y probá de nuevo.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/f3d07310": {
+      "original": "Your session is not valid any more. Sign in again.",
+      "text": "Tu sesión ya no es válida. Iniciá sesión de nuevo.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/907edd2d": {
+      "original": "The online service could not save it. Try again.",
+      "text": "El servicio online no pudo guardarlo. Probá de nuevo.",
+      "note": "the online menu's Profile"
+    },
+    "tbo/fb7d4fa3": {
+      "original": "Save the changes?",
+      "text": "¿Guardar los cambios?",
+      "note": "the online menu's Profile: the leave window's title"
+    },
+    "tbo/43e76ea5": {
+      "original": "You changed your profile and did not save it. Save it, or discard the changes: they go back to the saved ones.",
+      "text": "Cambiaste tu perfil y no lo guardaste. Guardalo o descartá los cambios: vuelven a los guardados.",
+      "note": "the online menu's Profile: the leave window"
+    },
+    "tbo/1e706c21": {
+      "original": "Discard",
+      "text": "Descartar",
+      "note": "the online menu's Profile: the leave window's button"
+    },
+    "tbo/d233d38c": {
+      "original": "Keep editing",
+      "text": "Seguir editando",
+      "note": "the online menu's Profile: the leave window's button"
+    },
+    "tbo/09f5b3a7": {
+      "original": "Your new nick",
+      "text": "Tu nick nuevo",
+      "note": "the online menu's Profile: the keyboard's heading"
+    },
+    "tbo/4abf1592": {
+      "original": "Your favourite character: its picture is your profile's picture and it is your model in the online menu. It counts only online. {LR} change.",
+      "text": "Tu personaje favorito: su imagen es la foto de tu perfil y es tu modelo en el menú online. Solo cuenta en el online. {LR} cambiar.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/9be26cf6": {
+      "original": "Your favourite's costume. {LR} change. {S} its battle-damaged version.",
+      "text": "El traje de tu favorito. {LR} cambiar. {S} su versión dañada.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/4dcaa4bd": {
+      "original": "Your favourite map: the online menu's background and your first choice in the map vote. {LR} change.",
+      "text": "Tu mapa favorito: el fondo del menú online y tu primera opción en la votación de mapa. {LR} cambiar.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/f8059dc7": {
+      "original": "Change your nick any time: 3 to 16 letters, numbers, _ and -. It must be free. {X} type it.",
+      "text": "Cambiá tu nick cuando quieras: de 3 a 16 letras, números, _ y -. Tiene que estar libre. {X} escribirlo.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/093b340a": {
+      "original": "{X} saves your favourite, costume, map and nick on BTLeague. {T} back (asks if something is not saved).",
+      "text": "{X} guarda tu favorito, traje, mapa y nick en BTLeague. {T} volver (pregunta si algo no está guardado).",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/1c22ae26": {
+      "original": "{X} sign out (to change the account).",
+      "text": "{X} cerrar sesión (para cambiar de cuenta).",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/646b6061": {
+      "original": "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} done (then Save profile). {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter done, Esc back, Ctrl+V paste.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} listo (después Guardar perfil). {T} volver. De 3 a 16: letras, números, _ y -. O escribí con el teclado de la PC: Enter listo, Esc volver, Ctrl+V pegar.",
+      "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/57ee51ec": {
+      "original": "Your profile: your numbers and last ranked fights, your favourite character (and its costume), your favourite map, your nick. Sign out to change the account.",
+      "text": "Tu perfil: tus números y últimas peleas clasificatorias, tu personaje favorito (y su traje), tu mapa favorito, tu nick. Cerrá sesión para cambiar de cuenta.",
+      "note": "the online menu's lower box: Profile's row"
+    },
+    "tbo/e268aa04": {
+      "original": "- Powers with timing -1 now have timing 0.",
+      "text": "- Los poderes con timing -1 ahora tienen timing 0.",
+      "note": "ranked Rules, page 3, paragraph 0 (keep the word timing)"
     }
   }
 }

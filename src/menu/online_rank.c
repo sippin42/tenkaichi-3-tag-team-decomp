@@ -284,6 +284,7 @@ static void OmRk_RulesText(s32 pg, char *title, char *body) {
         break;
     case 2:
         Ps_Copy(title, "WHAT NEW MECHANICS DOES", 60);
+        OmRk_Para(body, "- Powers with timing -1 now have timing 0."); /* (the owner, 2026-11-30: the line stays; only "timing" is not explained here) */
         OmRk_Para(body, "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Counter Z still works).");
         OmRk_Para(body, "- Counter Z works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.");
         OmRk_Para(body, "- No stun when you move up or down with R1 / R2 right after being hit.");

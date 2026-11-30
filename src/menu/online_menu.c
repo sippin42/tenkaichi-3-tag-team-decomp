@@ -375,19 +375,24 @@ static void Om_Panel9(f32 x0, f32 y0, f32 x1, f32 y1, s32 a) {
    que estar completas a la derecha") The picture's right end reaches texel ~348 (its dark outline's arc; measured on the
    picture drawn 1:1): the right piece took 328..346 and cut the middle of that arc off, leaving two little ticks of
    outline above and below. Now the right piece is 328..352 and the left one 0..20 (the picture is empty around its art),
-   each as wide on the screen as its texels, in every page that draws this pill (the Lobby's tinted ones too). */
+   each as wide on the screen as its texels, in every page that draws this pill (the Lobby's tinted ones too).
+   (part menus12, the owner's second look: "la barra abajo tiene como un corte recto raro ... hacerlo como se ve la parte
+   de arriba") The same at the bottom: the light outer rim goes below texel 38 and was cut straight there. Now texels
+   1..41 (the art and the empty texels around it), the drawn height grown in the same proportion around y, so the
+   texels keep their size and the bar its place. */
 static void Om_Pill(f32 x0, f32 x1, f32 y, f32 half, s32 sel, s32 a) {
     f32 cap = half * 1.05f * 0.857f;
     f32 capL = cap * 20.0f / 18.0f, capR = cap * 24.0f / 18.0f;
+    f32 y0 = y - half * 40.0f / 36.0f, y1 = y + half * 40.0f / 36.0f;
     if (sOmTrBars == NULL) {
         return;
     }
     if (x1 - x0 < capL + capR + 2.0f) {
         x1 = x0 + capL + capR + 2.0f;
     }
-    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0), y - half, Ps_X(x0 + capL), y + half, 0, 2, 20, 38, a);
-    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0 + capL), y - half, Ps_X(x1 - capR), y + half, 20, 2, 328, 38, a);
-    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x1 - capR), y - half, Ps_X(x1), y + half, 328, 2, 352, 38, a);
+    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0), y0, Ps_X(x0 + capL), y1, 0, 1, 20, 41, a);
+    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x0 + capL), y0, Ps_X(x1 - capR), y1, 20, 1, 328, 41, a);
+    Om_TexA(sOmTrBars, sel ? 11 : 8, Ps_X(x1 - capR), y0, Ps_X(x1), y1, 328, 1, 352, 41, a);
 }
 
 /* A row's text in the Menu font with the disc's labels' look (kind 3; 4 the gold of the cursor); style 4 = grey (locked).
