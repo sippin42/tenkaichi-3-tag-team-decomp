@@ -991,8 +991,13 @@ static int SDLCALL hub_thread(void *arg) {
             fatal = 1;
             break;
         }
-        SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"}}", tok,
-                     version, (Uint64)fp);
+        {   /* (part espect12: the contract "pc", gs/net_relay4.c) */
+            extern int Port_PcId(char out[33]);
+            char pcid[33];
+            Port_PcId(pcid);
+            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"}}", tok,
+                         pcid, version, (Uint64)fp);
+        }
         Port_Login_Wipe(tok, sizeof(tok));
         connects++;
         h_lock();

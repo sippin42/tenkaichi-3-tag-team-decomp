@@ -79,6 +79,31 @@ int Relay4_WsCloseCode(void *w);
 void Relay4_WsClose(void *w);
 void Relay4_GameVersion(char *out, size_t size);
 const char *Relay4_DefaultUrl(void); /* the owner's meeting point (BT3_RELAY_URL unset) */
+/* (part espect12, contract "pc") this copy's random id (32 hex, <BT3_SAVES or saves>/tagteam_pc.txt), for the hellos */
+int Port_PcId(char out[33]);
+/* (part espect12) for gs/net.c each blank of a session: 2 removed by the leader, 1 the leader ended the fight, 0 */
+int Relay4_SessionOrder(void);
+int Relay4_LeaderGameSlot(void);
+/* (part espect12) the spectators' feed: on (the session's number) / one message (never waited for) */
+int Relay4_FeedOn(void);
+int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen); /* 1 queued, 0 busy (again later), -1 off */
+void Relay4_FeedStop(const char *why);
+/* (part espect12b) the spectator's side of the feed (net_relay4.c "THE SPECTATOR'S SIDE OF THE FEED"): what the emitter's
+   first message says of the session (the values the other copies take from the greetings), the inputs by blank, the
+   emitter's check values, watch / unwatch. */
+typedef struct {
+    unsigned delay, rules, sesscfg, opts[4];
+    char kinds[5];
+    int lv, host, leader, me, inv[4], rollMax;
+    unsigned release;
+    unsigned long long fp;
+} Relay4SpecCfg;
+int Relay4_SpecGen(void);
+int Relay4_SpecCfg(Relay4SpecCfg *c);
+unsigned Relay4_SpecHave(int *ended, int *lost, unsigned *quietMs);
+int Relay4_SpecBlank(unsigned b, unsigned char out[4][18]);
+int Relay4_SpecNote(unsigned tick, unsigned long long *v);
+void Relay4_SpecSession(int on);
 
 #include "net_relay4_menu.h"
 

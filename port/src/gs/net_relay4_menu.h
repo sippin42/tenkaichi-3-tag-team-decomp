@@ -38,7 +38,22 @@ typedef struct { /* (no pointers: the game's code reads it) */
     int roomWatchAt;   /* (part randsel) the spectator's place (4..7) the watching leader is shown in, -1 none */
     unsigned roomRules;
     char roomFree[8], roomTeams[8];
+    int lead;          /* (part espect12) the leader's place 0..7 (4..7: he watches from there) */
+    char rank[8];      /* (part espect12) each place's ranked rank letter (Z S A B C D), 0 none (guest, CPU, not ranked yet) */
 } Relay4MenuView;
+/* (part espect12) The leader removes (ban 0) / bans (ban 1) the person at place `slot` (also while the players fight). */
+int Relay4_MenuKick(int slot, int ban);
+/* (part espect12) The watching leader's "Everybody back to the room": the players' fight ends. */
+int Relay4_MenuToLobby(void);
+/* (part espect12b) The room's spectator: "watch" (1, the fight going on, its history first) / "unwatch" (0). 1 = sent. */
+int Relay4_SpecWatch(int on);
+/* (part espect12b) 1 while this copy follows a fight's feed (*gen its number); *none: nothing to watch (said once);
+   *waitMs: the meeting point asks to try again after that long (said once). */
+int Relay4_SpecRoom(int *gen, int *none, int *waitMs);
+/* (part espect12) 1 removed / 2 banned by the lobby's leader (taken once), else 0. */
+int Relay4_MenuKickedTake(void);
+/* (part espect12) The fight ended by the leader from the room: 1 he removed a fighter, 2 everybody back (taken once). */
+int Relay4_MenuLeaderEndedTake(void);
 /* Opens a lobby: create (1) or join `code` (0). 1 opened (Relay4_MenuView follows it), 0 busy (the last one is still
    closing: ask again in a moment), -1 refused (the view says why). The token is the player's own sign-in (or a test
    copy's BT3_TT_TOKEN); the meeting point BT3_RELAY_URL or the default. */

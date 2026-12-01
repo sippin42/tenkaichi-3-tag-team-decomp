@@ -677,6 +677,7 @@ extern int Port_NetLobbySession(void); /* gs/net.c (part lobbyfull): a code lobb
    the session nothing of this runs: the local test (BT3_SEL_PAR alone) is part 189's. */
 extern int Port_NetMeshCopies(void), Port_NetMe(void); /* port/src/gs/net.c */
 extern int Port_NetSlotKind(int g), Port_NetLobbyHostSlot(void); /* (part lobbyfull) gs/net.c: a code lobby's CPU / empty places */
+extern int Port_NetLobbyLeaderSlot(void); /* (part espect12) gs/net.c: the leader's game slot, -1 when he watches */
 static s32 sTsParDrv = -1; /* (part lobbyfull) the slot the host's pad drives this frame (TeamSel_PortParInput) */
 /* (part randsel; the owner: "no veo la barra de selector como lider para poder elegir los personajes de las CPU") The slot whose
    selector THIS copy shows (its roster, Select Color, END, cursor, sounds): my own, except the lobby host while his pad drives a
@@ -3593,7 +3594,8 @@ static void TeamSel_PortParSlot(s32 q) {
                 sTsPar.vdir[q] = 1;
                 Snd_PlaySe(2, 1);
             }
-        } else if ((prs & 0x400) && sTsPar.net && q == Port_NetLobbyHostSlot() && Port_NetLobbySession() && sTsPar.hostBack == 0) {
+        } else if ((prs & 0x400) && sTsPar.net && q == Port_NetLobbyLeaderSlot() && q >= 0 && Port_NetLobbySession() && sTsPar.hostBack == 0) {
+            /* (part espect12) the LEADER's own grid only: with the leader watching nobody's Triangle takes everybody back */
             /* (part randsel; the owner: "en lobbies el lider deberia en la seleccion de personajes volver hacia atras, devolviendo
                a todos a la lobby denuevo") Triangle on the HOST's own grid (nothing of his left to undo): every copy fades out
                (the same frame: this press is the network's, game state) and TS_PAR_HOSTBACK frames later leaves the session,
@@ -5388,7 +5390,7 @@ s32 TeamSel_Run(s32 section) {
             extern void Port_NetSessionLeaveLobby(void), Port_NetSessionClose(void);
             if (sTsPar.hostBack != 0) {
                 extern void Port_NetLobbyAskNote(int slot, int what);
-                Port_NetLobbyAskNote(Port_NetLobbyHostSlot(), 3); /* (who: noted on a frame run for real) */
+                Port_NetLobbyAskNote(Port_NetLobbyLeaderSlot(), 3); /* (who: noted on a frame run for real) */
                 Port_NetSessionLeaveLobby();
             }
             if (sTsClk.closing) {

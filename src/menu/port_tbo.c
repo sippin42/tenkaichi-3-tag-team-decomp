@@ -4276,7 +4276,51 @@ static void Tb_SpecLine(void) {
 
 /* Every frame of every screen (sys/gfx.c, Gfx_EndFrame): nothing of the game's touched unless this copy watches a
    match (and shows the line). */
+/* (part espect12b) The spectator of a session of 4 (gs/net.c Port_NetWatching4): his line at the foot of the screen, who the
+   picture follows and his buttons (port/src/spec_menu.c spec4_frame). */
+extern int Port_NetDrawFighter(void);
+extern char *Bt3HudInfo_Name(int f);
+extern int Port_NetWatching4(void);
+extern s32 BtlSeq_IsFighting(void);
+extern s32 PortNetEnd_On(void);
+extern s32 BtlMenu_PortLive(void);
+static char sTb4Line[160] PORT_HOST;
+static void Tb_Spec4Line(void) {
+    s32 fight = BtlMenu_PortLive() && BtlSeq_IsFighting() && !PortNetEnd_On();
+    f32 y = 396.0f;
+    char *n;
+    Ps_Panel(TBO_KIT_DIALOG, 120.0f, y, 392.0f, y + 40.0f, 0x60);
+    Ps_Align(1);
+    if (fight) {
+        n = Bt3HudInfo_Name(Port_NetDrawFighter());
+        Ps_Copy(sTb4Line, "Watching", 160);
+        Ps_Cat(sTb4Line, ": ", 160);
+        if (n != NULL && n[0] != 0) {
+            Ps_Cat(sTb4Line, n, 160);
+        }
+        Ps_Text(256.0f, y + 3.0f, sTb4Line, 0.5f, 250.0f, 1);
+        Ps_Copy(sTb4Line, "L1 / R1: CHANGE   START: MENU", 160);
+    } else {
+        Ps_Copy(sTb4Line, "You are watching the players", 160);
+        Ps_Text(256.0f, y + 3.0f, sTb4Line, 0.5f, 250.0f, 1);
+        Ps_Copy(sTb4Line, "TRIANGLE: BACK TO THE LOBBY", 160);
+    }
+    Ps_Text(256.0f, y + 22.0f, sTb4Line, 0.42f, 250.0f, 0);
+    Ps_Align(0);
+}
+
 void PortTbo_SpecDraw(s32 vsyncs) {
+    {
+        if (Port_NetWatching4()) { /* (part espect12b) a spectator: no end menu or partner sign of "his" (the emitter's) */
+            if (!PortSpecMenu_Frame(vsyncs) && Port_SpecLineShown()) {
+                Ps_PageSet();
+                Ps_SetShift(0.0f);
+                Ps_Align(0);
+                Tb_Spec4Line();
+            }
+            return;
+        }
+    }
     {
         extern void PortNetEnd_Draw(void); /* (part 237) src/menu/port_netend.c: the session of 4's end menu, this player's */
         PortNetEnd_Draw();

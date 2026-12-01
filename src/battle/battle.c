@@ -554,7 +554,24 @@ void Battle_Loop(void) {
         }
 #endif
 #ifdef PORT
-        if (Bt3Trainer_LeadFast()) {
+        if (({ extern int Port_NetSpec4Ahead(void); Port_NetSpec4Ahead(); })) {
+            /* (part espect12b, the owner's choice: a spectator who joins a fight already begun gets there faster) the
+               spectator of a session of 4 running ahead without picture (gs/net.c) skips the scene's preparation (stage,
+               effects, fighters, HUD: none of it is shown, and it drew from the drawing's own generators, part 221, never the
+               fight's); the HUD's gauges are only updated (hud_a.c Hud_PortAheadTick), so they are where the fight is when
+               the picture comes back (no damage trail played at once). Measured: the fight's blanks, their digest and the
+               game's three generators the same as the 4 players' copies. Nothing here runs on a player's copy. */
+            extern void Hud_PortAheadTick(void);
+            extern void EftVram_Reset(void);
+            Hud_PortAheadTick();
+            /* (part espect12g, the owner's "hit effects gone, then blocks of colour" after a late entry) the effects still
+               queue their textures every blank (eft_u_b.c EftPtcl_UploadTexture, in their update); the frame's rewind of
+               that queue ran only in the skipped scene drawing (btl_scene.c BtlScene_Draw), so its cursors grew past the
+               effects' VRAM during the catch-up -- the bug of part 111 -- and the first pictures drew effects with TEX0s
+               into the stage's and fighters' textures. The rewind runs here too; nothing is uploaded (nothing is shown). */
+            EftVram_Reset();
+            Font_FlushAll();
+        } else if (Bt3Trainer_LeadFast()) {
             /* (part 250) a clip's hidden lead-in after its first (frozen) picture: none of its pictures is ever shown, so
                the game's drawing is not even prepared (about half of each hidden tick's time); the fight's steps are all
                computed as always, checked tick by tick against the clip (BT3_TRAINER_POSLOG: "lead-in: N of N ticks equal") */
@@ -568,7 +585,7 @@ void Battle_Loop(void) {
         } else if (Port_NetOwnFighter() >= 0 && Bt3TagTeam_Enabled() && Bt3TagTeam_FighterCount() == 4 && Battle_IsSplitScreen() && draw) {
             /* (part 221) a session of 4 copies: this player's own view alone, full screen, the same way (drawing only;
                the fight keeps its four views on every copy: gs/net.c Port_NetView) */
-            BtlCam_PortViewerDraw(Port_NetOwnFighter());
+            { extern int Port_NetDrawFighter(void); BtlCam_PortViewerDraw(Port_NetDrawFighter()); } /* (part espect12b: a spectator's followed fighter) */
         } else
 #endif
         if (Battle_IsSplitScreen() && draw) {

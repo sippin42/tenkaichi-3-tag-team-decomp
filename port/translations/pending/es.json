@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 614,
+  "labels_count": 667,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -2807,6 +2807,86 @@
       "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part randsel, spectators 1b)"
     },
+    "tbo/310798d8": {
+      "original": "Remove from the lobby",
+      "text": "Sacar de la sala",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/bfbc51a6": {
+      "original": "Ban",
+      "text": "Banear",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/25e9ceff": {
+      "original": ": banned, he cannot come back to this lobby while it exists (his account, his PC and his connection).",
+      "text": ": baneado, no puede volver a esta sala mientras exista (su cuenta, su PC y su conexión).",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/1c582bc3": {
+      "original": ": removed, he may join again with the lobby's code.",
+      "text": ": expulsado, puede volver a entrar con el código de la sala.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/0b912b33": {
+      "original": ": remove him from the lobby, or ban him?",
+      "text": ": ¿expulsarlo de la sala o banearlo?",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/61ba3933": {
+      "original": "No free place there: pick yourself with L1, then L1 on a person to swap places with him.",
+      "text": "No hay lugar libre ahí: elegite con L1 y después L1 sobre una persona para intercambiar lugares con ella.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/e8798f7d": {
+      "original": "The leader of that lobby banned you: you cannot join it while it exists.",
+      "text": "El líder de esa sala te baneó: no podés entrar mientras exista.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/ea817524": {
+      "original": "Banned from the lobby",
+      "text": "Baneado de la sala",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/8becd50a": {
+      "original": "Removed from the lobby",
+      "text": "Expulsado de la sala",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/d9c3f211": {
+      "original": "The lobby's leader banned you: you cannot join that lobby again while it exists.",
+      "text": "El líder de la sala te baneó: no podés volver a entrar a esa sala mientras exista.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/125bbc3a": {
+      "original": "The lobby's leader removed you from the lobby. You can join it again with its code.",
+      "text": "El líder de la sala te expulsó. Podés volver a entrar con su código.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/4cef0f2d": {
+      "original": "The leader removed a player of the fight: everybody back to the lobby.",
+      "text": "El líder expulsó a un jugador de la pelea: todos vuelven a la sala.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/d4facc2a": {
+      "original": "The leader took everybody back to the lobby.",
+      "text": "El líder llevó a todos de vuelta a la sala.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/121a400d": {
+      "original": "The players are fighting. {UD}{LR} choose. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave.",
+      "text": "Los jugadores están peleando. {UD}{LR} elegir. {O} una persona: expulsarla o banearla (un jugador: se termina la pelea). {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/ca82f998": {
+      "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {O} a person: remove or ban him. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
+      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {O} una persona: expulsarla o banearla. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
+    "tbo/2cfbaa3f": {
+      "original": "Kick",
+      "text": "Expulsar",
+      "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
+    },
     "tbo/340586f3": {
       "original": "Requests",
       "text": "Solicitudes",
@@ -3076,6 +3156,191 @@
       "original": " {L1} invite a friend.",
       "text": " {L1} invitar a un amigo.",
       "note": "the Lobby's room (part friends)"
+    },
+    "tbo/d57cf38d": {
+      "original": "Back to Online Menu",
+      "text": "Volver al menú online",
+      "note": "the spectator's menu in a fight (part espect12b)"
+    },
+    "tbo/9c02b177": {
+      "original": "Everybody Back to the Lobby",
+      "text": "Todos a la sala",
+      "note": "the watching leader's menu in a fight / the players' pause menu"
+    },
+    "tbo/ab43d664": {
+      "original": "Continue",
+      "text": "Continuar",
+      "note": "the spectator's menu"
+    },
+    "tbo/d720e6b8": {
+      "original": "Your screen only: the fight goes on",
+      "text": "Solo tu pantalla: la pelea sigue",
+      "note": "the spectator's menu header"
+    },
+    "tbo/c56e0440": {
+      "original": "Watching",
+      "text": "Mirando",
+      "note": "the spectator's line at the foot of the screen"
+    },
+    "tbo/3560676e": {
+      "original": "You are watching the players",
+      "text": "Estás mirando a los jugadores",
+      "note": "the spectator's line"
+    },
+    "tbo/c618cabb": {
+      "original": "L1 / R1: CHANGE   START: MENU",
+      "text": "L1 / R1: CAMBIAR   START: MENÚ",
+      "note": "the spectator's line"
+    },
+    "tbo/96dc9d3a": {
+      "original": "TRIANGLE: BACK TO THE LOBBY",
+      "text": "TRIÁNGULO: VOLVER A LA SALA",
+      "note": "the spectator's line"
+    },
+    "tbo/632bcb6e": {
+      "original": "Joining the fight as a spectator...",
+      "text": "Entrando a la pelea como espectador...",
+      "note": "the room's loading page"
+    },
+    "tbo/ebe17539": {
+      "original": "The fight is computed from its start: a moment, then it goes on live.",
+      "text": "La pelea se calcula desde el principio: un momento y después sigue en vivo.",
+      "note": "the room's loading page"
+    },
+    "tbo/a8df36ed": {
+      "original": "Watch the fight",
+      "text": "Mirar la pelea",
+      "note": "the room"
+    },
+    "tbo/1d25ef02": {
+      "original": "Your game is not the same as the players' (another version or other game data): it cannot show their fight.",
+      "text": "Tu juego no es igual al de los jugadores (otra versión u otros datos del juego): no puede mostrar su pelea.",
+      "note": "the room"
+    },
+    "tbo/941dabda": {
+      "original": "The fight could not be shown: its start is not available any more, or the server stopped sending it.",
+      "text": "No se pudo mostrar la pelea: su comienzo ya no está disponible o el servidor dejó de mandarla.",
+      "note": "the room"
+    },
+    "tbo/b60a1d3f": {
+      "original": "Your copy of the fight came apart from the players': watching stopped.",
+      "text": "Tu copia de la pelea se separó de la de los jugadores: dejaste de mirar.",
+      "note": "the room"
+    },
+    "tbo/e7aee91c": {
+      "original": "There is no fight to watch now.",
+      "text": "Ahora no hay ninguna pelea para mirar.",
+      "note": "the room"
+    },
+    "tbo/b8a3140f": {
+      "original": "The fight was sent a moment ago: try again in a few seconds.",
+      "text": "La pelea se mandó hace un momento: probá de nuevo en unos segundos.",
+      "note": "the room"
+    },
+    "tbo/1b19f8f9": {
+      "original": "This build of the game cannot show an online fight.",
+      "text": "Esta versión del juego no puede mostrar una pelea online.",
+      "note": "the room"
+    },
+    "tbo/2611763e": {
+      "original": "The players are fighting: watch their fight (you cannot send messages).",
+      "text": "Los jugadores están peleando: mirá su pelea (no podés mandar mensajes).",
+      "note": "the room"
+    },
+    "tbo/b24127bf": {
+      "original": "The players are fighting. {UD}{LR} choose. {X} Watch the fight. {O} a person: remove or ban him (a player: the fight ends). {L2} copy the code. {T} leave.",
+      "text": "Los jugadores están peleando. {UD}{LR} elegir. {X} Mirar la pelea. {O} una persona: sacarla o banearla (un jugador: la pelea termina). {L2} copiar el código. {T} salir.",
+      "note": "the room's help, the watching leader"
+    },
+    "tbo/48a117b4": {
+      "original": "The players are fighting: {X} watch their fight. {S} the lobby's rules. {L2} copy the code. {T} leave.",
+      "text": "Los jugadores están peleando: {X} mirar su pelea. {S} las reglas de la sala. {L2} copiar el código. {T} salir.",
+      "note": "the room's help, a spectator"
+    },
+    "tbo/8257c039": {
+      "original": "{X} on a place: he moves there (somebody's place: the two swap). {T} cancel.",
+      "text": "{X} en un lugar: va ahí (si está ocupado, se intercambian). {T} cancelar.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/edab84ba": {
+      "original": "You are in this fight's place.",
+      "text": "Estás en un lugar de esta pelea.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/52557f2a": {
+      "original": "Fighting. {O} remove him (the fight ends).",
+      "text": "Peleando. {O} sacarlo (la pelea termina).",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/d04e32cc": {
+      "original": "A free fighter's place.",
+      "text": "Lugar de luchador libre.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/38542401": {
+      "original": "{L1} add or remove a CPU. {LR} change the team.",
+      "text": "{L1} poner o sacar una CPU. {LR} cambiar el equipo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/a8eb46f5": {
+      "original": "{X} move yourself. {S} watch. {LR} change the team.",
+      "text": "{X} moverte. {S} mirar. {LR} cambiar el equipo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/8c5e17f7": {
+      "original": "{X} move him. {O} remove him. {LR} change the team.",
+      "text": "{X} moverlo. {O} sacarlo. {LR} cambiar el equipo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/a9f6ac25": {
+      "original": "You watch from here.",
+      "text": "Mirás desde acá.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/ab13f8a2": {
+      "original": "{X} move yourself. {S} play.",
+      "text": "{X} moverte. {S} jugar.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/6d21ed82": {
+      "original": "{O} remove him.",
+      "text": "{O} sacarlo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/54b4fe93": {
+      "original": "{X} move him. {O} remove him.",
+      "text": "{X} moverlo. {O} sacarlo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/1609559b": {
+      "original": "A free spectator's place. {L1} invite a friend.",
+      "text": "Lugar de espectador libre. {L1} invitar a un amigo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/8fa4a08c": {
+      "original": "{LR} the teams: chosen by the leader or drawn at random.",
+      "text": "{LR} los equipos: los elige el líder o se sortean.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/6ab4ce26": {
+      "original": "{X} the advanced rules. {LR} the CPU level.",
+      "text": "{X} las reglas avanzadas. {LR} el nivel de la CPU.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/c6c923c0": {
+      "original": "{X} watch the fight. {L1} invite a friend.",
+      "text": "{X} mirar la pelea. {L1} invitar a un amigo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/e2782459": {
+      "original": "{X} start the fight. {L1} invite a friend.",
+      "text": "{X} empezar la pelea. {L1} invitar a un amigo.",
+      "note": "the room's help panel, the leader's cursor (part espect12b)"
+    },
+    "tbo/a493b9a3": {
+      "original": "No free place there: pick yourself with X, then X on a person to swap places with him.",
+      "text": "No hay lugar libre ahí: elegite con X y después X sobre una persona para intercambiar lugares.",
+      "note": "the room (part espect12b)"
     }
   }
 }

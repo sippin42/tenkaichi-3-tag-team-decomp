@@ -227,6 +227,15 @@ void Hud_PortMarker2D(s32 effect) {
     if (effect >= 0x10 && effect <= 0x18 && effect != 0x13) {
         sPortHud2D = effect;
     }
+    /* (part espect12b; the owner: the HUD "no está respetando la configuración del usuario" in a pre-cinematic) a quadrant
+       pass that fills the whole screen (one view full screen: a session of 4's own view, a match setup's only view) is
+       the ordinary HUD's place and size: its plain markers, so the player's HUD style (hud_layout: edges, long bars, the
+       middle; gs/gs_draw.c) applies as in every other full-screen frame. Before, it always went to the edges, and the
+       ordinary HUD of a pre-cinematic followed the setting: the HUD jumped. Drawing only. */
+    if (gPortHudQuadPass && gPortHudQuadS == 1.0f && gPortHudQuadOx == 0.0f && gPortHudQuadOy == 0.0f) {
+        Port_GsMarker(effect);
+        return;
+    }
     if (gPortHudQuadPass && effect >= 0x10 && effect <= 0x18 && effect != 0x13) {
         f32 at = (effect == PORT_2D_LEFT || effect == 0x15) ? 0.0f : (effect == PORT_2D_RIGHT || effect == 0x16) ? 512.0f
                                                                                                                : 256.0f;
@@ -1502,6 +1511,47 @@ static void Hud_PortTickRest(void) {
         sPortHudDrawBank = 0;
         Hud_PortBankSwap(b);
     }
+}
+
+/* (part espect12b) A spectator of a session of 4 running ahead without picture (src/battle/battle.c: the frame's drawing is
+   skipped): every bank's gauges and team panel are updated as when they are not shown (Hud_PortTickRest), and the timer, so
+   that the bars are where the fight is when the picture comes back (no damage trail for all of it at once). Nothing drawn. */
+void Hud_PortAheadTick(void) {
+    s32 b, s;
+    if (gHud == NULL) {
+        return;
+    }
+    sPortHudTicked = 0;
+    Hud_PortTickRest();
+    if (gHud->flags & HUD_SHOW_TIMER) {
+        HudNode_Update(gHud->timer);
+    }
+    /* the parts that show something for a while (combo counters, button prompts) of each bank, and the announcements and
+       captions: run out too, else the picture came back with an old "Fight!" and an old combo count */
+    for (b = 0; b < (Hud_PortBankOn() ? HUD_PORT_BANKS : 1); b++) {
+        if (Hud_PortBankOn()) {
+            Hud_PortBankSwap(b);
+            sPortHudDrawBank = b;
+        }
+        for (s = 0; s < 2; s++) {
+            if (gHud->flags & HUD_SHOW_COMBO) {
+                HudCombo_SelectSide(Hud_PortFighterDataSide(s));
+                HudNode_Update(gHud->combo);
+            }
+            if (gHud->flags & HUD_SHOW_PROMPT) {
+                HudPrompt_SelectSide(Hud_PortFighterDataSide(s));
+                HudNode_Update(gHud->prompt);
+            }
+        }
+        if (Hud_PortBankOn()) {
+            sPortHudDrawBank = 0;
+            Hud_PortBankSwap(b);
+        }
+    }
+    if (gHud->flags & HUD_SHOW_NOTICE) {
+        HudNode_Update(gHud->notice);
+    }
+    HudNode_Update(gHud->caption);
 }
 
 static void Hud_PortDrawQuads(void) {

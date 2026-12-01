@@ -37,7 +37,8 @@ extern int Port_NetMeshCopies(void);
 #define PORT_SPEC_TEXT 0x7000 /* an item's text number from here on is one of ours (hud_0_b.c) */
 enum { IT_NOTE, IT_CONTINUE, IT_VIEW, IT_BACK, IT_LEAVE, IT_YES, IT_NO,
        IT_SP_CONTINUE, IT_SP_SKILLS, IT_SP_SURRENDER, IT_SP_SURE, /* (part 284: a session of 4's own pause menu) */
-       IT_SP_TOSELECT, IT_SP_TOLOBBY }; /* (part randsel: a code lobby's fight: everybody back to the select / to the room) */
+       IT_SP_TOSELECT, IT_SP_TOLOBBY, /* (part randsel: a code lobby's fight: everybody back to the select / to the room) */
+       IT_S4_MENU }; /* (part espect12b: the spectator of a session of 4: back to the online menu) */
 
 static BtlMenuItem sItem[5], sSureItem[3];
 static int sYes = 0; /* the yes / no box's Yes (No is the next) */
@@ -117,6 +118,9 @@ static void item_line(int kind, char *out, int size) {
         break;
     case IT_SP_TOLOBBY:
         strncpy(out, tr("Everybody Back to the Lobby", a, sizeof(a)), (size_t)size - 1);
+        break;
+    case IT_S4_MENU:
+        strncpy(out, tr("Back to Online Menu", a, sizeof(a)), (size_t)size - 1);
         break;
     default:
         strncpy(out, tr("No", a, sizeof(a)), (size_t)size - 1);
@@ -350,9 +354,14 @@ static void close_menu(void) {
 
 static int frame(int vsyncs);
 static int sess_frame(int vsyncs);
+static int spec4_frame(int vsyncs); /* (part espect12b) */
 
 /* Once a frame (src/menu/port_tbo.c, PortTbo_SpecDraw). Returns 1 while the menu is up. */
 int PortSpecMenu_Frame(int vsyncs) {
+    extern int Port_NetWatching4(void);
+    if (Port_NetWatching4()) { /* (part espect12b) the spectator of a session of 4: his own menu and buttons (the end of this file) */
+        return spec4_frame(vsyncs);
+    }
     if (Port_NetMeshCopies() == 4) { /* (part 284) a player of a session of 4: his own pause menu (below) */
         return sess_frame(vsyncs);
     }
@@ -893,5 +902,243 @@ static int sess_frame(int vsyncs) {
         sp_log("test: a picture of this screen asked (BT3_TEST_SESSPAUSE_SHOTS)");
     }
     sp_say();
+    return 1;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+   (part espect12b; the owner, ONLINE_DECISIONS.md 2026-11-29: "si tocan triangulo solo el espectador que toca triangulo vuelve
+   a la lobby, no debe cortar la partida de nadie"; "todos los espectadores tienen que tener su menu propio para volver a la
+   lobby o volver al menu online"; the watching leader's menu: Volver a la sala (solo el) / Todos a la sala (corta) / Volver
+   al menu online (cierra la sala), sin aviso) THE SPECTATOR OF A SESSION OF 4 (gs/net.c Port_NetWatching4): his own buttons,
+   on his screen only (his pad 1 / keyboard, read here: the network carries nothing of a spectator).
+   - In a fight: L1 / Left the previous fighter, R1 / Right the next one (the picture follows him: gs/net.c
+     Port_NetDrawFighter, the COM vs COM spectator's camera of part 73 as drawing only; a followed fighter knocked out passes
+     to the next standing one after 1 s); START (or Esc) his own menu, the battle's pause menu's box and font: Continue,
+     Back to the Lobby (only he goes back to the room; the fight goes on), Everybody Back to the Lobby (the watching leader:
+     the players' fight ends, everybody back to the room), Back to Online Menu (the room left; the leader's closes it). No
+     Yes / No box (the owner: "es obvio").
+   - Elsewhere (the character select, the map, the end of a fight): Triangle = back to the room, he alone; the watching
+     leader's Triangle in the character select = everybody back to the room (the rule of the players' select, part 9).
+   Nothing of it is the game's state: the menu is drawn by BtlMenu_PortDrawOwn (the menu work put back after), its sounds
+   go straight to the mixer (PortSe_PlayUi). */
+#include "gs/net_relay4_menu.h"
+extern int Port_NetDrawFighter(void);
+extern void Port_NetSpec4FollowSet(int f), Port_NetSpec4Leave(int where);
+extern int Bt3TagTeam_IsOut(int f), Bt3TagTeam_Absent(int f);
+extern s32 TeamSel_PortParFrame(void);
+static BtlMenuItem s4Item[5];
+static BtlMenu s4Main;
+static int s4Kind[5], s4Count, s4Open, s4Closing, s4After, s4Said = -1, s4Out, s4Repeat;
+static unsigned s4Held;
+
+static unsigned s4_pad(int vsyncs) {
+    unsigned char d[18];
+    unsigned held, pressed;
+    memset(d, 0, sizeof(d));
+    d[0] = d[1] = 0xFF;
+    d[2] = d[3] = d[4] = d[5] = 0x80;
+    Port_PadRead(0, d);
+    held = ~((unsigned)d[0] | ((unsigned)d[1] << 8)) & 0xFFFF;
+    if (d[4] < 0x40) { held |= B_LEFT; } else if (d[4] > 0xC0) { held |= B_RIGHT; }
+    if (d[5] < 0x40) { held |= B_UP; } else if (d[5] > 0xC0) { held |= B_DOWN; }
+    pressed = held & ~s4Held;
+    if ((held & B_DIRS) != 0 && (held & B_DIRS) == (s4Held & B_DIRS)) {
+        s4Repeat += vsyncs;
+        if (s4Repeat >= 24) {
+            s4Repeat -= 6;
+            pressed |= held & B_DIRS;
+        }
+    } else {
+        s4Repeat = 0;
+    }
+    s4Held = held;
+    {   /* (testing) BT3_TEST_SPEC4_KEYS=<frame>:<button>,...: a press of this copy's spectator at that frame of its session
+           (buttons: T Triangle, S START, X Cross, D Down, U Up, R R1, L L1) */
+        static const char *keys;
+        static int read;
+        static unsigned frames;
+        const char *p;
+        if (!read) {
+            read = 1;
+            keys = getenv("BT3_TEST_SPEC4_KEYS");
+        }
+        frames++;
+        for (p = keys; p != NULL && *p != 0;) {
+            char *after;
+            unsigned at = (unsigned)strtoul(p, &after, 10);
+            if (after == p || *after != ':') {
+                break;
+            }
+            if (at == frames) {
+                char b = after[1];
+                pressed |= b == 'T' ? B_TRIANGLE : b == 'S' ? B_START : b == 'X' ? B_CROSS : b == 'D' ? B_DOWN : b == 'U' ? B_UP : b == 'R' ? 0x800u : b == 'L' ? 0x400u : 0u;
+                printf("bt3: spec4: (test) frame %u: button %c%c", frames, b, 10);
+            }
+            p = strchr(after, ',');
+            p = p != NULL ? p + 1 : NULL;
+        }
+    }
+    return pressed;
+}
+
+static int s4_leader(void) {
+    static Relay4MenuView v;
+    Relay4_MenuView(&v);
+    return v.slot >= 0 && v.slot == v.lead;
+}
+
+static void s4_make(int leader) {
+    int i, cursor = s4Main.cursor;
+    s4Count = 0;
+    s4Kind[s4Count++] = IT_NOTE;
+    s4Kind[s4Count++] = IT_CONTINUE;
+    s4Kind[s4Count++] = IT_BACK;
+    if (leader) {
+        s4Kind[s4Count++] = IT_SP_TOLOBBY;
+    }
+    s4Kind[s4Count++] = IT_S4_MENU;
+    for (i = 0; i < s4Count; i++) {
+        int slot = s4Kind[i] == IT_NOTE ? 0 : s4Kind[i] == IT_CONTINUE ? 1 : s4Kind[i] == IT_BACK ? 2 : s4Kind[i] == IT_SP_TOLOBBY ? 10 : 3;
+        item_set(&s4Item[i], slot, s4Kind[i], s4Kind[i] == IT_NOTE);
+    }
+    s4Main.items = s4Item;
+    s4Main.count = s4Count;
+    s4Main.scale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
+    s4Main.padX = gPauseMenuVersus.padX;
+    s4Main.padY = gPauseMenuVersus.padY;
+    if (cursor < 1 || cursor >= s4Count) {
+        cursor = 1;
+    }
+    s4Main.cursor = cursor;
+}
+
+/* The next fighter (step +1 / -1) that is there and standing; the same one when none. */
+static void s4_follow(int step) {
+    int cur = Port_NetDrawFighter(), k, m = 4;
+    for (k = 1; k <= m; k++) {
+        int c = ((cur + step * k) % m + m) % m;
+        if (!Bt3TagTeam_Absent(c) && !Bt3TagTeam_IsOut(c)) {
+            if (c != cur) {
+                printf("bt3: spec4: the picture follows fighter %d (was %d)%c", c, cur, 10);
+                Port_NetSpec4FollowSet(c);
+                PortSe_PlayUi(0);
+            }
+            return;
+        }
+    }
+}
+
+static void s4_say(void) {
+    char line[200], item[160];
+    int what = !s4Open ? -1 : s4Kind[s4Main.cursor];
+    if (what == s4Said) {
+        return;
+    }
+    line[0] = 0;
+    if (what >= 0) {
+        if (s4Said < 0) {
+            item_line(IT_NOTE, line, sizeof(line));
+            strcat(line, ". ");
+        }
+        item_line(what, item, sizeof(item));
+        strncat(line, item, sizeof(line) - strlen(line) - 1);
+        PortA11y_Say(line, 1);
+    }
+    s4Said = what;
+}
+
+static int spec4_frame(int vsyncs) {
+    int fight = BtlMenu_PortLive() && BtlSeq_IsFighting() && !PortNetEnd_On(), ask;
+    unsigned p;
+    if (gPortResim) { /* (catching up: no picture, no buttons) */
+        return 0;
+    }
+    vsyncs = vsyncs < 1 ? 1 : vsyncs > 4 ? 4 : vsyncs;
+    p = s4_pad(vsyncs);
+    ask = gPortSpecMenuAsk;
+    gPortSpecMenuAsk = 0;
+    if (fight) {
+        int f = Port_NetDrawFighter();
+        if (Bt3TagTeam_Absent(f)) {
+            s4_follow(1);
+        } else if (Bt3TagTeam_IsOut(f)) {
+            if (++s4Out >= 60) {
+                s4Out = 0;
+                s4_follow(1);
+            }
+        } else {
+            s4Out = 0;
+        }
+    }
+    if (!fight && s4Open) {
+        s4Open = 0;
+        s4Said = -1;
+    }
+    if (!s4Open) {
+        if (fight && ((p & B_START) || ask)) {
+            s4Open = 1;
+            s4Closing = 0;
+            s4After = 0;
+            s4Main.cursor = 1;
+            s4Main.open = -1;
+            s4_make(s4_leader());
+            sp_box(&s4Main, 0.0f, 0.0f, 0);
+            printf("bt3: spec4: START: the spectator's menu opens (this screen only)%c", 10);
+            return 1;
+        }
+        if (fight && (p & (0x800u | B_RIGHT))) {
+            s4_follow(1);
+        } else if (fight && (p & (0x400u | B_LEFT))) {
+            s4_follow(-1);
+        } else if (!fight && (p & B_TRIANGLE)) {
+            if (TeamSel_PortParFrame() >= 0 && s4_leader() && Relay4_MenuToLobby()) {
+                printf("bt3: spec4: Triangle in the select (the watching leader): everybody back to the room%c", 10);
+            } else {
+                printf("bt3: spec4: Triangle: back to the room (only this spectator)%c", 10);
+            }
+            PortSe_PlayUi(2);
+            Port_NetSpec4Leave(1);
+        }
+        return 0;
+    }
+    s4_make(s4_leader());
+    if (s4Closing) {
+        if (box_step(&s4Main)) {
+            s4Open = 0;
+            s4Closing = 0;
+            s4Said = -1;
+            if (s4After == IT_BACK) {
+                printf("bt3: spec4: Back to the Lobby (only this spectator)%c", 10);
+                Port_NetSpec4Leave(1);
+            } else if (s4After == IT_SP_TOLOBBY) {
+                printf("bt3: spec4: Everybody Back to the Lobby (the watching leader): %s%c", Relay4_MenuToLobby() ? "asked" : "not sent", 10);
+                Port_NetSpec4Leave(1);
+            } else if (s4After == IT_S4_MENU) {
+                printf("bt3: spec4: Back to Online Menu%s%c", s4_leader() ? " (the leader: the room closes)" : "", 10);
+                Port_NetSpec4Leave(2);
+            }
+            return 0;
+        }
+    } else if (s4Main.state != BTL_MENU_STATE_ACTIVE) {
+        box_step(&s4Main);
+    } else if (p & B_DOWN) {
+        s4Main.cursor = s4Main.cursor + 1 >= s4Count ? 1 : s4Main.cursor + 1;
+        PortSe_PlayUi(0);
+    } else if (p & B_UP) {
+        s4Main.cursor = s4Main.cursor - 1 < 1 ? s4Count - 1 : s4Main.cursor - 1;
+        PortSe_PlayUi(0);
+    } else if (p & B_CROSS) {
+        PortSe_PlayUi(1);
+        s4After = s4Kind[s4Main.cursor] == IT_CONTINUE ? 0 : s4Kind[s4Main.cursor];
+        sp_box(&s4Main, 0.0f, 0.0f, 1);
+        s4Closing = 1;
+    } else if ((p & (B_TRIANGLE | B_CIRCLE | B_START)) || ask) {
+        s4After = 0;
+        sp_box(&s4Main, 0.0f, 0.0f, 1);
+        s4Closing = 1;
+    }
+    s4_make(s4_leader());
+    BtlMenu_PortDrawOwn(&s4Main, NULL, 0, Pad_GetLastStatus(Port_NetMe() & 3), NULL, 1);
+    s4_say();
     return 1;
 }
