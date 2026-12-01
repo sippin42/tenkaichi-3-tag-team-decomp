@@ -8,8 +8,9 @@
  *     player's own) and the right panel's (the fighter that view has TARGETED: the panel follows a target switch,
  *     Bt3TagTeam_GetOpponent, so the name does too). The panel's place, size and widescreen layout are the HUD's own
  *     (hud_layout 0 / 1 / 2, a single view, halves, quadrants): the name is put through the same transform as the
- *     panel (src/battle/hud_a.c gPortHudQuad*) and marked with the same widescreen placement, and follows the panel
- *     when it slides in / out.
+ *     panel (src/battle/hud_a.c gPortHudQuad*) and narrowed for a wide picture as the renderer narrows the panel's art
+ *     (hud_screen_x, part espect12i: the renderer leaves these port pictures alone), and follows the panel when it
+ *     slides in / out.
  *   - The partner mini HUD (part 126) shows its teammate's name too, small.
  *   - The series score under the timer: the left team's wins (the view's own team), "-", the other team's (part 242,
  *     the user: no "FT<n>" line under it; the "first to" number is kept in the interface but not drawn).
@@ -49,6 +50,9 @@ extern int Port_NetMeshCopies(void);
 extern const char *Port_NetName(int player);
 extern int Bt3TagTeam_Enabled(void);                 /* bt3_tagteam.c */
 extern int Bt3TagTeam_Team(int f);
+extern int Port_IsWide(void);                        /* plat_stub.c */
+extern int Port_AspectMilli(void);
+extern int Port_HudLayout(void);                     /* gs/gs_draw.c: 2 = the HUD about the middle of the screen */
 extern int gPortHudQuadPass;                         /* src/battle/hud_a.c: the HUD's transform while it draws a place */
 extern float gPortHudQuadS, gPortHudQuadOx, gPortHudQuadOy;
 
@@ -70,8 +74,8 @@ extern float gPortHudQuadS, gPortHudQuadOx, gPortHudQuadOy;
 
 /* Measures in the HUD's own 512 x 448 frame (a panel at rest, measured on captures): the name's pen starts right of the
    ki gauge, under the health bar, and must end before the panel does. */
-#define NAME_X 54.0f       /* (part 238: right of the ki reserve box, under the stat icons -- buffs, 2 vs 1 -- that lie under the bar) */
-#define NAME_X_TEAM 106.0f /* (a fight that shows the team panel of the waiting members, under the gauges: clear of it, as the overlay had it) */
+#define NAME_X (54.0f / 0.75f) /* (part espect12i: in the panel's own units; 54 was where it lies on a 16:9 picture) */       /* (part 238: right of the ki reserve box, under the stat icons -- buffs, 2 vs 1 -- that lie under the bar) */
+#define NAME_X_TEAM (106.0f / 0.75f) /* (a fight that shows the team panel of the waiting members, under the gauges: clear of it, as the overlay had it) */
 #define NAME_BASE 63.0f
 #define NAME_CAP 9.0f
 #define NAME_MINI_CAP 15.0f /* (in the mini panel's own units: 45 % of it on screen, ~6.8 frame units) */
@@ -88,6 +92,7 @@ typedef struct {
     unsigned top, bottom, edge;
     int alpha;  /* 0..0x80 */
     int marker; /* the widescreen placement the HUD piece had */
+    float narrow; /* (part espect12i) the letters across, as the HUD's art is narrowed (1 at 16:9) */
 } HiItem;
 
 PORT_HOST static int sInit;
@@ -235,11 +240,7 @@ void Bt3HudInfo_SetMini(int on) {
 /* The widescreen placement of a piece anchored at frame x `at` (0 left, 256 middle, 512 right): what hud_a.c
    Hud_PortMarker2D sends for the HUD's own pieces (without its memory of the last placement: nothing of the game's). */
 static int place_marker(float at) {
-    /* (part espect12h, the owner: with HUD Style "In the middle, as in 4:3" the names were under the HUD) a quadrant pass that
-       fills the whole screen (a session of 4's own view, a match setup's only view) sends the plain markers, as the HUD's own
-       pieces do there since part espect12b (hud_a.c Hud_PortMarker2D): the player's HUD style moves the names with the panels.
-       The partner mini HUD (a smaller pass) keeps its edge markers: always at the edges, whatever the style. */
-    if (gPortHudQuadPass && !(gPortHudQuadS == 1.0f && gPortHudQuadOx == 0.0f && gPortHudQuadOy == 0.0f)) {
+    if (gPortHudQuadPass) {
         int x16 = (int)((gPortHudQuadOx + gPortHudQuadS * at) * 16.0f);
         return (int)(0x51000000u | (unsigned)((x16 + 0x10000) & 0x1FFFF));
     }
@@ -257,6 +258,21 @@ static void hud_xf(float *s, float *ox, float *oy) {
         *ox = 0.0f;
         *oy = 0.0f;
     }
+}
+
+/* (part espect12i, the owner: with HUD Style "In the middle, as in 4:3" the names stayed where the panels are with the
+   other styles, apart from their panels) The lines are pictures of the port's (gs/tbo_text.c), which the renderer never
+   narrows for a wide picture: the placement markers do nothing to them. So the HUD's narrowing is done here: frame x `x` of a
+   piece anchored at `at` (0 left, 256 middle, 512 right) lands where gs/gs_draw.c puts the HUD's art -- narrowed to
+   1333 / aspect about the anchor, the anchor being the middle of the screen in HUD style 2 (a whole-screen pass), or the
+   anchor through the place's transform (a quadrant, the partner mini HUD: their own edges, whatever the style). */
+static float hi_narrow(void) {
+    return Port_IsWide() ? 1333.333f / (float)Port_AspectMilli() : 1.0f;
+}
+static float hud_screen_x(float x, float at, float s, float ox, float oy) {
+    int whole = !gPortHudQuadPass || (s == 1.0f && ox == 0.0f && oy == 0.0f);
+    float pivot = whole && Port_HudLayout() == 2 ? 256.0f : ox + s * at;
+    return pivot + (x - pivot) * hi_narrow();
 }
 
 static void queue(const char *text, float x, float base, float cap, float maxw, int align, unsigned top, unsigned bottom, unsigned edge,
@@ -277,6 +293,7 @@ static void queue(const char *text, float x, float base, float cap, float maxw, 
     q->edge = edge;
     q->alpha = alpha > 0x80 ? 0x80 : alpha;
     q->marker = marker;
+    q->narrow = hi_narrow() / 0.75f;
 }
 
 /* The gauge part just drew one panel: `place` 0 left / 1 right (the side's place on this screen), of fighter `f`,
@@ -296,10 +313,10 @@ void Bt3HudInfo_Gauge(int place, int f, float away) {
        the right panel is the left one mirrored about the frame's middle (x' = 511 - x) */
     hx = (Bt3TagTeam_Enabled() ? NAME_X : NAME_X_TEAM) - 256.0f * away; /* (without Tag Team the team panel may be under the gauges) */
     if (place == 0) {
-        queue(name, ox + s * hx, oy + s * (base - 224.0f * away), s * cap, s * NAME_MAX_W, 0, NAME_TOP, NAME_BOTTOM, NAME_EDGE, alpha,
+        queue(name, hud_screen_x(ox + s * hx, 0.0f, s, ox, oy), oy + s * (base - 224.0f * away), s * cap, s * NAME_MAX_W * hi_narrow() / 0.75f, 0, NAME_TOP, NAME_BOTTOM, NAME_EDGE, alpha,
               place_marker(0.0f));
     } else {
-        queue(name, ox + s * (511.0f - hx), oy + s * (base - 224.0f * away), s * cap, s * NAME_MAX_W, 2, NAME_TOP, NAME_BOTTOM, NAME_EDGE,
+        queue(name, hud_screen_x(ox + s * (511.0f - hx), 512.0f, s, ox, oy), oy + s * (base - 224.0f * away), s * cap, s * NAME_MAX_W * hi_narrow() / 0.75f, 2, NAME_TOP, NAME_BOTTOM, NAME_EDGE,
               alpha, place_marker(512.0f));
     }
     if (sTrace) { /* what each place shows, on each change (the target's name follows a target switch) */
@@ -417,7 +434,7 @@ void Bt3HudInfo_Flush(void) {
             Port_GsMarker(q->marker);
             last = q->marker;
         }
-        draw_item(q, 1.0f);
+        draw_item(q, q->narrow);
     }
     if (last >= 0) {
         Port_GsMarker(0x12); /* (back to the HUD's middle placement, as Hud_Draw leaves it) */
