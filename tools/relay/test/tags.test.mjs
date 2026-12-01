@@ -34,7 +34,11 @@ const V2 = {
     ],
 };
 const clone = (x) => structuredClone(x);
-const GAME_JTOKS = 768; // port/src/gs/net_relay4.c: tokens of ONE relay message, the whole of it
+const GAME_JTOKS = 4096; // port/src/gs/net_relay4.c: tokens of ONE relay message, the whole of it (768 before part T4)
+const GAME_TAGS_BYTES = 16384; // (part menus12, L) net_relay4.c R.tags: the rules kept as text (one byte for the NUL)
+// (part menus12, L) the largest table the panel allows: 40 awards of 4 conditions, every name 24 letters, the largest numbers
+const MAXTAB = () => ({ ...clone(V2), version: 1e9, baseSec: 3600, minSec: 3600, scaleFloorSec: 3600, maxPerPlayer: 5,
+    tags: Array.from({ length: 40 }, (_, i) => T(`r${String(i).padStart(23, "0")}`, 10000, 9, true, [0, 1, 2, 3].map((a) => [`k${String(i * 4 + a).padStart(23, "0")}`, "<=", 1e9]), `s${String(i).padStart(23, "0")}`, `f${String(i).padStart(23, "0")}`)) });
 
 const fight = (n = 1) => ({ t: "fight", n, map: 3, players: [0, 1, 2, 3].map((s) => ({ slot: s, team: s < 2 ? 0 : 1, character: 5 + s })) });
 const result = (n, winnerTeam = 0) => ({
@@ -92,9 +96,19 @@ test("C-T wire: an unusable table is no table (bad fields, unknown operator, too
     assert.equal(mut((t) => { t.family = 5; }), null);
     assert.equal(mut((t) => { t.show = "a\"b"; }), null);
     assert.notEqual(mut((t) => { t.extra = 1; delete t.family; }), null, "unknown fields are left out, family missing = none");
-    // 40 awards with 4 conditions each: valid for the backend, too big for one game message -> not sent
-    const big = { ...clone(V2), tags: Array.from({ length: 40 }, (_, i) => T(`t${i}x`, i + 1, 2, true, [["hi", ">=", 1], ["do", ">=", 2], ["kb", "<", 3], ["near", "<=", 4]], "hi")) };
+    // (part menus12, L) 41 awards: more than the panel allows -> not sent
+    const big = { ...clone(V2), tags: Array.from({ length: 41 }, (_, i) => T(`t${i}x`, i + 1, 2, true, [["hi", ">=", 1]], "hi")) };
     assert.equal(tagsWire(big), null);
+});
+
+test("C-T wire (part menus12, L): the largest table the panel allows goes (40 awards of 4 conditions, longest names): within the budget and the game's buffer", () => {
+    const w = tagsWire(MAXTAB());
+    assert.notEqual(w, null);
+    const tok = jsonTokens(w), bytes = JSON.stringify(w).length;
+    console.log(`# C-T sizes (part menus12): the largest table, compact: ${tok} tokens / ${bytes} bytes (budget ${TAGS_WIRE_MAX_TOKENS} / ${TAGS_WIRE_MAX_BYTES}; the game keeps ${GAME_TAGS_BYTES - 1} bytes)`);
+    assert.equal(tok, 773);
+    assert.equal(bytes, 10655, "the same bytes as port/tests/tags (the largest compact table)");
+    assert.ok(tok <= TAGS_WIRE_MAX_TOKENS && bytes <= TAGS_WIRE_MAX_BYTES && TAGS_WIRE_MAX_BYTES < GAME_TAGS_BYTES);
 });
 
 test("C-T start: every copy with the capability gets the SAME rules; today's game (no caps) gets the start it always got", async () => {
@@ -110,7 +124,7 @@ test("C-T start: every copy with the capability gets the SAME rules; today's gam
     assert.equal(h.be.tagsCalls, 1, "one read for the whole session (cache)");
 });
 
-test("C-T start: measured size of a whole start message with the rules, against the game's 768 tokens", async () => {
+test("C-T start: measured size of a whole start message with the rules, against the game's reader", async () => {
     const h = setup();
     h.be.tags = clone(V2);
     // the worst candidates a copy may send: 8 each (LIMITS.CAND_MAX), same public IP so the local ones are passed on too
@@ -131,7 +145,7 @@ test("C-T start: measured size of a whole start message with the rules, against 
     // the backend's own form would take more than 3/4 of the game's table with only 19 awards
     const fullForm = without + 1 + jsonTokens(V2);
     console.log(`# C-T sizes: the same start with the backend's form of the rules: ${fullForm} tokens`);
-    assert.ok(fullForm > 0.75 * GAME_JTOKS, `${fullForm}`);
+    assert.ok(fullForm > 0.75 * 768, `${fullForm}`); // (against the reader of before part T4, 768)
 });
 
 test("C-T ingest: tagsVersion (frozen at start) goes with each fight, outside the summary", async () => {
@@ -277,7 +291,29 @@ test("C-T matchmaker room: the rules frozen at start, tagsVersion next to the B8
     for (const w of mws) await h.rmsg(w, h.result(1, 0));
     await h.advance(1000);
     const mi = h.ingest("/tagteam/ingest/match")[0].body;
-    assert.equal(mi.tagsVersion, 2);
+    // (part menus12, L) copies without the capability showed their build's awards: the frozen version is not reported
+    assert.equal(mi.tagsVersion, undefined);
     assert.equal(mi.fightIndex, 1);
     assert.equal(h.be.tagsCalls, 1);
+});
+
+test("C-T start (part menus12, L): the largest table in a whole start with 8 candidates per peer fits the game's reader", async () => {
+    const h = setup();
+    h.be.tags = MAXTAB();
+    const cands = (i) => [0, 1, 2].map((j) => ({ k: "host", a: `192.168.${j}.${20 + i}:7000` })).concat([0, 1].map((j) => ({ k: "srflx", a: `198.51.100.${10 + i}:${40000 + 1000 * j + i}` })), [0, 1, 2].map((j) => ({ k: "relay", a: `104.30.${j}.${i + 1}:${50000 + i}` })));
+    const ws = await fourWith(h, [["tags"], ["tags"], ["tags"], ["tags"]], cands);
+    const st = ws[0].last("start");
+    assert.ok(st && st.tags && st.tags.t.length === 40);
+    const tok = jsonTokens(st), bytes = JSON.stringify(st).length, tagBytes = JSON.stringify(st.tags).length;
+    console.log(`# C-T sizes (part menus12): whole start with the largest table: ${tok} tokens / ${bytes} bytes (the game: ${GAME_JTOKS} tokens, 65536 bytes; its rules ${tagBytes} < ${GAME_TAGS_BYTES})`);
+    assert.ok(tok < GAME_JTOKS && bytes < 65536 && tagBytes < GAME_TAGS_BYTES);
+});
+
+test("C-T ingest (part menus12, L): a fight with a copy that did not declare tags reports no tagsVersion", async () => {
+    const h = setup();
+    h.be.tags = clone(V2);
+    const ws = await fourWith(h, [["tags"], ["tags"], null, ["tags"]]);
+    const b = await playFight(h, ws, 1);
+    assert.ok(b);
+    assert.equal("tagsVersion" in b, false);
 });

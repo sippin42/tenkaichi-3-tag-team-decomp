@@ -186,6 +186,10 @@ int PortShop_Wear(int chara, int costume, int skin, const int acc[PSHOP_PARTS], 
    costume; WearOff = the model wears nothing of the shop (the pages without it) */
 int PortShop_ViewLook(int chara, int costume);
 void PortShop_WearOff(void);
+/* (part menus12, B) the group partner's model (View 2's place 3): his saved skin and accessories (the Hub's
+   groupCosmetics); returns his skin's look once checked (72 + ...), else -1. chara -1 = everything off. */
+int PortShop_MateWear(int chara, int costume);
+void PortShop_MateWearOff(void);
 /* (menu_h_b.c V4_LookApply) the skin's file over the model just read for a look from 8 on: 1 = put */
 int Port_ShopViewSkin(int chara, int look, void *model, int size);
 

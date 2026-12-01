@@ -38,6 +38,7 @@ import zlib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MASTERS = ROOT / "port/assets/ranks"
 TEXTURE = ROOT / "port/tbo/ui/ranks_sd.png"
+TEXTURE_HD = ROOT / "port/tbo/ui/ranks_hd.png"  # (part menus12) the six ranks Z S A B C D, 256 x 256 cells in a row
 FONT = ROOT / "port/third_party/fonts/dejavu/DejaVuSansCondensed-Bold.ttf"
 
 K = 16         # drawn at 16 times a 64-pixel cell (1024 x 1024), then made smaller (16 x 16 samples a pixel)
@@ -53,6 +54,21 @@ GLOW = 4.2            # how far the glow reaches past the outline (S)
 BEVEL = 1.4           # the lighter / darker inner edges
 
 STYLES = {
+    # (part menus12; the owner: "aumentar la resolucion de la textura del rango ... queda muy mal el icono") the game's
+    # four in its colours (red Z with a glow of its own colour; orange A, yellow B, green C with a light rim), redrawn
+    # here from the same font as S and D, so all six are sharp at any size (ranks_hd.png). Nothing of the disc's pictures.
+    "Z": dict(stops=[(0.00, (255, 226, 206)), (0.28, (255, 128, 96)), (0.60, (232, 40, 36)), (1.00, (140, 6, 14))],
+              outline=(52, 4, 6), hi=(255, 255, 255), hi_mix=0.50, lo=(96, 0, 8), lo_mix=0.50,
+              glow=(255, 132, 96), glow_alpha=0.95, rim=None),
+    "A": dict(stops=[(0.00, (255, 244, 214)), (0.28, (255, 190, 96)), (0.60, (246, 128, 26)), (1.00, (176, 70, 4))],
+              outline=(56, 22, 0), hi=(255, 255, 255), hi_mix=0.50, lo=(110, 40, 0), lo_mix=0.50,
+              glow=None, rim=((214, 196, 170), (255, 255, 255))),
+    "B": dict(stops=[(0.00, (255, 255, 226)), (0.28, (255, 240, 112)), (0.60, (236, 196, 26)), (1.00, (166, 122, 0))],
+              outline=(56, 42, 0), hi=(255, 255, 255), hi_mix=0.50, lo=(106, 76, 0), lo_mix=0.50,
+              glow=None, rim=((214, 210, 170), (255, 255, 255))),
+    "C": dict(stops=[(0.00, (232, 255, 222)), (0.28, (146, 238, 124)), (0.60, (54, 192, 64)), (1.00, (12, 120, 32))],
+              outline=(0, 40, 10), hi=(255, 255, 255), hi_mix=0.50, lo=(0, 80, 20), lo_mix=0.50,
+              glow=None, rim=((176, 212, 176), (255, 255, 255))),
     # gradient stops top -> bottom, outline, the light inner edge and how much, the dark one, rim or glow
     "S": dict(stops=[(0.00, (232, 255, 255)), (0.28, (138, 232, 255)), (0.60, (48, 180, 246)), (1.00, (16, 100, 204))],
               outline=(8, 24, 60), hi=(255, 255, 255), hi_mix=0.55, lo=(6, 48, 116), lo_mix=0.50,
@@ -380,11 +396,32 @@ def compose():
     print(f"{TEXTURE.relative_to(ROOT)}: 128 x 128")
 
 
+def compose_hd():
+    """(part menus12) ranks_hd.png: the masters of Z S A B C D at 256 x 256 in that order (Ps_Rank's PS_RANK_* order)."""
+    tex = [[] for _ in range(MASTER)]
+    for ch in "zsabcd":
+        m = png_read(MASTERS / f"rank_{ch}.png")
+        if len(m) != MASTER or len(m[0]) != MASTER:
+            m = to_size(m, MASTER)
+        for y in range(MASTER):
+            tex[y].extend(m[y])
+    png_write(TEXTURE_HD, tex)
+    print(f"{TEXTURE_HD.relative_to(ROOT)}: {MASTER * 6} x {MASTER}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--compose", action="store_true", help="only the texture, from the masters")
+    ap.add_argument("--hd", action="store_true", help="(part menus12) draw the Z, A, B, C masters too, then ranks_hd.png")
     ap.add_argument("--font", default=str(FONT))
     a = ap.parse_args()
+    if a.hd:
+        for ch in "ZABC":
+            path = MASTERS / f"rank_{ch.lower()}.png"
+            png_write(path, smaller(draw_letter(ch, a.font), MASTER))
+            print(f"{path.relative_to(ROOT)}: {MASTER} x {MASTER}")
+        compose_hd()
+        return
     if not a.compose:
         for ch in "SD":
             path = MASTERS / f"rank_{ch.lower()}.png"

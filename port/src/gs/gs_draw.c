@@ -565,6 +565,157 @@ static GsTex tbo_card_texture(uint32_t id) {
     return tex != 0 ? tex : gsWhite;
 }
 
+/* (part menus12; the owner: the shop's background and cards "a otros 2 colores que peguen entre si") the shop's two
+   colours, read once: BT3_SHOP_LOOK 1 navy behind steel blue cards (the Lobby's blues), 2 deep plum behind
+   violet cards (the default, the owner's choice 2026-11-30), 0 the teal of the other pages. which 0: the background, 1: the cards' colour (their grey's 144). */
+static const uint32_t *Tbo_ShopLook(int which) {
+    static const uint32_t kLook[3][2][3] = {{{27, 86, 92}, {40, 104, 112}}, {{18, 32, 70}, {50, 84, 146}}, {{44, 20, 66}, {94, 60, 138}}};
+    static int look = -1;
+    if (look < 0) {
+        const char *e = getenv("BT3_SHOP_LOOK");
+        look = e != NULL && e[0] >= '0' && e[0] <= '2' && e[1] == 0 ? e[0] - '0' : 2; /* (the owner chose 2, plum + violet) */
+    }
+    return kLook[look][which != 0];
+}
+
+/* (part menus12, the owner redraws the rank letters himself) tbo/ui/ranks/<letter>.png (z s a b c d, lower case), each
+   one letter on a transparent background, square (another shape is fitted inside, centred, keeping its proportion),
+   16 to 2048 pixels a side (256 x 256 is the size the sheet keeps; a bigger one is reduced, averaging its pixels): it
+   replaces that letter's cell of ranks_hd.png when the picture is loaded. A letter without its file (or one that cannot
+   be read) keeps the built-in one. Nothing to compile: drop the files in and start the game. */
+static SDL_Surface *tbo_load_png(const char *rel) {
+    char path[1024];
+    const char *base = SDL_GetBasePath();
+    SDL_Surface *png;
+    snprintf(path, sizeof(path), "%stbo/ui/%s", base != NULL ? base : "", rel);
+    png = SDL_LoadPNG(path);
+    if (png == NULL) {
+        snprintf(path, sizeof(path), "tbo/ui/%s", rel);
+        png = SDL_LoadPNG(path);
+    }
+    if (png == NULL) {
+        snprintf(path, sizeof(path), "port/tbo/ui/%s", rel);
+        png = SDL_LoadPNG(path);
+    }
+    return png;
+}
+
+static void tbo_ranks_override(uint32_t *px, uint32_t w, uint32_t h) {
+    static const char kLetters[6] = {'z', 's', 'a', 'b', 'c', 'd'}; /* (the sheet's order, Ps_Rank's PS_RANK_*) */
+    uint32_t cell = w / 6, k;
+    if (cell == 0 || cell != h) {
+        return;
+    }
+    for (k = 0; k < 6; k++) {
+        char rel[32];
+        SDL_Surface *png, *rgba;
+        uint32_t sw, sh, side, ox, oy, x, y;
+        snprintf(rel, sizeof(rel), "ranks/%c.png", kLetters[k]);
+        png = tbo_load_png(rel);
+        if (png == NULL) {
+            continue;
+        }
+        rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
+        SDL_DestroySurface(png);
+        if (rgba == NULL) {
+            continue;
+        }
+        sw = (uint32_t)rgba->w;
+        sh = (uint32_t)rgba->h;
+        if (sw < 16 || sh < 16 || sw > 2048 || sh > 2048) {
+            fprintf(stderr, "bt3: artwork: tbo/ui/%s is %ux%u (16 to 2048 a side): the built-in letter\n", rel, (unsigned)sw, (unsigned)sh);
+            SDL_DestroySurface(rgba);
+            continue;
+        }
+        side = sw > sh ? sw : sh; /* the letter's square in the file's pixels; (ox, oy) where the file sits in it */
+        ox = (side - sw) / 2;
+        oy = (side - sh) / 2;
+        for (y = 0; y < cell; y++) {
+            for (x = 0; x < cell; x++) {
+                /* the cell's pixel covers [x0, x1) x [y0, y1) of the square: the average of the file's pixels there
+                   (premultiplied by their alpha, so the see-through ones add no colour) */
+                uint32_t x0 = x * side / cell, x1 = (x + 1) * side / cell, y0 = y * side / cell, y1 = (y + 1) * side / cell;
+                uint64_t r = 0, g = 0, b = 0, a = 0, n = 0;
+                uint32_t sx, sy, out;
+                if (x1 <= x0) x1 = x0 + 1;
+                if (y1 <= y0) y1 = y0 + 1;
+                for (sy = y0; sy < y1; sy++) {
+                    for (sx = x0; sx < x1; sx++) {
+                        n++;
+                        if (sx >= ox && sx - ox < sw && sy >= oy && sy - oy < sh) {
+                            const uint8_t *c = (const uint8_t *)rgba->pixels + (size_t)(sy - oy) * rgba->pitch + (size_t)(sx - ox) * 4;
+                            r += (uint64_t)c[0] * c[3];
+                            g += (uint64_t)c[1] * c[3];
+                            b += (uint64_t)c[2] * c[3];
+                            a += c[3];
+                        }
+                    }
+                }
+                if (a == 0) {
+                    out = 0;
+                } else {
+                    uint32_t al = (uint32_t)((a + n / 2) / n), ga = (al * 128 + 127) / 255; /* (the GS's alpha: 0x80 opaque) */
+                    out = (uint32_t)(r / a) | ((uint32_t)(g / a) << 8) | ((uint32_t)(b / a) << 16) | (ga << 24);
+                }
+                px[y * w + k * cell + x] = out;
+            }
+        }
+        fprintf(stderr, "bt3: artwork: rank letter %c from tbo/ui/%s (%ux%u)\n", kLetters[k] - 32, rel, (unsigned)sw, (unsigned)sh);
+        SDL_DestroySurface(rgba);
+    }
+}
+
+/* (part menus12, the owner: the top 3's pills "tienen que quedar como la parte izquierda y la de arriba") The disc's
+   Ultimate Training pills (gold, grey: the online menu's medal bars, online_rank.c OmRk_MedalPill) are 326 x 64 texels
+   drawn about 0.4 of that size: a game texture has no smaller copies, so the drawing skipped texels and the rim came out
+   jagged, differently at each end (round at the left, cut at the right and the bottom). When the game decodes one of
+   them, a copy of its 336 x 72 corner becomes a picture of ours with its smaller copies (tbo_upload), drawn by the menu
+   as TBO_MEDAL_GOLD / GREY: smooth at any size. Nothing of it is a file: it is read from the player's disc each run.
+   Recognised exactly: 512 x 128, its texels only in 3..326 x 2..65 (row 34 and column 160 end there, the rest clear),
+   gold / grey by its middle texel. */
+static GsTex sMedalTex[2];
+
+static void medal_capture(const uint32_t *px, uint32_t tw, uint32_t th) {
+    uint32_t x, y, first = 9999, last = 0, top = 9999, bottom = 0, c, r, g, b, *copy;
+    int kind;
+    if (tw != 512 || th != 128 || (sMedalTex[0] != 0 && sMedalTex[1] != 0)) {
+        return;
+    }
+    for (x = 0; x < 512; x++) {
+        if ((px[34 * 512 + x] >> 24) != 0) {
+            first = x < first ? x : first;
+            last = x;
+        }
+    }
+    for (y = 0; y < 128; y++) {
+        if ((px[y * 512 + 160] >> 24) != 0) {
+            top = y < top ? y : top;
+            bottom = y;
+        }
+    }
+    if (first != 3 || last != 326 || top != 2 || bottom != 65 || (px[100 * 512 + 100] >> 24) != 0 || (px[34 * 512 + 400] >> 24) != 0) {
+        return;
+    }
+    c = px[34 * 512 + 160];
+    r = c & 0xFF;
+    g = (c >> 8) & 0xFF;
+    b = (c >> 16) & 0xFF;
+    kind = r > b + 60 ? 0 : (r + 24 > g && g + 24 > r && g + 24 > b && b + 24 > g) ? 1 : -1;
+    if (kind < 0 || sMedalTex[kind] != 0 || sBackend->texSlotsLeft() < 12 || (copy = malloc(336 * 72 * 4)) == NULL) {
+        return;
+    }
+    for (y = 0; y < 72; y++) {
+        memcpy(copy + y * 336, px + y * 512, 336 * 4);
+    }
+    sMedalTex[kind] = tbo_upload(copy, 336, 72); /* (it keeps `copy` and its smaller copies: the upload owns them, as tbo_texture's) */
+    fprintf(stderr, "bt3: artwork: the %s pill copied from the disc (336x72, with its smaller copies)\n", kind == 0 ? "gold" : "grey");
+}
+
+/* (game side) 1 = the medal pill (0 gold, 1 grey) can be drawn as TBO_MEDAL_GOLD / GREY */
+int Port_MedalReady(int grey) {
+    return sMedalTex[grey != 0] != 0;
+}
+
 static GsTex tbo_texture(uint32_t id) {
     char path[1024] = {0};
     SDL_Surface *png = NULL, *rgba = NULL;
@@ -585,6 +736,10 @@ static GsTex tbo_texture(uint32_t id) {
     }
     if (id >= TBO_ART_COUNT && !languageArt) {
         return gsWhite;
+    }
+    if (id == TBO_MEDAL_GOLD || id == TBO_MEDAL_GREY) { /* (part menus12) no file: the copy from the disc (medal_capture) */
+        GsTex m = sMedalTex[id == TBO_MEDAL_GREY];
+        return m != 0 ? m : gsWhite;
     }
     cached = languageArt ? &sLangTex[id - TBO_LANG_BG] : &sTboTex[id];
     missing = languageArt ? &sLangMissing[id - TBO_LANG_BG] : &sTboMissing[id];
@@ -644,6 +799,22 @@ static GsTex tbo_texture(uint32_t id) {
             /* the window: its inside is bands of two teals, which fall anywhere under the lines at the sizes it is
                drawn (src/menu/port_tbo.c, Tb_Panel). Every teal pixel is the darker one; the frame (grey, nearly
                black) is not teal and stays, its round corners with it. */
+            if (id == TBO_KIT_CARD && c[3] != 0 && c[0] == c[1] && c[1] == c[2]) {
+                /* (part menus12) the shop's card: its grey inside becomes the look's card colour, the grey's value
+                   scaling it (144 = the colour itself; the frame is not grey and stays) */
+                uint32_t k, rgb = 0;
+                const uint32_t *col = Tbo_ShopLook(1);
+                for (k = 0; k < 3; k++) {
+                    uint32_t v = col[k] * c[0] / 144u;
+                    rgb |= (v > 255u ? 255u : v) << (8u * k);
+                }
+                px[y * w + x] = rgb | (a << 24);
+            }
+            if (id == TBO_KIT_WINDOW_SHOP && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] &&
+                c[2] <= c[1] + 15) {
+                const uint32_t *col = Tbo_ShopLook(0); /* (part menus12) the shop's background: the same window, the look's colour */
+                px[y * w + x] = col[0] | (col[1] << 8) | (col[2] << 16) | (a << 24);
+            }
             if ((id == TBO_KIT_WINDOW || id == TBO_KIT_WINDOW_LOBBY) && c[3] == 255 && c[0] < 60 && c[1] >= 60 && c[1] <= 125 && c[2] + 10 >= c[1] &&
                 c[2] <= c[1] + 15) {
                 /* (part randsel; the owner: the Lobby's room a colour of its own, the same window recoloured) the Lobby's copy:
@@ -664,6 +835,9 @@ static GsTex tbo_texture(uint32_t id) {
     }
     free(native);
     if (rgba != NULL) SDL_DestroySurface(rgba);
+    if (id == TBO_RANKS_HD && px != NULL) {
+        tbo_ranks_override(px, w, h);
+    }
     tex = tbo_upload(px, w, h);
     if (tex == 0) {
         return gsWhite;
@@ -982,6 +1156,9 @@ static GsTex texture_get(int ctx) {
     }
     if (px != NULL && !replaced && bits <= 8) {
         MenuLabels_ArtSwap((unsigned char *)px, (int)tw, (int)th); /* the European picture, in the chosen language */
+    }
+    if (px != NULL && !replaced) {
+        medal_capture(px, tw, th); /* (part menus12) the medal pills, copied with smaller copies */
     }
     if (px != NULL) {
         MenuText_NewTexture(); /* (its label hash is worked out once, for this check and MenuText_Render below) */

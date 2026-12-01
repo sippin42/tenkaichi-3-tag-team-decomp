@@ -160,7 +160,8 @@ function orderedIds(entry, character) {
 // files (URL, key, iv, hashes). Each message is at most COSM_LIMITS.MSG_MAX_BYTES and self-contained (its "chars" only
 // point at its own "items"); a slot that does not fit in one goes in several ("chunk" 1..k of "chunks"), the character of
 // this fight first. Beyond COSM_LIMITS.ITEMS_PER_SLOT items or COSM_LIMITS.CHUNKS_PER_SLOT messages: "partial":true.
-export function peerMessages(n, slot, entry, expiresAt, character, early = false) {
+// (part menus12, B) maxBytes: a message's cap (the Hub's groupCosmetics: the game's Hub reader takes 16 KB)
+export function peerMessages(n, slot, entry, expiresAt, character, early = false, maxBytes = COSM_LIMITS.MSG_MAX_BYTES) {
     const e = early ? { early: true } : {}; // (C1b) sent before the selection closes (session start / after a fight)
     if (!entry || !entry.ok) return [{ t: "cosmetics", n, slot, ...e, state: "none", why: entry?.why ?? "account" }];
     const base = { t: "cosmetics", n, slot, ...e, state: "ok", character: isInt(character, 0, 160) ? character : null, expiresAt, chars: {}, items: {} };
@@ -171,12 +172,12 @@ export function peerMessages(n, slot, entry, expiresAt, character, early = false
     let cur = [];
     for (const id of ids) {
         cur.push(id);
-        if (cur.length > 1 && bytes(JSON.stringify(build(base, entry, new Set(cur)))) > COSM_LIMITS.MSG_MAX_BYTES) {
+        if (cur.length > 1 && bytes(JSON.stringify(build(base, entry, new Set(cur)))) > maxBytes) {
             cur.pop();
             groups.push(cur);
             cur = [id];
         }
-        if (cur.length === 1 && bytes(JSON.stringify(build(base, entry, new Set(cur)))) > COSM_LIMITS.MSG_MAX_BYTES) { cur = []; partial = true; } // one item alone too big
+        if (cur.length === 1 && bytes(JSON.stringify(build(base, entry, new Set(cur)))) > maxBytes) { cur = []; partial = true; } // one item alone too big
     }
     if (cur.length || !groups.length) groups.push(cur);
     if (groups.length > COSM_LIMITS.CHUNKS_PER_SLOT) { groups.length = COSM_LIMITS.CHUNKS_PER_SLOT; partial = true; }

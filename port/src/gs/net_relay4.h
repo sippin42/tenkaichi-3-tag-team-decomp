@@ -27,6 +27,8 @@ int Relay4_PingMs(void);
 /* (part 294b) The matchmaker's cap of fights for this match, from "start"'s mm.maxFights: N (>= 1) the cap (ranked);
    0 an "mm" object without the field (quick: no cap); -1 no "mm" object or not connected (the Worker said nothing). */
 int Relay4_MaxFights(void);
+/* (part menus12, L) the session's awards rules from "start" (the compact form), NUL-ended into out: its length, 0 none */
+int Relay4_TagsJson(char *out, int size);
 /* (part R4) A session of a matchmaker's room: 1 with out[0] = ranked, out[1..7] = the server's rules (newMechanics, revive,
    fusion, fusionSec, fusionBuffs, twoVsOneBuffs, timeSec; -1 = absent); 0 for any other session. */
 int Relay4_MmCfg(int out[8]);

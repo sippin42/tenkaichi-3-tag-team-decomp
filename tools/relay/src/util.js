@@ -98,3 +98,32 @@ export function percentile(arr, p) {
     if (!a.length) return null;
     return a[Math.min(a.length - 1, Math.floor(p * a.length))];
 }
+
+// ---------- (part menus12) players without an account (guests) in the Lobby and Quick Match ----------
+// The owner (2026-11-29): "lobby y quickmatch, los que no tengan cuenta lo unico que pueden hacer es eso". GUESTS
+// ("1" by default in wrangler.toml; "0" turns guests off at once: "guests_disabled") with a real backend; without one only
+// the old test switch DEV_ALLOW_GUESTS takes them (as before: no backend at all).
+export const guestsAllowed = (env, backendOn) =>
+    String(env.DEV_ALLOW_GUESTS ?? "") === "1" || (backendOn && String(env.GUESTS ?? "1") !== "0");
+// A guest's identity from the PC id of the contract "pc" (32 hex, the copy's own random id): the same PC is the same
+// guest (the same guest-<number>, the same id the Hub uses for its queue), without the pc itself leaving this object.
+// Without a valid pc: a random one (as the test guests always were). Nothing of the person: no IP, no hardware.
+export async function guestIdentity(pc) {
+    const h = typeof pc === "string" && /^[0-9a-f]{32}$/.test(pc) ? await sha256hex(`tt-guest|${pc}`) : hex(randomBytes(16));
+    const num = 1000 + (parseInt(h.slice(22, 30), 16) % 9000);
+    return { hubId: `g${h.slice(0, 22)}0`, nick: `guest-${num}` };
+}
+// One guest hello more for this IP: the Worker's per-IP gate (kind "guest": GATE_LIMITS.guest, worker.js), each costs a
+// request, so a guest is limited before anything else is done for him. A local test (DEV_NO_GATE=1 with a local http
+// backend) has no gate, as the other kinds. true = allowed.
+export async function guestGate(env, ip) {
+    if (!env.GATE) return true;
+    if (env.DEV_NO_GATE === "1" && /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(String(env.TAGTEAM_BACKEND_URL ?? "").trim())) return true;
+    try {
+        const stub = env.GATE.get(env.GATE.idFromName(`ip:${ip || "unknown"}`));
+        const r = await stub.fetch("https://gate/hit?kind=guest", { method: "POST" });
+        return r.status === 200;
+    } catch {
+        return false;
+    }
+}

@@ -603,3 +603,110 @@ int Bt3Tags_Evaluate(const Bt3TagRules *rules, const char *summary, int len, con
     }
     return n;
 }
+
+/* ---- (part menus12, L) the meeting point's rules: start.tags, the compact form (tools/relay/PROTOCOL.md 13) ---- */
+
+/* the (valid) string at p: plain letters [a-z0-9_] only (no escapes), its first one a-z, lo..hi long; copied into
+   store at *at (NUL-ended) and returned; NULL when not so or the store is full. lo 0 = "" allowed. */
+static const char *wire_name(const char *p, const char *e, int lo, int hi, char *store, int size, int *at) {
+    const char *q;
+    int n;
+    if (p == NULL || p >= e || *p != '"') {
+        return NULL;
+    }
+    for (q = p + 1, n = 0; q < e && *q != '"'; q++, n++) {
+        char c = *q;
+        if (!((c >= 'a' && c <= 'z') || (n > 0 && ((c >= '0' && c <= '9') || c == '_')))) {
+            return NULL;
+        }
+    }
+    if (q >= e || n < lo || n > hi || *at + n + 1 > size) {
+        return NULL;
+    }
+    memcpy(store + *at, p + 1, (size_t)n);
+    store[*at + n] = '\0';
+    *at += n + 1;
+    return store + *at - n - 1;
+}
+
+static int wire_int(const char *v, const char *e, long long lo, long long hi, long long *out) {
+    return safe_int(v, e, out) && *out >= lo && *out <= hi;
+}
+
+static int wire_op(const char *p, const char *e) {
+    if (p == NULL || p >= e || *p != '"') {
+        return -1;
+    }
+    if (e - p >= 4 && p[1] == '>' && p[2] == '=' && p[3] == '"') {
+        return BT3_TAG_GE;
+    }
+    if (e - p >= 4 && p[1] == '<' && p[2] == '=' && p[3] == '"') {
+        return BT3_TAG_LE;
+    }
+    if (e - p >= 3 && p[1] == '<' && p[2] == '"') {
+        return BT3_TAG_LT;
+    }
+    return -1;
+}
+
+int Bt3Tags_ParseWire(const char *json, int len, Bt3TagRules *out, char *store, int size) {
+    const char *e = json + (len > 0 ? len : 0), *p, *t;
+    long long v, b, m, f, x, nt, i;
+    int at = 0;
+    if (json == NULL || len <= 0 || out == NULL || store == NULL) {
+        return 0;
+    }
+    p = ws(json, e);
+    if (p >= e || *p != '{' || (t = skip_value(p, e, 0)) == NULL || ws(t, e) != e) {
+        return 0; /* (not one valid JSON object) */
+    }
+    if (!wire_int(obj_get(p, e, "v"), e, 1, 1000000000LL, &v) || !wire_int(obj_get(p, e, "b"), e, 30, 3600, &b) ||
+        !wire_int(obj_get(p, e, "m"), e, 0, b, &m) || !wire_int(obj_get(p, e, "f"), e, m, b, &f) ||
+        !wire_int(obj_get(p, e, "x"), e, 1, BT3_TAGS_MAX_PER_PLAYER, &x)) {
+        return 0;
+    }
+    t = obj_get(p, e, "t");
+    if (t == NULL || *t != '[') {
+        return 0;
+    }
+    for (nt = 0; arr_at(t, e, nt) != NULL; nt++) {
+    }
+    if (nt < 1 || nt > BT3_TAGS_MAX_RULES) {
+        return 0;
+    }
+    memset(out, 0, sizeof *out);
+    out->version = (int)v, out->baseSec = (int)b, out->minSec = (int)m, out->scaleFloorSec = (int)f;
+    out->maxPerPlayer = (int)x, out->nTags = (int)nt;
+    for (i = 0; i < nt; i++) {
+        const char *row = arr_at(t, e, i), *fam;
+        Bt3TagRule *r = &out->tags[i];
+        long long n, k, nc;
+        if (row == NULL || *row != '[') {
+            return 0;
+        }
+        for (n = 0; arr_at(row, e, n) != NULL; n++) {
+        }
+        nc = (n - 6) / 3;
+        if (n < 9 || (n - 6) % 3 != 0 || nc > BT3_TAGS_MAX_CONDS) {
+            return 0;
+        }
+        if ((r->id = wire_name(arr_at(row, e, 0), e, 2, 24, store, size, &at)) == NULL ||
+            !wire_int(arr_at(row, e, 1), e, 1, 10000, &k) || (r->rarity = (int)k, 0) ||
+            !wire_int(arr_at(row, e, 2), e, 1, 9, &k) || (r->need = (int)k, 0) ||
+            !wire_int(arr_at(row, e, 3), e, 0, 1, &k) || (r->scale = (int)k, 0) ||
+            (r->show = wire_name(arr_at(row, e, 4), e, 1, 24, store, size, &at)) == NULL ||
+            (fam = wire_name(arr_at(row, e, 5), e, 0, 24, store, size, &at)) == NULL) {
+            return 0;
+        }
+        r->family = fam[0] != '\0' ? fam : NULL;
+        r->nAll = (int)nc;
+        for (k = 0; k < nc; k++) {
+            Bt3TagCond *c = &r->all[k];
+            if ((c->key = wire_name(arr_at(row, e, 6 + 3 * k), e, 1, 24, store, size, &at)) == NULL ||
+                (c->op = wire_op(arr_at(row, e, 7 + 3 * k), e)) < 0 || !wire_int(arr_at(row, e, 8 + 3 * k), e, 0, 1000000000LL, &c->n)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}

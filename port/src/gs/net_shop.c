@@ -17,6 +17,7 @@
 
 /* (part G3) the accessories of the online menu's own model (port/src/bt3_accessory.c) */
 extern int Bt3Acc_MenuWear(int part, const void *data, long len);
+extern int Bt3Acc_MenuWearOn(int m, int part, const void *data, long len); /* (part menus12, B: 1 = the group partner's model) */
 extern int Bt3Acc_MenuParts(void);
 extern void Bt3Acc_MenuClear(void);
 
@@ -1319,6 +1320,7 @@ void PortShop_MenuOpen(void) {
 
 void PortShop_MenuClose(void) {
     PortShop_WearOff();
+    PortShop_MateWearOff(); /* (part menus12, B) */
     Bt3Acc_MenuClear(); /* (part G3) the menu model's pieces given back */
     if (S.shopCall) {
         NetHttp_Cancel(S.shopCall);
@@ -1525,6 +1527,16 @@ static struct {
     uint64_t changedAt;
 } W = { { "" }, "", -1, 0, 0, { "" }, 0, 0 };
 
+/* (part menus12, B) the group partner's model on the first page (View 2's place 3): his saved skin and accessories from the
+   Hub's groupCosmetics (gs/net_cosm.c Port_Cosm_MateWorn), on bt3_accessory.c's second menu model; his skin's looks are
+   72 + 4 x a generation + costume (V4_LookApply asks Port_ShopViewSkin for them as for 8..71) */
+static struct {
+    char key[PSHOP_PARTS][PORT_COSM_ID];
+    char skinKey[PORT_COSM_ID];
+    int skinChara, skinCos, skinGen;
+} WM = { { "" }, "", -1, 0, 0 };
+#define MATE_LOOK0 72
+
 static void wear_key(int thing, int p, char *out) {
     const Thing *t = &sT[thing];
     if (t->type == PSHOP_ACC && t->part == PSHOP_PAIR) { /* a pair's hand: its delivery entry */
@@ -1665,6 +1677,20 @@ int PortShop_ViewLook(int chara, int costume) {
 int Port_ShopViewSkin(int chara, int look, void *model, int size) {
     uint8_t *tmp;
     int n;
+    if (look >= MATE_LOOK0) { /* (part menus12, B) the group partner's skin */
+        if (WM.skinKey[0] == 0 || chara != WM.skinChara || ((look - 8) & 3) != WM.skinCos || size <= 0 || model == NULL ||
+            (tmp = (uint8_t *)malloc((size_t)size)) == NULL) {
+            return 0;
+        }
+        n = Port_Cosm_CopyFile(WM.skinKey, 0, tmp, size);
+        if (n == size) {
+            memcpy(model, tmp, (size_t)size);
+            fprintf(stderr, "bt3: shop: 3D: the group partner's model of character %d is skin %.8s (%d bytes)\n", chara, WM.skinKey, size);
+        }
+        memset(tmp, 0, (size_t)size);
+        free(tmp);
+        return n == size;
+    }
     if (look < 8 || W.skinKey[0] == 0 || chara != W.skinChara || ((look - 8) & 3) != W.skinCos || size <= 0 || model == NULL ||
         (tmp = (uint8_t *)malloc((size_t)size)) == NULL) {
         return 0;
@@ -1680,6 +1706,74 @@ int Port_ShopViewSkin(int chara, int look, void *model, int size) {
     memset(tmp, 0, (size_t)size);
     free(tmp);
     return n == size;
+}
+
+/* (part menus12, B) The group partner's model: off. */
+void PortShop_MateWearOff(void) {
+    int p;
+    for (p = 0; p < PSHOP_PARTS; p++) {
+        if (WM.key[p][0] != 0) {
+            Bt3Acc_MenuWearOn(1, p, NULL, 0);
+            WM.key[p][0] = 0;
+        }
+    }
+    WM.skinKey[0] = 0;
+}
+
+/* (part menus12, B) The group partner's model (character `chara`, costume 0..3) wears what he saved for it (the Hub's
+   groupCosmetics); his files are asked for here. Returns the look the viewer must show for his skin once its file is
+   checked (72 + ...), else -1 (his costume as the menu says it). chara -1 = no partner model: everything off. */
+int PortShop_MateWear(int chara, int costume) {
+    static uint8_t buf[256 * 1024];
+    PortCosmWorn w;
+    int p, cos = costume & 3, st, pc = 0;
+    if (chara < 0 || !Port_Cosm_MateWorn(chara, &w)) {
+        PortShop_MateWearOff();
+        return -1;
+    }
+    for (p = 0; p < PSHOP_PARTS && p < PORT_COSM_PARTS; p++) {
+        const char *key = w.acc[p];
+        if (key[0] == 0 || strcmp(WM.key[p], key) != 0) {
+            if (WM.key[p][0] != 0) { /* (what he wore there before goes off while the new one comes) */
+                Bt3Acc_MenuWearOn(1, p, NULL, 0);
+                WM.key[p][0] = 0;
+            }
+            if (key[0] == 0) {
+                continue;
+            }
+            st = Port_Cosm_State(key, &pc);
+            if (st == PORT_COSM_NONE) {
+                Port_Cosm_Want(key, 70);
+            } else if (st == PORT_COSM_READY) {
+                int n = Port_Cosm_CopyFile(key, 0, buf, (int)sizeof(buf));
+                if (n > 0 && n <= (int)sizeof(buf) && Bt3Acc_MenuWearOn(1, p, buf, n)) {
+                    SDL_strlcpy(WM.key[p], key, sizeof(WM.key[p]));
+                    fprintf(stderr, "bt3: shop: 3D: the group partner's model wears %s on part %d\n", key, p);
+                } else {
+                    SDL_strlcpy(WM.key[p], key, sizeof(WM.key[p])); /* (refused by the check: not tried again each frame) */
+                    fprintf(stderr, "bt3: shop: 3D: the group partner's %s not usable on part %d\n", key, p);
+                }
+            }
+        }
+    }
+    if (w.skin[cos][0] != 0) {
+        st = Port_Cosm_State(w.skin[cos], &pc);
+        if (st == PORT_COSM_NONE) {
+            Port_Cosm_Want(w.skin[cos], 70);
+        } else if (st == PORT_COSM_READY && (strcmp(WM.skinKey, w.skin[cos]) != 0 || WM.skinChara != chara || WM.skinCos != cos)) {
+            SDL_strlcpy(WM.skinKey, w.skin[cos], sizeof(WM.skinKey));
+            WM.skinChara = chara;
+            WM.skinCos = cos;
+            WM.skinGen++;
+            fprintf(stderr, "bt3: shop: 3D: the group partner's model shows skin %.8s (character %d costume %d)\n", WM.skinKey, chara, cos);
+        }
+    } else {
+        WM.skinKey[0] = 0;
+    }
+    if (WM.skinKey[0] != 0 && WM.skinChara == chara && WM.skinCos == cos) {
+        return MATE_LOOK0 + (WM.skinGen % 16) * 4 + cos;
+    }
+    return -1;
 }
 
 /* (game side) the pages without the model's own pieces: everything off it */

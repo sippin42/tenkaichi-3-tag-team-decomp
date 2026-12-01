@@ -20,7 +20,36 @@ typedef struct {
     int favChara;        /* the favourite character 0..160, -1 none */
     int favMap;          /* the favourite map 0..34, -1 none */
     int hasZeni, zeni;   /* the wallet came: its balance */
+    int favCostume;      /* (part menus12) the favourite's costume 0..3 */
+    int favDamaged;      /* (part menus12) 1: its battle-damaged version */
 } PortOnlineProfile;
+
+/* (part menus12) Profile's numbers: GET /tagteam/me/profile (the season's place, the ranked counters, the last ranked
+   fights). Asked when Profile opens (kept 60 s, at most 10 calls in 10 minutes). */
+enum { PORT_PSTAT_NONE, PORT_PSTAT_LOADING, PORT_PSTAT_READY, PORT_PSTAT_ERROR };
+typedef struct {
+    int result;          /* 1 won, 0 lost, -1 no result */
+    int delta;           /* the player's points of that fight */
+    char mate[20], rival1[20], rival2[20];
+} PortProfileFight;
+typedef struct {
+    int state;           /* PORT_PSTAT_* */
+    int position;        /* the season's place (0 not in the ranking) */
+    int played, wins, perfects, wins1v2, revives;
+    int nRecent;
+    PortProfileFight recent[3];
+} PortProfileStats;
+void Port_OnlineProfile_AskStats(void);
+void Port_OnlineProfile_Stats(PortProfileStats *out);
+/* (part menus12) Profile's Save: PATCH /tagteam/me/profile with the favourite (character -1 none, costume, damaged), the
+   map (-1 none) and, when nick is not NULL / "", the new nick. One call at a time (0 when one is under way or none could
+   be sent). Its end: Port_OnlineProfile_SaveState (PORT_PSAVE_*; code = the server's refusal: nick_taken,
+   nick_not_allowed, rate_limited, network...). A success puts the new values in the profile at once. */
+enum { PORT_PSAVE_NONE, PORT_PSAVE_BUSY, PORT_PSAVE_DONE, PORT_PSAVE_FAILED };
+int Port_OnlineProfile_Save(int fav, int costume, int damaged, int map, const char *nick);
+int Port_OnlineProfile_SaveState(char *code, int size);
+/* (part menus12) a stage's name (0..34) in the menus' language ("" if unknown) */
+void Port_OnlineProfile_MapName(int id, char *out, int max);
 
 /* Asks for both routes again (the earlier answers stay shown until the new ones come). */
 void Port_OnlineProfile_Ask(void);

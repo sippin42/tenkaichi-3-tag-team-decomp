@@ -870,6 +870,10 @@ static struct {
     char room[200]; /* (part lobbyfull) the host's last "room" (its rules and free places), as it came */
     int roomGen;
     int maxFights; /* (part 294b) "start"'s mm.maxFights: -1 no "mm" object, 0 "mm" without it (no cap), N the cap */
+    /* (part menus12, L) "start"'s tags: the session's awards rules as they came (PROTOCOL.md 13, the compact form; 40 tags
+       of 4 conditions with the longest names: ~12 KB); 0 = none (the build's table) */
+    char tags[16384];
+    int tagsLen;
     /* (part R4) "start"'s mm: the server's teams of the meeting point's slots ("AABB": team 0 = A), the mode and the rules */
     char mmTeams[8];
     int mmOn, mmRanked;
@@ -1535,6 +1539,17 @@ static void on_message(const char *s, int n) {
                                 "time %d s, fights cap %d\n", R.mmRanked ? "ranked" : "quick", R.mmTeams[0] ? R.mmTeams : "(none)", R.mmRule[0], R.mmRule[1],
                         R.mmRule[2], R.mmRule[3], R.mmRule[4], R.mmRule[5], R.mmRule[6], R.maxFights);
             }
+        }
+        {   /* (part menus12, L) the awards rules frozen for this session (start.tags): kept as text for the end menu
+               (Relay4_TagsJson; it checks them); none or too long = the build's table */
+            int tg = j_get(s, t, 0, "tags");
+            int len = tg >= 0 && t[tg].type == J_OBJ ? t[tg].end - t[tg].start : 0;
+            R.tagsLen = len > 0 && len < (int)sizeof(R.tags) ? len : 0;
+            if (R.tagsLen > 0) {
+                memcpy(R.tags, s + t[tg].start, (size_t)len);
+            }
+            R.tags[R.tagsLen] = '\0';
+            fprintf(stderr, "bt3: relay4: the awards' rules: %s (%d bytes)\n", R.tagsLen > 0 ? "the meeting point's" : len > 0 ? "too long: the build's" : "none: the build's", len);
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
         R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
@@ -3409,7 +3424,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     R.m = SDL_CreateMutex();
     R.slot = -1;
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, pcid, version, fp); /* (part T4: caps) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\"]}", token, pcid, version, fp); /* (part T4: caps; part menus12: tags, start.tags) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3530,6 +3545,23 @@ int Relay4_MaxFights(void) {
     r_lock();
     n = R.maxFights;
     r_unlock();
+    return n;
+}
+
+/* (part menus12, L) The awards rules of this online session (start.tags, PROTOCOL.md 13), as text into out (NUL-ended):
+   its length; 0 = none (no session, an old meeting point, no table, or it does not fit `size`: the build's table). */
+int Relay4_TagsJson(char *out, int size) {
+    int n = 0;
+    if (!__atomic_load_n(&sOn, __ATOMIC_ACQUIRE) || R.m == NULL || size <= 0) {
+        return 0;
+    }
+    r_lock();
+    if (R.tagsLen > 0 && R.tagsLen < size) {
+        n = R.tagsLen;
+        memcpy(out, R.tags, (size_t)n);
+    }
+    r_unlock();
+    out[n] = '\0';
     return n;
 }
 
@@ -3965,6 +3997,10 @@ static volatile int sMenuStop, sMenuAlive, sMenuStartAsk, sMenuReadySent, sMenuC
 static volatile int sMenuHold, sMenuReadyAsk;
 static int sToLobbySeen, sKickedNote, sLeaderEnded; /* (part espect12) Relay4_SessionOrder / Relay4_MenuKickedTake */
 static int sMenuCreate;
+static int sMenuGuest; /* (part menus12) the lobby without an account: token "guest" */
+void Relay4_MenuGuest(int on) {
+    sMenuGuest = on != 0;
+}
 static char sMenuCode[8];
 static char sMenuCands[600];
 static int sMenuSym = -1;
@@ -4013,7 +4049,7 @@ static int SDLCALL menu_thread(void *arg) {
     game_version(version, sizeof(version));
     if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
         Port_PcId(pcid); /* (part espect12: the contract "pc") */
-        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\"]}", /* (integration 10: T4's caps in the matchmaker's room too) */
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\"]}", /* (integration 10: T4's caps in the matchmaker's room too; part menus12: tags) */
                      sMenuMmPass, pcid, version, (Uint64)fp);
         Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
         SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
@@ -4024,6 +4060,8 @@ static int SDLCALL menu_thread(void *arg) {
     /* the player's Tag Team session (gs/net_login.c), renewed if needed; a test copy's BT3_TT_TOKEN */
     if (tt != NULL) {
         SDL_strlcpy(token, tt, sizeof(token));
+    } else if (sMenuGuest) { /* (part menus12) a guest (no sign-in): the Worker gives him a guest-<number> */
+        SDL_strlcpy(token, "guest", sizeof(token));
     } else if (!Port_Login_GetAccessToken(token, sizeof(token), 120000, why, sizeof(why))) {
         menu_fail(R4END_TOKEN, "", why[0] != '\0' ? why : "no Tag Team session");
         goto out;
@@ -4035,7 +4073,7 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\"]}", token, pcid, version, (Uint64)fp); /* (part T4: caps) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\"]}", token, pcid, version, (Uint64)fp); /* (part T4: caps; part menus12: tags) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",

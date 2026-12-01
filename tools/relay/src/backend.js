@@ -103,10 +103,14 @@ export async function getStatus(env, fetchFn, now = Date.now()) {
 // isolate at most, whatever the number of sessions starting). Short timeout: the start of a session waits for it.
 export const TAGS_TTL_MS = 60 * 1000;
 export const TAGS_TIMEOUT_MS = 5000;
-// The game reads each relay message with a fixed table of JSON tokens (net_relay4.c JTOKS = 768 for the WHOLE message);
-// a "start" without rules uses ~200-330 of them. The rules travel compact (one array per award) and never above this:
-export const TAGS_WIRE_MAX_TOKENS = 320;
-export const TAGS_WIRE_MAX_BYTES = 2048;
+// The game reads each relay message with a fixed table of JSON tokens (net_relay4.c JTOKS: 768 for the WHOLE message
+// until part T4, 4096 since); a "start" without rules uses ~200-330 of them. The rules travel compact (one array per
+// award) and never above this. (part menus12, L) Raised so the largest table the panel allows fits (40 awards of 4
+// conditions, every name 24 letters: 773 tokens / 10 655 bytes, test/tags.test.mjs); the game keeps up to 16 383 bytes
+// of it (net_relay4.c R.tags) and reads it with Bt3Tags_ParseWire. Only copies that declare caps "tags" get it, and the
+// games that declare it have JTOKS 4096.
+export const TAGS_WIRE_MAX_TOKENS = 800;
+export const TAGS_WIRE_MAX_BYTES = 12288;
 const TAG_ID_RE = /^[a-z][a-z0-9_]{1,23}$/;
 const TAG_KEY_RE = /^[a-z][a-z0-9_]{0,23}$/;
 const TAG_OPS = new Set([">=", "<=", "<"]);

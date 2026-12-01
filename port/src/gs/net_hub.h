@@ -209,6 +209,9 @@ int Port_Hub_InviteCancel(void);
 int Port_Hub_InviteReply(int accept);
 /* party {op:"leave"}: out of the group (the leader leaving ends it for both). 1 = sent. */
 int Port_Hub_PartyLeave(void);
+/* (part menus12, B) look {c, cos, dmg}: this player's saved favourite (-1 none), costume 0..3, battle-damaged, for the
+   group partner's menu (PROTOCOL.md 17); sent once a connection and when it changes. 1 = sent now. */
+int Port_Hub_Look(int c, int cos, int dmg);
 
 /* (part R4, host code only: gs/net_relay4.c Relay4_MenuOpenMatch) the last "matched" room's url and one-use pass, copied
    out and the pass wiped here (url >= 44 bytes, pass >= 33). 1 = given; 0 = none (not MATCHED, or taken already). */

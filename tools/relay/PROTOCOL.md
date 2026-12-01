@@ -59,7 +59,7 @@ Por jugador: `conectado` → (`gone`: se cortó; tiene 60 s para volver) → `ba
 {"t":"hello","p":1,"token":"<token de sesión del Tag Team>","game":{"version":"0.1.0","fp":"<huella del disco, 16-128 hex>"}}
 ```
 - `token`: el token de acceso del jugador (B2). El servidor lo verifica con `POST /tagteam/ingest/verify-session`.
-- Solo pruebas: `"token":"guest"` si el Worker tiene `DEV_ALLOW_GUESTS=1`.
+- Invitados (parte menus12): `"token":"guest"` = un jugador SIN cuenta, en la Lobby por código y en la partida rápida del Hub (sección 16). Antes era solo de pruebas (`DEV_ALLOW_GUESTS=1`).
 - Volver a una sesión sin pasar por el backend: `{"t":"hello","p":1,"resume":"<rejoin de welcome>","game":{...}}`.
 - Volver con el mismo token también sirve: la misma cuenta recupera su slot si ese slot está desconectado.
 - `game.version` (`[0-9A-Za-z._-]{1,32}`) y `game.fp` tienen que ser **iguales a los del creador**.
@@ -820,7 +820,7 @@ Especificación: `tagteam_pc_port/TAGS_RECON.md` (secciones 2 y 6, fila C-T) y `
 - Las etiquetas **nunca** frenan ni rompen una sesión: cualquier problema = `start` sin `tags` e ingesta sin `tagsVersion`.
 
 ### `start.tags` (forma compacta)
-Solo a las copias que declararon `"caps":["tags"]` en el `hello` (el juego de hoy no manda `caps`: su `start` no cambia).
+Solo a las copias que declararon `"caps":["tags"]` en el `hello`. (Parte menus12, L: el juego lo declara en todos sus `hello` de sala, también en la del emparejador; guarda la tabla como texto, hasta 16 383 bytes, y la lee con `Bt3Tags_ParseWire` de `port/src/bt3_tags.c`, que la controla como `tagsWire`; si falta o no sirve usa la de su build. Una regla cuyo id el juego no conoce no tiene nombre ni frase en el juego: el menú de fin de pelea muestra el siguiente premio conocido del jugador, y si no hay ninguno, el id como nombre.)
 Todas las copias con la capacidad reciben **los mismos bytes**.
 ```json
 "tags":{"v":2,"b":180,"m":30,"f":60,"x":2,"t":[
@@ -853,7 +853,7 @@ Medido con `test/tags.test.mjs` (tabla v2, 19 etiquetas):
 | el mismo `start` con la forma del backend | 609 | — |
 | `start` de una sala del emparejador (3 candidatos por par, bloque `mm`), sin reglas | 154 | 1056 |
 
-Presupuesto del Worker para `tags`: **320 tokens y 2048 bytes** (`TAGS_WIRE_MAX_TOKENS` / `TAGS_WIRE_MAX_BYTES` en
+(Parte menus12, L: desde la parte T4 el lector del juego tiene `JTOKS = 4096` y 64 KB por mensaje. El presupuesto subió a **800 tokens y 12 288 bytes**: entra la tabla más grande que admite el panel, 40 etiquetas de 4 condiciones con nombres de 24 letras = 773 tokens / 10 655 bytes; un `start` entero con ella y 8 candidatos por par = 978 tokens / 12 111 bytes, medido en `test/tags.test.mjs`. Lo que sigue es la medición de antes.) Presupuesto anterior del Worker para `tags`: **320 tokens y 2048 bytes** (`TAGS_WIRE_MAX_TOKENS` / `TAGS_WIRE_MAX_BYTES` en
 `src/backend.js`). La v2 usa 222. Una tabla más grande (el panel admite hasta 40 etiquetas con 4 condiciones) se trata como
 "sin tabla": `start` sin `tags`, ingesta sin `tagsVersion`, el juego usa la de su build y el backend la vigente. Con la
 forma compacta, cada etiqueta cuesta 7 tokens + 3 por condición: sobre la v2 entran unas 9 etiquetas más de una
@@ -861,7 +861,7 @@ condición. Si algún día hace falta más, el juego puede subir su `JTOKS` (y e
 
 ### `tagsVersion` en `/ingest/match`
 - Campo de primer nivel del cuerpo (fuera de `summary`, no le suma claves): la `v` de la tabla congelada de la sesión.
-- Solo si la sesión tiene tabla, o sea si el backend contestó `/public/tags`. Un backend sin esa ruta tampoco conoce el
+- Solo si la sesión tiene tabla, o sea si el backend contestó `/public/tags`, **y** (parte menus12, L) todas las copias de los luchadores de la pelea declararon `caps` `tags`: una copia sin la capacidad mostró los premios de la tabla de su build, y la versión congelada registraría premios que nadie vio. Sin `tagsVersion` el backend usa sus reglas vigentes. Un backend sin esa ruta tampoco conoce el
   campo (rechazaría el cuerpo con 400 y el informe se descartaría); por eso **el backend con C-T (bto-back, DTO con
   `tagsVersion`) se despliega antes o junto con este Worker**.
 - Va en el informe encolado (sección 6): un reintento manda los mismos bytes (la ingesta es idempotente por `matchId`).
@@ -997,3 +997,37 @@ Nada cambia para un juego sin esta parte (sin `kick`, `tolobby`, `watch`, `feed`
 ### Costo (tarifa oficial vigente al 2026-11-29; cálculo en PARTE_espect12.md)
 - Por hora de pelea: 7.200 mensajes entrantes = 360 pedidos (20:1), ~450 filas escritas, duración ~0,9 GB-s (peor caso sin
   hibernar: 460,8 GB-s). Igual con 1 o 4 espectadores (lo saliente no se cobra).
+
+## 17. El compañero de grupo en el menú: su aspecto y sus cosméticos guardados (parte menus12, B; Hub)
+
+El menú online muestra el modelo del compañero de grupo (sección 10, grupos de 2) como él lo tiene guardado: personaje
+favorito, traje, versión dañada, skin y accesorios.
+
+- **`look` (juego → Hub)**: `{"t":"look","c":<-1..160>,"cos":<0..3>,"dmg":<bool>}`: el favorito guardado de ESTE jugador
+  (`c` -1 = ninguno; sin favorito, `cos` 0 y `dmg` false). El juego lo manda una vez por conexión (después del `welcome`) y
+  cada vez que cambia. Valores fuera de rango: `error` `bad_look`. Igual al anterior: no hace nada. El Hub lo guarda con la
+  conexión (el adjunto del WebSocket: sobrevive a la hibernación del objeto) y una copia en memoria; nunca en el storage
+  ni en el backend.
+- **`groupCosmetics` (Hub → juego)**: a cada miembro de un grupo de 2, sobre su compañero, cuando el grupo se forma, cuando
+  uno de los dos vuelve a conectarse y cuando cambia un `look`:
+  `{"t":"groupCosmetics","n":0,"slot":4,"state":"ok"|"none","character":<c>|null,"expiresAt":...,"chars":{...},"items":{...},"look":{"c","cos","dmg"}|null}`
+  = el mismo manifiesto que `cosmetics` (sección 4: `chars`, `items` con sus URL de 10 min, claves, iv y hashes; `chunk` /
+  `chunks` si no entra en uno; `why` con `state:"none"`), sacado de `POST /tagteam/ingest/cosmetics/session` (la ruta de
+  siempre, `X-TagTeam-Key`) con `characters` = el favorito de cada uno (solo ese personaje). `look` null = el compañero
+  todavía no dijo el suyo (el juego usa su perfil público). Un invitado no tiene cosméticos (no se pide nada para él).
+- **Topes**: un pedido al backend por grupo cada 5 s como mucho (los cambios en el medio esperan y sale uno, con el último
+  `look`), 30 por hora por grupo (`why:"rate"`); un pedido que falla espera 5 s, 10 s, 20 s ... hasta 5 min (`why:
+  "unavailable"`; el juego conserva lo que el compañero llevaba). Cada mensaje <= 12 KB (`GC_LIMITS`, `src/hub.js`: el
+  lector del Hub en el juego toma 16 KB; el juego lee `groupCosmetics` con el lector del gestor de cosméticos).
+- Nada nuevo en el backend. Pruebas: `test/group_cosmetics.test.mjs`.
+
+## 18. Invitados sin cuenta en la Lobby y la partida rápida (parte menus12; numerada 18 en la integración 12, la 16 es la de espect12)
+
+- Decisión del dueño (2026-11-29): sin cuenta se puede jugar SOLO Lobby y partida rápida; nada de cuenta (ranked, amigos, invitaciones, tienda, perfil, puntos, Zeni).
+- `hello` con `"token":"guest"` (Hub y sala). El Worker lo acepta con un backend real si `GUESTS` no es `"0"` (por defecto `"1"` en wrangler.toml; `"0"` = `guests_disabled` al instante). Sin backend solo con `DEV_ALLOW_GUESTS=1` (pruebas, como antes).
+- Identidad: del `pc` del contrato (32 hex, si viene bien formado): SHA-256 de `tt-guest|<pc>` da su id del Hub (`g` + 22 hex + `0`) y su `guest-<1000..9999>`: la misma PC es el mismo invitado; el `pc` no sale del objeto. Sin `pc` válido: uno al azar.
+- Tope por IP: cada `hello` de invitado (Hub o sala) cuenta en `GATE_LIMITS.guest` (20 por hora por IP; `too_many_guests`, permanente para esa conexión). Las cuentas no cuentan en ese tope.
+- En el Hub: misma cola de partida rápida que las cuentas (no es la cola de desarrollo); `ranked_needs_account`, `friends_need_account`, `invite_needs_account` como antes.
+- Informes: una pelea con algún invitado NO se informa al backend (`/ingest/match` pide cuentas; ni puntos ni estadísticas casual para nadie de esa pelea), igual que las sesiones de invitados de antes.
+- Cosméticos: un solo pedido con las cuentas presentes (1..4); el lugar de un invitado, de una CPU o vacío recibe `none` (traje base) en todas las copias; un invitado recibe los cosméticos de las cuentas como cualquier rival (lo entregado para esa pelea), nada de cuenta. Sin ninguna cuenta: ningún pedido ni mensaje.
+

@@ -6,7 +6,7 @@
  *
  * The pages, in the approved mock's look (branch p290m, parts 268m..293m, src/menu/port_screen.c P257_*):
  *  - Quick Match: Mode (2 vs 2; Free for all: coming soon), New mechanics (Any / On / Off), Connection (Very good / Good /
- *    Any), Search. Ranked: Search, Ranking and Rules (coming soon); Ranked > Search: Rank (Similar / Higher / Any),
+ *    Any), Search. Ranked: Search, Ranking and Rules (part menus12: online_rank.c); Ranked > Search: Rank (Similar / Higher / Any),
  *    Connection, Start search. Rows as the inner lists of the mock (Ultimate Training's pills, values in gold), the
  *    player's model on the right. The choices are kept APART for Quick Match and Ranked in the port's settings file
  *    (bt3_settings.txt: online_quick_nm, online_quick_conn, online_ranked_rank, online_ranked_conn), written at each
@@ -121,10 +121,18 @@ static s32 OmMm_Rows(s32 page) {
 static s32 OmMm_ShowsModel(s32 page) {
     return page == OM_QUICK || page == OM_RANKED || page == OM_RSEARCH;
 }
+extern int Port_TrLine(const char *original, char *out, int size);
 static void OmMm_Item(s32 page, s32 i, char *out) {
     out[0] = 0;
     if (page == OM_QUICK) {
         Ps_CopyRaw(out, i == 0 ? "Mode" : i == 1 ? "New mechanics" : i == 2 ? "Connection" : "Search", 32);
+        if (i == 1) { /* (part menus12, the owner: "Reglas ranked" in Quick Match in Spanish, "Nuevas mecánicas" is too long there)
+                         a line of its own for this row only (the Lobby's rule keeps "New mechanics"'s); none = "New mechanics" */
+            char tr[48];
+            if (Port_TrLine("New mechanics (the Quick Match row)", tr, (int)sizeof(tr))) {
+                Ps_CopyRaw(out, tr, 32);
+            }
+        }
     } else if (page == OM_RANKED) {
         Ps_CopyRaw(out, i == 0 ? "Search" : i == 1 ? "Ranking" : "Rules", 32);
     } else if (page == OM_RSEARCH) {
@@ -165,12 +173,10 @@ static void OmMm_Val(s32 page, s32 i, char *out) {
             OmMm_ConnName(sMmRConn, t);
         }
         OmMm_Arrows(out, t);
-    } else if (page == OM_RANKED && i > 0) {
-        Ps_Copy(out, "Coming soon", 48);
     }
 }
 static s32 OmMm_RowDim(s32 page, s32 i, const PortHubView *v) {
-    return (page == OM_RANKED && i > 0) || (page == OM_RANKED && i == 0 && v->state != PORT_HUB_OFF && v->state != PORT_HUB_CONNECTING &&
+    return (page == OM_RANKED && i == 0 && v->state != PORT_HUB_OFF && v->state != PORT_HUB_CONNECTING &&
                                             v->state != PORT_HUB_RETRY && !v->rankedOn && v->rankedWhy[0] != 0);
 }
 
@@ -444,8 +450,8 @@ static void OmMm_DrawRoom(void) {
    with the reason on the page, when it cannot go (nothing is sent then). */
 static s32 OmMm_Search(s32 mode, const PortLoginStatus *st, const PortHubView *v, const PortHubParty *p) {
     s32 ok;
-    if (!Om_SignedIn(st)) {
-        OmMm_Note("Sign in first (Profile): searching needs your BTLeague account.", 4);
+    if (!Om_SignedIn(st) && mode != PORT_HUB_MODE_QUICK) { /* (part menus12: a guest searches Quick Match only) */
+        OmMm_Note("Sign in first (Profile): ranked needs your BTLeague account.", 4);
         return 0;
     }
     if (p->members == 2 && !p->leader) {
@@ -837,9 +843,10 @@ static void OmMm_Input(Pad *pad, const PortLoginStatus *st, const PortHubView *v
                           strcmp(v->rankedWhy, "backend_unavailable") == 0 ? "Ranked cannot start: BTLeague's server does not answer. Try again later (Quick Match works)."
                                                                            : "Ranked is closed right now.", 4);
                 Snd_PlaySe(1, 7);
+            } else if (*cur == 1) { /* (part menus12) the ranking: src/menu/online_rank.c */
+                OmRk_EnterRanking();
             } else {
-                OmMm_Note("Coming in a later version of the game.", 4);
-                Snd_PlaySe(1, 7);
+                OmRk_EnterRules();
             }
         } else if (pr & PADG_TRIANGLE) {
             sOmPage = OM_HUB;
@@ -913,8 +920,8 @@ static void OmMm_Help(char *out) {
         break;
     case OM_RANKED:
         s = c == 0 ? "Search a ranked 2 vs 2 match: points, ranks and online Zeni. New mechanics always on; up to 3 fights with the same players."
-          : c == 1 ? "The ranking (the top 100 and your own top): coming soon."
-                   : "The ranked rules: coming soon.";
+          : c == 1 ? "The ranking of this season: the top 100 and your own top (10 above and 10 below you)."
+                   : "The rules of ranked: the fights, leaving, points and ranks, the search, Zeni.";
         break;
     case OM_RSEARCH:
         s = c == 0 ? "Similar: players near your team's rank first. Higher: stronger teams first. Any: no preference. Only a priority, never a filter."

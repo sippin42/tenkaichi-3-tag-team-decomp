@@ -560,11 +560,27 @@ extern BtlMenu gPauseMenuVersus;
 extern s32 BtlMenu_PortLive(void);
 extern void BtlMenu_PortDrawMenu(BtlMenu *menu);
 
+/* (part menus12; the owner: "Rematch", "Character Select", "Back to Online Menu", "Find Another Match" had no Spanish) a
+   row's English text through the online menus' translation file (Port_TrLine, as the awards' aw_tr below), its
+   accents (2- / 3-byte UTF-8) into the font's 16-bit letters. */
+extern int Port_TrLine(const char *original, char *out, int size);
+extern int Relay4_TagsJson(char *out, int size); /* (part menus12, L: gs/net_relay4.c) */
+static const char *ne_tr(const char *english, char *buf, s32 size) {
+    return english[0] != 0 && Port_TrLine(english, buf, size) ? buf : english;
+}
 static void ne_put(s32 row, const char *s) {
+    char tr[160];
+    const unsigned char *p = (const unsigned char *)ne_tr(s, tr, sizeof tr);
     s32 n = 0;
-    while (s[n] != 0 && n < 95) {
-        sNeText[row][n] = (u16)(u8)s[n];
-        n++;
+    while (*p != 0 && n < 95) {
+        unsigned c = *p++;
+        if (c >= 0xC0 && c < 0xE0 && *p) {
+            c = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+        } else if (c >= 0xE0 && c < 0xF0 && p[0] && p[1]) {
+            c = ((c & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F);
+            p += 2;
+        }
+        sNeText[row][n++] = (u16)c;
     }
     sNeText[row][n] = 0;
 }
@@ -599,8 +615,10 @@ static const char *ne_choice(s32 pick) {
 }
 
 static void ne_line(s32 row, const char *a, const char *b) {
-    char line[96];
+    char line[96], ta[96], tb[96];
     s32 n = 0;
+    a = ne_tr(a, ta, sizeof ta); /* (part menus12: each part translated, then put together; ne_put finds no line for it) */
+    b = ne_tr(b, tb, sizeof tb);
     while (*a != 0 && n < 60) {
         line[n++] = *a++;
     }
@@ -626,10 +644,11 @@ static void ne_line(s32 row, const char *a, const char *b) {
  * who left the session (gone at that moment, or his fighter played by the CPU: the summary's cpu) gets none. Nothing here is
  * the game's state; nothing of the game is written.
  *
- * EXTENSION POINT (the Worker's rules, a later part, C-T + G-T2b): PortNetEnd_SetAwardRules(rules) gives the rules the
- * meeting point sent in its `start` message (gs/net_relay4.c, once a session, before its first fight: frozen for the
- * session); NULL (or never called) = the build's default table gBt3TagRulesDefault (port/src/bt3_tags_table.c). Today
- * nothing calls it. A rule whose id has no phrase below shows its id.
+ * THE WORKER'S RULES (C-T + G-T2b; part menus12, L, replaced the setter PortNetEnd_SetAwardRules): the rules the
+ * meeting point sent in its `start` message (gs/net_relay4.c Relay4_TagsJson, frozen for the session; the copies declare
+ * the hello's caps "tags"), taken once per fight by aw_rules_take and checked by Bt3Tags_ParseWire; none or not usable =
+ * the build's default table gBt3TagRulesDefault (port/src/bt3_tags_table.c). A rule whose id has no phrase below is skipped for the
+ * player's next award; none known: its id as a name.
  */
 #include "bt3_tags.h"
 extern int Bt3MatchStats_Ready(void);
@@ -643,7 +662,6 @@ extern int sprintf(char *dst, const char *fmt, ...);
 #define AW_CH 72
 #define AW_LINES 20 /* the lines drawn: the header, per player a bullet, a nick, a name and a phrase, the hint */
 
-static const Bt3TagRules *sAwRules NE_HOST;
 static struct {
     s32 key;  /* the fight (sNE.played) the awards are of; 0 none */
     s32 n;
@@ -657,12 +675,16 @@ static u16 sAwHint[AW_CH] NE_HOST;
 static BtlPortText sAwLine[AW_LINES] NE_HOST;
 static s32 sAwSaid NE_HOST;
 
-void PortNetEnd_SetAwardRules(const Bt3TagRules *rules) {
-    sAwRules = rules;
-}
+
+static s32 sAwWireOn NE_HOST; /* (part menus12, L) 1: this fight's rules are the meeting point's (sAwWire, below) */
+static Bt3TagRules sAwWire NE_HOST;
 
 const Bt3TagRules *PortNetEnd_AwardRules(void) {
-    return sAwRules != 0 ? sAwRules : &gBt3TagRulesDefault;
+    /* (part menus12, L: two ifs, no pointer ?: here: a select of 4-byte pointers that the ptr32 pass cannot lower) */
+    if (sAwWireOn) {
+        return &sAwWire;
+    }
+    return &gBt3TagRulesDefault;
 }
 
 /* Each award's name (TAGS_RECON.md section 1, the web's too) and its short phrase, in English: the translation file's keys
@@ -720,14 +742,28 @@ static void aw_put(u16 *dst, const char *s) {
     dst[n] = 0;
 }
 
+/* (part menus12, L) The rules of this online session: the meeting point's (start.tags, gs/net_relay4.c), checked by
+   bt3_tags.c; none, or not usable = the build's table. Taken once per fight, with its awards. */
+static char sAwWireStr[8192] NE_HOST;
+static char sAwWireJson[16384] NE_HOST;
+static void aw_rules_take(void) {
+    s32 n = Relay4_TagsJson(sAwWireJson, (int)sizeof sAwWireJson);
+    sAwWireOn = n > 0 && Bt3Tags_ParseWire(sAwWireJson, n, &sAwWire, sAwWireStr, (int)sizeof sAwWireStr);
+    if (n > 0 && !sAwWireOn) {
+        printf("bt3: awards box: the meeting point's rules are not usable: the build's table%c", 10);
+    }
+}
+
 /* The awards of this fight's summary, once per fight (see above). */
 static void aw_compute(void) {
     Bt3TagPlayer pl[NE_SLOTS];
     s32 k, len, n = 0, team, c0, cpu;
-    const Bt3TagRules *r = PortNetEnd_AwardRules();
+    const Bt3TagRules *r;
     if (sAw.key == sNE.played || Bt3MatchStats_Ready() == 0) {
         return;
     }
+    aw_rules_take();
+    r = PortNetEnd_AwardRules();
     len = Bt3MatchStats_Json(sAwJson, sizeof sAwJson);
     if (len < 0) {
         return;
@@ -846,15 +882,27 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
             say[0] = aw_glyph(kDash, 2, '-');
             say[1] = 0;
         } else {
-            const char *id = r->tags[sAw.out[j].awards[0].rule].id; /* (the rarest: bt3_tags.c's order) */
-            s32 q;
-            for (q = 0; q < (s32)(sizeof kAwSay / sizeof kAwSay[0]) && !aw_same(kAwSay[q].id, id); q++) {
+            /* the rarest award this build has a name and phrase for (bt3_tags.c's order); (part menus12, L) a rule of the
+               server's that this build does not know is skipped for the next one; none known: the first one's id as a
+               name ("new_rule" -> "New rule"), without a phrase */
+            const char *id = r->tags[sAw.out[j].awards[0].rule].id;
+            s32 q = (s32)(sizeof kAwSay / sizeof kAwSay[0]), a;
+            for (a = 0; a < sAw.out[j].nAwards && q == (s32)(sizeof kAwSay / sizeof kAwSay[0]); a++) {
+                const char *ida = r->tags[sAw.out[j].awards[a].rule].id;
+                for (q = 0; q < (s32)(sizeof kAwSay / sizeof kAwSay[0]) && !aw_same(kAwSay[q].id, ida); q++) {
+                }
             }
             if (q < (s32)(sizeof kAwSay / sizeof kAwSay[0])) {
                 aw_put(name, aw_tr(kAwSay[q].name, tr, sizeof tr));
                 aw_put(say, aw_tr(kAwSay[q].say, tr, sizeof tr));
             } else {
-                aw_put(name, id);
+                char nice[32];
+                s32 c;
+                for (c = 0; c < 31 && id[c] != 0; c++) {
+                    nice[c] = id[c] == '_' ? ' ' : (c == 0 && id[c] >= 'a' && id[c] <= 'z') ? (char)(id[c] - 32) : id[c];
+                }
+                nice[c] = 0;
+                aw_put(name, nice);
             }
         }
     }
@@ -1116,8 +1164,9 @@ void PortNetEnd_Draw(void) {
         }
         sNeText[9][n++] = (u16)('0' + (sNE.played > 9 ? 9 : sNE.played));
         if (cap > 0) {
-            const char *t = " of ";
-            while (*t) {
+            char tof[24];
+            const char *t = ne_tr(" of ", tof, sizeof tof); /* (part menus12: translated; plain letters) */
+            while (*t && n < 90) {
                 sNeText[9][n++] = (u16)*t++;
             }
             if (cap > 9) {
