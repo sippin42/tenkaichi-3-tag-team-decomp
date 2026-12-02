@@ -9,6 +9,8 @@
 !/tools/modder_template/
 !/tools/acc_fit.py
 !/tools/acc_sheet.py
+# (part accapply12) the owner's final accessory fits: the table's generator
+!/tools/acc_fit_apply.mjs
 # the relay probe of part 263 (R0) and the session meeting point of part 273 (D2) are kept; their own .gitignore
 # files keep out node_modules, secrets and reports
 !/tools/relay_probe/
