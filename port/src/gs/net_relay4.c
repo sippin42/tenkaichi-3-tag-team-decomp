@@ -903,6 +903,11 @@ static struct {
     int errGen;
     /* (part T4) this player's last "zeni" */
     int zeniN, zeniApplied, zeniDelta, zeniCapLost, zeniBalance, zeniGen;
+    /* (part reportes13) this player's reports of the others in this session, by the meeting point's place: 0 none, 1 sent and
+       not answered yet (repNs: when), 2 taken by the meeting point, 3 refused (repCode: its word) */
+    int rep[8];
+    char repCode[8][16];
+    uint64_t repNs[8];
     /* out */
     char *out[32];
     int outN;
@@ -1329,6 +1334,20 @@ static void on_message(const char *s, int n) {
         }
         return;
     }
+    if (strcmp(type, "reportAck") == 0) {
+        /* (part reportes13) the meeting point's answer to this player's report of place `slot` (PROTOCOL.md 19) */
+        int sl = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
+        if (sl >= 0 && sl < 8) {
+            r_lock();
+            R.rep[sl] = j_bool(s, t, j_get(s, t, 0, "ok")) ? 2 : 3;
+            R.repCode[sl][0] = '\0';
+            j_str(s, t, j_get(s, t, 0, "code"), R.repCode[sl], sizeof(R.repCode[sl]));
+            fprintf(stderr, "bt3: relay4: report of place %d: %s%s%s\n", sl, R.rep[sl] == 2 ? "taken by the meeting point" : "refused",
+                    R.repCode[sl][0] ? " - " : "", R.repCode[sl]);
+            r_unlock();
+        }
+        return;
+    }
     if (strcmp(type, "zeni") == 0) {
         /* (part T4) this player's Zeni of fight n (only its own entry): kept for the screens (Relay4_LastZeni) */
         r_lock();
@@ -1351,6 +1370,7 @@ static void on_message(const char *s, int n) {
     } else if (strcmp(type, "welcome") == 0) {
         if (!R.welcomed) {
             Port_Cosm_RelayReset(); /* (part T4) a new session: the last one's manifests and keys forgotten */
+            SDL_memset(R.rep, 0, sizeof(R.rep)); /* (part reportes13) */
         }
         R.welcomeNs = now_ns();
         R.slot = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
@@ -5071,4 +5091,59 @@ void Relay4_PeerNick(int k, char *out, int size) {
     SDL_LockMutex(R.m);
     SDL_strlcpy(out, R.pnick[k], (size_t)size);
     SDL_UnlockMutex(R.m);
+}
+
+/* (part reportes13) THE REPORT OF A PLAYER (PROTOCOL.md 19; the end-of-fight menu's report box, src/menu/port_netend.c).
+   Host code only; nothing of it is the game's state. `f` is a slot of the game (a fighter of this session): the meeting
+   point's place of it is sent (never an account id: the Worker checks who sits there and that he shared the session);
+   why 0 toxic, 1 cheat, 2 other. 1 = queued on the session's connection (the Worker answers "reportAck"). */
+int Relay4_Report(int f, int why) {
+    static const char *const kWhy[3] = {"toxic", "cheat", "other"};
+    char msg[64];
+    int k = Relay4_CosmSlotOfFighter(f), ok = 0;
+    if (k < 0 || k > 7 || why < 0 || why > 2 || R.m == NULL) {
+        return 0;
+    }
+    SDL_snprintf(msg, sizeof(msg), "{\"t\":\"report\",\"slot\":%d,\"why\":\"%s\"}", k, kWhy[why]);
+    r_lock();
+    if (R.welcomed && R.open && !R.closed && R.outN < 32 && R.rep[k] != 1 && R.rep[k] != 2) {
+        R.out[R.outN++] = SDL_strdup(msg);
+        R.rep[k] = 1;
+        R.repCode[k][0] = '\0';
+        R.repNs[k] = now_ns();
+        ok = 1;
+    }
+    r_unlock();
+    fprintf(stderr, "bt3: relay4: report of place %d (fighter %d, %s): %s\n", k, f, kWhy[why], ok ? "sent" : "not sent (no connection, or already sent)");
+    return ok;
+}
+/* 0 none, 1 under way, 2 taken, 3 refused (code: the meeting point's word, or "no_answer" after 15 s without one). */
+int Relay4_ReportState(int f, char *code, int size) {
+    int k = Relay4_CosmSlotOfFighter(f), st;
+    if (code != NULL && size > 0) {
+        code[0] = '\0';
+    }
+    if (k < 0 || k > 7 || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    if (R.rep[k] == 1 && now_ns() - R.repNs[k] > 15000000000ull) {
+        R.rep[k] = 3;
+        SDL_strlcpy(R.repCode[k], "no_answer", sizeof(R.repCode[k]));
+    }
+    st = R.rep[k];
+    if (code != NULL && size > 0) {
+        SDL_strlcpy(code, R.repCode[k], (size_t)size);
+    }
+    r_unlock();
+    return st;
+}
+/* A new fight's end: the reports of the last one are forgotten (the meeting point allows one per player per fight). */
+void Relay4_ReportReset(void) {
+    if (R.m == NULL) {
+        return;
+    }
+    r_lock();
+    SDL_memset(R.rep, 0, sizeof(R.rep));
+    r_unlock();
 }
