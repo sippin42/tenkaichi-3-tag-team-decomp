@@ -705,6 +705,13 @@ void BtlObj_Setup(BtlObj *obj, s32 type, BtlResSlot *res, s32 id, s32 active) {
     obj->chara = (res->file[0].id - 0x590) / 10;
     BtlObj_InitChains(obj);
 #ifdef PORT
+    {   /* (part accapply12) the accessories' fits per model variant (costume): which model file the object got, noted
+           outside the game's state (port/src/bt3_accessory.c Bt3Acc_Bound; read only when its pieces are drawn) */
+        extern void Bt3Acc_Bound(u32 obj, s32 fileId);
+        Bt3Acc_Bound((u32)obj, (s32)res->file[0].id);
+    }
+#endif
+#ifdef PORT
     {   /* (part 274, testing) BT3_TRACE_MODELS: each object bound to a model, with the model's file (a character's: chara * 10
            + 0x590 + costume, the battle-damaged ones + 0x594) */
         extern char *getenv(const char *);

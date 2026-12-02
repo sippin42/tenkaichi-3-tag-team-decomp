@@ -12,6 +12,8 @@
  * (part 264, F3) Each piece is fitted to the character (each form is its own id): scale and offset from the table
  * kAccFit (bt3_accessory_fit.h, made by tools/acc_fit.py from the model data); BT3_TEST_ACC_NOFIT=1 draws without it
  * (the reference body's numbers for everybody, as in part 251).
+ * (part accapply12) The fit is now the owner's final one (bt3_accessory_table.h, see acc_fit_for): bone, rotation, scale and
+ * offset per character and part, with exceptions per accessory and per model variant; kAccFit stays its starting point.
  * BT3_TEST_ACC=2: also a log line each time an object starts / stops getting its piece or changes character, and
  * every 1800 blanks the measured cost. (Part 229's placeholder, the owner's own right hand above its head behind
  * BT3_TEST_ACC=1, is replaced by the loaded pieces.)
@@ -62,7 +64,8 @@ extern int Port_ViewFree(unsigned addr);
 
 /* src/sys/gfxm_d_c.c (part 251) */
 extern int Port_AccQueueMesh(void GAME_PTR obj, void GAME_PTR view, int anchorNode, unsigned chain, unsigned pix, int pixSize,
-                             unsigned clut, int clutSize, int scaleMilli, int dxMilli, int dyMilli, int dzMilli);
+                             unsigned clut, int clutSize, int m0, int m1, int m2, int m3, int m4, int m5, int m6, int m7, int m8,
+                             int scaleMilli, int dxMilli, int dyMilli, int dzMilli); /* (part accapply12: a full matrix) */
 extern int Port_AccAlphaRow(void GAME_PTR obj);
 
 /* the fighters (src/battle/btl_char_mgr.c / btl_char_get.c / btl_char_member.c); gBtlChars is NULL outside a battle */
@@ -691,9 +694,77 @@ static int acc_fused(int f, int chara) {
     return g != NULL && *(int GAME_PTR)(g + GAUGE_FUSED) != 0;
 }
 
+
+/* ===================================================================================================================
+ * (part accapply12) THE FINAL FIT: what the owner fitted, accessory by accessory and character by character, with the
+ * private fitting tool (branch accfit12; never in the game), taken to the game as data: bt3_accessory_table.h (made by
+ * tools/acc_fit_apply.mjs from his exports, tagteam_pc_port/accfit_exports_dueno_final_20261202). For a piece of part
+ * p on character c, model variant v: its own fit on c for v (by the name inside the .bt3acc), else for every variant,
+ * else the part's fit on c for v, else the part's fit on c (kAccTypeFit). A fit names its bone (the wrists hang from
+ * the forearms, the bow tie from the chest...) and gives a full 3 x 3 matrix (scale x rotation) and an offset.
+ * The model variant of each object (0..3 costumes 1..4, 4..7 battle-damaged) is noted when the object is bound to its
+ * model (src/battle/btl_obj.c, Bt3Acc_Bound), outside the game's state: drawing only, as everything in this file.
+ * =================================================================================================================== */
+#include "bt3_accessory_table.h"
+
+#define ACC_BOUND 64
+PORT_HOST static unsigned sBoundObj[ACC_BOUND];
+PORT_HOST static int sBoundFile[ACC_BOUND], sBoundNext;
+
+/* (src/battle/btl_obj.c) the object obj was bound to model file fileId */
+void Bt3Acc_Bound(unsigned obj, int fileId) {
+    int i;
+    for (i = 0; i < ACC_BOUND; i++) {
+        if (sBoundObj[i] == obj) {
+            sBoundFile[i] = fileId;
+            return;
+        }
+    }
+    sBoundObj[sBoundNext] = obj;
+    sBoundFile[sBoundNext] = fileId;
+    sBoundNext = (sBoundNext + 1) % ACC_BOUND;
+}
+
+/* the model variant of obj, a character's object (0..9), -1 not known */
+static int acc_variant_of(void GAME_PTR obj, int chara) {
+    unsigned o = (unsigned)(uintptr_t)obj;
+    int i, v;
+    for (i = 0; i < ACC_BOUND; i++) {
+        if (sBoundObj[i] == o) {
+            v = sBoundFile[i] - 0x590 - 10 * chara;
+            return v >= 0 && v < 10 ? v : -1;
+        }
+    }
+    return -1;
+}
+
+/* the fit of a piece named `name` of part `part` on character chara, model variant v (-1 unknown) */
+static const AccFinal *acc_fit_for(int chara, int v, int part, const char *name) {
+    const AccFinal *all = NULL;
+    int i;
+    for (i = kAccExcFirst[chara]; i < kAccExcFirst[chara + 1]; i++) {
+        if (strcmp(kAccExc[i].name, name) == 0) {
+            if (v >= 0 && kAccExc[i].variant == v) {
+                return &kAccExc[i].fit;
+            }
+            if (kAccExc[i].variant < 0) {
+                all = &kAccExc[i].fit;
+            }
+        }
+    }
+    if (all != NULL) {
+        return all;
+    }
+    for (i = 0; v >= 0 && kAccTypeCos[i].chara != 255; i++) {
+        if (kAccTypeCos[i].chara == chara && kAccTypeCos[i].variant == v && kAccTypeCos[i].part == part) {
+            return &kAccTypeCos[i].fit;
+        }
+    }
+    return &kAccTypeFit[chara][part];
+}
+
 /* The hook (end of BtlObjDraw_DrawModel): obj = the battle object being drawn, view = its record of this view. */
 void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
-    static const short kNoFit[4] = {1000, 0, 0, 0};
     int type, chara, id, f, st, t0 = 0, part, worn = 0, drawn = 0, bare = 0;
     AccPiece *pc;
     unsigned clut;
@@ -774,9 +845,13 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
         } else if ((clut = acc_clut_for(pc, Port_AccAlphaRow(obj))) == 0) {
             st = 4;
         } else {
-            const short *fit = sNoFit ? kNoFit : kAccFit[chara][part];
-            int q = Port_AccQueueMesh(obj, view, pc->node, pc->chain, pc->pix, pc->pixSize, clut, pc->clutSize, fit[0], fit[1],
-                                      fit[2], fit[3]);
+            /* (part accapply12) the owner's final fit: its bone, matrix and offset (BT3_TEST_ACC_NOFIT=1: the part's own
+               bone, scale 1, no offset, as before) */
+            static const AccFinal kNoFitM = {0, 1000, {0, 0, 0}, {65536, 0, 0, 0, 65536, 0, 0, 0, 65536}};
+            const AccFinal *fit = sNoFit ? &kNoFitM : acc_fit_for(chara, acc_variant_of(obj, chara), part, pc->name);
+            int q = Port_AccQueueMesh(obj, view, sNoFit ? pc->node : fit->node, pc->chain, pc->pix, pc->pixSize, clut, pc->clutSize,
+                                      fit->m[0], fit->m[1], fit->m[2], fit->m[3], fit->m[4], fit->m[5], fit->m[6], fit->m[7],
+                                      fit->m[8], fit->scale, fit->d[0], fit->d[1], fit->d[2]);
             st = q ? 1 : st;
             drawn |= (q != 0) << part;
             bare |= (q == 2) << part;

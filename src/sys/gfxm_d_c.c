@@ -813,13 +813,20 @@ static s32 Port_AccNodeHasMesh(ObjDrawObj *obj, s32 node) {
     }
 }
 
+/* (part accapply12) The piece's fit is a full matrix now (the owner's final fit, port/src/bt3_accessory_table.h):
+   m = scale x rotation in 1/65536 (row vectors: v' = v x m + d, in the anchor's own axes), d in thousandths, scaleMilli =
+   the scale alone (the toon light's 1 / s: the program lights with matrix A, and a rotation keeps the normals' length).
+   With no rotation it is the part 264 fit exactly (scale, then the offset). The same drawing as the private fitting
+   tool's (branch accfit12), so the game shows what the owner fitted there. */
 s32 Port_AccQueueMesh(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, u32 chain, u32 pix, s32 pixSize, u32 clut,
-                      s32 clutSize, s32 scaleMilli, s32 dxMilli, s32 dyMilli, s32 dzMilli) {
+                      s32 clutSize, s32 m0, s32 m1, s32 m2, s32 m3, s32 m4, s32 m5, s32 m6, s32 m7, s32 m8, s32 scaleMilli,
+                      s32 dxMilli, s32 dyMilli, s32 dzMilli) {
     ObjDrawNode *anchor = BtlObj_GetNode(obj, anchorNode);
     ObjDrawPkt *pkt;
     f32 s = scaleMilli / 1000.0f;
-    f32 d[3];
-    s32 i, j, bare;
+    f32 d[3], r[3][3];
+    s32 m[9];
+    s32 i, j, k, bare;
 
     if (anchor == NULL || s <= 0.0f) {
         return 0;
@@ -828,17 +835,22 @@ s32 Port_AccQueueMesh(ObjDrawObj *obj, ObjDrawView *view, s32 anchorNode, u32 ch
     if (bare && (Port_AccNodeHasMesh(obj, anchorNode) || BtlObj_IsNodeShown(obj, anchorNode) != 1)) {
         return 0;
     }
+    m[0] = m0, m[1] = m1, m[2] = m2, m[3] = m3, m[4] = m4, m[5] = m5, m[6] = m6, m[7] = m7, m[8] = m8;
     d[0] = dxMilli / 1000.0f;
     d[1] = dyMilli / 1000.0f;
     d[2] = dzMilli / 1000.0f;
+    for (i = 0; i < 3; i++) {
+        for (k = 0; k < 3; k++) {
+            r[i][k] = m[3 * i + k] / 65536.0f;
+        }
+    }
     Dma_AddRef((void *)pix, pixSize);
     Dma_AddRef((void *)clut, clutSize);
     Dma_AddTexFlush();
     pkt = Vu1Pkt_CallProg0((u8 *)chain);
-    /* (part 264, F3) the character's fit: v x (scale, then + d in the anchor's own axes) x Manchor, row vectors */
     for (j = 0; j < 4; j++) {
         for (i = 0; i < 3; i++) {
-            pkt->mtxA.m[i][j] = anchor->mtxA.m[i][j] * s;
+            pkt->mtxA.m[i][j] = r[i][0] * anchor->mtxA.m[0][j] + r[i][1] * anchor->mtxA.m[1][j] + r[i][2] * anchor->mtxA.m[2][j];
         }
         pkt->mtxA.m[3][j] = anchor->mtxA.m[0][j] * d[0] + anchor->mtxA.m[1][j] * d[1] + anchor->mtxA.m[2][j] * d[2] +
                             anchor->mtxA.m[3][j];
