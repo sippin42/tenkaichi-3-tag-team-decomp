@@ -298,7 +298,7 @@ Al entregarse `match:<matchId>`, la respuesta del backend (con `zeni[]`, B6) se 
 | qué | valor |
 |---|---|
 | mensaje entrante | ≤ 8192 bytes, texto JSON (si no: `too_big` / `bad_message` y se cierra) |
-| ritmo por conexión | ≤ 20 mensajes cada 10 s (si no: `rate_limited` y se cierra); el uso normal es ~4-6 por pelea |
+| ritmo por conexión | ≤ 20 mensajes cada 10 s (si no: `rate_limited` y se cierra); el uso normal es ~4-6 por pelea; el `chat` (sección 20) y el `feed` (sección 16) tienen topes propios y no cuentan acá |
 | conexiones por sesión | ≤ 8 abiertas a la vez |
 | `hello` | dentro de 30 s (más la espera del backend) |
 | lobby sin llenar | 15 min; sesión: 4 h; todos desconectados: 5 min; volver tras un corte: 60 s |
@@ -1080,3 +1080,67 @@ backend (no está; ver PARTE_reportes13.md).
 
 Pruebas: `test/reports.test.mjs`.
 
+
+## 20. Chat entre jugadores (parte chat13; opcional)
+
+Decisiones del dueño (TAREA_chat13.md, 2026-12-02): chat en la sala de la Lobby, el selector, la votación de mapa, la pelea y
+la pantalla del final (todo eso es la sesión de esta sala: `Match`), no en el menú principal ni en la búsqueda (Hub). Canales
+"Todos" y "Compañero". 100 caracteres, 1 línea por segundo y como mucho 5 cada 10 s; todo pasa por el Worker; lo que sobra se
+descarta con un aviso de "esperá" y **nunca desconecta a nadie**. Solo las palabras **graves** del filtro de nicks se tapan con
+`***`. Nada del chat se guarda, salvo las últimas líneas de cada cuenta para adjuntarlas a un reporte de ella (se borran con
+la sesión). Un Worker sin esta parte contesta `error unknown_type` (el juego lo ignora).
+
+### `chat {ch, text}` (juego → servidor, sala: Match)
+```json
+{"t":"chat","ch":"all","text":"hola"}
+```
+- `ch` = `all` | `team`; `text` = hasta **100 caracteres** (no bytes). El servidor saca caracteres de control, de dirección
+  (U+202A..U+202E, U+2066..U+2069) y de ancho cero, junta los espacios y recorta las puntas; vacío o más largo = `bad_chat`.
+- **Quién escribe**: los jugadores de los lugares 0..3 (los invitados de una sala por código también). **Solo leen**: los
+  espectadores (lugares 4..7), el líder mientras mira (en un lugar de espectador, o el lugar 0 con `W`) y un invitado de una
+  sala del emparejador (partida rápida). Lo que manden recibe `chatNo readonly`.
+- **A quién llega**: `all` = a todos los de la sesión (espectadores incluidos); `team` = a los jugadores del equipo de quien
+  escribe (nunca a espectadores). El equipo: el del servidor en una sala del emparejador; en una sala por código, el de la
+  pelea en curso (o la última de la sesión), si no la `cfg.teams` del líder, si no la `t` de su mensaje `room`. Sin equipo
+  conocido: `chatNo no_team`.
+- Este mensaje **no cuenta** en el tope general de la sección 7 (20 cada 10 s, que cierra la conexión): tiene sus propios topes.
+
+### `chat {from, nick, ch, text}` (servidor → juego; saliente, no se cobra)
+- A cada destinatario, **también a quien lo escribió** (es su confirmación: el juego muestra su propia línea cuando vuelve).
+- `from` = el lugar (0..3) de quien escribe; `nick` = su nick (el de la cuenta o `guest-<n>`); `text` = la línea limpia, con
+  cada palabra grave como `***`.
+
+### `chatNo {code, retryInMs?}` (servidor → juego, solo a quien escribió; no se cobra)
+`wait` (tope; `retryInMs` = cuánto falta para que entre la próxima), `readonly`, `no_team`, `bad_chat`. Nunca cierra la conexión.
+
+### Topes (`CHAT_LIMITS` en `src/chat.js`)
+| qué | valor |
+|---|---|
+| línea | 100 caracteres; mensaje entero ≤ 1024 bytes |
+| ritmo por lugar | 1 por segundo y 5 cada 10 s (la cuenta vive en el attachment del socket: sin escrituras) |
+| el exceso | `chatNo wait` (saliente) y no se reparte; la conexión sigue |
+| inundación (solo un cliente modificado: el juego manda 1 por segundo como mucho) | pasados 30 mensajes de chat en 10 s de un socket, ni siquiera se contesta; la conexión sigue |
+
+### El filtro de palabras graves
+- La lista: `GET /tagteam/ingest/chat-filter` (`X-TagTeam-Key`) del backend → `{severe:[...]}` = las palabras `severe` vigentes
+  del filtro de nicks (las por defecto más los cambios del dueño en el panel; TAGTEAM_API.md sección 10b). Caché por isolate
+  de 10 min; si el backend no contesta se usa la última copia buena (hasta 24 h) y se vuelve a pedir recién a los 60 s
+  (nunca un pedido por línea). Sin lista (backend viejo sin la ruta, o caído desde el principio): las líneas pasan sin tapar.
+- La comparación es la del filtro de nicks (sin tildes, minúsculas, números y símbolos de disfraz a letras, letras repetidas)
+  pero **palabra por palabra** de la línea: una palabra grave tapa la palabra que la contiene (`***`), nunca un par de palabras
+  (para no tapar frases inocentes que la formen entre dos). Además, una tira de 3 o más palabras de una sola letra
+  (`n i g ...`) se lee junta y se tapa solo el pedazo que la forma. Las groserías comunes (lista `moderate`) pasan.
+
+### Líneas en el reporte (sección 19)
+- El servidor guarda, por cuenta (no invitados), sus **últimas 10 líneas** tal como las escribió (`chat:<cuenta>` en el
+  almacenamiento del Durable Object: una escritura por línea aceptada); se borran al cerrarse la sesión.
+- Un `report` aceptado lleva `chat: [{at, ch, text}]` = las **últimas 5** líneas del reportado que el que reporta pudo leer
+  (`all`, y `team` si es de su equipo), de los últimos 30 min, tal como se escribieron (el moderador ve lo que se dijo, no lo
+  tapado). Sin líneas: sin el campo. Nada del chat del cliente que reporta: es lo que vio el Worker.
+
+### Costo
+- Cada línea = 1 mensaje entrante (se cobra a razón de 20 por pedido); los repartos son salientes (gratis). Peor caso aprobado:
+  4 jugadores escribiendo al tope (5 cada 10 s) una pelea de 30 min = 3600 mensajes = 180 pedidos.
+- El tiempo activo del Durable Object: medido en local (ver `decomp/tagteam_pc_port/PARTE_chat13.md`).
+
+Pruebas: `test/chat.test.mjs`.

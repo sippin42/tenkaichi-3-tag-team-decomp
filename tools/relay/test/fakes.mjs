@@ -1,7 +1,7 @@
 // In-memory stand-ins for the Durable Object runtime (storage, alarms, hibernatable WebSockets), a fake clock and a
 // fake backend + TURN API. No network, no account, no real secret.
 import { Match } from "../src/match.js";
-import { _resetStatusCache, _resetTagsCache } from "../src/backend.js";
+import { _resetChatFilterCache, _resetStatusCache, _resetTagsCache } from "../src/backend.js";
 
 export const FAKE = {
     INGEST_KEY: "fake-ingest-key-SECRET-0001",
@@ -116,6 +116,14 @@ export function fakeBackend() {
         }
         // (part espect12) the lobby's rank letters: b.mmProfile(body) answers; none = an older backend without the route (404)
         if (u.pathname === "/tagteam/ingest/mm/profile") return b.mmProfile ? res(b.mmProfile(body)) : res({ statusCode: 404 }, 404);
+        // (part chat13) the chat's grave words: b.chatFilter = the list (null = an older backend without the route: 404); b.chatFilterFail = statuses first (0 = network)
+        if (u.pathname === "/tagteam/ingest/chat-filter") {
+            b.chatFilterCalls = (b.chatFilterCalls ?? 0) + 1;
+            const st = b.chatFilterFail?.length ? b.chatFilterFail.shift() : 200;
+            if (st === 0) throw new TypeError("network");
+            if (st !== 200) return res({ statusCode: st }, st);
+            return b.chatFilter ? res({ severe: b.chatFilter }) : res({ statusCode: 404 }, 404);
+        }
         if (u.pathname.startsWith("/tagteam/ingest/")) {
             const st = b.ingestFail.length ? b.ingestFail.shift() : 200;
             b.ingest.push({ path: u.pathname, body, status: st });
@@ -142,6 +150,7 @@ export class TestMatch extends Match {
 export function setup(envExtra = {}) {
     _resetStatusCache();
     _resetTagsCache();
+    _resetChatFilterCache();
     const c = clock();
     const be = fakeBackend();
     const ctx = fakeCtx(c);

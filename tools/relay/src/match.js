@@ -17,7 +17,8 @@
 //     fight to /ingest/match (tagsVersion). No table (backend away, none cached) = no "tags" and no tagsVersion.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
-import { backendBase, cosmeticsSession, getStatus, getTags, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getStatus, getTags, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { CHAT_CHANNELS, CHAT_LIMITS, chatRate, cleanLine, compileSevere, maskLine } from "./chat.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
@@ -75,6 +76,7 @@ export const REPORT_REASONS = Object.freeze(["toxic", "cheat", "other"]);
 // (part randsel) what a spectator may send: only leaving (no chat, no input, nothing the players would carry)
 const WATCH_MSGS = new Set(["leave", "close", "watch", "unwatch"]); // (part espect12: watch / unwatch the fight going on)
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+const CHAT_RE = { v: -1, words: null, res: [] }; // (part chat13) the grave words compiled once per list (per isolate)
 const PC_RE = /^[0-9a-f]{32}$/; // (part espect12, the shared contract "pc": the copy's random id, kept in the attachment only)
 // leave "why" (the game's leave notice, p284): 1 Find Another Match, 2 Back to Online Menu, 3 Surrender, 4 program closed
 export const LEAVE_WHY = Object.freeze({ 1: "find_another", 2: "online_menu", 3: "surrender", 4: "closed", 5: "select_time", 6: "lobby" });
@@ -260,6 +262,8 @@ export class Match {
         const now = this.now();
         // (part espect12) the emitter's feed has its own caps (it sends 2 a second for the whole session)
         if (typeof data === "string" && data.startsWith('{"t":"feed",')) return this.onFeed(ws, a, data, now);
+        // (part chat13) the chat has its own caps (PROTOCOL.md section 20), never the general one (which closes the socket)
+        if (typeof data === "string" && data.startsWith('{"t":"chat",')) return this.onChatRaw(ws, a, data, now);
         // rate limit per connection
         if (now - (a.w ?? 0) > LIMITS.MSG_RATE_WINDOW_MS) { a.w = now; a.n = 0; }
         a.n = (a.n ?? 0) + 1;
@@ -274,6 +278,7 @@ export class Match {
         if (m.t === "hello") return this.onHello(ws, m);
         if (!(a.slot >= 0)) return this.fail(ws, "hello_first");
         if (this.s === undefined) await this.load();
+        if (m.t === "chat") return this.onChat(ws, m); // (part chat13: written otherwise than the game does; same checks)
         // (part espect12) the leader may sit in a spectator's place (he watches) and keeps his powers there
         if (a.slot >= LIMITS.PLAY_PLACES && a.slot !== this.lead() && !WATCH_MSGS.has(m.t)) return this.send(ws, { t: "error", code: "spectator_readonly", type: m.t.slice(0, 16) });
         if (m.t === "seat") return this.onSeat(ws, a.slot, m);
@@ -748,9 +753,11 @@ export class Match {
             r.done.push(key);
             const mid = this.matchId(n);
             const kind = s.mm ? s.mm.mode : "lobby";
+            const chat = await this.chatForReport(slot, them.accountId, now); // (part chat13) what the Worker saw him write
             await this.enqueue(`rep:${mid}:p:${me.accountId}:${them.accountId}`, "/tagteam/ingest/report", {
                 source: "player", reporterId: me.accountId, targetId: them.accountId, ...(n > 0 ? { matchId: mid } : {}), reason: m.why,
                 text: n > 0 ? `${kind}, fight ${n}` : `${kind}, room`, dedupeKey: `${mid}:p:${me.accountId}:${them.accountId}`,
+                ...(chat.length ? { chat } : {}),
             });
             await this.save();
             queued = true;
@@ -758,6 +765,100 @@ export class Match {
         });
         if (queued) await this.armAlarm();
     }
+    // ---------- (part chat13) the players' chat (PROTOCOL.md section 20) ----------
+    // {t:"chat", ch:"all"|"team", text}. Its own caps, never the general one (which closes the socket): 1 line a second and
+    // 5 every 10 s per place, the excess dropped with {t:"chatNo", code:"wait", retryInMs}; nobody is ever disconnected for
+    // chatting. Who writes: the players of places 0..3 (a code lobby's guests too); read only: spectators, the leader while
+    // he watches (in a spectator's place, or place 0 with "W") and a guest of a matchmaker room (quick). "all" goes to
+    // everybody of the session (spectators too), "team" to the players of the writer's team. Every line is passed on as
+    // {t:"chat", from, nick, ch, text} (the writer too gets his own back: that is his "sent"), with the grave words of the
+    // backend's list as "***". Nothing is kept but the last lines of each account, for a report of it (deleted with the
+    // session).
+    async onChatRaw(ws, a, data, now) {
+        if (now - (a.cfw ?? 0) > CHAT_LIMITS.BURST_WINDOW_MS) { a.cfw = now; a.cfn = 0; }
+        a.cfn = (a.cfn ?? 0) + 1;
+        this.setAtt(ws, a);
+        if (a.cfn > CHAT_LIMITS.QUIET_AFTER) return; // (a flood: no answers either)
+        if (!(a.slot >= 0)) return this.fail(ws, "hello_first");
+        if (data.length > CHAT_LIMITS.MSG_MAX_BYTES) return this.send(ws, { t: "chatNo", code: "bad_chat" });
+        let m;
+        try { m = JSON.parse(data); } catch { return this.send(ws, { t: "chatNo", code: "bad_chat" }); }
+        if (!m || typeof m !== "object") return this.send(ws, { t: "chatNo", code: "bad_chat" });
+        if (this.s === undefined) await this.load();
+        return this.onChat(ws, m);
+    }
+    chatWatches(slot) {
+        const s = this.s;
+        if (slot >= LIMITS.PLAY_PLACES) return true;
+        return !s.mm && slot === 0 && (s.host?.cfg?.free?.[0] === "W" || s.room?.f?.[0] === "W");
+    }
+    // The team of a play place, for the "team" channel: a matchmaker room's (the server's); a code lobby's fight going on
+    // (or the last one of the session); the leader's start configuration; else his room message. null = not known.
+    chatTeam(slot) {
+        const s = this.s;
+        if (!isInt(slot, 0, LIMITS.PLAY_PLACES - 1) || this.chatWatches(slot)) return null;
+        if (s.mm) return isInt(s.mm.teams?.[slot], 0, 1) ? s.mm.teams[slot] : null;
+        const letter = (t) => (typeof t === "string" && (t[slot] === "A" || t[slot] === "B") ? (t[slot] === "A" ? 0 : 1) : null);
+        if (s.phase === "started") {
+            const f = s.fight?.players?.find((p) => p.slot === slot);
+            if (f && isInt(f.team, 0, 1)) return f.team;
+            const c = letter(s.host?.cfg?.teams);
+            if (c !== null) return c;
+        }
+        return letter(s.room?.t);
+    }
+    async chatWords(now) {
+        const words = await getChatFilter(this.env, this.fetchFn, now);
+        const v = chatFilterVersion();
+        if (!words) return null;
+        if (CHAT_RE.v !== v || CHAT_RE.words !== words) { CHAT_RE.v = v; CHAT_RE.words = words; CHAT_RE.res = compileSevere(words); }
+        return CHAT_RE.res;
+    }
+    async onChat(ws, m) {
+        const no = (code, extra = {}) => this.send(ws, { t: "chatNo", code, ...extra });
+        const a = this.att(ws), s = this.s, slot = a.slot;
+        if (!s || s.phase === "closed" || !(slot >= 0)) return;
+        const p = s.players[slot];
+        if (!p || p.left) return;
+        if (this.chatWatches(slot) || (s.mm && p.guest)) return no("readonly");
+        if (!CHAT_CHANNELS.includes(m.ch)) return no("bad_chat");
+        const text = cleanLine(m.text);
+        if (text === null) return no("bad_chat");
+        const team = m.ch === "team" ? this.chatTeam(slot) : null;
+        if (m.ch === "team" && team === null) return no("no_team");
+        const now = this.now();
+        const st = { at: a.cat };
+        const wait = chatRate(st, now);
+        if (wait > 0) return no("wait", { retryInMs: wait });
+        this.setAtt(ws, { ...this.att(ws), cat: st.at });
+        const res = await this.chatWords(now);
+        const out = { t: "chat", from: slot, nick: p.nick ?? null, ch: m.ch, text: maskLine(text, res).text };
+        for (const w of this.sockets()) {
+            const k = this.att(w).slot;
+            if (!(k >= 0) || !s.players[k] || s.players[k].left) continue;
+            if (m.ch === "team" && (k !== slot && this.chatTeam(k) !== team)) continue;
+            this.send(w, out);
+        }
+        // for a report of this account (its own words, as written: the moderator sees what was said); guests are never reported
+        if (p.accountId && !p.guest) {
+            const key = `chat:${p.accountId}`;
+            const log = (await this.storage.get(key)) ?? [];
+            log.push({ at: now, ch: m.ch, team, text });
+            await this.storage.put(key, log.slice(-CHAT_LIMITS.LOG_LINES));
+        }
+    }
+    // The lines of `them` (an account) that the reporter at `slot` could read: "all" ones, and "team" ones of his own team
+    // when he plays. The newest REPORT_LINES, none older than REPORT_MAX_AGE_MS. [] when none.
+    async chatForReport(slot, them, now) {
+        const log = (await this.storage.get(`chat:${them}`)) ?? [];
+        const myTeam = this.chatTeam(slot);
+        return log.filter((l) => now - l.at <= CHAT_LIMITS.REPORT_MAX_AGE_MS && (l.ch === "all" || (myTeam !== null && l.team === myTeam)))
+            .slice(-CHAT_LIMITS.REPORT_LINES).map((l) => ({ at: new Date(l.at).toISOString(), ch: l.ch, text: l.text }));
+    }
+    async chatForget() {
+        for (const k of (await this.storage.list({ prefix: "chat:" })).keys()) await this.storage.delete(k);
+    }
+
     // (part espect12) Is this hello one the leader banned? The account, or this copy's pc, or its connection.
     async isBanned(account, att) {
         const s = this.s;
@@ -1610,6 +1711,7 @@ export class Match {
         if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
         else if (s.fight && !s.fight.done && this.reporting()) await this.enqueue(`live:${this.matchId(s.fight.n)}:ended`, "/tagteam/ingest/live", { matchId: this.matchId(s.fight.n), state: "ended" });
         await this.feedEnd(); // (part espect12) the session's feed is deleted
+        await this.chatForget(); // (part chat13) and the lines kept for reports
         s.phase = "closed";
         s.closedReason = reason;
         for (const w of this.sockets()) {
