@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 797,
+  "labels_count": 798,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3991,6 +3991,11 @@
       "original": "The report could not be sent.",
       "text": "No se pudo enviar el reporte.",
       "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/2d36ce40": {
+      "original": "Visit us",
+      "text": "Visitanos",
+      "note": "the online menu's first page and the game's main menu: Square opens btleague.org/tagteam (part reportes13)"
     }
   }
 }

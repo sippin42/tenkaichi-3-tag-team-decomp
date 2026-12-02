@@ -687,19 +687,11 @@ static void Om_LowBox(const char *s) {
 }
 
 /* The prompts at the foot, in the game's font and icons, right-aligned at the screen's right (part randsel; was 490): Cross "Enter" (when the
-   page has something to enter), Triangle "Back". */
-static void Om_Prompts(s32 enter) {
-    char a[60], t[200];
-    t[0] = 0;
-    if (enter) {
-        Ps_CopyRaw(t, "{X} ", 200);
-        Ps_Copy(a, "Enter", 60);
-        Ps_Cat(t, a, 200);
-        Ps_Cat(t, "   ", 200);
-    }
-    Ps_Cat(t, "{T} ", 200);
-    Ps_Copy(a, "Back", 60);
-    Ps_Cat(t, a, 200);
+   page has something to enter), Triangle "Back"; (part reportes13, the owner 2026-11-26: "alguna forma de poder ir a
+   https://www.btleague.org/tagteam ... usando cuadrado en el menu online ... y tambien en el menu principal"; the text "Visit
+   us", the address never shown) Square "Visit us" first on the online menu's first page (the main menu shows only that one:
+   PortOnline_MainMenuHint). */
+static void Om_PromptLine(const char *t, f32 right, s32 y) {
     Om_FsBuild(t, 0, Ps_Len(t));
     gFontIconPortScale = 0.75f;
     {
@@ -712,11 +704,41 @@ static void Om_Prompts(s32 enter) {
         Font_SetScaleXY(0.8f, 0.8f);
         Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
         Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x80);
-        Font_PrintAt((s32)Ps_X(512.0f - Ps_Left() - 18.0f) - Font_GetWidth(sOmFs) * 8 / 10, 426, sOmFs); /* (part randsel: at the far right, under the text) */
+        Font_PrintAt((s32)Ps_X(right) - Font_GetWidth(sOmFs) * 8 / 10, y, sOmFs); /* (part randsel: at the far right, under the text) */
         Font_PopStyle();
         Font_Flush(font);
     }
     gFontIconPortScale = 1.0f;
+}
+static void Om_Prompts(s32 enter) {
+    char a[60], t[200];
+    t[0] = 0;
+    if (sOmPage == OM_HUB) { /* (part reportes13) Square: the Tag Team's site */
+        Ps_Cat(t, "{S} ", 200);
+        Ps_Copy(a, "Visit us", 60);
+        Ps_Cat(t, a, 200);
+        Ps_Cat(t, "   ", 200);
+    }
+    if (enter) {
+        Ps_Cat(t, "{X} ", 200);
+        Ps_Copy(a, "Enter", 60);
+        Ps_Cat(t, a, 200);
+        Ps_Cat(t, "   ", 200);
+    }
+    Ps_Cat(t, "{T} ", 200);
+    Ps_Copy(a, "Back", 60);
+    Ps_Cat(t, a, 200);
+    Om_PromptLine(t, 512.0f - Ps_Left() - 18.0f, 426);
+}
+/* (part reportes13) The game's main menu (menu_a.c MainMenu_Draw): Square "Visit us" at the foot, as the online menu's. */
+void PortOnline_MainMenuHint(void) {
+    char a[60], t[120];
+    Ps_PageSet();
+    t[0] = 0;
+    Ps_Cat(t, "{S} ", 120);
+    Ps_Copy(a, "Visit us", 60);
+    Ps_Cat(t, a, 120);
+    Om_PromptLine(t, 512.0f - Ps_Left() - 18.0f, 426);
 }
 
 /* Digits by hand (no printf of a string in the game's code). `dots`: a dot every three (the mock's "12.450"). */
@@ -2403,6 +2425,11 @@ static s32 Om_Run(void) {
                     Om_HubEnter(&st);
                 } else if ((pad->gamePressed & PADG_CIRCLE) && hp.inN == 0 && !OmFr_NoticeOn() && !OmLb_OfferInput(NULL)) {
                     OmRk_Top10Toggle(); /* (part menus12: the Top 10; a notice at the bottom left takes Circle first) */
+                } else if (pad->gamePressed & PADG_SQUARE) { /* (part reportes13) Square "Visit us": btleague.org/tagteam */
+                    extern int Port_Login_OpenSite(void); /* gs/net_login.c: in the system's browser, on its own thread */
+                    s32 ok = Port_Login_OpenSite();
+                    Snd_PlaySe(1, ok ? 1 : 7);
+                    Port_OnlineProfile_TestSay("Square: visit us (the Tag Team's site)", ok);
                 } else if (pad->gamePressed & PADG_TRIANGLE) {
                     Snd_PlaySe(1, 2);
                     leaving = 1;
