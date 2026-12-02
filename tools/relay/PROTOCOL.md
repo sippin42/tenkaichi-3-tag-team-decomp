@@ -273,6 +273,7 @@ Respuestas del backend real que el servidor distingue (TAGTEAM_API.md; bto-back 
 | `live:<matchId>:ended` | `/tagteam/ingest/live` | pelea cerrada (o sesión cerrada en plena pelea) | `{matchId, state:"ended"}` |
 | `lq:<matchId>:<a>-<b>` | `/tagteam/ingest/link-quality` | pelea cerrada, hasta 6 | `{accountA, accountB, route, rttMs, lossPct, matchId}`: ruta = la de más segundos en las dos vistas; RTT y pérdida = lo peor de las dos |
 | `rep:<matchId>:leave:<cuenta>` | `/tagteam/ingest/report` | `leave`, corte sin volver en 60 s durante una pelea, o `leftAtFrame` en el resultado | `{source:"game", targetId, matchId, reason:"leave", dedupeKey}` |
+| `rep:<matchId>:p:<reporter>:<target>` | `/tagteam/ingest/report` | (parte reportes13) un jugador reporta a otro de la sesión (sección 19) | `{source:"player", reporterId, targetId, matchId?, reason, text, dedupeKey}` |
 
 Al entregarse `match:<matchId>`, la respuesta del backend (con `zeni[]`, B6) se usa para el mensaje `zeni` (sección 9).
 
@@ -1030,4 +1031,52 @@ favorito, traje, versión dañada, skin y accesorios.
 - En el Hub: misma cola de partida rápida que las cuentas (no es la cola de desarrollo); `ranked_needs_account`, `friends_need_account`, `invite_needs_account` como antes.
 - Informes: una pelea con algún invitado NO se informa al backend (`/ingest/match` pide cuentas; ni puntos ni estadísticas casual para nadie de esa pelea), igual que las sesiones de invitados de antes.
 - Cosméticos: un solo pedido con las cuentas presentes (1..4); el lugar de un invitado, de una CPU o vacío recibe `none` (traje base) en todas las copias; un invitado recibe los cosméticos de las cuentas como cualquier rival (lo entregado para esa pelea), nada de cuenta. Sin ninguna cuenta: ningún pedido ni mensaje.
+
+## 19. Reportar a un jugador (parte reportes13; opcional)
+
+Decisión del dueño (ONLINE_DECISIONS): los jugadores pueden reportar a otros (chat / conducta); los reportes se ven en el
+panel de BTLeague (`/tagteam/admin/reports`, ya existente) y los que tienen muchos salen destacados. El `leave` lo sigue
+mandando el Worker solo (sección 6). Nada cambia para un juego sin esta parte; un Worker sin ella contesta
+`error unknown_type` (no fatal en el juego).
+
+### `report {slot, why}` (juego → servidor, sala: Match)
+- `slot` = el LUGAR de la sesión del reportado (0..7; el juego lo saca de `start.peers`), nunca un id de cuenta; `why` =
+  `toxic` | `cheat` | `other` (exacto). Sin texto libre: el juego no manda nada escrito.
+- Lo puede mandar cualquier jugador de la sesión (lugares 0..3, y el líder aunque mire); un espectador común recibe
+  `spectator_readonly` como con todo lo demás.
+- El servidor comprueba, con lo que él mismo sabe de la sesión: el que reporta tiene cuenta (no invitado); en ese lugar hay
+  alguien de ESTA sesión (puede haberse ido en la pelea), con cuenta y que no es el mismo. Así solo se puede reportar a
+  quien compartió esa sala / pelea.
+
+### `reportAck {slot, ok, code?}` (servidor → juego, solo al que reportó; no se cobra)
+- `ok:true` = aceptado y encolado para el backend. `ok:false` con `code`: `dup` (ya lo reportó en esta pelea),
+  `limit` (tope), `no_account` (él o el reportado sin cuenta), `self`, `not_here` (nadie en ese lugar), `unavailable`
+  (Worker sin backend), `bad_report` (mensaje mal formado). Nunca cierra la conexión.
+
+### Topes (anti-abuso y costo; `LIMITS` en `src/match.js`)
+| qué | valor |
+|---|---|
+| por reportante y reportado | 1 por pelea (la sala antes de la primera pelea cuenta como pelea 0); otra categoría no lo hace nuevo |
+| por reportante | 3 por hora móvil (`REPORT_PER_HOUR`, `REPORT_WINDOW_MS`) y 8 por sesión (`REPORT_PER_SESSION`; una sesión dura 4 h como mucho) |
+| el exceso | se descarta: solo `reportAck` con `limit` (saliente, no se cobra), nada al backend |
+| mensaje | el tope general (≤ 8192 bytes, 20 mensajes / 10 s por conexión, sección 7); el juego manda ~40 bytes |
+| al backend | por la cola de la sesión (sección 6): reintentos 5, 10, 20 s... hasta 10 min, 48 h, idempotente (`dedupeKey`) |
+
+Los topes por hora y por sesión son de la sesión (el Durable Object de la sala); un mismo jugador en otra sala empieza de
+nuevo, pero solo puede reportar a quienes estén con él en esa sala. Un tope global por cuenta (entre salas) iría en el
+backend (no está; ver PARTE_reportes13.md).
+
+### Lo que llega al backend (`POST /tagteam/ingest/report`, `X-TagTeam-Key`)
+`{source:"player", reporterId, targetId, matchId?, reason, text, dedupeKey}`:
+- `reporterId` / `targetId` = las cuentas (24 hex) que el Worker tiene de cada lugar; `matchId` = `<sessionId>-<n>` de la
+  pelea (sin pelea todavía: no va); `reason` = `why`; `text` = contexto escrito por el Worker (`"ranked, fight 2"`,
+  `"quick, fight 1"`, `"lobby, room"`), nunca texto del cliente; `dedupeKey` = `<matchId>:p:<reporter>:<target>`.
+- NO va: IP, `pc`, nick, ni nada que mandó el cliente fuera de `slot` / `why`. La hora la pone el backend (`createdAt`).
+- A diferencia de `/ingest/match`, también sale en una sesión con invitados (el reporte es entre dos cuentas).
+
+| id | ruta | cuándo | cuerpo |
+|---|---|---|---|
+| `rep:<matchId>:p:<reporter>:<target>` | `/tagteam/ingest/report` | `report` aceptado | `{source:"player", reporterId, targetId, matchId?, reason, text, dedupeKey}` |
+
+Pruebas: `test/reports.test.mjs`.
 
