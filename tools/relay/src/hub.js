@@ -50,7 +50,10 @@ export const HUB_LIMITS = Object.freeze({
     INVITES_PENDING_MAX: 3,         // open at once per inviting account
     INVITE_DECLINE_COOL_MS: 5 * 60_000, // after a "no" the same inviter cannot reach the same account for 5 min (silent)
     FRIEND_PINGS_PER_MIN: 10,       // (part friends) friendPing per account (each one asks the backend once)
-    FRIEND_LOBBY_PAIR_MS: 10_000,   // (part friends) the same friend gets a lobby invitation at most every 10 s (owner 2026-11-29)
+    FRIEND_LOBBY_PAIR_MS: 5_000,    // (part friends; limites13) the same friend (or the group partner) gets a lobby invitation at most every 5 s (owner 2026-12-02; was 10 s)
+    LOBBY_INVITES_PER_S: 10,        // (limites13) lobby invitations (partyLobby, to a friend or to the partner) per account per second (owner 2026-12-02)
+    LOBBY_INVITES_PER_HOUR: 100,    // (limites13) ... and per hour; over either one: party_lobby_wait {retryInMs}, never a disconnection
+    LOBBY_INVITE_MSGS_N: 40,        // (limites13) partyLobby messages have their own 10 s window (not the 20 above): 10 a second do not cut the connection
 });
 
 // (part Q) size cap of the admin snapshot (GET /v1/hub/admin/queue): the counts are always complete, the lists are cut
@@ -171,14 +174,26 @@ export class Hub {
     async webSocketMessage(ws, data) {
         const a = this.att(ws);
         const now = this.now();
-        if (now - (a.w ?? 0) > HUB_LIMITS.MSG_RATE_WINDOW_MS) { a.w = now; a.n = 0; }
-        a.n = (a.n ?? 0) + 1;
-        this.setAtt(ws, a);
-        if (a.n > HUB_LIMITS.MSG_RATE_N) return this.fail(ws, "rate_limited");
+        // (limites13) a lobby invitation (partyLobby) counts in its own window (LOBBY_INVITE_MSGS_N per 10 s), so 10
+        // invitations in a second never reach the 20-per-10-s cut of every other message; its own limits answer an error
+        let m = null, badJson = false;
+        if (typeof data === "string" && data.length <= HUB_LIMITS.MSG_MAX_BYTES) {
+            try { m = JSON.parse(data); } catch { badJson = true; }
+        }
+        if (m && typeof m === "object" && m.t === "partyLobby") {
+            if (now - (a.pw ?? 0) > HUB_LIMITS.MSG_RATE_WINDOW_MS) { a.pw = now; a.pn = 0; }
+            a.pn = (a.pn ?? 0) + 1;
+            this.setAtt(ws, a);
+            if (a.pn > HUB_LIMITS.LOBBY_INVITE_MSGS_N) return this.fail(ws, "rate_limited");
+        } else {
+            if (now - (a.w ?? 0) > HUB_LIMITS.MSG_RATE_WINDOW_MS) { a.w = now; a.n = 0; }
+            a.n = (a.n ?? 0) + 1;
+            this.setAtt(ws, a);
+            if (a.n > HUB_LIMITS.MSG_RATE_N) return this.fail(ws, "rate_limited");
+        }
         if (typeof data !== "string") return this.fail(ws, "bad_message", { detail: "text JSON only" });
         if (data.length > HUB_LIMITS.MSG_MAX_BYTES) return this.fail(ws, "too_big", { max: HUB_LIMITS.MSG_MAX_BYTES });
-        let m;
-        try { m = JSON.parse(data); } catch { return this.fail(ws, "bad_message", { detail: "not JSON" }); }
+        if (badJson) return this.fail(ws, "bad_message", { detail: "not JSON" });
         if (!m || typeof m !== "object" || typeof m.t !== "string") return this.fail(ws, "bad_message", { detail: "no t" });
         await this.load();
         this.s.stats.messages++; // kept with the next save (no extra write per message)
@@ -383,22 +398,44 @@ export class Hub {
         for (const t of Object.values(this.s.tickets)) for (const m of t.members) if (m.acc === acc) return m.nick;
         return null;
     }
+    // (limites13) may acc send a lobby invitation to `to` now? null = yes; else the error's fields {retryInMs[, hour]}.
+    // Per account: LOBBY_INVITES_PER_S a second and LOBBY_INVITES_PER_HOUR an hour; to the same account FRIEND_LOBBY_PAIR_MS.
+    lobbyInviteWait(acc, to, now) {
+        this.plTimes ??= {};
+        this.plPair ??= {};
+        const HOUR = 3600_000;
+        const list = (this.plTimes[acc] ?? []).filter((t) => now - t < HOUR);
+        if (list.length) this.plTimes[acc] = list; else delete this.plTimes[acc];
+        if (list.length >= HUB_LIMITS.LOBBY_INVITES_PER_HOUR) return { retryInMs: list[0] + HOUR - now, hour: true };
+        const sec = list.filter((t) => now - t < 1000);
+        if (sec.length >= HUB_LIMITS.LOBBY_INVITES_PER_S) return { retryInMs: sec[0] + 1000 - now };
+        const k = acc + ">" + to, last = this.plPair[k];
+        if (last && now - last < HUB_LIMITS.FRIEND_LOBBY_PAIR_MS) return { retryInMs: HUB_LIMITS.FRIEND_LOBBY_PAIR_MS - (now - last) };
+        return null;
+    }
+    lobbyInviteSent(acc, to, now) {
+        this.plTimes[acc] = [...(this.plTimes[acc] ?? []), now];
+        for (const [k, t] of Object.entries(this.plPair)) if (now - t >= HUB_LIMITS.FRIEND_LOBBY_PAIR_MS) delete this.plPair[k]; // (old waits)
+        this.plPair[acc + ">" + to] = now;
+    }
+
     // (part lobbyfull) partyLobby {code}: a group member in a code lobby brings his partner: the partner gets
     // {t:"partyLobby", code, from} (an offer; joining is the partner's own Join with that code). Only to the partner of the
-    // sender's own group; one every 10 s per account (in memory: a restart only forgets the wait).
+    // sender's own group. (limites13) The limits of every lobby invitation (lobbyInviteWait: 10 a second, 100 an hour per
+    // account; 5 s to the same one), in memory: a restart only forgets the waits.
     async onPartyLobby(ws, m) {
         const acc = this.att(ws).acc, now = this.now();
         const code = String(m.code ?? "").toUpperCase();
         if (!/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/.test(code)) return this.err(ws, "bad_code");
         if (m.nick !== undefined) return this.onFriendLobby(ws, m, code); // (part friends) to a friend online, by nick
-        this.plSent ??= {};
-        if (this.plSent[acc] && now - this.plSent[acc] < 10_000) return this.err(ws, "party_lobby_wait", { retryInMs: 10_000 - (now - this.plSent[acc]) });
         await this.withLock(async () => {
             await this.load();
             const s = this.s, pc = s.partyOf[acc], p = pc ? s.parties[pc] : null;
             if (!p || p.members.length !== 2) return this.err(ws, "no_party");
             const mate = p.members.find((x) => x !== acc);
-            this.plSent[acc] = now;
+            const wait = this.lobbyInviteWait(acc, mate, now);
+            if (wait) return this.err(ws, "party_lobby_wait", wait);
+            this.lobbyInviteSent(acc, mate, now);
             this.sendAcc(mate, { t: "partyLobby", code, from: this.nickOf(acc) });
             this.send(ws, { t: "partyLobbySent", code });
         });
@@ -480,25 +517,21 @@ export class Hub {
         });
     }
     // partyLobby {code, nick}: a lobby's code to a FRIEND who is in Dragon Online (the backend's list; never a stranger).
-    // The friend gets {t:"partyLobby", code, from, friend:true} (an offer: joining is his own Join with that code). 10 s
-    // per account (as to the partner) and 10 s per friend.
+    // The friend gets {t:"partyLobby", code, from, friend:true} (an offer: joining is his own Join with that code).
+    // (limites13) Limits as to the partner (lobbyInviteWait): 10 a second, 100 an hour per account, 5 s per friend.
     async onFriendLobby(ws, m, code) {
         const a = this.att(ws), acc = a.acc, now = this.now();
         const nick = typeof m.nick === "string" ? m.nick : "";
         if (!/^[A-Za-z0-9_-]{1,32}$/.test(nick)) return this.err(ws, "bad_nick");
-        this.plSent ??= {};
-        this.plPair ??= {};
-        if (this.plSent[acc] && now - this.plSent[acc] < 10_000) return this.err(ws, "party_lobby_wait", { retryInMs: 10_000 - (now - this.plSent[acc]) });
         await this.withLock(async () => {
             await this.load();
             const s = this.s;
             const t = (s.fr[acc] ?? []).find((f) => this.online(f) && String(this.nickOf(f) ?? "").toLowerCase() === nick.toLowerCase());
             if (!t) return this.err(ws, "not_friend_online");
-            const k = acc + ">" + t;
-            if (this.plPair[k] && now - this.plPair[k] < HUB_LIMITS.FRIEND_LOBBY_PAIR_MS) return this.err(ws, "party_lobby_wait", { retryInMs: HUB_LIMITS.FRIEND_LOBBY_PAIR_MS - (now - this.plPair[k]) });
-            this.plSent[acc] = now;
-            this.plPair[k] = now;
-            this.sendAcc(t, { t: "partyLobby", code, from: this.nickOf(acc), friend: true });
+            const wait = this.lobbyInviteWait(acc, t, now);
+            if (wait) return this.err(ws, "party_lobby_wait", wait);
+            this.lobbyInviteSent(acc, t, now);
+            this.sendAcc(t,{ t: "partyLobby", code, from: this.nickOf(acc), friend: true });
             this.send(ws, { t: "partyLobbySent", code, nick: this.nickOf(t) });
         });
     }

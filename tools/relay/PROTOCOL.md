@@ -302,7 +302,7 @@ Al entregarse `match:<matchId>`, la respuesta del backend (con `zeni[]`, B6) se 
 | conexiones por sesión | ≤ 8 abiertas a la vez |
 | `hello` | dentro de 30 s (más la espera del backend) |
 | lobby sin llenar | 15 min; sesión: 4 h; todos desconectados: 5 min; volver tras un corte: 60 s |
-| por IP (Durable Object `Gate`) | ≤ 6 lobbies creados por hora; ≤ 40 conexiones cada 10 min |
+| por IP (Durable Object `Gate`) | ≤ 30 lobbies creados por hora (limites13, dueño 2026-12-02; antes 6); ≤ 40 conexiones cada 10 min |
 | candidatos | ≤ 8; IPv4; `host` privada; `srflx`/`relay` públicas; nunca loopback, 0.x ni multicast |
 | `cfg` | ≤ 1024 bytes; `summary` ≤ 4096 bytes UTF-8 y las reglas del backend (sección 3, `result`) |
 | `caps` (C1) | ≤ 8 textos de ≤ 32 caracteres |
@@ -664,7 +664,7 @@ Todos con `X-TagTeam-Key`.
 | qué | valor |
 |---|---|
 | conexiones al Hub por IP | 30 cada 10 min |
-| mensaje al Hub | ≤ 4096 bytes; ≤ 20 cada 10 s |
+| mensaje al Hub | ≤ 4096 bytes; ≤ 20 cada 10 s (`partyLobby`: su propia ventana de 40 cada 10 s, limites13) |
 | búsquedas | 6 por minuto por cuenta; 3 s después de `cancel`; una por cuenta |
 | aceptar | 10 s; entrar a la sala: 45 s; selector sin pelea 1: 4 min |
 | corte mientras busca | 20 s; ticket devuelto a la cola con el jugador ausente: espera 60 s su `hello` |
@@ -891,7 +891,7 @@ Nada cambia para un juego sin esta parte: sin `free` en la `cfg` del slot 0, la 
   No es la configuración real: la real es la `cfg` del `ready` del host. El juego manda uno por cambio, con 1,5 s entre dos.
 - **Hub, `partyLobby {code}`**: un miembro de un grupo de 2 manda el código de su sala; su compañero recibe
   `{"t":"partyLobby","code","from"}` (el juego muestra el aviso de abajo a la izquierda: START entra con ese código); quien
-  lo mandó recibe `partyLobbySent`. Errores: `no_party`, `bad_code`, `party_lobby_wait` (uno cada 10 s por cuenta).
+  lo mandó recibe `partyLobbySent`. Errores: `no_party`, `bad_code`, `party_lobby_wait` + `retryInMs` (limites13, dueño 2026-12-02: los mismos topes que a un amigo, ver sección de amigos: 10 por segundo y 100 por hora por cuenta, 5 s al compañero).
 - Costo: `room` = 1 mensaje por cambio del host; `unready` / `partyLobby` = 1 cada uno. Ningún pedido al backend nuevo.
 
 ### (parte randsel) Volver a la sala después de la pelea (sala por código)
@@ -930,8 +930,8 @@ con el token del jugador): el Hub no guarda amistades. Solo comparte la **presen
   `bad_nick`; invitado: `friends_need_account`. Backend sin la ruta: solo se avisa a un apodo conectado ahora.
 - `{t:"partyLobby", code, nick}` (con `nick`): el código de MI lobby a un **amigo conectado** (lista de `friends/of`).
   Le llega `{t:"partyLobby", code, from, friend:true}` (una oferta: entrar es su propio Join con ese código) y a mí
-  `{t:"partyLobbySent", code, nick}`. No es amigo o no está conectado: `not_friend_online`. 10 s por cuenta (como al
-  compañero) y 10 s por amigo (dueño 2026-11-29; antes 30 s) (`party_lobby_wait` + `retryInMs`). Sin `nick` sigue igual que en la sección 14.
+  `{t:"partyLobbySent", code, nick}`. No es amigo o no está conectado: `not_friend_online`. Topes (limites13, dueño 2026-12-02; antes 10 s por cuenta y 10 s por amigo): 10 por segundo y
+  100 por hora por cuenta (sumando amigos y compañero) y 5 s al mismo amigo (`party_lobby_wait` + `retryInMs`; el de la hora lleva además `hour:true`). Lo que pasa el tope se rechaza sin desconectar: los `partyLobby` cuentan en su propia ventana de 40 mensajes cada 10 s, no en la de 20 de los demás mensajes. Sin `nick` sigue igual que en la sección 14.
 
 ### Costo (plan gratis)
 Un pedido al backend por `hello` (subpedido del Durable Object) y uno por `friendPing` (solo tras una acción del jugador);

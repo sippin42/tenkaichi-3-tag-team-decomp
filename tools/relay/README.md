@@ -202,7 +202,7 @@ Los secretos se aplican solos al Worker desplegado (no hace falta volver a despl
    - Si Render estaba dormido, vas a ver líneas `wait ...` durante hasta 1 minuto y medio: es normal.
    - Errores posibles: `server_not_configured` (falta un secreto o la clave de ingesta no coincide con la de Render),
      `bad_session` (token vencido: sacá otro), `maintenance` / `version_too_old` (lo que dice el panel de admin).
-   - Desde una misma PC se pueden crear como mucho 6 lobbies por hora (límite anti-abuso del Worker).
+   - Desde una misma PC se pueden crear como mucho 30 lobbies por hora (límite anti-abuso del Worker).
 
 ### 4b. Actualizar a la parte C1 (cosméticos y Zeni) si el Worker ya estaba desplegado
 No hay secretos nuevos ni migración nueva (los Durable Objects son los mismos): los 4 secretos que ya cargaste siguen.

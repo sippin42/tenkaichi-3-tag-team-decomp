@@ -77,7 +77,9 @@ test("routes: /new tries another code on 409; /<CODE> normalised; plain HTTP ref
     assert.equal((await worker.fetch(new Request("https://relay.example/v1/time"), env)).status, 200);
 });
 
-test("per-IP gate: at most 6 lobbies per hour per IP, window slides", async () => {
+test("per-IP gate: at most 30 lobbies per hour per IP (limites13, owner 2026-12-02; was 6), window slides", async () => {
+    assert.equal(GATE_LIMITS.create.n, 30);
+    assert.equal(GATE_LIMITS.create.windowMs, 3600_000);
     const clock = { t: 1_000_000 };
     const env = { GATE: gateNs(clock), MATCH: { idFromName: (n) => n, get: () => ({ fetch: async () => ({ status: 101 }) }) } };
     for (let i = 0; i < GATE_LIMITS.create.n; i++) assert.equal((await worker.fetch(wsReq("/v1/session/new"), env)).status, 101);
