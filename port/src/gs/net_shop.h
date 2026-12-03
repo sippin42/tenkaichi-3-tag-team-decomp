@@ -134,6 +134,8 @@ void PortShop_MenuOpen(void);
 void PortShop_MenuClose(void);
 /* asks for the lists in `what` (1 the shop, 2 the inventory, 4 the loadout) when not loaded yet, or always with `again` */
 void PortShop_Want(int what, int again);
+/* (part rachajuego13) a page of the shop opened by the player: the lists that failed are asked again at once (else they wait their backoff) */
+void PortShop_RetryLists(void);
 void PortShop_View(PortShopView *out);
 int PortShop_Busy(void); /* (testing) a list, a purchase or a Save under way */
 

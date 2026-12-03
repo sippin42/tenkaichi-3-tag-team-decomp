@@ -1419,6 +1419,7 @@ void PortShop_Open(s32 which, s32 fav, s32 favLook) {
     sFavLook = favLook >= 0 ? favLook & 7 : 0;
     sPop = PP_NONE;
     sCustLeave = 0;
+    PortShop_RetryLists(); /* (part rachajuego13) */
     if (which == PORT_SHOP_SHOP) {
         sPg = PS_SHOP;
         PortShop_Want(1, 0);

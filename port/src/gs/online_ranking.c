@@ -25,6 +25,29 @@ static uint64_t sAroundAt;
 static int sCallId, sCallWhat = -1; /* the call under way: 0..9 a page of the top 100, 100 "your top" */
 static int sWantTop = -1, sWantAround;
 static uint64_t sCalls[RK_CAP];
+/* (part rachajuego13, the owner: "10 fps with the Top 10 open") after a call that gave nothing (401, 5xx, no answer) that kind of
+   call (0 the top 100's pages, 1 your top) is not asked again before RK_BACK_MS x 2^(n-1), at most RK_BACK_MAX_MS; the Top 10
+   asks once a frame, so without this a refused page was asked again at once, 20 times, then "too many calls" was written
+   to the log on every frame. Hiding and showing the Top 10 (or opening Ranking) asks again at once (Port_Ranking_Retry). */
+static uint64_t rk_ms(void);
+#define RK_BACK_MS (5 * 1000)
+#define RK_BACK_MAX_MS (5 * 60 * 1000)
+static uint64_t sFailUntil[2];
+static int sFailN[2], sCapSaid;
+static void rk_failed(int kind) {
+    uint64_t back = RK_BACK_MS;
+    int k;
+    sFailN[kind]++;
+    for (k = 1; k < sFailN[kind] && back < RK_BACK_MAX_MS; k++) {
+        back *= 2;
+    }
+    back = back > RK_BACK_MAX_MS ? RK_BACK_MAX_MS : back;
+    sFailUntil[kind] = rk_ms() + back;
+    fprintf(stderr, "bt3: online menu: ranking: not asked again for %u s (failure %d in a row)\n", (unsigned)(back / 1000), sFailN[kind]);
+}
+void Port_Ranking_Retry(void) {
+    sFailUntil[0] = sFailUntil[1] = 0;
+}
 
 static uint64_t rk_ms(void) {
     uint64_t t = SDL_GetTicks();
@@ -101,8 +124,10 @@ static void rk_submit(int what) {
         } else {
             sRk.state = PORT_RK_ERROR;
         }
+        rk_failed(what == 100);
         return;
     }
+    sCapSaid = 0;
     sCallWhat = what;
     fprintf(stderr, "bt3: online menu: %s asked for (%s)\n", c.label, what == 100 ? "around" : "page");
 }
@@ -117,7 +142,10 @@ static void rk_next(void) {
         if (!rk_room()) {
             sRk.aState = sAroundAt != 0 ? PORT_RK_READY : PORT_RK_ERROR;
             sWantAround = 0;
-            fprintf(stderr, "bt3: online menu: ranking: too many calls lately, not asked\n");
+            if (!sCapSaid) { /* (said once, not on every frame) */
+                sCapSaid = 1;
+                fprintf(stderr, "bt3: online menu: ranking: too many calls lately, not asked\n");
+            }
             return;
         }
         sWantAround = 0;
@@ -130,7 +158,10 @@ static void rk_next(void) {
         sWantTop = -1; /* (Port_Ranking_Top asks only for a page it does not keep) */
         if (!rk_room()) {
             sRk.state = sTop[p].at != 0 ? PORT_RK_READY : PORT_RK_ERROR;
-            fprintf(stderr, "bt3: online menu: ranking: too many calls lately, not asked\n");
+            if (!sCapSaid) {
+                sCapSaid = 1;
+                fprintf(stderr, "bt3: online menu: ranking: too many calls lately, not asked\n");
+            }
             return;
         }
         rk_submit(p);
@@ -148,8 +179,14 @@ void Port_Ranking_Top(int page, int keepS) {
         if (rk_ms() - sTop[page].at < keep) {
             return;
         }
+    } else if (sCallWhat != page && rk_ms() < sFailUntil[0]) { /* (part rachajuego13) failed a moment ago: wait */
+        sRk.state = PORT_RK_ERROR;
+        return;
     } else {
         sRk.state = PORT_RK_LOADING;
+    }
+    if (rk_ms() < sFailUntil[0]) {
+        return;
     }
     if (sCallWhat != page) {
         sWantTop = page;
@@ -163,8 +200,14 @@ void Port_Ranking_Around(void) {
         if (rk_ms() - sAroundAt < RK_KEEP_MS) {
             return;
         }
+    } else if (sCallWhat != 100 && rk_ms() < sFailUntil[1]) { /* (part rachajuego13) */
+        sRk.aState = PORT_RK_ERROR;
+        return;
     } else {
         sRk.aState = PORT_RK_LOADING;
+    }
+    if (rk_ms() < sFailUntil[1]) {
+        return;
     }
     if (sCallWhat != 100) {
         sWantAround = 1;
@@ -194,6 +237,7 @@ void Port_Ranking_Step(void) {
          Json_Type(&d, 0) == JSON_OBJECT;
     if (!ok) {
         fprintf(stderr, "bt3: online menu: ranking: no answer to use (status %d%s%s)\n", r.status, r.why[0] ? ", " : "", r.why);
+        rk_failed(what == 100); /* (part rachajuego13) */
         if (what == 100) {
             sRk.aState = sAroundAt != 0 ? PORT_RK_READY : PORT_RK_ERROR;
         } else if (what >= 0 && what == sRk.page) {
@@ -205,6 +249,8 @@ void Port_Ranking_Step(void) {
         if (total >= 0) {
             sRk.total = (int)total;
         }
+        sFailN[what == 100] = 0; /* (part rachajuego13) */
+        sFailUntil[what == 100] = 0;
         if (what == 100) {
             sRk.eligible = Json_Bool(&d, Json_Get(&d, 0, "eligible"), 0);
             sRk.myPos = (int)Json_IntOr(&d, Json_Get(&d, 0, "position"), 0);
@@ -264,6 +310,8 @@ void Port_Ranking_Forget(void) {
     memset(&sRk, 0, sizeof(sRk));
     sRk.total = -1;
     sAroundAt = 0;
+    sFailUntil[0] = sFailUntil[1] = 0; /* (part rachajuego13) */
+    sFailN[0] = sFailN[1] = 0;
 }
 
 /* (the first page's Top 10, the approved mock's part 290m: a small file of its own, so the launchers' copies of the

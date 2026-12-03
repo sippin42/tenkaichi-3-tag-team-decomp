@@ -108,6 +108,7 @@ static void OmRk_EnterRanking(void) {
     sRkMode = 0;
     sRkPage = 0;
     sRkFirst = -1;
+    Port_Ranking_Retry(); /* (part rachajuego13) */
     OmRk_Ask();
     Snd_PlaySe(1, 1);
 }
@@ -451,6 +452,9 @@ static s32 OmRk_Top10On(void) {
 /* Circle on the first page (no notice at the bottom left: Circle declines those first) */
 static void OmRk_Top10Toggle(void) {
     sRkTop10 = Port_Ranking_Top10Pref(OmRk_Top10On() ? 0 : 1);
+    if (sRkTop10) {
+        Port_Ranking_Retry(); /* (part rachajuego13) shown again: a page that failed is asked again at once */
+    }
     Port_OnlineProfile_TestSay("top 10 shown", sRkTop10);
     Snd_PlaySe(1, sRkTop10 ? 1 : 2);
 }
