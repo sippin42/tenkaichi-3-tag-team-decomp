@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 824,
+  "labels_count": 859,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4131,6 +4131,176 @@
       "original": "Wheel: scroll",
       "text": "Rueda: desplazar",
       "note": "the players' chat of an online room (part chat13b)"
+    },
+    "tbo/7015c60d": {
+      "original": "Win streak:",
+      "text": "Racha:",
+      "note": "part rachajuego13: Ranked's search row help and Profile, before the wins in a row and the multiplier"
+    },
+    "tbo/e794c8a1": {
+      "original": "Your ranked points of a win are multiplied while it lasts; a defeat or leaving sets it back to 0.",
+      "text": "Mientras dure, tus puntos de clasificatoria por victoria se multiplican; perder o irte la vuelve a 0.",
+      "note": "part rachajuego13"
+    },
+    "tbo/dd502863": {
+      "original": "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).",
+      "text": "Tu versión está desactualizada: actualizá el juego para jugar online (Sala, Partida rápida y Clasificatoria).",
+      "note": "part rachajuego13: the online service refused an old version (the panel's minimum)"
+    },
+    "tbo/a9953159": {
+      "original": "Your partner has a different version of the game: the group cannot search. Both need the latest version.",
+      "text": "Tu compañero tiene una versión distinta del juego: el grupo no puede buscar. Los dos necesitan la última versión.",
+      "note": "part rachajuego13"
+    },
+    "tbo/2c9b9d17": {
+      "original": "You have a different version of the game from the lobby's creator. Everyone needs the same version: the latest.",
+      "text": "Tenés una versión distinta a la del creador de la sala. Todos necesitan la misma versión: la última.",
+      "note": "part rachajuego13: version_mismatch / build_mismatch"
+    },
+    "tbo/2a4d2b45": {
+      "original": "Update needed",
+      "text": "Actualización necesaria",
+      "note": "part rachajuego13: the notice's title on the online menu"
+    },
+    "tbo/58311e98": {
+      "original": "WIN STREAK",
+      "text": "RACHA DE VICTORIAS",
+      "note": "part rachajuego13: Ranked > Rules, page 6"
+    },
+    "tbo/0894cbe6": {
+      "original": "Turned off right now: wins in a row do not multiply the points.",
+      "text": "Desactivada por ahora: las victorias seguidas no multiplican los puntos.",
+      "note": "part rachajuego13"
+    },
+    "tbo/ed706c94": {
+      "original": "Winning ranked fights in a row multiplies the points of each win (only ranked points, never Zeni; a defeat never multiplies):",
+      "text": "Ganar peleas clasificatorias seguidas multiplica los puntos de cada victoria (solo puntos de clasificatoria, nunca Zeni; una derrota nunca se multiplica):",
+      "note": "part rachajuego13"
+    },
+    "tbo/fede30d0": {
+      "original": "or more",
+      "text": "o más",
+      "note": "part rachajuego13: the streak table's last step (\"10 or more: x1.50\")"
+    },
+    "tbo/211d230c": {
+      "original": "A defeat, leaving a fight (also losing the connection on your side), the -40 of the character select and the end of the season set it back to 0. A fight without a result does not change it.",
+      "text": "Una derrota, irte de una pelea (también perder la conexión de tu lado), el -40 de la selección de personajes y el fin de la temporada la vuelven a 0. Una pelea sin resultado no la cambia.",
+      "note": "part rachajuego13"
+    },
+    "tbo/fc7e725a": {
+      "original": "From x1.05 on it shows with fire: on the search button of Ranked, beside your name in the character select and in your Profile.",
+      "text": "Desde x1.05 se ve con fuego: en el botón de buscar de Clasificatoria, junto a tu nombre en la selección de personajes y en tu Perfil.",
+      "note": "part rachajuego13"
+    },
+    "tbo/8b6e1fa3": {
+      "original": "This is a test build: it cannot update itself. Ask for the new test package.",
+      "text": "Esta es una versión de prueba: no se puede actualizar sola. Pedí el paquete de prueba nuevo.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/fa4beed8": {
+      "original": "Looking for the update...",
+      "text": "Buscando la actualización...",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/8e9d105d": {
+      "original": "The update could not be found right now. Try again in a minute.",
+      "text": "Ahora no se pudo encontrar la actualización. Probá de nuevo en un minuto.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/c4aaa62e": {
+      "original": "Download cancelled.",
+      "text": "Descarga cancelada.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/2da600bf": {
+      "original": "Version",
+      "text": "Versión",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/114cfdc4": {
+      "original": "Downloading the update:",
+      "text": "Descargando la actualización:",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/ab070dee": {
+      "original": "Checking the download...",
+      "text": "Comprobando la descarga...",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/5240fb2b": {
+      "original": "Installing the update: the game restarts by itself.",
+      "text": "Instalando la actualización: el juego se reinicia solo.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/c4cbac00": {
+      "original": "Update now",
+      "text": "Actualizar ahora",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/d7d89ac6": {
+      "original": "This build has no update key: it cannot install updates itself. Download the release by hand.",
+      "text": "Esta versión no tiene clave de actualización: no puede instalarse actualizaciones sola. Bajá la versión nueva a mano.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/e7e13de1": {
+      "original": "The release has no Tenkaichi3Decomp-windows-x64.zip: download it by hand.",
+      "text": "La versión publicada no trae Tenkaichi3Decomp-windows-x64.zip: bajala a mano.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/18bda876": {
+      "original": "The release is not signed (no Tenkaichi3Decomp-windows-x64.zip.sig), so the game will not install it. Download it by hand.",
+      "text": "La versión publicada no está firmada (no trae Tenkaichi3Decomp-windows-x64.zip.sig), así que el juego no la instala. Bajala a mano.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/68f8cb2c": {
+      "original": "This copy is not a release's folder (no Tenkaichi3Decomp.dat beside the program): update it by hand.",
+      "text": "Esta copia no es la carpeta de una versión publicada (no hay Tenkaichi3Decomp.dat junto al programa): actualizala a mano.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/5536f514": {
+      "original": "The program is not named Tenkaichi3Decomp.exe: update it by hand.",
+      "text": "El programa no se llama Tenkaichi3Decomp.exe: actualizalo a mano.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/6ec78808": {
+      "original": "The release's signature (Tenkaichi3Decomp-windows-x64.zip.sig) could not be downloaded or read. Try again later.",
+      "text": "No se pudo bajar o leer la firma de la versión (Tenkaichi3Decomp-windows-x64.zip.sig). Probá más tarde.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/903c25aa": {
+      "original": "The download failed (no connection, or it was cut off). Try again later.",
+      "text": "La descarga falló (sin conexión, o se cortó). Probá más tarde.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/dd68b931": {
+      "original": "The download is damaged: its SHA-256 is not the one GitHub lists for it. Try again later.",
+      "text": "La descarga está dañada: su SHA-256 no es el que indica GitHub. Probá más tarde.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/a66693f6": {
+      "original": "The archive's signature is NOT valid: it was not signed with this game's release key, so nothing was installed. Download the release from its page only if you trust where it comes from.",
+      "text": "La firma del archivo NO es válida: no la firmó la clave de este juego, así que no se instaló nada. Bajá la versión desde su página solo si confiás en de dónde viene.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/4427ad23": {
+      "original": "The downloaded archive could not be read back.",
+      "text": "No se pudo volver a leer el archivo descargado.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/4b41b85b": {
+      "original": "The downloaded archive could not be kept in the update folder.",
+      "text": "No se pudo guardar el archivo descargado en la carpeta de la actualización.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/5e6d2b2f": {
+      "original": "The download could not be started.",
+      "text": "No se pudo empezar la descarga.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/3d157551": {
+      "original": "The install could not be started.",
+      "text": "No se pudo empezar la instalación.",
+      "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     }
   }
 }

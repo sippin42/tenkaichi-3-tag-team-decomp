@@ -384,12 +384,12 @@ static s32 OmLb_RefusedText(const char *w, char *out) {
         Ps_Copy(out, "That lobby is full (4 players).", 400);
     } else if (strcmp(w, "started") == 0) {
         Ps_Copy(out, "That lobby's fight has already begun.", 400);
-    } else if (strcmp(w, "version_mismatch") == 0) {
-        Ps_Copy(out, "The lobby's creator has another version of the game. Everyone needs the same version.", 400);
+    } else if (strcmp(w, "version_mismatch") == 0 || strcmp(w, "build_mismatch") == 0) { /* (part rachajuego13: build_mismatch, the same number but another build) */
+        Ps_Copy(out, "You have a different version of the game from the lobby's creator. Everyone needs the same version: the latest.", 400);
     } else if (strcmp(w, "disc_mismatch") == 0) {
         Ps_Copy(out, "The lobby's creator has other game data (another disc image or mods). Everyone needs the same.", 400);
     } else if (strcmp(w, "version_too_old") == 0) {
-        Ps_Copy(out, "This version of the game is too old for the online service. Update the game.", 400);
+        Ps_Copy(out, "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", 400); /* (part rachajuego13) */
     } else if (strcmp(w, "bad_session") == 0) {
         Ps_Copy(out, "Your sign-in is not valid any more. Sign in again in Profile.", 400);
     } else if (strcmp(w, "banned") == 0) {

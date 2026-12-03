@@ -3,14 +3,15 @@
 
     BT3_CC=clang64 python3 port/tools/undefined.py && BT3_CC=clang64 python3 port/tools/link.py
     port/setup/build.sh
-    python3 port/tools/package.py          -> port/build/release/ and port/build/Tenkaichi3Decomp-linux-x64.zip
+    python3 port/tools/package.py          -> port/build/release/ and port/build/NAME-linux-x64.zip
     BT3_CC=win64 python3 port/tools/package.py   (after the win64 build and `port/setup/build.sh win`)
-                                           -> port/build/release-win/ and port/build/Tenkaichi3Decomp-windows-x64.zip
+                                           -> port/build/release-win/ and port/build/NAME-windows-x64.zip
     BT3_CC=mac64 python3 port/tools/package.py   (on a Mac, after the mac64 build and `port/setup/build.sh`; EXPERIMENTAL)
-                                           -> port/build/release-mac/ and port/build/Tenkaichi3Decomp-macos-arm64.zip
+                                           -> port/build/release-mac/ and port/build/NAME-macos-arm64.zip
 
-Contents:  Tenkaichi3Decomp, Tenkaichi3Decomp.dat   the game without the data tables of the original programs (strip_data.py)
-           Tenkaichi3Decomp-setup       the setup window: reads the user's own disc image and unpacks it into gamedata/
+NAME = PORT_GAME_NAME of port/src/port_release.h (Tenkaichi3TagTeamDecomp; part rachajuego13), in one folder NAME/ of the zip.
+Contents:  NAME, NAME.dat   the game without the data tables of the original programs (strip_data.py)
+           NAME-setup       the setup window: reads the user's own disc image and unpacks it into gamedata/
            lib/            SDL3, so that it does not have to be installed
            a11y_<code>.txt the screen reader's lines in other languages (port/lang; its own labels, no game text)
 
@@ -25,9 +26,15 @@ import os, pathlib, re, shutil, subprocess, sys, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-NAME = "Tenkaichi3Decomp"  # the program's name in a release: NAME, NAME.dat, NAME-setup
+# (part rachajuego13) the program's name in a release: NAME, NAME.dat, NAME-setup, the zip NAME-<system>.zip with one folder
+# NAME/ inside: PORT_GAME_NAME of port/src/port_release.h (the Tag Team's Tenkaichi3TagTeamDecomp), the same name the
+# automatic update looks for (gs/net_update.c). The setup is built under its own file name (port/setup/build.sh:
+# Tenkaichi3Decomp-setup[.exe]) for that name (BT3_SETUP_GAME=NAME, port/release/inside.sh) and copied in as NAME-setup.
+_m = re.search(r'^#define PORT_GAME_NAME "([A-Za-z0-9_-]+)"', (ROOT / "port/src/port_release.h").read_text(), re.M)
+NAME = _m.group(1) if _m else "Tenkaichi3Decomp"
+SETUP_BUILT = "Tenkaichi3Decomp-setup"  # (port/setup/build.sh's output, whatever the name it is built for)
 OUT = ROOT / "port/build/release"
-ZIP = ROOT / "port/build/Tenkaichi3Decomp-linux-x64.zip"
+ZIP = ROOT / ("port/build/" + NAME + "-linux-x64.zip")
 
 README = """Dragon Ball Z: Budokai Tenkaichi 3 - PC port (Linux, 64-bit)
 
@@ -68,18 +75,18 @@ The port's own code is under the GNU AGPL, version 3 (licenses/tenkaichi3decomp-
 change of licence also under MIT, licenses/tenkaichi3decomp-mit.txt). Its source, this release's tag included:
 https://github.com/sippin42/tenkaichi-3-tag-team-decomp
 It is a fork of Tenkaichi3Decomp by z3xox, whose work this builds on: https://github.com/z3xox/Tenkaichi3Decomp
-"""
+""".replace("Start  Tenkaichi3Decomp-setup", "Start  " + NAME + "-setup").replace("start  Tenkaichi3Decomp  itself", "start  " + NAME + "  itself")
 
-WIN_README = README.replace("(Linux, 64-bit)", "(Windows, 64-bit)").replace("Start  Tenkaichi3Decomp-setup\n", "Start  Tenkaichi3Decomp-setup.exe\n") \
-    .replace("start  Tenkaichi3Decomp  itself", "start  Tenkaichi3Decomp.exe  itself")
+WIN_README = README.replace("(Linux, 64-bit)", "(Windows, 64-bit)").replace("Start  " + NAME + "-setup\n", "Start  " + NAME + "-setup.exe\n") \
+    .replace("start  " + NAME + "  itself", "start  " + NAME + ".exe  itself")
 
 MAC_README = README.replace("(Linux, 64-bit)", "(macOS, Apple Silicon) - EXPERIMENTAL") \
-    .replace("1. Start  Tenkaichi3Decomp-setup\n", """0. macOS blocks programs downloaded from the internet that are not signed by Apple, and this one is not.
+    .replace("1. Start  " + NAME + "-setup\n", """0. macOS blocks programs downloaded from the internet that are not signed by Apple, and this one is not.
    Start the setup once with right-click > Open, then "Open" (or: System Settings > Privacy & Security > Open
    Anyway); it then lets the rest of this folder through itself. If something is still refused, once in Terminal
    (drag this folder onto the window after the command to fill in its place):
        xattr -dr com.apple.quarantine <this folder>
-1. Start  Tenkaichi3Decomp-setup  (double-click; it opens a Terminal window beside the setup window)
+1. Start  """ + NAME + """-setup  (double-click; it opens a Terminal window beside the setup window)
 """).replace("libprism.so", "libprism.dylib") \
     .replace("Updates: once per start the game asks GitHub", "Updates: the Mac version does not install updates itself yet: download the new release by hand.\nOn Linux and Windows, once per start the game asks GitHub")
 
@@ -236,8 +243,8 @@ def bundle_sdl_dependencies(dll, out, lic, prefix):
 def main_win():
     """BT3_CC=win64: bt3.exe (cross-built or built in MSYS2), Tenkaichi3Decomp-setup.exe (port/setup/build.sh win), SDL3.dll."""
     import toolchain
-    out, zpath = ROOT / "port/build/release-win", ROOT / "port/build/Tenkaichi3Decomp-windows-x64.zip"
-    exe, setup = ROOT / "port/build/bt3.exe", ROOT / "port/build/Tenkaichi3Decomp-setup.exe"
+    out, zpath = ROOT / "port/build/release-win", ROOT / ("port/build/" + NAME + "-windows-x64.zip")
+    exe, setup = ROOT / "port/build/bt3.exe", ROOT / ("port/build/" + SETUP_BUILT + ".exe")
     dll = next((p for p in [toolchain.sdl3() / "bin/SDL3.dll"] if p.exists()), None) if toolchain.sdl3() else None
     if dll is None:
         dll = next((pathlib.Path(d) / "SDL3.dll" for d in os.environ.get("PATH", "").split(os.pathsep) if (pathlib.Path(d) / "SDL3.dll").exists()), None)
@@ -251,7 +258,9 @@ def main_win():
     take_program(exe, out)
     take_lang(out)
     take_translations(out)
-    shutil.copy2(setup, out / "Tenkaichi3Decomp-setup.exe")
+    if (NAME + ".exe").encode() not in setup.read_bytes():  # (part rachajuego13) built for this name: BT3_SETUP_GAME
+        sys.exit(f"the setup does not start {NAME}.exe: build it with BT3_SETUP_GAME={NAME} sh port/setup/build.sh win")
+    shutil.copy2(setup, out / (NAME + "-setup.exe"))
     shutil.copy2(dll, out / "SDL3.dll")
     (out / "README.txt").write_text(WIN_README.replace("\n", "\r\n"))
     lic = out / "licenses"
@@ -276,14 +285,14 @@ def main_win():
         (out / kind / "README.txt").write_text(note.replace("\n", "\r\n"))
     take_example_mods(out)
     (lic / "sdl3.txt").write_text("SDL3 (SDL3.dll) is distributed under the zlib license: https://www.libsdl.org/license.php\n")
-    for f in (out / "Tenkaichi3Decomp.exe", out / "Tenkaichi3Decomp-setup.exe"):
+    for f in (out / (NAME + ".exe"), out / (NAME + "-setup.exe")):
         subprocess.run([toolchain.PREFIX + "strip", "--strip-debug", str(f)], check=False)
     if zpath.exists():
         zpath.unlink()
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in sorted(out.rglob("*")):
             if p.is_file():
-                z.write(p, "Tenkaichi3Decomp/" + str(p.relative_to(out)))
+                z.write(p, NAME + "/" + p.relative_to(out).as_posix())  # (part rachajuego13: "/" between the parts: the update reads it so)
     print(f"{zpath.relative_to(ROOT)}: {zpath.stat().st_size / 1e6:.1f} MB")
     for p in sorted(out.rglob("*")):
         if p.is_file():
@@ -293,8 +302,8 @@ def main_mac():
     """BT3_CC=mac64, on a Mac: bt3_mac (port/tools/link.py), Tenkaichi3Decomp-setup (port/setup/build.sh), and Homebrew's
     SDL3 into lib/. Both programs are made to look for SDL3 only in lib/ (not in Homebrew's folder, whose SDL3 may be
     another version or not there), and signed again ad hoc (a changed Mach-O file has to be, on Apple Silicon)."""
-    out, zpath = ROOT / "port/build/release-mac", ROOT / "port/build/Tenkaichi3Decomp-macos-arm64.zip"
-    exe, setup = ROOT / "port/build/bt3_mac", ROOT / "Tenkaichi3Decomp-setup"
+    out, zpath = ROOT / "port/build/release-mac", ROOT / ("port/build/" + NAME + "-macos-arm64.zip")
+    exe, setup = ROOT / "port/build/bt3_mac", ROOT / SETUP_BUILT
     sdl = pathlib.Path(os.environ.get("BT3_SDL3", "/opt/homebrew/opt/sdl3")) / "lib"
     dylib = sdl / "libSDL3.0.dylib"
     for need in (exe, setup, pathlib.Path(str(exe) + ".map"), dylib):
@@ -305,7 +314,7 @@ def main_mac():
     take_program(exe, out)
     take_lang(out)
     take_translations(out)
-    shutil.copy2(setup, out / "Tenkaichi3Decomp-setup")
+    shutil.copy2(setup, out / (NAME + "-setup"))
     (out / "lib").mkdir()
     shutil.copy2(dylib.resolve(), out / "lib/libSDL3.0.dylib")
     (out / "lib/libSDL3.0.dylib").chmod(0o755)
@@ -317,7 +326,7 @@ def main_mac():
         return r.stdout
 
     tool("install_name_tool", "-id", "@rpath/libSDL3.0.dylib", str(out / "lib/libSDL3.0.dylib"))
-    for f in (out / NAME, out / "Tenkaichi3Decomp-setup"):
+    for f in (out / NAME, out / (NAME + "-setup")):
         for line in tool("otool", "-L", str(f)).splitlines()[1:]:
             dep = line.strip().split(" (")[0]
             if "libSDL3" in dep and not dep.startswith("@rpath/"):
@@ -328,14 +337,14 @@ def main_mac():
                 tool("install_name_tool", "-delete_rpath", r, str(f))
         if "@executable_path/lib" not in rpaths:
             tool("install_name_tool", "-add_rpath", "@executable_path/lib", str(f))
-    for f in (out / "lib/libSDL3.0.dylib", out / NAME, out / "Tenkaichi3Decomp-setup"):
+    for f in (out / "lib/libSDL3.0.dylib", out / NAME, out / (NAME + "-setup")):
         tool("codesign", "--force", "--sign", "-", str(f))
     # macOS on Apple Silicon kills a program whose page zero is missing before it starts (no message): 4 GB, as linked
     seg = re.search(r"segname __PAGEZERO\n\s+vmaddr \S+\n\s+vmsize (\S+)", tool("otool", "-l", str(out / NAME)))
     if seg is None or int(seg.group(1), 16) != 0x100000000:
         sys.exit(f"{NAME}: its __PAGEZERO is {seg.group(1) if seg else 'missing'}, not 4 GB: macOS would kill it at start")
     # nothing may still point into Homebrew: a player has no Homebrew
-    left = [f"{f.name}: {line.strip()}" for f in (out / NAME, out / "Tenkaichi3Decomp-setup", out / "lib/libSDL3.0.dylib")
+    left = [f"{f.name}: {line.strip()}" for f in (out / NAME, out / (NAME + "-setup"), out / "lib/libSDL3.0.dylib")
             for line in tool("otool", "-L", str(f)).splitlines()[1:] if "/opt/homebrew" in line or "/usr/local/" in line]
     if left:
         sys.exit("still linked against Homebrew:\n  " + "\n  ".join(left))
@@ -367,20 +376,20 @@ def main_mac():
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in sorted(out.rglob("*")):
             if p.is_file():
-                info = zipfile.ZipInfo.from_file(p, "Tenkaichi3Decomp/" + str(p.relative_to(out)))  # (keeps the programs executable)
+                info = zipfile.ZipInfo.from_file(p, NAME + "/" + p.relative_to(out).as_posix())  # (keeps the programs executable)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 z.writestr(info, p.read_bytes(), compresslevel=9)
     print(f"{zpath.relative_to(ROOT)}: {zpath.stat().st_size / 1e6:.1f} MB")
     for p in sorted(out.rglob("*")):
         if p.is_file():
             print(f"  {p.stat().st_size:>10,}  {p.relative_to(out)}")
-    for f in (NAME, "Tenkaichi3Decomp-setup", "lib/libSDL3.0.dylib"):  # the oldest macOS each one starts on
+    for f in (NAME, NAME + "-setup", "lib/libSDL3.0.dylib"):  # the oldest macOS each one starts on
         minos = re.search(r"minos (\S+)", tool("otool", "-l", str(out / f)))
         print(f"  {f}: macOS {minos.group(1) if minos else '?'} or later")
 
 def main():
     exe = ROOT / "port/build/bt3_64"
-    setup = ROOT / "Tenkaichi3Decomp-setup"
+    setup = ROOT / SETUP_BUILT
     for need in (exe, setup, pathlib.Path(str(exe) + ".map")):
         if not need.exists():
             sys.exit(f"missing {need.relative_to(ROOT)}: build first (see the top of this file)")
@@ -389,7 +398,7 @@ def main():
     take_program(exe, OUT)
     take_lang(OUT)
     take_translations(OUT)
-    shutil.copy2(setup, OUT / "Tenkaichi3Decomp-setup")
+    shutil.copy2(setup, OUT / (NAME + "-setup"))
     (OUT / "lib").mkdir()
     lib = next((p for d in ("/usr/local/lib", "/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu") for p in sorted(pathlib.Path(d).glob("libSDL3.so.0"))), None)
     if lib is None:
@@ -417,14 +426,14 @@ def main():
         (OUT / kind / "README.txt").write_text(note)
     take_example_mods(OUT)
     (lic / "sdl3.txt").write_text("SDL3 (lib/libSDL3.so.0) is distributed under the zlib license: https://www.libsdl.org/license.php\n")
-    for f in (OUT / "Tenkaichi3Decomp", OUT / "Tenkaichi3Decomp-setup"):
+    for f in (OUT / NAME, OUT / (NAME + "-setup")):
         subprocess.run(["strip", "--strip-debug", str(f)], check=False)  # the symbol names stay (crash reports use them)
     if ZIP.exists():
         ZIP.unlink()
     with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in sorted(OUT.rglob("*")):
             if p.is_file():
-                info = zipfile.ZipInfo.from_file(p, "Tenkaichi3Decomp/" + str(p.relative_to(OUT)))
+                info = zipfile.ZipInfo.from_file(p, NAME + "/" + p.relative_to(OUT).as_posix())
                 info.compress_type = zipfile.ZIP_DEFLATED
                 z.writestr(info, p.read_bytes(), compresslevel=9)
     print(f"{ZIP.relative_to(ROOT)}: {ZIP.stat().st_size / 1e6:.1f} MB")
@@ -437,7 +446,7 @@ def portable(out):
     """Says whether the release would run on other people's machines: no CPU level above the baseline demanded
     or used, and no newer C library than Ubuntu 22.04's (2.35). Build with port/release/build_linux.sh to pass."""
     bad = []
-    for f in ("Tenkaichi3Decomp", "Tenkaichi3Decomp-setup", "lib/libSDL3.so.0"):
+    for f in (NAME, NAME + "-setup", "lib/libSDL3.so.0"):
         note = subprocess.run(["readelf", "-n", str(out / f)], capture_output=True, text=True).stdout
         need = next((l.split(":", 1)[1].strip() for l in note.splitlines() if "ISA needed" in l), "")
         if any(v in need for v in ("x86-64-v2", "x86-64-v3", "x86-64-v4")):

@@ -859,6 +859,7 @@ static struct {
        a message could not be queued (it is never waited for) */
     int feedOn, feedSeq; /* (part espect12b) feedSeq: this run's number of the session (never 0, never again) */
     unsigned feedMsgs, feedDropped;
+    int feedLive; /* (part rachajuego13) 1 someone watches (or an older meeting point that never says): live; 0 quiet (gs/net.c holds the feed) */
     unsigned long long feedBytes;
     /* start / punch rounds */
     int started, startGen;
@@ -880,6 +881,8 @@ static struct {
     int mmOn, mmRanked;
     int mmRule[7]; /* newMechanics, revive, fusion, fusionSec, fusionBuffs, twoVsOneBuffs, timeSec; -1 = not in the message */
     char pnick[4][48];
+    int streakN[4], streakM[4]; /* (part rachajuego13) start.streak / "streak": each meeting-point slot's ranked win streak and its
+                                   multiplier in hundredths (0 = not known; 100 = no fire) */
     Cands pc[4];
     int ptry[4]; /* 1: the meeting point asked for TURN on that link */
     char pmode[4]; /* (part turn4) the link's TURN mode: 'a' both sides' reservations, 'b' one side's (relayOf) */
@@ -1131,11 +1134,30 @@ static unsigned parse_peers(const char *s, const JTok *t, int arr) {
     return mask;
 }
 
+/* (part rachajuego13) start.streak / "streak".streak: [[winStreak, multiplier in hundredths] or null, x4] by meeting-point slot.
+   Under r_lock. Only drawn (the select's names: bt3_hudinfo.c); nothing of the game's state. */
+static void parse_streak(const char *s, const JTok *t, int arr, const char *when, int n) {
+    int k;
+    if (arr < 0 || j_len(t, arr) != 4) {
+        return;
+    }
+    for (k = 0; k < 4; k++) {
+        int e = j_at(t, arr, k);
+        long long c = j_len(t, e) == 2 ? j_int(s, t, j_at(t, e, 0), -1) : -1, m = j_len(t, e) == 2 ? j_int(s, t, j_at(t, e, 1), -1) : -1;
+        R.streakN[k] = c >= 0 && c <= 100000 && m >= 100 && m <= 1000 ? (int)c : 0;
+        R.streakM[k] = c >= 0 && c <= 100000 && m >= 100 && m <= 1000 ? (int)m : 0;
+    }
+    fprintf(stderr, "bt3: relay4: the win streaks %s%s%.0d: %d (x%d.%02d) %d (x%d.%02d) %d (x%d.%02d) %d (x%d.%02d)\n", when, n > 0 ? " " : "", n,
+            R.streakN[0], R.streakM[0] / 100, R.streakM[0] % 100, R.streakN[1], R.streakM[1] / 100, R.streakM[1] % 100, R.streakN[2], R.streakM[2] / 100,
+            R.streakM[2] % 100, R.streakN[3], R.streakM[3] / 100, R.streakM[3] % 100);
+}
+
 static const char *err_text(const char *code) {
     static const struct { const char *code, *text; } k[] = {
         {"bad_session", "the Tag Team session token (BT3_TT_TOKEN, or the game's own sign-in) is not valid, has expired or was revoked: get a new one"},
         {"banned", "this account is banned"},
         {"version_mismatch", "the lobby's creator has another version of the game"},
+        {"build_mismatch", "the lobby's creator has another build of the game (the same number, another program): all need the latest"}, /* (part rachajuego13) */
         {"disc_mismatch", "the lobby's creator has other game data (another disc image or mods): all 4 need the same"},
         {"version_too_old", "this version of the game is older than the one the server asks for"},
         {"maintenance", "the online service is in maintenance"},
@@ -1469,6 +1491,12 @@ static void on_message(const char *s, int n) {
         }
         return;
     }
+    if (strcmp(type, "streak") == 0) { /* (part rachajuego13) the 4 streaks after a fight's result (a rematch's select) */
+        r_lock();
+        parse_streak(s, t, j_get(s, t, 0, "streak"), "after fight", (int)j_int(s, t, j_get(s, t, 0, "n"), 0));
+        r_unlock();
+        return;
+    }
     if (strcmp(type, "zeni") == 0) {
         /* (part T4) this player's Zeni of fight n (only its own entry): kept for the screens (Relay4_LastZeni) */
         r_lock();
@@ -1565,6 +1593,9 @@ static void on_message(const char *s, int n) {
             R.toLobbyGen++;
             fprintf(stderr, "bt3: relay4: the leader ended the fight (%s): this copy goes back to the room\n", R.relobbyWhy);
         }
+    } else if (strcmp(type, "feedPace") == 0) { /* (part rachajuego13) somebody watches now (live) / nobody any more (quiet) */
+        R.feedLive = j_bool(s, t, j_get(s, t, 0, "live"));
+        fprintf(stderr, "bt3: relay4: the spectators' feed: %s\n", R.feedLive ? "someone watches: live" : "nobody watches: held, sent in batches");
     } else if (strcmp(type, "feedOff") == 0) { /* (part espect12) the meeting point stopped the spectators' feed */
         char why[12] = "";
         j_str(s, t, j_get(s, t, 0, "why"), why, sizeof(why));
@@ -1705,11 +1736,18 @@ static void on_message(const char *s, int n) {
         parse_peers(s, t, j_get(s, t, 0, "peers"));
         parse_looks(s, t, j_get(s, t, 0, "looks")); /* (fixb13) the players' favourites: the select starts on them */
         take_seed(s, t, "start");                   /* (fixb13b) */
+        memset(R.streakN, 0, sizeof(R.streakN)); /* (part rachajuego13) */
+        memset(R.streakM, 0, sizeof(R.streakM));
+        parse_streak(s, t, j_get(s, t, 0, "streak"), "at the start", 0);
         R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
         {   /* (part espect12) the meeting point chose this copy to send the spectators' feed (BT3_FEED=0: never, testing) */
             const char *fe = getenv("BT3_FEED");
             const char *st = getenv("BT3_TEST_FEED_STALL_MS"), *ru = getenv("BT3_RELAY_URL");
             R.feedOn = j_get(s, t, 0, "feed") >= 0 && !(fe != NULL && strcmp(fe, "0") == 0);
+            {   /* (part rachajuego13) start.feed.live: false = nobody watches (quiet); absent = live, as before */
+                int lv = j_get(s, t, j_get(s, t, 0, "feed"), "live");
+                R.feedLive = lv >= 0 ? j_bool(s, t, lv) : 1;
+            }
             /* (testing only, a local meeting point) each feed message waits this long in the line: a slow / stuck upload */
             sFeedStallMs = st != NULL && ru != NULL && strncmp(ru, "ws://127.0.0.1:", 15) == 0 ? atoi(st) : 0;
             R.feedMsgs = R.feedDropped = 0;
@@ -3161,6 +3199,19 @@ static void game_version(char *version, size_t size) {
     }
 }
 
+/* (part rachajuego13) The hello's game.build: ,"build":"<the commit this program was built from>" (gs/net_update.c
+   Port_BuildCommit), or nothing when the build was not told it. BT3_RELAY_BUILD=<7..40 hex> (testing) another build.
+   The meeting point and the Hub let only the same build play together (tools/relay/PROTOCOL.md). */
+void Port_GameBuildField(char *out, size_t size) {
+    extern const char *Port_BuildCommit(void);
+    const char *b = envs("BT3_RELAY_BUILD") != NULL ? envs("BT3_RELAY_BUILD") : Port_BuildCommit();
+    size_t n = b != NULL ? strlen(b) : 0;
+    out[0] = '\0';
+    if (n >= 7 && n <= 40 && strspn(b, "0123456789abcdef") == n) {
+        SDL_snprintf(out, size, ",\"build\":\"%s\"", b);
+    }
+}
+
 /* (part espect12, the shared contract "pc" of REGLAS_AGENTES_INTEG12.md) This copy's id: 32 hex digits drawn at random the
    first time and kept in the game's user data (<BT3_SAVES or saves>/tagteam_pc.txt). Not the hardware's nor the person's:
    only so that a lobby's leader can ban a copy (with its account and its connection) for as long as his lobby exists. It
@@ -3587,7 +3638,7 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
 
 void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned long long fp) {
     const char *lobby = getenv("BT3_LOBBY"), *token = envs("BT3_TT_TOKEN");
-    char code[8] = "", version[40], cands[600], banner[160], at[40], pcid[33];
+    char code[8] = "", version[40], cands[600], banner[160], at[40], pcid[33], bfield[64];
     struct sockaddr_in seen;
     int symmetric, k, n, lastPlayers = -1;
     uint64_t t0, lastStun;
@@ -3626,7 +3677,8 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     R.m = SDL_CreateMutex();
     R.slot = -1;
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\"]%s}", token, pcid, version, fp, look_json()); /* (part T4: caps; part menus12: tags, start.tags; fixb13: looks, start.looks) */
+    Port_GameBuildField(bfield, sizeof(bfield)); /* (part rachajuego13) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"feedq\"]%s}", token, pcid, version, fp, bfield, look_json()); /* (part T4: caps; part menus12: tags, start.tags; fixb13: looks, start.looks; part rachajuego13: build, streak, feedq) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3705,6 +3757,21 @@ int Relay4_On(void) {
 
 /* (part T4) For the cosmetics manager (gs/net_cosm.c, Port_Cosm_FightBegin): the meeting point's slot of fighter f of
    this online session (the host's teams: sInv), -1 when no session runs. */
+/* (part rachajuego13) The ranked win streak of game slot f's player (the select's names, bt3_hudinfo.c): its multiplier in
+   hundredths (110 = x1.10; 0 or 100 = nothing to show) and *n the wins in a row. Drawing only. */
+int Relay4_StreakOfFighter(int f, int *n) {
+    int m = Relay4_CosmSlotOfFighter(f), mult = 0;
+    *n = 0;
+    if (m < 0 || m > 3 || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    *n = R.streakN[m];
+    mult = R.streakM[m];
+    r_unlock();
+    return mult;
+}
+
 int Relay4_CosmSlotOfFighter(int f) {
     return (__atomic_load_n(&sOn, __ATOMIC_ACQUIRE) || __atomic_load_n(&sSpecOn, __ATOMIC_ACQUIRE)) && f >= 0 && f < 4 ? sInv[f] : -1; /* (part espect12b: a spectator's too) */
 }
@@ -4245,7 +4312,7 @@ static int err_fatal(const char *code) {
 
 static int SDLCALL menu_thread(void *arg) {
     static char token[4200];
-    char why[200] = "", version[40], at[40], pcid[33];
+    char why[200] = "", version[40], at[40], pcid[33], bfield[64];
     const char *tt = envs("BT3_TT_TOKEN");
     unsigned long long fp = 0;
     uint64_t t0, lastStun;
@@ -4268,10 +4335,11 @@ static int SDLCALL menu_thread(void *arg) {
         SDL_Delay(20);
     }
     game_version(version, sizeof(version));
+    Port_GameBuildField(bfield, sizeof(bfield)); /* (part rachajuego13) the build (the commit) */
     if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
         Port_PcId(pcid); /* (part espect12: the contract "pc") */
-        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\",\"looks\"]%s}", /* (integration 10: T4's caps in the matchmaker's room too; part menus12: tags; fixb13: looks) */
-                     sMenuMmPass, pcid, version, (Uint64)fp, look_json());
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\"]%s}", /* (integration 10: T4's caps in the matchmaker's room too; part menus12: tags; fixb13: looks; part rachajuego13: build, streak) */
+                     sMenuMmPass, pcid, version, (Uint64)fp, bfield, look_json());
         Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
         SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
         fprintf(stderr, "bt3: relay4: (online menu) entering the matchmaker's room %.18s... at %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -4294,7 +4362,7 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\"]%s}", token, pcid, version, (Uint64)fp, look_json()); /* (part T4: caps; part menus12: tags; fixb13: looks) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"feedq\"]%s}", token, pcid, version, (Uint64)fp, bfield, look_json()); /* (part T4: caps; part menus12: tags; fixb13: looks; part rachajuego13: build, streak, feedq) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -4782,7 +4850,23 @@ static int b64_put(char *out, const unsigned char *data, int len) {
 }
 /* (part espect12b) `c` (clen <= 300 bytes, NULL none): the emitter's configuration of the session / its check value, for the
    spectators (gs/net.c mesh_feed_c; the meeting point takes up to 512 base64 characters and hands it on as it is) */
+/* (part rachajuego13) 1 = live (someone watches, or the meeting point never said), 0 = quiet: gs/net.c holds the feed */
+int Relay4_FeedLive(void) {
+    int v;
+    if (R.m == NULL) {
+        return 1;
+    }
+    r_lock();
+    v = R.feedLive;
+    r_unlock();
+    return v;
+}
 int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen) {
+    extern int Relay4_FeedSendE(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen, int end);
+    return Relay4_FeedSendE(b, n, data, len, c, clen, 0);
+}
+/* (part rachajuego13) end = 1: the last message of a quiet batch ("e":1, the meeting point stores its row at once) */
+int Relay4_FeedSendE(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen, int end) {
     static char msg[6700];
     int at, ok = 0;
     if (R.m == NULL || !R.feedOn || len <= 0 || len > 4400 || n <= 0) {
@@ -4799,6 +4883,10 @@ int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const
         at += 6;
         at += b64_put(msg + at, c, clen);
         msg[at++] = '"';
+    }
+    if (end) {
+        memcpy(msg + at, ",\"e\":1", 6);
+        at += 6;
     }
     msg[at++] = '}';
     msg[at] = '\0';

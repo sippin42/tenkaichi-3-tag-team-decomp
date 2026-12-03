@@ -22,7 +22,7 @@ import { CHAT_CHANNELS, CHAT_LIMITS, chatRate, cleanLine, compileSevere, maskLin
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
-import { FP_RE, VERSION_RE, canonical, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex } from "./util.js";
+import { FP_RE, VERSION_RE, buildOf, canonical, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex, streakOf } from "./util.js";
 
 export const PROTO = 1;
 export const LIMITS = Object.freeze({
@@ -224,14 +224,15 @@ export class Match {
             const now = this.now();
             this.s = {
                 v: 1, code: b.id, phase: "lobby", createdAt: now, sessionId: b.ref,
-                key: hex(randomBytes(16)), sid32: hex(randomBytes(4)), host: { version: String(b.version), fp: String(b.fp).toLowerCase(), cfg: null },
+                key: hex(randomBytes(16)), sid32: hex(randomBytes(4)), host: { version: String(b.version), fp: String(b.fp).toLowerCase(), build: buildOf(b), cfg: null },
                 guests: b.slots.some((x) => x.guest === true),
                 lobbyExpiresAt: now + LIMITS.MM_JOIN_MS, sessionExpiresAt: now + LIMITS.SESSION_TTL_MS,
                 players: [null, null, null, null], links: {}, fight: null, nextFight: 1, turnOnly: false,
                 t0: null, closedReason: null, allGoneAt: null, obNext: null,
                 mm: {
                     ref: b.ref, mode: b.mode, nm: b.nm === "off" ? "off" : "on", rules: b.rules && typeof b.rules === "object" ? b.rules : {},
-                    teams: [0, 0, 1, 1], slots: b.slots.map((x) => ({ accountId: x.accountId, nick: typeof x.nick === "string" ? x.nick.slice(0, 32) : null, guest: x.guest === true, passHash: x.passHash, used: false, hubAcc: typeof x.hubAcc === "string" ? x.hubAcc.slice(0, 32) : null })),
+                    teams: [0, 0, 1, 1], slots: b.slots.map((x) => ({ accountId: x.accountId, nick: typeof x.nick === "string" ? x.nick.slice(0, 32) : null, guest: x.guest === true, passHash: x.passHash, used: false, hubAcc: typeof x.hubAcc === "string" ? x.hubAcc.slice(0, 32) : null,
+                        streak: x.streak && Number.isInteger(x.streak.n) && Number.isInteger(x.streak.m) ? { n: Math.max(0, x.streak.n), m: Math.max(100, Math.min(x.streak.m, 1000)) } : null })), // (part rachajuego13)
                     capMs: Number.isFinite(b.capMs) ? b.capMs : null, marginMs: Number.isFinite(b.marginMs) ? b.marginMs : 20,
                     // (W1d) the fight cap is ranked only (points: the first + 2 rematches); quick has unlimited rematches (null = no cap)
                     maxFights: b.mode === "ranked" ? (isInt(b.maxFights, 1, 10) ? b.maxFights : 3) : null, selectMaxMs: (isInt(b.selectMaxS, 60, 900) ? b.selectMaxS : 240) * 1000,
@@ -306,10 +307,12 @@ export class Match {
 
     async webSocketClose(ws, code, reason) {
         await this.onDrop(ws);
+        await this.feedPaceCheck(ws); // (part rachajuego13) the last one who watched went away: the emitter goes quiet
         await this.flushEarlyCosmetics(); // (C1b: a drop may close a fight)
     }
     async webSocketError(ws) {
         await this.onDrop(ws);
+        await this.feedPaceCheck(ws);
         await this.flushEarlyCosmetics();
     }
 
@@ -325,7 +328,7 @@ export class Match {
         if (!FP_RE.test(String(g.fp ?? ""))) return this.fail(ws, "bad_message", { detail: "game.fp" });
         const caps = parseCaps(m.caps); // optional (part C1): which new messages this copy understands
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
-        const version = String(g.version), fp = String(g.fp).toLowerCase();
+        const version = String(g.version), fp = String(g.fp).toLowerCase(), build = buildOf(g); // (part rachajuego13: build = the commit, "" for an older game)
         if (typeof m.pc === "string" && PC_RE.test(m.pc)) { a.pcId = m.pc; this.setAtt(ws, a); } // (contract "pc"; malformed: ignored)
         const look = parseLook(m.look); // (fixb13) the player's saved favourite: the select starts on it (start.looks); malformed: none
         const guestMode = guestsAllowed(this.env, backendBase(this.env) !== null); // (part menus12: real guests)
@@ -407,13 +410,13 @@ export class Match {
         }
         // (part espect12; the owner: the rank of the players with an account, left of their nick in the Lobby) the ranked rank
         // letter of the backend (the same as the profile's; null = not ranked yet), read once per account per room
-        let rank = null;
+        let rank = null, streak = null; // (part rachajuego13) and the ranked win streak, from the same read
         if (!mm && account.accountId && !account.guest && backendOn) {
             await this.load();
             const known = this.s?.players.find((q) => q && q.accountId === account.accountId && q.rank !== undefined);
-            if (known) rank = known.rank;
+            if (known) { rank = known.rank; streak = known.streak ?? null; }
             else {
-                try { const pr = await mmProfile(this.env, [account.accountId], this.fetchFn, 4000); rank = pr.ok ? (pr.byId.get(account.accountId.toLowerCase())?.rank ?? null) : undefined; } catch { rank = undefined; }
+                try { const pr = await mmProfile(this.env, [account.accountId], this.fetchFn, 4000); const one = pr.ok ? pr.byId.get(account.accountId.toLowerCase()) : null; rank = pr.ok ? (one?.rank ?? null) : undefined; streak = streakOf(one); } catch { rank = undefined; }
             }
         }
 
@@ -428,6 +431,7 @@ export class Match {
             if (s.host) {
                 if (version !== s.host.version) return { err: "version_mismatch", extra: { need: s.host.version } };
                 if (fp !== s.host.fp) return { err: "disc_mismatch" };
+                if (build !== (s.host.build ?? "")) return { err: "build_mismatch" }; // (part rachajuego13) the same version, another build
             }
             if (!s.mm && (await this.isBanned(account, cur))) return { err: "banned_room" }; // (part espect12)
             let slot = resumeSlot;
@@ -438,6 +442,7 @@ export class Match {
                 s.mm.slots[mmSlot].used = true;
                 s.players[mmSlot] = this.newPlayer(mmSlot, account, cur.ip, caps);
                 s.players[mmSlot].look = look; // (fixb13)
+                s.players[mmSlot].streak = s.mm.slots[mmSlot].streak ?? null; // (part rachajuego13) the Hub's profile of the search
                 if (account.guest) s.guests = true;
                 s.allGoneAt = null;
                 this.setAtt(ws, { ...cur, slot: mmSlot, helloBusy: false });
@@ -473,10 +478,11 @@ export class Match {
                 if (slot === 0 && !cur.creator && !s.host) return { err: "no_lobby" }; // (part espect12: place 0 is free when the leader moved away)
                 s.players[slot] = this.newPlayer(slot, account, cur.ip, caps);
                 if (account.guest) s.guests = true;
-                if (slot === 0 && !s.host) s.host = { version, fp, cfg: null };
+                if (slot === 0 && !s.host) s.host = { version, fp, build, cfg: null };
             }
             if (!s.mm && s.players[slot] && rank !== undefined && (rank !== null || s.players[slot].rank === undefined)) s.players[slot].rank = rank; // (part espect12)
             if (s.players[slot]) s.players[slot].look = look; // (fixb13) the newest hello's favourite (a reconnection may bring a changed one)
+            if (!s.mm && s.players[slot] && streak) s.players[slot].streak = streak; // (part rachajuego13)
             s.allGoneAt = null;
             this.setAtt(ws, { ...cur, slot, helloBusy: false });
             await this.save();
@@ -929,14 +935,16 @@ export class Match {
         if (a.fn > LIMITS.FEED_RATE_N) return stop("rate");
         if (m.b !== (s.feedNext ?? 0)) return stop("gap"); // (the emitter dropped some: the spectators cannot follow on)
         if (f.chars + m.d.length > LIMITS.FEED_TOTAL_MAX_CHARS) { await this.save(); return stop("total"); }
-        const x = { b: m.b, n: m.n, d: m.d, ...(m.c ? { c: m.c } : {}) };
+        const x = { b: m.b, n: m.n, d: m.d, ...(m.c ? { c: m.c } : {}) }; // (part rachajuego13: "e", the end of a quiet batch, is not kept)
         f.msgs.push(x);
         f.chars += m.d.length;
         f.pending.push(x);
         s.feedNext = m.b + m.n;
         const out = JSON.stringify({ t: "feed", ...x });
         for (const w of this.watchers()) { try { w.send(out); } catch { /* closed */ } }
-        if (f.pending.length >= LIMITS.FEED_CHUNK_MSGS) {
+        // (part rachajuego13) a quiet batch's last message (e: 1) also closes the row: the object may sleep until the next batch
+        // and its memory would be lost (a late spectator then needs every blank from storage)
+        if (f.pending.length >= LIMITS.FEED_CHUNK_MSGS || (m.e === 1 && f.pending.length > 0)) {
             await this.storage.put(`fd:${String(f.rows).padStart(6, "0")}`, f.pending);
             f.rows++;
             f.pending = [];
@@ -946,6 +954,29 @@ export class Match {
     }
     watchers() {
         return this.sockets().filter((w) => this.att(w).watch === true);
+    }
+    // ---------- (part rachajuego13, the owner: "si, sumalo") a room nobody watches: the emitter holds the feed and sends it
+    // in batches (FEED_QUIET in gs/net.c: every 60 s), so the object can sleep between them; anyone who watches = live again
+    // (the held part at once, then as before). Only with an emitter that declared caps "feedq" (an older game: always live,
+    // as before). Live at the start = someone waits in the room (he follows the fight from its start).
+    feedQuietCap(k) {
+        return this.s?.players?.[k]?.caps?.includes(CAPS.FEEDQ) === true;
+    }
+    feedLiveNow(atStart = false, gone = null) {
+        const inS = this.slotsIn();
+        return this.sockets().some((w) => { const a = this.att(w); return w !== gone && a.watch === true || (atStart && a.slot >= 0 && !inS.includes(a.slot)); });
+    }
+    async feedPaceCheck(gone = null) {
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.mm || s.phase !== "started" || !s.feedOn || s.feedStopped || !this.feedQuietCap(s.feedSlot)) return;
+            const live = this.feedLiveNow(false, gone);
+            if (live === (s.feedLive !== false)) return;
+            s.feedLive = live;
+            await this.save();
+            this.sendSlot(s.feedSlot, { t: "feedPace", live });
+        });
     }
     // (part espect12b) the last fight's cosmetics of the 4 players to a socket that watches (when it reads them)
     sendCosmTo(w) {
@@ -976,7 +1007,7 @@ export class Match {
         await this.load();
         const s = this.s, a = this.att(ws);
         if (!s || s.mm) return;
-        if (!on) { this.setAtt(ws, { ...a, watch: false }); return; }
+        if (!on) { this.setAtt(ws, { ...a, watch: false }); return this.feedPaceCheck(); } // (part rachajuego13)
         if (s.phase !== "started" || !s.feedOn || this.slotsIn().includes(a.slot)) return this.send(ws, { t: "feedNone" });
         if (this.now() - (a.bkAt ?? 0) < LIMITS.FEED_BACKLOG_GAP_MS) return this.send(ws, { t: "feedWait", retryInMs: LIMITS.FEED_BACKLOG_GAP_MS });
         await this.withLock(async () => {
@@ -992,6 +1023,7 @@ export class Match {
             if (part.length) this.send(ws, { t: "feedBulk", items: part });
             this.sendCosmTo(ws); // (part espect12b) what the players wear
         });
+        await this.feedPaceCheck(); // (part rachajuego13) someone watches: the emitter sends what it held at once, then live
     }
     // at the session's start: the emitter is the lowest place that plays; the ones waiting in the room follow it at once
     feedBegin() {
@@ -1001,6 +1033,7 @@ export class Match {
         s.feedNext = 0;
         s.feedRows = 0;
         s.feedStopped = null;
+        s.feedLive = this.feedLiveNow(true); // (part rachajuego13)
         this.feed = undefined;
         this.feedState().loaded = true;
     }
@@ -1163,7 +1196,8 @@ export class Match {
         // (fixb13b) the session's seed: every copy seeds the game's generators with it when the session starts (a new one per
         // session; before, every session of 4 began from the same boot state and drew the same "Random" map / character)
         if (Number.isSafeInteger(s.seed)) out.seed = s.seed;
-        if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0 }; // (part espect12) this copy sends the spectators' feed
+        if (s.players[me]?.caps?.includes(CAPS.STREAK)) out.streak = this.streakList(); // (part rachajuego13) the 4 win streaks, for the select
+        if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0, ...(this.feedQuietCap(me) ? { live: this.feedLiveNow(t === "start") } : {}) }; // (part espect12) this copy sends the spectators' feed (part rachajuego13: live / quiet)
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
     }
@@ -1388,6 +1422,43 @@ export class Match {
             if (!p?.accountId || p.left || !p.caps?.includes(CAPS.ZENI)) continue;
             const msg = zeniMessage(n, json, p.accountId);
             if (msg) this.sendSlot(k, msg);
+        }
+    }
+
+    // ---------- (part rachajuego13) the 4 ranked win streaks (TAGTEAM_API.md section 12) ----------
+    // What the select shows beside each name: per meeting-point slot 0..3, [winStreak, multiplier in hundredths] (100 = no
+    // fire), or null (no account / not known). From the profiles the Hub read for the search (a matchmaker room) or the one
+    // read per account at the hello (a code lobby): no request of its own.
+    streakList() {
+        const s = this.s;
+        return [0, 1, 2, 3].map((k) => (s.players[k]?.streak ? [s.players[k].streak.n, s.players[k].streak.m] : null));
+    }
+    // A rematch: the match ingest's answer has each player's streak after that fight (winStreakAfter) and the multiplier it
+    // applied (winStreakMult). The streak shown next = after; its multiplier = the applied one when the fight added a win,
+    // none when it went to 0, the one known before when it did not change. A "duplicate" answer has none of this: nothing
+    // changes. Sent once to the copies that declared "streak" and are still there.
+    async sendStreak(body, json) {
+        const s = this.s, n = Number(/-(\d+)$/.exec(String(body?.matchId ?? ""))?.[1]);
+        if (!s || !Array.isArray(json?.players)) return;
+        let changed = false;
+        for (const r of json.players) {
+            if (!r || typeof r.accountId !== "string" || !Number.isInteger(r.winStreakAfter) || r.winStreakAfter < 0) continue;
+            const p = s.players.find((q) => q && q.accountId && q.accountId.toLowerCase() === r.accountId.toLowerCase());
+            if (!p) continue;
+            const before = Number.isInteger(r.winStreakBefore) ? r.winStreakBefore : p.streak?.n;
+            const after = r.winStreakAfter;
+            let m = p.streak?.m ?? 100;
+            if (after === 0) m = 100;
+            else if (after === before + 1 && typeof r.winStreakMult === "number" && Number.isFinite(r.winStreakMult)) m = Math.round(r.winStreakMult * 100);
+            p.streak = { n: after, m: Math.max(100, Math.min(m, 1000)) };
+            changed = true;
+        }
+        if (!changed) return;
+        await this.save();
+        const msg = { t: "streak", n: Number.isInteger(n) ? n : null, streak: this.streakList() };
+        for (let k = 0; k < 4; k++) {
+            const p = s.players[k];
+            if (p && !p.left && p.caps?.includes(CAPS.STREAK)) this.sendSlot(k, msg);
         }
     }
 
@@ -1804,7 +1875,7 @@ export class Match {
                     const now = this.now();
                     if (r === "done" || r === "drop" || now - cur.firstAt > LIMITS.OUTBOX_GIVE_UP_MS) {
                         await this.storage.delete(key);
-                        if (r === "done" && it.path === "/tagteam/ingest/match" && res.json) { await this.load(); this.sendZeni(it.body, res.json); }
+                        if (r === "done" && it.path === "/tagteam/ingest/match" && res.json) { await this.load(); this.sendZeni(it.body, res.json); await this.sendStreak(it.body, res.json); }
                         if (r !== "done") { await this.load(); if (this.s) this.s.obDropped = (this.s.obDropped ?? 0) + 1; }
                         return false;
                     }

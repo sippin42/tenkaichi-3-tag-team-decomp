@@ -99,6 +99,10 @@ typedef struct { /* (no pointers: the game's code reads it) */
     char pass[40];           /* 32 hex, one use (never logged) */
     int slot, team, maxFights; /* maxFights: N (ranked), 0 = the Hub left it out (quick: no cap) */
     char rules[512];         /* the room's rules as the Hub sent them (a JSON object; "" if it did not fit) */
+    /* (part rachajuego13) the welcome's ranked win streak (me.winStreak, me.winStreakMult in hundredths: 0 = not said, 100 = no
+       fire) and the table of Ranked > Rules (cfg.winStreak: wsOn -1 not said, 0 off, 1 on; wsN steps "from" -> multiplier) */
+    int streak, streakMult;
+    int wsOn, wsN, wsFrom[20], wsMult[20];
 } PortHubView;
 
 /* Connects to the Hub (and stays connected, trying again as above, until Port_Hub_Disconnect). `origin` = the meeting

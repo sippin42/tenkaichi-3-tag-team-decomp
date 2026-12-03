@@ -193,7 +193,36 @@ static void pst_nick(const JsonDoc *d, int t, char *out, int size) {
     }
 }
 
-static void pst_take(void) {
+/* (part rachajuego13) a JSON number like 1.1 / 1.05 in hundredths (110, 105); 0 when it is not one from 1 to 9.99 */ int pst_hundredths(const JsonDoc *d, int t) {
+    char num[24];
+    int whole = 0, frac = 0, k, len, dot = -1;
+    if (Json_Type(d, t) != JSON_NUMBER || (len = d->tok[t].end - d->tok[t].start) <= 0 || len >= (int)sizeof(num)) {
+        return 0;
+    }
+    memcpy(num, d->text + d->tok[t].start, (size_t)len);
+    num[len] = 0;
+    for (k = 0; k < len; k++) {
+        if (num[k] == '.' && dot < 0) {
+            dot = k;
+        } else if (num[k] < '0' || num[k] > '9') {
+            return 0;
+        } else if (dot < 0) {
+            whole = whole * 10 + (num[k] - '0');
+        } else if (k - dot <= 2) {
+            frac += (num[k] - '0') * (k - dot == 1 ? 10 : 1);
+        } else if (k - dot == 3 && num[k] >= '5') {
+            frac++;
+        }
+        if (whole > 9) {
+            return 0;
+        }
+    }
+    return whole >= 1 ? whole * 100 + frac : 0;
+}
+ Port_OnlineProfile_StatsStale(void) {
+    sStatsAt = 0;
+}
+ void pst_take(void) {
     JsonDoc d;
     NetHttpResult r;
     int got;
@@ -218,6 +247,9 @@ static void pst_take(void) {
         s.perfects = (int)Json_IntOr(&d, Json_Get(&d, 0, "rankedPerfects"), 0);
         s.wins1v2 = (int)Json_IntOr(&d, Json_Get(&d, 0, "ranked1v2Wins"), 0);
         s.revives = (int)Json_IntOr(&d, Json_Get(&d, 0, "rankedRevives"), 0);
+        s.streak = (int)Json_IntOr(&d, Json_Get(&d, 0, "winStreak"), 0); /* (part rachajuego13) */
+        s.streak = s.streak < 0 || s.streak > 100000 ? 0 : s.streak;
+        s.streakMult = pst_hundredths(&d, Json_Get(&d, 0, "winStreakMult"));
         for (k = 0; k < n && s.nRecent < 3; k++) {
             int m = Json_At(&d, rec, k), pl = Json_Get(&d, m, "players"), j, np = Json_Count(&d, pl), r1 = 0;
             int64_t my = Json_IntOr(&d, Json_Get(&d, m, "myTeam"), -1), win = Json_IntOr(&d, Json_Get(&d, m, "winnerTeam"), -1);
@@ -245,8 +277,8 @@ static void pst_take(void) {
         }
         sStats = s;
         sStatsAt = SDL_GetTicks();
-        fprintf(stderr, "bt3: online menu: profile's numbers: place %d, %d ranked, %d wins, %d perfects, %d 2 vs 1, %d revives, %d fights\n",
-                s.position, s.played, s.wins, s.perfects, s.wins1v2, s.revives, s.nRecent);
+        fprintf(stderr, "bt3: online menu: profile's numbers: place %d, %d ranked, %d wins, %d perfects, %d 2 vs 1, %d revives, %d fights, win streak %d (x%d.%02d)\n",
+                s.position, s.played, s.wins, s.perfects, s.wins1v2, s.revives, s.nRecent, s.streak, s.streakMult / 100, s.streakMult % 100);
         Json_Free(&d);
     } else if (sStats.state != PORT_PSTAT_READY) {
         sStats.state = PORT_PSTAT_ERROR;

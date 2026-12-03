@@ -1207,21 +1207,36 @@ static void save_step(void) {
 }
 
 /* ------------------------------------------------------------------------------------------------- the lists */
+/* (part rachajuego13, the owner: "10 fps") the menu asks for the inventory and the loadout once a FRAME (PortShop_Frame:
+   PortShop_Want(6, 0), "asked once"), but a failed answer (401, 5xx, no answer) cleared "fresh", so the next frame asked
+   again: thousands of requests and log lines. Now a list that failed is not asked again by itself (again = 0) before 5 s,
+   doubled at each failure in a row up to 5 minutes; a player's own action (again = 1) asks at once, as before. */
+#define LIST_BACK_MS 5000u
+#define LIST_BACK_MAX_MS (5u * 60u * 1000u)
+static uint64_t sListRetryAt[3];
+static int sListFails[3];
+static int list_wait(int k, int again) {
+    return !again && sListRetryAt[k] != 0 && SDL_GetTicks() < sListRetryAt[k];
+}
+/* (part rachajuego13) the player opened a page of the shop: a list that failed may be asked again at once */
+void PortShop_RetryLists(void) {
+    memset(sListRetryAt, 0, sizeof(sListRetryAt));
+}
 void PortShop_Want(int what, int again) {
     if (!S.signedIn) {
         return;
     }
-    if ((what & 1) && S.shopCall == 0 && (again || !S.shopFresh)) {
+    if ((what & 1) && S.shopCall == 0 && (again || !S.shopFresh) && !list_wait(0, again)) {
         S.shopCall = submit("GET", "/tagteam/me/shop", NULL, 1, 1024 * 1024, "shop");
         S.shopFresh = 1;
         S.shop = S.shop == PSHOP_READY ? PSHOP_READY : PSHOP_LOADING;
     }
-    if ((what & 2) && S.invCall == 0 && (again || !S.invFresh)) {
+    if ((what & 2) && S.invCall == 0 && (again || !S.invFresh) && !list_wait(1, again)) {
         S.invCall = submit("GET", "/tagteam/me/inventory", NULL, 1, 1024 * 1024, "inventory");
         S.invFresh = 1;
         S.inv = S.inv == PSHOP_READY ? PSHOP_READY : PSHOP_LOADING;
     }
-    if ((what & 4) && S.loadCall == 0 && (again || !S.loadFresh)) {
+    if ((what & 4) && S.loadCall == 0 && (again || !S.loadFresh) && !list_wait(2, again)) {
         S.loadCall = submit("GET", "/tagteam/me/loadout", NULL, 1, 512 * 1024, "loadout");
         S.loadFresh = 1;
         S.load = S.load == PSHOP_READY ? PSHOP_READY : PSHOP_LOADING;
@@ -1250,7 +1265,7 @@ void PortShop_InventoryOpened(void) {
 static void list_step(int *call, int *state, int *fresh, const char *label, void (*fn)(const JsonDoc *)) {
     JsonDoc d;
     NetHttpResult r;
-    int got;
+    int got, k = call == &S.shopCall ? 0 : call == &S.invCall ? 1 : 2;
     if (*call == 0) {
         return;
     }
@@ -1264,9 +1279,20 @@ static void list_step(int *call, int *state, int *fresh, const char *label, void
         fn(&d);
         Json_Free(&d);
         *state = PSHOP_READY;
+        sListFails[k] = 0; /* (part rachajuego13) */
+        sListRetryAt[k] = 0;
     } else {
+        uint32_t back = LIST_BACK_MS;
+        int i;
         S.error = reason_of(&r);
         *fresh = 0;
+        sListFails[k]++; /* (part rachajuego13) not asked again by itself for a while */
+        for (i = 1; i < sListFails[k] && back < LIST_BACK_MAX_MS; i++) {
+            back *= 2u;
+        }
+        back = back > LIST_BACK_MAX_MS ? LIST_BACK_MAX_MS : back;
+        sListRetryAt[k] = SDL_GetTicks() + back;
+        fprintf(stderr, "bt3: shop: %s: not asked again by itself for %u s (failure %d in a row)\n", label, back / 1000u, sListFails[k]);
         if (*state != PSHOP_READY) {
             *state = PSHOP_FAILED;
         }
@@ -1276,6 +1302,8 @@ static void list_step(int *call, int *state, int *fresh, const char *label, void
 
 static void forget(void) {
     int i;
+    memset(sListRetryAt, 0, sizeof(sListRetryAt)); /* (part rachajuego13) */
+    memset(sListFails, 0, sizeof(sListFails));
     if (S.shopCall) {
         NetHttp_Cancel(S.shopCall);
     }

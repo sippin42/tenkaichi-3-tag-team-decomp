@@ -194,6 +194,34 @@ static void matched_clear(void) {
     H.v.maxFights = 0;
 }
 
+/* (part rachajuego13) a JSON number like 1.1 / 1.05 / 1 in hundredths (110, 105, 100); 0 when it is not one from 1 to 10 */
+static int hundredths(const JsonDoc *d, int t) {
+    const char *p;
+    int whole = 0, frac = 0, k, digits = 0;
+    if (Json_Type(d, t) != JSON_NUMBER) {
+        return 0;
+    }
+    p = d->text + d->tok[t].start;
+    for (k = d->tok[t].start; k < d->tok[t].end && *p >= '0' && *p <= '9' && whole < 100; k++, p++) {
+        whole = whole * 10 + (*p - '0');
+    }
+    if (k < d->tok[t].end && *p == '.') {
+        for (k++, p++; k < d->tok[t].end && *p >= '0' && *p <= '9'; k++, p++) {
+            if (digits < 2) {
+                frac = frac * 10 + (*p - '0');
+            } else if (digits == 2 && *p >= '5') {
+                frac++;
+            }
+            digits++;
+        }
+        frac = digits == 1 ? frac * 10 : frac;
+    }
+    if (k != d->tok[t].end || whole < 1 || whole > 9) {
+        return 0;
+    }
+    return whole * 100 + frac;
+}
+
 /* The errors after which trying again would only repeat the refusal (the Hub closes after them). */
 static int permanent(const char *code) {
     static const char *const k[] = {"banned", "version_too_old", "maintenance", "tagteam_off", "protocol_mismatch", "guests_disabled",
@@ -640,6 +668,23 @@ static void on_message(const char *s, int n) {
         H.v.maxFightsRanked = int_of(&d, Json_Get(&d, cfg, "maxFights"), 0, 0, 100);
         H.v.connBestMs = int_of(&d, Json_Get(&d, cm, "best"), 0, 0, 100000);
         H.v.connGoodMs = int_of(&d, Json_Get(&d, cm, "good"), 0, 0, 100000);
+        {   /* (part rachajuego13) the ranked win streak and the table of Ranked > Rules (TAGTEAM_API.md section 12) */
+            int ws = Json_Get(&d, cfg, "winStreak"), steps = Json_Get(&d, ws, "steps"), k, n = Json_Count(&d, steps);
+            H.v.streak = int_of(&d, Json_Get(&d, me, "winStreak"), 0, 0, 100000);
+            H.v.streakMult = hundredths(&d, Json_Get(&d, me, "winStreakMult"));
+            H.v.wsOn = Json_Type(&d, ws) == JSON_OBJECT ? (Json_Bool(&d, Json_Get(&d, ws, "on"), 0) ? 1 : 0) : -1;
+            H.v.wsN = 0;
+            for (k = 0; H.v.wsOn >= 0 && k < n && H.v.wsN < 20; k++) {
+                int e = Json_At(&d, steps, k);
+                int from = int_of(&d, Json_At(&d, e, 0), -1, 2, 1000), mult = int_of(&d, Json_At(&d, e, 1), -1, 100, 300);
+                if (from > 0 && mult > 0) {
+                    H.v.wsFrom[H.v.wsN] = from;
+                    H.v.wsMult[H.v.wsN++] = mult;
+                }
+            }
+            fprintf(stderr, "bt3: hub: <- welcome: win streak %d (x%d.%02d); the streak table %s, %d steps\n", H.v.streak, H.v.streakMult / 100,
+                    H.v.streakMult % 100, H.v.wsOn < 0 ? "not said" : H.v.wsOn ? "on" : "off", H.v.wsN);
+        }
         /* a reconnection: a search that was open comes back right after the welcome (queued / found), or it is gone */
         search_clear();
         H.v.state = H.prevState == PORT_HUB_MATCHED ? PORT_HUB_MATCHED : PORT_HUB_IDLE;
@@ -1008,10 +1053,12 @@ static int SDLCALL hub_thread(void *arg) {
         }
         {   /* (part espect12: the contract "pc", gs/net_relay4.c) */
             extern int Port_PcId(char out[33]);
-            char pcid[33];
+            extern void Port_GameBuildField(char *out, size_t size); /* gs/net_relay4.c (part rachajuego13): ,"build":"<commit>" */
+            char pcid[33], bfield[64];
             Port_PcId(pcid);
-            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"}}", tok,
-                         pcid, version, (Uint64)fp);
+            Port_GameBuildField(bfield, sizeof(bfield));
+            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s}}", tok,
+                         pcid, version, (Uint64)fp, bfield);
         }
         Port_Login_Wipe(tok, sizeof(tok));
         connects++;

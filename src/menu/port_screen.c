@@ -669,6 +669,10 @@ void Ps_Text(f32 x, f32 y, char *s, f32 scale, f32 width, s32 style) {
     case 5: /* green: online */
         Ps_TextEx(x, y, s, scale, width, Ps_Rgba(0xD8, 0xFF, 0xC0, 0x80), Ps_Rgba(0x60, 0xE8, 0x50, 0x80), Ps_Rgba(0x08, 0x40, 0x10, 0x80));
         break;
+    case 6: /* (part rachajuego13) fire: a win streak's multiplier (yellow to red, a dark red edge and a darker rim: readable on the orange pill) */
+        Ps_TextExOuter(x, y, s, scale, width, Ps_Rgba(0xFF, 0xF8, 0x80, 0x80), Ps_Rgba(0xFF, 0x40, 0x08, 0x80), Ps_Rgba(0x38, 0x04, 0x00, 0x80),
+                       Ps_Rgba(0x20, 0x02, 0x00, 0x80), 1.2f);
+        break;
     default:
         Ps_TextEx(x, y, s, scale, width, Ps_Rgba(0xFF, 0xFF, 0xFF, 0x80), Ps_Rgba(0xE4, 0xD8, 0xFF, 0x80), Ps_Rgba(0x40, 0x14, 0x64, 0x80));
         break;

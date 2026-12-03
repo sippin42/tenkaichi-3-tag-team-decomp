@@ -18,7 +18,7 @@ import { backendBase, cosmeticsSession, friendsOf, friendsRelation, getStatus, i
 import { CAPS, expiresOf, parseCaps, peerMessages, readSession } from "./cosmetics.js";
 import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
-import { CODE_ALPHABET, FP_RE, VERSION_RE, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, newSessionId, randomBytes, sha256hex } from "./util.js";
+import { CODE_ALPHABET, FP_RE, VERSION_RE, buildOf, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, newSessionId, randomBytes, sha256hex, streakOf } from "./util.js";
 
 // (part menus12, B) The group partner's look and cosmetics in the online menu (PROTOCOL.md 17): each player tells the Hub
 // its saved favourite ({t:"look"}: character, costume, battle-damaged; kept in memory only), and each member of a group of
@@ -351,16 +351,18 @@ export class Hub {
             const s = this.s, acc = account.accountId, now = this.now();
             for (const old of this.socketsOf(acc)) if (old !== ws) { this.setAtt(old, { ...this.att(old), acc: null, replaced: true }); try { old.close(4001, "replaced"); } catch { /* */ } }
             delete s.gone[acc];
-            this.setAtt(ws, { ...this.att(ws), acc, nick: prof?.nick ?? account.nick, guest: account.guest, dev: account.dev || prof?.dev === true, version: String(g.version), fp: String(g.fp).toLowerCase(), caps, prof, helloBusy: false, srch: [], lastCancel: 0 });
+            this.setAtt(ws, { ...this.att(ws), acc, nick: prof?.nick ?? account.nick, guest: account.guest, dev: account.dev || prof?.dev === true, version: String(g.version), fp: String(g.fp).toLowerCase(), build: buildOf(g), caps, prof, helloBusy: false, srch: [], lastCancel: 0 });
             this.restoreParked(acc);
             await this.save();
             const me = this.att(ws);
             const rankedWhy = !cfg.rankedEnabled ? "ranked_off" : account.guest ? "guest" : !prof ? "backend_unavailable" : null;
             this.send(ws, {
                 t: "welcome", nick: me.nick, serverTime: now,
-                me: { points: prof?.points ?? null, rank: prof?.rank ?? null, letter: letterFor(prof?.points ?? 0, cfg.ranks, prof?.rank), rankedPlayedSeason: prof?.rankedPlayedSeason ?? 0, dev: me.dev, cooldownUntil: prof?.cooldownUntil ?? null },
+                me: { points: prof?.points ?? null, rank: prof?.rank ?? null, letter: letterFor(prof?.points ?? 0, cfg.ranks, prof?.rank), rankedPlayedSeason: prof?.rankedPlayedSeason ?? 0, dev: me.dev, cooldownUntil: prof?.cooldownUntil ?? null,
+                    ...(streakOf(prof) ? { winStreak: streakOf(prof).n, winStreakMult: streakOf(prof).m / 100 } : {}) }, // (part rachajuego13)
                 ranked: { enabled: rankedWhy === null, ...(rankedWhy ? { why: rankedWhy } : {}) }, quick: { enabled: cfg.quickEnabled },
-                cfg: { acceptS: cfg.acceptS, windows: cfg.windows, suggestQuickS: cfg.suggestQuickS, maxFights: cfg.maxFights, connMs: cfg.connMs },
+                cfg: { acceptS: cfg.acceptS, windows: cfg.windows, suggestQuickS: cfg.suggestQuickS, maxFights: cfg.maxFights, connMs: cfg.connMs,
+                    ...(cfg.winStreak ? { winStreak: cfg.winStreak } : {}) }, // (part rachajuego13: Ranked > Rules)
                 limits: { msgMaxBytes: HUB_LIMITS.MSG_MAX_BYTES, msgRate: `${HUB_LIMITS.MSG_RATE_N}/${HUB_LIMITS.MSG_RATE_WINDOW_MS / 1000}s`, searchesPerMin: HUB_LIMITS.SEARCHES_PER_MIN },
             });
             // (part friends) the friends online now, and this account is online for them
@@ -763,7 +765,7 @@ export class Hub {
             const atts = members.map((x) => { const w = this.socketsOf(x)[0]; return w ? this.att(w) : null; });
             if (atts.some((x) => !x) || members.some((x) => s.gone[x])) return this.err(ws, "party_incomplete");
             if (members.some((x) => s.byAcc[x])) return this.err(ws, "already_searching");
-            if (atts.some((x) => x.version !== a.version || x.fp !== a.fp)) return this.err(ws, "party_version");
+            if (atts.some((x) => x.version !== a.version || x.fp !== a.fp || (x.build ?? "") !== (a.build ?? ""))) return this.err(ws, "party_version"); // (part rachajuego13: and the same build)
             if (mode === "ranked") {
                 if (!cfg.rankedEnabled) return this.err(ws, "ranked_off");
                 if (atts.some((x) => x.guest)) return this.err(ws, "ranked_needs_account");
@@ -779,8 +781,8 @@ export class Hub {
             }
             const t = {
                 id: hex(randomBytes(8)), mode, nm: mode === "quick" ? nm : "on", rankPref: mode === "ranked" ? rankPref : "any",
-                capMs: conn === "any" ? null : cfg.connMs[conn], conn, version: a.version, fp: a.fp, dev: atts.some((x) => x.dev),
-                members: atts.map((x) => ({ acc: x.acc, nick: x.nick, points: x.prof?.points ?? 1000, rank: x.prof?.rank ?? null, geo: x.geo ?? null, guest: x.guest === true, history: x.prof?.history ?? null })),
+                capMs: conn === "any" ? null : cfg.connMs[conn], conn, version: a.version, fp: a.fp, build: a.build ?? "", dev: atts.some((x) => x.dev),
+                members: atts.map((x) => ({ acc: x.acc, nick: x.nick, points: x.prof?.points ?? 1000, rank: x.prof?.rank ?? null, geo: x.geo ?? null, guest: x.guest === true, history: x.prof?.history ?? null, streak: streakOf(x.prof) })),
                 leader: acc, joinedAt: now, seq: (s.seq = (s.seq ?? 0) + 1), state: "queued", found: null, suggested: false, step: 0, party: code ?? null,
             };
             s.tickets[t.id] = t;
@@ -846,7 +848,7 @@ export class Hub {
         const queued = Object.values(s.tickets).filter((t) => t.state === "queued");
         const keys = new Map();
         for (const t of queued) {
-            const k = `${t.mode}|${t.version}|${t.fp}|${t.dev ? 1 : 0}`;
+            const k = `${t.mode}|${t.version}|${t.fp}|${t.dev ? 1 : 0}|${t.build ?? ""}`; // (part rachajuego13: only the same build meets)
             if (!keys.has(k)) keys.set(k, []);
             keys.get(k).push(t);
         }
@@ -971,11 +973,11 @@ export class Hub {
         const v = tickets[0];
         const body = {
             // (W1d) fight cap only in ranked; quick: key absent = no cap (unlimited rematches)
-            id, ref, mode: f.mode, nm: f.nm, version: v.version, fp: v.fp, maxFights: f.mode === "ranked" ? cfg.maxFights : undefined, capMs: f.capMs, marginMs: cfg.latencyMarginMs,
+            id, ref, mode: f.mode, nm: f.nm, version: v.version, fp: v.fp, build: v.build ?? "", maxFights: f.mode === "ranked" ? cfg.maxFights : undefined, capMs: f.capMs, marginMs: cfg.latencyMarginMs,
             selectMaxS: cfg.selectMaxS, backendMm: this.backendMm === true,
             rules: { ...cfg.rules, newMechanics: f.mode === "ranked" ? true : f.nm === "on" },
             teamOrigin: teams.map((tm) => (ticketOf(tm[0]) === ticketOf(tm[1]) ? "group" : "solo")), soloPairs: f.soloPairs,
-            slots: await Promise.all(slotsAcc.map(async (acc, k) => { const m = memberOf(acc); return { accountId: m.guest ? null : acc, hubAcc: acc, guest: m.guest, nick: m.nick, team: k < 2 ? 0 : 1, passHash: await sha256hex(passes[k]) }; })),
+            slots: await Promise.all(slotsAcc.map(async (acc, k) => { const m = memberOf(acc); return { accountId: m.guest ? null : acc, hubAcc: acc, guest: m.guest, nick: m.nick, team: k < 2 ? 0 : 1, passHash: await sha256hex(passes[k]), ...(m.streak ? { streak: m.streak } : {}) }; })),
         };
         let ok = false;
         try {

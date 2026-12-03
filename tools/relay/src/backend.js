@@ -228,6 +228,9 @@ export async function mmProfile(env, accountIds, fetchFn, timeoutMs = MM_PROFILE
             banned: a.banned === true,
             dev: a.dev === true,
             cooldownUntil: ISO_OR_NULL(a.cooldownUntil),
+            // (part rachajuego13) the ranked win streak (racha13, TAGTEAM_API.md section 12); absent on an older backend
+            winStreak: Number.isInteger(a.winStreak) && a.winStreak >= 0 ? a.winStreak : null,
+            winStreakMult: typeof a.winStreakMult === "number" && Number.isFinite(a.winStreakMult) && a.winStreakMult >= 1 ? a.winStreakMult : null,
             // B8 (bto-back 51afbe6): recentOpponents / recentMates; the first proposal: history {opponents, partners}
             history: Array.isArray(a.recentOpponents) || Array.isArray(a.recentMates) ? { opponents: hist(a.recentOpponents), partners: hist(a.recentMates) }
                 : a.history && typeof a.history === "object" ? { opponents: hist(a.history.opponents), partners: hist(a.history.partners) } : null,

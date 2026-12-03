@@ -178,6 +178,21 @@ static void OmPf_Draw(const PortLoginStatus *st, const PortOnlineProfile *pr) {
             Ps_Text(lx + 82.0f, ly, t, 0.46f, 60.0f, 0);
         }
         Ps_Text(x0 + 14.0f, 170.0f, "Last ranked fights", 0.5f, 200.0f, 2);
+        if (s.streakMult > 100) { /* (part rachajuego13; the owner: the win streak in the game's Profile too) in fire, from x1.05 on */
+            Ps_Copy(t, "Win streak:", 200);
+            Ps_Cat(t, " ", 200);
+            Om_Num(u, s.streak, 1, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Cat(t, "  x", 200);
+            Om_Num(u, s.streakMult / 100, 1, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Cat(t, ".", 200);
+            Om_Num(u, s.streakMult % 100, 2, 0);
+            Ps_Cat(t, u, 200);
+            Ps_Align(2);
+            Ps_Text(x1 - 14.0f, 169.0f, t, 0.5f, 120.0f, 6);
+            Ps_Align(0);
+        }
         if (s.nRecent == 0) {
             Ps_Text(x0 + 14.0f, 186.0f, "None yet.", 0.44f, 200.0f, 4);
         }

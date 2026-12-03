@@ -65,6 +65,7 @@ jobs:
           BT3_SKELETON: "1"
           BT3_BUILD_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.BT3_BUILD_KEY || '' }}
           BT3_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          BT3_COMMIT: ${{ github.sha }} # (part rachajuego13) the build's commit: the online service lets only the same build play together
         run: |
           mkdir -p port/build
           .venv/bin/python port/tools/undefined.py > port/build/compile_mac64.txt 2>&1 || { tail -40 port/build/compile_mac64.txt; exit 1; }
@@ -78,6 +79,8 @@ jobs:
 
       - name: Setup window
         run: |
+          # (part rachajuego13) the setup of the release's program name (PORT_GAME_NAME, port/release/README.md)
+          export BT3_SETUP_GAME=$(sed -n 's/^#define PORT_GAME_NAME "\([A-Za-z0-9_-]*\)".*/\1/p' port/src/port_release.h)
           sh port/setup/build.sh
           file Tenkaichi3Decomp-setup
           otool -L Tenkaichi3Decomp-setup | grep -i sdl
@@ -100,8 +103,8 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: Tenkaichi3Decomp-macos-arm64
-          path: port/build/Tenkaichi3Decomp-macos-arm64.zip
+          name: release-macos-arm64
+          path: port/build/*-macos-arm64.zip
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4

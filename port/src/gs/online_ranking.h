@@ -54,5 +54,7 @@ void Port_Ranking_Step(void);
 void Port_Ranking_Get(PortRanking *out, const char *myNick);
 /* Forgets everything (signed out / the menu closed) and drops the call under way. */
 void Port_Ranking_Forget(void);
+/* (part rachajuego13) the player asked again (the Top 10 shown again, Ranking opened): a failed call may be asked at once */
+void Port_Ranking_Retry(void);
 
 #endif

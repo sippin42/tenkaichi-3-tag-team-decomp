@@ -1371,7 +1371,8 @@ static void Om_NoteBox(f32 *x0, f32 *x1) {
 
 /* The notice of an invitation we got (the first one; the others wait behind it): who invites, the time left, START
    accepts, Circle declines (the owner's decision: ONLINE_DECISIONS 16); or the short notice of the toast. */
-static void Om_DrawNotice(const PortHubParty *p) {
+static void Om_UpdNote(void);
+static void Om_DrawNotice(const PortHubParty *p, const PortHubView *hv) {
     f32 x0, x1;
     char t[200], u[40];
     if (p->inN > 0) {
@@ -1430,12 +1431,130 @@ static void Om_DrawNotice(const PortHubParty *p) {
         Ps_CopyRaw(t, sOmToastFriends ? "Friends" : "Group", 200);
         Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
         Om_FsBox(sOmToast, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
+    } else if (hv->state == PORT_HUB_FAILED && strcmp(hv->failWord, "version_too_old") == 0) {
+        Om_UpdNote();
     }
 }
 
+/* (part rachajuego13; the owner: only the latest version plays online, and "un boton, por ejemplo start, para que inicie la
+   descarga de la actualizacion, se descargue y se reinicie el juego") the online service refused this version: a window at
+   the bottom left while the menu is up (the Lobby, Quick Match and Ranked refuse it too), taller than the other notices;
+   START looks for the update, downloads it (its progress, Circle cancels), checks and installs it, and the game restarts
+   by itself (gs/net_update.c Port_UpdateMenu, the same updater as F1's). A test ("dev") build says it cannot. */
+extern int Port_UpdateMenu(int *percent, char *line, int size, char *latest, int latestSize); /* gs/net_update.c */
+extern int Port_UpdateMenuAction(int act);
+#define OM_UPD_Y0 196.0f
+static void Om_UpdNote(void) {
+    f32 l = Ps_Left(), x0 = l + 8.0f, x1 = l + 250.0f, y;
+    char t[400], u[300], line[512], ver[32], n[12];
+    s32 pct = 0, st = Port_UpdateMenu((int *)&pct, line, 512, ver, 32), lines;
+    const char *prompt = "";
+    Om_Panel9(x0, OM_UPD_Y0, x1, OM_NOTE_Y1, 0x78);
+    Ps_CopyRaw(t, "Update needed", 200);
+    Om_Row(x0 + 12.0f, OM_UPD_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
+    Ps_Copy(t, "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", 400);
+    u[0] = 0;
+    switch (st) {
+    case 0: /* UM_DEV */
+        Ps_Copy(u, "This is a test build: it cannot update itself. Ask for the new test package.", 300);
+        break;
+    case 2: /* UM_CHECKING */
+        Ps_Copy(u, "Looking for the update...", 300);
+        break;
+    case 3: /* UM_NONE */
+        Ps_Copy(u, "The update could not be found right now. Try again in a minute.", 300);
+        prompt = "Update now";
+        break;
+    case 4: /* UM_AVAILABLE */
+    case 10: /* UM_CANCELLED */
+        Ps_Copy(u, st == 10 ? "Download cancelled." : "Version", 300);
+        if (st == 4) {
+            Ps_Cat(u, " ", 300);
+            Ps_Cat(u, ver, 300);
+            Ps_Cat(u, ".", 300);
+        }
+        prompt = "Update now";
+        break;
+    case 5: /* UM_CANNOT */
+        Ps_Copy(u, line, 300);
+        break;
+    case 6: /* UM_DOWNLOADING */
+        Ps_Copy(u, "Downloading the update:", 300);
+        Ps_Cat(u, " ", 300);
+        Om_Num(n, pct, 1, 0);
+        Ps_Cat(u, n, 300);
+        Ps_Cat(u, "%", 300);
+        prompt = "Cancel";
+        break;
+    case 7: /* UM_VERIFYING */
+        Ps_Copy(u, "Checking the download...", 300);
+        break;
+    case 8: /* UM_INSTALLING */
+        Ps_Copy(u, "Installing the update: the game restarts by itself.", 300);
+        break;
+    case 9: /* UM_FAILED */
+        Ps_Copy(u, line, 300);
+        prompt = "Try again";
+        break;
+    default: /* UM_IDLE */
+        prompt = "Update now";
+        break;
+    }
+    if (u[0] != 0) {
+        Ps_Cat(t, " ", 400);
+        Ps_Cat(t, u, 400);
+    }
+    sOmFsDry = 1; /* (the text above the prompt: a smaller letter when it does not fit) */
+    lines = Om_FsBox(t, x0 + 12.0f, 0.0f, x1 - 12.0f, 0.46f, 12.0f, 0);
+    sOmFsDry = 0;
+    y = OM_UPD_Y0 + 26.0f;
+    if (lines > 7) {
+        Om_FsBox(t, x0 + 12.0f, y, x1 - 12.0f, 0.4f, 10.5f, 0);
+    } else {
+        Om_FsBox(t, x0 + 12.0f, y, x1 - 12.0f, 0.46f, 12.0f, 0);
+    }
+    if (st == 6) { /* the download's bar: the Tag Team menu's pill, filled as far as it went */
+        f32 bx0 = x0 + 14.0f, bx1 = x1 - 14.0f;
+        Om_Pill(bx0, bx1, OM_NOTE_Y1 - 34.0f, 5.0f, 0, 0x60);
+        if (pct > 0) {
+            Om_Pill(bx0, bx0 + (bx1 - bx0) * (f32)(pct > 100 ? 100 : pct) / 100.0f, OM_NOTE_Y1 - 34.0f, 5.0f, 1, 0x80);
+        }
+    }
+    if (prompt[0] != 0) {
+        Ps_CopyRaw(t, st == 6 ? "{O} " : "{ST} ", 400);
+        Ps_Copy(u, prompt, 300);
+        Ps_Cat(t, u, 400);
+        Om_FsLine(x0 + 12.0f, OM_NOTE_Y1 - 19.0f, t, 0.55f, 0, 0);
+    }
+}
+/* START / Circle on that window (before the page's buttons; nothing else uses START there) */
+static s32 Om_UpdInput(Pad *pad) {
+    PortHubView hv;
+    u32 pr = pad->gamePressed;
+    Port_Hub_View(&hv);
+    if (hv.state != PORT_HUB_FAILED || strcmp(hv.failWord, "version_too_old") != 0) {
+        return 0;
+    }
+    if (pr & PADG_START) {
+        pad->gamePressed &= ~(u32)PADG_START;
+        Snd_PlaySe(1, Port_UpdateMenuAction(1) ? 1 : 7);
+        Port_OnlineProfile_TestSay("update notice: START", 1);
+        return 1;
+    }
+    if ((pr & PADG_CIRCLE) && Port_UpdateMenuAction(2)) {
+        pad->gamePressed &= ~(u32)PADG_CIRCLE;
+        Snd_PlaySe(1, 2);
+        Port_OnlineProfile_TestSay("update notice: Circle, the download cancelled", 2);
+        return 1;
+    }
+    return 0;
+}
 /* START / Circle on the notice, on every page (taken out of the page's buttons). Not under a pop-up window. */
 static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
     u32 pr = pad->gamePressed;
+    if (p->inN == 0 && !OmLb_OfferInput(NULL) && !OmFr_NoticeOn() && Om_UpdInput(pad)) { /* (part rachajuego13) */
+        return;
+    }
     if (p->inN == 0 && OmLb_OfferInput(pad)) { /* (part lobbyfull) the partner's lobby: START joins, Circle drops it */
         return;
     }
@@ -1551,7 +1670,7 @@ static void Om_HubLine(const PortHubView *v, char *out, s32 max, s32 *style) {
         } else if (strcmp(v->failWord, "banned") == 0) {
             Ps_Copy(out, "This account is suspended.", max);
         } else if (strcmp(v->failWord, "version_too_old") == 0) {
-            Ps_Copy(out, "This version of the game is too old for the online service: update it.", max);
+            Ps_Copy(out, "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", max); /* (part rachajuego13) */
         } else if (strcmp(v->failWord, "maintenance") == 0) {
             Ps_Copy(out, "The online service is in maintenance. Try again later.", max);
         } else {
@@ -2625,7 +2744,7 @@ static s32 Om_Run(void) {
         Om_Help(&st, help);
         Om_LowBox(help);
         if (sOmHubAsked) {
-            Om_DrawNotice(&hp); /* (part R6) the notice at the bottom left */
+            Om_DrawNotice(&hp, &hv); /* (part R6) the notice at the bottom left */
         }
         if (sOmPage == OM_STORE) { /* (parts G1-G3) the shop's own message window */
             PortShop_DrawPop();

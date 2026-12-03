@@ -104,6 +104,7 @@ PORT_HOST static int sMini;
 PORT_HOST static HiItem sQueue[HI_QUEUE];
 PORT_HOST static int sQueued;
 PORT_HOST static int sTrace;
+PORT_HOST static int sStreakSaid[HI_FIGHTERS]; /* (part rachajuego13, BT3_TRACE_HUDINFO) */
 PORT_HOST static int sTraceKey[32], sTraceWho[32]; /* (BT3_TRACE_HUDINFO: each place seen, + 1, and the fighter it last showed) */
 
 /* Copies a name, at most HI_NAME_CHARS characters (UTF-8 kept whole). */
@@ -403,9 +404,25 @@ const char *Bt3HudInfo_Name(int f) {
    View 2): the frame's coordinates (512 x 448, as the caller's page part places them), its baseline at `base`, capitals
    `cap` high, at most `maxw` wide, `align` 0 from x / 1 centred / 2 ending there, `narrow` the menus' letters across.
    1 when drawn. Draw only, as the HUD's. */
+/* (part rachajuego13) the width a line would take drawn as draw_item draws it (squeezed to maxw, at most to 60 %) */
+static float item_width(const HiItem *q, float narrow) {
+    int id = PortTbo_TextId(q->text, TBO_KIND_BATTLE);
+    float w;
+    if (id < 0) {
+        return 0.0f;
+    }
+    w = (float)PortTbo_TextInfo(id, 0) * q->cap / 1000.0f * 0.857f * narrow;
+    if (q->maxw > 0.0f && w > q->maxw) {
+        w = w * (q->maxw / w < 0.6f ? 0.6f : q->maxw / w);
+    }
+    return w;
+}
+
 int Bt3HudInfo_DrawName(int f, float x, float base, float cap, float maxw, int align, int alpha, float narrow) {
-    HiItem it;
+    extern int Relay4_StreakOfFighter(int f, int *n); /* gs/net_relay4.c (part rachajuego13) */
+    HiItem it, fire;
     const char *name = Bt3HudInfo_Name(f);
+    int streak = 0, mult;
     if (name[0] == '\0' || alpha <= 0) {
         return 0;
     }
@@ -420,6 +437,36 @@ int Bt3HudInfo_DrawName(int f, float x, float base, float cap, float maxw, int a
     it.bottom = NAME_BOTTOM;
     it.edge = NAME_EDGE;
     it.alpha = alpha > 0x80 ? 0x80 : alpha;
+    /* (part rachajuego13; the owner: the win streaks of the 4 beside their names in the select, from x1.05 on) the
+       multiplier in the colours of fire (yellow to red, a dark red edge: the HUD's gold pushed to red), right after the
+       name, the pair placed as the name alone was (from x / centred / ending at x). Only drawn; host memory. */
+    mult = Relay4_StreakOfFighter(f, &streak);
+    if (mult > 100 && strcmp(name, "CPU") != 0) {
+        float wn, wf, gap = it.cap * 0.45f, left;
+        fire = it;
+        snprintf(fire.text, sizeof(fire.text), "x%d.%02d", mult / 100, mult % 100);
+        fire.maxw = 0.0f;
+        fire.top = RGB(0xFF, 0xF0, 0x60);
+        fire.bottom = RGB(0xFF, 0x38, 0x08);
+        fire.edge = RGB(0x48, 0x06, 0x00);
+        wf = item_width(&fire, narrow);
+        it.maxw = maxw > wf + gap ? maxw - wf - gap : maxw;
+        wn = item_width(&it, narrow);
+        left = align == 1 ? x - (wn + gap + wf) * 0.5f : align == 2 ? x - (wn + gap + wf) : x;
+        it.x = left;
+        it.align = 0;
+        fire.x = left + wn + gap;
+        fire.align = 0;
+        draw_item(&it, narrow);
+        draw_item(&fire, narrow);
+        if (sTrace) {
+            if (sStreakSaid[f < 0 || f >= HI_FIGHTERS ? 0 : f] != mult * 1000 + streak) {
+                sStreakSaid[f < 0 || f >= HI_FIGHTERS ? 0 : f] = mult * 1000 + streak;
+                printf("bt3: hud info: select name of slot %d: \"%s\" with its win streak %d (%s)\n", f, name, streak, fire.text);
+            }
+        }
+        return 1;
+    }
     return draw_item(&it, narrow);
 }
 
