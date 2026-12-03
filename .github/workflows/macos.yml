@@ -79,6 +79,8 @@ jobs:
 
       - name: Setup window
         run: |
+          # (part rachajuego13) the setup of the release's program name (PORT_GAME_NAME, port/release/README.md)
+          export BT3_SETUP_GAME=$(sed -n 's/^#define PORT_GAME_NAME "\([A-Za-z0-9_-]*\)".*/\1/p' port/src/port_release.h)
           sh port/setup/build.sh
           file Tenkaichi3Decomp-setup
           otool -L Tenkaichi3Decomp-setup | grep -i sdl
@@ -101,8 +103,8 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: Tenkaichi3Decomp-macos-arm64
-          path: port/build/Tenkaichi3Decomp-macos-arm64.zip
+          name: release-macos-arm64
+          path: port/build/*-macos-arm64.zip
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4

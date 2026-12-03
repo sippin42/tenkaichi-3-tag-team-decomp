@@ -63,7 +63,7 @@ int UpdCrypto_Check(const uint8_t sig[64], const uint8_t pub[32], const uint8_t 
 #include "../../third_party/miniz/miniz.h"
 #include "../../third_party/miniz/miniz.c"
 
-#define GAME "Tenkaichi3Decomp"
+#define GAME PORT_GAME_NAME /* (part rachajuego13: the Tag Team's name, port_release.h: one contract with the release's files) */
 #ifdef _WIN32
 #define ASSET GAME "-windows-x64.zip"
 #define GAME_EXE GAME ".exe"

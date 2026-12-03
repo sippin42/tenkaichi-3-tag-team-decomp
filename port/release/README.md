@@ -20,6 +20,18 @@ Once the new release can be downloaded, the owner sets that number as the minimu
 versión mínima del juego, `minGameVersion`, e.g. `0.1.40`): older games are then told "Tu versión está desactualizada" and
 cannot enter the Lobby, Quick Match or Ranked. Besides, every program carries the commit it was built from (`BT3_COMMIT`,
 given by the workflow / tools/build.sh) in its hello: two different builds never play together, even with the same number.
+**Tag Team: the release's files, ONE contract (part rachajuego13; the owner: the update must be automatic, never by
+hand).** The program's name is `PORT_GAME_NAME` in `port/src/port_release.h` (`Tenkaichi3TagTeamDecomp`). A release has,
+for each system, `<name>-windows-x64.zip` (`-linux-x64`, `-macos-arm64`) with every file in ONE folder `<name>/` (paths
+with `/`), holding the program `<name>.exe` (`<name>` on Linux / Mac), `<name>.dat` and `<name>-setup.exe`
+(`<name>-setup`), and beside each zip its signature `<zip>.sig` (128 hex digits, `port/tools/update_key.py sign`). The
+game's update (`gs/net_update.c`, `GAME = PORT_GAME_NAME`) looks for exactly these names. `port/tools/package.py` makes
+them (the setup is built for the name: `BT3_SETUP_GAME`, `port/release/inside.sh` / `macos.yml`), the workflow signs
+them (an unsigned tag now STOPS: games could never install it), and `port/release/check_release.sh <tag> --artifacts
+port/build` checks every file against the contract before the draft is made. The player's own files are never written
+by an update (`user_file` in `gs/net_update.c`: `saves/` with the Tag Team's session, PC id, online cache of skins and
+replays, `bt3_settings.txt`, `gamedata/`, `mods/`, `textures/`, `songs/`, `stages/`, logs...), and a failed install puts
+every file back.
 Two repository secrets (Settings > Secrets and variables > Actions):
 
 | secret | what | without it |
