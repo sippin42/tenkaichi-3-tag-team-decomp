@@ -87,6 +87,7 @@ typedef struct {
 static struct {
     SDL_Mutex *lock;
     SDL_AtomicInt state, busy;
+    SDL_AtomicInt cancel; /* (part rachajuego13) the player cancelled the download (the online menu's notice) */
     char latest[32], page[256], why[512], cannot[256];
     char *notes;
     Asset zip, sig;
@@ -142,7 +143,8 @@ typedef struct {
 } Sink;
 
 static int sink_put(Sink *s, const void *data, size_t n) {
-    if (s->bad) {
+    if (s->bad || SDL_GetAtomicInt(&sU.cancel)) { /* (part rachajuego13: a cancelled download stops at its next piece) */
+        s->bad = 1;
         return 0;
     }
     if (s->io != NULL) {
@@ -378,7 +380,7 @@ static int http_get(const char *url, int json, const char *path, char **mem, siz
         }
         s.io = NULL;
     }
-    if (!ok) {
+    if (!ok && !SDL_GetAtomicInt(&sU.cancel)) { /* (part rachajuego13: not again by the curl program after a cancel) */
         SDL_free(s.buf);
         memset(&s, 0, sizeof(s));
         s.max = max;
@@ -773,6 +775,12 @@ static int SDLCALL download_thread(void *arg) {
     sU.got = 0;
     if (!http_get(zip.url, 0, sU.part, NULL, NULL, 0)) {
         SDL_RemovePath(sU.part);
+        if (SDL_GetAtomicInt(&sU.cancel)) { /* (part rachajuego13) the player cancelled: nothing was kept, the update is offered again */
+            SDL_SetAtomicInt(&sU.cancel, 0);
+            fprintf(stderr, "bt3: update: the download was cancelled (nothing kept)\n");
+            SDL_SetAtomicInt(&sU.state, UPD_AVAILABLE);
+            return 0;
+        }
         fail("The download failed (no connection, or it was cut off). Try again later.");
         return 0;
     }
@@ -824,6 +832,7 @@ void Update_Download(void) {
         return;
     }
     folders();
+    SDL_SetAtomicInt(&sU.cancel, 0);
     SDL_SetAtomicInt(&sU.state, UPD_DOWNLOADING);
     t = SDL_CreateThread(download_thread, "bt3-update-get", NULL);
     if (t == NULL) {
@@ -1376,4 +1385,107 @@ int Update_LastResult(const char **version) {
         *version = ver;
     }
     return result;
+}
+
+/* ---- (part rachajuego13, the owner: "un boton, por ejemplo start, para que inicie la descarga de la actualizacion, se
+   descargue y se reinicie el juego") the online menu's "Update needed" notice (src/menu/online_menu.c): one START
+   looks for the release, downloads it, checks it (size, SHA-256, signature: as F1's Update now) and installs it; the
+   game then restarts by itself (gs/ui.cpp update_tick, as F1's Restart now). Circle cancels the download. Only plain
+   numbers and letters cross to the menu (the game's code has 4-byte pointers). A "dev" build (the test packages) never
+   looks: it says so. GitHub is asked at most once a minute from here (a refused / failed check can be tried again). */
+enum { UM_DEV, UM_IDLE, UM_CHECKING, UM_NONE, UM_AVAILABLE, UM_CANNOT, UM_DOWNLOADING, UM_VERIFYING, UM_INSTALLING, UM_FAILED, UM_CANCELLED };
+static int sMenuFlow, sMenuCancelled;
+static Uint64 sMenuCheckAt;
+void Port_UpdateMenuStep(void);
+int Port_UpdateMenu(int *percent, char *line, int size, char *latest, int latestSize) {
+    UpdateStatus u;
+    *percent = 0;
+    line[0] = '\0';
+    latest[0] = '\0';
+    if (UpdateVer_Compare(PORT_VERSION, PORT_VERSION) == -2) {
+        return UM_DEV;
+    }
+    Port_UpdateMenuStep();
+    Update_Status(&u);
+    SDL_strlcpy(latest, u.latest, (size_t)latestSize);
+    switch (u.state) {
+    case UPD_IDLE:
+        return UM_IDLE;
+    case UPD_CHECKING:
+        return UM_CHECKING;
+    case UPD_NONE:
+        return UM_NONE;
+    case UPD_AVAILABLE:
+        if (!u.canInstall) {
+            SDL_strlcpy(line, u.cannot, (size_t)size);
+            return UM_CANNOT;
+        }
+        return sMenuCancelled ? UM_CANCELLED : UM_AVAILABLE;
+    case UPD_DOWNLOADING:
+        *percent = u.total > 0 ? (int)(u.got * 100 / u.total) : 0;
+        return UM_DOWNLOADING;
+    case UPD_VERIFYING:
+        return UM_VERIFYING;
+    case UPD_READY:
+        if (sMenuFlow) { /* (the player asked for all of it with one START: installed at once) */
+            sMenuFlow = 0;
+            fprintf(stderr, "bt3: update: (online menu) verified: installing, then the game restarts\n");
+            Update_Install();
+        }
+        return UM_INSTALLING;
+    case UPD_INSTALLING:
+    case UPD_INSTALLED:
+        return UM_INSTALLING;
+    default:
+        sMenuFlow = 0;
+        SDL_strlcpy(line, u.why, (size_t)size);
+        return UM_FAILED;
+    }
+}
+/* act 1: START (look / download / try again), 2: Circle (cancel the download). 1 = something was done. */
+int Port_UpdateMenuAction(int act) {
+    int st = SDL_GetAtomicInt(&sU.state);
+    if (UpdateVer_Compare(PORT_VERSION, PORT_VERSION) == -2) {
+        return 0;
+    }
+    if (act == 2) {
+        if (st != UPD_DOWNLOADING) {
+            return 0;
+        }
+        SDL_SetAtomicInt(&sU.cancel, 1);
+        sMenuFlow = 0;
+        sMenuCancelled = 1;
+        fprintf(stderr, "bt3: update: (online menu) the download is being cancelled\n");
+        return 1;
+    }
+    if (st == UPD_IDLE || st == UPD_NONE) {
+        Uint64 now = SDL_GetTicks();
+        if (sMenuCheckAt != 0 && now - sMenuCheckAt < 60000) {
+            return 0;
+        }
+        sMenuCheckAt = now;
+        sMenuFlow = 1;
+        sMenuCancelled = 0;
+        SDL_SetAtomicInt(&sU.state, UPD_IDLE);
+        fprintf(stderr, "bt3: update: (online menu) START: looking for the update\n");
+        Update_Check();
+        return 1;
+    }
+    if ((st == UPD_AVAILABLE || st == UPD_FAILED) && sU.canInstall) {
+        sMenuFlow = 1;
+        sMenuCancelled = 0;
+        fprintf(stderr, "bt3: update: (online menu) START: downloading %s\n", sU.latest);
+        Update_Download();
+        return 1;
+    }
+    return 0;
+}
+/* (part rachajuego13) the check found the release the menu asked for: its download starts by itself (one START) */
+void Port_UpdateMenuStep(void) {
+    if (sMenuFlow && SDL_GetAtomicInt(&sU.state) == UPD_AVAILABLE && sU.canInstall) {
+        fprintf(stderr, "bt3: update: (online menu) found %s: downloading\n", sU.latest);
+        Update_Download();
+    } else if (sMenuFlow && (SDL_GetAtomicInt(&sU.state) == UPD_NONE || (SDL_GetAtomicInt(&sU.state) == UPD_AVAILABLE && !sU.canInstall))) {
+        sMenuFlow = 0;
+    }
 }
