@@ -5790,7 +5790,9 @@ void Port_NetMenuTest(void) {
                     want |= fr[k] == 'H' ? 1u << k : 0u;
                 }
             }
-            if (v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == want && (v.ready & want & 0xEu) == (want & 0xEu)) {
+            /* (part fixc13) only the copy that created the lobby starts it: a joiner the leader moved to place 0 is not
+               the leader (it asked the start, refused with cfg_host_only, and the test lost that copy) */
+            if (on == 1 && v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == want && (v.ready & want & 0xEu) == (want & 0xEu)) {
                 if (lobby ? Relay4_MenuStartLobby(teams, want == 0xFu ? "HHHH" : fr, ru != NULL ? (unsigned)strtoul(ru, NULL, 16) : 0x2CFu,
                                                   lv != NULL ? atoi(lv) : 2)
                           : Relay4_MenuStart(teams)) {
