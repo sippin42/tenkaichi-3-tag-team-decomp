@@ -616,6 +616,12 @@ export class Match {
         const s = this.s, now = this.now(), lead = this.lead();
         if (s.fight && !s.fight.done && Object.keys(s.fight.results).length) await this.finishFight();
         if (s.players[lead]?.left || !s.players[lead]) return this.closeSession("host_left");
+        if (s.fight && !s.fight.done) {
+            // (fixd13) a fight that began and never closed (nobody reported it): ended for the backend as closeSession does,
+            // and its number is spent (its live "started" went out): the next session's fights get new room numbers
+            if (this.reporting()) await this.enqueue(`live:${this.matchId(s.fight.n)}:ended`, "/tagteam/ingest/live", { matchId: this.matchId(s.fight.n), state: "ended" });
+            s.nextFight = Math.max(s.nextFight ?? 1, s.fight.n + 1);
+        }
         await this.feedEnd(); // (part espect12) the session's feed is deleted
         s.phase = "lobby";
         s.links = {};
@@ -1131,6 +1137,12 @@ export class Match {
                     s.looks = null;
                     s.looks = this.looksList(); // (fixb13) frozen too: a reconnection's or a spectator's copy gets the same list
                     s.seed = (randomBytes(4).reduce((a, x) => a * 256 + x, 0)) || 1; // (fixb13b) a new random seed (1..2^32-1) for each session: the game's "Random"
+                    // (fixd13) a new session of the room (the first one, or the next one after "back to the lobby"): the game
+                    // counts its fights from 1 again (roomN / gameN); the cosmetics' "40 calls a session" is this session's
+                    // (the 20 s between two backend calls stays across the sessions: see sendCosmetics, start)
+                    s.fightBase = Math.max(0, (s.nextFight ?? 1) - 1);
+                    s.sessionNo = (s.sessionNo ?? 0) + 1;
+                    s.cosm = { calls: 0, last: s.cosm?.last ?? 0 };
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
                     for (const [x, y] of this.pairs()) s.links[linkKey(x, y)] = this.planLink(x, y);
@@ -1142,7 +1154,7 @@ export class Match {
                         for (let k = 0; k < s.players.length; k++) if (s.players[k] && !inS.includes(k)) this.sendSlot(k, ro);
                         this.feedWatchersAtStart(); // (part espect12) they follow the select and the fight at once
                     }
-                    this.askEarlyCosmetics(s.nextFight); // (C1b) sent after this handler, outside the lock
+                    this.askEarlyCosmetics(s.nextFight, true); // (C1b) sent after this handler, outside the lock (fixd13: the session's start)
                 } else {
                     await this.save();
                     this.broadcast({ t: "roster", players: this.roster() });
@@ -1279,11 +1291,13 @@ export class Match {
     async onFight(ws, slot, m) {
         if (slot !== 0) return this.send(ws, { t: "error", code: "fight_host_only" });
         if (!isInt(m.n, 1, 100000) || !isInt(m.map, 0, 255) || !validTeamList(m.players, true)) return this.send(ws, { t: "error", code: "bad_fight" });
+        let n = m.n;
         const begun = await this.withLock(async () => {
             await this.load();
             const s = this.s;
             if (s.phase !== "started") { this.send(ws, { t: "error", code: "not_started" }); return false; }
-            if (m.n !== s.nextFight || (s.fight && !s.fight.done)) { this.send(ws, { t: "error", code: "bad_fight_number", expect: s.nextFight }); return false; }
+            n = this.roomN(m.n); // (fixd13) the game's number in this session -> the room's
+            if (n !== s.nextFight || (s.fight && !s.fight.done)) { this.send(ws, { t: "error", code: "bad_fight_number", expect: this.gameN(s.nextFight) }); return false; }
             if (!this.teamListFits(m.players)) { this.send(ws, { t: "error", code: "bad_fight", detail: "players" }); return false; } // (part lobbyfull)
             if (s.mm) {
                 // (W1) the teams are the server's, and in RANKED at most maxFights fights per match (the game's own cap is not
@@ -1291,20 +1305,20 @@ export class Match {
                 if (s.mm.mode === "ranked" && m.n > s.mm.maxFights) { this.send(ws, { t: "error", code: "fight_limit", max: s.mm.maxFights }); return false; }
                 if (m.players.some((p) => p.team !== s.mm.teams[p.slot])) { this.send(ws, { t: "error", code: "bad_fight", detail: "teams", teams: s.mm.teams }); return false; }
             }
-            s.fight = { n: m.n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };
+            s.fight = { n, map: m.map, players: m.players.map((p) => ({ slot: p.slot, team: p.team, character: p.character })), startedAt: this.now(), results: {}, firstResultAt: null, done: false };
             await this.save();
             if (this.reportsMatches()) {
-                await this.enqueue(`live:${this.matchId(m.n)}:started`, "/tagteam/ingest/live", {
-                    matchId: this.matchId(m.n), state: "started", ...this.fightMode(), map: m.map,
+                await this.enqueue(`live:${this.matchId(n)}:started`, "/tagteam/ingest/live", {
+                    matchId: this.matchId(n), state: "started", ...this.fightMode(), map: m.map,
                     players: s.fight.players.map((p) => ({ accountId: s.players[p.slot].accountId, slot: p.slot, team: p.team, character: p.character })),
                     route: this.liveRoute(),
                 });
             }
-            this.broadcast({ t: "fight", n: m.n }, 0);
+            this.broadcast({ t: "fight", n: m.n }, 0); // (fixd13: the game's own number)
             return true;
         });
         await this.armAlarm();
-        if (begun) await this.sendCosmetics(m.n);
+        if (begun) await this.sendCosmetics(n);
     }
 
     // ---------- (part C1b) the manifest BEFORE the selection closes ----------
@@ -1320,14 +1334,20 @@ export class Match {
     // simply not made (no "none" message), the fight tries again. COSM_EARLY=0 turns this off (C1 as it was).
     // Backend calls a session: today fights + 1 at most (the early one after the last fight, unused when the session
     // closes right after), instead of fights; incoming messages: +0.
-    askEarlyCosmetics(n) {
+    // (fixd13) start = the session's own start: the game forgets the last session's manifests when a session begins, so this
+    // one must not be lost. Before, when it came within 20 s of the room's last call (a fight closed, then "back to the
+    // lobby" and the next session at once: the owner's 2026-12-03 sequence), it was simply not made: no skin in that
+    // session's selector nor in its first fight. Now it waits for the rest of those 20 s (once) and goes then.
+    askEarlyCosmetics(n, start = false) {
         if (this.env.COSM_EARLY === "0" || this.env.COSM_EARLY === 0) return;
         this.earlyQ = n;
+        this.earlyStart = start;
     }
     async flushEarlyCosmetics() {
-        const n = this.earlyQ;
+        const n = this.earlyQ, start = this.earlyStart === true;
         this.earlyQ = null;
-        if (n) await this.sendCosmetics(n, true);
+        this.earlyStart = false;
+        if (n) await this.sendCosmetics(n, true, start);
     }
 
     // ---------- cosmetics of the fight (part C1, TAGTEAM_API.md section 8) ----------
@@ -1336,11 +1356,14 @@ export class Match {
     // download and check their files, its own by id and hash only. The answer holds file keys: it is never stored
     // (neither in storage nor in a log), only passed on. A backend that fails or is slow (5 s, one retry) means base
     // costumes ("state":"none","why":"unavailable"); the fight never waits for it.
-    async sendCosmetics(n, early = false) {
+    // n = the room's fight number (roomN); the messages carry the game's (gameN). (fixd13) start: the session's start (see
+    // askEarlyCosmetics); sessionNo: a deferred start call, only for that same session.
+    async sendCosmetics(n, early = false, start = false, sessionNo = null) {
         const plan = await this.withLock(async () => {
             await this.load();
             const s = this.s;
             if (!s || s.phase !== "started") return null; // (part menus12: a session with guests too: the accounts' cosmetics)
+            if (sessionNo !== null && s.sessionNo !== sessionNo) return null; // (fixd13) another session meanwhile
             if (early) {
                 // (C1b) before fight n's selection closes: no fight running, n the next one (and within a ranked room's cap)
                 if (s.nextFight !== n || (s.fight && !s.fight.done) || (s.mm?.mode === "ranked" && n > s.mm.maxFights)) return null;
@@ -1355,7 +1378,11 @@ export class Match {
             // 1..4); a place without an account (a guest, a CPU, an empty place) gets "none" = its base costume
             const present = [...new Set(accounts.filter(Boolean).map((a) => String(a).toLowerCase()))];
             if (backendBase(this.env) === null || !present.length) return null; // (nobody to show: nothing sent, every copy keeps the base costumes, as a guests-only session always did)
-            if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) return early ? null : { accounts, why: "rate" };
+            if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) {
+                // (fixd13) the session's start call held back only by the 20 s: made when they are over
+                if (early && start && c.calls < COSM_LIMITS.PER_SESSION) return { waitMs: c.last + COSM_LIMITS.MIN_INTERVAL_MS - now, sessionNo: s.sessionNo ?? -1 };
+                return early ? null : { accounts, why: "rate" };
+            }
             s.cosm = { ...c, calls: c.calls + 1, last: now, ...(early ? { earlyN: n, earlyAt: now, earlyOk: false } : {}) };
             await this.save();
             // the slot's character: this fight's, or (early) the last fight's, a first guess of what it will pick again
@@ -1364,6 +1391,10 @@ export class Match {
             return { accounts, present, chosen, prevLast: c.last };
         });
         if (!plan) return;
+        if (plan.waitMs !== undefined) {
+            await this.sleep(Math.max(0, plan.waitMs));
+            return this.sendCosmetics(n, true, false, plan.sessionNo); // (once: start = false)
+        }
         let answer = null;
         if (!plan.why) {
             // no "characters" filter: each form (transformation, fusion) is another character id with its own model, and
@@ -1395,12 +1426,13 @@ export class Match {
                 if (!per || !a || s.players[k]?.accountId !== a) return { ok: false, why: plan.why ?? "unavailable" };
                 return per.get(a.toLowerCase()) ?? { ok: false };
             });
-            const peerMsgs = entries.map((e, k) => peerMessages(n, k, e, expiresAt, plan.chosen?.[k], early)); // the same for the 3 others
+            const gn = this.gameN(n); // (fixd13) the game's own number of that fight in this session
+            const peerMsgs = entries.map((e, k) => peerMessages(gn, k, e, expiresAt, plan.chosen?.[k], early)); // the same for the 3 others
             for (let me = 0; me < 4; me++) {
                 const p = s.players[me];
                 if (!p || p.left || !p.caps?.includes(CAPS.COSMETICS)) continue;
                 for (let k = 0; k < 4; k++) {
-                    if (k === me) this.sendSlot(me, selfMessage(n, k, entries[k], early));
+                    if (k === me) this.sendSlot(me, selfMessage(gn, k, entries[k], early));
                     else for (const msg of peerMsgs[k]) this.sendSlot(me, msg);
                 }
             }
@@ -1420,7 +1452,7 @@ export class Match {
         for (let k = 0; k < 4; k++) {
             const p = s.players[k];
             if (!p?.accountId || p.left || !p.caps?.includes(CAPS.ZENI)) continue;
-            const msg = zeniMessage(n, json, p.accountId);
+            const msg = zeniMessage(this.gameNOf(n), json, p.accountId); // (fixd13: the game's number)
             if (msg) this.sendSlot(k, msg);
         }
     }
@@ -1455,7 +1487,7 @@ export class Match {
         }
         if (!changed) return;
         await this.save();
-        const msg = { t: "streak", n: Number.isInteger(n) ? n : null, streak: this.streakList() };
+        const msg = { t: "streak", n: Number.isInteger(n) ? this.gameNOf(n) : null, streak: this.streakList() }; // (fixd13: the game's number)
         for (let k = 0; k < 4; k++) {
             const p = s.players[k];
             if (p && !p.left && p.caps?.includes(CAPS.STREAK)) this.sendSlot(k, msg);
@@ -1464,6 +1496,23 @@ export class Match {
 
     matchId(n) {
         return `${this.s.sessionId}-${n}`;
+    }
+
+    // (fixd13) Fight numbers. The game counts its fights from 1 in EVERY session (net_relay4.c sFightN, reset at each
+    // hello); a code lobby's room lives on across its sessions ("back to the lobby", relobby) and keeps ONE count, so that
+    // matchId (sessionId-N, the same sessionId for the whole room) never repeats for the backend. s.fightBase = the room's
+    // fights before this session: the room's number = the game's + fightBase; every message to the game carries the
+    // game's. Before, the room kept expecting N+1 after a session that closed N fights, and every fight of the room's
+    // next sessions was refused (bad_fight_number / no_such_fight: no result, no Zeni, no streak, no fight-time manifest).
+    // A matchmaker room has one session: fightBase 0, nothing changes.
+    roomN(n) {
+        return n + (this.s?.fightBase ?? 0);
+    }
+    gameN(n) {
+        return n - (this.s?.fightBase ?? 0);
+    }
+    gameNOf(n) { // a closed fight's own number in its session (kept for the last 8), even after the next session began
+        return this.s?.fightNs?.[String(n)] ?? this.gameN(n);
     }
 
     // "direct" if every link went direct, "turn" if every link went through TURN; mixed links send "mixed" only when the
@@ -1483,7 +1532,7 @@ export class Match {
         await this.withLock(async () => {
             await this.load();
             const s = this.s;
-            if (!s.fight || s.fight.n !== m.n || s.fight.done) return this.send(ws, { t: "error", code: "no_such_fight", n: m.n });
+            if (!s.fight || s.fight.n !== this.roomN(m.n) || s.fight.done) return this.send(ws, { t: "error", code: "no_such_fight", n: m.n }); // (fixd13: the game's number)
             if (s.fight.results[slot]) return; // repeated: ignore (idempotent)
             if (!this.teamListFits(v.r.players)) return this.send(ws, { t: "error", code: "bad_result", detail: "players" }); // (part lobbyfull)
             s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links };
@@ -1513,6 +1562,8 @@ export class Match {
         f.done = true;
         s.nextFight = f.n + 1;
         s.lastFightPlayers = f.players;
+        // (fixd13) the game's number of this fight, for a Zeni / streak answer that comes after the next session began
+        s.fightNs = Object.fromEntries([...Object.entries(s.fightNs ?? {}).slice(-7), [String(f.n), this.gameN(f.n)]]);
         this.askEarlyCosmetics(s.nextFight); // (C1b) the next fight's manifest, before its selection closes
         const reps = Object.entries(f.results).map(([k, x]) => ({ slot: Number(k), ...x }));
         const verdict = s.mm ? judgeMm(reps, s.mm.teams, s.players.map((p) => Boolean(p?.left))) : judge(reps);
@@ -1523,7 +1574,7 @@ export class Match {
             if (verdict.status === "ok") s.mm.anyCounted = true;
         }
         await this.save();
-        this.broadcast({ t: "fightDone", n: f.n, status: verdict.status, reporters: reps.length });
+        this.broadcast({ t: "fightDone", n: this.gameN(f.n), status: verdict.status, reporters: reps.length }); // (fixd13: the game's number)
         if (s.mm) await this.tellHubProgress(s.mm.ref, f.n); // (part Q) the admin panel's "fights so far"
         if (!this.reporting()) return;
         if (!this.reportsMatches()) { // (part lobbyfull) a lobby with CPU / empty places: no match to the backend (no points

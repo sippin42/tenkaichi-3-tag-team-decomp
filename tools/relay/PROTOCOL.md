@@ -113,6 +113,12 @@ con esperas de 2, 4, 6... s (tope 15 s).
  {"slot":2,"team":1,"character":40},{"slot":3,"team":1,"character":52}]}
 ```
 - `n` = 1, 2, 3... en orden. No puede empezar la pelea n+1 sin cerrar la n.
+- (fixd13) `n` es el de la **sesión**: el juego cuenta desde 1 en cada sesión, también en la sesión siguiente de la
+  misma sala por código ("volver a la sala"). La sala lleva una sola cuenta para el `matchId` (`<sessionId>-<N>`, que no
+  se repite): N = `n` + las peleas de las sesiones anteriores de la sala (`fightBase`). Todo lo que va al juego (`fight`,
+  `fightDone`, `cosmetics`, `zeni`, `streak`, `error.expect`) lleva el `n` de la sesión. Antes la sala esperaba N+1 después
+  de una sesión con N peleas cerradas y rechazaba todas las peleas de las sesiones siguientes (`bad_fight_number`,
+  `no_such_fight`). Una pelea empezada y no cerrada al volver a la sala gasta su número (y se manda su `live ended`).
 - 4 jugadores, 2 por equipo, `character` 0..160 (id de BT3 del port), `map` 0..255.
 - El servidor avisa `live started` al backend.
 - Si alguna copia declaró `caps:["cosmetics"]`, el servidor pide al backend los cosméticos de las 4 cuentas de esta
@@ -447,6 +453,10 @@ ese slot, o `null` antes de la primera). Sin filtro por personaje (como C1), as�
 su caché de disco para las sesiones siguientes).
 - Si ese manifiesto sigue fresco cuando sale el `fight` (`COSM_LIMITS.EARLY_FRESH_MS` = 6 min; las URLs viven 10), **el
   `fight` no hace pedido** ni manda nada; si no (una selección larga), hace el suyo como en C1 (URLs nuevas).
+- (fixd13) Los 40 pedidos son por **sesión** (se reinician al empezar cada sesión de la sala); los 20 s entre dos pedidos
+  siguen valiendo entre sesiones. El pedido del comienzo de una sesión no se pierde por esos 20 s: espera lo que falta y
+  sale entonces (el juego olvida los manifiestos de la sesión anterior al empezar una nueva; antes, volver a la sala y
+  empezar otra sesión enseguida dejaba esa sesión sin skins en el selector ni en su primera pelea).
 - Los topes son los mismos (1 pedido cada 20 s, 40 por sesión). Un pedido anticipado que el tope no deja, o que el backend no
   contesta, **no manda nada** (ningún `none`): las copias se quedan con el manifiesto anterior de la sesión (o con nada) y el
   `fight` prueba; un pedido anticipado fallido no frena 20 s al del `fight` (sí cuenta en los 40).
