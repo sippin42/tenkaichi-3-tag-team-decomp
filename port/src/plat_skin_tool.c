@@ -1877,6 +1877,7 @@ typedef struct Style {
     int shade;   /* 0 disco, 1 cel, 2 cel_dueno */
     int glow;    /* -1 none, else the byte for materials whose disc value is 0 */
     int bright;  /* 0..10: % added to the value of the base colours */
+    int satur;   /* 0..50: % added to the saturation of the base colours (the owner's "B+": closer to BT4's colours) */
     int forceCel;
 } Style;
 
@@ -1960,7 +1961,7 @@ static int ramp_pos(int e) { return (e & 0xE7) | ((e & 8) << 1) | ((e & 16) >> 1
 static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style *st) {
     size_t o, len, eo, i;
     uint32_t cnt;
-    int ramps = 0, kept0 = 0, keptCel = 0, glows = 0, brights = 0, r, k;
+    int ramps = 0, kept0 = 0, keptCel = 0, glows = 0, brights = 0, saturs = 0, r, k;
     struct {
         int ok;
         size_t img, rec;
@@ -1973,7 +1974,7 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
     long votes[SLOTS_MAX][SLOTS_MAX];
     Model mo;
 
-    if (st->shade == 0 && st->glow < 0 && st->bright == 0) {
+    if (st->shade == 0 && st->glow < 0 && st->bright == 0 && st->satur == 0) {
         return 1;
     }
     if (!ent(out, n, 0xC, &o, &len) || len < 16) {
@@ -2077,6 +2078,27 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             brights++;
         }
     }
+    /* more saturated base colours (the 16 colours of every shaded material: saturation x (1 + satur %), hue and value
+       kept; greys and the outline's near-black stay as they are) */
+    if (st->satur > 0) {
+        for (k = 0; k < mo.nslot; k++) {
+            int c;
+            if (slotRamp[k] < 0 || !mo.slot[k].ok || rp[slotRamp[k]].zero) {
+                continue;
+            }
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + mo.slot[k].pal + c * 4;
+                double h, s, v;
+                rgb2hsv(p, &h, &s, &v);
+                if (s < 0.08 || v < 0.12) {
+                    continue;
+                }
+                s *= 1.0 + st->satur / 100.0;
+                hsv2rgb(h, s > 1 ? 1 : s, v, p);
+            }
+            saturs++;
+        }
+    }
     /* the ramps */
     if (st->shade > 0) {
         for (r = 0; r < nr; r++) {
@@ -2173,15 +2195,15 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             glows++;
         }
     }
-    say("ESTILO: sombra %s, brillo %s, base %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas\n",
-        st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, ramps, kept0, keptCel, glows, brights);
+    say("ESTILO: sombra %s, brillo %s, base %+d%%, saturacion %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas, %d mas saturadas\n",
+        st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, st->satur, ramps, kept0, keptCel, glows, brights, saturs);
     model_free(&mo);
     return 1;
 }
 
 /* The style asked: BT3_SKIN_STYLE=disco|cel|cel_dueno, BT3_SKIN_GLOW=no|si|<0..127>, BT3_SKIN_BRIGHTEN=<0..10>,
-   BT3_SKIN_STYLE_SSJ=1 (also the forms already cel); or the "estilo" object of the modder's map ({"sombra", "brillo",
-   "aclarar", "ssj"}); the variables win. Default: disco, no glow, +0 % (nothing changes). Brillo "si" = 0x30. */
+   BT3_SKIN_SATURATE=<0..50>, BT3_SKIN_STYLE_SSJ=1 (also the forms already cel); or the "estilo" object of the modder's map ({"sombra",
+   "brillo", "aclarar", "saturacion", "ssj"}); the variables win. Default: disco, no glow, +0 % (nothing changes). Brillo "si" = 0x30. */
 static int style_read(J *mapj, Style *st) {
     J *es = jget(mapj, "estilo");
     const char *s = jtxt(jget(es, "sombra")), *g = NULL, *e;
@@ -2228,6 +2250,13 @@ static int style_read(J *mapj, Style *st) {
     }
     if (st->bright < 0 || st->bright > 10) {
         return fail("aclarar %d%% fuera de rango (0..10)", st->bright);
+    }
+    st->satur = jint(jget(es, "saturacion"), 0);
+    if ((e = getenv("BT3_SKIN_SATURATE")) != NULL && e[0]) {
+        st->satur = atoi(e);
+    }
+    if (st->satur < 0 || st->satur > 50) {
+        return fail("saturacion %d%% fuera de rango (0..50)", st->satur);
     }
     st->forceCel = jint(jget(es, "ssj"), 0) != 0;
     if ((e = getenv("BT3_SKIN_STYLE_SSJ")) != NULL && e[0]) {
@@ -2410,7 +2439,7 @@ int Port_Skin_ToolRun(const char *in, const char *outPath, const char *repPath, 
         if (!style_read(&mapj, &st)) {
             goto done;
         }
-        if ((st.shade || st.glow >= 0 || st.bright) && !style_apply(disc, out, discN, &st)) {
+        if ((st.shade || st.glow >= 0 || st.bright || st.satur) && !style_apply(disc, out, discN, &st)) {
             fail("el modelo no se puede leer para aplicar el estilo");
             goto done;
         }
