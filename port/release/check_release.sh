@@ -30,7 +30,7 @@ if [ "$2" = --artifacts ]; then
         "$NAME-linux-x64.zip" | "$NAME-macos-arm64.zip") prog="$NAME"; setup="$NAME-setup" ;;
         *) echo "check_release: $b is not named for $NAME (the update would not find it)" >&2; exit 1 ;;
         esac
-        sig=$(tr -d ' \r\n' < "$z.sig" 2>/dev/null)
+        sig=""; [ -f "$z.sig" ] && sig=$(tr -d ' \r\n' < "$z.sig")
         printf '%s' "$sig" | grep -Eq '^[0-9a-fA-F]{128}$' || { echo "check_release: $b has no valid $b.sig (an unsigned release is never installed by the games)" >&2; exit 1; }
         python3 - "$z" "$NAME" "$prog" "$setup" <<'PY' || exit 1
 import sys, zipfile
