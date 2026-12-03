@@ -208,6 +208,11 @@ falta: duran toda la sesión (4 h + 10 min).
 - `tags` (parte C-T, solo a copias con `caps` `tags`, y solo si el Worker tiene una tabla): reglas de las etiquetas de fin
   de partida, congeladas para toda la sesión, en forma compacta (sección 13). Sin `tags` la copia usa la tabla de su build.
   Va igual en `welcome.session` cuando una copia vuelve a una sesión empezada.
+- `looks` (parte fixb13, solo a copias con `caps` `looks`): `[{slot, c, cos, dmg}]`, el favorito guardado de cada lugar
+  que juega tal como lo mandó su `hello` (`"look":{"c":0..160,"cos":0..3,"dmg":bool}`; otro valor o sin `look` = ese lugar
+  no figura). La misma lista a las 4 copias, congelada al empezar la sesión (va igual en `welcome.session` y, para un
+  espectador con la capacidad, en `feedStart`): el selector arranca el cursor de cada jugador en su favorito y, al elegirlo,
+  en su traje y versión dañada (los cursores son estado del juego: todas las copias parten de los mismos datos).
 
 ## 5. Reglas que aplica el servidor
 
