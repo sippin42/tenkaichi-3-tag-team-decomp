@@ -1371,7 +1371,7 @@ static void Om_NoteBox(f32 *x0, f32 *x1) {
 
 /* The notice of an invitation we got (the first one; the others wait behind it): who invites, the time left, START
    accepts, Circle declines (the owner's decision: ONLINE_DECISIONS 16); or the short notice of the toast. */
-static void Om_DrawNotice(const PortHubParty *p) {
+static void Om_DrawNotice(const PortHubParty *p, const PortHubView *hv) {
     f32 x0, x1;
     char t[200], u[40];
     if (p->inN > 0) {
@@ -1430,6 +1430,14 @@ static void Om_DrawNotice(const PortHubParty *p) {
         Ps_CopyRaw(t, sOmToastFriends ? "Friends" : "Group", 200);
         Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
         Om_FsBox(sOmToast, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
+    } else if (hv->state == PORT_HUB_FAILED && strcmp(hv->failWord, "version_too_old") == 0) {
+        /* (part rachajuego13; the owner: only the latest version plays online) the online service refused this version: said
+           while the menu is up, in the notice's window (the Lobby, Quick Match and Ranked refuse it too) */
+        Om_NoteBox(&x0, &x1);
+        Ps_CopyRaw(t, "Update needed", 200);
+        Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
+        Ps_Copy(t, "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", 200);
+        Om_FsBox(t, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
     }
 }
 
@@ -1551,7 +1559,7 @@ static void Om_HubLine(const PortHubView *v, char *out, s32 max, s32 *style) {
         } else if (strcmp(v->failWord, "banned") == 0) {
             Ps_Copy(out, "This account is suspended.", max);
         } else if (strcmp(v->failWord, "version_too_old") == 0) {
-            Ps_Copy(out, "This version of the game is too old for the online service: update it.", max);
+            Ps_Copy(out, "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", max); /* (part rachajuego13) */
         } else if (strcmp(v->failWord, "maintenance") == 0) {
             Ps_Copy(out, "The online service is in maintenance. Try again later.", max);
         } else {
@@ -2620,7 +2628,7 @@ static s32 Om_Run(void) {
         Om_Help(&st, help);
         Om_LowBox(help);
         if (sOmHubAsked) {
-            Om_DrawNotice(&hp); /* (part R6) the notice at the bottom left */
+            Om_DrawNotice(&hp, &hv); /* (part R6) the notice at the bottom left */
         }
         if (sOmPage == OM_STORE) { /* (parts G1-G3) the shop's own message window */
             PortShop_DrawPop();

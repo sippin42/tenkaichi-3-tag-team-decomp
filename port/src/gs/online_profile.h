@@ -38,9 +38,12 @@ typedef struct {
     int played, wins, perfects, wins1v2, revives;
     int nRecent;
     PortProfileFight recent[3];
+    int streak, streakMult; /* (part rachajuego13) winStreak, winStreakMult in hundredths (0 = not said; 100 = no fire) */
 } PortProfileStats;
 void Port_OnlineProfile_AskStats(void);
 void Port_OnlineProfile_Stats(PortProfileStats *out);
+/* (part rachajuego13) what Profile / Ranked show is old (a ranked session ended): the next Port_OnlineProfile_AskStats asks again
+   (still within its cap of 10 calls in 10 minutes) */ Port_OnlineProfile_StatsStale(void);
 /* (part menus12) Profile's Save: PATCH /tagteam/me/profile with the favourite (character -1 none, costume, damaged), the
    map (-1 none) and, when nick is not NULL / "", the new nick. One call at a time (0 when one is under way or none could
    be sent). Its end: Port_OnlineProfile_SaveState (PORT_PSAVE_*; code = the server's refusal: nick_taken,

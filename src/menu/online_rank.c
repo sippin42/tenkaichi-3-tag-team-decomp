@@ -11,7 +11,7 @@
  *    C, D), the favourite's render (the face, square; none = the "random" render), the nick and the points; the top 3 on
  *    gold / silver / bronze pills, the player's own row yellow. The backend decides who is in it (its minimum of ranked
  *    fights this season, no developer accounts): gs/online_ranking.c.
- *  - Rules: the 7 pages of the mock's text, checked against the code and the default configuration (PARTE_menus12.md
+ *  - Rules: the 7 pages of the mock's text (+ WIN STREAK, part rachajuego13: 8), checked against the code and the default configuration (PARTE_menus12.md
  *    lists every change), Left / Right.
  *  - Top 10 (the owner, 2026-11-26: "que en la pantalla online aparezca de una el top 10 a la derecha en un panel que se
  *    pueda ocultar con circulo y se recuerde si lo dejaste oculto o visible"; the mock's P290_DrawTop10): the top 100's
@@ -22,7 +22,7 @@
 #include "../../port/src/gs/online_ranking.h"
 
 #define OM_RK_L 124.0f /* the mock's P257_RANK_L: the table 264 wide, centred, on every screen shape */
-#define OM_RK_PAGES 7
+#define OM_RK_PAGES 8 /* (part rachajuego13: + WIN STREAK) */
 
 static s32 sRkMode PORT_HOST;   /* 0 the top 100, 1 your top */
 static s32 sRkPage PORT_HOST;   /* the top 100's page (0..9) */
@@ -282,6 +282,61 @@ static void OmRk_Para(char *body, const char *s) {
     Ps_Cat(body, t, 1000);
 }
 
+/* (part rachajuego13; the owner: the win streak's line in Ranked > Rules) "WIN STREAK: 3 wins in a row x1.05, 4: x1.10, ...,
+   10 or more: x1.50." from the table the Hub's welcome brought (the panel's, GET /ingest/mm/config), else the owner's default
+   table; turned off in the panel: it says so. Then what multiplies and what sets it back to 0 (TAGTEAM_API.md section 12). */
+static const s16 kOmRkStreakFrom[8] = {3, 4, 5, 6, 7, 8, 9, 10};
+static const s16 kOmRkStreakMult[8] = {105, 110, 115, 120, 125, 130, 140, 150};
+static void OmRk_StreakPage(char *body) {
+    PortHubView hv;
+    char t[512], u[40], n[12];
+    s32 k, nst, on, from[20], mult[20];
+    Port_Hub_View(&hv);
+    on = hv.wsOn;
+    nst = 0;
+    if (on >= 0 && hv.wsN > 0) {
+        for (k = 0; k < hv.wsN && k < 20; k++) {
+            from[k] = hv.wsFrom[k];
+            mult[k] = hv.wsMult[k];
+        }
+        nst = k;
+    } else {
+        for (k = 0; k < 8; k++) {
+            from[k] = kOmRkStreakFrom[k];
+            mult[k] = kOmRkStreakMult[k];
+        }
+        nst = 8;
+    }
+    if (on == 0) {
+        OmRk_Para(body, "Turned off right now: wins in a row do not multiply the points.");
+        return;
+    }
+    OmRk_Para(body, "Winning ranked fights in a row multiplies the points of each win (only ranked points, never Zeni; a defeat never multiplies):");
+    t[0] = 0;
+    for (k = 0; k < nst; k++) {
+        if (k > 0) {
+            Ps_Cat(t, ", ", 512);
+        }
+        Om_Num(n, from[k], 1, 0);
+        Ps_Cat(t, n, 512);
+        if (k == nst - 1) {
+            Ps_Copy(u, "or more", 40);
+            Ps_Cat(t, " ", 512);
+            Ps_Cat(t, u, 512);
+        }
+        Ps_Cat(t, ": x", 512);
+        Om_Num(n, mult[k] / 100, 1, 0);
+        Ps_Cat(t, n, 512);
+        Ps_Cat(t, ".", 512);
+        Om_Num(n, mult[k] % 100, 2, 0);
+        Ps_Cat(t, n, 512);
+    }
+    Ps_Cat(t, ".", 512);
+    Ps_Cat(body, "|", 1000);
+    Ps_Cat(body, t, 1000);
+    OmRk_Para(body, "A defeat, leaving a fight (also losing the connection on your side), the -40 of the character select and the end of the season set it back to 0. A fight without a result does not change it.");
+    OmRk_Para(body, "From x1.05 on it shows with fire: on the search button of Ranked, beside your name in the character select and in your Profile.");
+}
 static void OmRk_RulesText(s32 pg, char *title, char *body) {
     body[0] = 0;
     switch (pg) {
@@ -324,7 +379,11 @@ static void OmRk_RulesText(s32 pg, char *title, char *body) {
         OmRk_Para(body, "You appear in the ranking and get a rank after 5 ranked fights in the season. Developer accounts are never in it.");
         OmRk_Para(body, "A season lasts a month. Then everybody starts again with 1000 points and rank D; if you reached Z, you start in C.");
         break;
-    case 5:
+    case 5: /* (part rachajuego13) */
+        Ps_Copy(title, "WIN STREAK", 60);
+        OmRk_StreakPage(body);
+        break;
+    case 6:
         Ps_Copy(title, "FINDING A MATCH", 60);
         OmRk_Para(body, "Choose the connection (Very good: up to 150 ms between every two players; Good: up to 250 ms; Any) and the rank you prefer (Similar, Higher or Any: only a priority). The connection limit never relaxes; the gap of points allowed widens by itself while you wait.");
         OmRk_Para(body, "Accept the match found within 10 seconds. Missing it 3 times in 15 minutes: 5 minutes without ranked.");
@@ -362,7 +421,9 @@ static void OmRk_DrawRules(void) {
     Ps_Cat(t, " ", 40);
     Om_Num(u, pg + 1, 1, 0);
     Ps_Cat(t, u, 40);
-    Ps_Cat(t, " / 7", 40);
+    Ps_Cat(t, " / ", 40);
+    Om_Num(u, OM_RK_PAGES, 1, 0);
+    Ps_Cat(t, u, 40);
     Ps_Align(2);
     Ps_Text(512.0f - l - 22.0f, 310.0f, t, 0.5f, 160.0f, 3);
     Ps_Align(0);

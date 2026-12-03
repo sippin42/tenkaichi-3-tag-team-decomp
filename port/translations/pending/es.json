@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 798,
+  "labels_count": 810,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3996,6 +3996,66 @@
       "original": "Visit us",
       "text": "Visitanos",
       "note": "the online menu's first page and the game's main menu: Square opens btleague.org/tagteam (part reportes13)"
+    },
+    "tbo/7015c60d": {
+      "original": "Win streak:",
+      "text": "Racha:",
+      "note": "part rachajuego13: Ranked's search row help and Profile, before the wins in a row and the multiplier"
+    },
+    "tbo/e794c8a1": {
+      "original": "Your ranked points of a win are multiplied while it lasts; a defeat or leaving sets it back to 0.",
+      "text": "Mientras dure, tus puntos de clasificatoria por victoria se multiplican; perder o irte la vuelve a 0.",
+      "note": "part rachajuego13"
+    },
+    "tbo/dd502863": {
+      "original": "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).",
+      "text": "Tu versión está desactualizada: actualizá el juego para jugar online (Sala, Partida rápida y Clasificatoria).",
+      "note": "part rachajuego13: the online service refused an old version (the panel's minimum)"
+    },
+    "tbo/a9953159": {
+      "original": "Your partner has a different version of the game: the group cannot search. Both need the latest version.",
+      "text": "Tu compañero tiene una versión distinta del juego: el grupo no puede buscar. Los dos necesitan la última versión.",
+      "note": "part rachajuego13"
+    },
+    "tbo/2c9b9d17": {
+      "original": "You have a different version of the game from the lobby's creator. Everyone needs the same version: the latest.",
+      "text": "Tenés una versión distinta a la del creador de la sala. Todos necesitan la misma versión: la última.",
+      "note": "part rachajuego13: version_mismatch / build_mismatch"
+    },
+    "tbo/2a4d2b45": {
+      "original": "Update needed",
+      "text": "Actualización necesaria",
+      "note": "part rachajuego13: the notice's title on the online menu"
+    },
+    "tbo/58311e98": {
+      "original": "WIN STREAK",
+      "text": "RACHA DE VICTORIAS",
+      "note": "part rachajuego13: Ranked > Rules, page 6"
+    },
+    "tbo/0894cbe6": {
+      "original": "Turned off right now: wins in a row do not multiply the points.",
+      "text": "Desactivada por ahora: las victorias seguidas no multiplican los puntos.",
+      "note": "part rachajuego13"
+    },
+    "tbo/ed706c94": {
+      "original": "Winning ranked fights in a row multiplies the points of each win (only ranked points, never Zeni; a defeat never multiplies):",
+      "text": "Ganar peleas clasificatorias seguidas multiplica los puntos de cada victoria (solo puntos de clasificatoria, nunca Zeni; una derrota nunca se multiplica):",
+      "note": "part rachajuego13"
+    },
+    "tbo/fede30d0": {
+      "original": "or more",
+      "text": "o más",
+      "note": "part rachajuego13: the streak table's last step (\"10 or more: x1.50\")"
+    },
+    "tbo/211d230c": {
+      "original": "A defeat, leaving a fight (also losing the connection on your side), the -40 of the character select and the end of the season set it back to 0. A fight without a result does not change it.",
+      "text": "Una derrota, irte de una pelea (también perder la conexión de tu lado), el -40 de la selección de personajes y el fin de la temporada la vuelven a 0. Una pelea sin resultado no la cambia.",
+      "note": "part rachajuego13"
+    },
+    "tbo/fc7e725a": {
+      "original": "From x1.05 on it shows with fire: on the search button of Ranked, beside your name in the character select and in your Profile.",
+      "text": "Desde x1.05 se ve con fuego: en el botón de buscar de Clasificatoria, junto a tu nombre en la selección de personajes y en tu Perfil.",
+      "note": "part rachajuego13"
     }
   }
 }

@@ -13,6 +13,13 @@ dashboard > the Worker > Settings > Variables), so that older games are told to 
 if the Worker checks build keys (`BUILD_KEYS`), the new release's key must be in it first. 0.1.39 is such a release
 (`PORT_RELEASE` 139, `NET_VERSION` 6: lobbies replace the rooms of two): `MIN_RELEASE` 139 once it is out.
 
+**Tag Team: only the latest version plays online (part rachajuego13).** Every published version raises `PORT_RELEASE` by
+one (139 -> 140) and is tagged with that number (`v0.1.40`, or `v0.1.40.<n>`); the workflow's first step
+(`port/release/check_release.sh`) refuses a tag that does not name `PORT_RELEASE` or whose number was already published.
+Once the new release can be downloaded, the owner sets that number as the minimum in the BTLeague panel (Configuración >
+versión mínima del juego, `minGameVersion`, e.g. `0.1.40`): older games are then told "Tu versión está desactualizada" and
+cannot enter the Lobby, Quick Match or Ranked. Besides, every program carries the commit it was built from (`BT3_COMMIT`,
+given by the workflow / tools/build.sh) in its hello: two different builds never play together, even with the same number.
 Two repository secrets (Settings > Secrets and variables > Actions):
 
 | secret | what | without it |

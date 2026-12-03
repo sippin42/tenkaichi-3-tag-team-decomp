@@ -100,6 +100,15 @@ const char *Update_Version(void) {
     return PORT_VERSION;
 }
 
+/* (part rachajuego13) The git commit this program was built from (BT3_COMMIT at the build: port/tools/undefined.py), "" when
+   the build was not told it. It goes in the hello to the online service (game.build): only the same build plays together. */
+#ifndef PORT_COMMIT
+#define PORT_COMMIT ""
+#endif
+const char *Port_BuildCommit(void) {
+    return PORT_COMMIT;
+}
+
 static void lock(void) {
     if (sU.lock == NULL) {
         sU.lock = SDL_CreateMutex();

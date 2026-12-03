@@ -31,6 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # (part rachajuego13) only the latest version plays online: a tag must name a NEW PORT_RELEASE (port/release/check_release.sh;
+      # the owner then sets that number as the panel's minimum). The published tags are asked of the repository itself.
+      - name: Check the release number
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: git ls-remote --tags origin 'v*' | awk '{print $2}' | sh port/release/check_release.sh "${GITHUB_REF_NAME}" -
+
       # The build container (port/release/Dockerfile): Ubuntu 22.04, clang/LLVM 22, SDL3 from source, mingw-w64.
       # Its layers are cached between runs, so only the first run pays for building it.
       - uses: docker/setup-buildx-action@v3
@@ -51,9 +57,10 @@ jobs:
         env:
           BT3_BUILD_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.BT3_BUILD_KEY || '' }}
           BT3_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          BT3_COMMIT: ${{ github.sha }} # (part rachajuego13) the build's commit (game.build): the online service lets only the same build play together
         run: |
           mkdir -p port/build
-          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e BT3_BUILD_KEY -e BT3_VERSION -v "$PWD":/src -w /src \
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e BT3_BUILD_KEY -e BT3_VERSION -e BT3_COMMIT -v "$PWD":/src -w /src \
             bt3-port-release:jammy sh port/release/inside.sh
 
       - uses: actions/upload-artifact@v4

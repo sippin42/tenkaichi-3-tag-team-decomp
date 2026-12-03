@@ -65,6 +65,7 @@ static s32 sMmRoomT PORT_HOST, sMmRoomTries PORT_HOST, sMmSessEnded PORT_HOST;
 static s32 sMmAgainT PORT_HOST;                     /* frames before another search may be sent */
 static s32 sMmFoundSaid PORT_HOST;
 static s32 sMmAgainAsk PORT_HOST;                   /* Find Another Match: the same search to send (once) */
+static s32 sMmStreak PORT_HOST, sMmStreakN PORT_HOST; /* (part rachajuego13) the player's win streak now: x in hundredths, the wins */
 
 static s32 OmMm_Pref3(const char *name) {
     s32 v = Port_Setting(name, 0);
@@ -154,9 +155,36 @@ static void OmMm_Arrows(char *out, const char *s) {
     Ps_Cat(out, s, 48);
     Ps_Cat(out, " >", 48);
 }
+/* (part rachajuego13; the owner: the Ranked menu's search button with a look of FIRE and the multiplier, from the 3rd win in
+   a row, x1.05 on) The player's win streak now: Profile's numbers (GET /tagteam/me/profile, asked when Ranked opens and
+   again after a ranked session) when they came, else the Hub's welcome (the same backend profile). 0 / 100 = nothing. */
+static s32 OmMm_StreakNow(const PortHubView *v, s32 *n) {
+    PortProfileStats ps;
+    Port_OnlineProfile_Stats(&ps);
+    if (ps.state == PORT_PSTAT_READY && ps.streakMult > 0) {
+        *n = ps.streak;
+        return ps.streakMult;
+    }
+    *n = v->streak;
+    return v->streakMult;
+}
+/* "x1.10" (never translated) */
+static void OmMm_MultText(char *out, s32 m) {
+    char u[8];
+    Ps_CopyRaw(out, "x", 16);
+    Om_Num(u, m / 100, 1, 0);
+    Ps_Cat(out, u, 16);
+    Ps_Cat(out, ".", 16);
+    Om_Num(u, m % 100, 2, 0);
+    Ps_Cat(out, u, 16);
+}
 static void OmMm_Val(s32 page, s32 i, char *out) {
     char t[40];
     out[0] = 0;
+    if (page == OM_RANKED && i == 0 && sMmStreak > 100) { /* (part rachajuego13) the search row's multiplier, in fire */
+        OmMm_MultText(out, sMmStreak);
+        return;
+    }
     if (page == OM_QUICK && i < 3) {
         if (i == 0) {
             Ps_Copy(t, "2 vs 2", 40); /* (part 269m: Free for all is coming soon, not offered yet) */
@@ -190,6 +218,9 @@ static void OmMm_DrawRows(s32 page, s32 cur, const PortHubView *v) {
     f32 y0 = 110.0f, step = 40.0f, half = 14.0f, k = 1.05f, valW = 0.0f, valR, maxEnd = 0.0f, end;
     s32 n = OmMm_Rows(page), i, anyVal = 0;
     char text[48], val[48];
+    if (page == OM_RANKED) {
+        sMmStreak = OmMm_StreakNow(v, &sMmStreakN); /* (part rachajuego13) */
+    }
     for (i = 0; i < n; i++) {
         f32 vw;
         OmMm_Val(page, i, val);
@@ -214,7 +245,13 @@ static void OmMm_DrawRows(s32 page, s32 cur, const PortHubView *v) {
     for (i = 0; i < n; i++) {
         f32 y = y0 + (f32)i * step;
         s32 on = i == cur, dim = OmMm_RowDim(page, i, v);
-        Om_Pill(left + 6.0f * s, end, y, half, on, dim ? 0x50 : 0x80);
+        if (page == OM_RANKED && i == 0 && sMmStreak > 100 && !dim) { /* (part rachajuego13) the search pill on fire: orange-red */
+            sOmTint = on ? 0x1858FFu : 0x1448D8u; /* (the chosen pill's yellow picture, tinted: the plain one is teal) */
+            Om_Pill(left + 6.0f * s, end, y, half, 1, 0x80);
+        } else {
+            Om_Pill(left + 6.0f * s, end, y, half, on, dim ? 0x50 : 0x80);
+        }
+        sOmTint = 0u;
         if (on) {
             Om_Bug(left + 8.0f * s, y - half - 6.0f, left + 8.0f * s + 2.0f * half + 12.0f, y + half + 6.0f);
         }
@@ -230,7 +267,7 @@ static void OmMm_DrawRows(s32 page, s32 cur, const PortHubView *v) {
         OmMm_Val(page, i, val);
         if (val[0] != 0) { /* (part 269m, the owner: the values in gold) */
             Ps_Align(2);
-            Ps_Text(valR, Ps_TextTop(y, 0.7f), val, 0.7f, 150.0f, dim ? 4 : 1);
+            Ps_Text(valR, Ps_TextTop(y, page == OM_RANKED && i == 0 ? 0.8f : 0.7f), val, page == OM_RANKED && i == 0 ? 0.8f : 0.7f, 150.0f, dim ? 4 : page == OM_RANKED && i == 0 ? 6 : 1);
             Ps_Align(0);
         }
     }
@@ -463,6 +500,10 @@ static s32 OmMm_Search(s32 mode, const PortLoginStatus *st, const PortHubView *v
                                 : "Connecting to the online service... Try again in a moment.", 4);
         return 0;
     }
+    if (v->state == PORT_HUB_FAILED && strcmp(v->failWord, "version_too_old") == 0) { /* (part rachajuego13) */
+        OmMm_Note("Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", 4);
+        return 0;
+    }
     if (v->state == PORT_HUB_FAILED) {
         OmMm_Note("Could not connect to the online service. Leave Dragon Online and come back to try again.", 4);
         return 0;
@@ -529,7 +570,7 @@ static s32 OmMm_ErrorNote(const PortHubEvent *e) {
     } else if (strcmp(w, "party_incomplete") == 0) {
         OmMm_Note("Your partner is not connected right now: the group cannot search.", 4);
     } else if (strcmp(w, "party_version") == 0) {
-        OmMm_Note("Your partner has another version of the game: the group cannot search.", 4);
+        OmMm_Note("Your partner has a different version of the game: the group cannot search. Both need the latest version.", 4); /* (part rachajuego13: also another build) */
     } else if (strcmp(w, "not_leader") == 0) {
         OmMm_Note("In a group only its leader searches: his search shows here when he starts it.", 4);
     } else if (strcmp(w, "already_searching") == 0 || strcmp(w, "searching") == 0) {
@@ -699,6 +740,7 @@ static void OmMm_Before(const PortHubView *v) {
             Om_ViewStart(); /* (the model again: it was put away before the session) */
         }
         Port_OnlineProfile_TestSay("mm: back from the match's session, end", rv.end);
+        Port_OnlineProfile_StatsStale(); /* (part rachajuego13) the win streak changed: asked again when Ranked / Profile opens */
         Port_OnlineProfile_TestSay("mm: back from the match's session, how this player left", leave);
         if (leave == 1 && rv.end == R4END_BACK) { /* Find Another Match: the same search again (one message) */
             sOmPage = sMmFrom;
@@ -802,6 +844,9 @@ static void OmMm_Frame(const PortLoginStatus *st, const PortHubView *v, const Po
 static void OmMm_Enter(s32 row) { /* the first page's Quick Match (0) / Ranked (1) */
     sOmPage = row == 0 ? OM_QUICK : OM_RANKED;
     sMmNote[0] = 0;
+    if (row != 0) {
+        Port_OnlineProfile_AskStats(); /* (part rachajuego13) the win streak of the search button (kept 60 s, capped) */
+    }
     Snd_PlaySe(1, 1);
 }
 static void OmMm_Input(Pad *pad, const PortLoginStatus *st, const PortHubView *v, const PortHubParty *p) {
@@ -919,6 +964,23 @@ static void OmMm_Help(char *out) {
                    : "{X} searches a Quick Match 2 vs 2 with these choices (kept for the next time). No points and no Zeni; rematches without a cap.";
         break;
     case OM_RANKED:
+        if (c == 0 && sMmStreak > 100) { /* (part rachajuego13) the streak said where the search row is explained */
+            char n[16], m[16];
+            Ps_Copy(out, "Win streak:", 400);
+            Ps_Cat(out, " ", 400);
+            Om_Num(n, sMmStreakN, 1, 0);
+            Ps_Cat(out, n, 400);
+            Ps_Cat(out, " (", 400);
+            OmMm_MultText(m, sMmStreak);
+            Ps_Cat(out, m, 400);
+            Ps_Cat(out, "). ", 400);
+            {
+                char rest[300];
+                Ps_Copy(rest, "Your ranked points of a win are multiplied while it lasts; a defeat or leaving sets it back to 0.", 300);
+                Ps_Cat(out, rest, 400);
+            }
+            return;
+        }
         s = c == 0 ? "Search a ranked 2 vs 2 match: points, ranks and online Zeni. New mechanics always on; up to 3 fights with the same players."
           : c == 1 ? "The ranking of this season: the top 100 and your own top (10 above and 10 below you)."
                    : "The rules of ranked: the fights, leaving, points and ranks, the search, Zeni.";
