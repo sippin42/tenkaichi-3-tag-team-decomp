@@ -667,6 +667,10 @@ void MainMenu_Draw(void) {
     if (!PortMainMenu_TtSay()) { /* (part 120c) "Tag Team"'s lines */
         MsgWin_Draw(0, 0, gMainMenu->voiceLine);
     }
+    {   /* (part reportes13, as the private menu of part 297) Square's hint: "Visit us", the Tag Team's site */
+        extern void PortOnline_MainMenuHint(void); /* menu/online_menu.c */
+        PortOnline_MainMenuHint();
+    }
     Port_MenuPage(0);
 #else
     MsgWin_Draw(0, 0, gMainMenu->voiceLine);
@@ -756,6 +760,19 @@ void MainMenu_Input(s32 *result) {
         }
         gMainMenu->flags |= MAINMENU_STARTED;
     }
+#ifdef PORT
+    {   /* (part reportes13, as the private menu of part 297; the owner 2026-11-26) Square: the Tag Team's site
+           (btleague.org/tagteam) in the system's browser; the main menu does nothing else with Square (gs/net_login.c builds
+           the address and opens it on its own thread; the hint: PortOnline_MainMenuHint). Never in an online session. */
+        extern int Port_Login_OpenSite(void);
+        extern int Port_NetSession(void);
+
+        if ((gPad[0].gamePressed & PADG_SQUARE) && !(gMainMenu->flags & MAINMENU_LEAVING) && !Port_NetSession()) {
+            Snd_PlaySe(1, Port_Login_OpenSite() ? 1 : 7);
+            return;
+        }
+    }
+#endif
     if (gPad[0].gameRepeat & 8) {
         MainMenu_PlateGoto(0, "fl_off_start");
         gMainMenu->iconTimer = 0;

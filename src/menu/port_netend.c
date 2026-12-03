@@ -1140,6 +1140,10 @@ static void ne_menu_hint(s32 x0, s32 y1) {
     BtlMenu_PortDrawBox(0, 0, 0, 0, sAwLine, 1);
 }
 
+static s32 ne_report_frame(s32 me);           /* (part reportes13) the report box: its buttons; 1 while it is up */
+static void ne_report_box(void);              /* its box, in the menu's place */
+static void ne_report_line(s32 x0, s32 y1);   /* the line under the menu: START = report, or the last report's word */
+
 /* src/menu/port_tbo.c PortTbo_SpecDraw (Gfx_EndFrame, over every screen): the menu box, while the menu is up. */
 void PortNetEnd_Draw(void) {
     static const char *const kWho[4] = {"P1 (Team A leader): ", "P2 (Team B leader): ", "P3 (Team A partner): ", "P4 (Team B partner): "};
@@ -1149,9 +1153,14 @@ void PortNetEnd_Draw(void) {
     sNeShown = 0;
     if (!PortNetEnd_On() || !BtlMenu_PortLive()) {
         sNeCursorWas = -1;
+        ne_report_frame(-1); /* (part reportes13: the box goes with the menu) */
         return;
     }
     me = ne_me();
+    if (ne_report_frame(me)) { /* (part reportes13) the report box in the menu's place, while it is up */
+        ne_report_box();
+        return;
+    }
     stays = ne_stays();
     secs = NE_SECONDS - sNE.frames / NE_FRAMES_PER_SECOND;
     secs = secs < 0 ? 0 : secs;
@@ -1249,7 +1258,353 @@ void PortNetEnd_Draw(void) {
             BtlMenu_PortDrawMenu(&sNeMenu);
             ne_menu_hint((512 - w) >> 1, ((448 - h) >> 1) + h);
             ne_friend_draw((512 - w) >> 1, ((448 - h) >> 1) + h); /* (part friends) */
+            ne_report_line((512 - w) >> 1, ((448 - h) >> 1) + h); /* (part reportes13) */
         }
     }
+}
+
+/*
+ * (part reportes13) REPORT A PLAYER (ONLINE_DECISIONS.md: "REPORTES de jugadores (chat / conducta); los ve el usuario en un
+ * PANEL de BTLeague"). HOST SIDE ONLY, like Square's friend request above: nothing here is the game's state.
+ *  - Under the end menu (while the menu is shown, not the awards): "<START> Report a player" when somebody can be reported:
+ *    another PERSON of this fight (not a lobby's CPU / empty place, not a guest-<number>: no account), who may have left.
+ *  - START (in the menu or in the awards' view) opens the report box IN THE MENU'S PLACE (the same battle menu engine, box and font): the people, then the
+ *    category (Toxic behaviour / Cheating / Other); Cross takes, Triangle / Circle go back, START closes. While it is up (and
+ *    until every button is let go after it) this copy sends an IDLE pad for its slot (port/src/spec_menu.c
+ *    PortSessPause_Sample, as the player's own pause menu): the four end menus, which are game state, never see these
+ *    buttons. The 30 s of the end menu go on meanwhile.
+ *  - The report goes on the session's connection (gs/net_relay4.c Relay4_Report: the meeting point's place, never an id);
+ *    the Worker checks it and answers; the line under the menu then says "Report sent: <nick>" (or why not) for 5 s.
+ *  - One per person per fight (the Worker's rule too); a new fight's end forgets the last one's.
+ *  - (testing) BT3_TEST_NETEND_REPORT=<p>,<c>: 2 s after the menu shows, this copy's player reports the p-th person of the
+ *    list (0 first) for category c (0 toxic, 1 cheat, 2 other), through the same box (START, Down x p, Cross, Down x c,
+ *    Cross), so the box and the line can be looked at and the message checked.
+ */
+extern int Relay4_Report(int f, int why);
+extern int Relay4_ReportState(int f, char *code, int size);
+extern void Relay4_ReportReset(void);
+extern void PortSe_PlayUi(int id);
+extern s32 FontIcon_PortIndex(const u16 *name);
+extern void BtlMenu_PortSize(BtlMenu *menu, s32 *w, s32 *h);
+#define RP_START 0x0008 /* (port/src/spec_menu.c's button bits: the sample's) */
+#define RP_UP 0x0010
+#define RP_DOWN 0x0040
+#define RP_TRIANGLE 0x1000
+#define RP_CIRCLE 0x2000
+#define RP_CROSS 0x4000
+#define RP_NOTE_FRAMES 300 /* the last report's line: 5 s (drawn frames, ~60 a second) */
+static s32 sRpOpen NE_HOST, sRpPage NE_HOST, sRpCur NE_HOST, sRpTarget NE_HOST, sRpMask NE_HOST, sRpPlayed NE_HOST;
+static u32 sRpHeld NE_HOST, sRpPress NE_HOST;
+static s32 sRpList[NE_SLOTS] NE_HOST, sRpN NE_HOST;
+static char sRpNick[NE_SLOTS][24] NE_HOST;
+static s32 sRpNote NE_HOST = -1, sRpNoteN NE_HOST; /* the slot of the last report and the frames its line is still shown */
+static u16 sRpLine[AW_CH + 16] NE_HOST, sRpStart[8] NE_HOST; /* (the button's tag, then up to AW_CH letters) */
+static s32 sRpStartLooked NE_HOST;
+static s32 sRpTest NE_HOST = -2, sRpTestP NE_HOST, sRpTestC NE_HOST, sRpTestStep NE_HOST, sRpTestWait NE_HOST;
+
+/* port/src/spec_menu.c PortSessPause_Sample, each blank this copy's input is taken: the buttons for the box; 1 = this copy
+   sends an idle pad for its slot now (the box is up, or a button that closed it is still held). */
+s32 PortNetEnd_ReportSample(u32 held) {
+    sRpPress |= held & ~sRpHeld;
+    sRpHeld = held;
+    if (sRpMask && !sRpOpen && held == 0) {
+        sRpMask = 0;
+    }
+    return sRpOpen || sRpMask;
+}
+
+/* The people this player may report: the other persons of the fight with a nick that is not a guest's. */
+static void ne_report_list(s32 me) {
+    s32 k, i;
+    sRpN = 0;
+    for (k = 0; k < NE_SLOTS; k++) {
+        char nk[24];
+        if (k == me || ne_absent(k)) {
+            continue;
+        }
+        nk[0] = 0;
+        Relay4_PeerNick(Relay4_CosmSlotOfFighter(k), nk, 24);
+        if (nk[0] == 0 || (nk[0] == 'g' && nk[1] == 'u' && nk[2] == 'e' && nk[3] == 's' && nk[4] == 't' && nk[5] == '-')) {
+            continue;
+        }
+        for (i = 0; i < 23 && nk[i] != 0; i++) {
+            sRpNick[sRpN][i] = nk[i] == '<' || nk[i] == '>' ? ' ' : nk[i]; /* (the font's tags: never from a nick) */
+        }
+        sRpNick[sRpN][i] = 0;
+        sRpList[sRpN++] = k;
+    }
+}
+
+static void ne_report_close(s32 sound) {
+    if (sRpOpen && sound) {
+        PortSe_PlayUi(2);
+    }
+    sRpOpen = 0;
+    sRpMask = 1; /* (until every button is let go) */
+}
+
+/* Once a drawn frame (PortNetEnd_Draw). me < 0: the end menu is not up (the box goes). */
+static s32 ne_report_frame(s32 me) {
+    u32 press;
+    s32 rows, st;
+    if (me < 0) {
+        if (sRpOpen) {
+            printf("bt3: netend: report box: the end menu is over, the box closes%c", 10);
+        }
+        sRpOpen = 0;
+        sRpPress = 0;
+        sRpNoteN = 0;
+        return 0;
+    }
+    if (sRpPlayed != sNE.played) { /* a new fight's end: the last one's reports forgotten (one per person per fight) */
+        sRpPlayed = sNE.played;
+        sRpOpen = 0;
+        sRpNote = -1;
+        sRpNoteN = 0;
+        sRpTestStep = 0;
+        Relay4_ReportReset();
+    }
+    if (sRpNoteN > 0) {
+        sRpNoteN--;
+    }
+    ne_report_list(me);
+    press = sRpPress;
+    sRpPress = 0;
+    if (sRpTest == -2) { /* (testing, above) */
+        char *e = getenv("BT3_TEST_NETEND_REPORT");
+        sRpTest = -1;
+        if (e != 0 && e[0] >= '0' && e[0] <= '3' && e[1] == ',' && e[2] >= '0' && e[2] <= '2') {
+            sRpTest = 1;
+            sRpTestP = e[0] - '0';
+            sRpTestC = e[2] - '0';
+        }
+    }
+    if (sRpTest == 1) {
+        press = 0; /* (the test's own buttons only: a test table's buttons are this copy's pad too) */
+    }
+    if (sRpTest == 1 && sRpTestStep < 100 && sNE.frames >= 60) {
+        if (sRpTestWait > 0) {
+            sRpTestWait--;
+        } else {
+            s32 s = sRpTestStep++;
+            sRpTestWait = 20;
+            press = s == 0 ? RP_START : s <= sRpTestP ? RP_DOWN : s == sRpTestP + 1 ? RP_CROSS : s <= sRpTestP + 1 + sRpTestC ? RP_DOWN : RP_CROSS;
+            if (s > sRpTestP + 2 + sRpTestC) {
+                sRpTestStep = 100;
+                press = 0;
+            }
+            printf("bt3: netend: (BT3_TEST_NETEND_REPORT) step %d: button %x%c", (int)s, (unsigned)press, 10);
+        }
+    }
+    if (!sRpOpen) {
+        if ((press & RP_START) && sRpN > 0) { /* (from the awards too: START is free in both views) */
+            sRpOpen = 1;
+            sRpPage = 0;
+            sRpCur = 0;
+            PortSe_PlayUi(1);
+            printf("bt3: netend: START: the report box opens (this screen only; this slot sends an idle pad meanwhile)%c", 10);
+        }
+        return sRpOpen;
+    }
+    rows = sRpPage == 0 ? sRpN + 1 : 4; /* (the people + Cancel; the 3 categories + Cancel) */
+    if (sRpCur >= rows) {
+        sRpCur = 0;
+    }
+    if (press != 0) {
+        printf("bt3: netend: report box: page %d, row %d of %d (%d people), button %x%c", (int)sRpPage, (int)sRpCur, (int)rows, (int)sRpN, (unsigned)press, 10);
+    }
+    if (press & RP_START) {
+        printf("bt3: netend: report box: closed%c", 10);
+        ne_report_close(1);
+    } else if (press & RP_DOWN) {
+        sRpCur = sRpCur + 1 >= rows ? 0 : sRpCur + 1;
+        PortSe_PlayUi(0);
+    } else if (press & RP_UP) {
+        sRpCur = sRpCur - 1 < 0 ? rows - 1 : sRpCur - 1;
+        PortSe_PlayUi(0);
+    } else if (press & (RP_TRIANGLE | RP_CIRCLE)) {
+        if (sRpPage == 1) {
+            sRpPage = 0;
+            sRpCur = 0;
+            PortSe_PlayUi(2);
+        } else {
+            ne_report_close(1);
+        }
+    } else if (press & RP_CROSS) {
+        if (sRpCur == rows - 1) { /* Cancel */
+            ne_report_close(1);
+        } else if (sRpPage == 0) {
+            st = Relay4_ReportState(sRpList[sRpCur], 0, 0);
+            if (st == 1 || st == 2) {
+                PortSe_PlayUi(2); /* (already reported in this fight) */
+            } else {
+                sRpTarget = sRpList[sRpCur];
+                sRpPage = 1;
+                sRpCur = 0;
+                PortSe_PlayUi(1);
+            }
+        } else {
+            s32 ok = Relay4_Report(sRpTarget, sRpCur);
+            printf("bt3: netend: report: slot %d, category %d: %s%c", (int)sRpTarget, (int)sRpCur, ok ? "sent" : "not sent", 10);
+            PortSe_PlayUi(1);
+            sRpNote = sRpTarget;
+            sRpNoteN = RP_NOTE_FRAMES;
+            ne_report_close(0);
+        }
+    }
+    return sRpOpen;
+}
+
+/* A row's letters (NE_TEXT + row) from English (translated) and, after it, a nick as it is. */
+static void ne_report_row(s32 row, const char *english, const char *nick) {
+    char tr[160], line[160];
+    s32 n = 0;
+    const char *a = ne_tr(english, tr, sizeof tr);
+    while (*a != 0 && n < 100) {
+        line[n++] = *a++;
+    }
+    while (nick != 0 && *nick != 0 && n < 150) {
+        line[n++] = *nick++;
+    }
+    line[n] = 0;
+    ne_put(row, line); /* (ne_put finds no line for the whole: the parts were translated above) */
+}
+
+/* The box, as the end menu's (its engine, place, scale); drawn in its place while it is up. */
+static void ne_report_box(void) {
+    static const char *const kWhy[3] = {"Toxic behaviour", "Cheating", "Other"};
+    s32 rows = 0, k, iw, ih;
+    char code[16];
+    memset(sNeItem, 0, sizeof(sNeItem));
+    if (sRpPage == 0) {
+        ne_report_row(9, "Report a player", 0);
+    } else {
+        s32 i;
+        for (i = 0; i < sRpN && sRpList[i] != sRpTarget; i++) {
+        }
+        if (i < sRpN) { /* (no ?: between two pointers in this file: the ptr32 pass cannot lower it) */
+            ne_report_row(9, "Report: ", sRpNick[i]);
+        } else {
+            ne_report_row(9, "Report a player", 0);
+        }
+    }
+    sNeItem[rows].text[0] = sNeItem[rows].text[1] = 0x6FFF; /* the header row */
+    sNeItem[rows].type = BTL_MENU_ITEM_RESULT;
+    sNeItem[rows].disabled = 1;
+    rows++;
+    if (sRpPage == 0) {
+        for (k = 0; k < sRpN && rows < 8; k++) {
+            s32 st = Relay4_ReportState(sRpList[k], code, sizeof code);
+            if (st == 1) {
+                ne_report_row(rows - 1, "Sending...  ", sRpNick[k]);
+            } else if (st == 2) {
+                ne_report_row(rows - 1, "Reported:  ", sRpNick[k]);
+            } else {
+                ne_report_row(rows - 1, "", sRpNick[k]);
+            }
+            sNeItem[rows].text[0] = sNeItem[rows].text[1] = (s16)(NE_TEXT + rows - 1);
+            sNeItem[rows].type = BTL_MENU_ITEM_RESULT;
+            sNeItem[rows].disabled = st == 1 || st == 2;
+            rows++;
+        }
+    } else {
+        for (k = 0; k < 3; k++) {
+            ne_report_row(rows - 1, kWhy[k], 0);
+            sNeItem[rows].text[0] = sNeItem[rows].text[1] = (s16)(NE_TEXT + rows - 1);
+            sNeItem[rows].type = BTL_MENU_ITEM_RESULT;
+            rows++;
+        }
+    }
+    ne_report_row(rows - 1, "Cancel", 0);
+    sNeItem[rows].text[0] = sNeItem[rows].text[1] = (s16)(NE_TEXT + rows - 1);
+    sNeItem[rows].type = BTL_MENU_ITEM_RESULT;
+    rows++;
+    sNeMenu.items = sNeItem;
+    sNeMenu.count = rows;
+    sNeMenu.scale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
+    sNeMenu.padX = gPauseMenuVersus.padX;
+    sNeMenu.padY = gPauseMenuVersus.padY;
+    sNeMenu.cursor = 1 + sRpCur;
+    sNeMenu.open = -1;
+    sNeMenu.state = BTL_MENU_STATE_ACTIVE;
+    sNeShown = 1; /* (its rows' letters through PortNetEnd_Text, as the menu's) */
+    BtlMenu_PortSize(&sNeMenu, &iw, &ih);
+    sNeMenu.w = (f32)iw;
+    sNeMenu.h = (f32)ih;
+    BtlMenu_PortDrawMenu(&sNeMenu);
+}
+
+/* The START button's picture in the font (the controller in use): its tag's name, looked for once (as online_menu.c). */
+static void ne_report_start_tag(void) {
+    static const u16 kNames[3][6] = {{0xFF33, 0xFF34, 0xFF21, 0xFF32, 0xFF34, 0}, {'S', 'T', 'A', 'R', 'T', 0}, {0xFF33, 0xFF34, 0, 0, 0, 0}};
+    s32 i, k;
+    if (sRpStartLooked) {
+        return;
+    }
+    sRpStartLooked = 1;
+    sRpStart[0] = 0;
+    for (i = 0; i < 3; i++) {
+        if (FontIcon_PortIndex(kNames[i]) >= 0) {
+            for (k = 0; k < 6; k++) {
+                sRpStart[k] = kNames[i][k];
+            }
+            sRpStart[6] = 0;
+            return;
+        }
+    }
+}
+
+/* Under the menu (below Square's line): "<START> Report a player", or the last report's word for 5 s. */
+static void ne_report_line(s32 x0, s32 y1) {
+    char tr[160], line[200], code[16];
+    s32 n = 0, kind = 0, st, i;
+    BtlPortText *L = &sAwLine[2];
+    if (sRpNote >= 0 && sRpNoteN > 0) {
+        for (i = 0; i < sRpN && sRpList[i] != sRpNote; i++) {
+        }
+        st = Relay4_ReportState(sRpNote, code, sizeof code);
+        if (st == 1) {
+            sprintf(line, "%s", aw_tr("Sending the report...", tr, sizeof tr));
+        } else if (st == 2 && i < sRpN) {
+            sprintf(line, "%s %s", aw_tr("Report sent:", tr, sizeof tr), sRpNick[i]);
+        } else if (st == 2) {
+            sprintf(line, "%s", aw_tr("Report sent:", tr, sizeof tr));
+        } else if (code[0] == 'd' && code[1] == 'u') { /* dup */
+            sprintf(line, "%s", aw_tr("You already reported this player in this fight.", tr, sizeof tr));
+        } else if (code[0] == 'l' && code[1] == 'i') { /* limit */
+            sprintf(line, "%s", aw_tr("Too many reports for now. Try again later.", tr, sizeof tr));
+        } else {
+            sprintf(line, "%s", aw_tr("The report could not be sent.", tr, sizeof tr));
+        }
+        kind = 2;
+    } else if (sRpN > 0) {
+        ne_report_start_tag();
+        if (sRpStart[0] != 0) {
+            static const u16 kTag[5] = {'<', 'P', 'A', 'D', '='};
+            for (i = 0; i < 5; i++) {
+                sRpLine[n++] = kTag[i];
+            }
+            for (i = 0; sRpStart[i] != 0; i++) {
+                sRpLine[n++] = sRpStart[i];
+            }
+            sRpLine[n++] = '>';
+            sRpLine[n++] = ' ';
+            sprintf(line, "%s", aw_tr("Report a player", tr, sizeof tr));
+        } else {
+            sprintf(line, "START: %s", aw_tr("Report a player", tr, sizeof tr));
+        }
+        kind = 1;
+    }
+    if (kind == 0) {
+        return;
+    }
+    aw_put(sRpLine + n, line);
+    L->text = sRpLine;
+    L->x = x0 + gPauseMenuVersus.padX;
+    L->y = y1 + 44;
+    L->scale = (gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f) * 0.7f;
+    L->align = 0;
+    L->r = 0xD0, L->g = 0xD0, L->b = 0xD0;
+    BtlMenu_PortDrawBox(0, 0, 0, 0, L, 1);
 }
 #endif

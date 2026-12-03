@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 785,
+  "labels_count": 798,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3931,6 +3931,71 @@
       "original": "New mechanics (the Quick Match row)",
       "text": "Reglas ranked",
       "note": "the online menu: Quick Match, the New mechanics row (only this row; the Lobby keeps New mechanics)"
+    },
+    "tbo/b20525c5": {
+      "original": "Report a player",
+      "text": "Reportar a un jugador",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/f6ecc5b9": {
+      "original": "Report: ",
+      "text": "Reportar: ",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/fb680955": {
+      "original": "Sending...  ",
+      "text": "Enviando...  ",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/afff3ed0": {
+      "original": "Reported:  ",
+      "text": "Reportado:  ",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/415415b7": {
+      "original": "Toxic behaviour",
+      "text": "Conducta tóxica",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/3f04b00c": {
+      "original": "Cheating",
+      "text": "Trampa",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/6e38ff95": {
+      "original": "Other",
+      "text": "Otro",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/8bb775f6": {
+      "original": "Sending the report...",
+      "text": "Enviando el reporte...",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/4cfbdf0b": {
+      "original": "Report sent:",
+      "text": "Reporte enviado:",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/aa8e8e9d": {
+      "original": "You already reported this player in this fight.",
+      "text": "Ya reportaste a este jugador en esta pelea.",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/144e8aad": {
+      "original": "Too many reports for now. Try again later.",
+      "text": "Demasiados reportes por ahora. Probá más tarde.",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/c16112db": {
+      "original": "The report could not be sent.",
+      "text": "No se pudo enviar el reporte.",
+      "note": "the end-of-fight menu: report a player (part reportes13)"
+    },
+    "tbo/2d36ce40": {
+      "original": "Visit us",
+      "text": "Visitanos",
+      "note": "the online menu's first page and the game's main menu: Square opens btleague.org/tagteam (part reportes13)"
     }
   }
 }

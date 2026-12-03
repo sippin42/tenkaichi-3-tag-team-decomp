@@ -538,6 +538,13 @@ void PortSessPause_Sample(unsigned char *d) {
     if (sSpMask && !sSpOpen && held == 0) {
         sSpMask = 0;
     }
+    {   /* (part reportes13) the end menu's report box (src/menu/port_netend.c): while it is up, the same idle pad */
+        extern s32 PortNetEnd_ReportSample(u32 held);
+        if (PortNetEnd_ReportSample(held)) {
+            static const unsigned char idle[18] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
+            memcpy(d, idle, sizeof(idle));
+        }
+    }
     if (sSpOpen || sSpMask || sSpLeft) {
         static const unsigned char idle[18] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
         memcpy(d, idle, sizeof(idle));

@@ -65,7 +65,13 @@ export const LIMITS = Object.freeze({
     FEED_CHUNK_MSGS: 16,          // feed messages per storage row (~8 s; <= 96 KB a row)
     FEED_BULK_MAX_CHARS: 48_000,  // a late spectator's backlog goes in messages of at most this (espect12b: the game reads 64 KB a message)
     FEED_BACKLOG_GAP_MS: 10_000,  // one backlog per spectator's socket every 10 s at most
+    // (part reportes13) a player reports another one of the same session (PROTOCOL.md section 19)
+    REPORT_PER_HOUR: 3,           // reports one account may send per rolling hour in one session (the excess is dropped)
+    REPORT_WINDOW_MS: 3600_000,
+    REPORT_PER_SESSION: 8,        // and never more than this in one session (a session lives 4 h at most)
 });
+// (part reportes13) the categories a player may choose ("leave" is the game's own, sent by the Worker by itself)
+export const REPORT_REASONS = Object.freeze(["toxic", "cheat", "other"]);
 // (part randsel) what a spectator may send: only leaving (no chat, no input, nothing the players would carry)
 const WATCH_MSGS = new Set(["leave", "close", "watch", "unwatch"]); // (part espect12: watch / unwatch the fight going on)
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -273,6 +279,7 @@ export class Match {
         if (m.t === "seat") return this.onSeat(ws, a.slot, m);
         if (m.t === "kick") return this.onKick(ws, a.slot, m);
         if (m.t === "tolobby") return this.onToLobby(ws, a.slot);
+        if (m.t === "report") return this.onReport(ws, a.slot, m); // (part reportes13)
         if (m.t === "watch") return this.onWatch(ws, true);
         if (m.t === "unwatch") return this.onWatch(ws, false);
         let out;
@@ -701,6 +708,55 @@ export class Match {
             this.send(ws, { t: "kickDone", slot: m.slot, ban });
         });
         await this.armAlarm();
+    }
+
+    // ---------- (part reportes13) a player reports another player of THIS session (PROTOCOL.md section 19) ----------
+    // {t:"report", slot:<the reported one's place 0..7>, why:"toxic"|"cheat"|"other"}. Checked here, never trusted:
+    //  - the reporter is this socket's place (the attachment), with an account (no guests);
+    //  - the reported one is the person at that place of this session, with an account, and not the reporter himself
+    //    (so a report can only name someone who really shared this room / fight: no ids from the client);
+    //  - one report per (reporter, reported one) per fight (the room before the first fight counts as fight 0), at most
+    //    REPORT_PER_HOUR per reporter in a rolling hour and REPORT_PER_SESSION in the session: the excess is dropped;
+    //  - nothing free from the client goes on: the backend gets the two account ids, the fight's id, the category, a short
+    //    context written HERE (the mode and the fight number) and an idempotent key. No IP, no pc id, no nick.
+    // Answer (outgoing, not billed): {t:"reportAck", slot, ok, code?} with code dup | limit | no_account | self | not_here |
+    // unavailable | bad_report. It goes to the backend through the session's outbox (retries with backoff, 48 h).
+    async onReport(ws, slot, m) {
+        const ack = (ok, code) => this.send(ws, { t: "reportAck", slot: isInt(m.slot, 0, LIMITS.ROOM_PLACES - 1) ? m.slot : -1, ok, ...(code ? { code } : {}) });
+        if (!isInt(m.slot, 0, LIMITS.ROOM_PLACES - 1) || !REPORT_REASONS.includes(m.why)) return ack(false, "bad_report");
+        if (m.slot === slot) return ack(false, "self");
+        if (backendBase(this.env) === null) return ack(false, "unavailable");
+        let queued = false;
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.phase === "closed") return ack(false, "not_here");
+            const me = s.players[slot], them = s.players[m.slot];
+            if (!me?.accountId || me.guest) return ack(false, "no_account");
+            if (!them) return ack(false, "not_here");
+            if (!them.accountId || them.guest) return ack(false, "no_account");
+            if (them.accountId === me.accountId) return ack(false, "self");
+            const now = this.now();
+            const n = s.fight?.n ?? Math.max(0, (s.nextFight ?? 1) - 1);
+            s.reports ??= {};
+            const r = (s.reports[me.accountId] ??= { at: [], done: [] });
+            r.at = r.at.filter((t) => now - t < LIMITS.REPORT_WINDOW_MS);
+            const key = `${n}:${them.accountId}`;
+            if (r.done.includes(key)) return ack(false, "dup");
+            if (r.at.length >= LIMITS.REPORT_PER_HOUR || r.done.length >= LIMITS.REPORT_PER_SESSION) return ack(false, "limit");
+            r.at.push(now);
+            r.done.push(key);
+            const mid = this.matchId(n);
+            const kind = s.mm ? s.mm.mode : "lobby";
+            await this.enqueue(`rep:${mid}:p:${me.accountId}:${them.accountId}`, "/tagteam/ingest/report", {
+                source: "player", reporterId: me.accountId, targetId: them.accountId, ...(n > 0 ? { matchId: mid } : {}), reason: m.why,
+                text: n > 0 ? `${kind}, fight ${n}` : `${kind}, room`, dedupeKey: `${mid}:p:${me.accountId}:${them.accountId}`,
+            });
+            await this.save();
+            queued = true;
+            ack(true);
+        });
+        if (queued) await this.armAlarm();
     }
     // (part espect12) Is this hello one the leader banned? The account, or this copy's pc, or its connection.
     async isBanned(account, att) {
