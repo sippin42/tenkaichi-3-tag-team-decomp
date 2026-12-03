@@ -947,9 +947,11 @@ static const char *look_json(void) {
         }
     }
     if (c < 0) {
+        fprintf(stderr, "bt3: relay4: the hello carries no favourite\n");
         return "";
     }
     SDL_snprintf(j, sizeof(j), ",\"look\":{\"c\":%d,\"cos\":%d,\"dmg\":%s}", c, cos, dmg ? "true" : "false");
+    fprintf(stderr, "bt3: relay4: the hello carries this player's favourite: character %d, costume %d%s\n", c, cos + 1, dmg ? " battle-damaged" : "");
     return j;
 }
 
