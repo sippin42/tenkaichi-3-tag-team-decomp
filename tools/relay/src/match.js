@@ -860,6 +860,7 @@ export class Match {
             nicks: this.slotsIn().map((k) => s.players[k]?.nick ?? null), next: s.feedNext ?? 0 };
         // (fixb13) the players' favourites as in their "start" (the select's cursors start on them: the spectator computes the same)
         if (s.players[to]?.caps?.includes(CAPS.LOOKS)) out.looks = this.looksList();
+        if (Number.isSafeInteger(s.seed)) out.seed = s.seed; // (fixb13b) the players' seed: the spectator computes the same draws
         return out;
     }
     // (fixb13) every playing slot's favourite from its hello: [{slot, c, cos, dmg}] (none = left out); once the session
@@ -995,6 +996,7 @@ export class Match {
                     s.tags = tags; // (C-T) frozen for the session: every fight's tagsVersion and every start/session message
                     s.looks = null;
                     s.looks = this.looksList(); // (fixb13) frozen too: a reconnection's or a spectator's copy gets the same list
+                    s.seed = (randomBytes(4).reduce((a, x) => a * 256 + x, 0)) || 1; // (fixb13b) a new random seed (1..2^32-1) for each session: the game's "Random"
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
                     for (const [x, y] of this.pairs()) s.links[linkKey(x, y)] = this.planLink(x, y);
@@ -1057,6 +1059,9 @@ export class Match {
         // slot's saved favourite as its hello said it (character, costume, battle-damaged), the same list to every copy (the
         // select's cursors are the game's state: all 4 start them from this); only to a copy that declared it reads them
         if (s.players[me]?.caps?.includes(CAPS.LOOKS)) out.looks = this.looksList();
+        // (fixb13b) the session's seed: every copy seeds the game's generators with it when the session starts (a new one per
+        // session; before, every session of 4 began from the same boot state and drew the same "Random" map / character)
+        if (Number.isSafeInteger(s.seed)) out.seed = s.seed;
         if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0 }; // (part espect12) this copy sends the spectators' feed
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;

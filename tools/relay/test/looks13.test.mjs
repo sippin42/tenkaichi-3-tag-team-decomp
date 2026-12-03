@@ -34,4 +34,20 @@ test("fixb13: start.looks lists every slot's favourite from its hello, only to t
     const w2 = await h.connect();
     await h.msg(w2, { t: "hello", p: 1, resume: rejoin, game: { version: "0.1.0", fp: "ab".repeat(16) }, caps: ["cosmetics", "looks"], look: { c: 5, cos: 2, dmg: false } });
     assert.deepEqual(w2.last("welcome").session.looks, want);
+    // (fixb13b) the session's seed: the same number to the 4 copies (with or without caps looks) and to a reconnection
+    const seed = ws[0].last("start").seed;
+    assert.ok(Number.isSafeInteger(seed) && seed >= 1 && seed <= 0xFFFFFFFF);
+    for (let i = 1; i < 4; i++) assert.equal(ws[i].last("start").seed, seed);
+    assert.equal(w2.last("welcome").session.seed, seed);
+});
+
+test("fixb13b: each session gets its own seed (20 sessions: not all the same)", async () => {
+    const seen = new Set();
+    for (let n = 0; n < 20; n++) {
+        const h = setup();
+        const ws = await h.four();
+        seen.add(ws[0].last("start").seed);
+        assert.equal(ws[3].last("start").seed, ws[0].last("start").seed);
+    }
+    assert.ok(seen.size >= 19, `${seen.size} different seeds of 20`);
 });

@@ -213,6 +213,10 @@ falta: duran toda la sesión (4 h + 10 min).
   no figura). La misma lista a las 4 copias, congelada al empezar la sesión (va igual en `welcome.session` y, para un
   espectador con la capacidad, en `feedStart`): el selector arranca el cursor de cada jugador en su favorito y, al elegirlo,
   en su traje y versión dañada (los cursores son estado del juego: todas las copias parten de los mismos datos).
+- `seed` (parte fixb13b, a todas las copias; también en `welcome.session` y en `feedStart`): número entero 1..2^32-1, nuevo
+  en cada sesión (cada `start`, también después de volver a la sala). El juego siembra con él sus generadores al arrancar
+  la sesión (el "Aleatorio" de mapa, personaje y música; antes toda sesión de 4 sacaba lo mismo). Sin `seed` (un Worker
+  viejo) el juego usa un hash del `sessionId`.
 
 ## 5. Reglas que aplica el servidor
 
