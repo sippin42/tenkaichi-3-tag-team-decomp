@@ -665,6 +665,7 @@ typedef struct Slot {
 typedef struct Batch {
     int rec, nb;          /* node record, strip in that record */
     size_t tex0;          /* file offset of TEX0_1's low word (the high one follows) */
+    size_t tex0b;         /* (part skincel13) the same for TEX0_2: the shading pass (its CLUT = the material's shading ramp) */
     int slot;             /* the slot its TEX0_1 points at, -1 none */
     int nv;
     size_t *st;           /* file offset of each vertex's s (t follows) */
@@ -795,6 +796,7 @@ static int walk_mesh(Model *m, int rec, size_t a, size_t z) {
                 b->rec = rec;
                 b->nb = nb++;
                 b->tex0 = SOFF(i + 4 + 16);
+                b->tex0b = SOFF(i + 4 + 32);
                 b->slot = -1;
             } else if (cmd == 0x6C && m->nb > 0 && (imm & 0x3FF) != 0 && nn % 3 == 0 && m->b[m->nb - 1].rec == rec) {
                 Batch *b = &m->b[m->nb - 1];
@@ -1857,6 +1859,383 @@ static int from_gltf(Gltf *g, Model *m, uint8_t *out, J *mapj) {
     return 1;
 }
 
+/* ===================================================================================== the style (part skincel13) */
+/* The "anime / cel" style (tagteam_pc_port/PARTE_reconskins13.md, F2.6): the game draws each material, then SUBTRACTS
+   its shading ramp (ALPHA_2 = Cd - Cs; the ramp = the 256-colour CLUT of the second pass, TEX0_2) chosen by the light.
+   A style rebuilds, from the skin's own colours, the ramps of the texture entry 0x0C (16x16 32-bit textures without a
+   palette; the entry's other bytes stay) and, optionally, the material's glow byte (+0x2D of its record, the alpha the
+   object glow reads) and a brighter base. Only image data and table bytes change: what plat_skin.c's check allows.
+   Rules from the BT4 ISO measurements, tuned to the owner's captures (variant D of the in-game test):
+     cel_dueno: indices 0..31 deep shadow (value x0.50, saturation +0.22, hue -14 / +12 deg), 32..127 shadow (x0.62,
+                +0.15, -10 / +8 deg), 128..255 no shading; cel: 0..47 / 48..159 / 160..255 with x0.55 / x0.72.
+     warm hues (< 70 or > 300 deg) go towards red, cool ones (150..300) towards violet, the rest +6 deg; whites and greys
+     (saturation < 0.12) go to a blue grey (215 deg, saturation 0.18 / 0.26). The ramp holds base - shadow.
+   A ramp that is all zero on the disc (an unshaded material) stays zero; a ramp that is already "cel" on the disc (at
+   least 60 % of the light range unshaded and at most 2 tones: the Super Saiyan forms) is left as it is unless forced.
+   Default "disco": nothing changes (the bytes and the sha256 of every skin made before stay the same). */
+typedef struct Style {
+    int shade;   /* 0 disco, 1 cel, 2 cel_dueno */
+    int glow;    /* -1 none, else the byte for materials whose disc value is 0 */
+    int bright;  /* 0..10: % added to the value of the base colours */
+    int forceCel;
+} Style;
+
+static void rgb2hsv(const uint8_t c[3], double *h, double *s, double *v) {
+    double r = c[0] / 255.0, g = c[1] / 255.0, b = c[2] / 255.0, mx = r > g ? (r > b ? r : b) : (g > b ? g : b),
+           mn = r < g ? (r < b ? r : b) : (g < b ? g : b), d = mx - mn;
+    *v = mx;
+    *s = mx > 0 ? d / mx : 0;
+    if (d <= 0) {
+        *h = 0;
+    } else if (mx == r) {
+        double x = (g - b) / d;
+        *h = (x < 0 ? x + 6.0 : x) / 6.0;
+    } else if (mx == g) {
+        *h = ((b - r) / d + 2.0) / 6.0;
+    } else {
+        *h = ((r - g) / d + 4.0) / 6.0;
+    }
+    if (*h < 0) {
+        *h += 1.0;
+    }
+}
+static int cl255(double x) {
+    int v = x <= 0 ? 0 : (int)(x * 255.0 + 0.5); /* (no libm calls here: plain arithmetic only) */
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+static void hsv2rgb(double h, double s, double v, uint8_t out[3]) {
+    double f, p, q, t, r, g, b;
+    int i;
+    h -= (int)h;
+    if (h < 0) {
+        h += 1.0;
+    }
+    i = (int)(h * 6.0);
+    f = h * 6.0 - i;
+    p = v * (1 - s);
+    q = v * (1 - s * f);
+    t = v * (1 - s * (1 - f));
+    switch (i % 6) {
+    case 0: r = v, g = t, b = p; break;
+    case 1: r = q, g = v, b = p; break;
+    case 2: r = p, g = v, b = t; break;
+    case 3: r = p, g = q, b = v; break;
+    case 4: r = t, g = p, b = v; break;
+    default: r = v, g = p, b = q; break;
+    }
+    out[0] = (uint8_t)cl255(r);
+    out[1] = (uint8_t)cl255(g);
+    out[2] = (uint8_t)cl255(b);
+}
+static void style_shadow(const uint8_t C[3], int deep, int dueno, uint8_t S[3]) {
+    double h, s, v, deg, h2, s2;
+    rgb2hsv(C, &h, &s, &v);
+    if (s < 0.12) {
+        h2 = 215.0 / 360.0;
+        s2 = 0.18 + (deep ? 0.08 : 0);
+    } else {
+        deg = h * 360.0;
+        if (deg < 70 || deg > 300) {
+            deg -= deep ? 14 : 10;
+            if (deg < 0) {
+                deg += 360.0;
+            }
+        } else if (deg > 150) {
+            deg += deep ? 12 : 8;
+        } else {
+            deg += 6;
+        }
+        h2 = deg / 360.0;
+        s2 = s + (deep ? 0.22 : 0.15);
+        if (s2 > 1) {
+            s2 = 1;
+        }
+    }
+    hsv2rgb(h2, s2, v * (dueno ? (deep ? 0.50 : 0.62) : (deep ? 0.55 : 0.72)), S);
+}
+static int ramp_pos(int e) { return (e & 0xE7) | ((e & 8) << 1) | ((e & 16) >> 1); } /* the GS order of a 256-colour CLUT */
+
+/* Applies the style to `out` (a model file the layout of m, the disc's). Returns 0 on a file it cannot read (then nothing
+   is changed). */
+static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style *st) {
+    size_t o, len, eo, i;
+    uint32_t cnt;
+    int ramps = 0, kept0 = 0, keptCel = 0, glows = 0, brights = 0, r, k;
+    struct {
+        int ok;
+        size_t img, rec;
+        uint32_t tOfs;
+        int slot;     /* the material that sets it */
+        long area;
+        int cel, zero;
+    } rp[SLOTS_MAX];
+    int nr = 0, slotRamp[SLOTS_MAX];
+    long votes[SLOTS_MAX][SLOTS_MAX];
+    Model mo;
+
+    if (st->shade == 0 && st->glow < 0 && st->bright == 0) {
+        return 1;
+    }
+    if (!ent(out, n, 0xC, &o, &len) || len < 16) {
+        return 0;
+    }
+    cnt = rd32(out + o);
+    eo = (size_t)rd32(out + o + 4) * 4;
+    if (cnt < 1 || cnt > SLOTS_MAX || eo + (size_t)cnt * 0x40 > len) {
+        return 0;
+    }
+    /* the ramps: records with pixels, no palette, a 16 x 16 upload of 1024 bytes */
+    for (i = 0; i < cnt; i++) {
+        const uint8_t *rec = out + o + eo + i * 0x40;
+        size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+        uint64_t trx;
+        if (po == 0 || rd32(rec + 4) != 0 || po + ps > len || !packet_image(out, o + po, o + po + ps, &trx, &img, &imgN) || imgN != 1024 ||
+            (trx & 0xFFF) != 16 || ((trx >> 32) & 0xFFF) != 16) {
+            continue;
+        }
+        memset(&rp[nr], 0, sizeof(rp[nr]));
+        rp[nr].ok = 1;
+        rp[nr].img = img;
+        rp[nr].rec = o + eo + i * 0x40;
+        rp[nr].tOfs = rd32(rec + 0x20);
+        rp[nr].slot = -1;
+        {   /* on the disc: all zero, or already cel (>= 60 % unshaded at the lit end and <= 2 tones) */
+            int e, lit = 0, tones = 0, nz = 0, zero = 1;
+            uint32_t seen[256];
+            for (e = 255; e >= 0; e--) {
+                uint32_t c = rd32(disc + img + (size_t)ramp_pos(e) * 4) & 0xFFFFFF;
+                if (c != 0) {
+                    zero = 0;
+                }
+                if (c == 0 && nz == 0) {
+                    lit++;
+                } else if (c != 0) {
+                    int t;
+                    nz = 1;
+                    for (t = 0; t < tones && seen[t] != c; t++) {
+                    }
+                    if (t == tones) {
+                        seen[tones++] = c;
+                    }
+                }
+            }
+            rp[nr].zero = zero;
+            rp[nr].cel = !zero && lit >= 154 && tones <= 2;
+        }
+        nr++;
+    }
+    /* which ramp each material uses (TEX0_2's CLUT = the ramp's block offset; the most batches win) */
+    if (!model_read(&mo, out, n)) {
+        return 0;
+    }
+    memset(votes, 0, sizeof(votes));
+    for (i = 0; i < (size_t)mo.nb; i++) {
+        const Batch *b = &mo.b[i];
+        uint32_t hi = rd32(out + b->tex0b + 4), reg = rd32(out + b->tex0b + 8) & 0xFF, cbp2 = (hi >> 5) & 0x3FFF;
+        if (b->slot < 0 || reg != 7) {
+            continue;
+        }
+        for (r = 0; r < nr; r++) {
+            if (rp[r].tOfs == cbp2) {
+                votes[b->slot][r]++;
+                break;
+            }
+        }
+    }
+    for (k = 0; k < mo.nslot; k++) {
+        long best = 0;
+        slotRamp[k] = -1;
+        for (r = 0; r < nr; r++) {
+            if (votes[k][r] > best) {
+                best = votes[k][r];
+                slotRamp[k] = r;
+            }
+        }
+        if (slotRamp[k] >= 0 && mo.slot[k].ok) {
+            long area = (long)mo.slot[k].tw * mo.slot[k].th;
+            if (rp[slotRamp[k]].slot < 0 || area > rp[slotRamp[k]].area) {
+                rp[slotRamp[k]].slot = k;
+                rp[slotRamp[k]].area = area;
+            }
+        }
+    }
+    /* brighter base colours (the materials' 16 colours, value + bright %) */
+    if (st->bright > 0) {
+        for (k = 0; k < mo.nslot; k++) {
+            int c;
+            if (slotRamp[k] < 0 || !mo.slot[k].ok) {
+                continue;
+            }
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + mo.slot[k].pal + c * 4;
+                int j;
+                for (j = 0; j < 3; j++) {
+                    int v = (int)(p[j] * (1.0 + st->bright / 100.0) + 0.5);
+                    p[j] = (uint8_t)(v > 255 ? 255 : v);
+                }
+            }
+            brights++;
+        }
+    }
+    /* the ramps */
+    if (st->shade > 0) {
+        for (r = 0; r < nr; r++) {
+            uint8_t C[3], S1[3], S2[3], d1[3], d2[3];
+            const uint8_t *ix;
+            long count[16];
+            int best = -1, e, j, sl = rp[r].slot;
+            size_t t, tn;
+            if (rp[r].zero) {
+                kept0++;
+                continue;
+            }
+            if (rp[r].cel && !st->forceCel) {
+                keptCel++;
+                say("  rampa %d: ya es de estilo cel en el disco (forma Super Saiyan o similar): se deja como esta\n", r);
+                continue;
+            }
+            if (sl < 0 || (ix = slot_idx(&mo, sl)) == NULL) {
+                WARN("la rampa %d no la usa ningun material legible: se deja como esta\n", r);
+                continue;
+            }
+            memset(count, 0, sizeof(count));
+            tn = (size_t)mo.slot[sl].tw * (size_t)mo.slot[sl].th;
+            for (t = 0; t < tn; t++) {
+                count[ix[t] & 15]++;
+            }
+            for (t = 0; t < tn; t++) { /* the most used colour; a tie goes to the one that appears first */
+                int c = ix[t] & 15;
+                if (best < 0 || count[c] > count[best]) {
+                    best = c;
+                }
+            }
+            memcpy(C, out + mo.slot[sl].pal + best * 4, 3);
+            style_shadow(C, 0, st->shade == 2, S1);
+            style_shadow(C, 1, st->shade == 2, S2);
+            for (j = 0; j < 3; j++) {
+                d1[j] = (uint8_t)(C[j] > S1[j] ? C[j] - S1[j] : 0);
+                d2[j] = (uint8_t)(C[j] > S2[j] ? C[j] - S2[j] : 0);
+            }
+            for (e = 0; e < 256; e++) {
+                int deepEnd = st->shade == 2 ? 32 : 48, litFrom = st->shade == 2 ? 128 : 160;
+                const uint8_t *dd = e < deepEnd ? d2 : e < litFrom ? d1 : NULL;
+                uint8_t *p = out + rp[r].img + (size_t)ramp_pos(e) * 4;
+                p[0] = dd ? dd[0] : 0;
+                p[1] = dd ? dd[1] : 0;
+                p[2] = dd ? dd[2] : 0;
+                p[3] = 0x80;
+            }
+            say("  rampa %d: color base #%02x%02x%02x (material %d) -> sombra #%02x%02x%02x, profunda #%02x%02x%02x\n", r, C[0], C[1], C[2], sl, S1[0],
+                S1[1], S1[2], S2[0], S2[1], S2[2]);
+            for (k = 0; k < mo.nslot; k++) { /* a ramp shared by very different colours: the same subtraction for all */
+                if (k != sl && slotRamp[k] == r && mo.slot[k].ok) {
+                    const uint8_t *ik = slot_idx(&mo, k);
+                    long ck[16];
+                    int bk = -1;
+                    double h1, s1, v1, h2, s2, v2, dh;
+                    if (ik == NULL) {
+                        continue;
+                    }
+                    memset(ck, 0, sizeof(ck));
+                    tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                    for (t = 0; t < tn; t++) {
+                        ck[ik[t] & 15]++;
+                    }
+                    for (t = 0; t < tn; t++) {
+                        int c = ik[t] & 15;
+                        if (bk < 0 || ck[c] > ck[bk]) {
+                            bk = c;
+                        }
+                    }
+                    rgb2hsv(C, &h1, &s1, &v1);
+                    rgb2hsv(out + mo.slot[k].pal + bk * 4, &h2, &s2, &v2);
+                    dh = (h1 > h2 ? h1 - h2 : h2 - h1) * 360.0;
+                    if (dh > 180) {
+                        dh = 360 - dh;
+                    }
+                    if (s1 > 0.15 && s2 > 0.15 && dh > 40) {
+                        WARN("la rampa %d tambien la usa el material %d, de otro color (%.0f grados de diferencia): recibe la misma sombra\n", r, k, dh);
+                    }
+                }
+            }
+            ramps++;
+        }
+    }
+    /* the glow byte of the materials that got a new ramp (or, with no shading change, of every shaded material) */
+    if (st->glow >= 0) {
+        for (k = 0; k < mo.nslot; k++) {
+            uint8_t *g = out + o + eo + (size_t)k * 0x40 + 0x2D;
+            int rr = slotRamp[k];
+            if (rr < 0 || !mo.slot[k].ok || rp[rr].zero || (rp[rr].cel && !st->forceCel) || disc[o + eo + (size_t)k * 0x40 + 0x2D] != 0) {
+                continue;
+            }
+            *g = (uint8_t)st->glow;
+            glows++;
+        }
+    }
+    say("ESTILO: sombra %s, brillo %s, base %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas\n",
+        st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, ramps, kept0, keptCel, glows, brights);
+    model_free(&mo);
+    return 1;
+}
+
+/* The style asked: BT3_SKIN_STYLE=disco|cel|cel_dueno, BT3_SKIN_GLOW=no|si|<0..127>, BT3_SKIN_BRIGHTEN=<0..10>,
+   BT3_SKIN_STYLE_SSJ=1 (also the forms already cel); or the "estilo" object of the modder's map ({"sombra", "brillo",
+   "aclarar", "ssj"}); the variables win. Default: disco, no glow, +0 % (nothing changes). Brillo "si" = 0x30. */
+static int style_read(J *mapj, Style *st) {
+    J *es = jget(mapj, "estilo");
+    const char *s = jtxt(jget(es, "sombra")), *g = NULL, *e;
+    char gb[16];
+    memset(st, 0, sizeof(*st));
+    st->glow = -1;
+    if ((e = getenv("BT3_SKIN_STYLE")) != NULL && e[0]) {
+        s = e;
+    }
+    if (s != NULL) {
+        if (strcmp(s, "cel_dueno") == 0) {
+            st->shade = 2;
+        } else if (strcmp(s, "cel") == 0) {
+            st->shade = 1;
+        } else if (strcmp(s, "disco") != 0) {
+            return fail("estilo de sombra desconocido '%s' (disco, cel o cel_dueno)", s);
+        }
+    }
+    if (jget(es, "brillo") != NULL) {
+        J *b = jget(es, "brillo");
+        if (b->t == 2) {
+            snprintf(gb, sizeof(gb), "%d", (int)b->num);
+            g = gb;
+        } else if (b->t == 1) {
+            g = b->num != 0 ? "si" : "no";
+        } else {
+            g = jtxt(b);
+        }
+    }
+    if ((e = getenv("BT3_SKIN_GLOW")) != NULL && e[0]) {
+        g = e;
+    }
+    if (g != NULL && strcmp(g, "no") != 0) {
+        char *end;
+        long v = strcmp(g, "si") == 0 ? 0x30 : strtol(g, &end, 0);
+        if (strcmp(g, "si") != 0 && (*end != 0 || v < 0 || v > 127)) {
+            return fail("brillo '%s' fuera de rango (no, si o 0..127)", g);
+        }
+        st->glow = (int)v;
+    }
+    st->bright = jint(jget(es, "aclarar"), 0);
+    if ((e = getenv("BT3_SKIN_BRIGHTEN")) != NULL && e[0]) {
+        st->bright = atoi(e);
+    }
+    if (st->bright < 0 || st->bright > 10) {
+        return fail("aclarar %d%% fuera de rango (0..10)", st->bright);
+    }
+    st->forceCel = jint(jget(es, "ssj"), 0) != 0;
+    if ((e = getenv("BT3_SKIN_STYLE_SSJ")) != NULL && e[0]) {
+        st->forceCel = atoi(e) != 0;
+    }
+    return 1;
+}
+
 /* ============================================================================================================== main */
 static void sha_hex(const uint8_t *d, size_t n, char out[65]) {
     uint8_t h[32];
@@ -2023,6 +2402,16 @@ int Port_Skin_ToolRun(const char *in, const char *outPath, const char *repPath, 
         }
         check_geometry(&g, &mapj);
         if (!from_gltf(&g, &m, out, &mapj)) {
+            goto done;
+        }
+    }
+    { /* (part skincel13) the style: shading ramps, glow, brighter base; "disco" (the default) changes nothing */
+        Style st;
+        if (!style_read(&mapj, &st)) {
+            goto done;
+        }
+        if ((st.shade || st.glow >= 0 || st.bright) && !style_apply(disc, out, discN, &st)) {
+            fail("el modelo no se puede leer para aplicar el estilo");
             goto done;
         }
     }
