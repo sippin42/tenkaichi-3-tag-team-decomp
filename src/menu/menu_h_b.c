@@ -3186,7 +3186,9 @@ static u32 sV4GResMine V4_HOST;
 static s32 sV4GResOwn V4_HOST;
 static u32 sV4GResGame V4_HOST;
 
+extern s32 gPortInView2; /* (part fixa13) src/sys/heap.c: the game heap is not View 2's (said when touched) */
 static void V4_GameIn(s32 learn) {
+    gPortInView2++;
     Port_GameOwnIn(learn);
     if (gCommonRes != NULL) {
         u32 *res = (u32 *)((u8 *)gCommonRes + 0x24);
@@ -3207,6 +3209,7 @@ static void V4_GameOut(s32 learn, const char *what) {
         }
     }
     Port_GameOwnOut(learn, what);
+    gPortInView2--;
 }
 
 static void V4_GameForget(void) {
@@ -3233,9 +3236,11 @@ static void V4_LeftOver(s32 trace) {
     Port_View4SelEnd(trace);
 }
 
+extern void Port_View2Say(const char *what, s32 heapFree, u32 heapLargest); /* (part fixa13) port/src/plat_mem.c */
 s32 Port_View4SelBegin(s32 me, s32 trace) {
     s32 r;
     extern void Port_GameOwnDump(void); /* (part 233, testing: BT3_TRACE_V2BEGIN) */
+    Port_View2Say(sV4Sel ? "a viewer starts (one still up)" : "a viewer starts", Heap_GetFreeSize(), Heap_GetLargestFree());
     V4_LeftOver(trace); /* (part fix11) */
     Port_GameOwnDump();
     V4_GameForget(); /* (nothing of an earlier View 2) */
@@ -3261,6 +3266,7 @@ void Port_View4SelEnd(s32 trace) {
     }
     V4_GameOut(1, "end");
     V4_GameForget(); /* (View 2 is over: the game's values are in, its own are dropped) */
+    Port_View2Say("a viewer ended", Heap_GetFreeSize(), Heap_GetLargestFree());
 }
 
 void Port_View4SelFrame(f32 turn) {

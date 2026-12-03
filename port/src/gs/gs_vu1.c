@@ -67,6 +67,55 @@ void GsVu1_StateCopy(void *buf, int restore) {
 
 static unsigned sUnknown[2][128];
 static unsigned sStatRuns, sStatInstr, sStatKicks;
+/* (part fixa13) A frame's budget of interpreted VU1 instructions and kicks. The friends' freezes of 2026-12-02 (two logs, the
+   same picture): the render thread stuck for 10 s and more in this interpreter, in the character select, on a list that
+   held garbage (a display list block whose address was no memory, 2 of them, in one of the logs): a program fed garbage
+   loops, each turn kicking a packet, for minutes, and the game thread waits for that frame forever. Past the budget the
+   rest of the frame's programs are not run (that frame's 3D picture is incomplete; the next frame has its own budget) and
+   the log says it once per 100 such frames. A normal frame is far below it (the programs the GPU draws are not counted:
+   shader versions). Three limits, whichever comes first: instructions, kicks, and 1.5 s of this frame's interpreting (a
+   garbage packet's kick can cost much more than a real one). BT3_VU1_BUDGET=<millions> another instruction count (testing;
+   0 = no budget at all). */
+static unsigned sBudgetInstr = 40000000u, sBudgetKicks = 200000u, sBudgetUs = 1500000u, sBudgetSet, sOverFrames, sOverThis;
+static unsigned sFrameUs0, sFrameUsSet;
+extern unsigned Port_ViewUs(void); /* plat_mem.c: a clock in microseconds (differences only) */
+
+/* 1 when this frame's VU1 work is over its budget (said once per 100 such frames). */
+static int over_budget(void) {
+    unsigned now;
+    if (!sBudgetSet) {
+        const char *b = getenv("BT3_VU1_BUDGET");
+        sBudgetSet = 1;
+        if (b != NULL) {
+            unsigned m = (unsigned)strtoul(b, NULL, 10);
+            sBudgetInstr = m > 4000u ? 4000000000u : m * 1000000u;
+            sBudgetKicks = m == 0 ? 0 : sBudgetInstr / 200u;
+            sBudgetUs = m == 0 ? 0 : sBudgetUs;
+        }
+    }
+    if (sBudgetInstr == 0) {
+        return 0;
+    }
+    if (sOverThis) {
+        return 1;
+    }
+    now = Port_ViewUs();
+    if (!sFrameUsSet) {
+        sFrameUsSet = 1;
+        sFrameUs0 = now;
+    }
+    if (sStatInstr >= sBudgetInstr || sStatKicks >= sBudgetKicks || (sBudgetUs != 0 && now - sFrameUs0 >= sBudgetUs)) {
+        extern unsigned gPortVBlanks;
+        sOverThis = 1;
+        if (sOverFrames++ % 100 == 0) {
+            fprintf(stderr, "bt3: vu1: frame %u (blank %u): the programs ran %u instructions and %u kicks in %u ms, over the frame's budget: the "
+                            "rest of this frame's VU1 programs are left out (a list with garbage?) (%u such frames so far)\n",
+                    gGsFrame, gPortVBlanks, sStatInstr, sStatKicks, (now - sFrameUs0) / 1000u, sOverFrames);
+        }
+        return 1;
+    }
+    return 0;
+}
 static unsigned sProgSize;
 static unsigned sHle; /* program calls served by shader versions this frame */
 static struct { unsigned size, runs, instr, kicks; } sProg[16]; /* per loaded program, this frame */
@@ -216,6 +265,9 @@ static void kick(uint32_t addr) {
     uint8_t buf[0x4000];
     uint32_t a = (addr & 0x3FF) * 16, len = 0;
 
+    if (over_budget()) { /* (part fixa13) */
+        return;
+    }
     sStatKicks++;
     /* the packet may wrap around the end of VU memory; hand the GIF interpreter one tag at a time until EOP */
     for (;;) {
@@ -250,6 +302,9 @@ static void run(uint32_t start) {
 
     unsigned slot, before = sStatInstr, kbefore = sStatKicks;
 
+    if (over_budget()) {
+        return;
+    }
     vu.pc = start & 0x7FF;
     sStatRuns++;
     for (slot = 0; slot < 15 && sProg[slot].size != 0 && sProg[slot].size != sProgSize; slot++) {
@@ -263,6 +318,11 @@ static void run(uint32_t start) {
         int wacc = 0, lower = 1;
         uint32_t next = (vu.pc + 1) & 0x7FF;
 
+        if ((guard & 1023) == 1023 && over_budget()) { /* (part fixa13: the frame's budget) */
+            sProg[slot].instr += sStatInstr - before;
+            sProg[slot].kicks += sStatKicks - kbefore;
+            return; /* (the next call says it) */
+        }
         memcpy(&lo, &vu.micro[vu.pc * 8], 4);
         memcpy(&hi, &vu.micro[vu.pc * 8 + 4], 4);
         vu.cycle++;
@@ -802,6 +862,20 @@ void GsVu1_FrameEnd(void) {
                     sProg[k].instr, sStatInstr ? sProg[k].instr * 100 / sStatInstr : 0, sProg[k].kicks);
         }
     }
+    static int stats = -1;
+    if (stats < 0) {
+        stats = getenv("BT3_VU1_STATS") != NULL;
+    }
+    if (stats) { /* (part fixa13, testing: the most a frame used, to size the budget) */
+        static unsigned mostI, mostK;
+        if (sStatInstr > mostI || sStatKicks > mostK) {
+            mostI = sStatInstr > mostI ? sStatInstr : mostI;
+            mostK = sStatKicks > mostK ? sStatKicks : mostK;
+            fprintf(stderr, "bt3: vu1: frame %u: most so far: %u instructions, %u kicks in one frame\n", gGsFrame, mostI, mostK);
+        }
+    }
+    sOverThis = 0;
+    sFrameUsSet = 0;
     sStatRuns = sStatInstr = sStatKicks = 0;
     sHle = 0;
     memset(sProg, 0, sizeof(sProg));

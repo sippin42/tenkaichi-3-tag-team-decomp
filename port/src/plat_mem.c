@@ -946,6 +946,11 @@ unsigned Port_ViewAlloc(int size) {
     }
     if (p == NULL) {
         if ((size_t)(sViewArena + sViewSize - sViewNext) < total) {
+            static unsigned full;
+            if (full++ < 8 || full % 100 == 0) { /* (part fixa13) */
+                fprintf(stderr, "bt3: view region: full: %d bytes not given (%u KB used, %d blocks live, %d sizes kept)\n", size,
+                        (unsigned)((size_t)(sViewNext - sViewArena) >> 10), sViewLive, sViewSizes);
+            }
             return 0;
         }
         p = (uint64_t *)sViewNext;
@@ -974,6 +979,31 @@ unsigned Port_ViewAlloc(int size) {
     (void)size;
     return 0;
 #endif
+}
+
+/* (part fixa13) src/sys/heap.c: a block of the GAME heap taken / given back while the select's View 2 runs (stderr; the first
+   8, then every 100th). */
+int Port_ViewStats(unsigned *nowKB, unsigned *highKB);
+void Port_HeapView2Note(const char *what, int size, unsigned align, unsigned addr) {
+    extern unsigned gPortVBlanks;
+    static unsigned n;
+    unsigned now = 0, high = 0;
+    int live = Port_ViewStats(&now, &high);
+    n++;
+    if (n <= 8 || n % 100 == 0) {
+        fprintf(stderr, "bt3: view2: blank %u: %s the GAME heap: %d bytes (align %u) at %08x (%u so far; view region %u KB, most %u KB, %d blocks)\n",
+                gPortVBlanks, what, size, align, addr, n, now, high, live);
+    }
+}
+
+/* (part fixa13) One stderr line at each start / end of the select's View 2 (src/menu/menu_h_b.c): the view region and the
+   game heap then (a friend's log of a freeze in the select can say how full they were). */
+void Port_View2Say(const char *what, int heapFree, unsigned heapLargest) {
+    extern unsigned gPortVBlanks;
+    unsigned now = 0, high = 0;
+    int live = Port_ViewStats(&now, &high);
+    fprintf(stderr, "bt3: view2: blank %u: %s; view region %u KB in use (most %u KB, %d blocks); game heap free %d (largest %u)\n", gPortVBlanks, what,
+            now, high, live, heapFree, heapLargest);
 }
 
 /* 1 if `addr` was a block of that region (it is given back), else 0. */

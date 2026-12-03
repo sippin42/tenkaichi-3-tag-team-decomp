@@ -5484,8 +5484,20 @@ int Port_NetSpecSessionAsk(void) {
     return 1;
 }
 
+/* (part fixc13; the owner, 2026-12-03: "cuando vuelvo a la lobby en medio de la pelea se deja de escuchar los efectos de sonido
+   del menu online") The same as the spectator's (part espect12g, below): the sound effects' bank table and sound memory are
+   the program's, not the game's. A player's session that ends inside a fight (Back to the Lobby, a player gone, the leader's
+   "everybody to the room", removed, the end menu) left the fight's banks there and the menu's state that comes back does not
+   give its own again: the menu's cursor / confirm / back effects were looked up in the fight's banks and not played. Kept
+   when the player's session begins, put back when it ends (every end goes through Port_NetSessionEnd). Host memory only:
+   nothing of the game's state, nothing on the network. */
+static void *sMenuSeKept;
+extern size_t PortSe_SlotKeep(void **kept);
+extern void PortSe_SlotBack(void *kept);
+
 static void mesh_menu_begin(void) {
     int k;
+    PortSe_SlotKeep(&sMenuSeKept); /* (part fixc13) */
     for (k = 0; k < 7; k++) { /* (taken back when the session ends) */
         const char *v = (getenv)(kMenuEnv[k]); /* (the C library's: this file's getenv remembers its first answer, gs_internal.h) */
         sMenuEnvSet[k] = v != NULL;
@@ -5536,8 +5548,6 @@ static void mesh_menu_begin(void) {
    Kept when the spectator's session begins, put back when it ends.
    The spectator's only: nothing of a player's copy, nothing on the network. */
 static void *sSpecSeKept;
-extern size_t PortSe_SlotKeep(void **kept);
-extern void PortSe_SlotBack(void *kept);
 
 /* (part espect12b) The online menu's room asks for the spectator's session (role 5): as mesh_menu_begin, without the mesh. */
 static void mesh_spec_menu_begin(void) {
@@ -5780,7 +5790,9 @@ void Port_NetMenuTest(void) {
                     want |= fr[k] == 'H' ? 1u << k : 0u;
                 }
             }
-            if (v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == want && (v.ready & want & 0xEu) == (want & 0xEu)) {
+            /* (part fixc13) only the copy that created the lobby starts it: a joiner the leader moved to place 0 is not
+               the leader (it asked the start, refused with cfg_host_only, and the test lost that copy) */
+            if (on == 1 && v.phase == 2 && v.slot == 0 && !v.started && v.candsOk && v.mask == want && (v.ready & want & 0xEu) == (want & 0xEu)) {
                 if (lobby ? Relay4_MenuStartLobby(teams, want == 0xFu ? "HHHH" : fr, ru != NULL ? (unsigned)strtoul(ru, NULL, 16) : 0x2CFu,
                                                   lv != NULL ? atoi(lv) : 2)
                           : Relay4_MenuStart(teams)) {
@@ -5842,6 +5854,16 @@ void Port_NetSessionEnd(void) {
         }
     }
     sRivalRegion[0] = '\0';
+    {   /* (part fixa13; the owner, 2026-12-02: "nos tocó juntos en el equipo del lado rojo ... los accesorios se pusieron en ellos
+           en lugar de nosotros") The fight's skins / accessories table (port/src/plat_skin.c, its accessories in
+           bt3_accessory.c) is frozen at a fight's load and thawed at its unload. A session that ends INSIDE a fight or its end
+           menu (Back to the Lobby, the 30 s, a player gone) never unloads that fight: the game's state goes back to the menu's,
+           the table (host memory) stayed frozen, and the next session's fight loads saw it frozen and never asked again
+           (Port_Cosm_FightBegin did not run): the LAST session's skins and accessories, by fighter number, on whoever has those
+           numbers now (another team). Thawed here, as the fight's unload would. Host memory only. */
+        extern void Port_Skin_Thaw(void);
+        Port_Skin_Thaw();
+    }
     if (sMeshMenu && sMSpec) { /* (part espect12b) the spectator's: the room stays (its line to the meeting point too) */
         int k;
         if (sSpecSeKept != NULL) {
@@ -5873,6 +5895,13 @@ void Port_NetSessionEnd(void) {
     }
     if (sMeshMenu) { /* (part 297) the online menu's session of 4: closed at the meeting point, everything as before it */
         int k;
+        if (sMenuSeKept != NULL) { /* (part fixc13: the menu's sound effects, above mesh_menu_begin) */
+            extern void PortSe_SlotSay(const void *kept, const char *who);
+            PortSe_SlotSay(sMenuSeKept, "the player's session ends"); /* (testing: BT3_SND_VERBOSE) */
+            if ((getenv)("BT3_TEST_MENU_SE_OLD") == NULL) { /* (testing: the old way, to compare) */
+                PortSe_SlotBack(sMenuSeKept);
+            }
+        }
         Relay4_MenuSessionEnd(sMe >= 0 && sMe < MESH_MAX ? sMHave[sMe] : 0);
         sSock = -1; /* (the meeting point's socket: closed there) */
         sMode = 0;

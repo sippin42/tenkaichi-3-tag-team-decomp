@@ -286,6 +286,11 @@ void Port_HeapCheck(const char *where) {
    game's state, 64-byte aligned) instead of the heap, so the heap of a copy that shows View 2 stays the same as that of
    one that does not. Heap_Free gives such a block back to the region. 0 at every other moment (not the game's state). */
 s32 gPortHeapToView __attribute__((section(".porthst")));
+/* (part fixa13) > 0 while a call of the select's View 2 runs (src/menu/menu_h_b.c V4_GameIn .. V4_GameOut): a block of the
+   GAME heap taken or given back then is said (stderr; the first 8, then every 100th): View 2 must never touch the game's
+   heap (it is the game's state: a rollback puts it back under View 2's feet). */
+s32 gPortInView2 __attribute__((section(".porthst")));
+extern void Port_HeapView2Note(const char *what, int size, unsigned align, unsigned addr); /* port/src/plat_mem.c */
 #endif
 
 void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
@@ -296,6 +301,13 @@ void *Heap_Alloc(s32 size, u32 align, s32 fromTail, s32 heap) {
         if (a != 0) {
             return (void *)a;
         }
+    }
+    if (gPortHeapToView || gPortInView2 > 0) {
+        HeapBlock *b = Heap_AllocBlock(size, align, fromTail, heap);
+        Port_HeapView2Note(gPortHeapToView ? (align > 0x40 ? "taken from (alignment over 64)" : "taken from (the view region is full)")
+                                           : "taken from (outside the view region's window)",
+                           size, align, b != NULL ? (u32)b->data : 0);
+        return b != NULL ? (void *)b->data : NULL;
     }
 #endif
     HeapBlock *block = Heap_AllocBlock(size, align, fromTail, heap);
@@ -325,6 +337,9 @@ void Heap_Free(void *ptr) {
         }
         if (Port_ViewFree((u32)ptr)) { /* (part 215: a block of the view region, gPortHeapToView above) */
             return;
+        }
+        if (gPortHeapToView || gPortInView2 > 0) { /* (part fixa13) */
+            Port_HeapView2Note("a block given back to", 0, 0, (u32)ptr);
         }
     }
 #endif
