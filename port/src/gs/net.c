@@ -5497,9 +5497,7 @@ extern void PortSe_SlotBack(void *kept);
 
 static void mesh_menu_begin(void) {
     int k;
-    if ((getenv)("BT3_TEST_MENU_SE_OLD") == NULL) { /* (testing: the old way, to compare) */
-        PortSe_SlotKeep(&sMenuSeKept); /* (part fixc13) */
-    }
+    PortSe_SlotKeep(&sMenuSeKept); /* (part fixc13) */
     for (k = 0; k < 7; k++) { /* (taken back when the session ends) */
         const char *v = (getenv)(kMenuEnv[k]); /* (the C library's: this file's getenv remembers its first answer, gs_internal.h) */
         sMenuEnvSet[k] = v != NULL;
@@ -5895,8 +5893,12 @@ void Port_NetSessionEnd(void) {
     }
     if (sMeshMenu) { /* (part 297) the online menu's session of 4: closed at the meeting point, everything as before it */
         int k;
-        if (sMenuSeKept != NULL) {
-            PortSe_SlotBack(sMenuSeKept); /* (part fixc13: the menu's sound effects, above mesh_menu_begin) */
+        if (sMenuSeKept != NULL) { /* (part fixc13: the menu's sound effects, above mesh_menu_begin) */
+            extern void PortSe_SlotSay(const void *kept, const char *who);
+            PortSe_SlotSay(sMenuSeKept, "the player's session ends"); /* (testing: BT3_SND_VERBOSE) */
+            if ((getenv)("BT3_TEST_MENU_SE_OLD") == NULL) { /* (testing: the old way, to compare) */
+                PortSe_SlotBack(sMenuSeKept);
+            }
         }
         Relay4_MenuSessionEnd(sMe >= 0 && sMe < MESH_MAX ? sMHave[sMe] : 0);
         sSock = -1; /* (the meeting point's socket: closed there) */

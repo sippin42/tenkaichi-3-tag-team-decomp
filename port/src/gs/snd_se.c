@@ -628,6 +628,28 @@ size_t PortSe_SlotKeep(void **kept) {
     return added;
 }
 
+/* (part fixc13, testing: BT3_SND_VERBOSE) What putting `kept` back changes: each bank whose entry differs from the kept one
+   (set, the samples' place, its header / sequence tables, paused, volume) and whether the sound memory differs. A table
+   pointer that differs points, once the menu's state is back, into the menu's memory: that bank's effects are not found. */
+void PortSe_SlotSay(const void *kept, const char *who) {
+    const SeSlotKept *k = kept;
+    int i, n = 0;
+    if (k == NULL || getenv("BT3_SND_VERBOSE") == NULL) {
+        return;
+    }
+    for (i = 0; i < SE_BANKS; i++) {
+        const Bank *a = &k->banks[i], *b = &sBanks[i];
+        if (a->set != b->set || (a->set && (a->spu != b->spu || a->hd != b->hd || a->sq != b->sq || a->paused != b->paused || a->volume != b->volume))) {
+            fprintf(stderr, "se: %s: bank %d differs from the kept one: set %d/%d, samples at %06x/%06x, header %p/%p, sequences %p/%p, paused %d/%d, volume %.2f/%.2f (kept/now)\n",
+                    who, i, a->set, b->set, (unsigned)a->spu, (unsigned)b->spu, (const void *)a->hd, (const void *)b->hd, (const void *)a->sq,
+                    (const void *)b->sq, a->paused, b->paused, a->volume, b->volume);
+            n++;
+        }
+    }
+    fprintf(stderr, "se: %s: %d bank(s) differ from the kept ones; the sound memory %s\n", who, n,
+            XXH3_64bits(sSpu, SPU_SIZE) != k->hash ? "differs" : "is the same");
+}
+
 void PortSe_SlotBack(void *kept) {
     SeSlotKept *k = kept;
     int i;
