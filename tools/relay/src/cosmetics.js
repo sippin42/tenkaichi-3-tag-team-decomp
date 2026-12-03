@@ -8,7 +8,7 @@
 
 import { isInt } from "./util.js";
 
-export const CAPS = Object.freeze({ COSMETICS: "cosmetics", ZENI: "zeni", MM: "mm", TAGS: "tags" }); // mm: part W1 (matchmaker); tags: part C-T (start.tags)
+export const CAPS = Object.freeze({ COSMETICS: "cosmetics", ZENI: "zeni", MM: "mm", TAGS: "tags", STREAK: "streak" }); // mm: part W1 (matchmaker); tags: part C-T (start.tags); streak: part rachajuego13 (start.streak, "streak")
 export const COSM_LIMITS = Object.freeze({
     MSG_MAX_BYTES: 32 * 1024,     // one "cosmetics" message; the game of today has 64 KB WebSocket buffers
     ITEMS_PER_SLOT: 64,           // everything one account wears on all its characters (forms included), at most
@@ -44,7 +44,7 @@ const bytes = (s) => new TextEncoder().encode(s).length;
 export function parseCaps(caps) {
     if (caps === undefined) return [];
     if (!Array.isArray(caps) || caps.length > 8 || !caps.every((c) => typeof c === "string" && c.length >= 1 && c.length <= 32)) return null;
-    return [...new Set(caps.filter((c) => c === CAPS.COSMETICS || c === CAPS.ZENI || c === CAPS.MM || c === CAPS.TAGS))];
+    return [...new Set(caps.filter((c) => c === CAPS.COSMETICS || c === CAPS.ZENI || c === CAPS.MM || c === CAPS.TAGS || c === CAPS.STREAK))];
 }
 
 // A download URL as the backend makes it: an R2 presigned https URL, or (local store mode) a path of the backend that

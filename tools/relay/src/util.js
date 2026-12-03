@@ -41,6 +41,21 @@ export function newSessionId() {
 
 export const VERSION_RE = /^[0-9A-Za-z._-]{1,32}$/;
 export const FP_RE = /^[0-9a-fA-F]{16,128}$/;
+// (part rachajuego13) game.build of a hello: the git commit the program was built from (7..40 hex, lower case), the
+// same on every platform. Optional: an older game sends none ("" here), and every "" is the same build (as before).
+export const BUILD_RE = /^[0-9a-f]{7,40}$/;
+export function buildOf(g) {
+    const b = String(g?.build ?? "").toLowerCase();
+    return BUILD_RE.test(b) ? b : "";
+}
+
+// (part rachajuego13) a win streak as the backend gives it (TAGTEAM_API.md section 12): {n: winStreak, m: winStreakMult
+// in hundredths (105 = x1.05; 100 = nothing shown)}, or null when the profile does not have it (an older backend).
+export function streakOf(p) {
+    if (!p || !Number.isInteger(p.winStreak) || p.winStreak < 0) return null;
+    const m = typeof p.winStreakMult === "number" && Number.isFinite(p.winStreakMult) ? Math.round(p.winStreakMult * 100) : 100;
+    return { n: Math.min(p.winStreak, 100000), m: Math.max(100, Math.min(m, 1000)) };
+}
 
 // "0.1.10" > "0.1.9"; non-numeric parts compare as text. Returns -1, 0, 1.
 export function cmpVersion(a, b) {

@@ -1080,3 +1080,35 @@ backend (no está; ver PARTE_reportes13.md).
 
 Pruebas: `test/reports.test.mjs`.
 
+## Racha de victorias y "solo el mismo build juega junto" (parte rachajuego13; el número de sección lo pone la integración 13)
+
+### `game.build` (Hub y Match)
+- El `hello` (Hub y sala) puede traer `game.build`: el commit de git del que salió el ejecutable (7..40 hex, minúsculas; el
+  juego lo graba al compilar: `BT3_COMMIT` → `PORT_COMMIT`, `gs/net_update.c Port_BuildCommit`). Es el mismo en Windows,
+  Linux y Mac. Opcional: un juego viejo no lo manda y vale `""`; todos los `""` son el mismo build (como antes).
+- **Sala por código**: además de `version` y `fp`, el `build` tiene que ser el del creador: si no, `error`
+  `build_mismatch` (y se cierra, como `version_mismatch`). Un juego sin `build` contra un creador con `build` también es
+  `build_mismatch` (en la práctica ya difiere la versión: `version_mismatch` va antes).
+- **Emparejador**: la cola es `modo | versión | huella | dev | build`: builds distintos nunca se juntan. Un grupo necesita
+  el mismo build (si no, `party_version`). La sala del emparejador guarda el build de la cola y rechaza otro
+  (`build_mismatch`, el pase no se gasta). El listado de colas del panel (admin) sigue agrupando sin el build.
+- `version_too_old` sigue saliendo del mínimo del panel (`minGameVersion` contra `game.version` = `0.<R/100>.<R%100>`,
+  `PORT_RELEASE`); el juego lo dice con "Tu versión está desactualizada".
+
+### La racha (TAGTEAM_API.md sección 12)
+- Hub `welcome`: `me.winStreak` y `me.winStreakMult` (del `mm/profile` que el Hub ya lee en el `hello`; sin campos si el
+  backend no los da) y `cfg.winStreak: {on, steps: [[from, mult en centésimos], ...]}` (de `GET /ingest/mm/config`, que el
+  Hub ya lee; ausente si el backend no tiene la tabla). Ningún pedido nuevo al backend.
+- El Hub pasa a la sala del emparejador la racha de cada lugar (`slots[].streak {n, m}`, del perfil de la búsqueda). En una
+  sala por código sale de la MISMA lectura de `mm/profile` por cuenta que ya se hacía para la letra de rango.
+- Una copia que declara `caps:["streak"]` recibe en `start` (y `session`) `streak: [[winStreak, mult en centésimos] | null, x4]`
+  por lugar de la sala 0..3 (100 = sin fuego; `null` = sin cuenta / no se sabe). Una copia sin el cap no recibe nada.
+- Revanchas: cuando `POST /ingest/match` responde con `players[].winStreakAfter` / `winStreakMult`, la sala actualiza y
+  manda una vez `{"t":"streak","n":<pelea>,"streak":[...]}` a las copias con el cap que siguen ahí. Regla del
+  multiplicador mostrado: `after = 0` → 100; `after = before + 1` → el aplicado; sin cambio → el que ya tenía. Una
+  respuesta `duplicate` (sin esos campos) no cambia nada.
+- Error de conexión del lado de un jugador (sin `leave`): las otras copias reportan su `leftAtFrame` → `/ingest/match` con
+  `leftAtFrame` y `exit:"disconnect"` (con el backend del emparejador); si la pelea queda sin resultado, la penalización
+  `abandon` de siempre. Las dos cortan la racha en el backend. Probado en `test/rachajuego13.test.mjs`.
+
+Pruebas: `test/rachajuego13.test.mjs`.

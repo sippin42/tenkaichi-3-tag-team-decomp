@@ -57,7 +57,25 @@ export function readConfig(j) {
     if (isObj(src.ranks) && ["C", "B", "A", "S"].every((k) => intIn(src.ranks[k], 0, 1_000_000)) &&
         src.ranks.C < src.ranks.B && src.ranks.B < src.ranks.A && src.ranks.A < src.ranks.S) c.ranks = { C: src.ranks.C, B: src.ranks.B, A: src.ranks.A, S: src.ranks.S };
     if (isObj(src.rules)) for (const k of Object.keys(c.rules)) if (typeof src.rules[k] === typeof c.rules[k]) c.rules[k] = src.rules[k];
+    c.winStreak = readWinStreak(j.winStreak ?? src.winStreak);
     return c;
+}
+
+// (part rachajuego13) the win streak table of GET /ingest/mm/config (TAGTEAM_API.md section 12): {on, steps: [[from, mult in
+// hundredths], ...]} (compact: it goes in the Hub's welcome for Ranked > Rules), or null when the backend has none (an older
+// one: the game then writes its fixed default table). The backend's own validation, repeated: 1..20 steps, from 2..1000
+// rising, mult 1.00..3.00 not falling.
+export function readWinStreak(w) {
+    if (!isObj(w) || typeof w.enabled !== "boolean" || !Array.isArray(w.steps) || w.steps.length > 20) return null;
+    const steps = [];
+    for (const x of w.steps) {
+        if (!isObj(x) || !intIn(x.from, 2, 1000) || typeof x.mult !== "number" || !Number.isFinite(x.mult)) return null;
+        const m = Math.round(x.mult * 100);
+        if (m < 100 || m > 300) return null;
+        if (steps.length && (x.from <= steps.at(-1)[0] || m < steps.at(-1)[1])) return null;
+        steps.push([x.from, m]);
+    }
+    return { on: w.enabled, steps };
 }
 
 // Allowed difference between the two teams after `waitS` seconds (Infinity = no limit).
