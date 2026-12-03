@@ -1012,6 +1012,9 @@ void CharRef_Term(void) {
    animation file 0x598 + id x 10 (BtlObj_BindTables: anims[i] = entry i + 1), byte-pair packed (Bpe_Decode); decoded
    into a buffer of the fighters' decode size (BOBJ_WORK_LAYER_SIZE) */
 #define V4_TAUNT 0x185
+/* (part skincel13, the shop's pictures) BT3_VIEW4_MOTION=<battle motion> plays that motion of the first animation file
+   instead of the taunt: 384 (0x180) the entrance / intro, 386 (0x182) the win pose; unset: the taunt, as before */
+static s32 sV4Motion V4_HOST = V4_TAUNT;
 /* the object's animation player (BobjObj.anim): 0xB40 in the console's object, 0xA0 further on in the port's (its
    draw state grew by two views, bobj_a.h); its fields: layer[0].data + 0, .length + 4, .id + 8, .cursor + 0xA,
    manual + 0x130, mode + 0x134, frame + 0x138, prevFrame + 0x13C, step + 0x140 */
@@ -1973,7 +1976,7 @@ static void V4_LoadTaunt(s32 chara) {
     }
     sV4.lanimBytes = (s32)Port_GameFileSize(id);
     if (sV4.lanimBytes <= 0 ||
-        Port_GameFileReadAt(id, (V4_TAUNT + 1) * 4, off, 8) != 8 || off[1] == off[0]) {
+        Port_GameFileReadAt(id, (sV4Motion + 1) * 4, off, 8) != 8 || off[1] == off[0]) {
         sV4.ltauntUs = Port_ViewUs() - t0;
         return;
     }
@@ -2003,7 +2006,7 @@ static void V4_LoadTaunt(s32 chara) {
 static void V4_PlayTaunt(u8 *o, u32 data) {
     *(u32 *)(o + V4_AP + 0x000) = data;                  /* anim.layer[0].data */
     *(f32 *)(o + V4_AP + 0x004) = (f32)((u16 *)data)[1]; /* .length = data->length */
-    *(u16 *)(o + V4_AP + 0x008) = V4_TAUNT;              /* .id */
+    *(u16 *)(o + V4_AP + 0x008) = (u16)sV4Motion;         /* .id */
     memset(o + V4_AP + 0x00A, 0, 0x98 - 0x0A);           /* .cursor[] */
     *(u32 *)(o + V4_AP + 0x134) = 1;                     /* anim.mode = BOBJ_PLAY_ONCE */
     *(f32 *)(o + V4_AP + 0x138) = 0.0f;                  /* anim.frame */
@@ -2546,6 +2549,7 @@ static void V4_Begin(s32 cycle) {
     sV4.me = V4_Env("BT3_VIEW4_ME", 0) & 3;
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
+    sV4Motion = V4_Env("BT3_VIEW4_MOTION", V4_TAUNT);
     sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
     sV4Sheet = V4_Env("BT3_VIEW4_SHEET", 0);
     sV4SheetEnd = 0;
