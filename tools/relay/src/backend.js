@@ -255,6 +255,35 @@ export async function mmConfigRaw(env, fetchFn, now = Date.now()) {
     return mmCfgCache.value;
 }
 
+// ---------- (part chat13) the chat's grave words: GET /tagteam/ingest/chat-filter (X-TagTeam-Key) ----------
+// -> {severe:["word", ...]} = the nick filter's effective "severe" words of every language (the defaults plus the owner's
+// changes in the panel; TAGTEAM_API.md section 10b). Per-isolate cache of 10 min; the last good copy is kept (up to 24 h)
+// while the backend is away; a failure is asked again 60 s later at the soonest (never once per line); the calls that
+// arrive while one is under way share it. Returns the word list (possibly empty) or null (never got one).
+export const CHAT_FILTER_TTL_MS = 10 * 60_000;
+export const CHAT_FILTER_STALE_MS = 24 * 3600_000;
+export const CHAT_FILTER_RETRY_MS = 60_000;
+export const CHAT_FILTER_TIMEOUT_MS = 5000;
+const chatFilterCache = { at: 0, value: null, failedAt: 0, pending: null };
+export function _resetChatFilterCache() { chatFilterCache.at = 0; chatFilterCache.value = null; chatFilterCache.failedAt = 0; chatFilterCache.pending = null; }
+export async function getChatFilter(env, fetchFn, now = Date.now()) {
+    const c = chatFilterCache;
+    const usable = c.value && now - c.at < CHAT_FILTER_STALE_MS ? c.value : null;
+    if (c.value && now - c.at < CHAT_FILTER_TTL_MS) return c.value;
+    if (c.failedAt && now - c.failedAt < CHAT_FILTER_RETRY_MS) return usable;
+    if (backendBase(env) === null) return null;
+    if (!c.pending) {
+        c.pending = (async () => {
+            const r = await call(env, fetchFn, "GET", "/tagteam/ingest/chat-filter", undefined, true, CHAT_FILTER_TIMEOUT_MS);
+            const w = r.status === 200 && Array.isArray(r.json?.severe) ? r.json.severe.filter((x) => typeof x === "string" && /^[a-z]{3,32}$/.test(x)).slice(0, 5000) : null;
+            if (w) { c.value = w; c.at = now; c.failedAt = 0; } else c.failedAt = now;
+        })().finally(() => { c.pending = null; });
+    }
+    await c.pending;
+    return c.value && now - c.at < CHAT_FILTER_STALE_MS ? c.value : null;
+}
+export function chatFilterVersion() { return chatFilterCache.at; } // (changes when a new list came: the compiled copy is redone)
+
 // ---------- part W1b: invitation to a group by nick (contract asked of B1: PROTOCOL.md section 11) ----------
 // POST /tagteam/ingest/friends/invite-check {fromAccountId, nick} -> 200
 //   {ok:true, accountId, nick, friends, blocked}   the nick is an account that can be invited by fromAccountId

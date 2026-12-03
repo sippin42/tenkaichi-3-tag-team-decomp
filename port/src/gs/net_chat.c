@@ -43,6 +43,7 @@ static unsigned sSeenAt;
 static uint64_t sSaidMs, sHeardMs;
 static int sSaid, sHeard;        /* (whether there was one: the clock may still read 0) */
 static volatile int sEnabled = -1, sMuted;
+static uint64_t sRoomSaid[5]; /* (part chat13) when the room's last lines were sent (0 none): see the end of the file */
 
 /* Copies `len` bytes of `in` into `out` (CHAT_TEXT + 1) as described above, without spaces at either end. Returns the
    length kept. */
@@ -109,6 +110,10 @@ static void keep(const char *text, int mine, const char *sender) { /* (under the
     SDL_strlcpy(l->sender, sender, sizeof(l->sender));
     l->atMs = SDL_GetTicks();
     l->mine = mine;
+    l->team = 0; /* (part chat13: a 2-copy match's line) */
+    l->from = -1;
+    l->notice = 0;
+    l->rival = 0;
     sCount++;
 }
 
@@ -125,6 +130,7 @@ void PortChat_Reset(void) {
     memset(sLines, 0, sizeof(sLines));
     memset(sOut, 0, sizeof(sOut));
     memset(sSeen, 0, sizeof(sSeen));
+    memset(sRoomSaid, 0, sizeof(sRoomSaid)); /* (part chat13) */
     SDL_UnlockSpinlock(&sLock);
 }
 
@@ -252,4 +258,201 @@ void PortChat_Heard(uint32_t seq, const char *text, int len) {
         keep(line, 0, name);
     }
     SDL_UnlockSpinlock(&sLock);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * (part chat13) The chat of a session's room: the lobby's room, the character select, the map vote, the fight and the
+ * end-of-fight menu of a session of 4 (TAREA_chat13.md). The lines go through the meeting point (gs/net_relay4.c,
+ * the Worker's PROTOCOL.md section 20), never through the game: nothing of it is the game's state. A line said here is
+ * sent there and kept when it comes back (the Worker sends it to everybody, the writer too, with the grave words as
+ * ***); this copy keeps the owner's caps too (1 line a second, 5 every 10 s) so that a line the Worker would drop is
+ * not even sent (each incoming message costs). Muted players (by nick, until the program ends) and, in a matchmaker's
+ * room with the rivals' switch off, the rivals' lines are not kept.
+ */
+extern int Relay4_ChatRoom(int *mm);                  /* gs/net_relay4.c */
+extern int Relay4_ChatSend(int team, const char *text);
+extern const char *MenuTranslation_Line(const char *original); /* gs/menu_translation.c */
+
+enum { ROOM_GAP_MS = 1000, ROOM_BURST = 5, ROOM_BURST_MS = 10000, MUTES = 32 };
+static char sMutes[MUTES][48];
+static volatile int sRivals = -1;
+
+static const char *tr(const char *en) {
+    const char *t = MenuTranslation_Line(en);
+    return t != NULL ? t : en;
+}
+
+int PortChat_Room(int *mm) {
+    int m = 0, r = Relay4_ChatRoom(&m);
+    if (mm != NULL) {
+        *mm = m;
+    }
+    return r;
+}
+
+static void keep_room(const char *text, const char *sender, int mine, int team, int from, int notice, int rival) {
+    PortChatLine *l;
+    SDL_LockSpinlock(&sLock);
+    l = &sLines[sCount % LINES];
+    SDL_strlcpy(l->text, text, sizeof(l->text));
+    SDL_strlcpy(l->sender, sender != NULL ? sender : "", sizeof(l->sender));
+    l->atMs = SDL_GetTicks();
+    l->mine = mine;
+    l->team = team;
+    l->from = from;
+    l->notice = notice;
+    l->rival = rival;
+    sCount++;
+    SDL_UnlockSpinlock(&sLock);
+}
+
+void PortChat_Notice(const char *text) {
+    keep_room(text, "", 0, 0, -1, 1, 0);
+}
+
+/* The room's line: the 2-copy cleaning (control characters out, whole UTF-8 characters) and at most CHAT_ROOM_CHARS
+   characters. */
+static int clean_room(const char *in, char *out) {
+    const unsigned char *s = (const unsigned char *)in;
+    int i = 0, n = 0, chars = 0, end;
+    while (s[i] == ' ') {
+        i++;
+    }
+    while (s[i] != 0 && chars < CHAT_ROOM_CHARS) {
+        unsigned c = s[i];
+        int k = c < 0x80 ? 1 : c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0, j, ok = k != 0;
+        for (j = 1; ok && j < k; j++) {
+            ok = (s[i + j] & 0xC0) == 0x80;
+        }
+        if (ok && k == 1) {
+            ok = c >= 0x20 && c != 0x7F;
+        } else if (ok && k == 2) {
+            ok = !(c == 0xC2 && s[i + 1] < 0xA0);
+        }
+        if (!ok) {
+            i++;
+            continue;
+        }
+        if (n + k > CHAT_ROOM_BYTES) {
+            break;
+        }
+        memcpy(out + n, s + i, (size_t)k);
+        n += k;
+        i += k;
+        chars++;
+    }
+    for (end = n; end > 0 && out[end - 1] == ' '; end--) {
+    }
+    out[end] = '\0';
+    return end;
+}
+
+int PortChat_RoomSay(int team, const char *text) {
+    char line[CHAT_ROOM_BYTES + 1];
+    uint64_t now = SDL_GetTicks();
+    int k, oldest = 0, used = 0;
+    if (text == NULL || !PortChat_Enabled() || PortChat_Room(NULL) != 2 || clean_room(text, line) == 0) {
+        return 0;
+    }
+    for (k = 0; k < ROOM_BURST; k++) {
+        if (sRoomSaid[k] != 0 && now - sRoomSaid[k] < ROOM_BURST_MS) {
+            used++;
+            if (now - sRoomSaid[k] < ROOM_GAP_MS) {
+                used = ROOM_BURST + 1;
+            }
+        }
+        if (sRoomSaid[k] < sRoomSaid[oldest]) {
+            oldest = k;
+        }
+    }
+    if (used >= ROOM_BURST) {
+        PortChat_Notice(tr("Slow down: wait a moment before the next line."));
+        return 0;
+    }
+    if (!Relay4_ChatSend(team, line)) {
+        PortChat_Notice(tr("The line could not be sent."));
+        return 0;
+    }
+    sRoomSaid[oldest] = now;
+    return 1;
+}
+
+void PortChat_RoomHeard(int from, const char *nick, int team, const char *text, int mine, int rival) {
+    char line[CHAT_ROOM_BYTES + 1];
+    if (!PortChat_Enabled() || text == NULL || clean_room(text, line) == 0) {
+        return;
+    }
+    if (!mine && nick != NULL && PortChat_NickMuted(nick)) {
+        return;
+    }
+    if (!mine && rival && !team && !PortChat_Rivals()) {
+        return;
+    }
+    keep_room(line, nick != NULL && nick[0] ? nick : "?", mine, team, from, 0, rival);
+}
+
+void PortChat_RoomNotice(const char *code, int retryMs) {
+    (void)retryMs;
+    if (!PortChat_Enabled() || code == NULL) {
+        return;
+    }
+    if (strcmp(code, "wait") == 0) {
+        PortChat_Notice(tr("Slow down: wait a moment before the next line."));
+    } else if (strcmp(code, "readonly") == 0) {
+        PortChat_Notice(tr("You can only read the chat here."));
+    } else if (strcmp(code, "no_team") == 0) {
+        PortChat_Notice(tr("The teams are not set yet: write to Everybody."));
+    } else {
+        PortChat_Notice(tr("The line could not be sent."));
+    }
+}
+
+int PortChat_NickMuted(const char *nick) {
+    int k, r = 0;
+    if (nick == NULL || nick[0] == '\0') {
+        return 0;
+    }
+    SDL_LockSpinlock(&sLock);
+    for (k = 0; k < MUTES && !r; k++) {
+        r = sMutes[k][0] != '\0' && SDL_strcasecmp(sMutes[k], nick) == 0;
+    }
+    SDL_UnlockSpinlock(&sLock);
+    return r;
+}
+
+void PortChat_NickMuteSet(const char *nick, int on) {
+    int k, free = -1;
+    if (nick == NULL || nick[0] == '\0') {
+        return;
+    }
+    SDL_LockSpinlock(&sLock);
+    for (k = 0; k < MUTES; k++) {
+        if (sMutes[k][0] != '\0' && SDL_strcasecmp(sMutes[k], nick) == 0) {
+            if (!on) {
+                sMutes[k][0] = '\0';
+            }
+            SDL_UnlockSpinlock(&sLock);
+            return;
+        }
+        if (sMutes[k][0] == '\0' && free < 0) {
+            free = k;
+        }
+    }
+    if (on) {
+        SDL_strlcpy(sMutes[free >= 0 ? free : MUTES - 1], nick, sizeof(sMutes[0]));
+    }
+    SDL_UnlockSpinlock(&sLock);
+}
+
+int PortChat_Rivals(void) {
+    if (sRivals < 0) {
+        sRivals = Port_Setting("chat_rivals", 1) != 0;
+    }
+    return sRivals;
+}
+
+void PortChat_RivalsSet(int on) {
+    sRivals = on != 0;
+    Port_SettingSave("chat_rivals", sRivals);
+    Port_SettingsWrite();
 }

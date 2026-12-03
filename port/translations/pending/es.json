@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 798,
+  "labels_count": 824,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4001,6 +4001,136 @@
       "original": "Visit us",
       "text": "Visitanos",
       "note": "the online menu's first page and the game's main menu: Square opens btleague.org/tagteam (part reportes13)"
+    },
+    "tbo/da87a081": {
+      "original": "Slow down: wait a moment before the next line.",
+      "text": "Más despacio: esperá un momento antes de la próxima línea.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/241939ab": {
+      "original": "The line could not be sent.",
+      "text": "No se pudo enviar la línea.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/400e0137": {
+      "original": "You can only read the chat here.",
+      "text": "Acá solo podés leer el chat.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/71fc81b8": {
+      "original": "The teams are not set yet: write to Everybody.",
+      "text": "Todavía no hay equipos: escribí a Todos.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/f99406a9": {
+      "original": "Rivals are off: only your partner reads you (Ctrl+R).",
+      "text": "Rivales apagados: solo te lee tu compañero (Ctrl+R).",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/cd84aceb": {
+      "original": "The chat is on.",
+      "text": "El chat está prendido.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/9d0eabe9": {
+      "original": "Rivals' lines: shown.",
+      "text": "Líneas de los rivales: visibles.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/c49510f6": {
+      "original": "Rivals' lines: hidden.",
+      "text": "Líneas de los rivales: ocultas.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/617bd29a": {
+      "original": "Muted: %s",
+      "text": "Silenciado: %s",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/ceca473e": {
+      "original": "Not muted any more: %s",
+      "text": "Ya no está silenciado: %s",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/8ef332e3": {
+      "original": "Pick a line with Up / Down first.",
+      "text": "Primero elegí una línea con Arriba / Abajo.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/16b28759": {
+      "original": "Partner",
+      "text": "Compañero",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/31a927c0": {
+      "original": "Everybody",
+      "text": "Todos",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/60c591e1": {
+      "original": "Read only",
+      "text": "Solo lectura",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/25a0f4ca": {
+      "original": "The chat is off. Ctrl+O turns it on.",
+      "text": "El chat está apagado. Ctrl+O lo prende.",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/970763f8": {
+      "original": "Esc: close",
+      "text": "Esc: cerrar",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/0cea0089": {
+      "original": "Enter: send",
+      "text": "Enter: enviar",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/d482db61": {
+      "original": "Tab: channel",
+      "text": "Tab: canal",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/d9f352dd": {
+      "original": "Up/Down: pick a line",
+      "text": "Arriba/Abajo: elegir línea",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/f42a625b": {
+      "original": "Ctrl+M: mute",
+      "text": "Ctrl+M: silenciar",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/1e7df368": {
+      "original": "Ctrl+M: unmute",
+      "text": "Ctrl+M: quitar silencio",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/d98f0e80": {
+      "original": "Ctrl+R: hide rivals",
+      "text": "Ctrl+R: ocultar rivales",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/e4eb1cff": {
+      "original": "Ctrl+R: show rivals",
+      "text": "Ctrl+R: mostrar rivales",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/766a0eeb": {
+      "original": "Ctrl+O: chat off",
+      "text": "Ctrl+O: apagar chat",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/a46180c7": {
+      "original": "Ctrl+O: chat on",
+      "text": "Ctrl+O: prender chat",
+      "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/ac9565c7": {
+      "original": "Wheel: scroll",
+      "text": "Rueda: desplazar",
+      "note": "the players' chat of an online room (part chat13b)"
     }
   }
 }
