@@ -5842,6 +5842,16 @@ void Port_NetSessionEnd(void) {
         }
     }
     sRivalRegion[0] = '\0';
+    {   /* (part fixa13; the owner, 2026-12-02: "nos tocó juntos en el equipo del lado rojo ... los accesorios se pusieron en ellos
+           en lugar de nosotros") The fight's skins / accessories table (port/src/plat_skin.c, its accessories in
+           bt3_accessory.c) is frozen at a fight's load and thawed at its unload. A session that ends INSIDE a fight or its end
+           menu (Back to the Lobby, the 30 s, a player gone) never unloads that fight: the game's state goes back to the menu's,
+           the table (host memory) stayed frozen, and the next session's fight loads saw it frozen and never asked again
+           (Port_Cosm_FightBegin did not run): the LAST session's skins and accessories, by fighter number, on whoever has those
+           numbers now (another team). Thawed here, as the fight's unload would. Host memory only. */
+        extern void Port_Skin_Thaw(void);
+        Port_Skin_Thaw();
+    }
     if (sMeshMenu && sMSpec) { /* (part espect12b) the spectator's: the room stays (its line to the meeting point too) */
         int k;
         if (sSpecSeKept != NULL) {

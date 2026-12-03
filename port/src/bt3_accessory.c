@@ -597,16 +597,35 @@ int Bt3Acc_MenuWear(int part, const void *data, long len) {
     return Bt3Acc_MenuWearOn(0, part, data, len);
 }
 
+/* (part fixa13; the owner, 2026-12-02 with friends: "yo y un amigo nos pusimos accesorios y skins ... nos tocó juntos en el
+   equipo del lado rojo ... los accesorios se pusieron en ellos en lugar de nosotros") The menu models' object ids were kept
+   after the online menu stopped saying them: the menu says them every frame it runs, and nothing took them back when the
+   menu handed over to a session of 4 (the menu is kept, the game starts again as the session). The select's View 2 of that
+   session (the same viewer module, its own objects numbered from 0 again) then drew this player's own accessories (menu
+   model 0) and his group partner's (menu model 1) on whichever of ITS four models had those ids: two other players.
+   Now a menu model's id counts only while the menu keeps saying it (said within the last quarter of a second, host clock):
+   the online menu says it every frame it runs; a session, its select and its fights never do. */
+#define ACC_MENU_FRESH_US 250000u
+PORT_HOST static unsigned sMObjUs[ACC_MENU_MODELS];
+
+static int acc_menu_id(int m) {
+    if (m < 0 || m >= ACC_MENU_MODELS || sMObjId[m] < 0 || Port_ViewUs() - sMObjUs[m] >= ACC_MENU_FRESH_US) {
+        return -1;
+    }
+    return sMObjId[m];
+}
+
 /* Menu model m's viewer object this frame (BtlObj.id), -1 none. */
 void Bt3Acc_MenuObjectOn(int m, int id) {
     if (m >= 0 && m < ACC_MENU_MODELS) {
         sMObjId[m] = id;
+        sMObjUs[m] = Port_ViewUs();
     }
 }
 
 /* The menu's own model this frame: the viewer object of this id (BtlObj.id), -1 none (nothing drawn on any model). */
 void Bt3Acc_MenuObject(int id) {
-    sMObjId[0] = id;
+    Bt3Acc_MenuObjectOn(0, id);
 }
 
 /* parts worn | parts drawn << 8 of menu model m's last drawing (a worn part not drawn: this character does not show it) */
@@ -771,7 +790,7 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
     int own = 0; /* (part T3) the fighter wears pieces of its own (the cosmetics manager's) */
     int menu = 0; /* (part G3) the online menu's own model */
     int mm = -1;  /* (part menus12, B) which menu model (0 own, 1 the group partner's) */
-    int menuAny = (sMObjId[0] >= 0 && (sMAny[0] || sMDirty[0])) || (sMObjId[1] >= 0 && (sMAny[1] || sMDirty[1]));
+    int menuAny = (acc_menu_id(0) >= 0 && (sMAny[0] || sMDirty[0])) || (acc_menu_id(1) >= 0 && (sMAny[1] || sMDirty[1])); /* (part fixa13: fresh ids only) */
     if (sMode < 0) {
         acc_init();
     }
@@ -797,7 +816,7 @@ void Bt3Acc_DrawFor(void GAME_PTR obj, void GAME_PTR view) {
         }
     }
     for (part = 0; part < ACC_MENU_MODELS && !own && !sAccFrozen; part++) { /* (part G3) the online menu's own model; (B) the partner's */
-        if (sMObjId[part] >= 0 && id == sMObjId[part] && (sMAny[part] || sMDirty[part])) {
+        if (acc_menu_id(part) >= 0 && id == acc_menu_id(part) && (sMAny[part] || sMDirty[part])) {
             mm = part;
         }
     }
