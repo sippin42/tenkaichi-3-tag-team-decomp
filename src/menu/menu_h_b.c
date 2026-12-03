@@ -1869,6 +1869,61 @@ static void V4_Present(void) {
     }
 }
 
+/* (part skincel13, testing) BT3_VIEW4_FACING=1: while MY slot plays its taunt / battle motion, one line a frame with
+   the picture number (gGsFrame, the one in the BT3_SHOT_DIR names) and, for a few skeleton nodes, the direction of each
+   of the node's 3 axes on the floor (degrees from +z, the side the camera looks from: atan2(x, z)) and how level it is
+   (y of the unit axis x100). Read only, after V4_Present (the turn of BT3_VIEW4_YAW included): nothing is changed.
+   Measured: a model facing the camera has its torso's (node 03) z axis at 180; BT3_VIEW4_YAW=Y adds Y.
+   BT3_VIEW4_SHOTAT=pct (shop pictures): one picture (gPortShotRequest, into BT3_SHOT_DIR) when MY motion reaches pct %
+   of its length; nothing else is written, so the game runs at its normal speed. */
+static s32 sV4Facing V4_HOST, sV4ShotAt V4_HOST;
+static void V4_FacingLog(void) {
+    static const u16 kNodes[] = { 0x00, 0x01, 0x02, 0x03, 0x2F, 0x30 };
+    extern unsigned gGsFrame;
+    V4Slot *s;
+    u8 *o;
+    s32 i, a;
+    if ((!sV4Facing && sV4ShotAt <= 0) || sV4.me < 0 || sV4.me >= sV4.n) {
+        return;
+    }
+    s = &sV4.slot[sV4.me];
+    if (s->obj < 0 || !s->tauntOn) {
+        return;
+    }
+    o = BtlObj_Get(s->obj);
+    if (sV4ShotAt > 0) { /* BT3_VIEW4_SHOTAT=pct: ONE picture at that point of the motion (no BT3_SHOT needed: no other
+                            picture is written, the game runs at its speed); the length = frames / step */
+        f32 step = *(f32 *)(o + V4_AP + 0x140);
+        s32 len = step > 0.0f ? (s32)(*(f32 *)(o + V4_AP + 0x004) / step) : 0;
+        if (len > 0 && sV4.frame - s->tauntF0 == len * sV4ShotAt / 100) {
+            extern volatile int gPortShotRequest;
+            gPortShotRequest = 1;
+            printf("bt3: view4: shot at %d%% of the motion: frame %d of %d (picture %u)\n", (int)sV4ShotAt,
+                   (int)(sV4.frame - s->tauntF0), (int)len, gGsFrame);
+        }
+    }
+    if (!sV4Facing) {
+        return;
+    }
+    printf("bt3: view4: facing pic %u t %d", gGsFrame, (int)(sV4.frame - s->tauntF0));
+    for (i = 0; i < (s32)(sizeof(kNodes) / sizeof(kNodes[0])); i++) {
+        f32 *m = (f32 *)BtlObj_GetNode(o, kNodes[i]);
+        if (m == NULL) {
+            continue;
+        }
+        m += 4; /* part + 0x10: mtx */
+        printf(" n%02x p %d %d %d", (int)kNodes[i], (int)(m[12] * 10.0f), (int)(m[13] * 10.0f), (int)(m[14] * 10.0f));
+        for (a = 0; a < 3; a++) {
+            f32 x = m[a * 4], y = m[a * 4 + 1], z = m[a * 4 + 2], l = sqrtf(x * x + y * y + z * z);
+            if (l <= 0.0f) {
+                l = 1.0f;
+            }
+            printf(" a%d %d %d", (int)a, (int)(atan2f(x, z) * 57.29578f), (int)(y / l * 100.0f));
+        }
+    }
+    printf("\n");
+}
+
 static void V4_Unshift(void) {
     s32 i, k;
     for (i = sV4ShiftN - 1; i >= 0; i--) {
@@ -2347,6 +2402,7 @@ static void V4_Draw3D(void) {
     }
     Gfx_MarkPass(2);
     V4_Present();
+    V4_FacingLog(); /* (part skincel13, testing: BT3_VIEW4_FACING) */
     V4_NameAnchors(); /* (part 244) */
     sV4Drawing = 1; /* (part 208: Port_ObjLightGain) */
     BtlObjDraw_Draw();
@@ -2552,6 +2608,8 @@ static void V4_Begin(s32 cycle) {
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
     sV4Motion = V4_Env("BT3_VIEW4_MOTION", V4_TAUNT);
+    sV4Facing = V4_Env("BT3_VIEW4_FACING", 0);
+    sV4ShotAt = V4_Env("BT3_VIEW4_SHOTAT", 0);
     sV4TestCos = V4_Env("BT3_VIEW4_TESTCOS", 0) & 3;
     sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
     sV4Sheet = V4_Env("BT3_VIEW4_SHEET", 0);
