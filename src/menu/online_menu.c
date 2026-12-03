@@ -1437,7 +1437,7 @@ static void Om_DrawNotice(const PortHubParty *p, const PortHubView *hv) {
         Ps_CopyRaw(t, "Update needed", 200);
         Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
         Ps_Copy(t, "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).", 200);
-        Om_FsBox(t, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
+        Om_FsBox(t, x0 + 12.0f, OM_NOTE_Y0 + 25.0f, x1 - 12.0f, 0.46f, 12.0f, 0); /* (smaller than the toast's: 4 lines in Spanish fit the window) */
     }
 }
 
