@@ -190,6 +190,12 @@ void PortShop_WearOff(void);
    groupCosmetics); returns his skin's look once checked (72 + ...), else -1. chara -1 = everything off. */
 int PortShop_MateWear(int chara, int costume);
 void PortShop_MateWearOff(void);
+/* (fixb13) costume / look here = 0..3, + 4 its battle-damaged version (a skin's torn-clothes model, when it has one).
+   View 2 of the online select: place q's look for the player of meeting point slot `slot` (-1 none): his skin's look once
+   its file is checked (asked in the background meanwhile), else `look`. Only drawing. */
+int PortShop_SelLook(int q, int slot, int chara, int look);
+/* (fixb13) Inventory opened: the inventory, the loadout and the cosmetics manager's list asked again (at most once a 5 s) */
+void PortShop_InventoryOpened(void);
 /* (menu_h_b.c V4_LookApply) the skin's file over the model just read for a look from 8 on: 1 = put */
 int Port_ShopViewSkin(int chara, int look, void *model, int size);
 

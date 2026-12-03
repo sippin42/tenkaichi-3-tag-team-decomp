@@ -21,7 +21,13 @@ int sceCdMmode(int media) { (void)media; return 1; }
    the PS2, not identified). Fixed here so that a run is repeatable; BT3_SEED overrides it. */
 #include <stdlib.h>
 long func_002BB390(void) {
+    extern unsigned Port_NetBootSeed(void); /* gs/net.c (fixb13b) */
     const char *s = getenv("BT3_SEED");
+    if (s == NULL && Port_NetBootSeed() != 0) {
+        /* (fixb13b) a session of 4 of the online menu starts the game again from its boot: its own seed (the meeting
+           point's, the same on every copy and spectator), else every session drew the same "Random" map / character */
+        return (long)Port_NetBootSeed();
+    }
     return s != NULL ? strtol(s, NULL, 0) : 0x12345678;
 }
 

@@ -1228,6 +1228,25 @@ void PortShop_Want(int what, int again) {
     }
 }
 
+/* (fixb13, the owner: "al entrar al menu de inventario debería hacer el chequeo del inventario") Opening Inventory asks the
+   inventory and the loadout again (not only once per visit of the online menu), and the cosmetics manager's own list (an
+   item given / bought elsewhere gets its files). At most once a 5 s: going in and out quickly does not repeat it. */
+void PortShop_InventoryOpened(void) {
+    static uint64_t at;
+    uint64_t now = SDL_GetTicks();
+    if (!S.signedIn) {
+        return;
+    }
+    if (at != 0 && now - at < 5000u) {
+        PortShop_Want(6, 0);
+        return;
+    }
+    at = now ? now : 1;
+    PortShop_Want(6, 1);
+    Port_Cosm_Refresh();
+    fprintf(stderr, "bt3: shop: Inventory opened: the inventory, the loadout and the cosmetics list asked again\n");
+}
+
 static void list_step(int *call, int *state, int *fresh, const char *label, void (*fn)(const JsonDoc *)) {
     JsonDoc d;
     NetHttpResult r;
@@ -1525,17 +1544,59 @@ static struct {
     char asked[32][PSHOP_ID_LEN];        /* previews asked this run (the backend's 20 / minute, 60 / hour) */
     int nAsked;
     uint64_t changedAt;
-} W = { { "" }, "", -1, 0, 0, { "" }, 0, 0 };
+    int skinDmg;                         /* (fixb13) the skin's battle-damaged file is shown (its look's bit 4) */
+} W = { { "" }, "", -1, 0, 0, { "" }, 0, 0, 0 };
 
 /* (part menus12, B) the group partner's model on the first page (View 2's place 3): his saved skin and accessories from the
    Hub's groupCosmetics (gs/net_cosm.c Port_Cosm_MateWorn), on bt3_accessory.c's second menu model; his skin's looks are
-   72 + 4 x a generation + costume (V4_LookApply asks Port_ShopViewSkin for them as for 8..71) */
+   72 + 8 x a generation + 4 x battle-damaged + costume (V4_LookApply asks Port_ShopViewSkin for them as for 8..71) */
 static struct {
     char key[PSHOP_PARTS][PORT_COSM_ID];
     char skinKey[PORT_COSM_ID];
-    int skinChara, skinCos, skinGen;
-} WM = { { "" }, "", -1, 0, 0 };
+    int skinChara, skinCos, skinGen, skinDmg;
+} WM = { { "" }, "", -1, 0, 0, 0 };
 #define MATE_LOOK0 72
+/* (fixb13) View 2 of the online character select: each place's skin (what that player wears on the character and costume
+   shown, from the session's manifests: gs/net_cosm.c Port_Cosm_SlotSkin); looks SEL_LOOK0 + 8 x (place x 4 + generation)
+   + 4 x battle-damaged + costume */
+#define SEL_LOOK0 136
+#define SEL_LOOK_END (SEL_LOOK0 + 16 * 8)
+static struct {
+    char skinKey[4][PORT_COSM_ID];
+    int skinChara[4], skinCos[4], skinDmg[4], skinGen[4];
+} WS;
+
+/* (fixb13) A skin's look carries its costume (bits 0-1) and its battle-damaged version (bit 2) over the 8 looks of a generation */
+static int skin_look(int base, int gen, int dmg, int cos) {
+    return base + (gen % (base == SEL_LOOK0 ? 4 : 8)) * 8 + (dmg ? 4 : 0) + (cos & 3);
+}
+
+/* (fixb13) The skin's file for that look is there: a battle-damaged look needs the skin's torn-clothes model (files 2); a skin
+   without one is not worn on the damaged costume (as in a fight: plat_skin.c covers only the model file it was made for) */
+static int skin_has_file(const char *key, int dmg) {
+    PortCosmItem it;
+    return Port_Cosm_Item(key, &it) && (dmg ? it.files >= 2 : it.files >= 1);
+}
+
+/* (fixb13, the owner: the favourite's skin never downloaded when Dragon Online opened) The cosmetics manager's own list
+   (GET /tagteam/me/cosmetics, the files' keys) was asked only by a purchase, a saved loadout or an online session: an item
+   this account owns that the manager does not know (or whose list never came / failed) asks the list now; at once the first
+   time, then at most once a 30 s (the backend allows 30 a minute; Port_Cosm_Refresh itself waits 4 s between two). */
+static void cosm_own_list_ask(void) {
+    static uint64_t at;
+    PortCosmView v;
+    uint64_t now = SDL_GetTicks();
+    Port_Cosm_View(&v);
+    if (v.state == PORT_COSM_LIST_LOADING || v.state == PORT_COSM_LIST_WAKING) {
+        return;
+    }
+    if (v.state != PORT_COSM_LIST_OFF && at != 0 && now - at < 30000u) {
+        return;
+    }
+    at = now ? now : 1;
+    Port_Cosm_Refresh();
+    fprintf(stderr, "bt3: shop: 3D: an owned item the cosmetics manager has not got the keys of: its list asked (state %d)\n", v.state);
+}
 
 static void wear_key(int thing, int p, char *out) {
     const Thing *t = &sT[thing];
@@ -1564,12 +1625,21 @@ static int wear_state(int thing, const char *key, int previewOnly, int *pct) {
                     return PORT_COSM_FAILED;
                 }
             }
+        } else {
+            cosm_own_list_ask(); /* (fixb13) owned, but the manager has not got it: its own list */
         }
         return PORT_COSM_QUEUED;
     }
     st = Port_Cosm_State(key, pct);
     if (st == PORT_COSM_NONE) {
         Port_Cosm_Want(key, 80);
+    }
+    if ((st == PORT_COSM_NONE || st == PORT_COSM_QUEUED) && !previewOnly && sT[thing].owned) {
+        PortCosmView v;
+        Port_Cosm_View(&v);
+        if (v.state != PORT_COSM_LIST_READY) { /* (fixb13: known from a session, not from the own list: no key yet) */
+            cosm_own_list_ask();
+        }
     }
     return st;
 }
@@ -1622,17 +1692,21 @@ static int wear_internal(int chara, int costume, int skin, const int acc[PSHOP_P
     }
     /* the skin: shown once its file is checked (a new look number for the viewer: it reads the model again) */
     if (skin >= 0 && skin < sTn && sT[skin].type == PSHOP_SKIN && sT[skin].chara == chara && sT[skin].costume == (costume & 3)) {
-        int st, pc = 0;
+        int st, pc = 0, dmg = (costume >> 2) & 1; /* (fixb13: costume bit 2 = its battle-damaged version) */
         any = 1;
         st = wear_state(skin, sT[skin].id, !(sT[skin].owned || S.dev), &pc);
-        if (st == PORT_COSM_READY) {
-            if (strcmp(W.skinKey, sT[skin].id) != 0 || W.skinChara != chara || W.skinCos != (costume & 3)) {
+        if (st == PORT_COSM_READY && !skin_has_file(sT[skin].id, dmg)) {
+            W.skinKey[0] = 0; /* (fixb13: no torn-clothes model in this skin: the costume's own battle-damaged model) */
+        } else if (st == PORT_COSM_READY) {
+            if (strcmp(W.skinKey, sT[skin].id) != 0 || W.skinChara != chara || W.skinCos != (costume & 3) || W.skinDmg != dmg) {
                 SDL_strlcpy(W.skinKey, sT[skin].id, sizeof(W.skinKey));
                 W.skinChara = chara;
                 W.skinCos = costume & 3;
+                W.skinDmg = dmg;
                 W.skinGen++;
                 W.changedAt = S.frame;
-                fprintf(stderr, "bt3: shop: 3D: the menu model shows skin %s (character %d costume %d)\n", sT[skin].slug, chara, costume & 3);
+                fprintf(stderr, "bt3: shop: 3D: the menu model shows skin %s (character %d costume %d%s)\n", sT[skin].slug, chara, costume & 3,
+                        dmg ? ", battle-damaged" : "");
             }
         } else if (st == PORT_COSM_REJECTED) {
             rejected = 1;
@@ -1664,25 +1738,82 @@ static int wear_internal(int chara, int costume, int skin, const int acc[PSHOP_P
     return PSHOP_3D_SHOWN;
 }
 
-/* (game side) the look the viewer shows for (chara, costume): the skin's look (8 + 4 x a generation + costume) once its file
-   is checked, else the costume */
+/* (game side) the look the viewer shows for (chara, costume 0..3 + 4 battle-damaged): the skin's look (8 + 8 x a generation +
+   4 x battle-damaged + costume) once its file is checked, else the costume (and its battle-damaged version) */
 int PortShop_ViewLook(int chara, int costume) {
-    if (W.skinKey[0] != 0 && W.skinChara == chara && W.skinCos == (costume & 3)) {
-        return 8 + (W.skinGen % 16) * 4 + (costume & 3);
+    int dmg = (costume >> 2) & 1;
+    if (W.skinKey[0] != 0 && W.skinChara == chara && W.skinCos == (costume & 3) && W.skinDmg == dmg) {
+        return skin_look(8, W.skinGen, dmg, costume);
     }
-    return costume & 3;
+    return costume & 7;
+}
+
+/* (fixb13) View 2 of the online select: place q (0..3) shows character `chara` in look `look` (0..3 a costume, + 4 its
+   battle-damaged version) for the player of the session's meeting point slot `slot` (-1 none / a CPU): his skin's look once
+   its file is checked (the session's manifests; a missing file is asked for in the background, gs/net_cosm.c), else `look`.
+   Only drawing: nothing of the game's state. */
+int PortShop_SelLook(int q, int slot, int chara, int look) {
+    char key[PORT_COSM_ID];
+    int cos = look & 3, dmg = (look >> 2) & 1, st;
+    if (q < 0 || q > 3 || look < 0 || look > 7) {
+        return look;
+    }
+    if (slot < 0 || chara < 0 || !Port_Cosm_SlotSkin(slot, chara, cos, key, (int)sizeof(key))) {
+        WS.skinKey[q][0] = 0;
+        return look;
+    }
+    st = Port_Cosm_State(key, NULL);
+    if (st == PORT_COSM_NONE || st == PORT_COSM_QUEUED) {
+        Port_Cosm_Want(key, 60); /* (the background: below a fight's 100 and the menu's 70 / 80; a no-op when asked already) */
+    }
+    if (st != PORT_COSM_READY || !skin_has_file(key, dmg)) {
+        WS.skinKey[q][0] = 0; /* (still downloading, refused, or no torn-clothes model: the costume as it is) */
+        return look;
+    }
+    if (strcmp(WS.skinKey[q], key) != 0 || WS.skinChara[q] != chara || WS.skinCos[q] != cos || WS.skinDmg[q] != dmg) {
+        SDL_strlcpy(WS.skinKey[q], key, sizeof(WS.skinKey[q]));
+        WS.skinChara[q] = chara;
+        WS.skinCos[q] = cos;
+        WS.skinDmg[q] = dmg;
+        WS.skinGen[q]++;
+        fprintf(stderr, "bt3: shop: 3D: the select's place %d shows skin %.8s (character %d costume %d%s)\n", q, key, chara, cos, dmg ? ", battle-damaged" : "");
+    }
+    return SEL_LOOK0 + (q * 4 + WS.skinGen[q] % 4) * 8 + dmg * 4 + cos;
+}
+
+/* (fixb13) the skin look's place in the select's table, -1 when not one */
+static int sel_place(int look) {
+    return look >= SEL_LOOK0 && look < SEL_LOOK_END ? ((look - SEL_LOOK0) / 8) / 4 : -1;
 }
 
 /* (menu_h_b.c V4_LookApply) the skin over the costume's model just read: only the file of the same size */
 int Port_ShopViewSkin(int chara, int look, void *model, int size) {
     uint8_t *tmp;
-    int n;
+    int n, dmg = ((look - 8) >> 2) & 1; /* (fixb13: bit 2 of the look = the skin's torn-clothes model) */
+    if (sel_place(look) >= 0) { /* (fixb13) a place of the online select's View 2 */
+        int q = sel_place(look);
+        if (WS.skinKey[q][0] == 0 || chara != WS.skinChara[q] || ((look - 8) & 3) != WS.skinCos[q] || dmg != WS.skinDmg[q] || size <= 0 ||
+            model == NULL || (tmp = (uint8_t *)malloc((size_t)size)) == NULL) {
+            return 0;
+        }
+        n = Port_Cosm_CopyFile(WS.skinKey[q], dmg, tmp, size);
+        if (n == size) {
+            memcpy(model, tmp, (size_t)size);
+            fprintf(stderr, "bt3: shop: 3D: the select's place %d model of character %d is skin %.8s%s (%d bytes)\n", q, chara, WS.skinKey[q],
+                    dmg ? " torn clothes" : "", size);
+        } else {
+            fprintf(stderr, "bt3: shop: 3D: skin %.8s not put on the select's place %d (%d bytes, the model %d)\n", WS.skinKey[q], q, n, size);
+        }
+        memset(tmp, 0, (size_t)size);
+        free(tmp);
+        return n == size;
+    }
     if (look >= MATE_LOOK0) { /* (part menus12, B) the group partner's skin */
-        if (WM.skinKey[0] == 0 || chara != WM.skinChara || ((look - 8) & 3) != WM.skinCos || size <= 0 || model == NULL ||
+        if (WM.skinKey[0] == 0 || chara != WM.skinChara || ((look - 8) & 3) != WM.skinCos || dmg != WM.skinDmg || size <= 0 || model == NULL ||
             (tmp = (uint8_t *)malloc((size_t)size)) == NULL) {
             return 0;
         }
-        n = Port_Cosm_CopyFile(WM.skinKey, 0, tmp, size);
+        n = Port_Cosm_CopyFile(WM.skinKey, dmg, tmp, size);
         if (n == size) {
             memcpy(model, tmp, (size_t)size);
             fprintf(stderr, "bt3: shop: 3D: the group partner's model of character %d is skin %.8s (%d bytes)\n", chara, WM.skinKey, size);
@@ -1691,11 +1822,11 @@ int Port_ShopViewSkin(int chara, int look, void *model, int size) {
         free(tmp);
         return n == size;
     }
-    if (look < 8 || W.skinKey[0] == 0 || chara != W.skinChara || ((look - 8) & 3) != W.skinCos || size <= 0 || model == NULL ||
+    if (look < 8 || W.skinKey[0] == 0 || chara != W.skinChara || ((look - 8) & 3) != W.skinCos || dmg != W.skinDmg || size <= 0 || model == NULL ||
         (tmp = (uint8_t *)malloc((size_t)size)) == NULL) {
         return 0;
     }
-    n = Port_Cosm_CopyFile(W.skinKey, 0, tmp, size);
+    n = Port_Cosm_CopyFile(W.skinKey, dmg, tmp, size);
     if (n == size) {
         memcpy(model, tmp, (size_t)size);
         fprintf(stderr, "bt3: shop: 3D: the viewer's model of character %d is skin %.8s (%d bytes)\n", chara, W.skinKey, size);
@@ -1726,7 +1857,7 @@ void PortShop_MateWearOff(void) {
 int PortShop_MateWear(int chara, int costume) {
     static uint8_t buf[256 * 1024];
     PortCosmWorn w;
-    int p, cos = costume & 3, st, pc = 0;
+    int p, cos = costume & 3, dmg = (costume >> 2) & 1, st, pc = 0; /* (fixb13: costume bit 2 = his battle-damaged version) */
     if (chara < 0 || !Port_Cosm_MateWorn(chara, &w)) {
         PortShop_MateWearOff();
         return -1;
@@ -1760,18 +1891,22 @@ int PortShop_MateWear(int chara, int costume) {
         st = Port_Cosm_State(w.skin[cos], &pc);
         if (st == PORT_COSM_NONE) {
             Port_Cosm_Want(w.skin[cos], 70);
-        } else if (st == PORT_COSM_READY && (strcmp(WM.skinKey, w.skin[cos]) != 0 || WM.skinChara != chara || WM.skinCos != cos)) {
+        } else if (st == PORT_COSM_READY && !skin_has_file(w.skin[cos], dmg)) {
+            WM.skinKey[0] = 0; /* (fixb13: no torn-clothes model in his skin: his costume's own battle-damaged model) */
+        } else if (st == PORT_COSM_READY && (strcmp(WM.skinKey, w.skin[cos]) != 0 || WM.skinChara != chara || WM.skinCos != cos || WM.skinDmg != dmg)) {
             SDL_strlcpy(WM.skinKey, w.skin[cos], sizeof(WM.skinKey));
             WM.skinChara = chara;
             WM.skinCos = cos;
+            WM.skinDmg = dmg;
             WM.skinGen++;
-            fprintf(stderr, "bt3: shop: 3D: the group partner's model shows skin %.8s (character %d costume %d)\n", WM.skinKey, chara, cos);
+            fprintf(stderr, "bt3: shop: 3D: the group partner's model shows skin %.8s (character %d costume %d%s)\n", WM.skinKey, chara, cos,
+                    dmg ? ", battle-damaged" : "");
         }
     } else {
         WM.skinKey[0] = 0;
     }
-    if (WM.skinKey[0] != 0 && WM.skinChara == chara && WM.skinCos == cos) {
-        return MATE_LOOK0 + (WM.skinGen % 16) * 4 + cos;
+    if (WM.skinKey[0] != 0 && WM.skinChara == chara && WM.skinCos == cos && WM.skinDmg == dmg) {
+        return skin_look(MATE_LOOK0, WM.skinGen, dmg, cos);
     }
     return -1;
 }

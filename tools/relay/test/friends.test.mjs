@@ -102,7 +102,7 @@ test("friends: friendPing asks the backend what links them, tells the other one 
     assert.equal(A.last("error").code, "friend_ping_rate");
 });
 
-test("friends: partyLobby {code, nick} reaches only a friend who is online (not a stranger); 10 s per friend (owner 2026-11-29); the partner path unchanged", async () => {
+test("friends: partyLobby {code, nick} reaches only a friend who is online (not a stranger); 5 s per friend (owner 2026-12-02, limites13); the partner path unchanged", async () => {
     const h = friendsSetup();
     h.befriend(0, 1);
     const A = await h.player(0), B = await h.player(1), C = await h.player(2);
@@ -110,17 +110,18 @@ test("friends: partyLobby {code, nick} reaches only a friend who is online (not 
     assert.deepEqual(B.last("partyLobby"), { t: "partyLobby", code: "ABCDE", from: "M0", friend: true });
     assert.deepEqual(A.last("partyLobbySent"), { t: "partyLobbySent", code: "ABCDE", nick: "M1" });
     await h.c.advance?.(0);
-    h.c.t += 11_000;
+    h.c.t += 6_000;
     await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M2" }); // M2 is online but not a friend
     assert.equal(A.last("error").code, "not_friend_online");
     assert.equal(C.last("partyLobby"), undefined);
-    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 11 s after the first: the same friend may get it again (10 s)
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 6 s after the first: the same friend may get it again (5 s)
     assert.equal(B.all("partyLobby").length, 2);
-    h.c.t += 5_000;
-    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 5 s later: wait
+    h.c.t += 3_000;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" }); // 3 s later: wait
     assert.equal(A.last("error").code, "party_lobby_wait");
-    assert.ok(A.last("error").retryInMs <= 5_000);
-    h.c.t += 6_000;
+    assert.ok(A.last("error").retryInMs <= 2_000 && A.last("error").retryInMs > 0);
+    assert.equal(B.all("partyLobby").length, 2);
+    h.c.t += 2_000;
     await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
     assert.equal(B.all("partyLobby").length, 3);
     await h.hub.webSocketClose(B);
@@ -130,6 +131,72 @@ test("friends: partyLobby {code, nick} reaches only a friend who is online (not 
     // the group partner's path (no nick) as before: no group = no_party
     await h.msg(C, { t: "partyLobby", code: "ABCDE" });
     assert.equal(C.last("error").code, "no_party");
+});
+
+test("limites13: lobby invitations 10 a second and 100 an hour per account (owner 2026-12-02); over it = party_lobby_wait, never a disconnection", async () => {
+    const h = friendsSetup();
+    for (let i = 1; i <= 12; i++) h.befriend(0, i);
+    const A = await h.player(0);
+    const F = [];
+    for (let i = 1; i <= 12; i++) F.push(await h.player(i));
+    const got = () => F.reduce((n, w) => n + w.all("partyLobby").length, 0);
+    // 10 in the same second, each to another friend: all arrive
+    const start = h.c.t;
+    for (let i = 1; i <= 10; i++) await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: `M${i}` });
+    assert.equal(got(), 10);
+    // the 11th in that second: refused with its wait, no disconnection
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M11" });
+    assert.equal(A.last("error").code, "party_lobby_wait");
+    assert.ok(A.last("error").retryInMs > 0 && A.last("error").retryInMs <= 1000);
+    assert.equal(A.last("error").hour, undefined);
+    assert.equal(got(), 10);
+    // 25 more in the same 10 s (refused): still connected (36 invitation messages; the generic cut is 20 per 10 s)
+    for (let i = 0; i < 25; i++) await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M12" });
+    assert.equal(A.closed, null, "invitations over the limit never cut the connection");
+    assert.equal(A.all("error").filter((e) => e.code === "rate_limited").length, 0);
+    await h.msg(A, { t: "friends" }); // the other messages keep their own window
+    assert.equal(A.last("friends").t, "friends");
+    // a second later the 11th friend gets it
+    h.c.t += 1001;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M11" });
+    assert.equal(got(), 11);
+    // up to 100 in the hour (rounds of 10, 5 s apart so the same friend may get it again)
+    h.c.t += 10_001; // (a new 10 s message window after the 37 above)
+    while (got() < 100) {
+        h.c.t += 5_001;
+        for (let i = 1; i <= 10 && got() < 100; i++) await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: `M${i}` });
+    }
+    assert.equal(got(), 100);
+    h.c.t += 5_001;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    assert.equal(A.last("error").code, "party_lobby_wait");
+    assert.equal(A.last("error").hour, true);
+    assert.ok(A.last("error").retryInMs > 60_000);
+    assert.equal(got(), 100);
+    assert.equal(A.closed, null);
+    // an hour after the first ones: allowed again
+    h.c.t = start + 3600_000 + 1;
+    await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M1" });
+    assert.equal(got(), 101);
+    // a flood far over any human pace (more than 40 in 10 s) is still cut, as before
+    for (let i = 0; i < 45; i++) await h.msg(A, { t: "partyLobby", code: "ABCDE", nick: "M2" });
+    assert.notEqual(A.closed, null);
+});
+
+test("limites13: the group partner's lobby code shares the limits (5 s to the partner, 10 a second per account)", async () => {
+    const h = mmSetup();
+    const p0 = await h.player(0), p1 = await h.player(1);
+    await h.msg(p0, { t: "party", op: "create" });
+    await h.msg(p1, { t: "party", op: "join", code: p0.last("party").code });
+    await h.msg(p1, { t: "partyLobby", code: "AB2CD" });
+    assert.equal(p0.all("partyLobby").length, 1);
+    h.c.t += 4_000;
+    await h.msg(p1, { t: "partyLobby", code: "AB2CD" });
+    assert.equal(p1.last("error").code, "party_lobby_wait");
+    assert.ok(p1.last("error").retryInMs <= 1000);
+    h.c.t += 1_001;
+    await h.msg(p1, { t: "partyLobby", code: "AB2CD" });
+    assert.equal(p0.all("partyLobby").length, 2);
 });
 
 test("friends: a backend without the routes = no presence lists (known:false), friendPing still reaches a connected nick", async () => {

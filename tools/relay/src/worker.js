@@ -36,7 +36,7 @@ import { newLobbyCode, normCode } from "./util.js";
 export { Hub, Match };
 
 export const GATE_LIMITS = Object.freeze({
-    create: { n: 6, windowMs: 60 * 60_000 },  // lobbies created per IP per hour
+    create: { n: 30, windowMs: 60 * 60_000 }, // lobbies created per IP per hour (limites13: 30, owner 2026-12-02; was 6)
     join: { n: 40, windowMs: 10 * 60_000 },   // connections per IP per 10 min (joins, rejoins)
     hub: { n: 30, windowMs: 10 * 60_000 },    // (W1) matchmaker connections per IP per 10 min
     guest: { n: 20, windowMs: 60 * 60_000 },  // (part menus12) guest hellos (Hub + lobbies) per IP per hour

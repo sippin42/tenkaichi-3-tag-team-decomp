@@ -322,6 +322,7 @@ export class Match {
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
         const version = String(g.version), fp = String(g.fp).toLowerCase();
         if (typeof m.pc === "string" && PC_RE.test(m.pc)) { a.pcId = m.pc; this.setAtt(ws, a); } // (contract "pc"; malformed: ignored)
+        const look = parseLook(m.look); // (fixb13) the player's saved favourite: the select starts on it (start.looks); malformed: none
         const guestMode = guestsAllowed(this.env, backendBase(this.env) !== null); // (part menus12: real guests)
         await this.load();
         const mm = Boolean(this.s?.mm); // (W1) a matchmaker room: entered with the pass the Hub gave, not with a token
@@ -431,6 +432,7 @@ export class Match {
                 if (s.phase !== "lobby") return { err: "started" };
                 s.mm.slots[mmSlot].used = true;
                 s.players[mmSlot] = this.newPlayer(mmSlot, account, cur.ip, caps);
+                s.players[mmSlot].look = look; // (fixb13)
                 if (account.guest) s.guests = true;
                 s.allGoneAt = null;
                 this.setAtt(ws, { ...cur, slot: mmSlot, helloBusy: false });
@@ -469,6 +471,7 @@ export class Match {
                 if (slot === 0 && !s.host) s.host = { version, fp, cfg: null };
             }
             if (!s.mm && s.players[slot] && rank !== undefined && (rank !== null || s.players[slot].rank === undefined)) s.players[slot].rank = rank; // (part espect12)
+            if (s.players[slot]) s.players[slot].look = look; // (fixb13) the newest hello's favourite (a reconnection may bring a changed one)
             s.allGoneAt = null;
             this.setAtt(ws, { ...cur, slot, helloBusy: false });
             await this.save();
@@ -851,10 +854,21 @@ export class Match {
     }
     // what a spectator needs to compute the fight from its first blank: the session's cfg (the leader's, as in "start"),
     // which places play, their nicks; then the feed. (C1 cosmetics of the players go to the spectators in part 3.)
-    feedStartMsg() {
+    feedStartMsg(to) {
         const s = this.s;
-        return { t: "feedStart", sessionId: s.sessionId, cfg: s.host?.cfg ?? null, humans: this.slotsIn(), emitter: s.feedSlot,
+        const out = { t: "feedStart", sessionId: s.sessionId, cfg: s.host?.cfg ?? null, humans: this.slotsIn(), emitter: s.feedSlot,
             nicks: this.slotsIn().map((k) => s.players[k]?.nick ?? null), next: s.feedNext ?? 0 };
+        // (fixb13) the players' favourites as in their "start" (the select's cursors start on them: the spectator computes the same)
+        if (s.players[to]?.caps?.includes(CAPS.LOOKS)) out.looks = this.looksList();
+        if (Number.isSafeInteger(s.seed)) out.seed = s.seed; // (fixb13b) the players' seed: the spectator computes the same draws
+        return out;
+    }
+    // (fixb13) every playing slot's favourite from its hello: [{slot, c, cos, dmg}] (none = left out); once the session
+    // started, the list frozen then (s.looks)
+    looksList() {
+        const s = this.s;
+        if (Array.isArray(s.looks)) return s.looks;
+        return this.slotsIn().filter((k) => s.players[k]?.look).map((k) => ({ slot: k, ...s.players[k].look }));
     }
     // watch / unwatch: a spectator (or the watching leader) follows the fight or stops. A late one gets the backlog first.
     async onWatch(ws, on) {
@@ -867,7 +881,7 @@ export class Match {
         await this.withLock(async () => {
             const f = await this.feedLoad();
             this.setAtt(ws, { ...this.att(ws), watch: true, bkAt: this.now() });
-            this.send(ws, { ...this.feedStartMsg(), lost: f.lost || Boolean(s.feedStopped) });
+            this.send(ws, { ...this.feedStartMsg(a.slot), lost: f.lost || Boolean(s.feedStopped) });
             let part = [], chars = 0;
             for (const x of f.msgs) {
                 if (chars + x.d.length > LIMITS.FEED_BULK_MAX_CHARS && part.length) { this.send(ws, { t: "feedBulk", items: part }); part = []; chars = 0; }
@@ -892,10 +906,10 @@ export class Match {
     feedWatchersAtStart() {
         const s = this.s;
         if (!s.feedOn) return;
-        const inS = this.slotsIn(), msg = this.feedStartMsg();
+        const inS = this.slotsIn();
         for (const w of this.sockets()) {
             const a = this.att(w);
-            if (a.slot >= 0 && !inS.includes(a.slot)) { this.setAtt(w, { ...a, watch: true, bkAt: this.now() }); this.send(w, msg); }
+            if (a.slot >= 0 && !inS.includes(a.slot)) { this.setAtt(w, { ...a, watch: true, bkAt: this.now() }); this.send(w, this.feedStartMsg(a.slot)); }
         }
     }
     async feedEnd() {
@@ -980,6 +994,9 @@ export class Match {
                     s.phase = "started";
                     s.turnOnly = turnOnly;
                     s.tags = tags; // (C-T) frozen for the session: every fight's tagsVersion and every start/session message
+                    s.looks = null;
+                    s.looks = this.looksList(); // (fixb13) frozen too: a reconnection's or a spectator's copy gets the same list
+                    s.seed = (randomBytes(4).reduce((a, x) => a * 256 + x, 0)) || 1; // (fixb13b) a new random seed (1..2^32-1) for each session: the game's "Random"
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
                     for (const [x, y] of this.pairs()) s.links[linkKey(x, y)] = this.planLink(x, y);
@@ -1038,6 +1055,13 @@ export class Match {
         if (s.mm) out.mm = this.mmInfo();
         // (C-T) the frozen awards rules, only to a copy that declared it reads them (the game of today counts JSON tokens)
         if (s.tags && s.players[me]?.caps?.includes(CAPS.TAGS)) out.tags = s.tags;
+        // (fixb13, the owner: "el personaje favorito y su traje y todo debe preseleccionarse en el selector online") every playing
+        // slot's saved favourite as its hello said it (character, costume, battle-damaged), the same list to every copy (the
+        // select's cursors are the game's state: all 4 start them from this); only to a copy that declared it reads them
+        if (s.players[me]?.caps?.includes(CAPS.LOOKS)) out.looks = this.looksList();
+        // (fixb13b) the session's seed: every copy seeds the game's generators with it when the session starts (a new one per
+        // session; before, every session of 4 began from the same boot state and drew the same "Random" map / character)
+        if (Number.isSafeInteger(s.seed)) out.seed = s.seed;
         if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0 }; // (part espect12) this copy sends the spectators' feed
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
@@ -1777,6 +1801,14 @@ export class Match {
 // ---------- pure helpers (exported for the tests) ----------
 
 // Both ends' measurements of one link -> {route: "direct"|"turn"|"failed", rtt, loss}. Worst view of each path counts.
+// (fixb13) a hello's "look" {c: 0..160, cos: 0..3, dmg: bool}: the player's saved favourite (character, costume, its
+// battle-damaged version); anything else (or c -1 = no favourite) = null
+export function parseLook(x) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+    if (!Number.isInteger(x.c) || x.c < 0 || x.c > 160 || !Number.isInteger(x.cos) || x.cos < 0 || x.cos > 3 || typeof x.dmg !== "boolean") return null;
+    return { c: x.c, cos: x.cos, dmg: x.dmg };
+}
+
 export function decideRoute(L, forceTurn) {
     const reps = Object.values(L.rep);
     const both = (k) => reps.length === 2 && reps.every((r) => r[k]?.ok);

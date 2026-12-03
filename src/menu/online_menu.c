@@ -2499,7 +2499,12 @@ static s32 Om_Run(void) {
         mate = !guest && sOmHubAsked && hp.members == 2 && hp.mateNick[0] != 0 ? mate : -1;
         mateLook = 0;
         if (!guest && pr.state == PORT_OPROF_READY) { /* (part menus12, B) this player's saved favourite, for the partner's menu */
+            extern void Relay4_SetLook(int c, int cos, int dmg); /* port/src/gs/net_relay4.c (fixb13) */
             Port_Hub_Look(pr.favChara, pr.favCostume, pr.favDamaged);
+            Relay4_SetLook(pr.favChara, pr.favCostume, pr.favDamaged); /* (fixb13) and for the session's hello: the select starts on it */
+        } else if (guest) {
+            extern void Relay4_SetLook(int c, int cos, int dmg);
+            Relay4_SetLook(-1, 0, 0); /* (fixb13: a guest: no favourite) */
         }
         if (mate >= 0 || (!guest && sOmHubAsked && hp.members == 2)) { /* (part menus12, B) the partner as he saved himself */
             s32 mc = -1, mcos = 0, mdmg = 0;
@@ -2509,7 +2514,7 @@ static s32 Om_Run(void) {
             }
         }
         {
-            s32 ml = PortShop_MateWear(mate, mateLook & 3); /* (his skin's look once checked; -1: his costume) */
+            s32 ml = PortShop_MateWear(mate, mateLook & 7); /* (his skin's look once checked; -1: his costume; fixb13: & 7, his battle-damaged version too) */
             if (ml >= 0) {
                 mateLook = ml;
             }

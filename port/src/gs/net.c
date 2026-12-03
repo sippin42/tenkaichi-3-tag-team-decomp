@@ -5495,6 +5495,23 @@ static void *sMenuSeKept;
 extern size_t PortSe_SlotKeep(void **kept);
 extern void PortSe_SlotBack(void *kept);
 
+/* (fixb13b, the owner: "en la primera pelea en online, si se elige el mapa aleatorio, siempre toca el mismo mapa") A session
+   of 4 of the online menu (a player's or a spectator's) starts the game again from its boot state (gs/state.c sBoot), and the
+   boot seeds both generators (src/sys/rand.c Rand_Init: libc srand from func_002BB390, then the twister) with the same
+   fixed value every time: every "Random" (map, character, music, a tied vote) came out the same. plat_sys.c
+   func_002BB390 asks this: the session's seed (gs/net_relay4.c Relay4_SessionSeed: the meeting point's start.seed /
+   feedStart.seed, the same on every copy and spectator); 0 outside such a session (the fixed value, as before). */
+unsigned Port_NetBootSeed(void) {
+    extern uint32_t Relay4_SessionSeed(void);
+    static unsigned told;
+    unsigned seed = sMeshMenu ? (unsigned)Relay4_SessionSeed() : 0u;
+    if (seed != 0 && seed != told) {
+        told = seed;
+        fprintf(stderr, "bt3: net4: the boot seeds the game's generators with the session's seed %08x\n", seed);
+    }
+    return seed;
+}
+
 static void mesh_menu_begin(void) {
     int k;
     PortSe_SlotKeep(&sMenuSeKept); /* (part fixc13) */

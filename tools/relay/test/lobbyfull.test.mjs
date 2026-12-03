@@ -98,7 +98,7 @@ test("room: host only, shown to the others, in the welcome of a late joiner", as
 });
 
 import { mmSetup } from "./mmfakes.mjs";
-test("partyLobby: a group member brings his partner to his lobby's code; only the partner, once every 10 s; no group = refused", async () => {
+test("partyLobby: a group member brings his partner to his lobby's code; only the partner, once every 5 s (limites13; was 10 s); no group = refused", async () => {
     const h = mmSetup();
     const p = [];
     for (let i = 0; i < 3; i++) p.push(await h.player(i));

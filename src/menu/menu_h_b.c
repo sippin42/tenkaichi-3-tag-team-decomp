@@ -1157,8 +1157,9 @@ static s32 sV4Sel V4_HOST;
 #define V4_LOOK_DISC 8 /* (part 243: 4..7 = the four costumes battle-damaged, files 0x594 + costume; special skins from 8 on) */
 extern int Port_ShopViewSkin(int chara, int look, void *model, int size); /* (part G3) port/src/gs/net_shop.c */
 static s32 V4_LookFile(s32 chara, s32 look) {
-    s32 l = look >= 0 && look < V4_LOOK_DISC ? look : look >= V4_LOOK_DISC ? ((look - V4_LOOK_DISC) & 3) : 0; /* (part G3: a skin's look is
-                                                                                                    made from its costume) */
+    s32 l = look >= 0 && look < V4_LOOK_DISC ? look : look >= V4_LOOK_DISC ? ((look - V4_LOOK_DISC) & 7) : 0; /* (part G3: a skin's look is
+                                                                                                    made from its costume; fixb13: + 4
+                                                                                                    its battle-damaged one, net_shop.c) */
     /* (part viewfix) a costume the character does not have is, on the disc, a 64-byte pack without entries (most characters
        have costumes 1-2 only: e.g. Goku (GT), id 7, files 0x590 + 72 / 73 / 76 / 77): a model built from it had no mesh
        (BtlObjMdl_BindFiles read the model's header at 0: 0xC0000005 reading 0x6C). Such a look shows the character's

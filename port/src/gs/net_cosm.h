@@ -115,6 +115,8 @@ void Port_Cosm_MateReset(void);
 int Port_Cosm_MateWorn(int chara, PortCosmWorn *out);
 /* (part menus12, B) his look as the Hub said it (c -1 = no favourite): 1 = said, 0 = not yet (the menu uses his public profile). */
 int Port_Cosm_MateLook(int *c, int *cos, int *dmg);
+/* (fixb13) the skin the player of the session's meeting point slot wears on (chara, costume 0..3): 1 = its item id in out */
+int Port_Cosm_SlotSkin(int slot, int chara, int costume, char *out, int size);
 
 /* ---- the fight (plat_skin.c Port_Skin_Freeze / Port_Skin_Thaw: game thread, at Battle_Load / Battle_Unload) ---- */
 void Port_Cosm_FightBegin(void);
