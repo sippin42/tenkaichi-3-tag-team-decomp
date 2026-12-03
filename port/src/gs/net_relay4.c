@@ -929,6 +929,38 @@ static volatile int sLookMineC = -1, sLookMineCos, sLookMineDmg;
 static int sLooks[4][3];          /* by the meeting point's slot: character (-1 none), costume, battle-damaged; under R.m */
 static int sLooksSet;             /* a "looks" came with this session's start */
 
+/* (fixb13b, the owner: "en la primera pelea en online, si se elige el mapa aleatorio, siempre toca el mismo mapa ... el
+   desierto de noche") Every session of 4 starts from the program's boot state (gs/state.c sBoot), its generators included:
+   every "Random" (map, character, music, the map vote's tie) drew the same. The session's seed: the meeting point's
+   start.seed / feedStart.seed (a new one per session); a meeting point without it: a hash of the session's id (the same
+   on the 4 copies and a spectator; it changes per room, not per session of the same room). 0 = none (no session). */
+static uint32_t sSessSeed;
+
+static void take_seed(const char *s, const JTok *t, const char *kind) {
+    int sd = j_get(s, t, 0, "seed");
+    char sid[64] = "";
+    long long v = j_int(s, t, sd, 0);
+    uint32_t h = 2166136261u;
+    const char *p;
+    j_str(s, t, j_get(s, t, 0, "sessionId"), sid, sizeof(sid));
+    for (p = sid; *p; p++) {
+        h = (h ^ (unsigned char)*p) * 16777619u;
+    }
+    sSessSeed = v >= 1 && v <= 0xFFFFFFFFll ? (uint32_t)v : sid[0] ? (h ? h : 1u) : 0u;
+    fprintf(stderr, "bt3: relay4: the session's seed (%s): %08x%s\n", kind, (unsigned)sSessSeed, v >= 1 ? "" : " (from the session's id: the meeting point sent none)");
+}
+
+/* (fixb13b) a test may use its hooks: the meeting point is this machine's (BT3_RELAY_URL ws://127.0.0.1:...) */
+int Port_TestLocalRelay(void) {
+    const char *ru = getenv("BT3_RELAY_URL");
+    return ru != NULL && strncmp(ru, "ws://127.0.0.1:", 15) == 0;
+}
+
+/* gs/net.c Port_NetBootSeed: the seed of the session that is beginning (0 none) */
+uint32_t Relay4_SessionSeed(void) {
+    return sSessSeed;
+}
+
 void Relay4_SetLook(int c, int cos, int dmg) {
     sLookMineC = c >= 0 && c <= 160 ? c : -1;
     sLookMineCos = cos >= 0 && cos <= 3 ? cos : 0;
@@ -1519,6 +1551,7 @@ static void on_message(const char *s, int n) {
         SP.emitter = (int)j_int(s, t, j_get(s, t, 0, "emitter"), -1);
         SP.told = (unsigned)j_int(s, t, j_get(s, t, 0, "next"), 0);
         parse_looks(s, t, j_get(s, t, 0, "looks")); /* (fixb13) the players' favourites, as in their start: the same select */
+        take_seed(s, t, "feedStart");               /* (fixb13b) the players' seed: the same draws */
         SP.next = 0;
         SP.confOk = 0;
         SP.notes = 0;
@@ -1632,6 +1665,7 @@ static void on_message(const char *s, int n) {
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
         parse_looks(s, t, j_get(s, t, 0, "looks")); /* (fixb13) the players' favourites: the select starts on them */
+        take_seed(s, t, "start");                   /* (fixb13b) */
         R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
         {   /* (part espect12) the meeting point chose this copy to send the spectators' feed (BT3_FEED=0: never, testing) */
             const char *fe = getenv("BT3_FEED");

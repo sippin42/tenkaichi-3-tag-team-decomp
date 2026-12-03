@@ -1084,6 +1084,29 @@ static void TeamSel_PortParFavInit(void) {
         printf("bt3: selpar: slot %d starts on its favourite: character %d (cell %d, form %d), costume %d%s%c", (int)q, (int)c, (int)cell, (int)form,
                (int)cos + 1, dmg ? " battle-damaged" : "", 10);
     }
+    {   /* (fixb13b, testing only) BT3_TEST_SEL_RANDOM=<mask of game slots>: those players' cursors start on the Random cell (the
+           same value on every copy of the test: it is the game's state). Only with a local meeting point (BT3_RELAY_URL
+           ws://127.0.0.1:...). */
+        extern int Port_ViewEnv(const char *name, int def);
+        extern int Port_TestLocalRelay(void); /* port/src/gs/net_relay4.c */
+        s32 mask = Port_TestLocalRelay() ? Port_ViewEnv("BT3_TEST_SEL_RANDOM", 0) : 0;
+        for (q = 0; q < TS_V1_QUADS; q++) {
+            s32 s = q & 1, n = gTeamSel->rows[s] * TS_COLS;
+            if (!(mask & (1 << q)) || Port_NetSlotKind(q) != 0) {
+                continue;
+            }
+            for (k = 0; k < n; k++) {
+                if (gTeamSel->cells[s][k].id == TS_RANDOM) {
+                    TS_PAR_M(q).col = k % TS_COLS;
+                    TS_PAR_M(q).row = k / TS_COLS;
+                    TS_PAR_M(q).form = 0;
+                    sTsPar.st[q] = TS_PAR_GRID;
+                    printf("bt3: selpar: (test) slot %d starts on the Random cell %d%c", (int)q, (int)k, 10);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 static void TeamSel_PortV1Init(void) {
