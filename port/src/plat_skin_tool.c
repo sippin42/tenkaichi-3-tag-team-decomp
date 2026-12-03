@@ -2053,7 +2053,30 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             }
         }
         if (slotRamp[k] >= 0 && mo.slot[k].ok) {
+            /* (part skincel13, the owner's Vegeta SSJ4: a pale chest under a brown face) a ramp shared by a SKIN material
+               and others takes the skin's colour as its base, so the same skin gets the same shadow on every ramp; else
+               the largest material's. Skin: the most used colour with hue 10..45 deg, saturation 0.15..0.55, value > 0.75. */
             long area = (long)mo.slot[k].tw * mo.slot[k].th;
+            const uint8_t *ix = slot_idx(&mo, k);
+            if (ix != NULL) {
+                long cnt[16];
+                size_t t, tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                int best = -1;
+                double h, s, v;
+                memset(cnt, 0, sizeof(cnt));
+                for (t = 0; t < tn; t++) {
+                    cnt[ix[t] & 15]++;
+                }
+                for (t = 0; t < tn; t++) {
+                    if (best < 0 || cnt[ix[t] & 15] > cnt[best]) {
+                        best = ix[t] & 15;
+                    }
+                }
+                rgb2hsv(out + mo.slot[k].pal + best * 4, &h, &s, &v);
+                if (h * 360 >= 10 && h * 360 <= 45 && s >= 0.15 && s <= 0.55 && v > 0.75) {
+                    area += 1L << 30;
+                }
+            }
             if (rp[slotRamp[k]].slot < 0 || area > rp[slotRamp[k]].area) {
                 rp[slotRamp[k]].slot = k;
                 rp[slotRamp[k]].area = area;
