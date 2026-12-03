@@ -921,6 +921,62 @@ static struct sockaddr_in *sAddr; /* the mesh's 4 addresses (net.c sMeshAddr) */
 static WsUrl sUrl;
 static char sHello[4600];        /* (holds the token: never logged) */
 
+/* (fixb13, the owner: "el personaje favorito y su traje y todo debe preseleccionarse en el selector online") This player's
+   saved favourite (the online menu says it every frame: Relay4_SetLook) goes in the hello ("look"); the meeting point puts
+   every playing slot's in "start" / "feedStart" ("looks", by its slots), the same list to every copy: the select's cursors
+   start on them (src/menu/menu_e_b.c, Port_NetSlotLook). sLookMine*: the menu's thread writes, the hello reads (ints). */
+static volatile int sLookMineC = -1, sLookMineCos, sLookMineDmg;
+static int sLooks[4][3];          /* by the meeting point's slot: character (-1 none), costume, battle-damaged; under R.m */
+static int sLooksSet;             /* a "looks" came with this session's start */
+
+void Relay4_SetLook(int c, int cos, int dmg) {
+    sLookMineC = c >= 0 && c <= 160 ? c : -1;
+    sLookMineCos = cos >= 0 && cos <= 3 ? cos : 0;
+    sLookMineDmg = dmg != 0;
+}
+
+/* the hello's ',"look":{...}' (empty without a favourite). BT3_TEST_LOOK=c,cos,dmg (testing: a local meeting point only) */
+static const char *look_json(void) {
+    static char j[64];
+    int c = sLookMineC, cos = sLookMineCos, dmg = sLookMineDmg;
+    const char *tl = getenv("BT3_TEST_LOOK"), *ru = getenv("BT3_RELAY_URL");
+    if (tl != NULL && ru != NULL && strncmp(ru, "ws://127.0.0.1:", 15) == 0) {
+        c = cos = dmg = 0;
+        if (sscanf(tl, "%d,%d,%d", &c, &cos, &dmg) < 1 || c < 0 || c > 160 || cos < 0 || cos > 3) {
+            c = -1;
+        }
+    }
+    if (c < 0) {
+        return "";
+    }
+    SDL_snprintf(j, sizeof(j), ",\"look\":{\"c\":%d,\"cos\":%d,\"dmg\":%s}", c, cos, dmg ? "true" : "false");
+    return j;
+}
+
+/* "looks" of a start / feedStart: [{slot, c, cos, dmg}] into sLooks (under R.m) */
+static void parse_looks(const char *s, const JTok *t, int arr) {
+    int i, k, n = j_len(t, arr);
+    for (k = 0; k < 4; k++) {
+        sLooks[k][0] = -1;
+        sLooks[k][1] = sLooks[k][2] = 0;
+    }
+    sLooksSet = arr >= 0 && t[arr].type == J_ARR;
+    for (i = 0; sLooksSet && i < n && i < 8; i++) {
+        int e = j_at(t, arr, i);
+        long long sl = j_int(s, t, j_get(s, t, e, "slot"), -1), c = j_int(s, t, j_get(s, t, e, "c"), -1), cos = j_int(s, t, j_get(s, t, e, "cos"), -1);
+        if (sl >= 0 && sl < 4 && c >= 0 && c <= 160 && cos >= 0 && cos <= 3) {
+            sLooks[sl][0] = (int)c;
+            sLooks[sl][1] = (int)cos;
+            sLooks[sl][2] = j_bool(s, t, j_get(s, t, e, "dmg"));
+        }
+    }
+    if (sLooksSet) {
+        fprintf(stderr, "bt3: relay4: the players' favourites (by the meeting point's slot): %d/%d%s %d/%d%s %d/%d%s %d/%d%s\n", sLooks[0][0], sLooks[0][1] + 1,
+                sLooks[0][2] ? "d" : "", sLooks[1][0], sLooks[1][1] + 1, sLooks[1][2] ? "d" : "", sLooks[2][0], sLooks[2][1] + 1, sLooks[2][2] ? "d" : "",
+                sLooks[3][0], sLooks[3][1] + 1, sLooks[3][2] ? "d" : "");
+    }
+}
+
 /* (part espect12b) THE SPECTATOR'S SIDE OF THE FEED (PROTOCOL.md 16): a copy that waits in the room of a code lobby (a
    spectator, the watching leader) gets "feedStart" (the session's cfg, its emitter) and then every "feed" (live) or
    "feedBulk" (the history, for one that came late): decoded here, on the WebSocket's thread, into the 4 pads of every blank
@@ -1460,6 +1516,7 @@ static void on_message(const char *s, int n) {
         SDL_snprintf(SP.cfg, sizeof(SP.cfg), "%.*s", len < (int)sizeof(SP.cfg) - 1 ? len : (int)sizeof(SP.cfg) - 1, c >= 0 ? s + t[c].start : "");
         SP.emitter = (int)j_int(s, t, j_get(s, t, 0, "emitter"), -1);
         SP.told = (unsigned)j_int(s, t, j_get(s, t, 0, "next"), 0);
+        parse_looks(s, t, j_get(s, t, 0, "looks")); /* (fixb13) the players' favourites, as in their start: the same select */
         SP.next = 0;
         SP.confOk = 0;
         SP.notes = 0;
@@ -1572,6 +1629,7 @@ static void on_message(const char *s, int n) {
             fprintf(stderr, "bt3: relay4: the awards' rules: %s (%d bytes)\n", R.tagsLen > 0 ? "the meeting point's" : len > 0 ? "too long: the build's" : "none: the build's", len);
         }
         parse_peers(s, t, j_get(s, t, 0, "peers"));
+        parse_looks(s, t, j_get(s, t, 0, "looks")); /* (fixb13) the players' favourites: the select starts on them */
         R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
         {   /* (part espect12) the meeting point chose this copy to send the spectators' feed (BT3_FEED=0: never, testing) */
             const char *fe = getenv("BT3_FEED");
@@ -3444,7 +3502,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     R.m = SDL_CreateMutex();
     R.slot = -1;
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\"]}", token, pcid, version, fp); /* (part T4: caps; part menus12: tags, start.tags) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\"]%s}", token, pcid, version, fp, look_json()); /* (part T4: caps; part menus12: tags, start.tags; fixb13: looks, start.looks) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -3525,6 +3583,25 @@ int Relay4_On(void) {
    this online session (the host's teams: sInv), -1 when no session runs. */
 int Relay4_CosmSlotOfFighter(int f) {
     return (__atomic_load_n(&sOn, __ATOMIC_ACQUIRE) || __atomic_load_n(&sSpecOn, __ATOMIC_ACQUIRE)) && f >= 0 && f < 4 ? sInv[f] : -1; /* (part espect12b: a spectator's too) */
+}
+
+/* (fixb13) The saved favourite of the player in the game's slot g (0..3) of this session, as the meeting point's start /
+   feedStart said it (the same on every copy): 1 = one (character 0..160, costume 0..3, battle-damaged 0/1); 0 = none (a
+   CPU, a guest, no favourite, a meeting point without "looks"). */
+int Port_NetSlotLook(int g, int *c, int *cos, int *dmg) {
+    int mp = Relay4_CosmSlotOfFighter(g), ok = 0;
+    if (mp < 0 || mp > 3 || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    if (sLooksSet && sLooks[mp][0] >= 0) {
+        *c = sLooks[mp][0];
+        *cos = sLooks[mp][1];
+        *dmg = sLooks[mp][2];
+        ok = 1;
+    }
+    r_unlock();
+    return ok;
 }
 
 /* (part T4) This player's Zeni of its last fight ("zeni" of the meeting point): 0 = none yet; else *n the fight, and
@@ -4069,8 +4146,8 @@ static int SDLCALL menu_thread(void *arg) {
     game_version(version, sizeof(version));
     if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
         Port_PcId(pcid); /* (part espect12: the contract "pc") */
-        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\"]}", /* (integration 10: T4's caps in the matchmaker's room too; part menus12: tags) */
-                     sMenuMmPass, pcid, version, (Uint64)fp);
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\",\"looks\"]%s}", /* (integration 10: T4's caps in the matchmaker's room too; part menus12: tags; fixb13: looks) */
+                     sMenuMmPass, pcid, version, (Uint64)fp, look_json());
         Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
         SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
         fprintf(stderr, "bt3: relay4: (online menu) entering the matchmaker's room %.18s... at %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -4093,7 +4170,7 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\"]}", token, pcid, version, (Uint64)fp); /* (part T4: caps; part menus12: tags) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\"]%s}", token, pcid, version, (Uint64)fp, look_json()); /* (part T4: caps; part menus12: tags; fixb13: looks) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",

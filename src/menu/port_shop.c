@@ -582,6 +582,11 @@ static void Psh_ModelNote(s32 chara, s32 costume, s32 skin, const s32 *acc, s32 
     Ps_Align(0);
 }
 
+/* (fixb13) Customize shows the favourite in its saved costume: + 4 when that is its battle-damaged version (else 0) */
+static s32 Psh_CustDmg(void) {
+    return sCustChar >= 0 && sCustChar == sFav && sCustCos == (sFavLook & 3) && (sFavLook & 4) ? 4 : 0;
+}
+
 static void Psh_CustWear(s32 *skin, s32 *acc) {
     s32 p;
     *skin = PortShop_CustGet(sCustChar, sCustCos, 0);
@@ -1424,7 +1429,7 @@ void PortShop_Open(s32 which, s32 fav, s32 favLook) {
         PortShop_Want(1, 0);
     } else if (which == PORT_SHOP_INVENTORY) {
         sPg = PS_INV;
-        PortShop_Want(6, 0);
+        PortShop_InventoryOpened(); /* (fixb13: checked again each time it opens) */
     } else {
         sPg = PS_CUST;
         if (PortShop_CustDirty() == 0) {
@@ -1453,7 +1458,7 @@ void PortShop_Draw(s32 frames) {
         {
             s32 skin, acc[PSHOP_PARTS];
             Psh_CustWear(&skin, acc);
-            Psh_ModelNote(sCustChar, sCustCos, skin, acc, 0);
+            Psh_ModelNote(sCustChar, sCustCos + Psh_CustDmg(), skin, acc, 0); /* (fixb13: the favourite's battle-damaged version too) */
         }
         break;
     case PS_VIEW:
@@ -1507,10 +1512,9 @@ s32 PortShop_Model(s32 fav, s32 *chara, s32 *look) {
     if (sPg == PS_CUST) {
         Psh_CustFix();
         *chara = sCustChar;
-        *look = PortShop_ViewLook(sCustChar, sCustCos); /* (part G3: its skin once checked) */
-        if (*look < 8 && sCustChar == fav && sCustCos == (sFavLook & 3) && (sFavLook & 4)) {
-            *look += 4; /* (part menus12) the favourite in its saved costume: its battle-damaged version too, as saved */
-        }
+        /* (part G3: its skin once checked; part menus12: the favourite in its saved costume, its battle-damaged version too, as
+           saved; fixb13: also with a skin, its torn-clothes model) */
+        *look = PortShop_ViewLook(sCustChar, sCustCos + Psh_CustDmg());
         return 1;
     }
     if (sPg == PS_VIEW) {
@@ -1534,6 +1538,7 @@ s32 PortShop_Frame(s32 onStore, s32 chara, s32 look) {
         /* (part menus12, the owner: "deberían verse en el menu siempre si es que están así guardados") the saved skin and
            accessories of the model shown, on every page that shows it (the lists asked once: PortShop_Want does not repeat) */
         s32 acc[PSHOP_PARTS], skin, p, any, cos = look & 3, wl;
+        s32 dmg = look >= 0 && look < 8 ? look & 4 : 0; /* (fixb13: the battle-damaged version, + 4: a skin's torn-clothes model) */
         PortShop_Want(6, 0);
         skin = PortShop_CustServer(chara, cos, 0);
         any = skin >= 0;
@@ -1543,9 +1548,9 @@ s32 PortShop_Frame(s32 onStore, s32 chara, s32 look) {
         }
         if (any) {
             s32 pct = 0;
-            PortShop_Wear(chara, cos, skin, (const int *)acc, 0, (int *)&pct);
+            PortShop_Wear(chara, cos + dmg, skin, (const int *)acc, 0, (int *)&pct);
             Bt3Acc_MenuObject(Port_View4SelObjId(1));
-            wl = PortShop_ViewLook(chara, cos);
+            wl = PortShop_ViewLook(chara, cos + dmg);
             return wl >= 8 ? wl : look; /* (a skin once checked; else the costume, with its battle-damaged version) */
         }
     }

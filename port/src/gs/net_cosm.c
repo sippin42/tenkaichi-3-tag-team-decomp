@@ -1459,6 +1459,26 @@ int Port_Cosm_MateLook(int *c, int *cos, int *dmg) {
 }
 
 /* (part menus12, B) What the group partner wears on `chara`, as Port_Cosm_Worn: 1 = his manifest is there. */
+/* (fixb13) the skin the player of the session's meeting point slot `slot` wears on (chara, costume): its item id into out,
+   1 = one (the slot's manifest names it); 0 = none / no manifest yet. For the online select's View 2 (only drawing). */
+int Port_Cosm_SlotSkin(int slot, int chara, int costume, char *out, int size) {
+    int ok = 0, idx;
+    if (out != NULL && size > 0) {
+        out[0] = '\0';
+    }
+    if (!C.started || out == NULL || size <= 0 || slot < 0 || slot >= SLOTS || chara < 0 || chara >= CHARS || costume < 0 || costume > 3) {
+        return 0;
+    }
+    lock();
+    idx = C.slot[slot].state == 1 ? C.slot[slot].wear.skin[chara][costume] : -1;
+    if (idx >= 0 && idx < C.items && C.item[idx]->type == PORT_COSM_SKIN) {
+        SDL_strlcpy(out, C.item[idx]->id, (size_t)size);
+        ok = 1;
+    }
+    unlock();
+    return ok;
+}
+
 int Port_Cosm_MateWorn(int chara, PortCosmWorn *out) {
     int k, ok;
     memset(out, 0, sizeof(*out));

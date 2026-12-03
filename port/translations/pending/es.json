@@ -3082,6 +3082,11 @@
       "text": "Esperá unos segundos antes de mandarlo de nuevo.",
       "note": "the online menu's Friends (part friends)"
     },
+    "tbo/39865cfc": {
+      "original": "You sent many lobby invitations in the last hour. Try again later.",
+      "text": "Mandaste muchas invitaciones a la sala en la última hora. Probá de nuevo más tarde.",
+      "note": "the online menu's Friends: past the 100 lobby invitations an hour (part fixb13)"
+    },
     "tbo/df48af54": {
       "original": "Add Friend",
       "text": "Añadir amigo",

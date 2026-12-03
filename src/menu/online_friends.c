@@ -17,6 +17,7 @@
  */
 #ifdef OM_FR_INSIDE
 extern int sprintf(char *dst, const char *fmt, ...);
+extern char *strstr(const char *s, const char *find); /* (fixb13: the Hub's "hour":true) */
 #include "../../port/src/gs/online_friends.h"
 
 #define OM_FR_L 16.0f   /* the mock's own left edge (P257_FR_L): the window 464 wide on every screen shape */
@@ -643,7 +644,10 @@ static void OmFr_PickInput(Pad *pad) {
 /* the Hub's answers to the lobby's code to a friend (its errors) */
 static void OmFr_HubEvent(const PortHubEvent *e) {
     if (e->kind == PORT_HUB_EV_ERROR && (strcmp(e->word, "not_friend_online") == 0 || strcmp(e->word, "party_lobby_wait") == 0)) {
-        Ps_Copy(sFrPickSaid, strcmp(e->word, "not_friend_online") == 0 ? "That friend is not in Dragon Online any more." : "Wait a few seconds before sending it again.", 160);
+        /* (limites13: 10 a second and 100 an hour per account, 5 s to the same friend; past the hour's, "hour":true) */
+        Ps_Copy(sFrPickSaid, strcmp(e->word, "not_friend_online") == 0 ? "That friend is not in Dragon Online any more."
+                             : strstr(e->text, "\"hour\":true") != NULL ? "You sent many lobby invitations in the last hour. Try again later."
+                                                                       : "Wait a few seconds before sending it again.", 160);
         sFrPickSaidT = 180;
     }
 }

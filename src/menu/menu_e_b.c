@@ -1021,6 +1021,71 @@ static s32 TeamSel_PortV1WantOf(s32 q) {
 extern s32 ChrGrid_FixCursor(TsCell *cells, s32 *col, s32 *row, s32 rows);
 
 /* TeamSel_Init, after the game's two portraits are loaded: is this select Vista 1, and its two more buffers. */
+/* (fixb13, the owner: "el personaje favorito y su traje y todo debe preseleccionarse en el selector online ... se
+   preseleccionaron goku inicio, y gohan kid para cada lado") Each playing slot's saved favourite (character, costume,
+   battle-damaged), as the meeting point's start said it (gs/net_relay4.c Port_NetSlotLook: the same list on every copy and
+   on a spectator: the cursors are the game's state). sTsFav[q]: character (-1 none), costume, battle-damaged; set once when
+   the select starts, then read only. */
+static s32 sTsFav[TS_V1_QUADS][3];
+
+/* At the parallel picks' start in a session of 4 copies: the cursor of a player's slot that is still on its first place
+   (its side's column, row 0: nothing chosen in this session yet; a rematch keeps the last pick) goes to his favourite: its
+   cell, or the cell whose form reel has it (then on that reel, as if he had pressed X there). Its costume and battle-damaged
+   version are put when he picks it (TeamSel_PortParPick). Every copy computes the same from the same data. */
+static void TeamSel_PortParFavInit(void) {
+    extern int Port_NetSlotLook(int g, int *c, int *cos, int *dmg); /* port/src/gs/net_relay4.c */
+    s32 q, k, f;
+    for (q = 0; q < TS_V1_QUADS; q++) {
+        s32 s = q & 1, c = -1, cos = 0, dmg = 0, cell = -1, form = -1, n;
+        TsMember *m = &TS_PAR_M(q);
+        sTsFav[q][0] = -1;
+        sTsFav[q][1] = sTsFav[q][2] = 0;
+        if (Port_NetSlotKind(q) != 0 || !Port_NetSlotLook(q, (int *)&c, (int *)&cos, (int *)&dmg) || c < 0 || c >= TS_RANDOM) {
+            continue;
+        }
+        sTsFav[q][0] = c;
+        sTsFav[q][1] = cos;
+        sTsFav[q][2] = dmg;
+        if (sTsPar.st[q] != TS_PAR_GRID || m->col != s || m->row != 0) {
+            printf("bt3: selpar: slot %d's favourite %d: not put (the cursor was moved already: col %d row %d)%c", (int)q, (int)c, (int)m->col, (int)m->row, 10);
+            continue;
+        }
+        n = gTeamSel->rows[s] * TS_COLS;
+        for (k = 0; k < n && cell < 0; k++) { /* its own cell first */
+            if (gTeamSel->cells[s][k].id == c && ChrGrid_IsSelectable(gTeamSel->cells[s], k)) {
+                cell = k;
+            }
+        }
+        for (k = 0; k < n && cell < 0; k++) { /* else a cell whose form reel has it */
+            TsCell *t = &gTeamSel->cells[s][k];
+            for (f = 0; f < t->formCount && f < 7; f++) {
+                if (t->id < TS_RANDOM && t->form[f] == c && ChrGrid_IsSelectable(gTeamSel->cells[s], k)) {
+                    cell = k;
+                    form = f;
+                    break;
+                }
+            }
+        }
+        if (cell < 0) {
+            printf("bt3: selpar: slot %d's favourite %d: not in this grid%c", (int)q, (int)c, 10);
+            continue;
+        }
+        m->col = cell % TS_COLS;
+        m->row = cell / TS_COLS;
+        m->form = form >= 0 ? form : 0;
+        if (form >= 0) {
+            sTsPar.st[q] = TS_PAR_FORM; /* (as X on that cell: its reel, on the favourite's form) */
+        }
+        if (q >> 1 == gTeamSel->side[s]->cur) { /* (presentation: TeamSel_Init's reel and portrait were the old cursor's) */
+            TeamSel_SetChips(s);
+            gTeamSel->side[s]->chara = gTeamSel->side[s]->chip[0][m->col];
+            sTsV1.have[s] = TS_V1_NONE;
+        }
+        printf("bt3: selpar: slot %d starts on its favourite: character %d (cell %d, form %d), costume %d%s%c", (int)q, (int)c, (int)cell, (int)form,
+               (int)cos + 1, dmg ? " battle-damaged" : "", 10);
+    }
+}
+
 static void TeamSel_PortV1Init(void) {
     s32 q, need = 2 * (TS_V1_PAIR_FILE + TS_V1_PAIR_RES), free0, large0, heap;
 
@@ -1135,6 +1200,7 @@ static void TeamSel_PortV1Init(void) {
                 printf("bt3: selpar: places %d %d %d %d (0 a player, 1 a CPU the host chooses, 2 nobody); CPU level %d%c", (int)Port_NetSlotKind(0),
                        (int)Port_NetSlotKind(1), (int)Port_NetSlotKind(2), (int)Port_NetSlotKind(3), (int)Port_NetLobbyCpuLevel(), 10);
             }
+            TeamSel_PortParFavInit(); /* (fixb13) the players' favourites preselected */
             {   /* (part randsel) a lobby fight sent everybody here: who, said on the screen for 4 s */
                 extern int Port_NetLobbyAskWhat(void), Port_NetLobbyAskTake(char *name, int max);
                 if (Port_NetLobbyAskWhat() == 2) {
@@ -3243,6 +3309,15 @@ static void TeamSel_PortV2Frame(void) {
         if (chara < 0 || chara >= 161) {
             continue; /* (Random, custom, a locked or empty cell: the quadrant keeps what it shows) */
         }
+        if (sTsPar.net && sTsV2.testEvery <= 0) {
+            /* (fixb13, the owner: "las skins no se ven en el selector de personajes en la vista 2 ... se deben ver ahí, si alguno
+               no la tiene descargada aún ... la descarga en segundo plano y se muestra en esa vista al cargarla") the skin this
+               place's player wears on that character and costume (the session's manifests), once its file is checked; its
+               download is asked in the background meanwhile. Only drawing (the look this copy shows), nothing of the game's state. */
+            extern int PortShop_SelLook(int q, int slot, int chara, int look);    /* port/src/gs/net_shop.c */
+            extern int Relay4_CosmSlotOfFighter(int f);                           /* port/src/gs/net_relay4.c: game slot -> meeting point slot */
+            look = PortShop_SelLook(q, Relay4_CosmSlotOfFighter(q), chara, look);
+        }
         if (chara != sTsV2.tgt[q] || look != sTsV2.tgtLook[q]) {
             sTsV2.tgt[q] = chara;
             sTsV2.tgtLook[q] = look;
@@ -3551,7 +3626,14 @@ static void TeamSel_PortParPick(s32 q, s32 chara, s32 fromForm) {
     sTsPar.torn[q] = 0; /* (part 243: a new pick starts on the plain costumes) */
     sTsPar.pend[q] = chara;
     sTsPar.formPick[q] = fromForm;
+    if (sTsPar.net && chara >= 0 && chara == sTsFav[q][0]) { /* (fixb13) his favourite: its saved costume (and battle-damaged version) */
+        TS_PAR_M(q).color = sTsFav[q][1];
+    }
     sTsPar.colors[q] = ChrTbl_WrapCostume(chara, &TS_PAR_M(q).color);
+    if (sTsPar.net && chara >= 0 && chara == sTsFav[q][0] && sTsFav[q][2] && TS_PAR_M(q).color == sTsFav[q][1] &&
+        TeamSel_PortParTornOk(chara, TS_PAR_M(q).color)) {
+        sTsPar.torn[q] = 1;
+    }
     sTsPar.st[q] = TS_PAR_COLOR;
     Snd_PlaySe(1, 1);
     TeamSel_PortParTrace(q, "picked");
