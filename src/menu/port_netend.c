@@ -754,12 +754,25 @@ static void aw_rules_take(void) {
     }
 }
 
+/* (part fixa13; the owner, 2026-12-02 with friends: "pasó muchas veces que cuando terminábamos una partida, en lugar de decir
+   las etiquetas del final decía 'se ha desconectado' en algunos jugadores sin que se hayan desconectado realmente") The
+   awards were kept by the fight's number alone (sNE.played, game state: 1 again in every new session), and they are host
+   memory that outlives the session: fight 1 of the next session (Back to the Lobby, start again: a new session, its fight 1)
+   found sAw.key == 1 and showed the LAST session's box: its slots, its awards, and its "left" marks (a code lobby's CPU
+   place, a player who had left then) on players of this session who never left. Now the session counts too
+   (gs/net.c Port_NetSessionsEnded: one more at every session's end, host side). */
+extern int Port_NetSessionsEnded(void);
+static s32 sAwSess NE_HOST = -1;
+static s32 aw_fresh(void) {
+    return sAw.key == sNE.played && sAwSess == Port_NetSessionsEnded();
+}
+
 /* The awards of this fight's summary, once per fight (see above). */
 static void aw_compute(void) {
     Bt3TagPlayer pl[NE_SLOTS];
     s32 k, len, n = 0, team, c0, cpu;
     const Bt3TagRules *r;
-    if (sAw.key == sNE.played || Bt3MatchStats_Ready() == 0) {
+    if (aw_fresh() || Bt3MatchStats_Ready() == 0) {
         return;
     }
     aw_rules_take();
@@ -771,18 +784,21 @@ static void aw_compute(void) {
     for (k = 0; k < NE_SLOTS; k++) {
         if (Bt3MatchStats_Fighter(k, &team, &c0, &cpu)) {
             sAw.slot[n] = k;
-            sAw.left[n] = ne_gone(k) || cpu > 0 || ne_absent(k); /* (part lobbyfull: a lobby's CPU gets no awards) */
+            /* (part lobbyfull: a lobby's CPU gets no awards) (part fixa13: 1 = this player left, 2 = a code lobby's CPU / empty
+               place, which never left: no award and no "Left the match" either, the dash of "no award") */
+            sAw.left[n] = ne_gone(k) || cpu > 0 ? 1 : ne_absent(k) ? 2 : 0;
             pl[n].slot = k;
-            pl[n].left = sAw.left[n];
+            pl[n].left = sAw.left[n] != 0;
             n++;
         }
     }
     sAw.n = Bt3Tags_Evaluate(r, sAwJson, len, pl, n, sAw.out);
     sAw.key = sNE.played;
+    sAwSess = Port_NetSessionsEnded();
     for (k = 0; k < sAw.n; k++) {
         char line[300];
         s32 a, at = sprintf(line, "bt3: awards box: fight %d (rules v%d): slot %d%s:", (int)sNE.played, r->version, (int)sAw.slot[k],
-                            sAw.left[k] ? " (left: none)" : "");
+                            sAw.left[k] == 1 ? " (left: none)" : sAw.left[k] ? " (a CPU / empty place: none)" : "");
         for (a = 0; a < sAw.out[k].nAwards && at < 240; a++) {
             at += sprintf(line + at, " %s %d", r->tags[sAw.out[k].awards[a].rule].id, (int)sAw.out[k].awards[a].value);
         }
@@ -834,7 +850,7 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
     menuScale = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f;
     padX = gPauseMenuVersus.padX;
     padY = gPauseMenuVersus.padY;
-    if (sAw.key == sNE.played) {
+    if (aw_fresh()) {
         myTeam = Bt3TagTeam_Team(me);
         myTeam = myTeam == 0 || myTeam == 1 ? myTeam : (me & 1);
         teams[0] = myTeam;
@@ -876,9 +892,9 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
         }
         aw_put(sAwText[3 * i], line);
         name[0] = say[0] = 0;
-        if (sAw.left[j]) {
+        if (sAw.left[j] == 1) {
             aw_put(say, aw_tr("Left the match", tr, sizeof tr));
-        } else if (sAw.out[j].nAwards == 0) {
+        } else if (sAw.left[j] != 0 || sAw.out[j].nAwards == 0) {
             say[0] = aw_glyph(kDash, 2, '-');
             say[1] = 0;
         } else {
@@ -1006,7 +1022,7 @@ static void ne_awards_draw(s32 me, s32 x0, s32 y0, s32 w, s32 h, u16 *head) {
         L->align = 0;
         L->r = 0xD0, L->g = 0xD0, L->b = 0xD0;
     }
-    if (sAwSaid != sNE.played && sAw.key == sNE.played) { /* (once a fight: the layout, for the tests' logs) */
+    if (sAwSaid != sNE.played && aw_fresh()) { /* (once a fight: the layout, for the tests' logs) */
         sAwSaid = sNE.played;
         printf("bt3: awards box: layout: the menu's box %d x %d at (%d, %d), scale %d/100 (menu %d/100), %s%c", (int)w, (int)h, (int)x0,
                (int)y0, (int)(s * 100 + 0.5f), (int)(menuScale * 100 + 0.5f), split ? "name and phrase on two rows" : "name and phrase on one row", 10);
