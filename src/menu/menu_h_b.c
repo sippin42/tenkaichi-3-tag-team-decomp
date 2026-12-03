@@ -1015,6 +1015,8 @@ void CharRef_Term(void) {
 /* (part skincel13, the shop's pictures) BT3_VIEW4_MOTION=<battle motion> plays that motion of the first animation file
    instead of the taunt: 384 (0x180) the entrance / intro, 386 (0x182) the win pose; unset: the taunt, as before */
 static s32 sV4Motion V4_HOST = V4_TAUNT;
+/* (part skincel13) BT3_VIEW4_TESTCOS=<0..3>: the costume BT3_VIEW4_TEST=all shows (default 0, the first) */
+static s32 sV4TestCos V4_HOST;
 /* the object's animation player (BobjObj.anim): 0xB40 in the console's object, 0xA0 further on in the port's (its
    draw state grew by two views, bobj_a.h); its fields: layer[0].data + 0, .length + 4, .id + 8, .cursor + 0xA,
    manual + 0x130, mode + 0x134, frame + 0x138, prevFrame + 0x13C, step + 0x140 */
@@ -2464,7 +2466,7 @@ static s32 V4_Script(void) {
             }
             V4_SizeLine(sV4TestStep % 4);
             sV4.slot[sV4TestStep % 4].want = sV4TestStep;
-            sV4.slot[sV4TestStep % 4].wantCos = 0;
+            sV4.slot[sV4TestStep % 4].wantCos = sV4TestCos; /* (part skincel13: BT3_VIEW4_TESTCOS, default 0) */
             sV4TestStep++;
         }
     } else if (sV4TestKind == 1) { /* burst: the 4 "cursors" move all the time for n frames, then everything shown */
@@ -2550,6 +2552,7 @@ static void V4_Begin(s32 cycle) {
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
     sV4Motion = V4_Env("BT3_VIEW4_MOTION", V4_TAUNT);
+    sV4TestCos = V4_Env("BT3_VIEW4_TESTCOS", 0) & 3;
     sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
     sV4Sheet = V4_Env("BT3_VIEW4_SHEET", 0);
     sV4SheetEnd = 0;
