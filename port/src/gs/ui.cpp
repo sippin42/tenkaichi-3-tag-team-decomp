@@ -214,6 +214,9 @@ static bool sChatSoon;                         // the last Enter came within a s
 static char sChatBuf[CHAT_ROOM_BYTES + 1];
 static bool sChatTeam;                         // (part chat13) the line goes to the partner ("team"), else to everybody
 static int sChatSel = -1;                      // (part chat13) the line picked with Up / Down (to mute who said it), -1 none
+static int sChatScroll;                        // (part chat13b) the open box's list: lines up from the newest (0 = the newest at the bottom)
+static bool sChatReveal;                       // (part chat13b) ... the picked line is scrolled into sight on the next frame
+static unsigned sChatSeenN;                    // (part chat13b) lines kept at the last frame (a new line keeps a scrolled view where it was)
 static void chat_close(void);
 
 /* Name strips (gamedata/stages/names.rgba and gamedata/songs/names.rgba): the names of the stages and tracks added
@@ -1269,6 +1272,8 @@ static void chat_open(void) {
     sChatKeyHeld = true;
     sChatSoon = false;
     sChatSel = -1;
+    sChatScroll = 0;
+    sChatSeenN = PortChat_Count();
     if (chat_where(&mm) != 3 && mm && !PortChat_Rivals()) {
         sChatTeam = true; // (Ranked / Quick with the rivals off: only the partner)
     }
@@ -1337,11 +1342,13 @@ static void chat_pick(int dir) {
         PortChatLine l;
         if (PortChat_Line((unsigned)i, &l) && !l.mine && !l.notice && l.sender[0] != '\0') {
             sChatSel = i;
+            sChatReveal = true; // (part chat13b: the list scrolls to it; the box keeps its size)
             return;
         }
     }
     if (dir > 0) {
         sChatSel = -1;
+        sChatScroll = 0; // (past the newest: back to the newest lines)
     }
 }
 
@@ -1361,11 +1368,24 @@ static int chat_event(const SDL_Event *ev) {
         }
         return 1;
     }
+    if (ev->type == SDL_EVENT_MOUSE_WHEEL) { // (part chat13b) the wheel scrolls the list (up = older); nothing of it reaches the game
+        float dy = ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y;
+        int step = dy >= 2.0f || dy <= -2.0f ? (int)dy : dy > 0.0f ? 1 : dy < 0.0f ? -1 : 0;
+        sChatScroll = sChatScroll + step < 0 ? 0 : sChatScroll + step;
+        sChatReveal = false;
+        return 1;
+    }
     if (ev->type != SDL_EVENT_KEY_DOWN) {
-        return ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_EDITING;
+        return ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_EDITING || ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+               ev->type == SDL_EVENT_MOUSE_BUTTON_UP;
     }
     SDL_Scancode sc = ev->key.scancode;
     bool ctrl = (ev->key.mod & SDL_KMOD_CTRL) != 0;
+    if (sc == SDL_SCANCODE_PAGEUP || sc == SDL_SCANCODE_PAGEDOWN) { // (part chat13b) a few lines at a time
+        sChatScroll = sChatScroll + (sc == SDL_SCANCODE_PAGEUP ? 3 : -3) < 0 ? 0 : sChatScroll + (sc == SDL_SCANCODE_PAGEUP ? 3 : -3);
+        sChatReveal = false;
+        return 1;
+    }
     if (sc == SDL_SCANCODE_ESCAPE) {
         chat_close();
         return 1;
@@ -3486,14 +3506,13 @@ static void chat_draw(void) {
     float fs = H * 0.030f * sizeK, k = H / 640.0f;
     if (fs < 13.0f) fs = 13.0f;
     float small = fs * 0.78f, pad = fs * 0.55f, gap = fs * 0.22f;
-    unsigned n = PortChat_Count(), rows = sChat ? rowsTyping : rowsPassive, first = n > rows ? n - rows : 0;
-    if (sChat && sChatSel >= 0 && (unsigned)sChatSel < first) {
-        first = (unsigned)sChatSel; // (the picked line stays in sight)
-    }
+    // (part chat13b) open, the box lists every line kept (32) in a fixed-height list that scrolls; put away, the newest few
+    unsigned n = PortChat_Count(), rows = sChat ? 32u : (unsigned)rowsPassive, first = n > rows ? n - rows : 0;
     Uint64 now = SDL_GetTicks();
     // (the lobby's room: above its help panel; elsewhere where the chat always was)
     float bottom = room && !Port_NetActive() ? H * 0.745f : H * 0.86f;
-    float x0 = W * 0.02f, textW = w - 2.0f * pad;
+    float sbW = sChat ? 5.0f * k : 0.0f; // (part chat13b) the scroll mark's room on the right
+    float x0 = W * 0.02f, textW = w - 2.0f * pad - (sChat ? sbW * 2.2f : 0.0f);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     const char *names[2] = {Port_NetName(Port_NetMe()), Port_NetName(!Port_NetMe())};
 
@@ -3541,9 +3560,63 @@ static void chat_draw(void) {
     if (!typing && count == 0) {
         return;
     }
+    // (part chat13b) The open box's list: always rowsTyping lines high (the box never grows); the rows shown end sChatScroll
+    // rows above the newest; Up / Down bring the picked line into sight, the wheel / PageUp / PageDown move it.
+    int vStart = 0, vEnd = count - 1;
+    float areaH = (fs + gap) * (float)rowsTyping;
+    if (typing) {
+        if (sChatScroll > 0 && n > sChatSeenN) {
+            sChatScroll += (int)(n - sChatSeenN); // (a new line: a scrolled view stays where it was)
+        }
+        sChatSeenN = n;
+        int selRow = -1;
+        for (int i = 0; i < count && sChatSel >= 0; i++) {
+            if (list[i].idx == (unsigned)sChatSel) {
+                selRow = i;
+            }
+        }
+        for (int pass = 0; pass < 2 && count > 0; pass++) {
+            if (sChatScroll > count - 1) {
+                sChatScroll = count - 1;
+            }
+            if (sChatScroll < 0) {
+                sChatScroll = 0;
+            }
+            vEnd = count - 1 - sChatScroll;
+            float h = list[vEnd].h + gap;
+            vStart = vEnd;
+            while (vStart > 0 && h + list[vStart - 1].h + gap <= areaH) {
+                vStart--;
+                h += list[vStart].h + gap;
+            }
+            while (vStart == 0 && vEnd < count - 1 && h + list[vEnd + 1].h + gap <= areaH) { // (the oldest at the top: the list is full)
+                vEnd++;
+                h += list[vEnd].h + gap;
+                sChatScroll--;
+            }
+            if (!sChatReveal || selRow < 0) {
+                break;
+            }
+            if (selRow > vEnd) {
+                sChatScroll = count - 1 - selRow;
+            } else if (selRow < vStart) {
+                float hh = list[selRow].h + gap;
+                int e = selRow;
+                while (e < count - 1 && hh + list[e + 1].h + gap <= areaH) {
+                    e++;
+                    hh += list[e].h + gap;
+                }
+                sChatScroll = count - 1 - e;
+            } else {
+                break;
+            }
+        }
+        sChatReveal = false;
+        linesH = areaH;
+    }
 
     // the keys, small, as the game's button helps (pale): measured first (they wrap in a narrow box)
-    char k1[200] = "", k2[240] = "";
+    char k1[200] = "", k2[320] = "";
     if (typing && room) {
         if (where == 1) {
             SDL_snprintf(k1, sizeof(k1), "%s", chat_tr("Esc: close"));
@@ -3552,7 +3625,7 @@ static void chat_draw(void) {
         }
         PortChatLine pl;
         bool picked = sChatSel >= 0 && PortChat_Line((unsigned)sChatSel, &pl) && !pl.notice;
-        SDL_snprintf(k2, sizeof(k2), "%s   %s%s%s   %s", chat_tr("Up/Down: pick a line"),
+        SDL_snprintf(k2, sizeof(k2), "%s   %s   %s%s%s   %s", chat_tr("Up/Down: pick a line"), chat_tr("Wheel: scroll"),
                      picked && PortChat_NickMuted(pl.sender) ? chat_tr("Ctrl+M: unmute") : chat_tr("Ctrl+M: mute"),
                      mm ? "   " : "", mm ? (PortChat_Rivals() ? chat_tr("Ctrl+R: hide rivals") : chat_tr("Ctrl+R: show rivals")) : "",
                      enabled ? chat_tr("Ctrl+O: chat off") : chat_tr("Ctrl+O: chat on"));
@@ -3594,13 +3667,28 @@ static void chat_draw(void) {
         }
         y += headerH;
     }
-    for (int i = 0; i < count; i++) {
+    float listTop = y;
+    if (typing) { // (part chat13b) only the list's own rows, clipped to it
+        dl->PushClipRect(ImVec2(a.x, listTop - gap * 0.5f), ImVec2(b.x, listTop + areaH), true);
+        if (vStart > 0 || vEnd < count - 1) { // the scroll mark: a pale track and its thumb, as the box's frame
+            float tx0 = b.x - pad * 0.45f - sbW, tx1 = b.x - pad * 0.45f, ty0 = listTop, ty1 = listTop + areaH - gap;
+            float t0 = ty0 + (ty1 - ty0) * (float)vStart / (float)count, t1 = ty0 + (ty1 - ty0) * (float)(vEnd + 1) / (float)count;
+            if (t1 - t0 < fs * 0.6f) {
+                t1 = t0 + fs * 0.6f > ty1 ? ty1 : t0 + fs * 0.6f;
+                t0 = t1 - fs * 0.6f;
+            }
+            dl->AddRectFilled(ImVec2(tx0, ty0), ImVec2(tx1, ty1), IM_COL32(6, 12, 34, 200), 2.0f * k);
+            dl->AddRect(ImVec2(tx0, ty0), ImVec2(tx1, ty1), IM_COL32(120, 150, 210, 180), 2.0f * k, 0, 1.0f);
+            dl->AddRectFilled(ImVec2(tx0 + 1.0f, t0 + 1.0f), ImVec2(tx1 - 1.0f, t1 - 1.0f), IM_COL32(205, 218, 245, 235), 2.0f * k);
+        }
+    }
+    for (int i = typing ? vStart : 0; i <= (typing ? vEnd : count - 1); i++) {
         Row &r = list[i];
         float al = r.alpha;
         int ai = (int)(255.0f * al);
         bool sel = typing && sChatSel >= 0 && (unsigned)sChatSel == r.idx;
         if (sel) {
-            dl->AddRectFilled(ImVec2(a.x + pad * 0.4f, y - gap * 0.4f), ImVec2(b.x - pad * 0.4f, y + r.h + gap * 0.4f), IM_COL32(90, 120, 200, 120), 3.0f * k);
+            dl->AddRectFilled(ImVec2(a.x + pad * 0.4f, y - gap * 0.4f), ImVec2(a.x + pad + textW + pad * 0.3f, y + r.h + gap * 0.4f), IM_COL32(90, 120, 200, 120), 3.0f * k);
         }
         if (r.l.notice) {
             chat_text(dl, font, fs, ImVec2(a.x + pad, y), IM_COL32(255, 238, 90, ai), r.l.text, NULL, textW, al);
@@ -3623,6 +3711,10 @@ static void chat_draw(void) {
             chat_text(dl, font, fs, ImVec2(tx, ty), r.l.team ? IM_COL32(205, 255, 190, ai) : IM_COL32(255, 255, 255, ai), r.l.text, NULL, tw, al);
         }
         y += r.h + gap;
+    }
+    if (typing) {
+        dl->PopClipRect();
+        y = listTop + areaH;
     }
     (void)white;
     if (typing && !enabled) {
@@ -4310,7 +4402,7 @@ static bool frame_build(void) {
                 sChatBuf[0] = '\0';
                 chat_append(strchr(spec, ':') + 1);
                 if (getenv("BT3_TEST_CHAT_PICK") != NULL) {
-                    chat_pick(-1);
+                    for (int p = 0, np = atoi(getenv("BT3_TEST_CHAT_PICK")); p < (np > 1 ? np : 1); p++) chat_pick(-1); // (chat13b: N lines up)
                 }
                 state = 3;
                 since = SDL_GetTicks();

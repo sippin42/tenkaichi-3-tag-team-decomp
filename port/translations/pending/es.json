@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 823,
+  "labels_count": 824,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4121,6 +4121,11 @@
       "original": "Ctrl+O: chat on",
       "text": "Ctrl+O: prender chat",
       "note": "the players' chat of an online room (part chat13)"
+    },
+    "tbo/ac9565c7": {
+      "original": "Wheel: scroll",
+      "text": "Rueda: desplazar",
+      "note": "the players' chat of an online room (part chat13b)"
     }
   }
 }
