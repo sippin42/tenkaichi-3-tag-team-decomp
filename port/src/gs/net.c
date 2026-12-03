@@ -3260,12 +3260,53 @@ static int mesh_feed_c(uint32_t first, uint8_t *c) {
     }
     return n;
 }
+/* (part rachajuego13, the owner: "si, sumalo") A ROOM NOBODY WATCHES: the meeting point says so (start.feed.live false,
+   "feedPace"; net_relay4.c Relay4_FeedLive), and then the closed messages are HELD here and sent in a batch every
+   FEED_QUIET_S seconds (BT3_FEED_QUIET=<s>, 0 = always live, testing), each of up to 240 blanks (no 30-blank messages
+   while nobody looks), the batch's last one marked "e" (the meeting point keeps it in storage at once): the meeting
+   point can sleep between batches. Someone watches again = live: what was held goes at once, then as before. Host memory
+   only; the fight never waits for it. An older meeting point never says "quiet": always live, as before. */
+enum { FEED_Q = 40, FEED_QUIET_S = 60 };
+typedef struct {
+    uint32_t first;
+    int count, len, clen;
+    uint8_t data[FEED_BYTES_MAX + 1 + MESH_MAX * PAD];
+    uint8_t c[96];
+} FeedHeld;
+static FeedHeld sFeedQ[FEED_Q];
+static int sFeedQn, sFeedQuietS = -1;
+static uint32_t sFeedFlushMs;
+static unsigned sFeedBatches, sFeedHeldMsgs;
+/* sends what is held, in order; 1 = nothing left, 0 = the line is busy (the rest next blank), -1 = the feed stopped */
+static int mesh_feed_flush(int live) {
+    int k = 0, r = 1;
+    while (k < sFeedQn) {
+        FeedHeld *q = &sFeedQ[k];
+        extern int Relay4_FeedSendE(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen, int end);
+        r = Relay4_FeedSendE(q->first, q->count, q->data, q->len, q->c, q->clen, !live && k == sFeedQn - 1);
+        if (r <= 0) {
+            break;
+        }
+        k++;
+    }
+    if (k > 0 && !live) {
+        sFeedBatches++;
+        fprintf(stderr, "bt3: net4: spectators' feed (nobody watching): batch %u, %d message(s), blanks %u..%u, %u ms after the last batch\n", sFeedBatches, k,
+                (unsigned)sFeedQ[0].first, (unsigned)(sFeedQ[k - 1].first + (uint32_t)sFeedQ[k - 1].count), (unsigned)(now_ms() - sFeedFlushMs));
+    }
+    if (k > 0) {
+        memmove(sFeedQ, sFeedQ + k, (size_t)(sFeedQn - k) * sizeof(sFeedQ[0]));
+        sFeedQn -= k;
+    }
+    return r < 0 ? -1 : sFeedQn == 0 ? 1 : 0;
+}
 static void mesh_feed(uint32_t sure) {
-    static int gen, pend;
+    static int gen;
     static uint32_t next, first;
     static uint8_t prev[MESH_MAX][PAD], buf[FEED_BYTES_MAX + 1 + MESH_MAX * PAD];
     static int len, count, run = -1;
-    int g, k;
+    int g, k, live;
+    extern int Relay4_FeedLive(void);
     if (!sRelay4 || gPortResim) {
         return;
     }
@@ -3274,30 +3315,43 @@ static void mesh_feed(uint32_t sure) {
         gen = 0;
         return;
     }
+    if (sFeedQuietS < 0) {
+        const char *e = getenv("BT3_FEED_QUIET");
+        sFeedQuietS = e != NULL ? atoi(e) : FEED_QUIET_S;
+        sFeedQuietS = sFeedQuietS < 0 ? 0 : sFeedQuietS > 120 ? 120 : sFeedQuietS; /* (the ring holds ~68 s: the messages are made as it goes) */
+    }
     if (g != gen) { /* a new session: from its blank 0 */
         gen = g;
         next = first = 0;
         len = count = 0;
         run = -1;
-        pend = 0;
+        sFeedQn = 0;
+        sFeedFlushMs = now_ms();
+        sFeedBatches = sFeedHeldMsgs = 0;
     }
-    if (pend) {
-        uint8_t c[96];
-        int r = Relay4_FeedSend(first, count, buf, len, c, mesh_feed_c(first, c));
+    live = sFeedQuietS == 0 || Relay4_FeedLive();
+    if (sFeedQn > 0 && (live || now_ms() - sFeedFlushMs >= (uint32_t)sFeedQuietS * 1000u || sFeedQn >= FEED_Q - 4)) {
+        int r = mesh_feed_flush(live);
+        if (r < 0) {
+            return;
+        }
+        if (r == 1 && !live) {
+            sFeedFlushMs = now_ms();
+        }
         if (r == 0) {
-            if (sure - next >= RING - 64) {
+            if (sFeedQn >= FEED_Q || sure - next >= RING - 64) {
                 Relay4_FeedStop("it fell too far behind the session (the line to the meeting point is too slow)");
             }
             return;
         }
-        pend = 0;
-        len = count = 0;
-        run = -1;
-        if (r < 0) {
-            return;
-        }
+    } else if (sFeedQn >= FEED_Q) {
+        Relay4_FeedStop("too much held");
+        return;
     }
-    while (next < sure && sure - next < RING) {
+    if (live && sFeedQn == 0) {
+        sFeedFlushMs = now_ms(); /* (going quiet later: its first batch a whole interval after) */
+    }
+    while (next < sure && sure - next < RING && sFeedQn < FEED_Q) {
         uint8_t mask = 0;
         if (count == 0) {
             first = next;
@@ -3329,22 +3383,23 @@ static void mesh_feed(uint32_t sure) {
         }
         next++;
         count++;
-        if ((count >= FEED_BLANKS && sure - next < FEED_BLANKS) || count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX) {
-            uint8_t c[96];
-            int r = Relay4_FeedSend(first, count, buf, len, c, mesh_feed_c(first, c));
-            if (r == 0) {
-                pend = 1; /* (the line is busy: this message goes a blank later) */
-                return;
-            }
+        if ((live && count >= FEED_BLANKS && sure - next < FEED_BLANKS) || count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX) {
+            FeedHeld *q = &sFeedQ[sFeedQn++]; /* (closed: held; live = sent at once below, as before) */
+            q->first = first;
+            q->count = count;
+            q->len = len;
+            memcpy(q->data, buf, (size_t)len);
+            q->clen = mesh_feed_c(first, q->c);
             len = count = 0;
             run = -1;
-            if (r < 0) {
+            if (!live) {
+                sFeedHeldMsgs++;
+            } else if (mesh_feed_flush(1) < 0) {
                 return;
             }
         }
     }
 }
-
 /* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
 static void mesh_leave_due(uint32_t sure) {
     static const char *const kWhere[7] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",

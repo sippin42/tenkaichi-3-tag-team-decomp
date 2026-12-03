@@ -195,3 +195,64 @@ test("rachajuego13 the connection error on a player's side reaches the backend: 
     assert.equal(mi2.winnerTeam, -1, "no result");
     assert.deepEqual(pen.map((x) => x.accountId).sort(), [2, 3].map((k) => m2[k]).map((w) => accOf(ws2.find((x) => x.last("matched").slot === w.slot).i)).sort());
 });
+
+// ---------- (part rachajuego13, C) a room nobody watches: the emitter holds the feed (caps "feedq") ----------
+async function quietRoom(h, caps = ["feedq"], watchersAtStart = 0) {
+    const ws = [];
+    for (let i = 0; i < 4 + watchersAtStart; i++) {
+        ws.push(await h.connect(i === 0));
+        await h.msg(ws[i], { t: "hello", p: 1, token: `token-player-${i}-xxxxxxxx`, caps, game: { version: "0.1.0", fp: "ab".repeat(16) } });
+    }
+    if (watchersAtStart) await h.msg(ws[0], { t: "seat", from: 3, to: 5 }); // place 3 watches (to a free place), the room plays H H H E
+    for (let i = 0; i < 3; i++) await h.ready(ws[i], i, i === 0 ? (watchersAtStart ? { cfg: { free: "HHHE", teams: "AABB", rules: "c7" } } : { cfg: { rules: 7, delay: 2 } }) : {});
+    if (!watchersAtStart) await h.ready(ws[3], 3);
+    return ws;
+}
+const feedQ = (b, n, e) => JSON.stringify({ t: "feed", b, n, d: "QUJD", ...(e ? { e: 1 } : {}) });
+
+test("rachajuego13 quiet feed: nobody watching = start.feed.live false; a late spectator turns it live (feedPace), unwatch quiet again; a batch's last message (e) closes a storage row; an older emitter: as before", async () => {
+    const h = setup();
+    const w = await quietRoom(h);
+    assert.equal(h.m.s.phase, "started");
+    assert.deepEqual(w[0].last("start").feed, { next: 0, live: false }, "nobody waits in the room: quiet");
+    // a batch of 3 messages (the held minute), its last one marked: one row, so a sleep loses nothing
+    for (let i = 0; i < 3; i++) await h.m.webSocketMessage(w[0], feedQ(i * 240, 240, i === 2));
+    assert.equal((await h.ctx.storage.list({ prefix: "fd:" })).size, 1, "the batch's end wrote its row");
+    assert.equal(h.m.s.feedNext, 720);
+    // a spectator comes and watches: the backlog, and the emitter is told to go live
+    const sp = await h.connect();
+    await h.msg(sp, { t: "hello", p: 1, token: "token-player-5-xxxxxxxx", caps: ["feedq"], game: { version: "0.1.0", fp: "ab".repeat(16) } });
+    h.c.t += 11_000;
+    await h.msg(sp, { t: "watch" });
+    assert.equal(sp.all("feedBulk").flatMap((m) => m.items).length, 3);
+    assert.deepEqual(w[0].last("feedPace"), { t: "feedPace", live: true });
+    // what the emitter held comes at once, contiguous: the spectator gets it as live feed
+    await h.m.webSocketMessage(w[0], feedQ(720, 100, true));
+    assert.equal(sp.last("feed").b, 720);
+    await h.msg(sp, { t: "unwatch" });
+    assert.deepEqual(w[0].last("feedPace"), { t: "feedPace", live: false });
+    assert.equal(w[0].all("feedPace").length, 2, "told only on a change");
+    // watching again, then the spectator's socket closes: quiet
+    h.c.t += 11_000;
+    await h.msg(sp, { t: "watch" });
+    assert.equal(w[0].last("feedPace").live, true);
+    sp.closed = { code: 1006 };
+    await h.m.webSocketClose(sp, 1006, "");
+    assert.equal(w[0].last("feedPace").live, false);
+    // an older emitter (no caps feedq): start.feed as before, never a feedPace
+    const g = setup();
+    const o = await quietRoom(g, []);
+    assert.deepEqual(o[0].last("start").feed, { next: 0 });
+    const sp2 = await g.connect();
+    await g.msg(sp2, { t: "hello", p: 1, token: "token-player-5-xxxxxxxx", game: { version: "0.1.0", fp: "ab".repeat(16) } });
+    await g.msg(sp2, { t: "watch" });
+    assert.equal(o[0].all("feedPace").length, 0);
+});
+
+test("rachajuego13 quiet feed: someone waiting in the room at the start = live from the start", async () => {
+    const h = setup();
+    const w = await quietRoom(h, ["feedq"], 1);
+    assert.equal(h.m.s.phase, "started");
+    assert.deepEqual(w[0].last("start").feed, { next: 0, live: true });
+    assert.ok(w[3].last("feedStart"), "the one in the room follows it");
+});

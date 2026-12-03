@@ -302,10 +302,12 @@ export class Match {
 
     async webSocketClose(ws, code, reason) {
         await this.onDrop(ws);
+        await this.feedPaceCheck(ws); // (part rachajuego13) the last one who watched went away: the emitter goes quiet
         await this.flushEarlyCosmetics(); // (C1b: a drop may close a fight)
     }
     async webSocketError(ws) {
         await this.onDrop(ws);
+        await this.feedPaceCheck(ws);
         await this.flushEarlyCosmetics();
     }
 
@@ -829,14 +831,16 @@ export class Match {
         if (a.fn > LIMITS.FEED_RATE_N) return stop("rate");
         if (m.b !== (s.feedNext ?? 0)) return stop("gap"); // (the emitter dropped some: the spectators cannot follow on)
         if (f.chars + m.d.length > LIMITS.FEED_TOTAL_MAX_CHARS) { await this.save(); return stop("total"); }
-        const x = { b: m.b, n: m.n, d: m.d, ...(m.c ? { c: m.c } : {}) };
+        const x = { b: m.b, n: m.n, d: m.d, ...(m.c ? { c: m.c } : {}) }; // (part rachajuego13: "e", the end of a quiet batch, is not kept)
         f.msgs.push(x);
         f.chars += m.d.length;
         f.pending.push(x);
         s.feedNext = m.b + m.n;
         const out = JSON.stringify({ t: "feed", ...x });
         for (const w of this.watchers()) { try { w.send(out); } catch { /* closed */ } }
-        if (f.pending.length >= LIMITS.FEED_CHUNK_MSGS) {
+        // (part rachajuego13) a quiet batch's last message (e: 1) also closes the row: the object may sleep until the next batch
+        // and its memory would be lost (a late spectator then needs every blank from storage)
+        if (f.pending.length >= LIMITS.FEED_CHUNK_MSGS || (m.e === 1 && f.pending.length > 0)) {
             await this.storage.put(`fd:${String(f.rows).padStart(6, "0")}`, f.pending);
             f.rows++;
             f.pending = [];
@@ -846,6 +850,29 @@ export class Match {
     }
     watchers() {
         return this.sockets().filter((w) => this.att(w).watch === true);
+    }
+    // ---------- (part rachajuego13, the owner: "si, sumalo") a room nobody watches: the emitter holds the feed and sends it
+    // in batches (FEED_QUIET in gs/net.c: every 60 s), so the object can sleep between them; anyone who watches = live again
+    // (the held part at once, then as before). Only with an emitter that declared caps "feedq" (an older game: always live,
+    // as before). Live at the start = someone waits in the room (he follows the fight from its start).
+    feedQuietCap(k) {
+        return this.s?.players?.[k]?.caps?.includes(CAPS.FEEDQ) === true;
+    }
+    feedLiveNow(atStart = false, gone = null) {
+        const inS = this.slotsIn();
+        return this.sockets().some((w) => { const a = this.att(w); return w !== gone && a.watch === true || (atStart && a.slot >= 0 && !inS.includes(a.slot)); });
+    }
+    async feedPaceCheck(gone = null) {
+        await this.withLock(async () => {
+            await this.load();
+            const s = this.s;
+            if (!s || s.mm || s.phase !== "started" || !s.feedOn || s.feedStopped || !this.feedQuietCap(s.feedSlot)) return;
+            const live = this.feedLiveNow(false, gone);
+            if (live === (s.feedLive !== false)) return;
+            s.feedLive = live;
+            await this.save();
+            this.sendSlot(s.feedSlot, { t: "feedPace", live });
+        });
     }
     // (part espect12b) the last fight's cosmetics of the 4 players to a socket that watches (when it reads them)
     sendCosmTo(w) {
@@ -865,7 +892,7 @@ export class Match {
         await this.load();
         const s = this.s, a = this.att(ws);
         if (!s || s.mm) return;
-        if (!on) { this.setAtt(ws, { ...a, watch: false }); return; }
+        if (!on) { this.setAtt(ws, { ...a, watch: false }); return this.feedPaceCheck(); } // (part rachajuego13)
         if (s.phase !== "started" || !s.feedOn || this.slotsIn().includes(a.slot)) return this.send(ws, { t: "feedNone" });
         if (this.now() - (a.bkAt ?? 0) < LIMITS.FEED_BACKLOG_GAP_MS) return this.send(ws, { t: "feedWait", retryInMs: LIMITS.FEED_BACKLOG_GAP_MS });
         await this.withLock(async () => {
@@ -881,6 +908,7 @@ export class Match {
             if (part.length) this.send(ws, { t: "feedBulk", items: part });
             this.sendCosmTo(ws); // (part espect12b) what the players wear
         });
+        await this.feedPaceCheck(); // (part rachajuego13) someone watches: the emitter sends what it held at once, then live
     }
     // at the session's start: the emitter is the lowest place that plays; the ones waiting in the room follow it at once
     feedBegin() {
@@ -890,6 +918,7 @@ export class Match {
         s.feedNext = 0;
         s.feedRows = 0;
         s.feedStopped = null;
+        s.feedLive = this.feedLiveNow(true); // (part rachajuego13)
         this.feed = undefined;
         this.feedState().loaded = true;
     }
@@ -1043,7 +1072,7 @@ export class Match {
         // (C-T) the frozen awards rules, only to a copy that declared it reads them (the game of today counts JSON tokens)
         if (s.tags && s.players[me]?.caps?.includes(CAPS.TAGS)) out.tags = s.tags;
         if (s.players[me]?.caps?.includes(CAPS.STREAK)) out.streak = this.streakList(); // (part rachajuego13) the 4 win streaks, for the select
-        if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0 }; // (part espect12) this copy sends the spectators' feed
+        if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0, ...(this.feedQuietCap(me) ? { live: this.feedLiveNow(t === "start") } : {}) }; // (part espect12) this copy sends the spectators' feed (part rachajuego13: live / quiet)
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
     }

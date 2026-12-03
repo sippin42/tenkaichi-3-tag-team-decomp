@@ -1111,4 +1111,17 @@ Pruebas: `test/reports.test.mjs`.
   `leftAtFrame` y `exit:"disconnect"` (con el backend del emparejador); si la pelea queda sin resultado, la penalización
   `abandon` de siempre. Las dos cortan la racha en el backend. Probado en `test/rachajuego13.test.mjs`.
 
+### Salas sin espectadores: el reparto en tandas (parte rachajuego13, C)
+- La copia emisora que declara `caps:["feedq"]` recibe en `start` (y `session`) `feed: {next, live}`. `live:false` = nadie
+  mira (nadie esperaba en la sala al empezar): el juego GUARDA los mensajes del reparto (cerrados a 240 cuadros, nunca de
+  30) y los manda en tandas cada 60 s (`BT3_FEED_QUIET`, pruebas), el último de cada tanda con `"e":1`. El Worker, al ver
+  `e:1`, escribe ya la fila `fd:` con lo pendiente (el objeto puede dormirse entre tandas sin perder historia).
+- Cuando alguien empieza a mirar (`watch`) el Worker manda a la emisora `{"t":"feedPace","live":true}`: la emisora manda
+  enseguida lo guardado y sigue como antes (2 por segundo). El que entró tarde recibe la historia (`feedBulk`) y después lo
+  guardado como `feed` normal, contiguo. Cuando deja de mirar el último (`unwatch`, cierre del socket):
+  `{"t":"feedPace","live":false}`. Solo se avisa en un cambio.
+- Una emisora sin `feedq` (juego viejo): `start.feed` sin `live`, nunca `feedPace`: manda siempre como antes. Un juego
+  nuevo con un Worker viejo: sin `live` = en vivo, como antes.
+- Topes: los mismos (6000 caracteres, 240 cuadros, 40 mensajes cada 10 s: una tanda de 60 s son ~15 mensajes).
+
 Pruebas: `test/rachajuego13.test.mjs`.

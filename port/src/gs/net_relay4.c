@@ -858,6 +858,7 @@ static struct {
        a message could not be queued (it is never waited for) */
     int feedOn, feedSeq; /* (part espect12b) feedSeq: this run's number of the session (never 0, never again) */
     unsigned feedMsgs, feedDropped;
+    int feedLive; /* (part rachajuego13) 1 someone watches (or an older meeting point that never says): live; 0 quiet (gs/net.c holds the feed) */
     unsigned long long feedBytes;
     /* start / punch rounds */
     int started, startGen;
@@ -1463,6 +1464,9 @@ static void on_message(const char *s, int n) {
             R.toLobbyGen++;
             fprintf(stderr, "bt3: relay4: the leader ended the fight (%s): this copy goes back to the room\n", R.relobbyWhy);
         }
+    } else if (strcmp(type, "feedPace") == 0) { /* (part rachajuego13) somebody watches now (live) / nobody any more (quiet) */
+        R.feedLive = j_bool(s, t, j_get(s, t, 0, "live"));
+        fprintf(stderr, "bt3: relay4: the spectators' feed: %s\n", R.feedLive ? "someone watches: live" : "nobody watches: held, sent in batches");
     } else if (strcmp(type, "feedOff") == 0) { /* (part espect12) the meeting point stopped the spectators' feed */
         char why[12] = "";
         j_str(s, t, j_get(s, t, 0, "why"), why, sizeof(why));
@@ -1607,6 +1611,10 @@ static void on_message(const char *s, int n) {
             const char *fe = getenv("BT3_FEED");
             const char *st = getenv("BT3_TEST_FEED_STALL_MS"), *ru = getenv("BT3_RELAY_URL");
             R.feedOn = j_get(s, t, 0, "feed") >= 0 && !(fe != NULL && strcmp(fe, "0") == 0);
+            {   /* (part rachajuego13) start.feed.live: false = nobody watches (quiet); absent = live, as before */
+                int lv = j_get(s, t, j_get(s, t, 0, "feed"), "live");
+                R.feedLive = lv >= 0 ? j_bool(s, t, lv) : 1;
+            }
             /* (testing only, a local meeting point) each feed message waits this long in the line: a slow / stuck upload */
             sFeedStallMs = st != NULL && ru != NULL && strncmp(ru, "ws://127.0.0.1:", 15) == 0 ? atoi(st) : 0;
             R.feedMsgs = R.feedDropped = 0;
@@ -3488,7 +3496,7 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     R.slot = -1;
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
     Port_GameBuildField(bfield, sizeof(bfield)); /* (part rachajuego13) */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"streak\"]}", token, pcid, version, fp, bfield); /* (part T4: caps; part menus12: tags, start.tags; part rachajuego13: build, streak) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"streak\",\"feedq\"]}", token, pcid, version, fp, bfield); /* (part T4: caps; part menus12: tags, start.tags; part rachajuego13: build, streak) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -4153,7 +4161,7 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"streak\"]}", token, pcid, version, (Uint64)fp, bfield); /* (part T4: caps; part menus12: tags; part rachajuego13: build, streak) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"streak\",\"feedq\"]}", token, pcid, version, (Uint64)fp, bfield); /* (part T4: caps; part menus12: tags; part rachajuego13: build, streak) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -4641,7 +4649,23 @@ static int b64_put(char *out, const unsigned char *data, int len) {
 }
 /* (part espect12b) `c` (clen <= 300 bytes, NULL none): the emitter's configuration of the session / its check value, for the
    spectators (gs/net.c mesh_feed_c; the meeting point takes up to 512 base64 characters and hands it on as it is) */
+/* (part rachajuego13) 1 = live (someone watches, or the meeting point never said), 0 = quiet: gs/net.c holds the feed */
+int Relay4_FeedLive(void) {
+    int v;
+    if (R.m == NULL) {
+        return 1;
+    }
+    r_lock();
+    v = R.feedLive;
+    r_unlock();
+    return v;
+}
 int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen) {
+    extern int Relay4_FeedSendE(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen, int end);
+    return Relay4_FeedSendE(b, n, data, len, c, clen, 0);
+}
+/* (part rachajuego13) end = 1: the last message of a quiet batch ("e":1, the meeting point stores its row at once) */
+int Relay4_FeedSendE(unsigned b, int n, const unsigned char *data, int len, const unsigned char *c, int clen, int end) {
     static char msg[6700];
     int at, ok = 0;
     if (R.m == NULL || !R.feedOn || len <= 0 || len > 4400 || n <= 0) {
@@ -4658,6 +4682,10 @@ int Relay4_FeedSend(unsigned b, int n, const unsigned char *data, int len, const
         at += 6;
         at += b64_put(msg + at, c, clen);
         msg[at++] = '"';
+    }
+    if (end) {
+        memcpy(msg + at, ",\"e\":1", 6);
+        at += 6;
     }
     msg[at++] = '}';
     msg[at] = '\0';
