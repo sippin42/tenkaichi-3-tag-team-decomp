@@ -795,6 +795,34 @@ void GsGl_StripTextureFree(unsigned id) {
 }
 
 /* ---- the frame ---------------------------------------------------------------------------------- */
+/* BT3_GL_WINSHOT=<n>: dump the window's own framebuffer every n frames (what the user sees); (part chat13) with
+   BT3_GL_WINSHOT_UI=1 taken after the overlay (the chat, the notices) instead of before it. Testing only. */
+static void gl_winshot(void) {
+    if (getenv("BT3_GL_WINSHOT") != NULL && atoi(getenv("BT3_GL_WINSHOT")) > 0 && (int)gGsFrame % atoi(getenv("BT3_GL_WINSHOT")) == 0) {
+        int sw, sh, x, y;
+        uint8_t *wp;
+        char nm[64];
+        FILE *wf;
+        SDL_GetWindowSize(sWindow, &sw, &sh);
+        wp = malloc((size_t)sw * sh * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, sw, sh, GL_RGBA, GL_UNSIGNED_BYTE, wp);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        snprintf(nm, sizeof(nm), "port/build/shots/window_%05u.ppm", gGsFrame);
+        wf = fopen(nm, "wb");
+        if (wf != NULL) {
+            fprintf(wf, "P6\n%d %d\n255\n", sw, sh);
+            for (y = sh - 1; y >= 0; y--) {
+                for (x = 0; x < sw; x++) { fwrite(&wp[(y * sw + x) * 4], 1, 3, wf); }
+            }
+            fclose(wf);
+        }
+        free(wp);
+    }
+}
+
 static void frame_end(void) {
     SDL_Event ev;
     int cur = -1, best = -1, i;
@@ -1070,31 +1098,13 @@ static void frame_end(void) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
     }
-    /* BT3_GL_WINSHOT=<n>: dump the window's own framebuffer every n frames (what the user sees) */
-    if (getenv("BT3_GL_WINSHOT") != NULL && atoi(getenv("BT3_GL_WINSHOT")) > 0 && (int)gGsFrame % atoi(getenv("BT3_GL_WINSHOT")) == 0) {
-        int sw, sh, x, y;
-        uint8_t *wp;
-        char nm[64];
-        FILE *wf;
-        SDL_GetWindowSize(sWindow, &sw, &sh);
-        wp = malloc((size_t)sw * sh * 4);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        glReadBuffer(GL_BACK);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0, sw, sh, GL_RGBA, GL_UNSIGNED_BYTE, wp);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-        snprintf(nm, sizeof(nm), "port/build/shots/window_%05u.ppm", gGsFrame);
-        wf = fopen(nm, "wb");
-        if (wf != NULL) {
-            fprintf(wf, "P6\n%d %d\n255\n", sw, sh);
-            for (y = sh - 1; y >= 0; y--) {
-                for (x = 0; x < sw; x++) { fwrite(&wp[(y * sw + x) * 4], 1, 3, wf); }
-            }
-            fclose(wf);
-        }
-        free(wp);
+    if (getenv("BT3_GL_WINSHOT_UI") == NULL) {
+        gl_winshot();
     }
     Ui_DrawGL(); /* the overlay, over the presented picture */
+    if (getenv("BT3_GL_WINSHOT_UI") != NULL) {
+        gl_winshot();
+    }
     SDL_GL_SwapWindow(sWindow);
     if (getenv("BT3_GS_VERBOSE") != NULL) {
         GLenum e = glGetError();

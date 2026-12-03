@@ -204,12 +204,16 @@ static bool sPadHold;                          // the controller does not work t
 static int sTab;                               // the settings tab that is open (the shoulder buttons go to its neighbours)
 static bool sPadTab;                           // the shoulder buttons changed the tab this frame
 static SDL_GPUDevice *sDevice;
-// The online chat (net_chat.c): its key opens a line to type, Enter sends it, Esc puts it away.
+// The online chat (net_chat.c): its key opens a line to type, Enter sends it, Esc puts it away. (part chat13) Drawn in
+// the game's style (the game's font and its message window), and also in a session of 4's room (lobby, select, fight,
+// end menu), where the lines go through the meeting point: chat_box_* below.
 static bool sChat;                             // a line is being typed
 static bool sChatFocus;                        // ... and its field takes the keyboard next frame
 static bool sChatKeyHeld;                      // ... and the key that opened it is still down (its letter is not typed)
 static bool sChatSoon;                         // the last Enter came within a second of the line before: not sent
-static char sChatBuf[CHAT_TEXT + 1];
+static char sChatBuf[CHAT_ROOM_BYTES + 1];
+static bool sChatTeam;                         // (part chat13) the line goes to the partner ("team"), else to everybody
+static int sChatSel = -1;                      // (part chat13) the line picked with Up / Down (to mute who said it), -1 none
 static void chat_close(void);
 
 /* Name strips (gamedata/stages/names.rgba and gamedata/songs/names.rgba): the names of the stages and tracks added
@@ -1239,49 +1243,218 @@ static void bind(int value) {
     PortInput_Save();
 }
 
+// (part chat13) Where the chat is: a session of 4's room (the meeting point's lobby / session: PortChat_Room 1 read only,
+// 2 read and write; *mm a matchmaker's room), else a 2-copy match as before (3), else none (0).
+static int chat_where(int *mm) {
+    int m = 0, room = sReady ? PortChat_Room(&m) : 0;
+    if (mm != NULL) {
+        *mm = m;
+    }
+    if (room > 0) {
+        return room;
+    }
+    return sReady && Port_NetActive() && !Port_NetSpectating() && !Port_NetWatching4() ? 3 : 0; // (espect12b: spectators read, never send)
+}
+
 static bool chat_can_open(void) {
-    return sReady && !sOpen && !sQuit && PortChat_Enabled() && Port_NetActive() && !Port_NetSpectating() && !Port_NetWatching4(); // (espect12b: spectators read, never send)
+    int w = chat_where(NULL);
+    // (part chat13) in a room the box opens also with the chat off (it says how to turn it on) and read only (mute, on / off)
+    return sReady && !sOpen && !sQuit && w != 0 && (w != 3 || PortChat_Enabled());
 }
 
 static void chat_open(void) {
+    int mm = 0;
     sChat = true;
     sChatFocus = true;
     sChatKeyHeld = true;
     sChatSoon = false;
+    sChatSel = -1;
+    if (chat_where(&mm) != 3 && mm && !PortChat_Rivals()) {
+        sChatTeam = true; // (Ranked / Quick with the rivals off: only the partner)
+    }
     gPortChatTyping = 1;
     ImGui::GetIO().ClearInputKeys(); // (it saw none of the keys while the line was put away: no key is down for it)
 }
 
 static void chat_close(void) {
     sChat = false;
+    sChatSel = -1;
     gPortChatTyping = 0;
     PortInput_SwallowKeys(); // (Enter, which sent the line, is START: not the game's until it is let go)
 }
 
+static const char *chat_tr(const char *en) { // (part chat13) the overlay's words in the chosen language (online_<lang>.json)
+    const char *t = MenuTranslation_Line(en);
+    return t != NULL ? t : en;
+}
+
+// (part chat13) Appends typed / pasted text to the line: whole UTF-8 characters, no control characters (a pasted line
+// break is a space), at most CHAT_ROOM_CHARS characters in a room (CHAT_TEXT bytes in a 2-copy match).
+static void chat_append(const char *in) {
+    size_t n = strlen(sChatBuf);
+    int chars = 0;
+    for (const unsigned char *p = (const unsigned char *)sChatBuf; *p; p++) {
+        chars += (*p & 0xC0) != 0x80;
+    }
+    bool room = chat_where(NULL) != 3;
+    size_t maxBytes = room ? CHAT_ROOM_BYTES : CHAT_TEXT;
+    for (const unsigned char *p = (const unsigned char *)in; *p;) {
+        unsigned c = *p;
+        int k = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        bool ok = k != 0;
+        for (int j = 1; ok && j < k; j++) {
+            ok = (p[j] & 0xC0) == 0x80;
+        }
+        if (ok && k == 1 && (c < 0x20 || c == 0x7F)) {
+            ok = false;
+            if (c == '\n' || c == '\r' || c == '\t') {
+                if (n + 1 <= maxBytes && (!room || chars < CHAT_ROOM_CHARS)) {
+                    sChatBuf[n++] = ' ';
+                    chars++;
+                }
+            }
+        }
+        if (!ok) {
+            p++;
+            continue;
+        }
+        if (n + (size_t)k > maxBytes || (room && chars >= CHAT_ROOM_CHARS)) {
+            break;
+        }
+        memcpy(sChatBuf + n, p, (size_t)k);
+        n += (size_t)k;
+        chars++;
+        p += k;
+    }
+    sChatBuf[n] = '\0';
+}
+
+// (part chat13) Up / Down: the next line of another player, older (dir -1) or newer (+1); past the newest: none.
+static void chat_pick(int dir) {
+    unsigned n = PortChat_Count(), first = n > 32 ? n - 32 : 0;
+    int i = sChatSel < 0 ? (dir < 0 ? (int)n : -1) : sChatSel;
+    for (i += dir; i >= (int)first && i < (int)n; i += dir) {
+        PortChatLine l;
+        if (PortChat_Line((unsigned)i, &l) && !l.mine && !l.notice && l.sender[0] != '\0') {
+            sChatSel = i;
+            return;
+        }
+    }
+    if (dir > 0) {
+        sChatSel = -1;
+    }
+}
+
 // The chat while a line is typed: the keyboard is the line's; Esc puts it away. 1 = the event was used.
+// (part chat13) The line is the overlay's own (no ImGui field): Enter sends, Backspace, Ctrl+V pastes; in a room the chat
+// key (Tab) changes the channel, Up / Down pick a line, Ctrl+M mutes / unmutes who said it, Ctrl+R the rivals (Ranked /
+// Quick), Ctrl+O the whole chat on / off. In a 2-copy match the chat key closes as before and Ctrl+M mutes the rival.
 static int chat_event(const SDL_Event *ev) {
-    int key = *PortInput_ChatKey();
-    if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.scancode == SDL_SCANCODE_ESCAPE) {
-        chat_close();
-        return 1;
-    }
-    if (ev->type == SDL_EVENT_KEY_DOWN && !sChatKeyHeld && !ev->key.repeat && key > 0 && (int)ev->key.scancode == key) {
-        chat_close();
-        return 1;
-    }
+    int key = *PortInput_ChatKey(), mm = 0, where = chat_where(&mm);
     if (ev->type == SDL_EVENT_KEY_UP && (int)ev->key.scancode == key) {
         sChatKeyHeld = false;
     }
-    if (ev->type == SDL_EVENT_TEXT_INPUT && sChatKeyHeld) { // the letter of the key that opened the line
+    if (ev->type == SDL_EVENT_TEXT_INPUT) {
+        if (!sChatKeyHeld && PortChat_Enabled() && where != 1) { // (sChatKeyHeld: the letter of the key that opened the line)
+            chat_append(ev->text.text);
+            sChatSoon = false;
+        }
         return 1;
     }
-    if (ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_INPUT || ev->type == SDL_EVENT_TEXT_EDITING ||
-        ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP || ev->type == SDL_EVENT_MOUSE_WHEEL ||
-        ev->type == SDL_EVENT_MOUSE_MOTION) {
-        ImGui_ImplSDL3_ProcessEvent(ev);
+    if (ev->type != SDL_EVENT_KEY_DOWN) {
+        return ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_EDITING;
     }
-    return ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_TEXT_INPUT ||
-           ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP || ev->type == SDL_EVENT_MOUSE_WHEEL;
+    SDL_Scancode sc = ev->key.scancode;
+    bool ctrl = (ev->key.mod & SDL_KMOD_CTRL) != 0;
+    if (sc == SDL_SCANCODE_ESCAPE) {
+        chat_close();
+        return 1;
+    }
+    if (!ev->key.repeat && key > 0 && (int)sc == key && !sChatKeyHeld) {
+        if (where == 3) {
+            chat_close();
+        } else if (mm && !PortChat_Rivals()) {
+            sChatTeam = true;
+            PortChat_Notice(chat_tr("Rivals are off: only your partner reads you (Ctrl+R)."));
+        } else {
+            sChatTeam = !sChatTeam;
+        }
+        return 1;
+    }
+    if (ctrl && !ev->key.repeat && sc == SDL_SCANCODE_O) {
+        PortChat_EnabledSet(!PortChat_Enabled());
+        if (PortChat_Enabled()) {
+            PortChat_Notice(chat_tr("The chat is on."));
+        }
+        return 1;
+    }
+    if (!PortChat_Enabled()) {
+        return 1;
+    }
+    if (ctrl && !ev->key.repeat && sc == SDL_SCANCODE_R && where != 3 && mm) {
+        PortChat_RivalsSet(!PortChat_Rivals());
+        if (!PortChat_Rivals()) {
+            sChatTeam = true;
+        }
+        PortChat_Notice(chat_tr(PortChat_Rivals() ? "Rivals' lines: shown." : "Rivals' lines: hidden."));
+        return 1;
+    }
+    if (ctrl && !ev->key.repeat && sc == SDL_SCANCODE_M) {
+        if (where == 3) {
+            PortChat_MutedSet(!PortChat_Muted());
+        } else {
+            PortChatLine l;
+            if (sChatSel >= 0 && PortChat_Line((unsigned)sChatSel, &l) && !l.mine && !l.notice) {
+                int on = !PortChat_NickMuted(l.sender);
+                PortChat_NickMuteSet(l.sender, on);
+                char line[160];
+                SDL_snprintf(line, sizeof(line), chat_tr(on ? "Muted: %s" : "Not muted any more: %s"), l.sender);
+                PortChat_Notice(line);
+                sChatSel = -1;
+            } else {
+                PortChat_Notice(chat_tr("Pick a line with Up / Down first."));
+            }
+        }
+        return 1;
+    }
+    if (ctrl && sc == SDL_SCANCODE_V && where != 1) {
+        char *clip = SDL_GetClipboardText();
+        if (clip != NULL) {
+            chat_append(clip);
+            SDL_free(clip);
+        }
+        return 1;
+    }
+    if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_DOWN) {
+        if (where != 3) {
+            chat_pick(sc == SDL_SCANCODE_UP ? -1 : 1);
+        }
+        return 1;
+    }
+    if (sc == SDL_SCANCODE_BACKSPACE) {
+        size_t n = strlen(sChatBuf);
+        while (n > 0 && ((unsigned char)sChatBuf[n - 1] & 0xC0) == 0x80) {
+            n--;
+        }
+        sChatBuf[n > 0 ? n - 1 : 0] = '\0';
+        return 1;
+    }
+    if ((sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) && !ev->key.repeat) {
+        const char *p = sChatBuf;
+        while (*p == ' ') {
+            p++;
+        }
+        if (*p == '\0' || where == 1) {
+            chat_close();
+        } else if (where == 3 ? PortChat_Say(sChatBuf) : PortChat_RoomSay(sChatTeam ? 1 : 0, sChatBuf)) {
+            sChatBuf[0] = '\0';
+            chat_close();
+        } else { // (too soon after the line before: kept, to be sent again; a room's notice says so)
+            sChatSoon = true;
+        }
+        return 1;
+    }
+    return 1;
 }
 
 // (part 175) The TAS panel: Ctrl+Shift+F1 (part 178; it was Alt+F1, which the NVIDIA overlay takes for itself on the
@@ -2118,8 +2291,17 @@ static void online_tab(void) {
     }
     ImGui::SetItemTooltip("Text with the other player of an online match. Tab opens a line (setting key_chat), Enter sends it,\n"
                           "Esc puts it away; while it is typed the keyboard does not play, a controller does. Off: no lines\n"
-                          "are shown or sent. A player without it sees nothing.");
+                          "are shown or sent. A player without it sees nothing.\n"
+                          "(part chat13) In an online room of 4 (Lobby, Quick Match, Ranked: the room, the character select,\n"
+                          "the map vote, the fight and the end menu) Tab changes the channel (Everybody / Partner), Up / Down\n"
+                          "pick a line, Ctrl+M mutes who said it (until the game closes), Ctrl+O turns the chat on / off.");
     if (chat) {
+        bool rivals = PortChat_Rivals() != 0;
+        if (ImGui::Checkbox("Chat with the rivals (Ranked / Quick Match)", &rivals)) {
+            PortChat_RivalsSet(rivals);
+        }
+        ImGui::SetItemTooltip("Off: in Ranked and Quick Match only your partner's lines are shown and you write to him only\n"
+                              "(Ctrl+R in the chat box does the same).");
         if (sChatSize < 0) {
             sChatSize = Port_Setting("chat_size", 1);
             if (sChatSize < 0 || sChatSize > 2) sChatSize = 1;
@@ -3222,9 +3404,14 @@ static void font_draw(ImDrawList *dl, const FontName *n, float x, float y, float
     dl->AddImage(ImTextureRef((ImTextureID)(intptr_t)n->tex), ImVec2(x0, y0), ImVec2(x0 + w, y0 + h));
 }
 
-// The online chat, in the lower left corner. Put away, it shows the newest lines for a few seconds each in a dark
-// rounded card, fading out, and takes no input. While a line is typed it shows the last ones, input field and
-// allows selecting/copying text with mouse.
+// The online chat, in the lower left corner. Put away, it shows the newest lines for a few seconds each, fading out, and
+// takes no input. While a line is typed it shows the last ones and the line.
+// (part chat13) In the game's style, not an ImGui window (the owner's rule for everything the player sees): the game's
+// message window (the navy box with the pale frame and its corner brackets of the end-of-fight menu's boxes) and the
+// game's font (the first of fonts.tsv, the Menu font's face), letters with the HUD's dark edge. In a session of 4's
+// room: each line with its sender coloured by side (this player, the partner, a rival; a spectator's place grey), the
+// partner channel's lines marked, the meeting point's notices in yellow; the box shows the channel ("Everybody" /
+// "Partner") and the keys. In the lobby's room it sits above the help panel; in a fight, as before (lower left).
 enum { CHAT_SHOWN_MS = 8000, CHAT_FADE_MS = 2000 };
 
 static bool chat_recent(void) {
@@ -3233,172 +3420,261 @@ static bool chat_recent(void) {
     return n > 0 && PortChat_Line(n - 1, &l) && SDL_GetTicks() - l.atMs < CHAT_SHOWN_MS;
 }
 
+// Text with the HUD's dark edge (8 copies one pixel round it, then the letters), wrapped at `wrap` (0: one line).
+static void chat_text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, ImU32 col, const char *s, const char *e, float wrap, float alpha) {
+    float o = size > 22.0f ? 2.0f : 1.0f;
+    ImU32 edge = IM_COL32(0, 0, 0, (int)(220.0f * alpha));
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx != 0 || dy != 0) {
+                dl->AddText(f, size, ImVec2(at.x + dx * o, at.y + dy * o), edge, s, e, wrap);
+            }
+        }
+    }
+    dl->AddText(f, size, at, col, s, e, wrap);
+}
+
+// The game's message window: navy, half see-through, a pale frame and a bracket at each corner (as the end-of-fight
+// menu's boxes, src/menu/port_netend.c, drawn with the battle's menu engine).
+static void chat_window(ImDrawList *dl, ImVec2 a, ImVec2 b, float k, float alpha) {
+    float r = 4.0f * k, br = 10.0f * k, t = 1.4f * k;
+    dl->AddRectFilledMultiColor(a, b, IM_COL32(28, 46, 98, (int)(225 * alpha)), IM_COL32(28, 46, 98, (int)(225 * alpha)),
+                                IM_COL32(16, 26, 64, (int)(235 * alpha)), IM_COL32(16, 26, 64, (int)(235 * alpha)));
+    ImU32 frame = IM_COL32(205, 218, 245, (int)(235 * alpha));
+    dl->AddRect(a, b, frame, r, 0, t);
+    ImVec2 in0(a.x + 3.0f * k, a.y + 3.0f * k), in1(b.x - 3.0f * k, b.y - 3.0f * k);
+    dl->AddLine(in0, ImVec2(in0.x + br, in0.y), frame, t);
+    dl->AddLine(in0, ImVec2(in0.x, in0.y + br), frame, t);
+    dl->AddLine(ImVec2(in1.x, in0.y), ImVec2(in1.x - br, in0.y), frame, t);
+    dl->AddLine(ImVec2(in1.x, in0.y), ImVec2(in1.x, in0.y + br), frame, t);
+    dl->AddLine(ImVec2(in0.x, in1.y), ImVec2(in0.x + br, in1.y), frame, t);
+    dl->AddLine(ImVec2(in0.x, in1.y), ImVec2(in0.x, in1.y - br), frame, t);
+    dl->AddLine(in1, ImVec2(in1.x - br, in1.y), frame, t);
+    dl->AddLine(in1, ImVec2(in1.x, in1.y - br), frame, t);
+}
+
 static void chat_draw(void) {
     ImGuiIO &io = ImGui::GetIO();
     if (sChatSize < 0) {
         sChatSize = Port_Setting("chat_size", 1);
         if (sChatSize < 0 || sChatSize > 2) sChatSize = 1;
     }
+    int mm = 0, where = chat_where(&mm);
+    bool room = where == 1 || where == 2;
     int rowsTyping = 6, rowsPassive = 4; // Normal: as the chat always was
-    float wFactor = 0.42f, minW = 320.0f, maxW = 100000.0f;
+    float wFactor = 0.42f, minW = 320.0f, maxW = 100000.0f, sizeK = 1.0f;
     if (sChatSize == 0) { // Compact
         rowsTyping = 4;
         rowsPassive = 2;
         wFactor = 0.28f;
         minW = 240.0f;
         maxW = 380.0f;
+        sizeK = 0.85f;
     } else if (sChatSize == 2) { // Large
         rowsTyping = 8;
         rowsPassive = 6;
         wFactor = 0.52f;
         minW = 400.0f;
+        sizeK = 1.2f;
     }
-    float w = io.DisplaySize.x * wFactor;
+    float H = io.DisplaySize.y, W = io.DisplaySize.x;
+    float w = W * wFactor;
     if (w < U(minW)) w = U(minW);
     if (w > U(maxW)) w = U(maxW);
+    if (w > W - 20.0f) w = W - 20.0f;
+    ImFont *font = Ui_FontBold() != NULL ? Ui_FontBold() : ImGui::GetFont();
+    float fs = H * 0.030f * sizeK, k = H / 640.0f;
+    if (fs < 13.0f) fs = 13.0f;
+    float small = fs * 0.78f, pad = fs * 0.55f, gap = fs * 0.22f;
     unsigned n = PortChat_Count(), rows = sChat ? rowsTyping : rowsPassive, first = n > rows ? n - rows : 0;
+    if (sChat && sChatSel >= 0 && (unsigned)sChatSel < first) {
+        first = (unsigned)sChatSel; // (the picked line stays in sight)
+    }
     Uint64 now = SDL_GetTicks();
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav |
-                             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
-    if (!sChat) {
-        flags |= ImGuiWindowFlags_NoInputs;
-    }
+    // (the lobby's room: above its help panel; elsewhere where the chat always was)
+    float bottom = room && !Port_NetActive() ? H * 0.745f : H * 0.86f;
+    float x0 = W * 0.02f, textW = w - 2.0f * pad;
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    const char *names[2] = {Port_NetName(Port_NetMe()), Port_NetName(!Port_NetMe())};
 
-    // In the lower left corner (growing upwards) until it is dragged; then where it was left (off the screen: back).
-    static ImVec2 sChatPos;
-    static bool sChatMoved;
-    if (sChatMoved && (sChatPos.x < 0.0f || sChatPos.y < 0.0f || sChatPos.x > io.DisplaySize.x - 50.0f ||
-                       sChatPos.y > io.DisplaySize.y - 50.0f)) {
-        sChatMoved = false;
-    }
-    if (!sChatMoved) {
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.02f, io.DisplaySize.y * 0.86f), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
-    } else if (!sChat) {
-        ImGui::SetNextWindowPos(sChatPos, ImGuiCond_Always);
-    }
-
-    float bgAlpha = 0.85f;
-    if (!sChat) {
-        float newestAlpha = 1.0f;
-        PortChatLine lastLine;
-        if (n > 0 && PortChat_Line(n - 1, &lastLine)) {
-            Uint64 age = now - lastLine.atMs;
+    // The lines to show, newest last, each with its height (wrapped).
+    struct Row { PortChatLine l; char head[96]; float headW, h, alpha; unsigned idx; };
+    static Row list[40];
+    int count = 0;
+    float linesH = 0.0f;
+    bool enabled = PortChat_Enabled() != 0;
+    for (unsigned i = first; enabled && i < n && count < 40; i++) {
+        Row &r = list[count];
+        if (!PortChat_Line(i, &r.l)) {
+            continue;
+        }
+        r.alpha = 1.0f;
+        r.idx = i;
+        if (!sChat) {
+            Uint64 age = now - r.l.atMs;
             if (age >= CHAT_SHOWN_MS) {
-                return;
-            }
-            if (age > CHAT_SHOWN_MS - CHAT_FADE_MS) {
-                newestAlpha = (float)(CHAT_SHOWN_MS - age) / (float)CHAT_FADE_MS;
-            }
-        }
-        bgAlpha = 0.65f * newestAlpha;
-    }
-    ImGui::SetNextWindowBgAlpha(bgAlpha);
-
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, U(8.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(U(8.0f), U(6.0f)));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, sChat ? 1.0f : 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(U(4.0f), U(2.0f)));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 0.75f, 0.2f, 0.5f));
-
-    if (sChat && sChatFocus) {
-        ImGui::SetNextWindowFocus();
-    }
-    if (ImGui::Begin("##chat", NULL, flags)) {
-        if (sChat && ImGui::IsWindowHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-            sChatMoved = true;
-        }
-        if (sChat && sChatMoved) {
-            sChatPos = ImGui::GetWindowPos();
-        }
-        const char *names[2] = {Port_NetName(Port_NetMe()), Port_NetName(!Port_NetMe())};
-        if (sChat) {
-            ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.28f, 1.0f), "Chat (Tab)");
-            ImGui::SameLine();
-            ImGui::TextDisabled("::");
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Drag anywhere to move the chat window. Click a line to copy it.");
-            }
-            ImGui::SameLine(w - 70.0f);
-            bool mute = PortChat_Muted() != 0;
-            if (ImGui::Checkbox("Mute", &mute)) {
-                PortChat_MutedSet(mute);
-                sChatFocus = true;
-            }
-            ImGui::Separator();
-        }
-
-        for (unsigned i = first; i < n; i++) {
-            PortChatLine l;
-            float alpha = 1.0f;
-            if (!PortChat_Line(i, &l)) {
                 continue;
             }
-            if (!sChat) {
-                Uint64 age = now - l.atMs;
-                if (age >= CHAT_SHOWN_MS) {
-                    continue;
-                }
-                if (age > CHAT_SHOWN_MS - CHAT_FADE_MS) {
-                    alpha = (float)(CHAT_SHOWN_MS - age) / (float)CHAT_FADE_MS;
-                }
+            if (age > CHAT_SHOWN_MS - CHAT_FADE_MS) {
+                r.alpha = (float)(CHAT_SHOWN_MS - age) / (float)CHAT_FADE_MS;
             }
-            const char *sender = l.sender[0] != '\0' ? l.sender : (names[l.mine ? 0 : 1][0] != '\0' ? names[l.mine ? 0 : 1] : (l.mine ? "You" : "Rival"));
-            ImGui::PushID((int)i);
-            ImVec4 nameCol = l.mine ? ImVec4(0.35f, 0.85f, 1.0f, alpha) : ImVec4(1.0f, 0.82f, 0.28f, alpha);
-            ImGui::TextColored(nameCol, "%s:", sender);
-            ImGui::SameLine(0.0f, U(4.0f));
-
-            ImVec2 at = ImGui::GetCursorScreenPos();
-            if (!sChat) {
-                ImGui::GetWindowDrawList()->AddText(NULL, 0.0f, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, (int)(230.0f * alpha)), l.text, NULL, w - (at.x - ImGui::GetWindowPos().x));
-            }
-            ImGui::PushTextWrapPos(w);
-            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, alpha), "%s", l.text);
-            ImGui::PopTextWrapPos();
-            if (sChat) { // a click copies the line (a room code or an address is passed on this way); a drag does not
-                static unsigned sCopiedIdx;
-                static Uint64 sCopiedMs;
-                bool copied = sCopiedIdx == i + 1 && now - sCopiedMs < 1500;
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip(copied ? "Copied" : "Click to copy");
-                    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16.0f) {
-                        SDL_SetClipboardText(l.text);
-                        sCopiedIdx = i + 1;
-                        sCopiedMs = now;
-                        sChatFocus = true;
-                    }
-                }
-            }
-            ImGui::PopID();
         }
+        if (r.l.notice) {
+            r.head[0] = '\0';
+        } else {
+            const char *sender = r.l.sender[0] != '\0' ? r.l.sender : (names[r.l.mine ? 0 : 1][0] != '\0' ? names[r.l.mine ? 0 : 1] : (r.l.mine ? "You" : "Rival"));
+            if (!r.l.team) {
+                SDL_snprintf(r.head, sizeof(r.head), "%s:", sender);
+            } else {
+                SDL_snprintf(r.head, sizeof(r.head), "[%s] %s:", chat_tr("Partner"), sender);
+            }
+        }
+        r.headW = r.head[0] ? font->CalcTextSizeA(fs, FLT_MAX, 0.0f, r.head).x + fs * 0.3f : 0.0f;
+        // the text wraps under the head: its first line is shorter by the head's width (an indent of the same width)
+        float tw = textW - r.headW > fs * 4.0f ? textW - r.headW : textW;
+        r.h = font->CalcTextSizeA(fs, FLT_MAX, tw, r.l.text).y;
+        if (r.h < fs) r.h = fs;
+        linesH += r.h + gap;
+        count++;
+    }
+    bool typing = sChat;
+    if (!typing && count == 0) {
+        return;
+    }
 
-        if (sChat) {
-            if (sChatFocus) {
-                ImGui::SetKeyboardFocusHere();
-                sChatFocus = false;
+    // the keys, small, as the game's button helps (pale): measured first (they wrap in a narrow box)
+    char k1[200] = "", k2[240] = "";
+    if (typing && room) {
+        if (where == 1) {
+            SDL_snprintf(k1, sizeof(k1), "%s", chat_tr("Esc: close"));
+        } else {
+            SDL_snprintf(k1, sizeof(k1), "%s   %s   %s", chat_tr("Enter: send"), chat_tr("Tab: channel"), chat_tr("Esc: close"));
+        }
+        PortChatLine pl;
+        bool picked = sChatSel >= 0 && PortChat_Line((unsigned)sChatSel, &pl) && !pl.notice;
+        SDL_snprintf(k2, sizeof(k2), "%s   %s%s%s   %s", chat_tr("Up/Down: pick a line"),
+                     picked && PortChat_NickMuted(pl.sender) ? chat_tr("Ctrl+M: unmute") : chat_tr("Ctrl+M: mute"),
+                     mm ? "   " : "", mm ? (PortChat_Rivals() ? chat_tr("Ctrl+R: hide rivals") : chat_tr("Ctrl+R: show rivals")) : "",
+                     enabled ? chat_tr("Ctrl+O: chat off") : chat_tr("Ctrl+O: chat on"));
+    } else if (typing) {
+        SDL_snprintf(k1, sizeof(k1), "%s", sChatSoon ? "1 line/s: Enter to send" : "Enter: send   Esc/Tab: close   Ctrl+V: paste   Ctrl+M: mute");
+    }
+    float k1H = k1[0] ? font->CalcTextSizeA(small, FLT_MAX, textW, k1).y : 0.0f;
+    float k2H = k2[0] ? font->CalcTextSizeA(small, FLT_MAX, textW, k2).y : 0.0f;
+    float headerH = typing ? fs * 1.25f : 0.0f;
+    float inputH = typing && where != 1 && enabled ? fs * 1.5f : 0.0f;
+    float footH = typing ? k1H + k2H + small * 0.3f : 0.0f;
+    float offH = typing && !enabled ? fs * 1.4f : 0.0f;
+    float boxH = pad + headerH + linesH + inputH + footH + offH + pad * 0.6f;
+    ImVec2 a(x0, bottom - boxH), b(x0 + w, bottom);
+    float boxAlpha = 1.0f;
+    if (!typing) {
+        boxAlpha = 0.0f;
+        for (int i = 0; i < count; i++) {
+            boxAlpha = list[i].alpha > boxAlpha ? list[i].alpha : boxAlpha;
+        }
+        boxAlpha *= 0.62f; // (put away: lighter, as the old card)
+    }
+    chat_window(dl, a, b, k, boxAlpha);
+    float y = a.y + pad;
+    const ImU32 white = IM_COL32(255, 255, 255, 255), orange = IM_COL32(246, 176, 72, 255), yellow = IM_COL32(255, 238, 90, 255);
+    if (typing) { // the header: "Chat" and the channel, as the box headings of the game (orange)
+        char head[128];
+        if (room) {
+            SDL_snprintf(head, sizeof(head), "%s  -  %s%s", chat_tr("Chat"), sChatTeam ? chat_tr("Partner") : chat_tr("Everybody"),
+                         where == 1 ? "" : "");
+        } else {
+            SDL_snprintf(head, sizeof(head), "%s%s", chat_tr("Chat"), PortChat_Muted() ? "  -  muted" : "");
+        }
+        chat_text(dl, font, fs, ImVec2(a.x + pad, y), orange, head, NULL, 0.0f, 1.0f);
+        if (where == 1) { // read only: said on the right
+            const char *ro = chat_tr("Read only");
+            float rw = font->CalcTextSizeA(small, FLT_MAX, 0.0f, ro).x;
+            chat_text(dl, font, small, ImVec2(b.x - pad - rw, y + (fs - small) * 0.5f), IM_COL32(190, 200, 220, 255), ro, NULL, 0.0f, 1.0f);
+        }
+        y += headerH;
+    }
+    for (int i = 0; i < count; i++) {
+        Row &r = list[i];
+        float al = r.alpha;
+        int ai = (int)(255.0f * al);
+        bool sel = typing && sChatSel >= 0 && (unsigned)sChatSel == r.idx;
+        if (sel) {
+            dl->AddRectFilled(ImVec2(a.x + pad * 0.4f, y - gap * 0.4f), ImVec2(b.x - pad * 0.4f, y + r.h + gap * 0.4f), IM_COL32(90, 120, 200, 120), 3.0f * k);
+        }
+        if (r.l.notice) {
+            chat_text(dl, font, fs, ImVec2(a.x + pad, y), IM_COL32(255, 238, 90, ai), r.l.text, NULL, textW, al);
+        } else {
+            ImU32 nameCol = r.l.mine ? IM_COL32(90, 215, 255, ai)          // this player: cyan (as before)
+                            : !room ? IM_COL32(255, 209, 72, ai)            // the rival of a 2-copy match: gold (as before)
+                            : r.l.from >= 4 ? IM_COL32(190, 190, 190, ai)   // (a spectator's place)
+                            : r.l.rival ? IM_COL32(255, 140, 90, ai)        // a rival (Ranked / Quick)
+                                        : IM_COL32(150, 235, 130, ai);      // the partner / another player of a code lobby
+            if (room && !r.l.mine && !r.l.rival && r.l.from < 4 && !mm) {
+                nameCol = IM_COL32(255, 209, 72, ai); // (a code lobby: who is a rival is the leader's choice; gold as the 2-copy rival)
             }
-            ImGui::SetNextItemWidth(w);
-            if (ImGui::InputText("##chatline", sChatBuf, sizeof(sChatBuf), ImGuiInputTextFlags_EnterReturnsTrue)) {
-                const char *p = sChatBuf;
-                while (*p == ' ') {
-                    p++;
-                }
-                if (*p == '\0') {
-                    chat_close();
-                } else if (PortChat_Say(sChatBuf)) {
-                    sChatBuf[0] = '\0';
-                    chat_close();
-                } else { // (said within a second of the line before: kept, to be sent again)
-                    sChatSoon = true;
-                    sChatFocus = true;
-                }
+            if (sel && PortChat_NickMuted(r.l.sender)) {
+                nameCol = IM_COL32(150, 150, 150, ai);
             }
-            ImGui::TextDisabled(sChatSoon ? "1 line/s: Enter to send" : "Enter: send   Esc/Tab: close   Ctrl+V: paste");
+            chat_text(dl, font, fs, ImVec2(a.x + pad, y), nameCol, r.head, NULL, 0.0f, al);
+            float tw = textW - r.headW > fs * 4.0f ? textW - r.headW : textW;
+            float tx = textW - r.headW > fs * 4.0f ? a.x + pad + r.headW : a.x + pad;
+            float ty = textW - r.headW > fs * 4.0f ? y : y + fs;
+            chat_text(dl, font, fs, ImVec2(tx, ty), r.l.team ? IM_COL32(205, 255, 190, ai) : IM_COL32(255, 255, 255, ai), r.l.text, NULL, tw, al);
+        }
+        y += r.h + gap;
+    }
+    (void)white;
+    if (typing && !enabled) {
+        chat_text(dl, font, fs, ImVec2(a.x + pad, y), yellow, chat_tr("The chat is off. Ctrl+O turns it on."), NULL, textW, 1.0f);
+        y += offH;
+    }
+    if (inputH > 0.0f) { // the line: a darker field, the channel's mark, what is typed and the caret
+        ImVec2 fa(a.x + pad * 0.6f, y), fb(b.x - pad * 0.6f, y + fs * 1.3f);
+        dl->AddRectFilled(fa, fb, IM_COL32(6, 12, 34, 230), 3.0f * k);
+        dl->AddRect(fa, fb, IM_COL32(120, 150, 210, 200), 3.0f * k, 0, 1.0f * k);
+        char mark[48];
+        SDL_snprintf(mark, sizeof(mark), "%s >", room ? (sChatTeam ? chat_tr("Partner") : chat_tr("Everybody")) : ">");
+        if (!room) {
+            SDL_strlcpy(mark, ">", sizeof(mark));
+        }
+        float mx = fa.x + pad * 0.5f, my = fa.y + fs * 0.15f;
+        chat_text(dl, font, fs, ImVec2(mx, my), sChatTeam && room ? IM_COL32(150, 235, 130, 255) : orange, mark, NULL, 0.0f, 1.0f);
+        float tx = mx + font->CalcTextSizeA(fs, FLT_MAX, 0.0f, mark).x + fs * 0.35f, room_w = fb.x - pad * 0.5f - tx;
+        // only the end of a long line is shown (the field is one line)
+        const char *s = sChatBuf;
+        while (*s && font->CalcTextSizeA(fs, FLT_MAX, 0.0f, s).x > room_w - fs * 0.5f) {
+            s++;
+            while (((unsigned char)*s & 0xC0) == 0x80) {
+                s++;
+            }
+        }
+        chat_text(dl, font, fs, ImVec2(tx, my), white, s, NULL, 0.0f, 1.0f);
+        if ((now / 500) % 2 == 0) { // the caret
+            float cx = tx + font->CalcTextSizeA(fs, FLT_MAX, 0.0f, s).x + 1.0f;
+            dl->AddRectFilled(ImVec2(cx, my + fs * 0.1f), ImVec2(cx + 2.0f * k, my + fs * 0.95f), white);
+        }
+        if (room) { // characters left, small, on the right of the field when it gets near the cap
+            int chars = 0;
+            for (const unsigned char *p = (const unsigned char *)sChatBuf; *p; p++) {
+                chars += (*p & 0xC0) != 0x80;
+            }
+            if (chars >= CHAT_ROOM_CHARS - 20) {
+                char left[16];
+                SDL_snprintf(left, sizeof(left), "%d", CHAT_ROOM_CHARS - chars);
+                float lw = font->CalcTextSizeA(small, FLT_MAX, 0.0f, left).x;
+                chat_text(dl, font, small, ImVec2(fb.x - pad * 0.4f - lw, fa.y - small * 1.05f), IM_COL32(200, 210, 230, 255), left, NULL, 0.0f, 1.0f);
+            }
+        }
+        y += inputH;
+    }
+    if (typing) {
+        ImU32 pale = IM_COL32(200, 212, 235, 255);
+        chat_text(dl, font, small, ImVec2(a.x + pad, y + small * 0.15f), pale, k1, NULL, textW, 1.0f);
+        if (k2[0]) {
+            chat_text(dl, font, small, ImVec2(a.x + pad, y + small * 0.15f + k1H), pale, k2, NULL, textW, 1.0f);
         }
     }
-    ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(4);
 }
 
 // Builds this frame's picture of the overlay (the settings or the online window, the line over the picture).
@@ -4016,9 +4292,43 @@ static void tas_panel(void) {
 
 static bool frame_build(void) {
     PortInput_TboClipboard();
+    { // (part chat13, testing) BT3_TEST_CHAT_OPEN="<s>:<text>": <s> seconds after this copy is first in a room, the chat box
+      // opens with <text> typed (not sent), for pictures of it; BT3_TEST_CHAT_PICK=1 picks the newest line of another player
+        static int state = 0; // 0 not read, 1 waiting, 2 done
+        static Uint64 since;
+        static const char *spec;
+        if (state == 0) {
+            spec = SDL_getenv("BT3_TEST_CHAT_OPEN"); // (SDL: UTF-8 on Windows too)
+            state = spec != NULL && strchr(spec, ':') != NULL ? 1 : 2;
+        }
+        if (state == 1 && chat_where(NULL) != 0) {
+            if (since == 0) {
+                since = SDL_GetTicks();
+            } else if (SDL_GetTicks() - since >= (Uint64)atoi(spec) * 1000u && !sChat && chat_can_open()) {
+                chat_open();
+                sChatKeyHeld = false;
+                sChatBuf[0] = '\0';
+                chat_append(strchr(spec, ':') + 1);
+                if (getenv("BT3_TEST_CHAT_PICK") != NULL) {
+                    chat_pick(-1);
+                }
+                state = 3;
+                since = SDL_GetTicks();
+            }
+        }
+        if (state == 3 && getenv("BT3_TEST_CHAT_OPEN_FOR") != NULL && SDL_GetTicks() - since >= (Uint64)atoi(getenv("BT3_TEST_CHAT_OPEN_FOR")) * 1000u) {
+            if (sChat) { // (BT3_TEST_CHAT_OPEN_FOR=<s>: put away after that long, the line not sent)
+                chat_close();
+            }
+            state = 2;
+        }
+    }
     { // a keypad of Tenkaichi Budokai Online takes text: the system's text input is on for it (letters as typed)
         static SDL_Window *on = NULL;
-        SDL_Window *want = (gPortTboTyping && !sOpen && !sQuit && !sChat) || (sTasRenaming && sTasOpen) ? SDL_GetKeyboardFocus() : NULL; // (part 200: a movie's new name)
+        SDL_Window *want = (gPortTboTyping && !sOpen && !sQuit && !sChat) || (sTasRenaming && sTasOpen) ||
+                                   (sChat && !sOpen && !sQuit) // (part chat13: the chat's line is the overlay's own, no ImGui field)
+                               ? SDL_GetKeyboardFocus()
+                               : NULL; // (part 200: a movie's new name)
         if (want != on) {
             if (on != NULL) { SDL_StopTextInput(on); }
             if (want != NULL) { SDL_StartTextInput(want); }
@@ -4083,7 +4393,9 @@ static bool frame_build(void) {
         }
         fade = sReady && gPortExitFade > 0.0f;
     }
-    bool online = sReady && Port_NetActive() && PortChat_Enabled() && !Port_NetSpectating() && !Port_NetWatching4(); // (a spectator has no one to talk to)
+    // (part chat13) a session of 4's room (its spectators read it too), or a 2-copy match (a spectator has no one to talk to)
+    int chatWhere = chat_where(NULL);
+    bool online = sReady && chatWhere != 0 && (PortChat_Enabled() || (sChat && chatWhere != 3));
     if (sChat && !online) { // (the match ended while a line was typed)
         chat_close();
     }

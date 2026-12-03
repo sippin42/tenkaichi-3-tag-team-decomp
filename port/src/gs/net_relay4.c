@@ -59,6 +59,7 @@
 #include "net_relay.h" /* (part turn4: the TURN client) */
 #include "net_login.h"
 #include "net_cosm.h"
+#include "net_chat.h" /* (part chat13) */
 
 #define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
 #define STUN_DEFAULT "stun.cloudflare.com:3478,stun.cloudflare.com:53" /* (the code lobby's default, the owner's decision of 2026-11-26) */
@@ -1334,6 +1335,36 @@ static void on_message(const char *s, int n) {
         }
         return;
     }
+    if (strcmp(type, "chat") == 0 || strcmp(type, "chatNo") == 0) {
+        /* (part chat13) a line of the room's chat / the meeting point's word on this player's line (PROTOCOL.md 20): to the
+           chat (gs/net_chat.c), outside this lock */
+        static char line[CHAT_ROOM_BYTES + 64];
+        char nick[48] = "", ch[16] = "";
+        int from = (int)j_int(s, t, j_get(s, t, 0, "from"), -1), me, rival = 0;
+        if (strcmp(type, "chatNo") == 0) {
+            j_str(s, t, j_get(s, t, 0, "code"), ch, sizeof(ch));
+            fprintf(stderr, "bt3: relay4: chat: the meeting point did not pass this player's line: %s\n", ch);
+            PortChat_RoomNotice(ch, (int)j_int(s, t, j_get(s, t, 0, "retryInMs"), 0));
+            return;
+        }
+        if (from < 0 || from > 7 || !j_str(s, t, j_get(s, t, 0, "text"), line, sizeof(line))) {
+            return;
+        }
+        j_str(s, t, j_get(s, t, 0, "nick"), nick, sizeof(nick));
+        j_str(s, t, j_get(s, t, 0, "ch"), ch, sizeof(ch));
+        r_lock();
+        me = R.slot;
+        if (sMenuMm && from < 4 && me >= 0 && me < 4) { /* a matchmaker's room: the server's teams ("AABB" until "start" says) */
+            const char *tm = R.mmTeams[0] ? R.mmTeams : "AABB";
+            rival = tm[from] != tm[me];
+        }
+        r_unlock();
+        /* (the log names the place, the channel and the length: never the words) */
+        fprintf(stderr, "bt3: relay4: chat: a line of place %d (%s, %d bytes%s%s)\n", from, strcmp(ch, "team") == 0 ? "partner" : "everybody", (int)strlen(line),
+                from == me ? ", this player's" : "", rival ? ", a rival's" : "");
+        PortChat_RoomHeard(from, nick, strcmp(ch, "team") == 0, line, from == me, rival);
+        return;
+    }
     if (strcmp(type, "reportAck") == 0) {
         /* (part reportes13) the meeting point's answer to this player's report of place `slot` (PROTOCOL.md 19) */
         int sl = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
@@ -1369,6 +1400,14 @@ static void on_message(const char *s, int n) {
                 (int)j_int(s, t, j_get(s, t, 0, "attempt"), 0), (int)j_int(s, t, j_get(s, t, 0, "retryInMs"), 0));
     } else if (strcmp(type, "welcome") == 0) {
         if (!R.welcomed) {
+            static char lastCode[8];
+            char code[8] = "";
+            j_str(s, t, j_get(s, t, 0, "code"), code, sizeof(code));
+            if (strcmp(code, lastCode) != 0 || sMenuMm) { /* (part chat13) another room: its chat starts empty (back in the
+                                                            same room after a fight, the lines stay) */
+                PortChat_Reset();
+                SDL_strlcpy(lastCode, code, sizeof(lastCode));
+            }
             Port_Cosm_RelayReset(); /* (part T4) a new session: the last one's manifests and keys forgotten */
             SDL_memset(R.rep, 0, sizeof(R.rep)); /* (part reportes13) */
         }
@@ -1655,6 +1694,54 @@ static void on_message(const char *s, int n) {
     r_unlock();
 }
 
+/* (part chat13, testing) BT3_TEST_CHAT="<s>:<all|team>:<text>|...": this copy says each line <s> seconds after its first
+   welcome of the run, through the chat (gs/net_chat.c PortChat_RoomSay: its caps too), as if typed. Nothing else. */
+static void chat_test_tick(void) {
+    static const char *spec;
+    static int done, k;
+    static uint64_t t0;
+    const char *p;
+    char item[512];
+    int i = 0;
+    if (done) {
+        return;
+    }
+    if (spec == NULL) {
+        spec = SDL_getenv("BT3_TEST_CHAT"); /* (SDL: UTF-8 on Windows too) */
+        if (spec == NULL || !spec[0]) {
+            done = 1;
+            return;
+        }
+    }
+    r_lock();
+    if (t0 == 0 && R.welcomed) {
+        t0 = now_ns();
+    }
+    r_unlock();
+    if (t0 == 0) {
+        return;
+    }
+    for (p = spec; *p && i <= k; i++) { /* the k-th item */
+        const char *e = strchr(p, '|');
+        size_t n = e != NULL ? (size_t)(e - p) : strlen(p);
+        if (i == k) {
+            char ch[8] = "";
+            int at = 0, used = 0;
+            SDL_snprintf(item, sizeof(item), "%.*s", (int)(n < sizeof(item) - 1 ? n : sizeof(item) - 1), p);
+            if (SDL_sscanf(item, "%d:%7[a-z]:%n", &at, ch, &used) == 2 && used > 0) {
+                if (now_ns() - t0 < (uint64_t)at * 1000000000ull) {
+                    return;
+                }
+                fprintf(stderr, "bt3: relay4: chat test line %d (%s): %s\n", k, ch, PortChat_RoomSay(strcmp(ch, "team") == 0, item + used) ? "said" : "not said");
+            }
+            k++;
+            return;
+        }
+        p = e != NULL ? e + 1 : p + n;
+    }
+    done = 1;
+}
+
 /* The WebSocket's thread: connects, says hello, then takes messages and sends the queued ones until told to stop. */
 static int SDLCALL relay_thread(void *arg) {
     static char buf[65536];
@@ -1698,6 +1785,7 @@ static int SDLCALL relay_thread(void *arg) {
             }
             break;
         }
+        chat_test_tick(); /* (part chat13, testing: BT3_TEST_CHAT) */
         r_lock();
         outN = R.outN;
         memcpy(out, R.out, sizeof(out[0]) * (size_t)outN);
@@ -5146,4 +5234,55 @@ void Relay4_ReportReset(void) {
     r_lock();
     SDL_memset(R.rep, 0, sizeof(R.rep));
     r_unlock();
+}
+
+/* (part chat13) THE CHAT OF THE ROOM (PROTOCOL.md 20; gs/net_chat.c, the overlay ui.cpp). Host code only: nothing of it is
+   the game's state. The room = this copy's lobby / session at the meeting point (code lobby or matchmaker's room): the
+   lobby's room, the character select, the map vote, the fight, the end-of-fight menu; not the online menu's other
+   pages nor the search (no room there). 0 no room, 1 read only (a spectator's place, or place 0 while the leader
+   watches: the Worker's rule), 2 read and write. *mm: a matchmaker's room. */
+int Relay4_ChatRoom(int *mm) {
+    int r = 0;
+    if (mm != NULL) {
+        *mm = sMenuMm != 0;
+    }
+    if (R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    if (R.welcomed && R.open && !R.closed && R.slot >= 0 && R.slot < 8) {
+        r = R.slot >= 4 || ((R.rWatch >> R.slot) & 1u) ? 1 : 2;
+    }
+    r_unlock();
+    return r;
+}
+/* Queues {t:"chat", ch, text} (the line already cleaned: whole UTF-8 characters, no control characters); the exact
+   beginning {"t":"chat", is the Worker's (its own caps). 1 = queued. */
+int Relay4_ChatSend(int team, const char *text) {
+    char msg[CHAT_ROOM_BYTES * 2 + 64];
+    size_t o;
+    int ok = 0;
+    const unsigned char *p;
+    if (text == NULL || R.m == NULL) {
+        return 0;
+    }
+    o = (size_t)SDL_snprintf(msg, sizeof(msg), "{\"t\":\"chat\",\"ch\":\"%s\",\"text\":\"", team ? "team" : "all");
+    for (p = (const unsigned char *)text; *p != 0 && o + 8 < sizeof(msg); p++) {
+        if (*p == '"' || *p == 0x5C) { /* (a quote, a backslash) */
+            msg[o++] = 0x5C;
+            msg[o++] = (char)*p;
+        } else if (*p >= 0x20 && *p != 0x7F) {
+            msg[o++] = (char)*p;
+        }
+    }
+    msg[o++] = '"';
+    msg[o++] = '}';
+    msg[o] = '\0';
+    r_lock();
+    if (R.welcomed && R.open && !R.closed && R.outN < 32) {
+        R.out[R.outN++] = SDL_strdup(msg);
+        ok = 1;
+    }
+    r_unlock();
+    return ok;
 }
