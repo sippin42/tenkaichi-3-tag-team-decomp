@@ -4628,6 +4628,7 @@ extern void Port_UiBannerProgress(float fraction); /* ui.cpp (part tv15): a bar 
 /* (part tv15) the replay's pause: the picture freezes with its line (the game's own pause is game state: it would make the
    session another one); START goes on, Triangle back to the TV. The window stays alive; nothing of the game runs. */
 static void mesh_spec_end(int why, const char *line);
+extern void Port_HangQuietFor(unsigned seconds); /* plat_hang.c */
 static void tv_pause(unsigned tick) {
     unsigned char d[18];
     unsigned held = 0xFFFFu, now;
@@ -4643,6 +4644,8 @@ static void tv_pause(unsigned tick) {
     Port_UiBanner(tv_text("Paused. START: go on. Triangle: back to the TV."), 0);
     for (;;) {
         unsigned pressed;
+        Port_HangQuietFor(5); /* (plat_hang.c: no vertical blank while paused is not a hang; a "bt3_hang.txt" was written after
+                                 20 s of pause, 2026-12-04) */
         spec4_pump();
         memset(d, 0, sizeof(d));
         d[0] = d[1] = 0xFF;
@@ -4662,6 +4665,7 @@ static void tv_pause(unsigned tick) {
         SDL_Delay(16);
     }
     sTvPaused = 0;
+    Port_HangQuietFor(0);
     Port_UiBanner(NULL, 0);
     fprintf(stderr, "bt3: tv: going on at blank %u after %u ms\n", tick, (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull));
 }
@@ -4683,8 +4687,25 @@ static void tv_spec_pace(unsigned tick) {
     sMSpecSkip = skip;
     sMSpecNudge = 0;
     if (skip) {
+        static uint64_t rateNs, holdNs;
+        static unsigned rateTick;
         uint64_t now = SDL_GetTicksNS();
         sMSpecSkipped++;
+        if (rateNs == 0 || tick < rateTick) {
+            rateNs = now;
+            rateTick = tick;
+            holdNs = 0;
+        } else if (tick - rateTick >= 1000u) { /* (measured: the blanks a second without picture, and the banner's share) */
+            extern uint64_t gGsResimGifNs, gGsResimListNs; /* gs_core.c */
+            fprintf(stderr, "bt3: tv: blanks %u..%u without picture: %.0f a second (%u ms; of it the banner and the window %u ms, the GIF channel %u ms, "
+                            "the frames' lists %u ms)\n", rateTick, tick, (double)(tick - rateTick) * 1e9 / (double)(now - rateNs),
+                    (unsigned)((now - rateNs) / 1000000ull), (unsigned)(holdNs / 1000000ull), (unsigned)(gGsResimGifNs / 1000000ull),
+                    (unsigned)(gGsResimListNs / 1000000ull));
+            rateNs = now;
+            rateTick = tick;
+            holdNs = 0;
+            gGsResimGifNs = gGsResimListNs = 0;
+        }
         if (now - lastHold > 100000000ull) {
             char line[160];
             float f = start > 0 ? (float)(int)tick / (float)(int)start : 1.0f; /* (through int: no u64 -> float helper) */
@@ -4694,6 +4715,7 @@ static void tv_spec_pace(unsigned tick) {
             Port_UiBannerProgress(f > 1.0f ? 1.0f : f);
             Gs_HoldFrame();
             spec4_pump();
+            holdNs += SDL_GetTicksNS() - now;
         }
     }
     {   /* (testing) BT3_TEST_TV_PAUSE=<blank>:<ms>: the pause at that blank, for that long */
@@ -5247,6 +5269,15 @@ int Port_NetSpecCatchingUp(void) {
    only paces it): src/battle/battle.c skips the scene's drawing then. 0 on every player's copy. */
 int Port_NetSpec4Ahead(void) {
     return sMSpec && sMode == MESH_MODE && sMSpecSkip;
+}
+/* (part tv15) 1 while the TV's replay runs ahead without picture (its start-up, the select, the fights before the chosen one):
+   gs/gs_core.c does not walk the frames' lists then. BT3_TV_FASTSKIP=0 (testing): walked as before. */
+int Port_NetTvFastSkip(void) {
+    static int off = -1;
+    if (off < 0) {
+        off = getenv("BT3_TV_FASTSKIP") != NULL && atoi(getenv("BT3_TV_FASTSKIP")) == 0;
+    }
+    return !off && sTvPlay && sMSpec && sMode == MESH_MODE && (sMSpecSkip || !sArrived);
 }
 int Port_NetSpecSkip(void) {
     if (sMSpec && sMode == MESH_MODE) { /* (part espect12b) the spectator of a session of 4 */

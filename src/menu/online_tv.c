@@ -22,6 +22,11 @@ static s32 sTvCur PORT_HOST;
 static s32 sTvPlaying PORT_HOST;   /* 1: a play was asked from this page (its steps shown) */
 static s32 sTvNote PORT_HOST;      /* 0 none; 1 the replay could not be shown; 2 another version; 3 gone; 4 failed */
 static s32 sTvNoteT PORT_HOST;
+static s32 sTvStartIn PORT_HOST;   /* (the owner's report, 2026-12-04: two banners) frames left before the replay's session is asked:
+                                      the page's own box is no longer drawn, so the picture the session keeps showing under its
+                                      own banner is the clean page */
+static s32 sTvSwallow PORT_HOST;   /* (the owner's report, 2026-12-04: "doble triangulo") back from a replay: the page takes no
+                                      button until all are released (the Triangle that ended the replay is still held here) */
 
 static void OmTv_Enter(void) {
     sOmPage = OM_TV;
@@ -140,8 +145,9 @@ static void OmTv_Row(const NetTvRow *w, s32 i, f32 y, s32 sel, s32 now) {
     Ps_Cat(t, " - ", 80);
     OmTv_Clock(u, w->durationSec);
     Ps_Cat(t, u, 80);
-    if (w->startFrame > 1800) { /* (the load runs the session up to the fight without picture: ~560 blanks a second) */
-        s32 s = (s32)(w->startFrame / 560u) + 2;
+    if (w->startFrame > 1800) { /* (the load runs the session up to the fight without picture; measured with the window, the
+                                    lists not walked, 2026-12-04: ~3 s up to the first fight, then ~880 blanks a second) */
+        s32 s = 3 + (w->startFrame > 6800u ? (s32)((w->startFrame - 6800u) / 880u) : 0);
         Ps_Cat(t, " - ~", 80);
         if (s >= 60) {
             Om_Num(u, (s + 30) / 60, 1, 0);
@@ -233,7 +239,7 @@ static void OmTv_Draw(void) {
         }
         Om_FsBox(t, 60.0f, 304.0f, 452.0f, 0.45f, 12.0f, 0); /* (a long line: the font's, wrapped; Ps_Text takes short ones) */
     }
-    if (sTvPlaying && p.state != NETTV_PLAY_NONE && p.state != NETTV_PLAY_FAILED) {
+    if (sTvPlaying && sTvStartIn == 0 && p.state != NETTV_PLAY_NONE && p.state != NETTV_PLAY_FAILED) {
         OmTv_DrawPlay(&p);
     } else if (sTvNote != 0 && sTvNoteT > 0) {
         const char *s = sTvNote == 2 ? "This replay is of another version of the game." : sTvNote == 3 ? "That fight is no longer on the TV."
@@ -257,6 +263,8 @@ static void OmTv_Frame(void) {
     if (NetTv_PlayDone()) {
         s32 e = NetTv_PlayLastEnd();
         sTvPlaying = 0;
+        sTvStartIn = 0;
+        sTvSwallow = 1;
         NetTv_PlayCancel();
         printf("bt3: online menu: the TV's replay ended (%d)%c", (int)e, 10);
         if (e == 6 || e == 7 || e == 8) { /* (gs/net.c SPEC4_END_NOTSAME / LOST / APART) */
@@ -274,6 +282,12 @@ static void OmTv_Frame(void) {
         OmTv_Note(c[0] == 'o' ? 2 : c[0] == 'n' && c[1] == 'o' && c[2] == 't' ? 3 : 4);
         Snd_PlaySe(1, 7);
     } else if (p.state == NETTV_PLAY_READY) {
+        if (sTvStartIn == 0) { /* (two frames drawn without the box first: the session keeps the last picture) */
+            sTvStartIn = 3;
+        }
+        if (--sTvStartIn > 0) {
+            return;
+        }
         sTvPlaying = 0;
         NetTv_PlayCancel(); /* (its file stays with the TV's session: gs/net_tv.c keeps the decoded replay) */
         if (!Port_NetTvSessionAsk()) {
@@ -286,6 +300,15 @@ static void OmTv_Input(Pad *pad) {
     NetTvList v;
     u32 pr = pad->gamePressed;
     NetTv_List(&v);
+    if (sTvSwallow) {
+        if ((pad->gameHeld & (PADG_TRIANGLE | PADG_CROSS | PADG_R1 | PADG_START | PADG_CIRCLE)) == 0) {
+            sTvSwallow = 0;
+            printf("bt3: online menu: the TV: buttons released after the replay%c", 10);
+        } else if (pr & PADG_TRIANGLE) {
+            printf("bt3: online menu: the TV: the replay's Triangle still held: not taken%c", 10);
+        }
+        return;
+    }
     if (sTvPlaying) {
         if (pr & PADG_TRIANGLE) { /* the play given up */
             sTvPlaying = 0;

@@ -898,7 +898,7 @@ static struct {
     int cosmSlot[4];
     uint8_t *pads;
     unsigned blanks;
-    uint64_t skinsAt;
+    uint64_t skinsAt, askedAt;
     char items[32][PORT_COSM_ID];
     int nItems;
     int done, lastEnd;
@@ -935,6 +935,7 @@ int NetTv_PlayStart(const char *id) {
     }
     P.v.state = NETTV_PLAY_ASKING;
     P.v.percent = 0;
+    P.askedAt = tv_ms();
     fprintf(stderr, "bt3: tv: playing replay %s: asked\n", id);
     return 1;
 }
@@ -1093,7 +1094,8 @@ static int play_check(const uint8_t *file, size_t len) {
         free(nv);
     }
     mz_free(plain);
-    fprintf(stderr, "bt3: tv: the replay's file checked: %u blanks, fight %d from blank %u to %u\n", P.blanks, P.fight, P.start, P.frames);
+    fprintf(stderr, "bt3: tv: the replay's file checked: %u blanks, fight %d from blank %u to %u (%u ms after asking)\n", P.blanks, P.fight, P.start, P.frames,
+            (unsigned)(tv_ms() - P.askedAt));
     return 1;
 }
 
@@ -1143,6 +1145,8 @@ static void tv_play_step(void) {
             if (wait != 0) {
                 fprintf(stderr, "bt3: tv: %d of the players' items not ready in 20 s: their base costumes\n", wait);
             }
+            fprintf(stderr, "bt3: tv: the players' items: %d, waited %u ms (%u ms after asking)\n", P.nItems, (unsigned)(tv_ms() - P.skinsAt),
+                    (unsigned)(tv_ms() - P.askedAt));
             P.v.state = NETTV_PLAY_READY;
         }
         return;

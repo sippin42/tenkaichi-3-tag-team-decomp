@@ -1611,7 +1611,20 @@ static int gs_on(void) {
 
 /* A transfer on the GIF channel itself (the game uses it for texture uploads outside the frame's list):
    `qwc` quadwords of GIF data at `addr`, or with chain = 1 a source chain of them starting at `addr`. */
+/* (part tv15, measuring the TV's replay without picture) the time the GIF channel and the frames' lists took while the
+   blanks ran without picture (gPortResim): gs/net.c says it with the replay's speed. Host only. */
+uint64_t gGsResimGifNs, gGsResimListNs;
+static void gif_channel(uint32_t addr, uint32_t qwc, int chain);
 void Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
+    if (gPortResim) {
+        uint64_t t0 = now_ns();
+        gif_channel(addr, qwc, chain);
+        gGsResimGifNs += now_ns() - t0;
+        return;
+    }
+    gif_channel(addr, qwc, chain);
+}
+static void gif_channel(uint32_t addr, uint32_t qwc, int chain) {
     int guard;
 
     if (!gs_on()) {
@@ -1644,7 +1657,26 @@ void Port_GsGifChannel(uint32_t addr, uint32_t qwc, int chain) {
 }
 
 /* Carries out a source-chain transfer on VIF1 that starts at `tadr` (PS2 address = host address). */
+static void vif1_chain(uint32_t tadr, int tte);
 void Port_GsVif1Chain(uint32_t tadr, int tte) {
+    extern int Port_NetTvFastSkip(void); /* gs/net.c (part tv15) */
+    if (gPortResim && Port_NetTvFastSkip()) {
+        /* (part tv15, the owner's "¿no podemos hacer que la carga sea más rápida?") the TV's replay running ahead without
+           picture: its frames' lists are not walked at all (measured: the character select's lists were ~7 ms a blank with
+           the window, 95% of the load). Nothing of the game's state comes from them: a copy without a window (BT3_GS=none)
+           never walks a list and plays the same session (the same checks, the same summary). */
+        Port_GameOwnLend(0);
+        return;
+    }
+    if (gPortResim) {
+        uint64_t t0 = now_ns();
+        vif1_chain(tadr, tte);
+        gGsResimListNs += now_ns() - t0;
+        return;
+    }
+    vif1_chain(tadr, tte);
+}
+static void vif1_chain(uint32_t tadr, int tte) {
     static uint64_t next, start, sum, worst, sumGame, sumList, sumTex, sumPipe, sumEnd, perMin = ~0ull, perMax;
     static unsigned n, over;
     uint64_t t, tChain;
