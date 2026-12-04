@@ -1992,8 +1992,8 @@ static double py_mod360(double x) { /* (x % 360) for -360 < x < 720 */
 }
 static int py_round255(double x) { /* int(round(x * 255)), round half to even, x in [0, 1] */
     #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
-    double y = x * 255.0, fl = (double)(long)y, f = y - fl;
-    long r = (long)fl;
+    double y = x * 255.0, fl = (double)(int)y, f = y - fl;
+    int r = (int)fl;
     if (f > 0.5 || (f == 0.5 && (r & 1))) {
         r++;
     }
