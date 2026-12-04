@@ -33,7 +33,8 @@
     X(TBO_KIT_CARD, "kit_card")             /* (part menus12) the shop's card, round all round (port/tools/card_art.py) */ \
     X(TBO_RANKS_HD, "ranks_hd")             /* (part menus12) the six online ranks Z S A B C D, 256 x 256 each (port/tools/rank_art.py --hd) */ \
     X(TBO_MEDAL_GOLD, "medal_gold")         /* (part menus12) NO FILE: the disc's gold pill (Ultimate Training) copied at run time, with smaller copies (gs_draw.c medal_capture) */ \
-    X(TBO_MEDAL_GREY, "medal_grey")         /* (part menus12) NO FILE: the same, its grey pill (tinted silver / bronze) */
+    X(TBO_MEDAL_GREY, "medal_grey")         /* (part menus12) NO FILE: the same, its grey pill (tinted silver / bronze) */ \
+    X(TBO_RAFFLE, "raffle")                 /* (part sorteo15) the weekly draw's golden coupon (port/tools/raffle_icon.py; room for its glow) */
 
 #define TBO_ART_ENUM(id, name) id,
 enum { TBO_ART_LIST(TBO_ART_ENUM) TBO_ART_COUNT };

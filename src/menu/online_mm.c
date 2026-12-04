@@ -741,6 +741,7 @@ static void OmMm_Before(const PortHubView *v) {
         }
         Port_OnlineProfile_TestSay("mm: back from the match's session, end", rv.end);
         Port_OnlineProfile_StatsStale(); /* (part rachajuego13) the win streak changed: asked again when Ranked / Profile opens */
+        Port_Raffle_Stale(); /* (part sorteo15) the weekly draw: a number may have come with this session (asked again in a few seconds) */
         Port_OnlineProfile_TestSay("mm: back from the match's session, how this player left", leave);
         if (leave == 1 && rv.end == R4END_BACK) { /* Find Another Match: the same search again (one message) */
             sOmPage = sMmFrom;

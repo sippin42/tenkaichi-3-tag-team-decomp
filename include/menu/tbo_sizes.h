@@ -32,6 +32,7 @@ static const u16 sTboSize[TBO_ART_COUNT][3] = {
     {1536, 256, 0}, /* ranks_hd */
     {336, 72, 0}, /* medal_gold (no file: copied from the disc at run time) */
     {336, 72, 0}, /* medal_grey (no file: copied from the disc at run time) */
+    {256, 256, 0}, /* raffle (part sorteo15: by hand; tbo_sizes.py stops at the medals' "no file" lines) */
 };
 
 #endif

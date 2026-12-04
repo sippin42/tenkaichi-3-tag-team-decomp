@@ -170,6 +170,7 @@ static void OmPf_Draw(const PortLoginStatus *st, const PortOnlineProfile *pr) {
         Ps_Cat(t, u, 200);
     }
     Ps_Text(x0 + (r >= 0 ? 84.0f : 62.0f), Ps_TextTop(103.0f, 0.5f), t, 0.5f, 210.0f, 3);
+    OmRf_ProfileLine(st, x1 - 14.0f, 70.0f); /* (part sorteo15) the weekly draw's number, top right */
     /* the numbers (ranked) */
     if (s.state == PORT_PSTAT_READY) {
         static const char kLab[6][16] = { "Ranked fights", "Wins", "Perfects", "Revives", "2 vs 1 wins", "Friends" };
