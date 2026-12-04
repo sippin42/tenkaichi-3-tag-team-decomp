@@ -4387,11 +4387,6 @@
       "text": "Próximo sorteo en:",
       "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
     },
-    "tbo/bcf6ed92": {
-      "original": "Fights that do not count: Quick Match and Lobby, fights shorter than 1 minute, fights where a copy of the game did not agree with the others, and fights the online service flagged.",
-      "text": "No cuentan: Partida rápida y Sala, las peleas de menos de 1 minuto, las peleas en las que una copia del juego no coincidió con las otras y las que el servicio online marcó.",
-      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
-    },
     "tbo/646e3f71": {
       "original": "How the weekly draw works. {LR} page. {T} back.",
       "text": "Cómo funciona el sorteo semanal. {LR} página. {T} volver.",
@@ -4400,6 +4395,11 @@
     "tbo/91655c07": {
       "original": "You won the weekly draw!",
       "text": "¡Ganaste el sorteo semanal!",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/d490374f": {
+      "original": "Fights that do not count: Quick Match and Lobby, fights shorter than 1 minute, fights where a copy of the game did not agree with the others, and fights the online service flagged as suspicious.",
+      "text": "No cuentan: Partida rápida y Sala, las peleas de menos de 1 minuto, las peleas en las que una copia del juego no coincidió con las otras y las que el servicio online marcó como sospechosas.",
       "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
     }
   }

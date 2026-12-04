@@ -156,11 +156,12 @@ static void OmRf_Text(s32 pg, char *title, char *body) {
         Ps_Cat(body, "|", 1000);
         Ps_Cat(body, t, 1000);
     }
-    OmRf_Para(body, "Fights that do not count: Quick Match and Lobby, fights shorter than 1 minute, fights where a copy of the game did not agree with the others, and fights the online service flagged.");
+    OmRf_Para(body, "Fights that do not count: Quick Match and Lobby, fights shorter than 1 minute, fights where a copy of the game did not agree with the others, and fights the online service flagged as suspicious.");
 }
 
 static void OmRf_Draw(void) {
-    f32 l = 16.0f, sc = 0.55f, st = 15.0f;
+    /* (the owner, 2026-12-04: the small letter made ':' and '.' look like ';' and ',') as large as fits: 0.62 first */
+    f32 l = 16.0f, sc = 0.62f, st = 17.0f;
     char title[60], body[1000], t[40], u[12];
     s32 pg = sRfPage < 0 ? 0 : sRfPage >= OM_RF_PAGES ? OM_RF_PAGES - 1 : sRfPage;
     Om_FullPanel(l);
@@ -168,6 +169,10 @@ static void OmRf_Draw(void) {
     Ps_Icon(TBO_RAFFLE, l + 40.0f, 74.0f, 40.0f, 0x80);
     Ps_Text(l + 62.0f, 70.0f, title, 0.62f, 300.0f, 2);
     sOmFsDry = 1;
+    if ((f32)Om_FsBox(body, l + 26.0f, 0.0f, 512.0f - l - 26.0f, sc, st, 0) * st > 206.0f) {
+        sc = 0.55f;
+        st = 15.0f;
+    }
     if ((f32)Om_FsBox(body, l + 26.0f, 0.0f, 512.0f - l - 26.0f, sc, st, 0) * st > 206.0f) {
         sc = 0.5f;
         st = 13.5f;
