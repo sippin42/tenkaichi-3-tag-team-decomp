@@ -1,7 +1,7 @@
 // In-memory stand-ins for the Durable Object runtime (storage, alarms, hibernatable WebSockets), a fake clock and a
 // fake backend + TURN API. No network, no account, no real secret.
 import { Match } from "../src/match.js";
-import { _resetChatFilterCache, _resetStatusCache, _resetTagsCache } from "../src/backend.js";
+import { _resetChatFilterCache, _resetKeyMemo, _resetMmConfigCache, _resetStatusCache, _resetTagsCache } from "../src/backend.js";
 
 export const FAKE = {
     INGEST_KEY: "fake-ingest-key-SECRET-0001",
@@ -100,6 +100,8 @@ export function fakeBackend() {
         if (b.hang && u.pathname !== "/tagteam/ingest/verify-session") { b.hung = (b.hung ?? 0) + 1; await b.hang; }
         if (u.pathname === "/tagteam/ingest/verify-session") {
             b.verifyCalls++;
+            (b.verifyBodies ??= []).push(body); // (part antitrampas14: the "pc" it carries)
+            if (body.pc && b.bannedPcs?.has(body.pc)) { const a = b.accounts.get(body.accessToken); if (a) return res({ ...a, banned: true, pcBanned: true }); }
             if (b.down > 0) { b.down--; return res({}, 503); }
             const a = b.accounts.get(body.accessToken);
             return a ? res(a) : res({ message: "Sesión inválida o revocada", error: "Unauthorized", statusCode: 401 }, 401);
@@ -116,6 +118,12 @@ export function fakeBackend() {
         }
         // (part espect12) the lobby's rank letters: b.mmProfile(body) answers; none = an older backend without the route (404)
         if (u.pathname === "/tagteam/ingest/mm/profile") return b.mmProfile ? res(b.mmProfile(body)) : res({ statusCode: 404 }, 404);
+        // (part antitrampas14) GET /ingest/mm/config: b.mmConfig = its answer (e.g. {integrity: {...}}); null = an older
+        // backend without the route (404: the Worker then judges and reports as before)
+        if (u.pathname === "/tagteam/ingest/mm/config") {
+            b.mmConfigCalls = (b.mmConfigCalls ?? 0) + 1;
+            return b.mmConfig ? res(b.mmConfig) : res({ statusCode: 404 }, 404);
+        }
         // (part chat13) the chat's grave words: b.chatFilter = the list (null = an older backend without the route: 404); b.chatFilterFail = statuses first (0 = network)
         if (u.pathname === "/tagteam/ingest/chat-filter") {
             b.chatFilterCalls = (b.chatFilterCalls ?? 0) + 1;
@@ -151,6 +159,8 @@ export function setup(envExtra = {}) {
     _resetStatusCache();
     _resetTagsCache();
     _resetChatFilterCache();
+    _resetMmConfigCache(); // (part antitrampas14: the integrity block is read from it)
+    _resetKeyMemo();
     const c = clock();
     const be = fakeBackend();
     const ctx = fakeCtx(c);

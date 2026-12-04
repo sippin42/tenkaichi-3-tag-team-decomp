@@ -18,6 +18,7 @@
 // Secrets (the owner loads them with `npx wrangler secret put NAME`; never in this repository):
 //   TURN_KEY_ID, TURN_KEY_API_TOKEN   Cloudflare Realtime TURN key
 //   TAGTEAM_INGEST_KEY                X-TagTeam-Key of the backend's ingest routes
+//   TAGTEAM_INGEST_KEY_PREV           (optional, part antitrampas14 A10) the previous key, only during a rotation
 //   TAGTEAM_BACKEND_URL               BTLeague backend base URL (a secret too, so it is not in the repository)
 // Variables (wrangler.toml [vars]):
 //   DEV_ALLOW_GUESTS                  "1" = accept token "guest" (test without backend); default "0"
@@ -98,7 +99,12 @@ export default {
             const want = String(env.TAGTEAM_INGEST_KEY ?? "").trim();
             if (!want || !env.HUB) return json({ error: "admin_not_configured" }, 403);
             const got = request.headers.get("x-tagteam-key");
-            if (!got || !(await sameSecret(got.trim(), want))) return json({ error: "unauthorized" }, 401);
+            // (part antitrampas14, A10) during a key rotation the previous key (TAGTEAM_INGEST_KEY_PREV) is accepted too;
+            // both are compared, never cut short on the first
+            const prev = String(env.TAGTEAM_INGEST_KEY_PREV ?? "").trim();
+            const okNow = got ? await sameSecret(got.trim(), want) : false;
+            const okPrev = got && prev ? await sameSecret(got.trim(), prev) : false;
+            if (!okNow && !okPrev) return json({ error: "unauthorized" }, 401);
             return env.HUB.get(env.HUB.idFromName(HUB_NAME)).fetch(new Request("https://hub/admin/queue"));
         }
         if (path === "/v1/hub" || /^\/v1\/match\/[^/]+$/.test(path)) {

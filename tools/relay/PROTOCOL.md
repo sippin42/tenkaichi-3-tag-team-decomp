@@ -73,6 +73,10 @@ Por jugador: `conectado` → (`gone`: se cortó; tiene 60 s para volver) → `ba
     el Worker).
   - Sin `caps` (el juego de hoy) la copia recibe **exactamente lo mismo que antes**. Un `hello` de vuelta (`resume` o el
     mismo token) reemplaza las `caps` de ese slot.
+- `pch` (opcional, **antitrampas14, A7**; también en el `hello` del Hub): el PC id **hasheado** por el juego (64 hex,
+  sha256 de un id de la máquina; nunca el id crudo). El Worker lo pasa en `verify-session` (`pc`) solo si el backend
+  anunció `integrity` (sección 22); un PC baneado por el admin = `error banned`. Mal formado: se ignora. Un juego sin
+  `pch` entra igual que siempre. No reemplaza a `pc` (el id aleatorio de la sala, sección 16).
 
 Mientras el backend despierta (Render gratis tarda ~1 min), el servidor manda `wait` y reintenta solo. Espera hasta 90 s,
 con esperas de 2, 4, 6... s (tope 15 s).
@@ -250,8 +254,10 @@ copia de hasta 10 min):
   `FORCE_TURN_ONLY=1` hace lo mismo sin depender del backend.
 
 **Resultado de cada pelea**:
-- Se cierra cuando informaron todas las copias conectadas que no se fueron, o 60 s después del primer `result`.
-- Las copias se comparan:
+- Se cierra cuando informaron todas las copias conectadas que no se fueron, o 60 s después del primer `result`
+  (**antitrampas14, A3**: con `integrity.resultWaitBothTeams` del backend, los 60 s arrancan recién con informes de los dos
+  equipos; ver sección 22).
+- Las copias se comparan (**antitrampas14, A2**: con `integrity.majority`, una mayoría estricta vale; sección 22):
   - `ok` = al menos 2 copias, todas con el mismo `r` y el mismo `hash`, y ninguna con `desync`;
   - `mismatch` = algo difiere;
   - `single` = informó una sola copia (nadie la controla).
@@ -1214,3 +1220,59 @@ Pruebas: `test/chat.test.mjs`.
 - Topes: los mismos (6000 caracteres, 240 cuadros, 40 mensajes cada 10 s: una tanda de 60 s son ~15 mensajes).
 
 Pruebas: `test/rachajuego13.test.mjs`.
+
+## 22. Integridad / anti-trampas (parte antitrampas14; numerada 22 en la integración 14)
+
+Decisiones del dueño del 2026-12-04 (`tagteam_pc_port/ONLINE_DECISIONS.md`, `ANTITRAMPAS_RECON.md`); contrato del backend:
+`bto-back/TAGTEAM_API.md` sección 13. **Todo depende del bloque `integrity` de `GET /tagteam/ingest/mm/config`** (caché
+60 s por instancia, el mismo pedido que ya hace el Hub): con un backend viejo (sin el bloque) el Worker hace exactamente lo
+de antes y no manda ningún campo nuevo. Cada interruptor se apaga desde el panel, sin redeploy.
+
+### Bloque `integrity` (lo que lee el Worker)
+`{v:1, majority, resultWaitBothTeams, pcLink, rankedBuilds:{enabled, builds[], fps[]}}`. Se **congela al empezar cada
+sesión** (como las etiquetas): una sesión en curso no cambia de regla a mitad.
+
+### A2 — mayoría estricta ("3 contra 1")
+- Los informes se agrupan por (resultado canónico, `hash` del resumen). Todos iguales = `ok` como siempre.
+- Con `majority`: un grupo con **la mayoría estricta de los informes** (3 de 4, 2 de 3), al menos 2 copias, sin `desync`
+  declarado y con copias de **los dos equipos** (siempre en la sala del emparejador; en una sala por código, cuando los
+  informes son de los dos equipos) cierra la pelea `ok` con su resultado: `fightDone.status:"ok"`, sin banderas de problema,
+  y al backend `verdict:"majority"` + `minority:[{slot, fields}]` (`fields` ⊂ `winnerTeam durationSec map players series
+  summary desync hash`). La copia en minoría **no** recibe castigo: recibe el resultado de la mayoría; el backend la marca.
+- 2 contra 2, 1-1-1-1, una mayoría de un solo equipo o una mayoría que declara `desync` = `mismatch` (anulada, como antes).
+- Caso límite decidido: ranked, 3 informes (uno del equipo 1 se fue), A y B (equipo 0) contra C (equipo 1) = **anulada**: dos
+  compañeros no pueden certificarse la victoria contra la única copia rival.
+- Sin `majority`: igual que antes (`mismatch`), pero `minority` igual nombra a las copias fuera de una mayoría válida.
+- `desync` en un 4 contra 0 sigue anulando (regla objetiva del dueño: desincronización = sin puntos). Lo que NO cierra esta
+  parte: una copia que manda un chequeo de sincronía falso puede hacer que las honestas declaren `desync` (anulada; sin
+  identificar quién). Queda para un digest más completo / la repetición re-simulable (recon §5b).
+
+### A1 — detalle por copia a `/ingest/match`
+Con `integrity.v >= 1`: `verdict` (`ok` | `majority` | `mismatch` | `single` | `single_team`), `reports:[{slot, ch (16 hex del
+sha256 del resultado canónico), hash, winnerTeam, desync, durationSec, atS (segundos del servidor desde el "fight"),
+minority}]`, `minority` (si hay) y `closedBy` (`all` | `wait` | `hard`).
+
+### A3 — el reloj de 60 s
+Con `resultWaitBothTeams`: los 60 s arrancan cuando **cada equipo de la pelea tiene un informe o no le queda nadie
+conectado** (se fue / CPU). Antes arrancaban con el PRIMER `result`: una copia que mandaba su `result` a los pocos segundos
+cerraba la pelea sola (`single` / `single_team`, anulada) y las honestas recibían `no_such_fight`. Si un equipo nunca
+informa y sigue conectado, tope duro: comienzo de la pelea + 7200 s (el `durationSec` máximo) + 120 s (`closedBy:"hard"`).
+Todas las copias que pueden informar ya informaron = se cierra en el acto, como siempre.
+
+### A6 — solo builds oficiales en Ranked (APAGADO de fábrica)
+Con `rankedBuilds.enabled` y una lista no vacía, el Hub compara el `game.build` (commit; un prefijo de 7+ hex de uno de la
+lista, o la lista de él) y/o `game.fp` (huella) del `hello`: fuera de la lista, el `welcome` trae `ranked:{enabled:false,
+why:"build_not_ranked"}` y un `search` ranked contesta `error ranked_off` con `reason:"build_not_ranked"` (el juego de hoy
+muestra su cartel "Ranked is closed right now"; partida rápida y salas siguen). Un juego sin `game.build` (anterior a
+rachajuego13) queda fuera de Ranked si la lista de commits está en uso. Apagado o listas vacías = sin chequeo.
+
+### A7 — PC id hasheado
+`hello.pch` (sección 3) → `verify-session {accessToken, pc}` (Match y Hub) con `pcLink`. El backend guarda solo su propio
+hash con sal; `banned:true` si el admin baneó ese PC.
+
+### A10 — dos claves de ingesta
+`TAGTEAM_INGEST_KEY` (vigente) y, solo durante una rotación, `TAGTEAM_INGEST_KEY_PREV` (anterior): un pedido al backend que
+vuelve 401 por la clave se reintenta una vez con la otra, y la que anduvo se recuerda 10 min por instancia; la ruta
+`/v1/hub/admin/queue` acepta las dos. Procedimiento paso a paso: `TAGTEAM_API.md` §13.7.
+
+Pruebas: `test/antitrampas14.test.mjs`.

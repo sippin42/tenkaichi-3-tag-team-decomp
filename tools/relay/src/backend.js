@@ -16,18 +16,35 @@ export function backendBase(env) {
     return null;
 }
 
+// (part antitrampas14, A10) key rotation: TAGTEAM_INGEST_KEY (the new one) and, only during a rotation,
+// TAGTEAM_INGEST_KEY_PREV (the old one). A request the backend refuses for its key (401 naming the ingest key) is sent
+// once more with the other key; the key that worked is remembered by this isolate for 10 minutes, so the Worker and the
+// backend can be changed in either order without losing a report (TAGTEAM_API.md section 13.7).
+const keyMemo = { prev: false, at: 0 };
+export function _resetKeyMemo() { keyMemo.prev = false; keyMemo.at = 0; }
+const KEY_MEMO_MS = 10 * 60_000;
+
 async function call(env, fetchFn, method, path, body, withKey, timeoutMs = TIMEOUT_MS) {
+    if (!withKey) return callOnce(env, fetchFn, method, path, body, null, timeoutMs);
+    // trimmed like the backend trims its own copy (a value pasted into `wrangler secret put` with a trailing newline or
+    // space would otherwise never match)
+    const now = String(env.TAGTEAM_INGEST_KEY ?? "").trim(), prev = String(env.TAGTEAM_INGEST_KEY_PREV ?? "").trim();
+    if (!now) return backendBase(env) ? { status: 0, error: "ingest_key_not_configured" } : { status: 0, error: "backend_not_configured" };
+    const usePrevFirst = prev && keyMemo.prev && Date.now() - keyMemo.at < KEY_MEMO_MS;
+    const first = usePrevFirst ? prev : now, second = prev ? (usePrevFirst ? now : prev) : null;
+    const r = await callOnce(env, fetchFn, method, path, body, first, timeoutMs);
+    if (!second || !keyRejected(r)) return r;
+    const r2 = await callOnce(env, fetchFn, method, path, body, second, timeoutMs);
+    if (!keyRejected(r2) && r2.status !== 0) { keyMemo.prev = second === prev; keyMemo.at = Date.now(); }
+    return r2;
+}
+
+async function callOnce(env, fetchFn, method, path, body, key, timeoutMs) {
     const base = backendBase(env);
     if (!base) return { status: 0, error: "backend_not_configured" };
     const headers = { accept: "application/json" };
     if (body !== undefined) headers["content-type"] = "application/json";
-    if (withKey) {
-        // trimmed like the backend trims its own copy (a value pasted into `wrangler secret put` with a trailing
-        // newline or space would otherwise never match)
-        const key = String(env.TAGTEAM_INGEST_KEY ?? "").trim();
-        if (!key) return { status: 0, error: "ingest_key_not_configured" };
-        headers["x-tagteam-key"] = key;
-    }
+    if (key) headers["x-tagteam-key"] = key;
     let r;
     try {
         const ac = typeof AbortController === "function" ? new AbortController() : null;
@@ -57,8 +74,11 @@ export function keyRejected(r) {
 
 // POST /tagteam/ingest/verify-session {accessToken} -> 200 {accountId, nick, banned, dev} | 401 (TAGTEAM_API.md §2).
 // A banned account's sessions are revoked, so a banned player normally gets 401 here (bad_session), not banned:true.
-export async function verifySession(env, token, fetchFn) {
-    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/verify-session", { accessToken: token }, true);
+// (part antitrampas14, A7) pc = the game's hashed PC id (64 hex), only to a backend that announced integrity (v >= 1):
+// it links it to the account and answers banned:true for a PC banned by the admin.
+export async function verifySession(env, token, fetchFn, pc = null) {
+    const body = { accessToken: token, ...(typeof pc === "string" && /^[0-9a-f]{64}$/.test(pc) ? { pc } : {}) };
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/verify-session", body, true);
     if (r.error === "backend_not_configured" || r.error === "ingest_key_not_configured") return { ok: false, retry: false, code: "server_not_configured" };
     if (r.status === 200 && r.json && typeof r.json.accountId === "string" && /^[0-9a-f]{24}$/i.test(r.json.accountId)) {
         const j = r.json;
@@ -237,6 +257,40 @@ export async function mmProfile(env, accountIds, fetchFn, timeoutMs = MM_PROFILE
         });
     }
     return { ok: true, byId };
+}
+
+// (part antitrampas14) the backend's integrity block of GET /ingest/mm/config (TAGTEAM_API.md section 13.1), or null when the
+// backend has none (an older one: then the Worker does exactly what it did before, and never sends the new fields).
+const BUILD_RE = /^[0-9a-f]{7,40}$/, FPX_RE = /^[0-9a-f]{8,64}$/;
+export function readIntegrity(x) {
+    if (!x || typeof x !== "object" || Array.isArray(x) || !Number.isInteger(x.v) || x.v < 1) return null;
+    const rb = x.rankedBuilds && typeof x.rankedBuilds === "object" ? x.rankedBuilds : {};
+    const list = (a, re) => (Array.isArray(a) ? a.filter((s) => typeof s === "string" && re.test(s.toLowerCase())).map((s) => s.toLowerCase()).slice(0, 50) : []);
+    return {
+        v: x.v,
+        majority: x.majority === true,
+        waitBoth: x.resultWaitBothTeams === true,
+        pcLink: x.pcLink === true,
+        rankedBuilds: { enabled: rb.enabled === true, builds: list(rb.builds, BUILD_RE), fps: list(rb.fps, FPX_RE) },
+    };
+}
+// The integrity block as this isolate last read it (cached with the rest of GET /ingest/mm/config, 60 s). null = an older
+// backend / no answer.
+export async function integrityConfig(env, fetchFn, now = Date.now()) {
+    if (backendBase(env) === null) return null;
+    const raw = await mmConfigRaw(env, fetchFn, now);
+    return raw.fromBackend ? readIntegrity(raw.json?.integrity) : null;
+}
+// (A6) may a copy with this build / disc fingerprint play ranked? Switch off or empty lists = yes (as before). A build is
+// accepted when one of the listed commits is a prefix of it (or it of one, both 7+ hex); a copy with no build (an older
+// game) is refused when the commit list is in use.
+export function rankedBuildOk(ic, build, fp) {
+    const rb = ic?.rankedBuilds;
+    if (!rb || !rb.enabled) return true;
+    const b = String(build ?? "").toLowerCase(), f = String(fp ?? "").toLowerCase();
+    if (rb.builds.length && !(b.length >= 7 && rb.builds.some((x) => b.startsWith(x) || x.startsWith(b)))) return false;
+    if (rb.fps.length && !rb.fps.includes(f)) return false;
+    return true;
 }
 
 // GET /tagteam/ingest/mm/config (X-TagTeam-Key) -> {matchmaking:{...}} or the block itself. A short per-isolate cache;

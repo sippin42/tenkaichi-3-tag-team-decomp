@@ -14,7 +14,7 @@
 // a grace period). "ping" -> "pong" is answered by Cloudflare without waking the object.
 // Protocol: PROTOCOL.md section 10. (part Q) /admin/queue: read-only snapshot for the BTLeague admin panel (section 12).
 
-import { backendBase, cosmeticsSession, friendsOf, friendsRelation, getStatus, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, cosmeticsSession, friendsOf, friendsRelation, getStatus, integrityConfig, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, rankedBuildOk, verifySession } from "./backend.js";
 import { CAPS, expiresOf, parseCaps, peerMessages, readSession } from "./cosmetics.js";
 import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
@@ -319,6 +319,10 @@ export class Hub {
         if (!status.enabled) return this.fail(ws, "tagteam_off");
         if (status.maintenance) return this.fail(ws, "maintenance", { message: status.maintenanceMessage });
         if (cmpVersion(String(g.version), status.minGameVersion) < 0) return this.fail(ws, "version_too_old", { minGameVersion: status.minGameVersion });
+        // (part antitrampas14) the backend's integrity block (null: an older backend, everything as before) and the game's
+        // hashed PC id (A7: "pch", 64 hex; an older game sends none)
+        const ic = backendOn ? await integrityConfig(this.env, this.fetchFn, this.now()) : null;
+        const pch = typeof m.pch === "string" && /^[0-9a-f]{64}$/.test(m.pch) ? m.pch : null;
 
         let account;
         if (wantsGuest) {
@@ -330,7 +334,7 @@ export class Hub {
             account = { accountId: gi.hubId, nick: gi.nick, dev: !backendOn, guest: true };
         } else {
             for (let attempt = 1; ; attempt++) {
-                const v = await verifySession(this.env, m.token, this.fetchFn);
+                const v = await verifySession(this.env, m.token, this.fetchFn, ic?.pcLink ? pch : null); // (antitrampas14, A7)
                 if (v.ok) { account = { ...v.account, accountId: v.account.accountId.toLowerCase(), guest: false }; break; }
                 if (!v.retry) return this.fail(ws, v.code);
                 if (this.now() >= deadline) return this.fail(ws, "backend_unavailable");
@@ -355,7 +359,9 @@ export class Hub {
             this.restoreParked(acc);
             await this.save();
             const me = this.att(ws);
-            const rankedWhy = !cfg.rankedEnabled ? "ranked_off" : account.guest ? "guest" : !prof ? "backend_unavailable" : null;
+            // (part antitrampas14, A6) a build / disc fingerprint outside the panel's list (switch on): ranked off for this copy
+            // (the game shows its "Ranked is closed right now"; quick and lobbies go on)
+            const rankedWhy = !cfg.rankedEnabled ? "ranked_off" : account.guest ? "guest" : !prof ? "backend_unavailable" : !rankedBuildOk(ic, buildOf(g), String(g.fp).toLowerCase()) ? "build_not_ranked" : null;
             this.send(ws, {
                 t: "welcome", nick: me.nick, serverTime: now,
                 me: { points: prof?.points ?? null, rank: prof?.rank ?? null, letter: letterFor(prof?.points ?? 0, cfg.ranks, prof?.rank), rankedPlayedSeason: prof?.rankedPlayedSeason ?? 0, dev: me.dev, cooldownUntil: prof?.cooldownUntil ?? null,
@@ -742,6 +748,7 @@ export class Hub {
         if (recent.length >= HUB_LIMITS.SEARCHES_PER_MIN) return this.err(ws, "search_rate", { retryInMs: 60_000 - (now0 - recent[0]) });
         if (now0 - (a0.lastCancel ?? 0) < HUB_LIMITS.CANCEL_GAP_MS) return this.err(ws, "search_rate", { retryInMs: HUB_LIMITS.CANCEL_GAP_MS - (now0 - a0.lastCancel) });
         const cfg = await this.cfg();
+        const ic = mode === "ranked" && backendBase(this.env) !== null ? await integrityConfig(this.env, this.fetchFn, this.now()) : null; // (antitrampas14, A6)
         // ranked: fresh profiles (points, cooldown) of the 1 or 2 accounts, read outside the lock (one backend call)
         if (mode === "ranked" && cfg.rankedEnabled) {
             await this.load();
@@ -769,6 +776,9 @@ export class Hub {
             if (mode === "ranked") {
                 if (!cfg.rankedEnabled) return this.err(ws, "ranked_off");
                 if (atts.some((x) => x.guest)) return this.err(ws, "ranked_needs_account");
+                // (part antitrampas14, A6) only the panel's official builds play ranked (switch off by default = no check).
+                // The game knows no special word for it: "ranked_off" ("Ranked is closed right now"), the reason beside it
+                if (atts.some((x) => !rankedBuildOk(ic, x.build, x.fp))) return this.err(ws, "ranked_off", { reason: "build_not_ranked" });
                 if (atts.some((x) => !x.prof)) return this.err(ws, "ranked_unavailable");
                 const cd = atts.find((x) => x.prof.cooldownUntil && x.prof.cooldownUntil > now);
                 if (cd) return this.err(ws, "cooldown", { untilS: Math.ceil((cd.prof.cooldownUntil - now) / 1000), who: cd.acc === acc ? "self" : "partner" });
