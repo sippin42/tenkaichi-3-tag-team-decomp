@@ -2072,6 +2072,13 @@ static void bt4_shadows(const uint8_t C[3], int hair, int green, uint8_t S1[3], 
     hd = h * 360;
     if (hair && green) { py_rgb(hd + 11, 0.83, v * 0.83, S1); py_rgb(hd + 32, 0.72, v * 0.71, S2); return; }
     if (hair) { py_rgb(hd - 18, 0.75, v * 0.85, S1); py_rgb(hd - 20, 0.90, v * 0.78, S2); return; }
+    if ((s < 0.12 || (s < 0.25 && v > 0.75)) && getenv("BT3_SKIN_SOMBRA_BLANCO") != NULL && strcmp(getenv("BT3_SKIN_SOMBRA_BLANCO"), "gris") == 0) {
+        /* (owner 2026-12-04, Broly SSJ's white trousers, a bluish white #d4e0f6 that took the BLUE rule: 'prefiero que sea un gris
+           oscuro las sombras') whites and near-whites (s < .25, v > .75): neutral dark grey */
+        py_rgb(220, 0.04, v * 0.60, S1);
+        py_rgb(220, 0.05, v * 0.42, S2);
+        return;
+    }
     if (s < 0.12) { py_rgb(220, 0.22, v * 0.72, S1); py_rgb(220, 0.32, v * 0.50, S2); return; }
     if (15 <= hd && hd <= 40 && s <= 0.45) { py_rgb(hd - 14, s + 0.25, v * 0.78, S1); py_rgb(hd - 17, s + 0.33, v * 0.70, S2); return; }
     if (30 <= hd && hd <= 65) { py_rgb(hd - 28, 0.66, v * 0.67, S1); py_rgb(hd - 32, 0.67, v * 0.40, S2); return; }
