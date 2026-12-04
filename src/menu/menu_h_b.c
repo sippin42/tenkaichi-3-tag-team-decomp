@@ -1012,6 +1012,11 @@ void CharRef_Term(void) {
    animation file 0x598 + id x 10 (BtlObj_BindTables: anims[i] = entry i + 1), byte-pair packed (Bpe_Decode); decoded
    into a buffer of the fighters' decode size (BOBJ_WORK_LAYER_SIZE) */
 #define V4_TAUNT 0x185
+/* (part skincel13, the shop's pictures) BT3_VIEW4_MOTION=<battle motion> plays that motion of the first animation file
+   instead of the taunt: 384 (0x180) the entrance / intro, 386 (0x182) the win pose; unset: the taunt, as before */
+static s32 sV4Motion V4_HOST = V4_TAUNT;
+/* (part skincel13) BT3_VIEW4_TESTCOS=<0..3>: the costume BT3_VIEW4_TEST=all shows (default 0, the first) */
+static s32 sV4TestCos V4_HOST;
 /* the object's animation player (BobjObj.anim): 0xB40 in the console's object, 0xA0 further on in the port's (its
    draw state grew by two views, bobj_a.h); its fields: layer[0].data + 0, .length + 4, .id + 8, .cursor + 0xA,
    manual + 0x130, mode + 0x134, frame + 0x138, prevFrame + 0x13C, step + 0x140 */
@@ -1865,6 +1870,83 @@ static void V4_Present(void) {
     }
 }
 
+/* (part skincel13, testing) BT3_VIEW4_FACING=1: while MY slot plays its taunt / battle motion, one line a frame with
+   the picture number (gGsFrame, the one in the BT3_SHOT_DIR names) and, for a few skeleton nodes, the direction of each
+   of the node's 3 axes on the floor (degrees from +z, the side the camera looks from: atan2(x, z)) and how level it is
+   (y of the unit axis x100). Read only, after V4_Present (the turn of BT3_VIEW4_YAW included): nothing is changed.
+   Measured: a model facing the camera has its torso's (node 03) z axis at 180; BT3_VIEW4_YAW=Y adds Y.
+   BT3_VIEW4_SHOTAT=pct (shop pictures): one picture (gPortShotRequest, into BT3_SHOT_DIR) when MY motion reaches pct %
+   of its length; nothing else is written, so the game runs at its normal speed. */
+static s32 sV4Facing V4_HOST, sV4ShotAt V4_HOST;
+static f32 sV4Orbit V4_HOST; /* (BT3_VIEW4_ORBIT, see V4_Camera) */
+static void V4_FacingLog(void) {
+    static const u16 kNodes[] = { 0x00, 0x01, 0x02, 0x03, 0x2F, 0x30 };
+    extern unsigned gGsFrame;
+    V4Slot *s;
+    u8 *o;
+    s32 i, a;
+    if ((!sV4Facing && sV4ShotAt <= 0) || sV4.me < 0 || sV4.me >= sV4.n) {
+        return;
+    }
+    s = &sV4.slot[sV4.me];
+    {   /* (measurements) with BT3_VIEW4_SHOTAT, also ONE picture of the empty stage: the first frame the asked stage is
+           in (no stage being read) while my motion has not started (the model kept hidden); what changes from it to the motion's picture is the
+           character; asked on the 30th such frame (a picture asked in the screen's first frames stops the program), so
+           the run needs BT3_VIEW4_HIDE=40 or more (the model kept hidden that long after it is created) */
+        static s32 emptyDone V4_HOST, emptyFrames V4_HOST;
+        if (sV4ShotAt > 0 && !emptyDone && !s->tauntOn && sV4MapLd < 0 && sV4MapIdx > 0 && ++emptyFrames >= 30) {
+            extern volatile int gPortShotRequest;
+            gPortShotRequest = 1;
+            emptyDone = 1;
+            printf("bt3: view4: empty stage picture %u\n", gGsFrame);
+        }
+    }
+    if (s->obj < 0 || !s->tauntOn) {
+        return;
+    }
+    o = BtlObj_Get(s->obj);
+    if (sV4ShotAt > 0) { /* BT3_VIEW4_SHOTAT=pct: ONE picture at that point of the motion (no BT3_SHOT needed: no other
+                            picture is written, the game runs at its speed); the length = frames / step */
+        f32 step = *(f32 *)(o + V4_AP + 0x140);
+        s32 len = step > 0.0f ? (s32)(*(f32 *)(o + V4_AP + 0x004) / step) : 0;
+        if (len > 0 && sV4.frame - s->tauntF0 == len * sV4ShotAt / 100) {
+            extern volatile int gPortShotRequest;
+            gPortShotRequest = 1;
+            printf("bt3: view4: shot at %d%% of the motion: frame %d of %d (picture %u)\n", (int)sV4ShotAt,
+                   (int)(sV4.frame - s->tauntF0), (int)len, gGsFrame);
+            {   /* the stage's light (BtlStage_GetLightVecB: what BtlObj_UpdateAll gives the models) and the camera's side
+                   (BT3_VIEW4_ORBIT), both as directions on the floor in degrees from +z (atan2(x, z)) */
+                extern void BtlStage_GetLightVecB(void *dir);
+                f32 l[4] __attribute__((aligned(16)));
+                BtlStage_GetLightVecB(l);
+                printf("bt3: view4: light dir x1000 %d %d %d: on the floor %d deg; camera side %d deg\n", (int)(l[0] * 1000.0f),
+                       (int)(l[1] * 1000.0f), (int)(l[2] * 1000.0f), (int)(atan2f(l[0], l[2]) * 57.29578f),
+                       (int)(sV4Orbit * 57.29578f));
+            }
+        }
+    }
+    if (!sV4Facing) {
+        return;
+    }
+    printf("bt3: view4: facing pic %u t %d", gGsFrame, (int)(sV4.frame - s->tauntF0));
+    for (i = 0; i < (s32)(sizeof(kNodes) / sizeof(kNodes[0])); i++) {
+        f32 *m = (f32 *)BtlObj_GetNode(o, kNodes[i]);
+        if (m == NULL) {
+            continue;
+        }
+        m += 4; /* part + 0x10: mtx */
+        printf(" n%02x p %d %d %d", (int)kNodes[i], (int)(m[12] * 10.0f), (int)(m[13] * 10.0f), (int)(m[14] * 10.0f));
+        for (a = 0; a < 3; a++) {
+            f32 x = m[a * 4], y = m[a * 4 + 1], z = m[a * 4 + 2], l = sqrtf(x * x + y * y + z * z);
+            if (l <= 0.0f) {
+                l = 1.0f;
+            }
+            printf(" a%d %d %d", (int)a, (int)(atan2f(x, z) * 57.29578f), (int)(y / l * 100.0f));
+        }
+    }
+    printf("\n");
+}
+
 static void V4_Unshift(void) {
     s32 i, k;
     for (i = sV4ShiftN - 1; i >= 0; i--) {
@@ -1884,6 +1966,10 @@ static void V4_Unshift(void) {
    default exactly at the layout's point (0, camY of the layout, 0). The orbit camera's eye = target - dist x (cos p sin
    yaw, -sin p, cos p cos yaw) with yaw pi: a camera above its point has a negative p. */
 static f32 sV4CamTY V4_HOST, sV4CamPitch V4_HOST, sV4CamDist V4_HOST;
+/* (part skincel13, testing) BT3_VIEW4_ORBIT=deg: the camera orbited about the vertical through the four's middle AND my
+   model turned by as much (BT3_VIEW4_YAW + this), so it faces the camera with the same framing while the stage (and its
+   light, which stays the stage's) is seen from another side: the shop pictures choose where the light comes from
+   (sV4Orbit, declared with sV4Facing). */
 
 /* (part 207) The stage drawn lowered / turned / moved (kV4MapPlace down / yaw / dx / dz) without moving it: for its
    drawing the orbit camera looks from where it would be if the stage stood still and the world moved the other way
@@ -1904,10 +1990,10 @@ static s32 V4_StageCam(s32 on) {
         vy = sV4CamTY - pl->down / 100.0f; /* (lowered = +y: the game's y grows downwards) */
         vz = 0.0f - pl->dz / 100.0f;
         OrbitCam_SetTarget(vx * c - vz * sn, vy, vx * sn + vz * c);
-        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f - th, 0.0f);
+        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f - th + sV4Orbit, 0.0f);
     } else {
         OrbitCam_SetTarget(0.0f, sV4CamTY, 0.0f);
-        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f, 0.0f);
+        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f + sV4Orbit, 0.0f);
     }
     OrbitCam_SetDist(sV4CamDist);
     OrbitCam_Update(0);
@@ -1940,7 +2026,7 @@ static void V4_Camera(void) {
     OrbitCam_Reset();
     OrbitCam_SetFloorClamp(0);
     OrbitCam_SetTarget(0.0f, tY, 0.0f);
-    OrbitCam_SetAngles(-down, 3.14159265f, 0.0f);
+    OrbitCam_SetAngles(-down, 3.14159265f + sV4Orbit, 0.0f);
     OrbitCam_SetPitchLimit(1.5f);
     OrbitCam_SetDistRange(1.0f, 1000.0f);
     OrbitCam_SetDist(floorDist / c);
@@ -1974,7 +2060,7 @@ static void V4_LoadTaunt(s32 chara) {
     }
     sV4.lanimBytes = (s32)Port_GameFileSize(id);
     if (sV4.lanimBytes <= 0 ||
-        Port_GameFileReadAt(id, (V4_TAUNT + 1) * 4, off, 8) != 8 || off[1] == off[0]) {
+        Port_GameFileReadAt(id, (sV4Motion + 1) * 4, off, 8) != 8 || off[1] == off[0]) {
         sV4.ltauntUs = Port_ViewUs() - t0;
         return;
     }
@@ -2004,7 +2090,7 @@ static void V4_LoadTaunt(s32 chara) {
 static void V4_PlayTaunt(u8 *o, u32 data) {
     *(u32 *)(o + V4_AP + 0x000) = data;                  /* anim.layer[0].data */
     *(f32 *)(o + V4_AP + 0x004) = (f32)((u16 *)data)[1]; /* .length = data->length */
-    *(u16 *)(o + V4_AP + 0x008) = V4_TAUNT;              /* .id */
+    *(u16 *)(o + V4_AP + 0x008) = (u16)sV4Motion;         /* .id */
     memset(o + V4_AP + 0x00A, 0, 0x98 - 0x0A);           /* .cursor[] */
     *(u32 *)(o + V4_AP + 0x134) = 1;                     /* anim.mode = BOBJ_PLAY_ONCE */
     *(f32 *)(o + V4_AP + 0x138) = 0.0f;                  /* anim.frame */
@@ -2343,6 +2429,7 @@ static void V4_Draw3D(void) {
     }
     Gfx_MarkPass(2);
     V4_Present();
+    V4_FacingLog(); /* (part skincel13, testing: BT3_VIEW4_FACING) */
     V4_NameAnchors(); /* (part 244) */
     sV4Drawing = 1; /* (part 208: Port_ObjLightGain) */
     BtlObjDraw_Draw();
@@ -2462,7 +2549,7 @@ static s32 V4_Script(void) {
             }
             V4_SizeLine(sV4TestStep % 4);
             sV4.slot[sV4TestStep % 4].want = sV4TestStep;
-            sV4.slot[sV4TestStep % 4].wantCos = 0;
+            sV4.slot[sV4TestStep % 4].wantCos = sV4TestCos; /* (part skincel13: BT3_VIEW4_TESTCOS, default 0) */
             sV4TestStep++;
         }
     } else if (sV4TestKind == 1) { /* burst: the 4 "cursors" move all the time for n frames, then everything shown */
@@ -2547,6 +2634,10 @@ static void V4_Begin(s32 cycle) {
     sV4.me = V4_Env("BT3_VIEW4_ME", 0) & 3;
     sV4.camY = V4_Env("BT3_VIEW4_CAMY", 20);
     sV4.taunt = V4_Env("BT3_VIEW4_TAUNT", 1);
+    sV4Motion = V4_Env("BT3_VIEW4_MOTION", V4_TAUNT);
+    sV4Facing = V4_Env("BT3_VIEW4_FACING", 0);
+    sV4ShotAt = V4_Env("BT3_VIEW4_SHOTAT", 0);
+    sV4TestCos = V4_Env("BT3_VIEW4_TESTCOS", 0) & 3;
     sV4AllWait = V4_Env("BT3_VIEW4_ALLWAIT", 2);
     sV4Sheet = V4_Env("BT3_VIEW4_SHEET", 0);
     sV4SheetEnd = 0;
@@ -2594,7 +2685,8 @@ static void V4_Begin(s32 cycle) {
     }
     sV4.lst = 0;
     sV4.lrr = 0;
-    sV4.yaw = V4_Env("BT3_VIEW4_YAW", 0) * 3.14159265f / 180.0f; /* (testing: the turn the right stick gives, in degrees) */
+    sV4Orbit = V4_Env("BT3_VIEW4_ORBIT", 0) * 3.14159265f / 180.0f;
+    sV4.yaw = (V4_Env("BT3_VIEW4_YAW", 0) + V4_Env("BT3_VIEW4_ORBIT", 0)) * 3.14159265f / 180.0f; /* (testing: the turn the right stick gives, in degrees) */
     sV4.cur = 0;
     sV4.frame = 0;
     sV4.leave = 0;

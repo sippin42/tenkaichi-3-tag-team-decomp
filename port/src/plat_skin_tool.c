@@ -665,7 +665,9 @@ typedef struct Slot {
 typedef struct Batch {
     int rec, nb;          /* node record, strip in that record */
     size_t tex0;          /* file offset of TEX0_1's low word (the high one follows) */
+    size_t tex0b;         /* (part skincel13) the same for TEX0_2: the shading pass (its CLUT = the material's shading ramp) */
     int slot;             /* the slot its TEX0_1 points at, -1 none */
+    int node;             /* (part skincel13) its node record's node id (u16 at +0x0A) */
     int nv;
     size_t *st;           /* file offset of each vertex's s (t follows) */
 } Batch;
@@ -795,6 +797,7 @@ static int walk_mesh(Model *m, int rec, size_t a, size_t z) {
                 b->rec = rec;
                 b->nb = nb++;
                 b->tex0 = SOFF(i + 4 + 16);
+                b->tex0b = SOFF(i + 4 + 32);
                 b->slot = -1;
             } else if (cmd == 0x6C && m->nb > 0 && (imm & 0x3FF) != 0 && nn % 3 == 0 && m->b[m->nb - 1].rec == rec) {
                 Batch *b = &m->b[m->nb - 1];
@@ -885,8 +888,12 @@ static int model_read(Model *m, const uint8_t *d, size_t n) {
             next = (int32_t)rd32(d + o + rb);
             last = (rd32(d + o + rb + 4) >> 16) != 0;
             if (next > 0x60) {
+                int nb0 = m->nb, q;
                 if (rb + (size_t)next > len || !walk_mesh(m, r, o + rb + 0x60, o + rb + (size_t)next)) {
                     return 0;
+                }
+                for (q = nb0; q < m->nb; q++) {
+                    m->b[q].node = d[o + rb + 0x0A] | d[o + rb + 0x0B] << 8;
                 }
             }
             if (!last) {
@@ -1302,6 +1309,13 @@ static int from_pak(const uint8_t *d, size_t dn, const uint8_t *s, size_t sn, ui
                 if (a == b) {
                     continue;
                 }
+                if (k == 3 && kind == PORT_SKIN_A_LIGHT) { /* (part skincel13) the frontal light flag: only its bit 0 */
+                    out[o + i] = (uint8_t)((a & ~1u) | (b & 1u));
+                    if ((a ^ b) & ~1u) {
+                        hdr++;
+                    }
+                    continue;
+                }
                 if (k == 3) {
                     if (i < 0x70 && kind == PORT_SKIN_A_NO) {
                         if (i >= 0x4D) {
@@ -1352,6 +1366,9 @@ static int from_pak(const uint8_t *d, size_t dn, const uint8_t *s, size_t sn, ui
     say("SE CONSERVO de la skin:\n");
     say("  texturas: %d palabras de 32 bits cambiadas; palabras de textura (TEX0) de las tiras: %d; coordenadas UV: %d; textura de los ojos: %s\n", texT, tex0,
         uv, face ? "cambiada" : "igual");
+    if ((out[o + 0x0F] ^ d[o + 0x0F]) & 1) { /* (part skincel13) */
+        say("  luz del modelo: %s (byte 0x0F de la malla, bit 0)\n", (out[o + 0x0F] & 1) ? "frontal" : "lateral");
+    }
     say("SE DESCARTO (se usa lo del disco):\n");
     say("  cajas / cabezas de nodo de la malla: %u bytes distintos%s\n", (unsigned)heads, heads ? " (no cambian como se ve)" : "");
     say("  cabecera de la malla (fuera del byte de los ojos): %u bytes distintos\n", (unsigned)hdr);
@@ -1857,6 +1874,906 @@ static int from_gltf(Gltf *g, Model *m, uint8_t *out, J *mapj) {
     return 1;
 }
 
+/* ===================================================================================== the style (part skincel13) */
+/* The "anime / cel" style (tagteam_pc_port/PARTE_reconskins13.md, F2.6): the game draws each material, then SUBTRACTS
+   its shading ramp (ALPHA_2 = Cd - Cs; the ramp = the 256-colour CLUT of the second pass, TEX0_2) chosen by the light.
+   A style rebuilds, from the skin's own colours, the ramps of the texture entry 0x0C (16x16 32-bit textures without a
+   palette; the entry's other bytes stay) and, optionally, the material's glow byte (+0x2D of its record, the alpha the
+   object glow reads) and a brighter base. Only image data and table bytes change: what plat_skin.c's check allows.
+   Rules from the BT4 ISO measurements, tuned to the owner's captures (variant D of the in-game test):
+     cel_dueno: indices 0..31 deep shadow (value x0.50, saturation +0.22, hue -14 / +12 deg), 32..127 shadow (x0.62,
+                +0.15, -10 / +8 deg), 128..255 no shading; cel: 0..47 / 48..159 / 160..255 with x0.55 / x0.72.
+     warm hues (< 70 or > 300 deg) go towards red, cool ones (150..300) towards violet, the rest +6 deg; whites and greys
+     (saturation < 0.12) go to a blue grey (215 deg, saturation 0.18 / 0.26). The ramp holds base - shadow.
+   A ramp that is all zero on the disc (an unshaded material) stays zero; a ramp that is already "cel" on the disc (at
+   least 60 % of the light range unshaded and at most 2 tones: the Super Saiyan forms) is left as it is unless forced.
+   Default "disco": nothing changes (the bytes and the sha256 of every skin made before stay the same). */
+typedef struct Style {
+    int shade;   /* 0 disco, 1 cel, 2 cel_dueno */
+    int glow;    /* -1 none, else the byte for materials whose disc value is 0 */
+    int bright;  /* 0..10: % added to the value of the base colours */
+    int satur;   /* 0..50: % added to the saturation of the base colours (the owner's "B+": closer to BT4's colours) */
+    int forceCel;
+    int lateral; /* (part skincel13) BT3_SKIN_LUZ=lateral: the model's frontal light flag cleared (BT4's soft Super Saiyans) */
+} Style;
+
+static void rgb2hsv(const uint8_t c[3], double *h, double *s, double *v) {
+    double r = c[0] / 255.0, g = c[1] / 255.0, b = c[2] / 255.0, mx = r > g ? (r > b ? r : b) : (g > b ? g : b),
+           mn = r < g ? (r < b ? r : b) : (g < b ? g : b), d = mx - mn;
+    *v = mx;
+    *s = mx > 0 ? d / mx : 0;
+    if (d <= 0) {
+        *h = 0;
+    } else if (mx == r) {
+        double x = (g - b) / d;
+        *h = (x < 0 ? x + 6.0 : x) / 6.0;
+    } else if (mx == g) {
+        *h = ((b - r) / d + 2.0) / 6.0;
+    } else {
+        *h = ((r - g) / d + 4.0) / 6.0;
+    }
+    if (*h < 0) {
+        *h += 1.0;
+    }
+}
+static int cl255(double x) {
+    int v = x <= 0 ? 0 : (int)(x * 255.0 + 0.5); /* (no libm calls here: plain arithmetic only) */
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+static void hsv2rgb(double h, double s, double v, uint8_t out[3]) {
+    double f, p, q, t, r, g, b;
+    int i;
+    h -= (int)h;
+    if (h < 0) {
+        h += 1.0;
+    }
+    i = (int)(h * 6.0);
+    f = h * 6.0 - i;
+    p = v * (1 - s);
+    q = v * (1 - s * f);
+    t = v * (1 - s * (1 - f));
+    switch (i % 6) {
+    case 0: r = v, g = t, b = p; break;
+    case 1: r = q, g = v, b = p; break;
+    case 2: r = p, g = v, b = t; break;
+    case 3: r = p, g = q, b = v; break;
+    case 4: r = t, g = p, b = v; break;
+    default: r = v, g = p, b = q; break;
+    }
+    out[0] = (uint8_t)cl255(r);
+    out[1] = (uint8_t)cl255(g);
+    out[2] = (uint8_t)cl255(b);
+}
+static void style_shadow(const uint8_t C[3], int deep, int dueno, uint8_t S[3]) {
+    double h, s, v, deg, h2, s2;
+    rgb2hsv(C, &h, &s, &v);
+    if (s < 0.12) {
+        h2 = 215.0 / 360.0;
+        s2 = 0.18 + (deep ? 0.08 : 0);
+    } else {
+        deg = h * 360.0;
+        if (deg < 70 || deg > 300) {
+            deg -= deep ? 14 : 10;
+            if (deg < 0) {
+                deg += 360.0;
+            }
+        } else if (deg > 150) {
+            deg += deep ? 12 : 8;
+        } else {
+            deg += 6;
+        }
+        h2 = deg / 360.0;
+        s2 = s + (deep ? 0.22 : 0.15);
+        if (s2 > 1) {
+            s2 = 1;
+        }
+    }
+    hsv2rgb(h2, s2, v * (dueno ? (deep ? 0.50 : 0.62) : (deep ? 0.55 : 0.72)), S);
+}
+static int ramp_pos(int e) { return (e & 0xE7) | ((e & 8) << 1) | ((e & 16) >> 1); } /* the GS order of a 256-colour CLUT */
+
+/* Applies the style to `out` (a model file the layout of m, the disc's). Returns 0 on a file it cannot read (then nothing
+   is changed). */
+/* ======================================================================= the lateral light, BT4-like (part skincel13) */
+/* The rules of tagteam_pc_port/GUIA_TEXTURAS_SKINS.md 11-13 (owner approved 2026-12-04; was bt4look.py): derived
+   from BT4 Beta-8's own soft Super Saiyans (base colour -> shadow / deep shadow per kind of material), no BT4 data.
+   The float steps are Python's colorsys / round() step by step, so the bytes are the Python recipe's. */
+static double py_mod1(double x) { /* (x % 1.0) for |x| < 1 */
+    return x < 0 ? x + 1.0 : x;
+}
+static double py_mod360(double x) { /* (x % 360) for -360 < x < 720 */
+    if (x >= 360.0) {
+        x -= 360.0;
+    }
+    if (x < 0) {
+        x += 360.0;
+    }
+    return x;
+}
+static int py_round255(double x) { /* int(round(x * 255)), round half to even, x in [0, 1] */
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double y = x * 255.0, fl = (double)(int)y, f = y - fl;
+    int r = (int)fl;
+    if (f > 0.5 || (f == 0.5 && (r & 1))) {
+        r++;
+    }
+    return (int)r;
+}
+static void py_rgb2hsv(const uint8_t c[3], double *h, double *s, double *v) { /* colorsys.rgb_to_hsv(c / 255) */
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double r = c[0] / 255.0, g = c[1] / 255.0, b = c[2] / 255.0, mx = r, mn = r, rc, gc, bc;
+    if (g > mx) mx = g;
+    if (b > mx) mx = b;
+    if (g < mn) mn = g;
+    if (b < mn) mn = b;
+    *v = mx;
+    if (mn == mx) {
+        *h = 0.0;
+        *s = 0.0;
+        return;
+    }
+    *s = (mx - mn) / mx;
+    rc = (mx - r) / (mx - mn);
+    gc = (mx - g) / (mx - mn);
+    bc = (mx - b) / (mx - mn);
+    if (r == mx) {
+        *h = bc - gc;
+    } else if (g == mx) {
+        *h = 2.0 + rc - bc;
+    } else {
+        *h = 4.0 + gc - rc;
+    }
+    *h = py_mod1(*h / 6.0);
+}
+static void py_rgb(double hdeg, double s, double v, uint8_t out[3]) { /* bt4look.py rgb(): hsv_to_rgb((h % 360) / 360, clamp s, clamp v) */
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double h = py_mod360(hdeg) / 360.0, f, p, q, t, rr, gg, bb;
+    int i;
+    s = s < 0 ? 0 : s > 1 ? 1 : s;
+    v = v < 0 ? 0 : v > 1 ? 1 : v;
+    if (s == 0.0) {
+        rr = gg = bb = v;
+    } else {
+        i = (int)(h * 6.0);
+        f = (h * 6.0) - i;
+        p = v * (1.0 - s);
+        q = v * (1.0 - s * f);
+        t = v * (1.0 - s * (1.0 - f));
+        switch (i % 6) {
+        case 0: rr = v; gg = t; bb = p; break;
+        case 1: rr = q; gg = v; bb = p; break;
+        case 2: rr = p; gg = v; bb = t; break;
+        case 3: rr = p; gg = q; bb = v; break;
+        case 4: rr = t; gg = p; bb = v; break;
+        default: rr = v; gg = p; bb = q; break;
+        }
+    }
+    out[0] = (uint8_t)py_round255(rr);
+    out[1] = (uint8_t)py_round255(gg);
+    out[2] = (uint8_t)py_round255(bb);
+}
+/* a record of a texture table: its palette's 16 colours (file offset), 0 when it has none / is not a 4-bit material */
+static size_t tex_pal16(const uint8_t *d, size_t o, size_t len, const uint8_t *rec, int needMat) {
+    size_t cpo = (size_t)rd32(rec + 4) * 4, cps = rd32(rec + 12), img, imgN;
+    uint64_t trx, tex0 = (uint64_t)rd32(rec + 0x30) | (uint64_t)rd32(rec + 0x34) << 32;
+    if (cpo == 0 || cpo + cps > len || !packet_image(d, o + cpo, o + cpo + cps, &trx, &img, &imgN) || imgN < 64) {
+        return 0;
+    }
+    if (needMat && ((tex0 >> 20) & 63) != 0x14) {
+        return 0;
+    }
+    return img;
+}
+typedef struct { uint32_t cb; long n; } CbCount;
+static void bt4_shadows(const uint8_t C[3], int hair, int green, uint8_t S1[3], uint8_t S2[3]) {
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double h, s, v, hd;
+    py_rgb2hsv(C, &h, &s, &v);
+    hd = h * 360;
+    if (hair && green) { py_rgb(hd + 11, 0.83, v * 0.83, S1); py_rgb(hd + 32, 0.72, v * 0.71, S2); return; }
+    if (hair) { py_rgb(hd - 18, 0.75, v * 0.85, S1); py_rgb(hd - 20, 0.90, v * 0.78, S2); return; }
+    if (v > 0.75 && (s < 0.12 || (s < 0.25 && hd >= 180 && hd <= 260)) && getenv("BT3_SKIN_SOMBRA_BLANCO") != NULL && strcmp(getenv("BT3_SKIN_SOMBRA_BLANCO"), "gris") == 0) {
+        /* (owner 2026-12-04, Broly SSJ's white trousers, a bluish white #d4e0f6 that took the BLUE rule: 'prefiero que sea un gris
+           oscuro las sombras') WHITES only (v > .75: s < .12, or bluish s < .25 hue 180..260; not the skin, not greys or blacks): neutral dark grey */
+        py_rgb(220, 0.04, v * 0.60, S1);
+        py_rgb(220, 0.05, v * 0.42, S2);
+        return;
+    }
+    if (s < 0.12) { py_rgb(220, 0.22, v * 0.72, S1); py_rgb(220, 0.32, v * 0.50, S2); return; }
+    if (15 <= hd && hd <= 40 && s <= 0.45) { py_rgb(hd - 14, s + 0.25, v * 0.78, S1); py_rgb(hd - 17, s + 0.33, v * 0.70, S2); return; }
+    if (30 <= hd && hd <= 65) { py_rgb(hd - 28, 0.66, v * 0.67, S1); py_rgb(hd - 32, 0.67, v * 0.40, S2); return; }
+    if (190 <= hd && hd <= 290) { py_rgb(hd + 12, 1.0, v * 0.57, S1); py_rgb(hd + 15, 1.0, v * 0.35, S2); return; }
+    if ((hd < 15 || hd > 330) && s > 0.45) { py_rgb(hd, 1.0, v * 0.45, S1); py_rgb(hd, 1.0, v * 0.30, S2); return; }
+    py_rgb(hd - 10, s + 0.2, v * 0.65, S1);
+    py_rgb(hd - 12, s + 0.3, v * 0.45, S2);
+}
+static int bt4_look(uint8_t *out, size_t n) {
+    #pragma clang fp contract(off)
+    size_t o, len, eo, palOf[SLOTS_MAX];
+    uint32_t cnt, k, cbpOf[SLOTS_MAX];
+    int isMat[SLOTS_MAX], inUse[SLOTS_MAX], hair[SLOTS_MAX], nh = 0, green = 0, i, j, nramps = 0, nglow = 0;
+    CbCount cbs[SLOTS_MAX][32];
+    int ncb[SLOTS_MAX];
+    long nodeAll[SLOTS_MAX], nodeHair[SLOTS_MAX];
+    Model mo;
+    struct { int set, hair, mat; long area; uint8_t C[3]; } own[SLOTS_MAX];
+    /* (owner 2026-12-04, Vegeta SSJ / Vegeta 2nd form SSJ: 'la piel palida, deberia ser un poco rosa') BT3_SKIN_PIEL=rosada:
+       the light skin tones hue -18 and saturation x .85 instead of -13 / x .6 */
+    const char *pielEnv = getenv("BT3_SKIN_PIEL");
+    int rosa = pielEnv != NULL && strcmp(pielEnv, "rosada") == 0;
+    /* (owner 2026-12-04, 2nd round: Vegeta SSJ / Vegeta 2nd form SSJ still 'palida' / 'amarilla') BT3_SKIN_PIEL=rosa2: the lit
+       skin at value 1 clipped red at 255 and the material glow pushed only green / blue up (rendered cream-yellow): the
+       light skin tones hue -20, saturation x .87, value x .94 (2nd try; -22 / x1.15 / x.89 looked "demasiado roja"), so the lit skin renders peach-pink */
+    int rosa2 = pielEnv != NULL && strcmp(pielEnv, "rosa2") == 0;
+    double skH = rosa2 ? 20.0 : rosa ? 18.0 : 13.0, skS = rosa2 ? 0.87 : rosa ? 0.85 : 0.6, skV = rosa2 ? 0.94 : 1.0;
+
+    if (!ent(out, n, 0xC, &o, &len) || len < 16) {
+        return 0;
+    }
+    cnt = rd32(out + o);
+    eo = (size_t)rd32(out + o + 4) * 4;
+    if (cnt < 1 || cnt > SLOTS_MAX || eo + (size_t)cnt * 0x40 > len) {
+        return 0;
+    }
+    if (!model_read(&mo, out, n)) {
+        return 0;
+    }
+    memset(ncb, 0, sizeof(ncb));
+    memset(nodeAll, 0, sizeof(nodeAll));
+    memset(nodeHair, 0, sizeof(nodeHair));
+    memset(inUse, 0, sizeof(inUse));
+    for (k = 0; k < cnt; k++) {
+        const uint8_t *rec = out + o + eo + k * 0x40;
+        palOf[k] = tex_pal16(out, o, len, rec, 1);
+        isMat[k] = palOf[k] != 0;
+        cbpOf[k] = rd32(rec + 0x24);
+    }
+    /* each strip's material: the LAST material whose palette block is its TEX0_1's CLUT (as the dict of the recipe) */
+    for (i = 0; i < mo.nb; i++) {
+        const Batch *b = &mo.b[i];
+        uint32_t cbp = (rd32(out + b->tex0 + 4) >> 5) & 0x3FFF, cb2 = (rd32(out + b->tex0b + 4) >> 5) & 0x3FFF;
+        int m = -1, c;
+        for (k = 0; k < cnt; k++) {
+            if (isMat[k] && cbpOf[k] == cbp) {
+                m = (int)k;
+            }
+        }
+        if (m < 0) {
+            continue;
+        }
+        inUse[m] = 1;
+        nodeAll[m]++;
+        if (b->node >= 79 && b->node <= 86) {
+            nodeHair[m]++;
+        }
+        for (c = 0; c < ncb[m] && cbs[m][c].cb != cb2; c++) {
+        }
+        if (c == ncb[m] && c < 32) {
+            cbs[m][c].cb = cb2;
+            cbs[m][c].n = 0;
+            ncb[m]++;
+        }
+        if (c < 32) {
+            cbs[m][c].n++;
+        }
+    }
+    for (k = 0; k < cnt; k++) {
+        hair[k] = inUse[k] && nodeHair[k] * 2 >= nodeAll[k];
+        /* (owner 2026-12-04, Goku End SSJ: 'los mechones de la frente tienen un color distinto') the bangs: a YELLOW material
+           with a third or more of its strips on the hair's bones (the rest on the head, node 47) is hair too */
+        if (!hair[k] && inUse[k] && isMat[k] && nodeHair[k] * 3 >= nodeAll[k] && mo.slot[k].ok) {
+            const uint8_t *ix = slot_idx(&mo, (int)k);
+            if (ix != NULL) {
+                long c16[16];
+                int bi = -1;
+                size_t t, tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                double h, s, v;
+                memset(c16, 0, sizeof(c16));
+                for (t = 0; t < tn; t++) c16[ix[t] & 15]++;
+                for (t = 0; t < tn; t++) if (bi < 0 || c16[ix[t] & 15] > c16[bi]) bi = ix[t] & 15;
+                py_rgb2hsv(out + palOf[k] + bi * 4, &h, &s, &v);
+                hair[k] = 40 <= h * 360 && h * 360 <= 70 && s > 0.25;
+            }
+        }
+        nh += hair[k];
+    }
+#define TOPCB(m) (cbs[m][0].cb) /* replaced below by the most common (first one on a tie) */
+    /* the most used ramp of each material (Counter.most_common: on a tie the first seen) */
+    {
+        uint32_t top[SLOTS_MAX];
+        int rampAt[SLOTS_MAX];
+        for (k = 0; k < cnt; k++) {
+            int c, best = -1;
+            for (c = 0; c < ncb[k]; c++) {
+                if (best < 0 || cbs[k][c].n > cbs[k][best].n) {
+                    best = c;
+                }
+            }
+            top[k] = best >= 0 ? cbs[k][best].cb : 0xFFFFFFFFu;
+        }
+        /* which record is the ramp of block cb (records without a palette, a 16 x 16 upload of 1024 bytes) */
+        for (k = 0; k < cnt; k++) {
+            uint32_t r;
+            rampAt[k] = -1;
+            if (top[k] == 0xFFFFFFFFu) {
+                continue;
+            }
+            for (r = 0; r < cnt; r++) {
+                const uint8_t *rec = out + o + eo + r * 0x40;
+                size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+                uint64_t trx;
+                if (po == 0 || rd32(rec + 4) != 0 || po + ps > len || !packet_image(out, o + po, o + po + ps, &trx, &img, &imgN) || imgN != 1024 ||
+                    (trx & 0xFFF) != 16 || ((trx >> 32) & 0xFFF) != 16) {
+                    continue;
+                }
+                if (rd32(rec + 0x20) == top[k]) {
+                    rampAt[k] = (int)r;
+                }
+            }
+        }
+        /* green hair: the first hair material in use; its own ramp at index 60 greener (+8 deg, s > .3) than its yellow */
+        for (k = 0; k < cnt; k++) {
+            if (hair[k] && inUse[k]) {
+                if (rampAt[k] >= 0 && mo.slot[k].ok) {
+                    const uint8_t *ix = slot_idx(&mo, (int)k), *rec = out + o + eo + (size_t)rampAt[k] * 0x40;
+                    size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+                    uint64_t trx;
+                    if (ix != NULL && packet_image(out, o + po, o + po + ps, &trx, &img, &imgN)) {
+                        long c16[16];
+                        int bi = -1;
+                        size_t t, tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                        uint8_t C0[3], L60[3], sh[3];
+                        double h0, s0, v0, h1, s1, v1;
+                        memset(c16, 0, sizeof(c16));
+                        for (t = 0; t < tn; t++) c16[ix[t] & 15]++;
+                        for (t = 0; t < tn; t++) if (bi < 0 || c16[ix[t] & 15] > c16[bi]) bi = ix[t] & 15;
+                        memcpy(C0, out + palOf[k] + bi * 4, 3);
+                        memcpy(L60, out + img + (size_t)ramp_pos(60) * 4, 3);
+                        if (L60[0] || L60[1] || L60[2]) {
+                            for (j = 0; j < 3; j++) sh[j] = (uint8_t)(C0[j] > L60[j] ? C0[j] - L60[j] : 0);
+                            py_rgb2hsv(C0, &h0, &s0, &v0);
+                            py_rgb2hsv(sh, &h1, &s1, &v1);
+                            if (40 <= h0 * 360 && h0 * 360 <= 70 && h1 * 360 - h0 * 360 > 8 && s1 > 0.3) {
+                                green = 1;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        /* palettes: hair -> cream (not a green hair); skin of the other materials; their yellow-orange clothes */
+        for (k = 0; k < cnt; k++) {
+            int c;
+            if (!isMat[k]) continue;
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + palOf[k] + c * 4;
+                double h, s, v;
+                py_rgb2hsv(p, &h, &s, &v);
+                if (hair[k]) {
+                    if (!green && 25 <= h * 360 && h * 360 <= 75 && s > 0.1) py_rgb(55, s < 0.22 ? s : 0.22, v * 1.05 < 1 ? v * 1.05 : 1, p);
+                }
+            }
+        }
+        for (k = 0; k < cnt; k++) {
+            int c;
+            if (!isMat[k] || hair[k]) continue;
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + palOf[k] + c * 4;
+                double h, s, v;
+                py_rgb2hsv(p, &h, &s, &v);
+                if (25 <= h * 360 && h * 360 <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(h * 360 - skH, s * skS < 0.6 ? s * skS : 0.6, v * skV, p);
+            }
+        }
+        for (k = 0; k < cnt; k++) {
+            int c;
+            if (!isMat[k] || hair[k]) continue;
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + palOf[k] + c * 4;
+                double h, s, v;
+                py_rgb2hsv(p, &h, &s, &v);
+                if (28 <= h * 360 && h * 360 <= 46 && s > 0.55) py_rgb(h * 360 - 10, s, v, p);
+            }
+        }
+        /* the alternate faces (texture tables of entries 0x0D..0x11): the same skin / eyebrows */
+        {
+            uint32_t ek;
+            for (ek = 4; ek <= 0x11; ek++) {
+                size_t o2, len2, eo2;
+                uint32_t cnt2, q;
+                if (ek == 0xC || !ent(out, n, ek, &o2, &len2) || len2 < 0x60) continue;
+                cnt2 = rd32(out + o2);
+                eo2 = (size_t)rd32(out + o2 + 4) * 4;
+                if (cnt2 < 1 || cnt2 > 32 || eo2 != 0x20 || eo2 + (size_t)cnt2 * 0x40 > len2) continue;
+                for (q = 0; q < cnt2; q++) {
+                    size_t pal = tex_pal16(out, o2, len2, out + o2 + eo2 + q * 0x40, 0);
+                    int c;
+                    if (pal == 0) continue;
+                    for (c = 0; c < 16; c++) {
+                        uint8_t *p = out + pal + c * 4;
+                        double h, s, v, hd;
+                        py_rgb2hsv(p, &h, &s, &v);
+                        hd = h * 360;
+                        if (25 <= hd && hd <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(hd - skH, s * skS < 0.6 ? s * skS : 0.6, v * skV, p);
+                        else if (43 <= hd && hd <= 75 && s > 0.1 && !green) py_rgb(55, s < 0.22 ? s : 0.22, v * 1.05 < 1 ? v * 1.05 : 1, p);
+                    }
+                }
+            }
+        }
+        /* each ramp from its owner: hair first, then the largest texture (the first one on a tie) */
+        memset(own, 0, sizeof(own));
+        for (k = 0; k < cnt; k++) {
+            const uint8_t *ix;
+            long c16[16], area;
+            int bi = -1, r = rampAt[k];
+            size_t t, tn;
+            if (!isMat[k] || !inUse[k] || r < 0 || !mo.slot[k].ok || (ix = slot_idx(&mo, (int)k)) == NULL) continue;
+            tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+            area = (long)tn;
+            memset(c16, 0, sizeof(c16));
+            for (t = 0; t < tn; t++) c16[ix[t] & 15]++;
+            for (t = 0; t < tn; t++) if (bi < 0 || c16[ix[t] & 15] > c16[bi]) bi = ix[t] & 15;
+            if (!own[r].set || hair[k] > own[r].hair || (hair[k] == own[r].hair && area > own[r].area)) {
+                own[r].set = 1;
+                own[r].hair = hair[k];
+                own[r].area = area;
+                own[r].mat = (int)k;
+                memcpy(own[r].C, out + palOf[k] + bi * 4, 3);
+            }
+        }
+        for (k = 0; k < cnt; k++) {
+            const uint8_t *rec = out + o + eo + k * 0x40;
+            size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+            uint64_t trx;
+            uint8_t S1[3], S2[3], d1[3], d2[3];
+            int e, any = 0, deep;
+            if (!own[k].set || !packet_image(out, o + po, o + po + ps, &trx, &img, &imgN)) continue;
+            for (e = 0; e < 1024; e += 4) any |= out[img + e] | out[img + e + 1] | out[img + e + 2];
+            if (!any) continue; /* an unshaded material stays unshaded */
+            bt4_shadows(own[k].C, own[k].hair, green, S1, S2);
+            for (j = 0; j < 3; j++) {
+                d1[j] = (uint8_t)(own[k].C[j] > S1[j] ? own[k].C[j] - S1[j] : 0);
+                d2[j] = (uint8_t)(own[k].C[j] > S2[j] ? own[k].C[j] - S2[j] : 0);
+            }
+            deep = own[k].hair ? 64 : 48;
+            for (e = 0; e < 256; e++) {
+                uint8_t *p = out + img + (size_t)ramp_pos(e) * 4;
+                const uint8_t *dd = e < deep ? d2 : e < 160 ? d1 : NULL;
+                p[0] = dd ? dd[0] : 0;
+                p[1] = dd ? dd[1] : 0;
+                p[2] = dd ? dd[2] : 0;
+                p[3] = 0x80;
+            }
+            nramps++;
+        }
+    }
+#undef TOPCB
+    for (k = 0; k < cnt; k++) {
+        uint8_t *g = out + o + eo + k * 0x40 + 0x2D;
+        if (isMat[k] && *g) {
+            *g = (uint8_t)(hair[k] ? 28 : 37);
+            nglow++;
+        }
+    }
+    say("  luz lateral BT4: pelo en %d materiales%s; %d rampas nuevas; brillo 28 / 37 en %d materiales\n", nh, green ? " (pelo VERDE: sus sombras verdes)" : "", nramps,
+        nglow);
+    model_free(&mo);
+    return 1;
+}
+
+static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style *st) {
+    size_t o, len, eo, i;
+    uint32_t cnt;
+    int ramps = 0, kept0 = 0, keptCel = 0, glows = 0, brights = 0, saturs = 0, altFaces = 0, r, k;
+    struct {
+        int ok;
+        size_t img, rec;
+        uint32_t tOfs;
+        int slot;     /* the material that sets it */
+        long area;
+        int cel, zero;
+        int litFrom;  /* the first index of the disc's unshaded top (256 - lit) */
+    } rp[SLOTS_MAX];
+    int nr = 0, slotRamp[SLOTS_MAX];
+    long votes[SLOTS_MAX][SLOTS_MAX];
+    Model mo;
+
+    if (st->shade == 0 && st->glow < 0 && st->bright == 0 && st->satur == 0 && !st->lateral) {
+        return 1;
+    }
+    if (st->lateral) { /* (part skincel13) the body mesh header's byte 0x0F bit 0 = the model flag 0x1000000: lit from the
+                          camera (ObjDraw_SetLight). BT4 Beta-8 cleared it on its soft Super Saiyans; plat_skin.c lets a skin
+                          change that one bit */
+        size_t bo, bl;
+        if (ent(out, n, 3, &bo, &bl) && bl > 0x10) {
+            if (out[bo + 0x0F] & 1) {
+                out[bo + 0x0F] &= (uint8_t)~1u;
+                say("  luz lateral: la marca de luz frontal del modelo (byte 0x0F de la malla) quitada\n");
+            } else {
+                say("  luz lateral: el modelo no tiene luz frontal (nada que cambiar)\n");
+            }
+        }
+    }
+    if (!ent(out, n, 0xC, &o, &len) || len < 16) {
+        return 0;
+    }
+    cnt = rd32(out + o);
+    eo = (size_t)rd32(out + o + 4) * 4;
+    if (cnt < 1 || cnt > SLOTS_MAX || eo + (size_t)cnt * 0x40 > len) {
+        return 0;
+    }
+    /* the ramps: records with pixels, no palette, a 16 x 16 upload of 1024 bytes */
+    for (i = 0; i < cnt; i++) {
+        const uint8_t *rec = out + o + eo + i * 0x40;
+        size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+        uint64_t trx;
+        if (po == 0 || rd32(rec + 4) != 0 || po + ps > len || !packet_image(out, o + po, o + po + ps, &trx, &img, &imgN) || imgN != 1024 ||
+            (trx & 0xFFF) != 16 || ((trx >> 32) & 0xFFF) != 16) {
+            continue;
+        }
+        memset(&rp[nr], 0, sizeof(rp[nr]));
+        rp[nr].ok = 1;
+        rp[nr].img = img;
+        rp[nr].rec = o + eo + i * 0x40;
+        rp[nr].tOfs = rd32(rec + 0x20);
+        rp[nr].slot = -1;
+        {   /* on the disc: all zero, or already cel (>= 60 % unshaded at the lit end and <= 2 tones) */
+            int e, lit = 0, tones = 0, nz = 0, zero = 1;
+            uint32_t seen[256];
+            for (e = 255; e >= 0; e--) {
+                uint32_t c = rd32(disc + img + (size_t)ramp_pos(e) * 4) & 0xFFFFFF;
+                if (c != 0) {
+                    zero = 0;
+                }
+                if (c == 0 && nz == 0) {
+                    lit++;
+                } else if (c != 0) {
+                    int t;
+                    nz = 1;
+                    for (t = 0; t < tones && seen[t] != c; t++) {
+                    }
+                    if (t == tones) {
+                        seen[tones++] = c;
+                    }
+                }
+            }
+            rp[nr].zero = zero;
+            rp[nr].cel = !zero && lit >= 154 && tones <= 2;
+            rp[nr].litFrom = 256 - lit;
+        }
+        nr++;
+    }
+    /* which ramp each material uses (TEX0_2's CLUT = the ramp's block offset; the most batches win) */
+    if (!model_read(&mo, out, n)) {
+        return 0;
+    }
+    memset(votes, 0, sizeof(votes));
+    for (i = 0; i < (size_t)mo.nb; i++) {
+        const Batch *b = &mo.b[i];
+        uint32_t hi = rd32(out + b->tex0b + 4), reg = rd32(out + b->tex0b + 8) & 0xFF, cbp2 = (hi >> 5) & 0x3FFF;
+        if (b->slot < 0 || reg != 7) {
+            continue;
+        }
+        for (r = 0; r < nr; r++) {
+            if (rp[r].tOfs == cbp2) {
+                votes[b->slot][r]++;
+                break;
+            }
+        }
+    }
+    for (k = 0; k < mo.nslot; k++) {
+        long best = 0;
+        slotRamp[k] = -1;
+        for (r = 0; r < nr; r++) {
+            if (votes[k][r] > best) {
+                best = votes[k][r];
+                slotRamp[k] = r;
+            }
+        }
+        if (slotRamp[k] >= 0 && mo.slot[k].ok) {
+            /* (part skincel13, the owner's Vegeta SSJ4: a pale chest under a brown face) a ramp shared by a SKIN material
+               and others takes the skin's colour as its base, so the same skin gets the same shadow on every ramp; else
+               the largest material's. Skin: the most used colour with hue 10..45 deg, saturation 0.15..0.55, value > 0.75. */
+            long area = (long)mo.slot[k].tw * mo.slot[k].th;
+            const uint8_t *ix = slot_idx(&mo, k);
+            if (ix != NULL) {
+                long cnt[16];
+                size_t t, tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                int best = -1;
+                double h, s, v;
+                memset(cnt, 0, sizeof(cnt));
+                for (t = 0; t < tn; t++) {
+                    cnt[ix[t] & 15]++;
+                }
+                for (t = 0; t < tn; t++) {
+                    if (best < 0 || cnt[ix[t] & 15] > cnt[best]) {
+                        best = ix[t] & 15;
+                    }
+                }
+                rgb2hsv(out + mo.slot[k].pal + best * 4, &h, &s, &v);
+                if (h * 360 >= 10 && h * 360 <= 45 && s >= 0.15 && s <= 0.55 && v > 0.75) {
+                    area += 1L << 30;
+                }
+            }
+            if (rp[slotRamp[k]].slot < 0 || area > rp[slotRamp[k]].area) {
+                rp[slotRamp[k]].slot = k;
+                rp[slotRamp[k]].area = area;
+            }
+        }
+    }
+    /* brighter base colours (the materials' 16 colours, value + bright %) */
+    if (st->bright > 0) {
+        for (k = 0; k < mo.nslot; k++) {
+            int c;
+            if (slotRamp[k] < 0 || !mo.slot[k].ok) {
+                continue;
+            }
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + mo.slot[k].pal + c * 4;
+                int j;
+                for (j = 0; j < 3; j++) {
+                    int v = (int)(p[j] * (1.0 + st->bright / 100.0) + 0.5);
+                    p[j] = (uint8_t)(v > 255 ? 255 : v);
+                }
+            }
+            brights++;
+        }
+    }
+    /* more saturated base colours (the 16 colours of every shaded material: saturation x (1 + satur %), hue and value
+       kept; greys and the outline's near-black stay as they are) */
+    if (st->satur > 0) {
+        for (k = 0; k < mo.nslot; k++) {
+            int c;
+            if (slotRamp[k] < 0 || !mo.slot[k].ok || rp[slotRamp[k]].zero) {
+                continue;
+            }
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + mo.slot[k].pal + c * 4;
+                double h, s, v;
+                rgb2hsv(p, &h, &s, &v);
+                if (s < 0.08 || v < 0.12) {
+                    continue;
+                }
+                s *= 1.0 + st->satur / 100.0;
+                hsv2rgb(h, s > 1 ? 1 : s, v, p);
+            }
+            saturs++;
+        }
+    }
+    /* (part skincel13, the owner's Golden Kid Buu "his face flickers back to its colour") the OTHER texture tables of
+       entries 4..0x11 (0x0D, 0x0E, 0x0F: the alternate faces the game swaps in for a blink / an expression, drawn with
+       the face's ramp): their 16-colour palettes get the same brighter / more saturated colours, so the face does not
+       change colour when it changes expression */
+    if (st->bright > 0 || st->satur > 0) {
+        int ek;
+        for (ek = 4; ek <= 0x11; ek++) {
+            size_t o2, len2, eo2;
+            uint32_t cnt2, q;
+            if (ek == 0xC || !ent(out, n, ek, &o2, &len2) || len2 < 0x60) {
+                continue;
+            }
+            cnt2 = rd32(out + o2);
+            eo2 = (size_t)rd32(out + o2 + 4) * 4;
+            if (cnt2 < 1 || cnt2 > 32 || eo2 != 0x20 || eo2 + (size_t)cnt2 * 0x40 > len2) {
+                continue;
+            }
+            for (q = 0; q < cnt2; q++) {
+                const uint8_t *rec = out + o2 + eo2 + q * 0x40;
+                size_t cpo = (size_t)rd32(rec + 4) * 4, cps = rd32(rec + 12), img, imgN;
+                uint64_t trx;
+                int c;
+                if (cpo == 0 || cpo + cps > len2 || !packet_image(out, o2 + cpo, o2 + cpo + cps, &trx, &img, &imgN) || imgN != 64) {
+                    continue;
+                }
+                for (c = 0; c < 16; c++) {
+                    uint8_t *p = out + img + c * 4;
+                    int j;
+                    if (st->bright > 0) {
+                        for (j = 0; j < 3; j++) {
+                            int v = (int)(p[j] * (1.0 + st->bright / 100.0) + 0.5);
+                            p[j] = (uint8_t)(v > 255 ? 255 : v);
+                        }
+                    }
+                    if (st->satur > 0) {
+                        double h, s, v;
+                        rgb2hsv(p, &h, &s, &v);
+                        if (s >= 0.08 && v >= 0.12) {
+                            s *= 1.0 + st->satur / 100.0;
+                            hsv2rgb(h, s > 1 ? 1 : s, v, p);
+                        }
+                    }
+                }
+                altFaces++;
+            }
+        }
+    }
+    /* the ramps */
+    if (st->shade > 0) {
+        for (r = 0; r < nr; r++) {
+            uint8_t C[3], S1[3], S2[3], d1[3], d2[3];
+            const uint8_t *ix;
+            long count[16];
+            int best = -1, e, j, sl = rp[r].slot;
+            size_t t, tn;
+            if (rp[r].zero) {
+                kept0++;
+                continue;
+            }
+            if (rp[r].cel && !st->forceCel && !st->lateral) {
+                keptCel++;
+                say("  rampa %d: ya es de estilo cel en el disco (forma Super Saiyan o similar): se deja como esta\n", r);
+                continue;
+            }
+            if (sl < 0 || (ix = slot_idx(&mo, sl)) == NULL) {
+                WARN("la rampa %d no la usa ningun material legible: se deja como esta\n", r);
+                continue;
+            }
+            memset(count, 0, sizeof(count));
+            tn = (size_t)mo.slot[sl].tw * (size_t)mo.slot[sl].th;
+            for (t = 0; t < tn; t++) {
+                count[ix[t] & 15]++;
+            }
+            for (t = 0; t < tn; t++) { /* the most used colour; a tie goes to the one that appears first */
+                int c = ix[t] & 15;
+                if (best < 0 || count[c] > count[best]) {
+                    best = c;
+                }
+            }
+            memcpy(C, out + mo.slot[sl].pal + best * 4, 3);
+            style_shadow(C, 0, st->shade == 2, S1);
+            style_shadow(C, 1, st->shade == 2, S2);
+            for (j = 0; j < 3; j++) {
+                d1[j] = (uint8_t)(C[j] > S1[j] ? C[j] - S1[j] : 0);
+                d2[j] = (uint8_t)(C[j] > S2[j] ? C[j] - S2[j] : 0);
+            }
+            for (e = 0; e < 256; e++) {
+                int deepEnd = st->shade == 2 ? 32 : 48, litFrom = st->shade == 2 ? 128 : 160;
+                if (rp[r].litFrom < litFrom && !st->lateral) { /* (with the lateral light: the base's bands, lit as a base form) */ /* (owner, Teen Gohan SSJ 'apagado') never shade more of the light range than the disc
+                                    does: the Super Saiyan forms' disc ramps are lit from index 40..90 (2 or 3 tones), and
+                                    the base forms' 48 / 160 put their whole body in shadow; the base forms (lit from ~208)
+                                    keep 48 / 160. Deep shadow: the lowest 30 % of the disc's shaded range */
+                    litFrom = rp[r].litFrom;
+                    deepEnd = litFrom * 3 / 10;
+                }
+                const uint8_t *dd = e < deepEnd ? d2 : e < litFrom ? d1 : NULL;
+                uint8_t *p = out + rp[r].img + (size_t)ramp_pos(e) * 4;
+                p[0] = dd ? dd[0] : 0;
+                p[1] = dd ? dd[1] : 0;
+                p[2] = dd ? dd[2] : 0;
+                p[3] = 0x80;
+            }
+            say("  rampa %d: color base #%02x%02x%02x (material %d) -> sombra #%02x%02x%02x, profunda #%02x%02x%02x\n", r, C[0], C[1], C[2], sl, S1[0],
+                S1[1], S1[2], S2[0], S2[1], S2[2]);
+            for (k = 0; k < mo.nslot; k++) { /* a ramp shared by very different colours: the same subtraction for all */
+                if (k != sl && slotRamp[k] == r && mo.slot[k].ok) {
+                    const uint8_t *ik = slot_idx(&mo, k);
+                    long ck[16];
+                    int bk = -1;
+                    double h1, s1, v1, h2, s2, v2, dh;
+                    if (ik == NULL) {
+                        continue;
+                    }
+                    memset(ck, 0, sizeof(ck));
+                    tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                    for (t = 0; t < tn; t++) {
+                        ck[ik[t] & 15]++;
+                    }
+                    for (t = 0; t < tn; t++) {
+                        int c = ik[t] & 15;
+                        if (bk < 0 || ck[c] > ck[bk]) {
+                            bk = c;
+                        }
+                    }
+                    rgb2hsv(C, &h1, &s1, &v1);
+                    rgb2hsv(out + mo.slot[k].pal + bk * 4, &h2, &s2, &v2);
+                    dh = (h1 > h2 ? h1 - h2 : h2 - h1) * 360.0;
+                    if (dh > 180) {
+                        dh = 360 - dh;
+                    }
+                    if (s1 > 0.15 && s2 > 0.15 && dh > 40) {
+                        WARN("la rampa %d tambien la usa el material %d, de otro color (%.0f grados de diferencia): recibe la misma sombra\n", r, k, dh);
+                    }
+                }
+            }
+            ramps++;
+        }
+    }
+    /* the glow byte of the materials that got a new ramp (or, with no shading change, of every shaded material) */
+    if (st->glow >= 0) {
+        for (k = 0; k < mo.nslot; k++) {
+            uint8_t *g = out + o + eo + (size_t)k * 0x40 + 0x2D;
+            int rr = slotRamp[k];
+            if (rr < 0 || !mo.slot[k].ok || rp[rr].zero || (rp[rr].cel && !st->forceCel && !st->lateral) || disc[o + eo + (size_t)k * 0x40 + 0x2D] != 0) {
+                continue;
+            }
+            *g = (uint8_t)st->glow;
+            glows++;
+        }
+    }
+    if (st->lateral && st->shade == 0 && !bt4_look(out, n)) { /* (part skincel13) the BT4-like lateral light recipe */
+        WARN("luz lateral BT4: el modelo no se pudo leer: se deja solo sin la luz frontal\n");
+    }
+    say("ESTILO: sombra %s, brillo %s, base %+d%%, saturacion %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas, %d mas saturadas, %d caras alternativas (parpadeo / expresion) con los mismos colores\n",
+        st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, st->satur, ramps, kept0, keptCel, glows, brights, saturs, altFaces);
+    model_free(&mo);
+    return 1;
+}
+
+/* The style asked: BT3_SKIN_STYLE=disco|cel|cel_dueno, BT3_SKIN_GLOW=no|si|<0..127>, BT3_SKIN_BRIGHTEN=<0..10>,
+   BT3_SKIN_SATURATE=<0..50>, BT3_SKIN_STYLE_SSJ=1 (also the forms already cel); or the "estilo" object of the modder's map ({"sombra",
+   "brillo", "aclarar", "saturacion", "ssj"}); the variables win. Default: disco, no glow, +0 % (nothing changes). Brillo "si" = 0x30. */
+static int style_read(J *mapj, Style *st) {
+    J *es = jget(mapj, "estilo");
+    const char *s = jtxt(jget(es, "sombra")), *g = NULL, *e;
+    char gb[16];
+    memset(st, 0, sizeof(*st));
+    st->glow = -1;
+    if ((e = getenv("BT3_SKIN_STYLE")) != NULL && e[0]) {
+        s = e;
+    }
+    if (s != NULL) {
+        if (strcmp(s, "cel_dueno") == 0) {
+            st->shade = 2;
+        } else if (strcmp(s, "cel") == 0) {
+            st->shade = 1;
+        } else if (strcmp(s, "disco") != 0) {
+            return fail("estilo de sombra desconocido '%s' (disco, cel o cel_dueno)", s);
+        }
+    }
+    if (jget(es, "brillo") != NULL) {
+        J *b = jget(es, "brillo");
+        if (b->t == 2) {
+            snprintf(gb, sizeof(gb), "%d", (int)b->num);
+            g = gb;
+        } else if (b->t == 1) {
+            g = b->num != 0 ? "si" : "no";
+        } else {
+            g = jtxt(b);
+        }
+    }
+    if ((e = getenv("BT3_SKIN_GLOW")) != NULL && e[0]) {
+        g = e;
+    }
+    if (g != NULL && strcmp(g, "no") != 0) {
+        char *end;
+        long v = strcmp(g, "si") == 0 ? 0x30 : strtol(g, &end, 0);
+        if (strcmp(g, "si") != 0 && (*end != 0 || v < 0 || v > 127)) {
+            return fail("brillo '%s' fuera de rango (no, si o 0..127)", g);
+        }
+        st->glow = (int)v;
+    }
+    st->bright = jint(jget(es, "aclarar"), 0);
+    if ((e = getenv("BT3_SKIN_BRIGHTEN")) != NULL && e[0]) {
+        st->bright = atoi(e);
+    }
+    if (st->bright < 0 || st->bright > 10) {
+        return fail("aclarar %d%% fuera de rango (0..10)", st->bright);
+    }
+    st->satur = jint(jget(es, "saturacion"), 0);
+    if ((e = getenv("BT3_SKIN_SATURATE")) != NULL && e[0]) {
+        st->satur = atoi(e);
+    }
+    if (st->satur < 0 || st->satur > 50) {
+        return fail("saturacion %d%% fuera de rango (0..50)", st->satur);
+    }
+    {   /* (part skincel13) BT3_SKIN_LUZ=frontal (default: as the disc) | lateral; "luz" in the map */
+        const char *lz = jtxt(jget(es, "luz"));
+        if ((e = getenv("BT3_SKIN_LUZ")) != NULL && e[0]) {
+            lz = e;
+        }
+        if (lz != NULL && strcmp(lz, "lateral") == 0) {
+            st->lateral = 1;
+        } else if (lz != NULL && strcmp(lz, "frontal") != 0) {
+            return fail("luz desconocida '%s' (frontal o lateral)", lz);
+        }
+    }
+    st->forceCel = jint(jget(es, "ssj"), 0) != 0;
+    if ((e = getenv("BT3_SKIN_STYLE_SSJ")) != NULL && e[0]) {
+        st->forceCel = atoi(e) != 0;
+    }
+    return 1;
+}
+
 /* ============================================================================================================== main */
 static void sha_hex(const uint8_t *d, size_t n, char out[65]) {
     uint8_t h[32];
@@ -2023,6 +2940,16 @@ int Port_Skin_ToolRun(const char *in, const char *outPath, const char *repPath, 
         }
         check_geometry(&g, &mapj);
         if (!from_gltf(&g, &m, out, &mapj)) {
+            goto done;
+        }
+    }
+    { /* (part skincel13) the style: shading ramps, glow, brighter base; "disco" (the default) changes nothing */
+        Style st;
+        if (!style_read(&mapj, &st)) {
+            goto done;
+        }
+        if ((st.shade || st.glow >= 0 || st.bright || st.satur) && !style_apply(disc, out, discN, &st)) {
+            fail("el modelo no se puede leer para aplicar el estilo");
             goto done;
         }
     }
