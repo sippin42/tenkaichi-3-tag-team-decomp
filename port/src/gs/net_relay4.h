@@ -83,6 +83,8 @@ void Relay4_GameVersion(char *out, size_t size);
 const char *Relay4_DefaultUrl(void); /* the owner's meeting point (BT3_RELAY_URL unset) */
 /* (part espect12, contract "pc") this copy's random id (32 hex, <BT3_SAVES or saves>/tagteam_pc.txt), for the hellos */
 int Port_PcId(char out[33]);
+/* (part antitrampas14, A7) the hellos' ,"pch":"<sha256 of the machine's id>" ("" when the machine has none) */
+void Port_PcHashField(char *out, size_t size);
 /* (part espect12) for gs/net.c each blank of a session: 2 removed by the leader, 1 the leader ended the fight, 0 */
 int Relay4_SessionOrder(void);
 int Relay4_LeaderGameSlot(void);

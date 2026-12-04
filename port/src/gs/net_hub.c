@@ -1053,12 +1053,14 @@ static int SDLCALL hub_thread(void *arg) {
         }
         {   /* (part espect12: the contract "pc", gs/net_relay4.c) */
             extern int Port_PcId(char out[33]);
+            extern void Port_PcHashField(char *out, size_t size); /* gs/net_relay4.c (part antitrampas14, A7) */
             extern void Port_GameBuildField(char *out, size_t size); /* gs/net_relay4.c (part rachajuego13): ,"build":"<commit>" */
-            char pcid[33], bfield[64];
+            char pcid[33], bfield[64], pch[80];
             Port_PcId(pcid);
+            Port_PcHashField(pch, sizeof(pch));
             Port_GameBuildField(bfield, sizeof(bfield));
-            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s}}", tok,
-                         pcid, version, (Uint64)fp, bfield);
+            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\"%s,\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s}}", tok,
+                         pcid, pch, version, (Uint64)fp, bfield);
         }
         Port_Login_Wipe(tok, sizeof(tok));
         connects++;

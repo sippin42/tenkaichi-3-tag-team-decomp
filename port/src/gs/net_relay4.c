@@ -60,6 +60,7 @@
 #include "net_login.h"
 #include "net_cosm.h"
 #include "net_chat.h" /* (part chat13) */
+#include "net_sign.h" /* (part antitrampas14: Sign_Sha256 for the hashed PC id) */
 
 #define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
 #define STUN_DEFAULT "stun.cloudflare.com:3478,stun.cloudflare.com:53" /* (the code lobby's default, the owner's decision of 2026-11-26) */
@@ -3248,6 +3249,76 @@ int Port_PcId(char out[33]) {
     return 1;
 }
 
+/* (part antitrampas14, A7) The machine's own id, NOT the random file above (deleting the game's saves does not change it):
+   Windows' MachineGuid (HKLM\SOFTWARE\Microsoft\Cryptography, read through advapi32 loaded at run time: no new link
+   library), Linux's /etc/machine-id (or /var/lib/dbus/machine-id). "" when there is none. Never sent nor logged as is:
+   only its hash leaves the program (Port_PcHashField). */
+static void machine_id(char *out, size_t size) {
+    out[0] = '\0';
+#ifdef _WIN32
+    {
+        typedef LONG(WINAPI * RegGetValueA_t)(HKEY, LPCSTR, LPCSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+        SDL_SharedObject *lib = SDL_LoadObject("advapi32.dll");
+        RegGetValueA_t get = lib != NULL ? (RegGetValueA_t)SDL_LoadFunction(lib, "RegGetValueA") : NULL;
+        DWORD n = (DWORD)size;
+        /* RRF_RT_REG_SZ (0x2) | RRF_SUBKEY_WOW6464KEY (0x10000): the 64-bit key also from a 32-bit view */
+        if (get == NULL || get(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid", 0x10002, NULL, out, &n) != 0) {
+            out[0] = '\0';
+        }
+        if (lib != NULL) {
+            SDL_UnloadObject(lib);
+        }
+    }
+#else
+    {
+        static const char *const paths[] = {"/etc/machine-id", "/var/lib/dbus/machine-id"};
+        size_t i;
+        for (i = 0; i < sizeof(paths) / sizeof(paths[0]) && out[0] == '\0'; i++) {
+            FILE *f = fopen(paths[i], "rb");
+            if (f != NULL) {
+                size_t n = fread(out, 1, size - 1, f);
+                out[n] = '\0';
+                fclose(f);
+            }
+        }
+    }
+#endif
+    out[size - 1] = '\0';
+    out[strcspn(out, "\r\n \t")] = '\0';
+}
+
+/* (part antitrampas14, A7) The hellos' ,"pch":"<64 hex>": SHA-256 of "bt3tt-pc-v1|" + the machine's id (above), so the
+   backend can link the accounts used from one PC and the admin can ban a PC (tools/relay/PROTOCOL.md 22). Nothing (an
+   empty field) when the machine has no id. BT3_TEST_PCID=<text> (testing: the harness's copies) uses that text as the id. */
+void Port_PcHashField(char *out, size_t size) {
+    static char field[80];
+    static int done;
+    if (!done) {
+        char id[128];
+        const char *t = envs("BT3_TEST_PCID");
+        done = 1;
+        if (t != NULL && t[0] != '\0') {
+            SDL_strlcpy(id, t, sizeof(id));
+        } else {
+            machine_id(id, sizeof(id));
+        }
+        if (id[0] != '\0') {
+            char text[160];
+            uint8_t h[32];
+            int n = SDL_snprintf(text, sizeof(text), "bt3tt-pc-v1|%s", id), k, at;
+            Sign_Sha256((const uint8_t *)text, (size_t)(n < (int)sizeof(text) ? n : (int)sizeof(text) - 1), h);
+            at = SDL_snprintf(field, sizeof(field), ",\"pch\":\"");
+            for (k = 0; k < 32; k++) {
+                at += SDL_snprintf(field + at, sizeof(field) - at, "%02x", h[k]);
+            }
+            SDL_snprintf(field + at, sizeof(field) - at, "\"");
+            SDL_memset(text, 0, sizeof(text));
+        }
+        SDL_memset(id, 0, sizeof(id));
+    }
+    SDL_strlcpy(out, field, size);
+}
+
 /* 1 when `token` looks like a session token (or "guest"); its length in *n */
 static int token_ok(const char *token, int *n) {
     int i;
@@ -3638,7 +3709,7 @@ static void connect_session(int *sock, struct sockaddr_in addr[4], int *slot) {
 
 void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned long long fp) {
     const char *lobby = getenv("BT3_LOBBY"), *token = envs("BT3_TT_TOKEN");
-    char code[8] = "", version[40], cands[600], banner[160], at[40], pcid[33], bfield[64];
+    char code[8] = "", version[40], cands[600], banner[160], at[40], pcid[33], bfield[64], pch[80];
     struct sockaddr_in seen;
     int symmetric, k, n, lastPlayers = -1;
     uint64_t t0, lastStun;
@@ -3677,8 +3748,9 @@ void Relay4_Connect(int *sock, struct sockaddr_in addr[4], int *slot, unsigned l
     R.m = SDL_CreateMutex();
     R.slot = -1;
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
+    Port_PcHashField(pch, sizeof(pch)); /* (part antitrampas14, A7) */
     Port_GameBuildField(bfield, sizeof(bfield)); /* (part rachajuego13) */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"feedq\"]%s}", token, pcid, version, fp, bfield, look_json()); /* (part T4: caps; part menus12: tags, start.tags; fixb13: looks, start.looks; part rachajuego13: build, streak, feedq) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\"%s,\"game\":{\"version\":\"%s\",\"fp\":\"%016llx\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"feedq\"]%s}", token, pcid, pch, version, fp, bfield, look_json()); /* (part T4: caps; part menus12: tags, start.tags; fixb13: looks, start.looks; part rachajuego13: build, streak, feedq) */
     Port_Login_Wipe(sLoginToken, sizeof(sLoginToken)); /* (part 295: the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", code[0] != '\0' ? code : "new");
     fprintf(stderr, "bt3: relay4: %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
@@ -4312,7 +4384,7 @@ static int err_fatal(const char *code) {
 
 static int SDLCALL menu_thread(void *arg) {
     static char token[4200];
-    char why[200] = "", version[40], at[40], pcid[33], bfield[64];
+    char why[200] = "", version[40], at[40], pcid[33], bfield[64], pch[80];
     const char *tt = envs("BT3_TT_TOKEN");
     unsigned long long fp = 0;
     uint64_t t0, lastStun;
@@ -4362,7 +4434,8 @@ static int SDLCALL menu_thread(void *arg) {
     }
     game_version(version, sizeof(version));
     Port_PcId(pcid); /* (part espect12: the contract "pc") */
-    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"feedq\"]%s}", token, pcid, version, (Uint64)fp, bfield, look_json()); /* (part T4: caps; part menus12: tags; fixb13: looks; part rachajuego13: build, streak, feedq) */
+    Port_PcHashField(pch, sizeof(pch)); /* (part antitrampas14, A7) */
+    SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\"%s,\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"feedq\"]%s}", token, pcid, pch, version, (Uint64)fp, bfield, look_json()); /* (part T4: caps; part menus12: tags; fixb13: looks; part rachajuego13: build, streak, feedq) */
     Port_Login_Wipe(token, sizeof(token)); /* (the copy of the access token, not kept) */
     SDL_snprintf(sUrl.path, sizeof(sUrl.path), "/v1/session/%s", sMenuCreate ? "new" : sMenuCode);
     fprintf(stderr, "bt3: relay4: (online menu) %s %s at the meeting point %s://%s:%d (game %s, gameplay fingerprint %016llx); this copy's UDP port %u\n",
