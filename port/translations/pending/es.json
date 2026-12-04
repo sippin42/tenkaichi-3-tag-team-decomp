@@ -3864,7 +3864,7 @@
     },
     "tbo/55360c4b": {
       "original": "Your favourite map: the online menu's background and your first choice in the map vote. {LR} change. {S} preselect it in the map vote or not (kept on this PC).",
-      "text": "Tu mapa favorito: el fondo del menú online y tu primera opción en la votación de mapa. {LR} cambiar. {S} preseleccionarlo o no en la votación de mapa (se guarda en esta PC).",
+      "text": "Tu mapa favorito: el fondo del menú online y tu primera opción en la votación de mapa. {LR} cambiar. {S} preseleccionarlo o no (se guarda en esta PC).",
       "note": "the online menu's lower box (keep the {..} buttons)"
     },
     "tbo/e5ea4c90": {
