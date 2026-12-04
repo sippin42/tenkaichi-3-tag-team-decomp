@@ -2090,6 +2090,11 @@ static int bt4_look(uint8_t *out, size_t n) {
     long nodeAll[SLOTS_MAX], nodeHair[SLOTS_MAX];
     Model mo;
     struct { int set, hair, mat; long area; uint8_t C[3]; } own[SLOTS_MAX];
+    /* (owner 2026-12-04, Vegeta SSJ / Vegeta 2nd form SSJ: 'la piel palida, deberia ser un poco rosa') BT3_SKIN_PIEL=rosada:
+       the light skin tones hue -18 and saturation x .85 instead of -13 / x .6 */
+    const char *pielEnv = getenv("BT3_SKIN_PIEL");
+    int rosa = pielEnv != NULL && strcmp(pielEnv, "rosada") == 0;
+    double skH = rosa ? 18.0 : 13.0, skS = rosa ? 0.85 : 0.6;
 
     if (!ent(out, n, 0xC, &o, &len) || len < 16) {
         return 0;
@@ -2143,6 +2148,22 @@ static int bt4_look(uint8_t *out, size_t n) {
     }
     for (k = 0; k < cnt; k++) {
         hair[k] = inUse[k] && nodeHair[k] * 2 >= nodeAll[k];
+        /* (owner 2026-12-04, Goku End SSJ: 'los mechones de la frente tienen un color distinto') the bangs: a YELLOW material
+           with a third or more of its strips on the hair's bones (the rest on the head, node 47) is hair too */
+        if (!hair[k] && inUse[k] && isMat[k] && nodeHair[k] * 3 >= nodeAll[k] && mo.slot[k].ok) {
+            const uint8_t *ix = slot_idx(&mo, (int)k);
+            if (ix != NULL) {
+                long c16[16];
+                int bi = -1;
+                size_t t, tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                double h, s, v;
+                memset(c16, 0, sizeof(c16));
+                for (t = 0; t < tn; t++) c16[ix[t] & 15]++;
+                for (t = 0; t < tn; t++) if (bi < 0 || c16[ix[t] & 15] > c16[bi]) bi = ix[t] & 15;
+                py_rgb2hsv(out + palOf[k] + bi * 4, &h, &s, &v);
+                hair[k] = 40 <= h * 360 && h * 360 <= 70 && s > 0.25;
+            }
+        }
         nh += hair[k];
     }
 #define TOPCB(m) (cbs[m][0].cb) /* replaced below by the most common (first one on a tie) */
@@ -2230,7 +2251,7 @@ static int bt4_look(uint8_t *out, size_t n) {
                 uint8_t *p = out + palOf[k] + c * 4;
                 double h, s, v;
                 py_rgb2hsv(p, &h, &s, &v);
-                if (25 <= h * 360 && h * 360 <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(h * 360 - 13, s * 0.6, v, p);
+                if (25 <= h * 360 && h * 360 <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(h * 360 - skH, s * skS, v, p);
             }
         }
         for (k = 0; k < cnt; k++) {
@@ -2262,7 +2283,7 @@ static int bt4_look(uint8_t *out, size_t n) {
                         double h, s, v, hd;
                         py_rgb2hsv(p, &h, &s, &v);
                         hd = h * 360;
-                        if (25 <= hd && hd <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(hd - 13, s * 0.6, v, p);
+                        if (25 <= hd && hd <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(hd - skH, s * skS, v, p);
                         else if (43 <= hd && hd <= 75 && s > 0.1 && !green) py_rgb(55, s < 0.22 ? s : 0.22, v * 1.05 < 1 ? v * 1.05 : 1, p);
                     }
                 }
