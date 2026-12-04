@@ -957,9 +957,18 @@ int MenuTranslation_Load(const char *outDir, char *why, size_t whyLen) {
     if (!tr_read(path, locale)) {
         int hasUi = snprintf(uiPath, sizeof(uiPath), "%s/translations/ui/%s.json", outDir, locale) < (int)sizeof(uiPath) && access(uiPath, 0) == 0;
         int hasPort = snprintf(portPath, sizeof(portPath), "%s/translations/port/%s.json", outDir, locale) < (int)sizeof(portPath) && access(portPath, 0) == 0;
-        /* A language can supply UI or port text alone; its menu labels use English. */
+        /* A language can supply UI or port text alone; its menu labels use English. (part modos14) A language with no
+           file at all (menu_lang names one this install does not have: a game folder without translations/port/es.json)
+           is English too: without any catalog no label was drawn (the main menu's Tag Team row empty, the disc's old
+           "Tenkaichi Budokai Online" art) and the Menu / Battle font settings were stuck on "Original". */
+        int english = 0;
         tr_clear();
-        if (!strcmp(locale, "en") || (!hasUi && !hasPort) ||
+        if (!hasUi && !hasPort && strcmp(locale, "en") != 0) {
+            fprintf(stderr, "bt3: menu translation: no %s text in this install (translations/labels, ui, port): English\n", locale);
+            snprintf(locale, sizeof(locale), "en");
+            english = 1;
+        }
+        if ((!strcmp(locale, "en") && !english) ||
             snprintf(path, sizeof(path), "%s/en.json", dirPath) >= (int)sizeof(path) || !tr_read(path, "en")) {
             if (why != NULL) snprintf(why, whyLen, "%s is missing or is not a valid label catalog", path);
             tr_clear();

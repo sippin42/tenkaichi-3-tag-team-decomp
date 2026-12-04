@@ -2915,9 +2915,23 @@ void GsGpu_SetSettings(const PortVideo *v) {
     MenuText_SetFont(v->menuFont);
     MenuText_SetBattleFont(v->battleFont);
     MenuText_SetSharedFont(v->textFont);
-    Port_SettingSave("battle_font_id", MenuText_BattleFontIdToSave());
-    Port_SettingSave("text_font_id", MenuText_FontId(MenuText_GetSharedFont()));
-    Port_SettingSave("menu_font_id", MenuText_FontIdToSave());
+    {   /* (part modos14) "Original" (0) is written for the Menu / Battle font only when another font could have been
+           picked: while the list offers none (no labels: a missing language, the list not made from the disc) the
+           settings window can show nothing else, and writing 0 then kept the player on "Original" for good once the
+           list was there (MenuText_SavedFontId: a written 0 stays 0) */
+        int c, n = MenuText_FontCount(), menuOffered = 0, battleOffered = 0;
+        for (c = 1; c < n; c++) {
+            menuOffered |= MenuText_FontAvailable(c, MENU_TEXT_MENU);
+            battleOffered |= MenuText_FontAvailable(c, MENU_TEXT_BATTLE);
+        }
+        if (battleOffered || MenuText_BattleFontIdToSave() != 0) {
+            Port_SettingSave("battle_font_id", MenuText_BattleFontIdToSave());
+        }
+        Port_SettingSave("text_font_id", MenuText_FontId(MenuText_GetSharedFont()));
+        if (menuOffered || MenuText_FontIdToSave() != 0) {
+            Port_SettingSave("menu_font_id", MenuText_FontIdToSave());
+        }
+    }
     sSmooth2d = v->smooth2d != 0;
     Port_SettingSave("smooth_2d", sSmooth2d);
     Port_SettingSave("texture_pack", sTexPackOn);

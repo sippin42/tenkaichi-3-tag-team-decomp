@@ -1517,6 +1517,27 @@ s32 BtlCam_UpdateOverride(void) {
         }
         (void)said;
     }
+    {   /* (part modos14, BT3_TRACE_CAM1V1, testing) a fight without Tag Team: one line when the camera choice changes -- the
+           two views' priorities, the priority view, the view drawn, one view on the screen, the demo camera. Reading only. */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern s32 BtlChar_GetFrame(void);
+        static s32 on = -1, last = -1;
+        s32 key;
+        if (on < 0) {
+            on = getenv("BT3_TRACE_CAM1V1") != NULL;
+        }
+        if (on && !Bt3TagTeam_Enabled() && gBtlCam != NULL) {
+            key = (gBtlCam->views[0].priority & 0xFF) | (gBtlCam->views[1].priority & 0xFF) << 8 | (BtlCam_PortCurView() & 7) << 16 |
+                  (ret & 1) << 19 | (DemoCam_IsActive() != 0) << 20 | (Battle_IsSplitScreen() & 1) << 21;
+            if (key != last) {
+                last = key;
+                printf("bt3: cam1v1: fight frame %d prio %d %d priority view %d drawn %d full %d demo %d split %d%c", (int)BtlChar_GetFrame(),
+                       (int)gBtlCam->views[0].priority, (int)gBtlCam->views[1].priority, (int)BtlCam_GetPriorityView(),
+                       (int)BtlCam_PortCurView(), (int)ret, (int)(DemoCam_IsActive() != 0), (int)Battle_IsSplitScreen(), 10);
+            }
+        }
+    }
 #endif
     return ret;
 }
