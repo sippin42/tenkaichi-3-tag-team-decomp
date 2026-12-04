@@ -15,8 +15,8 @@
  */
 #ifndef PORT_UPDATE_KEY_H
 #define PORT_UPDATE_KEY_H
-/* PLACEHOLDER (zeros): REPLACE with the output of `update_key.py generate` before the first signed release. */
-#define PORT_UPDATE_KEY_RELEASE "e6d94b546355ddbb34f549df298cb9bcbeda034d29f4b182f77e5a19d177dcad"
+/* The owner's own release key (made 2026-12-04 with update_key.py generate; the private half is the repository secret UPDATE_SIGNING_KEY, kept offline). Games built before this one carry another key and update by hand once. */
+#define PORT_UPDATE_KEY_RELEASE "67a1f24fa8791812f7943eb9146fc521dd4a12d1752a63b6d12970493a64a624"
 
 /* (Testing only: a developer's build made with BT3_UPDATE_TEST_KEY=<hex> in its environment checks with that key
    instead, so that archives signed with a throw-away key can be tried; port/tools/undefined.py writes it into the
