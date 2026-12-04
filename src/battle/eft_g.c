@@ -1420,6 +1420,7 @@ static s32 sEftBoundWas[6] PORT_HOST;
 static void EftBound_PortTrace(EftBoundChar *w) {
     extern char *getenv(const char *);
     extern int printf(const char *, ...);
+    extern unsigned gGsFrame; /* port/src/gs/gs_core.c: the game's pictures so far (BT3_SHOT_FROM / _TO count them) */
     s32 on;
     if (sEftBoundTrace < 0) {
         sEftBoundTrace = getenv("BT3_TRACE_BOUND") != NULL;
@@ -1430,7 +1431,8 @@ static void EftBound_PortTrace(EftBoundChar *w) {
     on = w->wall.active != 0;
     if (on != sEftBoundWas[w->objId]) {
         sEftBoundWas[w->objId] = on;
-        printf("bt3: bound: fighter %d: the wall %s (%d tenths from it)%c", (int)w->objId, on ? "shows" : "goes", (int)(w->wall.dist * 10.0f), 10);
+        printf("bt3: bound: frame %u: fighter %d: the wall %s (%d tenths from it)%c", gGsFrame, (int)w->objId, on ? "shows" : "goes",
+               (int)(w->wall.dist * 10.0f), 10);
     }
 }
 
