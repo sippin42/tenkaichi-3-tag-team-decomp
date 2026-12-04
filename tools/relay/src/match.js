@@ -2022,10 +2022,16 @@ export class Match {
 // Both ends' measurements of one link -> {route: "direct"|"turn"|"failed", rtt, loss}. Worst view of each path counts.
 // (fixb13) a hello's "look" {c: 0..160, cos: 0..3, dmg: bool}: the player's saved favourite (character, costume, its
 // battle-damaged version); anything else (or c -1 = no favourite) = null
+// (mapafav14) + an optional "map" 0..34: the favourite map the player wants preselected in the map vote (the select's map
+// cursor of his slot starts on it); with a map, c -1 is allowed (no favourite character: {c: -1, cos: 0, dmg: false, map}).
+// A look without a valid map is exactly the fixb13 one (no "map" key: older games get what they got before).
 export function parseLook(x) {
     if (!x || typeof x !== "object" || Array.isArray(x)) return null;
-    if (!Number.isInteger(x.c) || x.c < 0 || x.c > 160 || !Number.isInteger(x.cos) || x.cos < 0 || x.cos > 3 || typeof x.dmg !== "boolean") return null;
-    return { c: x.c, cos: x.cos, dmg: x.dmg };
+    const map = Number.isInteger(x.map) && x.map >= 0 && x.map <= 34 ? x.map : null;
+    if (!Number.isInteger(x.c) || x.c < 0 || x.c > 160 || !Number.isInteger(x.cos) || x.cos < 0 || x.cos > 3 || typeof x.dmg !== "boolean") {
+        return map === null ? null : { c: -1, cos: 0, dmg: false, map };
+    }
+    return map === null ? { c: x.c, cos: x.cos, dmg: x.dmg } : { c: x.c, cos: x.cos, dmg: x.dmg, map };
 }
 
 export function decideRoute(L, forceTurn) {

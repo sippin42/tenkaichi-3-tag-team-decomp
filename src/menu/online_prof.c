@@ -25,7 +25,21 @@ static s32 sPfPop PORT_HOST;           /* 1: "Save the changes?" */
 static s32 sPfSaid PORT_HOST;          /* the last Save's state shown (PORT_PSAVE_*) */
 static s32 sPfLeaveAfter PORT_HOST;    /* a Save from the leave window: leave once it is saved */
 static char sPfCode[32] PORT_HOST;
+static s32 sPfPre PORT_HOST = -1;      /* (part mapafav14) preselect the favourite map in the map vote: 1 / 0; -1 not read yet */
 #define OM_PF_ROWS 6
+
+/* (part mapafav14; the owner, 2026-12-04: "si se presiona cuadrado, te debería alternar entre preseleccionar y no ... no hace
+   falta que se guarde en la base, simplemente que se guarde en los datos locales del juego") Whether this PC's player wants
+   his favourite map preselected in the map vote: the setting "fav_map_pre" (bt3_settings.txt), 1 (on) when never chosen. */
+extern int Port_Setting(const char *name, int def);        /* port/src/plat_settings.c */
+extern void Port_SettingSave(const char *name, int value);
+extern void Port_SettingsWrite(void);
+static s32 OmPf_PreMap(void) {
+    if (sPfPre < 0) {
+        sPfPre = Port_Setting("fav_map_pre", 1) != 0 ? 1 : 0;
+    }
+    return sPfPre;
+}
 
 /* How many costumes the character has on the disc (1 to 4: port_shop.c Psh_Costumes) */
 static s32 OmPf_Costumes(s32 chara) {
@@ -264,10 +278,15 @@ static void OmPf_Draw(const PortLoginStatus *st, const PortOnlineProfile *pr) {
             }
         } else if (i == 2) {
             if (sPfMap >= 0) {
+                char d[40];
                 Port_OnlineProfile_MapName(sPfMap, u, 60);
                 Ps_CopyRaw(t, "< ", 200);
                 Ps_Cat(t, u, 200);
                 Ps_Cat(t, " >", 200);
+                /* (part mapafav14) Square's choice: preselected in the map vote or not */
+                Ps_Copy(d, OmPf_PreMap() ? "(preselected)" : "(not preselected)", 40);
+                Ps_Cat(t, " ", 200);
+                Ps_Cat(t, d, 200);
             } else {
                 Ps_Copy(u, "None", 60);
                 OmMm_Arrows(t, u);
@@ -405,6 +424,17 @@ static s32 OmPf_Input(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         } else {
             Snd_PlaySe(1, 7);
         }
+    } else if ((b & PADG_SQUARE) && sPfCur == 2) { /* (part mapafav14) preselect the favourite map in the map vote, or not:
+                                                     this PC's setting, at once (not part of Save: nothing to BTLeague) */
+        if (sPfMap >= 0) {
+            sPfPre = OmPf_PreMap() ? 0 : 1;
+            Port_SettingSave("fav_map_pre", sPfPre);
+            Port_SettingsWrite();
+            Port_OnlineProfile_TestSay("profile: preselect the favourite map", sPfPre);
+            Snd_PlaySe(1, 0);
+        } else {
+            Snd_PlaySe(1, 7);
+        }
     } else if (b & PADG_CROSS) {
         if (sPfCur == 3) { /* the keyboard (online_menu.c's, for the nick) */
             sOmKeyFor = 2;
@@ -441,7 +471,7 @@ static s32 OmPf_Input(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
 static void OmPf_Help(char *out) {
     Ps_CopyRaw(out, sPfCur == 0 ? "Your favourite character: its picture is your profile's picture and it is your model in the online menu. It counts only online. {LR} change."
                     : sPfCur == 1 ? "Your favourite's costume. {LR} change. {S} its battle-damaged version."
-                    : sPfCur == 2 ? "Your favourite map: the online menu's background and your first choice in the map vote. {LR} change."
+                    : sPfCur == 2 ? "Your favourite map: the online menu's background and your first choice in the map vote. {LR} change. {S} preselect it in the map vote or not (kept on this PC)."
                     : sPfCur == 3 ? "Change your nick any time: 3 to 16 letters, numbers, _ and -. It must be free. {X} type it."
                     : sPfCur == 4 ? "{X} saves your favourite, costume, map and nick on BTLeague. {T} back (asks if something is not saved)."
                                   : "{X} sign out (to change the account).",
