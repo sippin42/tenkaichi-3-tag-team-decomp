@@ -483,6 +483,16 @@ s32 PortNetEnd_Frame(void) {
         }
     }
     gPortSeSilent = silent;
+    if (stays && sNE.frames == 90 && getenv("BT3_TEST_NETEND_REMATCH") != NULL) {
+        /* (part tv15, testing: the TV's series of 3 fights without a person) BT3_TEST_NETEND_REMATCH=1 on EVERY copy (and on
+           a replay of the session): at the menu's frame 90 every player still choosing takes Rematch (the same on every copy) */
+        for (k = 0; k < NE_SLOTS; k++) {
+            if (!ne_absent(k) && sNE.pick[k] == NE_NONE) {
+                sNE.pick[k] = NE_REMATCH;
+                printf("bt3: netend: (test) frame %d slot %d: Rematch%c", (int)sNE.frames, (int)k, 10);
+            }
+        }
+    }
     sNE.frames++;
     if (sNE.frames >= NE_SECONDS * NE_FRAMES_PER_SECOND) { /* time: whoever has not left leaves for the online menu */
         for (k = 0; k < NE_SLOTS; k++) {

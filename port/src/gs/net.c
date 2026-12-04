@@ -3465,7 +3465,7 @@ static void tv_record(uint32_t sure) {
         }
         next++;
         count++;
-        if (count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX) {
+        if (count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX || next == NetTv_RecFlushAt()) { /* (a fight's close: its blanks complete) */
             uint8_t c[96];
             int clen = mesh_feed_c(first, c);
             NetTv_RecAppend(first, count, buf, len, c, clen);
@@ -4673,7 +4673,7 @@ static void tv_spec_pace(unsigned tick) {
         sMSpecSkipped++;
         if (now - lastHold > 100000000ull) {
             char line[160];
-            float f = start > 0 ? (float)tick / (float)start : 1.0f;
+            float f = start > 0 ? (float)(int)tick / (float)(int)start : 1.0f; /* (through int: no u64 -> float helper) */
             lastHold = now;
             snprintf(line, sizeof(line), "%s %d", tv_text("Loading the replay. Fight"), fight);
             Port_UiBanner(line, 0);

@@ -4265,7 +4265,11 @@ static void fight_result(int serial) {
         char hex[65];
         unsigned frames = 0;
         tvField[0] = '\0';
-        if (sMenuMm && NetTv_FightHash(sFightN, serial, sSessSeed, (const int(*)[4])sLooks, sLooksSet, hex, &frames)) {
+        static int all = -1; /* (testing) BT3_TEST_TV_ALL=1: every session's fights hashed (a code lobby's too: the replay tests) */
+        if (all < 0) {
+            all = envs("BT3_TEST_TV_ALL") != NULL;
+        }
+        if ((sMenuMm || all) && NetTv_FightHash(sFightN, serial, sSessSeed, (const int(*)[4])sLooks, sLooksSet, hex, &frames)) {
             SDL_snprintf(tvField, sizeof(tvField), ",\"tv\":{\"h\":\"%s\",\"e\":%u}", hex, frames);
             NetTv_TestSave(sFightN);
         }

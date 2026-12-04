@@ -33,6 +33,7 @@ void NetTv_RecAppend(uint32_t first, int count, const uint8_t *data, int len, co
 /* the game's summary serial of a fight began / closed at that blank (called at every blank, also the ones run again) */
 void NetTv_NoteLive(int serial, unsigned blank);
 void NetTv_NoteClose(int serial, unsigned blank);
+uint32_t NetTv_RecFlushAt(void); /* the newest fight close noted: the recorder closes its record at that blank */
 
 /* ---- gs/net_relay4.c ---- */
 /* fight n (the game's number) with that summary serial closed: its inputs hash (1 = known: hex + frames) */

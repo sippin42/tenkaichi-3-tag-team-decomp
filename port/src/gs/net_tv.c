@@ -45,6 +45,7 @@ static TvRec sCur, sPrev;
 static int sGen;
 static struct { int serial; unsigned blank; } sLive[16], sClose[16];
 static int sUploads; /* uploads begun in this run (a cap) */
+static volatile uint32_t sFlushAt; /* the newest fight close noted (NetTv_RecFlushAt) */
 
 static void tv_lock(void) {
     if (sM == NULL) {
@@ -87,6 +88,7 @@ void NetTv_RecBegin(void) {
     for (k = 0; k < 16; k++) {
         sLive[k].serial = sClose[k].serial = 0;
     }
+    sFlushAt = 0;
     tv_unlock();
 }
 
@@ -203,6 +205,10 @@ void NetTv_NoteLive(int serial, unsigned blank) {
 }
 void NetTv_NoteClose(int serial, unsigned blank) {
     note_at(sClose, serial, blank);
+    sFlushAt = blank; /* (the recorder closes its record there: the fight's blanks are all in records when its result goes) */
+}
+uint32_t NetTv_RecFlushAt(void) {
+    return sFlushAt;
 }
 
 /* ------------------------------------------------------------------ the decoder (the backend's own is the same rules) */
@@ -609,13 +615,18 @@ static void uploads_take(NetHttpResult *r) {
 }
 
 static void tv_play_step(void);
+static int tv_done_peek(int *why);
 int NetTv_TestLoad(const char *path, unsigned frames, unsigned start, int fight);
 /* (testing) BT3_TEST_TV_FILE=<.bt3tv> + BT3_TEST_TV_META=<frames>,<startFrame>,<fight>: the online menu plays that file at
    once (no backend, no cosmetics); BT3_TEST_TV_EXIT=1: the program ends when the replay ends (its why in the log). */
 static void tv_test_auto(void) {
     static int state;
     const char *f = getenv("BT3_TEST_TV_FILE"), *m = getenv("BT3_TEST_TV_META");
+    static int calls;
     if (f == NULL || m == NULL || state == 2) {
+        return;
+    }
+    if (state == 0 && ++calls < 180) { /* (the boot's state is kept first: Port_SessionCan) */
         return;
     }
     if (state == 0) {
@@ -635,12 +646,15 @@ static void tv_test_auto(void) {
         }
         return;
     }
-    if (P.done) {
-        state = 2;
-        fprintf(stderr, "bt3: tv: (test) the replay ended: why %d\n", P.lastEnd);
-        if (getenv("BT3_TEST_TV_EXIT") != NULL) {
-            fflush(NULL);
-            exit(P.lastEnd == 3 ? 0 : 4);
+    {
+        int why = 0;
+        if (tv_done_peek(&why)) {
+            state = 2;
+            fprintf(stderr, "bt3: tv: (test) the replay ended: why %d\n", why);
+            if (getenv("BT3_TEST_TV_EXIT") != NULL) {
+                fflush(NULL);
+                exit(why == 3 ? 0 : 4);
+            }
         }
     }
 }
@@ -1169,6 +1183,10 @@ void NetTv_PlayNicks(char nick[4][20]) {
 void NetTv_PlaySetDone(int why) {
     P.done = 1;
     P.lastEnd = why;
+}
+static int tv_done_peek(int *why) {
+    *why = P.lastEnd;
+    return P.done;
 }
 int NetTv_PlayDone(void) {
     int d = P.done;

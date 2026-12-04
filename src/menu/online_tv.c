@@ -87,7 +87,7 @@ static void OmTv_Team(const NetTvRow *w, s32 team, f32 x, f32 y) {
         if (w->team[k] != team || n >= 2) {
             continue;
         }
-        OmFr_DrawPortrait(w->chara[k], x + (f32)n * 14.0f, y - 6.5f, x + (f32)n * 14.0f + 13.0f * 0.857f, y + 6.5f);
+        OmFr_DrawPortrait(w->chara[k], x + (n ? 14.0f : 0.0f), y - 6.5f, x + (n ? 14.0f : 0.0f) + 13.0f * 0.857f, y + 6.5f);
         ly = n == 0 ? y - 6.5f : y + 6.5f;
         r = OmFr_RankIdx(w->rank[k]);
         if (r >= 0) {
@@ -101,12 +101,12 @@ static void OmTv_Team(const NetTvRow *w, s32 team, f32 x, f32 y) {
 
 static void OmTv_Stars(s32 stars, f32 x, f32 y) {
     s32 k;
-    for (k = 0; k < 5; k++) {
-        f32 cx = x + (f32)k * 10.5f;
+    f32 cx = x;
+    for (k = 0; k < 5; k++, cx += 10.5f) { /* (no int -> float in the game's code: its compiler calls a helper the port lacks) */
         if (k < stars) {
             Ps_Icon(TBO_STAR, cx, y, 11.0f, 0x80);
         } else {
-            f32 h = 11.0f, w = h * Ps_PicW(TBO_STAR) / Ps_PicH(TBO_STAR) * 0.857f;
+            f32 h = 11.0f, w = h * 0.857f; /* (the star is square: 128 x 128) */
             Ps_Sprite(TBO_STAR, cx - w * 0.5f, y - h * 0.5f, cx + w * 0.5f, y + h * 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x303848, 0x60);
         }
     }
@@ -174,7 +174,7 @@ static void OmTv_DrawPlay(const NetTvPlay *p) {
     }
     Ps_Text(256.0f, 168.0f, t, 0.62f, 380.0f, 0);
     Ps_Align(0);
-    f = p->state == NETTV_PLAY_ASKING ? 0.05f : (f32)p->percent / 100.0f;
+    f = p->state == NETTV_PLAY_ASKING ? 0.05f : (f32)(s32)p->percent * 0.01f;
     f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
     Ps_Rect(Ps_X(x0 - 2.0f), y - 8.0f, Ps_X(x1 + 2.0f), y + 8.0f, Ps_Rgba(0x08, 0x0C, 0x20, 0x80), Ps_Rgba(0x08, 0x0C, 0x20, 0x80));
     Ps_Rect(Ps_X(x0), y - 6.0f, Ps_X(x1), y + 6.0f, Ps_Rgba(0x14, 0x1E, 0x46, 0x80), Ps_Rgba(0x14, 0x1E, 0x46, 0x80));
@@ -215,8 +215,9 @@ static void OmTv_Draw(void) {
             OmRk_Line("Ranked fights with an S or Z player and a good analysis show up here.", 180.0f, 4);
         }
     } else {
-        for (i = 0; i < v.n; i++) {
-            OmTv_Row(&v.rows[i], i, 108.0f + (f32)i * 35.0f, i == sTvCur, v.serverNow);
+        f32 ry = 108.0f;
+        for (i = 0; i < v.n; i++, ry += 35.0f) {
+            OmTv_Row(&v.rows[i], i, ry, i == sTvCur, v.serverNow);
         }
     }
     if (v.state == NETTV_READY && v.hidden > 0) {

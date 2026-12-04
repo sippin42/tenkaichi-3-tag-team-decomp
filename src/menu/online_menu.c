@@ -2478,7 +2478,6 @@ static s32 Om_Run(void) {
         Port_Login_Status(&st);
         Port_OnlineProfile_Step();
         Port_Ranking_Step(); /* (part menus12) the ranking's answers */
-        NetTv_MenuTick();    /* (part tv15) the TV: its uploads after a session, a replay's steps */
         OmTv_Frame();
         if (st.state != sOmLastLogin) { /* a sign-in that ended: the profile; signed out (or lost): forgotten */
             Port_OnlineProfile_TestSay("sign-in state", st.state); /* (its log line, at once) */
