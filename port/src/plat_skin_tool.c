@@ -667,6 +667,7 @@ typedef struct Batch {
     size_t tex0;          /* file offset of TEX0_1's low word (the high one follows) */
     size_t tex0b;         /* (part skincel13) the same for TEX0_2: the shading pass (its CLUT = the material's shading ramp) */
     int slot;             /* the slot its TEX0_1 points at, -1 none */
+    int node;             /* (part skincel13) its node record's node id (u16 at +0x0A) */
     int nv;
     size_t *st;           /* file offset of each vertex's s (t follows) */
 } Batch;
@@ -887,8 +888,12 @@ static int model_read(Model *m, const uint8_t *d, size_t n) {
             next = (int32_t)rd32(d + o + rb);
             last = (rd32(d + o + rb + 4) >> 16) != 0;
             if (next > 0x60) {
+                int nb0 = m->nb, q;
                 if (rb + (size_t)next > len || !walk_mesh(m, r, o + rb + 0x60, o + rb + (size_t)next)) {
                     return 0;
+                }
+                for (q = nb0; q < m->nb; q++) {
+                    m->b[q].node = d[o + rb + 0x0A] | d[o + rb + 0x0B] << 8;
                 }
             }
             if (!last) {
@@ -1969,6 +1974,361 @@ static int ramp_pos(int e) { return (e & 0xE7) | ((e & 8) << 1) | ((e & 16) >> 1
 
 /* Applies the style to `out` (a model file the layout of m, the disc's). Returns 0 on a file it cannot read (then nothing
    is changed). */
+/* ======================================================================= the lateral light, BT4-like (part skincel13) */
+/* The rules of tagteam_pc_port/GUIA_TEXTURAS_SKINS.md 11-13 (owner approved 2026-12-04; was bt4look.py): derived
+   from BT4 Beta-8's own soft Super Saiyans (base colour -> shadow / deep shadow per kind of material), no BT4 data.
+   The float steps are Python's colorsys / round() step by step, so the bytes are the Python recipe's. */
+static double py_mod1(double x) { /* (x % 1.0) for |x| < 1 */
+    return x < 0 ? x + 1.0 : x;
+}
+static double py_mod360(double x) { /* (x % 360) for -360 < x < 720 */
+    if (x >= 360.0) {
+        x -= 360.0;
+    }
+    if (x < 0) {
+        x += 360.0;
+    }
+    return x;
+}
+static int py_round255(double x) { /* int(round(x * 255)), round half to even, x in [0, 1] */
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double y = x * 255.0, fl = (double)(long)y, f = y - fl;
+    long r = (long)fl;
+    if (f > 0.5 || (f == 0.5 && (r & 1))) {
+        r++;
+    }
+    return (int)r;
+}
+static void py_rgb2hsv(const uint8_t c[3], double *h, double *s, double *v) { /* colorsys.rgb_to_hsv(c / 255) */
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double r = c[0] / 255.0, g = c[1] / 255.0, b = c[2] / 255.0, mx = r, mn = r, rc, gc, bc;
+    if (g > mx) mx = g;
+    if (b > mx) mx = b;
+    if (g < mn) mn = g;
+    if (b < mn) mn = b;
+    *v = mx;
+    if (mn == mx) {
+        *h = 0.0;
+        *s = 0.0;
+        return;
+    }
+    *s = (mx - mn) / mx;
+    rc = (mx - r) / (mx - mn);
+    gc = (mx - g) / (mx - mn);
+    bc = (mx - b) / (mx - mn);
+    if (r == mx) {
+        *h = bc - gc;
+    } else if (g == mx) {
+        *h = 2.0 + rc - bc;
+    } else {
+        *h = 4.0 + gc - rc;
+    }
+    *h = py_mod1(*h / 6.0);
+}
+static void py_rgb(double hdeg, double s, double v, uint8_t out[3]) { /* bt4look.py rgb(): hsv_to_rgb((h % 360) / 360, clamp s, clamp v) */
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double h = py_mod360(hdeg) / 360.0, f, p, q, t, rr, gg, bb;
+    int i;
+    s = s < 0 ? 0 : s > 1 ? 1 : s;
+    v = v < 0 ? 0 : v > 1 ? 1 : v;
+    if (s == 0.0) {
+        rr = gg = bb = v;
+    } else {
+        i = (int)(h * 6.0);
+        f = (h * 6.0) - i;
+        p = v * (1.0 - s);
+        q = v * (1.0 - s * f);
+        t = v * (1.0 - s * (1.0 - f));
+        switch (i % 6) {
+        case 0: rr = v; gg = t; bb = p; break;
+        case 1: rr = q; gg = v; bb = p; break;
+        case 2: rr = p; gg = v; bb = t; break;
+        case 3: rr = p; gg = q; bb = v; break;
+        case 4: rr = t; gg = p; bb = v; break;
+        default: rr = v; gg = p; bb = q; break;
+        }
+    }
+    out[0] = (uint8_t)py_round255(rr);
+    out[1] = (uint8_t)py_round255(gg);
+    out[2] = (uint8_t)py_round255(bb);
+}
+/* a record of a texture table: its palette's 16 colours (file offset), 0 when it has none / is not a 4-bit material */
+static size_t tex_pal16(const uint8_t *d, size_t o, size_t len, const uint8_t *rec, int needMat) {
+    size_t cpo = (size_t)rd32(rec + 4) * 4, cps = rd32(rec + 12), img, imgN;
+    uint64_t trx, tex0 = (uint64_t)rd32(rec + 0x30) | (uint64_t)rd32(rec + 0x34) << 32;
+    if (cpo == 0 || cpo + cps > len || !packet_image(d, o + cpo, o + cpo + cps, &trx, &img, &imgN) || imgN < 64) {
+        return 0;
+    }
+    if (needMat && ((tex0 >> 20) & 63) != 0x14) {
+        return 0;
+    }
+    return img;
+}
+typedef struct { uint32_t cb; long n; } CbCount;
+static void bt4_shadows(const uint8_t C[3], int hair, int green, uint8_t S1[3], uint8_t S2[3]) {
+    #pragma clang fp contract(off) /* (no fused multiply-add: the bytes must be the Python recipe's) */
+    double h, s, v, hd;
+    py_rgb2hsv(C, &h, &s, &v);
+    hd = h * 360;
+    if (hair && green) { py_rgb(hd + 11, 0.83, v * 0.83, S1); py_rgb(hd + 32, 0.72, v * 0.71, S2); return; }
+    if (hair) { py_rgb(hd - 18, 0.75, v * 0.85, S1); py_rgb(hd - 20, 0.90, v * 0.78, S2); return; }
+    if (s < 0.12) { py_rgb(220, 0.22, v * 0.72, S1); py_rgb(220, 0.32, v * 0.50, S2); return; }
+    if (15 <= hd && hd <= 40 && s <= 0.45) { py_rgb(hd - 14, s + 0.25, v * 0.78, S1); py_rgb(hd - 17, s + 0.33, v * 0.70, S2); return; }
+    if (30 <= hd && hd <= 65) { py_rgb(hd - 28, 0.66, v * 0.67, S1); py_rgb(hd - 32, 0.67, v * 0.40, S2); return; }
+    if (190 <= hd && hd <= 290) { py_rgb(hd + 12, 1.0, v * 0.57, S1); py_rgb(hd + 15, 1.0, v * 0.35, S2); return; }
+    if ((hd < 15 || hd > 330) && s > 0.45) { py_rgb(hd, 1.0, v * 0.45, S1); py_rgb(hd, 1.0, v * 0.30, S2); return; }
+    py_rgb(hd - 10, s + 0.2, v * 0.65, S1);
+    py_rgb(hd - 12, s + 0.3, v * 0.45, S2);
+}
+static int bt4_look(uint8_t *out, size_t n) {
+    #pragma clang fp contract(off)
+    size_t o, len, eo, palOf[SLOTS_MAX];
+    uint32_t cnt, k, cbpOf[SLOTS_MAX];
+    int isMat[SLOTS_MAX], inUse[SLOTS_MAX], hair[SLOTS_MAX], nh = 0, green = 0, i, j, nramps = 0, nglow = 0;
+    CbCount cbs[SLOTS_MAX][32];
+    int ncb[SLOTS_MAX];
+    long nodeAll[SLOTS_MAX], nodeHair[SLOTS_MAX];
+    Model mo;
+    struct { int set, hair, mat; long area; uint8_t C[3]; } own[SLOTS_MAX];
+
+    if (!ent(out, n, 0xC, &o, &len) || len < 16) {
+        return 0;
+    }
+    cnt = rd32(out + o);
+    eo = (size_t)rd32(out + o + 4) * 4;
+    if (cnt < 1 || cnt > SLOTS_MAX || eo + (size_t)cnt * 0x40 > len) {
+        return 0;
+    }
+    if (!model_read(&mo, out, n)) {
+        return 0;
+    }
+    memset(ncb, 0, sizeof(ncb));
+    memset(nodeAll, 0, sizeof(nodeAll));
+    memset(nodeHair, 0, sizeof(nodeHair));
+    memset(inUse, 0, sizeof(inUse));
+    for (k = 0; k < cnt; k++) {
+        const uint8_t *rec = out + o + eo + k * 0x40;
+        palOf[k] = tex_pal16(out, o, len, rec, 1);
+        isMat[k] = palOf[k] != 0;
+        cbpOf[k] = rd32(rec + 0x24);
+    }
+    /* each strip's material: the LAST material whose palette block is its TEX0_1's CLUT (as the dict of the recipe) */
+    for (i = 0; i < mo.nb; i++) {
+        const Batch *b = &mo.b[i];
+        uint32_t cbp = (rd32(out + b->tex0 + 4) >> 5) & 0x3FFF, cb2 = (rd32(out + b->tex0b + 4) >> 5) & 0x3FFF;
+        int m = -1, c;
+        for (k = 0; k < cnt; k++) {
+            if (isMat[k] && cbpOf[k] == cbp) {
+                m = (int)k;
+            }
+        }
+        if (m < 0) {
+            continue;
+        }
+        inUse[m] = 1;
+        nodeAll[m]++;
+        if (b->node >= 79 && b->node <= 86) {
+            nodeHair[m]++;
+        }
+        for (c = 0; c < ncb[m] && cbs[m][c].cb != cb2; c++) {
+        }
+        if (c == ncb[m] && c < 32) {
+            cbs[m][c].cb = cb2;
+            cbs[m][c].n = 0;
+            ncb[m]++;
+        }
+        if (c < 32) {
+            cbs[m][c].n++;
+        }
+    }
+    for (k = 0; k < cnt; k++) {
+        hair[k] = inUse[k] && nodeHair[k] * 2 >= nodeAll[k];
+        nh += hair[k];
+    }
+#define TOPCB(m) (cbs[m][0].cb) /* replaced below by the most common (first one on a tie) */
+    /* the most used ramp of each material (Counter.most_common: on a tie the first seen) */
+    {
+        uint32_t top[SLOTS_MAX];
+        int rampAt[SLOTS_MAX];
+        for (k = 0; k < cnt; k++) {
+            int c, best = -1;
+            for (c = 0; c < ncb[k]; c++) {
+                if (best < 0 || cbs[k][c].n > cbs[k][best].n) {
+                    best = c;
+                }
+            }
+            top[k] = best >= 0 ? cbs[k][best].cb : 0xFFFFFFFFu;
+        }
+        /* which record is the ramp of block cb (records without a palette, a 16 x 16 upload of 1024 bytes) */
+        for (k = 0; k < cnt; k++) {
+            uint32_t r;
+            rampAt[k] = -1;
+            if (top[k] == 0xFFFFFFFFu) {
+                continue;
+            }
+            for (r = 0; r < cnt; r++) {
+                const uint8_t *rec = out + o + eo + r * 0x40;
+                size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+                uint64_t trx;
+                if (po == 0 || rd32(rec + 4) != 0 || po + ps > len || !packet_image(out, o + po, o + po + ps, &trx, &img, &imgN) || imgN != 1024 ||
+                    (trx & 0xFFF) != 16 || ((trx >> 32) & 0xFFF) != 16) {
+                    continue;
+                }
+                if (rd32(rec + 0x20) == top[k]) {
+                    rampAt[k] = (int)r;
+                }
+            }
+        }
+        /* green hair: the first hair material in use; its own ramp at index 60 greener (+8 deg, s > .3) than its yellow */
+        for (k = 0; k < cnt; k++) {
+            if (hair[k] && inUse[k]) {
+                if (rampAt[k] >= 0 && mo.slot[k].ok) {
+                    const uint8_t *ix = slot_idx(&mo, (int)k), *rec = out + o + eo + (size_t)rampAt[k] * 0x40;
+                    size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+                    uint64_t trx;
+                    if (ix != NULL && packet_image(out, o + po, o + po + ps, &trx, &img, &imgN)) {
+                        long c16[16];
+                        int bi = -1;
+                        size_t t, tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+                        uint8_t C0[3], L60[3], sh[3];
+                        double h0, s0, v0, h1, s1, v1;
+                        memset(c16, 0, sizeof(c16));
+                        for (t = 0; t < tn; t++) c16[ix[t] & 15]++;
+                        for (t = 0; t < tn; t++) if (bi < 0 || c16[ix[t] & 15] > c16[bi]) bi = ix[t] & 15;
+                        memcpy(C0, out + palOf[k] + bi * 4, 3);
+                        memcpy(L60, out + img + (size_t)ramp_pos(60) * 4, 3);
+                        if (L60[0] || L60[1] || L60[2]) {
+                            for (j = 0; j < 3; j++) sh[j] = (uint8_t)(C0[j] > L60[j] ? C0[j] - L60[j] : 0);
+                            py_rgb2hsv(C0, &h0, &s0, &v0);
+                            py_rgb2hsv(sh, &h1, &s1, &v1);
+                            if (40 <= h0 * 360 && h0 * 360 <= 70 && h1 * 360 - h0 * 360 > 8 && s1 > 0.3) {
+                                green = 1;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        /* palettes: hair -> cream (not a green hair); skin of the other materials; their yellow-orange clothes */
+        for (k = 0; k < cnt; k++) {
+            int c;
+            if (!isMat[k]) continue;
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + palOf[k] + c * 4;
+                double h, s, v;
+                py_rgb2hsv(p, &h, &s, &v);
+                if (hair[k]) {
+                    if (!green && 25 <= h * 360 && h * 360 <= 75 && s > 0.1) py_rgb(55, s < 0.22 ? s : 0.22, v * 1.05 < 1 ? v * 1.05 : 1, p);
+                }
+            }
+        }
+        for (k = 0; k < cnt; k++) {
+            int c;
+            if (!isMat[k] || hair[k]) continue;
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + palOf[k] + c * 4;
+                double h, s, v;
+                py_rgb2hsv(p, &h, &s, &v);
+                if (25 <= h * 360 && h * 360 <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(h * 360 - 13, s * 0.6, v, p);
+            }
+        }
+        for (k = 0; k < cnt; k++) {
+            int c;
+            if (!isMat[k] || hair[k]) continue;
+            for (c = 0; c < 16; c++) {
+                uint8_t *p = out + palOf[k] + c * 4;
+                double h, s, v;
+                py_rgb2hsv(p, &h, &s, &v);
+                if (28 <= h * 360 && h * 360 <= 46 && s > 0.55) py_rgb(h * 360 - 10, s, v, p);
+            }
+        }
+        /* the alternate faces (texture tables of entries 0x0D..0x11): the same skin / eyebrows */
+        {
+            uint32_t ek;
+            for (ek = 4; ek <= 0x11; ek++) {
+                size_t o2, len2, eo2;
+                uint32_t cnt2, q;
+                if (ek == 0xC || !ent(out, n, ek, &o2, &len2) || len2 < 0x60) continue;
+                cnt2 = rd32(out + o2);
+                eo2 = (size_t)rd32(out + o2 + 4) * 4;
+                if (cnt2 < 1 || cnt2 > 32 || eo2 != 0x20 || eo2 + (size_t)cnt2 * 0x40 > len2) continue;
+                for (q = 0; q < cnt2; q++) {
+                    size_t pal = tex_pal16(out, o2, len2, out + o2 + eo2 + q * 0x40, 0);
+                    int c;
+                    if (pal == 0) continue;
+                    for (c = 0; c < 16; c++) {
+                        uint8_t *p = out + pal + c * 4;
+                        double h, s, v, hd;
+                        py_rgb2hsv(p, &h, &s, &v);
+                        hd = h * 360;
+                        if (25 <= hd && hd <= 42 && 0.15 <= s && s <= 0.45 && v > 0.75) py_rgb(hd - 13, s * 0.6, v, p);
+                        else if (43 <= hd && hd <= 75 && s > 0.1 && !green) py_rgb(55, s < 0.22 ? s : 0.22, v * 1.05 < 1 ? v * 1.05 : 1, p);
+                    }
+                }
+            }
+        }
+        /* each ramp from its owner: hair first, then the largest texture (the first one on a tie) */
+        memset(own, 0, sizeof(own));
+        for (k = 0; k < cnt; k++) {
+            const uint8_t *ix;
+            long c16[16], area;
+            int bi = -1, r = rampAt[k];
+            size_t t, tn;
+            if (!isMat[k] || !inUse[k] || r < 0 || !mo.slot[k].ok || (ix = slot_idx(&mo, (int)k)) == NULL) continue;
+            tn = (size_t)mo.slot[k].tw * (size_t)mo.slot[k].th;
+            area = (long)tn;
+            memset(c16, 0, sizeof(c16));
+            for (t = 0; t < tn; t++) c16[ix[t] & 15]++;
+            for (t = 0; t < tn; t++) if (bi < 0 || c16[ix[t] & 15] > c16[bi]) bi = ix[t] & 15;
+            if (!own[r].set || hair[k] > own[r].hair || (hair[k] == own[r].hair && area > own[r].area)) {
+                own[r].set = 1;
+                own[r].hair = hair[k];
+                own[r].area = area;
+                own[r].mat = (int)k;
+                memcpy(own[r].C, out + palOf[k] + bi * 4, 3);
+            }
+        }
+        for (k = 0; k < cnt; k++) {
+            const uint8_t *rec = out + o + eo + k * 0x40;
+            size_t po = (size_t)rd32(rec) * 4, ps = rd32(rec + 8), img, imgN;
+            uint64_t trx;
+            uint8_t S1[3], S2[3], d1[3], d2[3];
+            int e, any = 0, deep;
+            if (!own[k].set || !packet_image(out, o + po, o + po + ps, &trx, &img, &imgN)) continue;
+            for (e = 0; e < 1024; e += 4) any |= out[img + e] | out[img + e + 1] | out[img + e + 2];
+            if (!any) continue; /* an unshaded material stays unshaded */
+            bt4_shadows(own[k].C, own[k].hair, green, S1, S2);
+            for (j = 0; j < 3; j++) {
+                d1[j] = (uint8_t)(own[k].C[j] > S1[j] ? own[k].C[j] - S1[j] : 0);
+                d2[j] = (uint8_t)(own[k].C[j] > S2[j] ? own[k].C[j] - S2[j] : 0);
+            }
+            deep = own[k].hair ? 64 : 48;
+            for (e = 0; e < 256; e++) {
+                uint8_t *p = out + img + (size_t)ramp_pos(e) * 4;
+                const uint8_t *dd = e < deep ? d2 : e < 160 ? d1 : NULL;
+                p[0] = dd ? dd[0] : 0;
+                p[1] = dd ? dd[1] : 0;
+                p[2] = dd ? dd[2] : 0;
+                p[3] = 0x80;
+            }
+            nramps++;
+        }
+    }
+#undef TOPCB
+    for (k = 0; k < cnt; k++) {
+        uint8_t *g = out + o + eo + k * 0x40 + 0x2D;
+        if (isMat[k] && *g) {
+            *g = (uint8_t)(hair[k] ? 28 : 37);
+            nglow++;
+        }
+    }
+    say("  luz lateral BT4: pelo en %d materiales%s; %d rampas nuevas; brillo 28 / 37 en %d materiales\n", nh, green ? " (pelo VERDE: sus sombras verdes)" : "", nramps,
+        nglow);
+    model_free(&mo);
+    return 1;
+}
+
 static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style *st) {
     size_t o, len, eo, i;
     uint32_t cnt;
@@ -2297,6 +2657,9 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             *g = (uint8_t)st->glow;
             glows++;
         }
+    }
+    if (st->lateral && st->shade == 0 && !bt4_look(out, n)) { /* (part skincel13) the BT4-like lateral light recipe */
+        WARN("luz lateral BT4: el modelo no se pudo leer: se deja solo sin la luz frontal\n");
     }
     say("ESTILO: sombra %s, brillo %s, base %+d%%, saturacion %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas, %d mas saturadas, %d caras alternativas (parpadeo / expresion) con los mismos colores\n",
         st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, st->satur, ramps, kept0, keptCel, glows, brights, saturs, altFaces);
