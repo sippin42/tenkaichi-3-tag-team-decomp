@@ -2212,9 +2212,10 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             }
             for (e = 0; e < 256; e++) {
                 int deepEnd = st->shade == 2 ? 32 : 48, litFrom = st->shade == 2 ? 128 : 160;
-                if (rp[r].cel) { /* (owner, Teen Gohan SSJ 'apagado': measured, the Super Saiyan forms are lit with LOW indices: the
-                                    base's 48 / 160 put the whole body in shadow) a forced cel ramp keeps the disc's own lit
-                                    boundary, its deep shadow the lowest 30 % of it */
+                if (rp[r].litFrom < litFrom) { /* (owner, Teen Gohan SSJ 'apagado') never shade more of the light range than the disc
+                                    does: the Super Saiyan forms' disc ramps are lit from index 40..90 (2 or 3 tones), and
+                                    the base forms' 48 / 160 put their whole body in shadow; the base forms (lit from ~208)
+                                    keep 48 / 160. Deep shadow: the lowest 30 % of the disc's shaded range */
                     litFrom = rp[r].litFrom;
                     deepEnd = litFrom * 3 / 10;
                 }
