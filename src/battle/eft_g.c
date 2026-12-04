@@ -1398,18 +1398,129 @@ void EftBound_Init(EftTask *task, s32 *arg) {
 void EftBound_Term(void) {
 }
 
+#ifdef PORT
+/* (part paredes14; the owner, 2026-12-03: "cuando un personaje se acerca a una pared del mapa empieza a verse la pared azul
+   ... se renderiza correctamente para los actores 0 y 1 ... pero los actores 2 y 3 no renderizan la pared al aproximarse")
+   The original makes the wall's tasks of fighters 0 and 1 only (EftBoundMgr_Init: a child list of 2, EftBoundMgr_AddChar(0)
+   and (1)), so the fighters 2..5 of a Tag Team / 3 vs 3 / 1 vs N fight never raised the wall. Their walls are built here,
+   with the same code (EftBound_UpdateAngle / EftBound_BuildWall / EftBound_DrawMeshCulled), in blocks OUTSIDE the game's
+   state (PORT_HOST: not saved, not restored, not in any check): the battle's pools and task lists are as before. A wall is
+   drawing only; each frame the blocks are rebuilt whole from the fighters' positions (so a rollback's re-run leaves them
+   right), and the texture's scroll and pulse are fighter 0's of this frame (its mesh is the game's state), so every patch
+   moves the same as fighter 0's. Fighters 0 and 1 keep their own tasks, untouched. The one write into the game's memory:
+   when only a wall of fighters 2.. shows, it asks the frame's room for the wall's texture (gEftBound->texStepped and the
+   effects' per-frame texture list, EftVram_AddTex), as fighter 0's / 1's does when theirs shows; nothing the fight reads. */
+#include "../../port/src/port_host.h"
+#define EFT_BOUND_PORT_MORE 4 /* fighters 2..5 */
+static EftBoundChar sEftBoundMore[EFT_BOUND_PORT_MORE] PORT_HOST;
+static s32 sEftBoundMoreN PORT_HOST; /* how many of them were built this frame (0 in a fight of 2) */
+static s32 sEftBoundTrace PORT_HOST = -1; /* BT3_TRACE_BOUND=1 (testing): a line when a fighter's wall comes on / goes off */
+static s32 sEftBoundWas[6] PORT_HOST;
+
+static void EftBound_PortTrace(EftBoundChar *w) {
+    extern char *getenv(const char *);
+    extern int printf(const char *, ...);
+    s32 on;
+    if (sEftBoundTrace < 0) {
+        sEftBoundTrace = getenv("BT3_TRACE_BOUND") != NULL;
+    }
+    if (!sEftBoundTrace || w->objId < 0 || w->objId > 5) {
+        return;
+    }
+    on = w->wall.active != 0;
+    if (on != sEftBoundWas[w->objId]) {
+        sEftBoundWas[w->objId] = on;
+        printf("bt3: bound: fighter %d: the wall %s (%d tenths from it)%c", (int)w->objId, on ? "shows" : "goes", (int)(w->wall.dist * 10.0f), 10);
+    }
+}
+
+/* After fighter 0's wall (EftBound_Update): the walls of fighters 2.. of this fight. s / t / ph: fighter 0's scroll and
+   pulse before this frame's step (BuildWall steps them as it does fighter 0's). Returns 1 when one of them shows. */
+static s32 EftBound_PortUpdateMore(f32 s, f32 t, f32 ph) {
+    EftBoundParam *param = gEftBound->param;
+    s32 n = BtlScene_GetCharCount() - 2, i, on = 0;
+
+    if (n < 0) {
+        n = 0;
+    } else if (n > EFT_BOUND_PORT_MORE) {
+        n = EFT_BOUND_PORT_MORE;
+    }
+    sEftBoundMoreN = n;
+    for (i = 0; i < n; i++) {
+        EftBoundChar *w = &sEftBoundMore[i];
+        s32 obj = i + 2;
+        f32 h;
+        /* EftBound_Init's values, each frame (a block outside the state must not keep anything a rollback or a load would
+           have changed) */
+        w->objId = obj;
+        w->scale = BtlCharApi_GetHeight(obj) / 19.35f;
+        if (w->scale < 0.7f) {
+            w->scale = 0.7f;
+        }
+        w->charRadius = BtlCharApi_GetRadius(obj);
+        w->radius = BtlStage_GetInnerRadius() + param->radiusAdd;
+        w->unk8 = param->unk10 - BtlStage_GetTop();
+        h = BtlStage_GetBottom();
+        w->unkC = h - w->unk8;
+        w->wall.scrollS = s;
+        w->wall.scrollT = t;
+        w->wall.phase = ph;
+        w->unk850.active = 0;
+        EftBound_UpdateAngle(w, w);
+        EftBound_BuildWall(w, w);
+        EftBound_PortTrace(w);
+        on |= w->wall.active != 0;
+    }
+    return on;
+}
+
+/* Before fighter 0's wall is drawn (EftBound_Draw): the walls of fighters 2.., each with EftBound_Draw's own tests. */
+static void EftBound_PortDrawMore(void) {
+    s32 i;
+
+    if (!EftStage_IsDrawOn() || gEftBound->enabled != 1) {
+        return;
+    }
+    for (i = 0; i < sEftBoundMoreN; i++) {
+        EftBoundChar *w = &sEftBoundMore[i];
+        if (w->wall.active == 0 || BtlCharApi_IsHidden(w->objId)) {
+            continue;
+        }
+        if (BtlCharApi_IsLockedOn(w->objId) &&
+            (BtlCharApi_IsRushConnected(w->objId) || BtlCharApi_IsRushConnected(BtlCharApi_GetOpponentObjId(w->objId)))) {
+            continue;
+        }
+        EftBound_DrawMeshCulled(&w->wall);
+    }
+}
+#endif
+
 /* Per-fighter update callback: rebuilds the wall mesh; the first fighter with a visible mesh advances the
    shared textures for this frame. */
 void EftBound_Update(EftTask *task) {
     EftBoundChar *work = task->work;
     EftTexSet *tex;
     s32 i;
+#ifdef PORT
+    f32 s0 = work->wall.scrollS, t0 = work->wall.scrollT, p0 = work->wall.phase;
+    s32 more = 0;
+#endif
 
     EftBound_UpdateAngle(work, work);
     EftBound_BuildWall(work, work);
+#ifdef PORT
+    EftBound_PortTrace(work);
+    if (work->objId == 0) {
+        more = EftBound_PortUpdateMore(s0, t0, p0); /* (part paredes14) */
+    }
+#endif
     if (gEftBound->texStepped == 0) {
         tex = &gEftBound->tex;
+#ifdef PORT
+        if (work->wall.active != 0 || work->unk850.active != 0 || more) { /* (part paredes14: or a wall of fighters 2..) */
+#else
         if (work->wall.active != 0 || work->unk850.active != 0) {
+#endif
             for (i = 0; i < tex->count; i++) {
                 tex->entry[i].tex0 = EftVram_AddTex(&tex->entry[i], 1, 0);
             }
@@ -1434,6 +1545,11 @@ void EftBound_Reset(void) {
 void EftBound_Draw(EftTask *task) {
     EftBoundChar *work = task->work;
 
+#ifdef PORT
+    if (work->objId == 0) {
+        EftBound_PortDrawMore(); /* (part paredes14) the walls of fighters 2.. */
+    }
+#endif
     if (!EftStage_IsDrawOn()) {
         return;
     }
