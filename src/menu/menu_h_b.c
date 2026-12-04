@@ -1877,6 +1877,7 @@ static void V4_Present(void) {
    BT3_VIEW4_SHOTAT=pct (shop pictures): one picture (gPortShotRequest, into BT3_SHOT_DIR) when MY motion reaches pct %
    of its length; nothing else is written, so the game runs at its normal speed. */
 static s32 sV4Facing V4_HOST, sV4ShotAt V4_HOST;
+static f32 sV4Orbit V4_HOST; /* (BT3_VIEW4_ORBIT, see V4_Camera) */
 static void V4_FacingLog(void) {
     static const u16 kNodes[] = { 0x00, 0x01, 0x02, 0x03, 0x2F, 0x30 };
     extern unsigned gGsFrame;
@@ -1900,6 +1901,15 @@ static void V4_FacingLog(void) {
             gPortShotRequest = 1;
             printf("bt3: view4: shot at %d%% of the motion: frame %d of %d (picture %u)\n", (int)sV4ShotAt,
                    (int)(sV4.frame - s->tauntF0), (int)len, gGsFrame);
+            {   /* the stage's light (BtlStage_GetLightVecB: what BtlObj_UpdateAll gives the models) and the camera's side
+                   (BT3_VIEW4_ORBIT), both as directions on the floor in degrees from +z (atan2(x, z)) */
+                extern void BtlStage_GetLightVecB(void *dir);
+                f32 l[4] __attribute__((aligned(16)));
+                BtlStage_GetLightVecB(l);
+                printf("bt3: view4: light dir x1000 %d %d %d: on the floor %d deg; camera side %d deg\n", (int)(l[0] * 1000.0f),
+                       (int)(l[1] * 1000.0f), (int)(l[2] * 1000.0f), (int)(atan2f(l[0], l[2]) * 57.29578f),
+                       (int)(sV4Orbit * 57.29578f));
+            }
         }
     }
     if (!sV4Facing) {
@@ -1943,6 +1953,10 @@ static void V4_Unshift(void) {
    default exactly at the layout's point (0, camY of the layout, 0). The orbit camera's eye = target - dist x (cos p sin
    yaw, -sin p, cos p cos yaw) with yaw pi: a camera above its point has a negative p. */
 static f32 sV4CamTY V4_HOST, sV4CamPitch V4_HOST, sV4CamDist V4_HOST;
+/* (part skincel13, testing) BT3_VIEW4_ORBIT=deg: the camera orbited about the vertical through the four's middle AND my
+   model turned by as much (BT3_VIEW4_YAW + this), so it faces the camera with the same framing while the stage (and its
+   light, which stays the stage's) is seen from another side: the shop pictures choose where the light comes from
+   (sV4Orbit, declared with sV4Facing). */
 
 /* (part 207) The stage drawn lowered / turned / moved (kV4MapPlace down / yaw / dx / dz) without moving it: for its
    drawing the orbit camera looks from where it would be if the stage stood still and the world moved the other way
@@ -1963,10 +1977,10 @@ static s32 V4_StageCam(s32 on) {
         vy = sV4CamTY - pl->down / 100.0f; /* (lowered = +y: the game's y grows downwards) */
         vz = 0.0f - pl->dz / 100.0f;
         OrbitCam_SetTarget(vx * c - vz * sn, vy, vx * sn + vz * c);
-        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f - th, 0.0f);
+        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f - th + sV4Orbit, 0.0f);
     } else {
         OrbitCam_SetTarget(0.0f, sV4CamTY, 0.0f);
-        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f, 0.0f);
+        OrbitCam_SetAngles(sV4CamPitch, 3.14159265f + sV4Orbit, 0.0f);
     }
     OrbitCam_SetDist(sV4CamDist);
     OrbitCam_Update(0);
@@ -1999,7 +2013,7 @@ static void V4_Camera(void) {
     OrbitCam_Reset();
     OrbitCam_SetFloorClamp(0);
     OrbitCam_SetTarget(0.0f, tY, 0.0f);
-    OrbitCam_SetAngles(-down, 3.14159265f, 0.0f);
+    OrbitCam_SetAngles(-down, 3.14159265f + sV4Orbit, 0.0f);
     OrbitCam_SetPitchLimit(1.5f);
     OrbitCam_SetDistRange(1.0f, 1000.0f);
     OrbitCam_SetDist(floorDist / c);
@@ -2658,7 +2672,8 @@ static void V4_Begin(s32 cycle) {
     }
     sV4.lst = 0;
     sV4.lrr = 0;
-    sV4.yaw = V4_Env("BT3_VIEW4_YAW", 0) * 3.14159265f / 180.0f; /* (testing: the turn the right stick gives, in degrees) */
+    sV4Orbit = V4_Env("BT3_VIEW4_ORBIT", 0) * 3.14159265f / 180.0f;
+    sV4.yaw = (V4_Env("BT3_VIEW4_YAW", 0) + V4_Env("BT3_VIEW4_ORBIT", 0)) * 3.14159265f / 180.0f; /* (testing: the turn the right stick gives, in degrees) */
     sV4.cur = 0;
     sV4.frame = 0;
     sV4.leave = 0;

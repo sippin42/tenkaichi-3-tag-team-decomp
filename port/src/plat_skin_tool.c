@@ -1961,7 +1961,7 @@ static int ramp_pos(int e) { return (e & 0xE7) | ((e & 8) << 1) | ((e & 16) >> 1
 static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style *st) {
     size_t o, len, eo, i;
     uint32_t cnt;
-    int ramps = 0, kept0 = 0, keptCel = 0, glows = 0, brights = 0, saturs = 0, r, k;
+    int ramps = 0, kept0 = 0, keptCel = 0, glows = 0, brights = 0, saturs = 0, altFaces = 0, r, k;
     struct {
         int ok;
         size_t img, rec;
@@ -2122,6 +2122,53 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             saturs++;
         }
     }
+    /* (part skincel13, the owner's Golden Kid Buu "his face flickers back to its colour") the OTHER texture tables of
+       entries 4..0x11 (0x0D, 0x0E, 0x0F: the alternate faces the game swaps in for a blink / an expression, drawn with
+       the face's ramp): their 16-colour palettes get the same brighter / more saturated colours, so the face does not
+       change colour when it changes expression */
+    if (st->bright > 0 || st->satur > 0) {
+        int ek;
+        for (ek = 4; ek <= 0x11; ek++) {
+            size_t o2, len2, eo2;
+            uint32_t cnt2, q;
+            if (ek == 0xC || !ent(out, n, ek, &o2, &len2) || len2 < 0x60) {
+                continue;
+            }
+            cnt2 = rd32(out + o2);
+            eo2 = (size_t)rd32(out + o2 + 4) * 4;
+            if (cnt2 < 1 || cnt2 > 32 || eo2 != 0x20 || eo2 + (size_t)cnt2 * 0x40 > len2) {
+                continue;
+            }
+            for (q = 0; q < cnt2; q++) {
+                const uint8_t *rec = out + o2 + eo2 + q * 0x40;
+                size_t cpo = (size_t)rd32(rec + 4) * 4, cps = rd32(rec + 12), img, imgN;
+                uint64_t trx;
+                int c;
+                if (cpo == 0 || cpo + cps > len2 || !packet_image(out, o2 + cpo, o2 + cpo + cps, &trx, &img, &imgN) || imgN != 64) {
+                    continue;
+                }
+                for (c = 0; c < 16; c++) {
+                    uint8_t *p = out + img + c * 4;
+                    int j;
+                    if (st->bright > 0) {
+                        for (j = 0; j < 3; j++) {
+                            int v = (int)(p[j] * (1.0 + st->bright / 100.0) + 0.5);
+                            p[j] = (uint8_t)(v > 255 ? 255 : v);
+                        }
+                    }
+                    if (st->satur > 0) {
+                        double h, s, v;
+                        rgb2hsv(p, &h, &s, &v);
+                        if (s >= 0.08 && v >= 0.12) {
+                            s *= 1.0 + st->satur / 100.0;
+                            hsv2rgb(h, s > 1 ? 1 : s, v, p);
+                        }
+                    }
+                }
+                altFaces++;
+            }
+        }
+    }
     /* the ramps */
     if (st->shade > 0) {
         for (r = 0; r < nr; r++) {
@@ -2218,8 +2265,8 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             glows++;
         }
     }
-    say("ESTILO: sombra %s, brillo %s, base %+d%%, saturacion %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas, %d mas saturadas\n",
-        st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, st->satur, ramps, kept0, keptCel, glows, brights, saturs);
+    say("ESTILO: sombra %s, brillo %s, base %+d%%, saturacion %+d%%: %d rampas nuevas, %d sin sombra en el disco (igual), %d ya cel (igual), brillo en %d materiales, %d paletas aclaradas, %d mas saturadas, %d caras alternativas (parpadeo / expresion) con los mismos colores\n",
+        st->shade == 2 ? "cel_dueno" : st->shade == 1 ? "cel" : "disco", st->glow < 0 ? "no" : "si", st->bright, st->satur, ramps, kept0, keptCel, glows, brights, saturs, altFaces);
     model_free(&mo);
     return 1;
 }
