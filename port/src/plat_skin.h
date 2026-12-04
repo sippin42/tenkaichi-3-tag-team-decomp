@@ -63,7 +63,7 @@ int Port_Skin_ObjectOwner(void);
 
 /* (part S1b) For the skin tool (plat_skin_tool.c): the same check on bytes in memory (NULL = accepted, `note` says what
    differs), and the map of the game's file: per byte one of PORT_SKIN_A_* (what a skin may change there). */
-enum { PORT_SKIN_A_NO, PORT_SKIN_A_TEXTURE, PORT_SKIN_A_TEX0, PORT_SKIN_A_UV, PORT_SKIN_A_FACE };
+enum { PORT_SKIN_A_NO, PORT_SKIN_A_TEXTURE, PORT_SKIN_A_TEX0, PORT_SKIN_A_UV, PORT_SKIN_A_FACE, PORT_SKIN_A_LIGHT /* bit 0 only */ };
 const char *Port_Skin_CheckBytes(const void *base, size_t baseSize, const void *skin, size_t skinSize, char *note, size_t noteSize);
 const char *Port_Skin_DrawnMask(const void *base, size_t baseSize, unsigned char *mask, char *why, size_t whySize);
 int Port_Skin_Tool(void); /* BT3_SKIN_NORMALIZE=<input>: the skin tool instead of the game (plat_mem.c) */

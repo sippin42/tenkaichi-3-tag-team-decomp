@@ -1304,6 +1304,13 @@ static int from_pak(const uint8_t *d, size_t dn, const uint8_t *s, size_t sn, ui
                 if (a == b) {
                     continue;
                 }
+                if (k == 3 && kind == PORT_SKIN_A_LIGHT) { /* (part skincel13) the frontal light flag: only its bit 0 */
+                    out[o + i] = (uint8_t)((a & ~1u) | (b & 1u));
+                    if ((a ^ b) & ~1u) {
+                        hdr++;
+                    }
+                    continue;
+                }
                 if (k == 3) {
                     if (i < 0x70 && kind == PORT_SKIN_A_NO) {
                         if (i >= 0x4D) {
@@ -1354,6 +1361,9 @@ static int from_pak(const uint8_t *d, size_t dn, const uint8_t *s, size_t sn, ui
     say("SE CONSERVO de la skin:\n");
     say("  texturas: %d palabras de 32 bits cambiadas; palabras de textura (TEX0) de las tiras: %d; coordenadas UV: %d; textura de los ojos: %s\n", texT, tex0,
         uv, face ? "cambiada" : "igual");
+    if ((out[o + 0x0F] ^ d[o + 0x0F]) & 1) { /* (part skincel13) */
+        say("  luz del modelo: %s (byte 0x0F de la malla, bit 0)\n", (out[o + 0x0F] & 1) ? "frontal" : "lateral");
+    }
     say("SE DESCARTO (se usa lo del disco):\n");
     say("  cajas / cabezas de nodo de la malla: %u bytes distintos%s\n", (unsigned)heads, heads ? " (no cambian como se ve)" : "");
     say("  cabecera de la malla (fuera del byte de los ojos): %u bytes distintos\n", (unsigned)hdr);
@@ -1879,6 +1889,7 @@ typedef struct Style {
     int bright;  /* 0..10: % added to the value of the base colours */
     int satur;   /* 0..50: % added to the saturation of the base colours (the owner's "B+": closer to BT4's colours) */
     int forceCel;
+    int lateral; /* (part skincel13) BT3_SKIN_LUZ=lateral: the model's frontal light flag cleared (BT4's soft Super Saiyans) */
 } Style;
 
 static void rgb2hsv(const uint8_t c[3], double *h, double *s, double *v) {
@@ -1975,8 +1986,21 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
     long votes[SLOTS_MAX][SLOTS_MAX];
     Model mo;
 
-    if (st->shade == 0 && st->glow < 0 && st->bright == 0 && st->satur == 0) {
+    if (st->shade == 0 && st->glow < 0 && st->bright == 0 && st->satur == 0 && !st->lateral) {
         return 1;
+    }
+    if (st->lateral) { /* (part skincel13) the body mesh header's byte 0x0F bit 0 = the model flag 0x1000000: lit from the
+                          camera (ObjDraw_SetLight). BT4 Beta-8 cleared it on its soft Super Saiyans; plat_skin.c lets a skin
+                          change that one bit */
+        size_t bo, bl;
+        if (ent(out, n, 3, &bo, &bl) && bl > 0x10) {
+            if (out[bo + 0x0F] & 1) {
+                out[bo + 0x0F] &= (uint8_t)~1u;
+                say("  luz lateral: la marca de luz frontal del modelo (byte 0x0F de la malla) quitada\n");
+            } else {
+                say("  luz lateral: el modelo no tiene luz frontal (nada que cambiar)\n");
+            }
+        }
     }
     if (!ent(out, n, 0xC, &o, &len) || len < 16) {
         return 0;
@@ -2183,7 +2207,7 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
                 kept0++;
                 continue;
             }
-            if (rp[r].cel && !st->forceCel) {
+            if (rp[r].cel && !st->forceCel && !st->lateral) {
                 keptCel++;
                 say("  rampa %d: ya es de estilo cel en el disco (forma Super Saiyan o similar): se deja como esta\n", r);
                 continue;
@@ -2212,7 +2236,7 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             }
             for (e = 0; e < 256; e++) {
                 int deepEnd = st->shade == 2 ? 32 : 48, litFrom = st->shade == 2 ? 128 : 160;
-                if (rp[r].litFrom < litFrom) { /* (owner, Teen Gohan SSJ 'apagado') never shade more of the light range than the disc
+                if (rp[r].litFrom < litFrom && !st->lateral) { /* (with the lateral light: the base's bands, lit as a base form) */ /* (owner, Teen Gohan SSJ 'apagado') never shade more of the light range than the disc
                                     does: the Super Saiyan forms' disc ramps are lit from index 40..90 (2 or 3 tones), and
                                     the base forms' 48 / 160 put their whole body in shadow; the base forms (lit from ~208)
                                     keep 48 / 160. Deep shadow: the lowest 30 % of the disc's shaded range */
@@ -2267,7 +2291,7 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
         for (k = 0; k < mo.nslot; k++) {
             uint8_t *g = out + o + eo + (size_t)k * 0x40 + 0x2D;
             int rr = slotRamp[k];
-            if (rr < 0 || !mo.slot[k].ok || rp[rr].zero || (rp[rr].cel && !st->forceCel) || disc[o + eo + (size_t)k * 0x40 + 0x2D] != 0) {
+            if (rr < 0 || !mo.slot[k].ok || rp[rr].zero || (rp[rr].cel && !st->forceCel && !st->lateral) || disc[o + eo + (size_t)k * 0x40 + 0x2D] != 0) {
                 continue;
             }
             *g = (uint8_t)st->glow;
@@ -2336,6 +2360,17 @@ static int style_read(J *mapj, Style *st) {
     }
     if (st->satur < 0 || st->satur > 50) {
         return fail("saturacion %d%% fuera de rango (0..50)", st->satur);
+    }
+    {   /* (part skincel13) BT3_SKIN_LUZ=frontal (default: as the disc) | lateral; "luz" in the map */
+        const char *lz = jtxt(jget(es, "luz"));
+        if ((e = getenv("BT3_SKIN_LUZ")) != NULL && e[0]) {
+            lz = e;
+        }
+        if (lz != NULL && strcmp(lz, "lateral") == 0) {
+            st->lateral = 1;
+        } else if (lz != NULL && strcmp(lz, "frontal") != 0) {
+            return fail("luz desconocida '%s' (frontal o lateral)", lz);
+        }
     }
     st->forceCel = jint(jget(es, "ssj"), 0) != 0;
     if ((e = getenv("BT3_SKIN_STYLE_SSJ")) != NULL && e[0]) {

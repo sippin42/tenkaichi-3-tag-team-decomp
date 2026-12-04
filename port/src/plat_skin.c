@@ -13,7 +13,9 @@
  *     vertex block the s and t of each vertex (its 3rd quadword, whose 3rd word is 1.0). Positions, bone weights,
  *     normals, GIF tags, VIF codes and DMA tags must be the original's;
  *   - byte 0x4C of the body mesh's header (the texture the eye textures take their alpha from; it must have a palette
- *     of 16 colours).
+ *     of 16 colours);
+ *   - (part skincel13) bit 0 of byte 0x0F of the body mesh's header, the model flag 0x1000000 (lit from the camera,
+ *     ObjDraw_SetLight: drawing only; BT4 Beta-8 cleared it on its soft Super Saiyans). The byte's other bits may not change.
  * A changed word may not be one of the two words the binder looks for (MdlTex_RebaseChain: 0x6C058000, 0x70000000).
  * Anything else that differs (geometry, a node box, the skeleton, the body volumes, parameters, technique names,
  * texts, lip tracks, another size, another character's file, a cut file) refuses the WHOLE skin, with the first place
@@ -34,7 +36,7 @@
 #include "plat_skin.h"
 
 enum { MODEL_MAX = 0xCE000 /* BTL_RES_MODEL_SIZE */, MESH_FIRST = 4, MESH_LAST = 0x11, TEX_ENTRY = 0xC, BODY = 3, SEG_MAX = 64 };
-enum { A_NO, A_TEXTURE, A_TEX0, A_UV, A_FACE }; /* what a byte of the model is to the check: may it change, and as what */
+enum { A_NO, A_TEXTURE, A_TEX0, A_UV, A_FACE, A_LIGHT }; /* what a byte of the model is to the check: may it change, and as what */
 #define VIF_TEX 0x6C058000u /* MdlTex_RebaseChain's marks (src/sys/gfxm_e_c.c) */
 #define VIF_END 0x70000000u
 #define FILE_CHARA 0x590    /* BTL_FILE_CHARA */
@@ -415,6 +417,7 @@ static const char *drawn_mask(const Buf *base, uint8_t *allow, char *why, size_t
             return "the game's body mesh (entry 3) is not a model";
         }
         allow[o + 0x4C] = A_FACE;
+        allow[o + 0x0F] = A_LIGHT; /* (part skincel13) only its bit 0: the model flag 0x1000000, lit from the camera (ObjDraw_SetLight) */
         rb = rd32(eb + 0x6C);
         for (r = 0; r < 4096 && !last; r++) {
             int32_t next;
@@ -469,7 +472,7 @@ static const char *skin_check(const Buf *base, const Buf *skin, char *note, size
     size_t o, len, so, sl, i, tex = 0, uv = 0, diff = 0, texEntries = 0;
     uint32_t k;
     const char *bad = NULL;
-    int face = -1;
+    int face = -1, light = 0;
 
     if (base->n < 0x80 || base->n > MODEL_MAX) {
         return "the game's model file has an unexpected size";
@@ -523,7 +526,12 @@ static const char *skin_check(const Buf *base, const Buf *skin, char *note, size
     /* every byte outside the drawn ones must be the original's */
     for (i = 0; i < base->n; i++) {
         if (base->d[i] != skin->d[i]) {
-            if (allow[i] == A_NO) {
+            if (allow[i] == A_LIGHT && ((base->d[i] ^ skin->d[i]) & ~1u) == 0) { /* (part skincel13) the frontal light flag only */
+                light = 1;
+                diff++;
+                continue;
+            }
+            if (allow[i] == A_NO || allow[i] == A_LIGHT) {
                 char w[200];
                 where(base, i, w, sizeof(w));
                 snprintf(why, sizeof(why), "it changes %s; only textures, texture words and UVs may change", w);
@@ -566,8 +574,9 @@ static const char *skin_check(const Buf *base, const Buf *skin, char *note, size
         }
     }
     entry(base, BODY, &so, &sl);
-    snprintf(note, noteSize, "%u bytes differ: %u texture entr%s, %u TEX0 words, %u s / t words%s", (unsigned)diff, (unsigned)texEntries,
-             texEntries == 1 ? "y" : "ies", (unsigned)tex, (unsigned)uv, face >= 0 && sl != 0 && base->d[so + 0x4C] != (uint8_t)face ? ", the eyes' alpha texture" : "");
+    snprintf(note, noteSize, "%u bytes differ: %u texture entr%s, %u TEX0 words, %u s / t words%s%s", (unsigned)diff, (unsigned)texEntries,
+             texEntries == 1 ? "y" : "ies", (unsigned)tex, (unsigned)uv, face >= 0 && sl != 0 && base->d[so + 0x4C] != (uint8_t)face ? ", the eyes' alpha texture" : "",
+             light ? ", the frontal light flag" : "");
 out:
     free(allow);
     return bad;
