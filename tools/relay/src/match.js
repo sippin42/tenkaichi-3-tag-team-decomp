@@ -238,7 +238,8 @@ export class Match {
                 mm: {
                     ref: b.ref, mode: b.mode, nm: b.nm === "off" ? "off" : "on", rules: b.rules && typeof b.rules === "object" ? b.rules : {},
                     teams: [0, 0, 1, 1], slots: b.slots.map((x) => ({ accountId: x.accountId, nick: typeof x.nick === "string" ? x.nick.slice(0, 32) : null, guest: x.guest === true, passHash: x.passHash, used: false, hubAcc: typeof x.hubAcc === "string" ? x.hubAcc.slice(0, 32) : null,
-                        streak: x.streak && Number.isInteger(x.streak.n) && Number.isInteger(x.streak.m) ? { n: Math.max(0, x.streak.n), m: Math.max(100, Math.min(x.streak.m, 1000)) } : null })), // (part rachajuego13)
+                        streak: x.streak && Number.isInteger(x.streak.n) && Number.isInteger(x.streak.m) ? { n: Math.max(0, x.streak.n), m: Math.max(100, Math.min(x.streak.m, 1000)) } : null,
+                        rank: typeof x.rank === "string" && /^[ZSABCD]$/.test(x.rank) ? x.rank : null })), // (part rachajuego13; part puntos15: rank)
                     capMs: Number.isFinite(b.capMs) ? b.capMs : null, marginMs: Number.isFinite(b.marginMs) ? b.marginMs : 20,
                     // (W1d) the fight cap is ranked only (points: the first + 2 rematches); quick has unlimited rematches (null = no cap)
                     maxFights: b.mode === "ranked" ? (isInt(b.maxFights, 1, 10) ? b.maxFights : 3) : null, selectMaxMs: (isInt(b.selectMaxS, 60, 900) ? b.selectMaxS : 240) * 1000,
@@ -1223,6 +1224,7 @@ export class Match {
         // session; before, every session of 4 began from the same boot state and drew the same "Random" map / character)
         if (Number.isSafeInteger(s.seed)) out.seed = s.seed;
         if (s.players[me]?.caps?.includes(CAPS.STREAK)) out.streak = this.streakList(); // (part rachajuego13) the 4 win streaks, for the select
+        if (s.mm?.mode === "ranked" && s.players[me]?.caps?.includes(CAPS.STREAK)) out.ranks = s.mm.slots.map((x) => x?.rank ?? null); // (part puntos15) the 4 rank letters under the select's names (ranked only; an older game ignores it)
         if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0, ...(this.feedQuietCap(me) ? { live: this.feedLiveNow(t === "start") } : {}) }; // (part espect12) this copy sends the spectators' feed (part rachajuego13: live / quiet)
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;

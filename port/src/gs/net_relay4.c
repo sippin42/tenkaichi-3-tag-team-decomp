@@ -882,6 +882,7 @@ static struct {
     int mmOn, mmRanked;
     int mmRule[7]; /* newMechanics, revive, fusion, fusionSec, fusionBuffs, twoVsOneBuffs, timeSec; -1 = not in the message */
     char pnick[4][48];
+    char rankL[4]; /* (part puntos15) start.ranks: each meeting-point slot's rank letter (0 none), ranked rooms only */
     int streakN[4], streakM[4]; /* (part rachajuego13) start.streak / "streak": each meeting-point slot's ranked win streak and its
                                    multiplier in hundredths (0 = not known; 100 = no fire) */
     Cands pc[4];
@@ -1781,6 +1782,16 @@ static void on_message(const char *s, int n) {
         memset(R.streakN, 0, sizeof(R.streakN)); /* (part rachajuego13) */
         memset(R.streakM, 0, sizeof(R.streakM));
         parse_streak(s, t, j_get(s, t, 0, "streak"), "at the start", 0);
+        {   /* (part puntos15) start.ranks: the 4 rank letters ("Z".."D" or null), for the select (an older Worker: none) */
+            int ra = j_get(s, t, 0, "ranks"), k;
+            for (k = 0; k < 4; k++) {
+                char l[4] = "";
+                R.rankL[k] = 0;
+                if (j_len(t, ra) == 4 && j_str(s, t, j_at(t, ra, k), l, sizeof(l)) && l[0] != 0 && l[1] == 0 && strchr("ZSABCD", l[0]) != NULL) {
+                    R.rankL[k] = l[0];
+                }
+            }
+        }
         R.turnOnly = j_bool(s, t, j_get(s, t, 0, "turnOnly")); /* (part turn4) */
         {   /* (part espect12) the meeting point chose this copy to send the spectators' feed (BT3_FEED=0: never, testing) */
             const char *fe = getenv("BT3_FEED");
@@ -3893,6 +3904,22 @@ int Relay4_StreakOfFighter(int f, int *n) {
     return mult;
 }
 
+/* (part puntos15; the owner: the rank icon under each name in the select, Ranked only, no points) The rank letter of the
+   player in the game's slot f: 'Z' 'S' 'A' 'B' 'C' 'D', or 0 (not a ranked room, a CPU / guest, not ranked yet, an older
+   Worker). Drawing only. */
+int Relay4_RankOfFighter(int f) {
+    int m = Relay4_CosmSlotOfFighter(f), l = 0;
+    if (m < 0 || m > 3 || R.m == NULL) {
+        return 0;
+    }
+    r_lock();
+    if (R.mmOn && R.mmRanked) {
+        l = R.rankL[m];
+    }
+    r_unlock();
+    return l;
+}
+
 int Relay4_CosmSlotOfFighter(int f) {
     return (__atomic_load_n(&sOn, __ATOMIC_ACQUIRE) || __atomic_load_n(&sSpecOn, __ATOMIC_ACQUIRE)) && f >= 0 && f < 4 ? sInv[f] : -1; /* (part espect12b: a spectator's too) */
 }
@@ -4417,6 +4444,10 @@ static void at_exit_core(unsigned blank) {
         SDL_Delay(10);
     }
     turn_end(); /* (part turn4) the session's TURN bytes logged, the reservation given up */
+    {   /* (part puntos15) the set is over: the online menu takes its points now (gs/net_points.c) */
+        extern void Port_Points_SetOver(void);
+        Port_Points_SetOver();
+    }
 }
 
 /* ================================================================================================================
@@ -5309,6 +5340,10 @@ void Relay4_MenuSessionEnd(unsigned blank) {
         r_lock();
         R.stop = 1;
         r_unlock();
+        {   /* (part puntos15) no session after all: the set (if any) is over */
+            extern void Port_Points_SetOver(void);
+            Port_Points_SetOver();
+        }
     }
     if (R.thread != NULL) {
         SDL_DetachThread(R.thread);

@@ -14,6 +14,8 @@ static SDL_SpinLock sLock;
 static struct {
     /* the set (the relay's thread writes them) */
     int set;            /* sets begun (0 none yet) */
+    int over;           /* the set's session ended (the online menu takes it only then: it keeps drawing while the
+                           session starts) */
     int fromOk, from;   /* the points before the set: the menu's last number, then the first message's own */
     char fromRank;
     int fromMsg;        /* from came from a message (exact) */
@@ -30,6 +32,7 @@ static struct {
 void Port_Points_SetStart(void) {
     SDL_LockSpinlock(&sLock);
     P.set++;
+    P.over = 0;
     P.fromOk = P.menuOk;
     P.from = P.menuPoints;
     P.fromRank = P.menuRank;
@@ -70,6 +73,12 @@ void Port_Points_Took(int n, int applied, int delta, int after, int preview, int
     } else {
         fprintf(stderr, "bt3: points: fight %d gives no points (%s)\n", n, reason != NULL && reason[0] ? reason : "-");
     }
+}
+
+void Port_Points_SetOver(void) {
+    SDL_LockSpinlock(&sLock);
+    P.over = 1;
+    SDL_UnlockSpinlock(&sLock);
 }
 
 void Port_Points_Expect(int n) {
@@ -135,15 +144,15 @@ static void anim_to(Uint64 now, int value, int target, Uint64 delay) {
 
 void Port_Points_Shown(int *points, char *rank) {
     Uint64 now = SDL_GetTicks();
-    int set, fromOk, from, toOk, to, preview, pvBefore, missing, running = 0, value, gen = Port_OnlineProfile_Gen();
+    int set, over, fromOk, from, toOk, to, preview, pvBefore, missing, running = 0, value, gen = Port_OnlineProfile_Gen();
     char fromRank, profRank = *rank;
     int prof = *points;
 
     SDL_LockSpinlock(&sLock);
-    set = P.set, fromOk = P.fromOk, from = P.from, toOk = P.toOk, to = P.to, preview = P.preview, fromRank = P.fromRank;
+    set = P.set, over = P.over, fromOk = P.fromOk, from = P.from, toOk = P.toOk, to = P.to, preview = P.preview, fromRank = P.fromRank;
     pvBefore = P.pvBefore, missing = P.expectN > P.msgN;
     SDL_UnlockSpinlock(&sLock);
-    if (set != M.took) { /* back in the menu after a set: take it once */
+    if (set != M.took && over) { /* back in the menu after a set: take it once */
         M.took = set;
         /* nothing to show: the points before the set are not known, or no fight of it has points (all annulled, none
            played) and none is coming */

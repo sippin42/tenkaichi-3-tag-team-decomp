@@ -17,6 +17,8 @@ void Port_Points_SetStart(void);
 /* (the relay's thread) a "points" message: fight n; applied 0 = the fight gives no points (reason); preview 1 = the
    surrender's preview (before = the points before it). */
 void Port_Points_Took(int n, int applied, int delta, int after, int preview, int before, const char *reason);
+/* (the session's end, gs/net_relay4.c at_exit_core) the set's session is over: the online menu may take it. */
+void Port_Points_SetOver(void);
 /* (the relay's thread) fight n's points are coming: it closed with a result at the meeting point, or this copy left it. */
 void Port_Points_Expect(int n);
 /* (the end menu) this set's last fight with points: 0 = none yet; else *n its number, *applied, *delta, *after. */

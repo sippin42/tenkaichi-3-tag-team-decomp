@@ -753,6 +753,17 @@ void Ps_RanksFree(void) {
     sPsRankRes = NULL;
 }
 
+/* (part puntos15) Rank `rank` (PS_RANK_*) as the high resolution picture, centred on (cx, cy) of the SCREEN (512 x 448,
+   no page), w x h units: the character select's names (menu_e_b.c TeamSel_PortRank), which are placed on the screen. */
+void Ps_RankScreen(s32 rank, f32 cx, f32 cy, f32 w, f32 h, s32 alpha) {
+    static const f32 kU[PS_RANK_COUNT] = { 0.0f, 1.0f / 6.0f, 2.0f / 6.0f, 3.0f / 6.0f, 4.0f / 6.0f, 5.0f / 6.0f };
+    if (rank < 0 || rank >= PS_RANK_COUNT) {
+        return;
+    }
+    Ps_SpriteScreen(TBO_RANKS_HD, cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f, kU[rank], 0.0f, kU[rank] + 1.0f / (f32)PS_RANK_COUNT, 1.0f,
+                    PS_PLAIN, alpha);
+}
+
 /* Rank `rank` (PS_RANK_*) centred on (cx, cy) of the page, `h` units tall and as wide (the game's grade cells are
    square in its 512 x 448 units, as it shows them); up to 40 units tall the 32-pixel letters are used, as the game's
    lists do. The disc's letters need Ps_RanksLoad first (without it only S and D are drawn). */

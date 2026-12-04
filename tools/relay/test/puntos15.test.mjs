@@ -165,3 +165,31 @@ test("puntos15 surrender: an older backend (404), no answer, a plain leave (why 
     await h.rmsg(mws[3], { t: "leave", frame: 500, why: 3 });
     assert.equal(h.be.previews.length, 0, "quick: no points, no preview");
 });
+
+test("puntos15 start.ranks: the 4 rank letters of the Hub's profiles, by the room's slot, ranked only, to copies with caps streak", async () => {
+    const h = mmSetup();
+    const letters = ["B", null, "Z", "C"];
+    letters.forEach((r, i) => h.points(i, 1000 + i, { rank: r }));
+    h.be.mmConfig = {};
+    const ws = await fourSearching(h, "ranked");
+    await h.acceptAll(ws);
+    const mws = await enterAll(h, ws, ["mm", "zeni", "streak"]);
+    const st = mws[0].last("start");
+    const want = [0, 1, 2, 3].map((k) => letters[ws.find((w) => w.last("matched").slot === k).i]);
+    assert.deepEqual(st.ranks, want);
+    assert.ok(mws.every((w) => JSON.stringify(w.last("start").ranks) === JSON.stringify(want)), "the same list to every copy");
+    const old = mmSetup();
+    letters.forEach((r, i) => old.points(i, 1000 + i, { rank: r }));
+    old.be.mmConfig = {};
+    const ow = await fourSearching(old, "ranked");
+    await old.acceptAll(ow);
+    const om = await enterAll(old, ow, ["mm", "zeni"]);
+    assert.equal(om[0].last("start").ranks, undefined, "an older game (no caps streak): none");
+    const q = mmSetup();
+    letters.forEach((r, i) => q.points(i, 1000 + i, { rank: r }));
+    q.be.mmConfig = {};
+    const qw = await fourSearching(q, "quick");
+    await q.acceptAll(qw);
+    const qm = await enterAll(q, qw, ["mm", "zeni", "streak"]);
+    assert.equal(qm[0].last("start").ranks, undefined, "quick: no ranks");
+});
