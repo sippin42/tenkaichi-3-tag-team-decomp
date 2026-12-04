@@ -4478,6 +4478,8 @@ static void mesh_spec_end(int why, const char *line) {
         static char sum[4096];
         int n = Bt3MatchStats_Ready() != 0 ? Bt3MatchStats_Json(sum, (int)sizeof(sum)) : -1;
         if (n > 0) {
+            extern void Relay4_SummarySlots(char *summary);
+            Relay4_SummarySlots(sum); /* (as the players' result: the meeting point's slots) */
             fprintf(stderr, "bt3: tv: the replay's fight closed: summary %016llx (%d bytes)\n", Bt3MatchStats_Hash(sum, n), n);
         } else {
             fprintf(stderr, "bt3: tv: the replay ended before its fight closed\n");

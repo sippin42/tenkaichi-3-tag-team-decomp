@@ -4208,6 +4208,20 @@ static void fight_announce(int serial) {
     fprintf(stderr, "bt3: relay4: fight %d began (stage %d): told to the meeting point\n", sFightN, stage);
 }
 
+/* (part tv15) a summary's "s" (the game's fighter number) into the meeting point's slot (sInv), in place */
+void Relay4_SummarySlots(char *summary) {
+    char *q = summary;
+    while ((q = strstr(q, "{\"s\":")) != NULL) {
+        q += 5;
+        if (q[0] >= '0' && q[0] <= '3' && (q[1] == ',' || q[1] == '}')) {
+            int f = q[0] - '0';
+            if (sInv[f] >= 0 && sInv[f] <= 3) {
+                q[0] = (char)('0' + sInv[f]);
+            }
+        }
+    }
+}
+
 static void fight_result(int serial) {
     static char summary[4096];
     char players[500], links[700], tvField[120];
@@ -4226,6 +4240,15 @@ static void fight_result(int serial) {
         if (Bt3MatchStats_Fighter(4, &t5, &c5, &p5) || Bt3MatchStats_Fighter(5, &t5, &c5, &p5)) {
             n = -1;
         }
+    }
+    if (n > 0) {
+        /* (part tv15, the supervisor's OK 2026-12-04) each fighter's "s" in the summary is the MEETING POINT'S slot, as in
+           `players` (fight_players: sInv[i]) and as the backend reads it (TAGTEAM_API.md section 2: "s = slot de players[]").
+           It was the game's fighter number: with the matchmaker's teams AABB (the meeting point's slots 0-3 are the game's
+           fighters 0 2 1 3) slot 1 came with team 1 while players[slot 1] is team 0, and the backend kept every such fight's
+           summary as "invalid" (no B3 statistics, awards, summary Zeni bonuses; no TV). Text only, after the summary is
+           made: the 4 copies rewrite it alike (the same sInv), so their summaries and hashes still agree. */
+        Relay4_SummarySlots(summary);
     }
     Bt3MatchStats_Outcome(&win, &sec);
     if (n < 0 || !fight_players(players, sizeof(players), 1) || stage < 0 || stage > 255) {
