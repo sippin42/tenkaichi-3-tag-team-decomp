@@ -269,6 +269,8 @@ static int build_url(const NetHttpCall *c, char *url, size_t size, char *why, si
         hl = strlen(host);
         if (strcmp(host, sHost) == 0 && port == sPort && (secure || sBackendLocal)) {
             ok = 1; /* the backend itself */
+        } else if (sBackendLocal && is_local(host)) {
+            ok = 1; /* (part tv15, tests only) a local S3 emulator next to a local backend: http://127.0.0.1:<port>/... */
         } else {
             ok = secure && hl > strlen(r2) && strcmp(host + hl - strlen(r2), r2) == 0;
         }
@@ -840,7 +842,7 @@ static int run(const Ctx *x0, const NetHttpCall *c, NetHttpResult *r) {
             SDL_strlcat(headers, "Accept: application/json\r\n", hsz);
         }
         if (c->body != NULL) {
-            SDL_strlcat(headers, "Content-Type: application/json\r\n", hsz);
+            SDL_strlcat(headers, c->binary ? "Content-Type: application/octet-stream\r\n" : "Content-Type: application/json\r\n", hsz);
         }
         if (api && c->auth) {
             NetHttpTokenGet get;

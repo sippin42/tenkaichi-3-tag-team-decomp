@@ -32,6 +32,8 @@ static const u16 sTboSize[TBO_ART_COUNT][3] = {
     {1536, 256, 0}, /* ranks_hd */
     {336, 72, 0}, /* medal_gold (no file: copied from the disc at run time) */
     {336, 72, 0}, /* medal_grey (no file: copied from the disc at run time) */
+    {256, 256, 0}, /* tv (part tv15; added by hand: the tool does not read the two lines above) */
+    {128, 128, 0}, /* star (part tv15) */
 };
 
 #endif

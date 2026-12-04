@@ -931,6 +931,8 @@ static int sess_frame(int vsyncs) {
 #include "gs/net_relay4_menu.h"
 extern int Port_NetDrawFighter(void);
 extern void Port_NetSpec4FollowSet(int f), Port_NetSpec4Leave(int where);
+extern int Port_NetTvPlaying(void);   /* gs/net.c (part tv15) */
+extern void Port_NetTvPauseAsk(void); /* gs/net.c (part tv15) */
 extern int Bt3TagTeam_IsOut(int f), Bt3TagTeam_Absent(int f);
 extern s32 TeamSel_PortParFrame(void);
 static BtlMenuItem s4Item[5];
@@ -1080,6 +1082,23 @@ static int spec4_frame(int vsyncs) {
     if (!fight && s4Open) {
         s4Open = 0;
         s4Said = -1;
+    }
+    if (!s4Open && Port_NetTvPlaying()) { /* (part tv15) the TV's replay: START = its own pause (the picture freezes, gs/net.c
+                                             tv_pause), Triangle = back to the TV, L1 / R1 = the fighter followed */
+        if (p & B_START) {
+            printf("bt3: spec4: START in the TV's replay: paused%c", 10);
+            PortSe_PlayUi(1);
+            Port_NetTvPauseAsk();
+        } else if (p & B_TRIANGLE) {
+            printf("bt3: spec4: Triangle: back to the TV%c", 10);
+            PortSe_PlayUi(2);
+            Port_NetSpec4Leave(1);
+        } else if (fight && (p & (0x800u | B_RIGHT))) {
+            s4_follow(1);
+        } else if (fight && (p & (0x400u | B_LEFT))) {
+            s4_follow(-1);
+        }
+        return 0;
     }
     if (!s4Open) {
         if (fight && ((p & B_START) || ask)) {

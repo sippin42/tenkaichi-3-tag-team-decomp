@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 861,
+  "labels_count": 886,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4311,6 +4311,131 @@
       "original": "The install could not be started.",
       "text": "No se pudo empezar la instalación.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/e330596f": {
+      "original": "Paused. START: go on. Triangle: back to the TV.",
+      "text": "Pausa. START: seguir. Triángulo: volver a la TV.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/49141ad9": {
+      "original": "Loading the replay. Fight",
+      "text": "Cargando la repetición. Pelea",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/ee6f930d": {
+      "original": "1 minute ago",
+      "text": "hace 1 minuto",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/d4c20696": {
+      "original": "# minutes ago",
+      "text": "hace # minutos",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/24f24443": {
+      "original": "1 hour ago",
+      "text": "hace 1 hora",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/5c4b4498": {
+      "original": "# hours ago",
+      "text": "hace # horas",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/9594ec17": {
+      "original": "1 day ago",
+      "text": "hace 1 día",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/21b27b68": {
+      "original": "# days ago",
+      "text": "hace # días",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/275ccfc9": {
+      "original": "fight",
+      "text": "pelea",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/d00c6081": {
+      "original": "Loading the players' skins...",
+      "text": "Cargando las skins de los jugadores...",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/8cc09549": {
+      "original": "Starting the replay...",
+      "text": "Empezando la repetición...",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/e3da0b5f": {
+      "original": "Downloading the replay...",
+      "text": "Bajando la repetición...",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/16a26fc3": {
+      "original": "TV: the best fights of the week",
+      "text": "TV: las mejores peleas de la semana",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/39aeb060": {
+      "original": "Loading the TV...",
+      "text": "Cargando la TV...",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/738deb31": {
+      "original": "Could not load the TV. Try again later.",
+      "text": "No se pudo cargar la TV. Probá más tarde.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/f92df183": {
+      "original": "The TV is turned off right now.",
+      "text": "La TV está apagada por ahora.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/6f6fcdeb": {
+      "original": "There are no fights on the TV yet.",
+      "text": "Todavía no hay peleas en la TV.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/2aaae706": {
+      "original": "Ranked fights with an S or Z player and a good analysis show up here.",
+      "text": "Las peleas Ranked con un jugador de rango S o Z y buen análisis aparecen acá.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/3824db55": {
+      "original": "1 fight of another version of the game is not shown: update the game to see it.",
+      "text": "1 pelea de otra versión del juego no se muestra: actualizá el juego para verla.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/e40d834a": {
+      "original": "fights of another version of the game are not shown: update the game to see them.",
+      "text": "peleas de otra versión del juego no se muestran: actualizá el juego para verlas.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/f75a68cc": {
+      "original": "This replay is of another version of the game.",
+      "text": "Esta repetición es de otra versión del juego.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/8f1dc504": {
+      "original": "That fight is no longer on the TV.",
+      "text": "Esa pelea ya no está en la TV.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/cd3d457d": {
+      "original": "The replay could not be shown.",
+      "text": "La repetición no se pudo mostrar.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/e25c9278": {
+      "original": "The replay could not be loaded. Try again later.",
+      "text": "No se pudo cargar la repetición. Probá más tarde.",
+      "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/38c07a9f": {
+      "original": "The best Ranked fights of the last 7 days. {UD} choose. {X} watch. {T} back. While watching: {L1} {R1} the fighter followed, {ST} pause.",
+      "text": "Las mejores peleas Ranked de los últimos 7 días. {UD} elegir. {X} mirar. {T} volver. Mirando: {L1} {R1} el luchador que se sigue, {ST} pausa.",
+      "note": "part tv15: the online menu's TV of replays"
     }
   }
 }
