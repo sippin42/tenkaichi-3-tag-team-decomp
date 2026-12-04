@@ -245,7 +245,13 @@ s32 Battle_Update(void) {
        two calls below. */
 #ifdef PORT
     {
-        s32 viewCount = Battle_IsSplitScreen() ? Bt3TagTeam_FighterCount() : 1;
+        /* (part modos14, the owner: "si la CPU lanza un super, hace un agarre o lo que sea, no se ve en pantalla completa
+           su animacion, la camara se queda en la de seguimiento del actor propio") Without Tag Team the console updates
+           BOTH views every frame, also with one screen (1P VS COM, Story, Ultimate Battle): view 1 is the opponent's
+           camera, and its priority (a pre-cinematic, a throw's cut) is what gives it the whole screen
+           (BtlCam_UpdateOverride). Updating view 0 alone left view 1's priority at 0: the CPU's cuts never reached the
+           screen. Tag Team keeps its own rule (1 view without split screen: views are lent there, part 128 / 133). */
+        s32 viewCount = Battle_IsSplitScreen() ? Bt3TagTeam_FighterCount() : Bt3TagTeam_Enabled() ? 1 : 2;
         { extern void Bt3TagTeam_PortUpdateFollow(void); Bt3TagTeam_PortUpdateFollow(); } /* (part 73: COM spectator, drawing) */
         for (i = 0; i < viewCount; i++) {
             BtlCam_SelectView(i);
