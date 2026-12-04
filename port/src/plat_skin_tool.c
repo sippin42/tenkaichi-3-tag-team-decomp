@@ -2103,9 +2103,9 @@ static int bt4_look(uint8_t *out, size_t n) {
     int rosa = pielEnv != NULL && strcmp(pielEnv, "rosada") == 0;
     /* (owner 2026-12-04, 2nd round: Vegeta SSJ / Vegeta 2nd form SSJ still 'palida' / 'amarilla') BT3_SKIN_PIEL=rosa2: the lit
        skin at value 1 clipped red at 255 and the material glow pushed only green / blue up (rendered cream-yellow): the
-       light skin tones hue -22, saturation x 1.15 (at most .6), value x .89, so the lit skin renders pink */
+       light skin tones hue -20, saturation x .87, value x .94 (2nd try; -22 / x1.15 / x.89 looked "demasiado roja"), so the lit skin renders peach-pink */
     int rosa2 = pielEnv != NULL && strcmp(pielEnv, "rosa2") == 0;
-    double skH = rosa2 ? 22.0 : rosa ? 18.0 : 13.0, skS = rosa2 ? 1.15 : rosa ? 0.85 : 0.6, skV = rosa2 ? 0.89 : 1.0;
+    double skH = rosa2 ? 20.0 : rosa ? 18.0 : 13.0, skS = rosa2 ? 0.87 : rosa ? 0.85 : 0.6, skV = rosa2 ? 0.94 : 1.0;
 
     if (!ent(out, n, 0xC, &o, &len) || len < 16) {
         return 0;
