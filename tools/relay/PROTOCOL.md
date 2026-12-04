@@ -454,9 +454,10 @@ su caché de disco para las sesiones siguientes).
 - Si ese manifiesto sigue fresco cuando sale el `fight` (`COSM_LIMITS.EARLY_FRESH_MS` = 6 min; las URLs viven 10), **el
   `fight` no hace pedido** ni manda nada; si no (una selección larga), hace el suyo como en C1 (URLs nuevas).
 - (fixd13) Los 40 pedidos son por **sesión** (se reinician al empezar cada sesión de la sala); los 20 s entre dos pedidos
-  siguen valiendo entre sesiones. El pedido del comienzo de una sesión no se pierde por esos 20 s: espera lo que falta y
-  sale entonces (el juego olvida los manifiestos de la sesión anterior al empezar una nueva; antes, volver a la sala y
-  empezar otra sesión enseguida dejaba esa sesión sin skins en el selector ni en su primera pelea).
+  siguen valiendo entre sesiones, salvo para el pedido del **comienzo de una sesión**, que sale siempre en el momento
+  (fixd13b, el dueño: las skins al instante; como mucho 1 pedido más por sesión, cuenta en los 40 y los siguientes
+  respetan sus 20 s después de él). El juego olvida los manifiestos de la sesión anterior al empezar una nueva: antes,
+  volver a la sala y empezar otra sesión enseguida dejaba esa sesión sin skins en el selector ni en su primera pelea.
 - Los topes son los mismos (1 pedido cada 20 s, 40 por sesión). Un pedido anticipado que el tope no deja, o que el backend no
   contesta, **no manda nada** (ningún `none`): las copias se quedan con el manifiesto anterior de la sesión (o con nada) y el
   `fight` prueba; un pedido anticipado fallido no frena 20 s al del `fight` (sí cuenta en los 40).

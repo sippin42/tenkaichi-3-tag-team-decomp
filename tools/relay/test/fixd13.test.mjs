@@ -45,7 +45,7 @@ async function backToRoom(h, ws) { // the host's Triangle in the select: every c
 const early = (w) => w.all("cosmetics").filter((m) => m.early);
 const errors = (w) => w.all("error").map((e) => e.code);
 
-test("fixd13: 2 fights closed, Triangle in the select, the next session at once: its start's manifest arrives (after the 20 s), its fights count from 1 and are accepted, matchIds never repeat", async () => {
+test("fixd13: 2 fights closed, Triangle in the select, the next session at once: its start's manifest arrives AT ONCE (fixd13b), its fights count from 1 and are accepted, matchIds never repeat", async () => {
     const h = setup();
     wardrobe(h);
     h.be.matchAnswer = (body) => ({ ok: true, zeniApplied: true, zeni: body.players.map((p) => ({ accountId: p.accountId, delta: 100, capLost: 0, balanceAfter: 1000, breakdown: { base: 100 } })) });
@@ -63,7 +63,9 @@ test("fixd13: 2 fights closed, Triangle in the select, the next session at once:
     const callsBefore = h.be.cosmCalls.length;
     h.c.t += 4_000; // the select, Triangle: back to the room, and the host starts again, all within 20 s of the last call
     ws = await backToRoom(h, ws);
-    await session(h, ws); // (the start's call waits out the 20 s: the fake sleep moves the clock)
+    const t0 = h.c.t;
+    await session(h, ws); // (fixd13b: no wait for the 20 s; the fake sleep would move the clock)
+    assert.equal(h.c.t, t0, "the start's manifest went out at once, within the 20 s of the last call");
     assert.equal(h.be.cosmCalls.length, callsBefore + 1, "the new session's start makes its call");
     for (let i = 0; i < 4; i++) {
         const e = early(ws[i]);
@@ -111,7 +113,7 @@ test("fixd13: a fight that began and never closed before 'back to the lobby' spe
     assert.deepEqual(live, ["1:ended", "2:started"], "(an undelivered started is dropped by its ended: outbox rule) fight 2 has its own matchId");
 });
 
-test("fixd13: the 40 calls are a session's (a long evening in one room keeps its skins); the start's wait is made once and only for its own session", async () => {
+test("fixd13: the 40 calls are a session's (a long evening in one room keeps its skins); the start's call never waits; the 20 s still hold after it", async () => {
     const h = setup();
     wardrobe(h);
     let ws = [await h.connect(true)];
@@ -126,4 +128,10 @@ test("fixd13: the 40 calls are a session's (a long evening in one room keeps its
     await session(h, ws);
     assert.equal(h.be.cosmCalls.length, before + 1, "the new session calls again");
     assert.equal(h.m.s.cosm.calls, 1);
+    // a fight that closes 5 s after the start's call: no early call for the next one (the 20 s after the start's call hold)
+    h.c.t += 5_000;
+    await h.msg(ws[0], fight(1));
+    h.c.t += 5_000;
+    for (let i = 0; i < 4; i++) await h.msg(ws[i], result(1));
+    assert.equal(h.be.cosmCalls.length, before + 1, "no call within 20 s of the start's");
 });

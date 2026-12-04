@@ -1139,9 +1139,9 @@ export class Match {
                     s.seed = (randomBytes(4).reduce((a, x) => a * 256 + x, 0)) || 1; // (fixb13b) a new random seed (1..2^32-1) for each session: the game's "Random"
                     // (fixd13) a new session of the room (the first one, or the next one after "back to the lobby"): the game
                     // counts its fights from 1 again (roomN / gameN); the cosmetics' "40 calls a session" is this session's
-                    // (the 20 s between two backend calls stays across the sessions: see sendCosmetics, start)
+                    // (the 20 s between two backend calls stays across the sessions, except the session start's own call:
+                    // see askEarlyCosmetics, fixd13b)
                     s.fightBase = Math.max(0, (s.nextFight ?? 1) - 1);
-                    s.sessionNo = (s.sessionNo ?? 0) + 1;
                     s.cosm = { calls: 0, last: s.cosm?.last ?? 0 };
                     s.t0 = this.now() + LIMITS.PUNCH_DELAY_MS;
                     if (s.mm) s.mm.selectBy = this.now() + s.mm.selectMaxMs;
@@ -1337,7 +1337,10 @@ export class Match {
     // (fixd13) start = the session's own start: the game forgets the last session's manifests when a session begins, so this
     // one must not be lost. Before, when it came within 20 s of the room's last call (a fight closed, then "back to the
     // lobby" and the next session at once: the owner's 2026-12-03 sequence), it was simply not made: no skin in that
-    // session's selector nor in its first fight. Now it waits for the rest of those 20 s (once) and goes then.
+    // session's selector nor in its first fight. (fixd13b; the owner, 2026-12-03: the skins at once) the session's start call
+    // is never held back by the 20 s (one call more per session at most; it counts in the 40 of the session, and the next
+    // calls keep their 20 s after it). Before fixd13b it waited for the rest of those 20 s: the selector showed the base
+    // costumes for a while, and a fight that loaded before it arrived stayed in base costumes.
     askEarlyCosmetics(n, start = false) {
         if (this.env.COSM_EARLY === "0" || this.env.COSM_EARLY === 0) return;
         this.earlyQ = n;
@@ -1357,13 +1360,12 @@ export class Match {
     // (neither in storage nor in a log), only passed on. A backend that fails or is slow (5 s, one retry) means base
     // costumes ("state":"none","why":"unavailable"); the fight never waits for it.
     // n = the room's fight number (roomN); the messages carry the game's (gameN). (fixd13) start: the session's start (see
-    // askEarlyCosmetics); sessionNo: a deferred start call, only for that same session.
-    async sendCosmetics(n, early = false, start = false, sessionNo = null) {
+    // askEarlyCosmetics).
+    async sendCosmetics(n, early = false, start = false) {
         const plan = await this.withLock(async () => {
             await this.load();
             const s = this.s;
             if (!s || s.phase !== "started") return null; // (part menus12: a session with guests too: the accounts' cosmetics)
-            if (sessionNo !== null && s.sessionNo !== sessionNo) return null; // (fixd13) another session meanwhile
             if (early) {
                 // (C1b) before fight n's selection closes: no fight running, n the next one (and within a ranked room's cap)
                 if (s.nextFight !== n || (s.fight && !s.fight.done) || (s.mm?.mode === "ranked" && n > s.mm.maxFights)) return null;
@@ -1378,11 +1380,8 @@ export class Match {
             // 1..4); a place without an account (a guest, a CPU, an empty place) gets "none" = its base costume
             const present = [...new Set(accounts.filter(Boolean).map((a) => String(a).toLowerCase()))];
             if (backendBase(this.env) === null || !present.length) return null; // (nobody to show: nothing sent, every copy keeps the base costumes, as a guests-only session always did)
-            if (c.calls >= COSM_LIMITS.PER_SESSION || (c.last && now - c.last < COSM_LIMITS.MIN_INTERVAL_MS)) {
-                // (fixd13) the session's start call held back only by the 20 s: made when they are over
-                if (early && start && c.calls < COSM_LIMITS.PER_SESSION) return { waitMs: c.last + COSM_LIMITS.MIN_INTERVAL_MS - now, sessionNo: s.sessionNo ?? -1 };
-                return early ? null : { accounts, why: "rate" };
-            }
+            const spaced = (early && start) || !c.last || now - c.last >= COSM_LIMITS.MIN_INTERVAL_MS; // (fixd13b: the start's call, at once)
+            if (c.calls >= COSM_LIMITS.PER_SESSION || !spaced) return early ? null : { accounts, why: "rate" };
             s.cosm = { ...c, calls: c.calls + 1, last: now, ...(early ? { earlyN: n, earlyAt: now, earlyOk: false } : {}) };
             await this.save();
             // the slot's character: this fight's, or (early) the last fight's, a first guess of what it will pick again
@@ -1391,10 +1390,6 @@ export class Match {
             return { accounts, present, chosen, prevLast: c.last };
         });
         if (!plan) return;
-        if (plan.waitMs !== undefined) {
-            await this.sleep(Math.max(0, plan.waitMs));
-            return this.sendCosmetics(n, true, false, plan.sessionNo); // (once: start = false)
-        }
         let answer = null;
         if (!plan.why) {
             // no "characters" filter: each form (transformation, fusion) is another character id with its own model, and
