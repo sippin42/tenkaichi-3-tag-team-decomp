@@ -4471,6 +4471,18 @@ static void mesh_spec_end(int why, const char *line) {
                                         "another game (release or game data) than the players'", "the fight cannot be followed (its feed stopped or has a hole)",
                                         "this copy's fight came apart from the players'"};
     sMSpecEnd = why;
+    if (sTvPlay) { /* (part tv15) the replayed fight's summary hash (the players' result "summary <hash>"): the same fight */
+        extern int Bt3MatchStats_Json(char *out, int size);
+        extern unsigned long long Bt3MatchStats_Hash(const char *s, int n);
+        extern int Bt3MatchStats_Ready(void);
+        static char sum[4096];
+        int n = Bt3MatchStats_Ready() != 0 ? Bt3MatchStats_Json(sum, (int)sizeof(sum)) : -1;
+        if (n > 0) {
+            fprintf(stderr, "bt3: tv: the replay's fight closed: summary %016llx (%d bytes)\n", Bt3MatchStats_Hash(sum, n), n);
+        } else {
+            fprintf(stderr, "bt3: tv: the replay ended before its fight closed\n");
+        }
+    }
     fprintf(stderr, "bt3: net4: spectator: the end at blank %u: %s%s%s; %u checks against the emitter, %u differed%s; %u blanks run without picture, "
                     "%u waits for the feed\n", (unsigned)sTick, why >= 1 && why <= 8 ? kWhy[why] : "?", line != NULL ? ": " : "", line != NULL ? line : "",
             sMSpecCompared, sMSpecDiffered, sMSpecApartAt != 0 ? " (see above)" : "", sMSpecSkipped, sMSpecWaits);

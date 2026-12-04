@@ -16,6 +16,12 @@
 
 extern void Port_TvCompat(char *version, size_t vsize, char *build, size_t bsize); /* gs/net_relay4.c */
 extern int Port_DataFingerprint(unsigned long long *fp);                       /* gs/plat_fprint.c */
+extern void Port_DataFingerprintNeed(void);                                    /* gs/plat_fprint.c */
+/* the gameplay fingerprint, once known (it is computed on a thread of its own the first time it is needed) */
+static int tv_fp(unsigned long long *fp) {
+    Port_DataFingerprintNeed();
+    return Port_DataFingerprint(fp) == 1;
+}
 
 enum { TV_PAD = 18, TV_BLANK = 4 * TV_PAD, TV_FIGHTS = 8, TV_REC_MAX = 24 << 20, TV_HEAD_MAX = 8192 };
 #define TV_MAGIC "BT3TV1\0\0"
@@ -630,6 +636,12 @@ static void tv_test_auto(void) {
         return;
     }
     if (state == 0) {
+        unsigned long long fp;
+        if (!tv_fp(&fp)) {
+            return;
+        }
+    }
+    if (state == 0) {
         unsigned fr = 0, st = 0;
         int fi = 1;
         extern int Port_NetTvSessionAsk(void);
@@ -712,7 +724,7 @@ void NetTv_MenuTick(void) {
 
 static NetTvList sList;
 static uint64_t sListAt, sListFailUntil;
-static int sListCall, sListFails;
+static int sListCall, sListFails, sListWant;
 
 static void tv_compat_query(char *q, size_t size) {
     char ver[40] = "", build[48] = "";
@@ -735,6 +747,17 @@ void NetTv_ListAsk(int force) {
     if (!force && now < sListFailUntil) {
         return;
     }
+    {
+        unsigned long long fp;
+        if (!tv_fp(&fp)) { /* (asked again by NetTv_List once the fingerprint is known) */
+            sListWant = 1;
+            if (sListAt == 0) {
+                sList.state = NETTV_LOADING;
+            }
+            return;
+        }
+    }
+    sListWant = 0;
     tv_compat_query(q, sizeof(q));
     SDL_snprintf(path, sizeof(path), "/tagteam/me/tv?%s", q);
     memset(&c, 0, sizeof(c));
@@ -843,6 +866,9 @@ static void list_step(void) {
 }
 
 void NetTv_List(NetTvList *out) {
+    if (sListWant && sListCall == 0) {
+        NetTv_ListAsk(1);
+    }
     list_step();
     *out = sList;
 }
@@ -866,6 +892,8 @@ static struct {
     unsigned bytes, frames, start;
     int fight;
     char nick[4][20];
+    uint8_t *file; /* the downloaded file, until it is checked */
+    size_t fileLen;
     char *cosm[4];
     int cosmSlot[4];
     uint8_t *pads;
@@ -1119,6 +1147,18 @@ static void tv_play_step(void) {
         }
         return;
     }
+    if (P.v.state == NETTV_PLAY_CHECKING && P.file != NULL) {
+        unsigned long long fp;
+        if (tv_fp(&fp)) {
+            uint8_t *f = P.file;
+            P.file = NULL;
+            if (play_check(f, P.fileLen)) {
+                play_skins();
+            }
+            NetHttp_FreeBody((char *)f, P.fileLen);
+        }
+        return;
+    }
     if (P.call == 0) {
         return;
     }
@@ -1138,10 +1178,10 @@ static void tv_play_step(void) {
         if (r.error != NETHTTP_OK || r.status != 200 || r.body == NULL || r.len != P.bytes) {
             play_fail("network");
         } else {
-            P.v.state = NETTV_PLAY_CHECKING;
-            if (play_check((const uint8_t *)r.body, r.len)) {
-                play_skins();
-            }
+            P.v.state = NETTV_PLAY_CHECKING; /* (checked below, once the gameplay fingerprint is known) */
+            P.file = (uint8_t *)r.body;
+            P.fileLen = r.len;
+            r.body = NULL;
         }
     }
     NetHttp_ResultFree(&r);
@@ -1160,6 +1200,10 @@ void NetTv_PlayCancel(void) {
     for (k = 0; k < 4; k++) {
         free(P.cosm[k]);
         P.cosm[k] = NULL;
+    }
+    if (P.file != NULL) {
+        NetHttp_FreeBody((char *)P.file, P.fileLen);
+        P.file = NULL;
     }
     memset(&P.v, 0, sizeof(P.v));
 }
