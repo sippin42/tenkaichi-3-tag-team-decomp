@@ -4233,6 +4233,11 @@ static void at_exit_core(unsigned blank) {
             SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u,\"why\":6}", blank);
         } else if (sMe == 0 && !hostLeaves) {
             SDL_strlcpy(msg, "{\"t\":\"close\"}", sizeof(msg));
+        } else if (Port_NetLeaveKindNow() == 3) { /* (part rendirse14) Surrender (the pause menu, gs/net.c LEAVE_SURRENDER): told
+                                                     as why 3, so that in Ranked the meeting point reports exit "surrender" (a
+                                                     normal defeat, without the abandonment's -100; tools/relay/src/match.js
+                                                     onLeave). Only the network notice: nothing of the game's state changes */
+            SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u,\"why\":3}", blank);
         } else {
             SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u}", blank);
         }
