@@ -1969,6 +1969,7 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
         int slot;     /* the material that sets it */
         long area;
         int cel, zero;
+        int litFrom;  /* the first index of the disc's unshaded top (256 - lit) */
     } rp[SLOTS_MAX];
     int nr = 0, slotRamp[SLOTS_MAX];
     long votes[SLOTS_MAX][SLOTS_MAX];
@@ -2022,6 +2023,7 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             }
             rp[nr].zero = zero;
             rp[nr].cel = !zero && lit >= 154 && tones <= 2;
+            rp[nr].litFrom = 256 - lit;
         }
         nr++;
     }
@@ -2210,6 +2212,12 @@ static int style_apply(const uint8_t *disc, uint8_t *out, size_t n, const Style 
             }
             for (e = 0; e < 256; e++) {
                 int deepEnd = st->shade == 2 ? 32 : 48, litFrom = st->shade == 2 ? 128 : 160;
+                if (rp[r].cel) { /* (owner, Teen Gohan SSJ 'apagado': measured, the Super Saiyan forms are lit with LOW indices: the
+                                    base's 48 / 160 put the whole body in shadow) a forced cel ramp keeps the disc's own lit
+                                    boundary, its deep shadow the lowest 30 % of it */
+                    litFrom = rp[r].litFrom;
+                    deepEnd = litFrom * 3 / 10;
+                }
                 const uint8_t *dd = e < deepEnd ? d2 : e < litFrom ? d1 : NULL;
                 uint8_t *p = out + rp[r].img + (size_t)ramp_pos(e) * 4;
                 p[0] = dd ? dd[0] : 0;
