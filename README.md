@@ -37,8 +37,10 @@ game's data from it, and it stays on your computer.
 ## What this fork adds
 
 Tag Team: each side has a **leader** and a **partner**, so a fight has up to four fighters at once (actors 0 and 1
-are the leaders; 2 is the partner of 0 and 3 the partner of 1). In development; switched on with the `tagteam`
-setting (`tagteam=1` in the settings file). With it off the game plays as in the original.
+are the leaders; 2 is the partner of 0 and 3 the partner of 1). In development. A Tag Team fight is set up by the
+Tag Team menu, the Lab, a Tag Team replay or an online session; every other mode (Story, Ultimate Battle, Duel,
+Training...) plays as in the original, one fighter a side at a time. The old `tagteam` setting (`tagteam=1`) only
+counts in test runs (BT3_DEMO, BT3_SYNCTEST, BT3_NET_SCRIPT, or BT3_TAGTEAM_SETTING=1).
 
 Working now (local play):
 - Four fighters in one fight, each shown in its own quadrant of the screen with its own camera, HUD and effects

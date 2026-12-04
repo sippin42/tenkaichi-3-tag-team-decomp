@@ -1561,7 +1561,9 @@ static int render_thread_wanted(void) {
        thread they overlap the game's tick (measured: 30 -> 33 standing, 25 -> 29 charging, median). The setting, when
        present, still decides; BT3_GS_THREAD over both.) */
     extern int Bt3TagTeam_Enabled(void);
-    int want = e != NULL ? atoi(e) != 0 : Port_Setting("render_thread", Bt3TagTeam_Enabled() ? 1 : 0) != 0;
+    /* (part modos14: the "tagteam" setting no longer makes Bt3TagTeam_Enabled outside a test run; it still gives the
+       render thread's default, as before and as F1 > Video shows it, gs/ui.cpp) */
+    int want = e != NULL ? atoi(e) != 0 : Port_Setting("render_thread", Port_Setting("tagteam", 0) != 0 || Bt3TagTeam_Enabled() ? 1 : 0) != 0;
 #ifdef __APPLE__
     want = 0;
 #endif

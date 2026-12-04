@@ -6,8 +6,30 @@ extern int Port_Setting(const char *name, int def); /* plat_settings.c */
 
 extern int Bt3Match_Active(void), Bt3Match_Present(int f), Bt3Match_Chara(int f), Bt3Match_Costume(int f); /* bt3_match.c */
 
+/* (part modos14, the owner 2026-12-04: "Cualquier otro modo que no sea tag team debe estar en modo normal, 1v1 y con la
+   posibilidad de cambio con L2 + R3") A Tag Team fight is one the match setup describes: the Tag Team menu's, the Lab's,
+   a Tag Team replay's, an online session of 4 (Bt3Match_SetRuntime) or BT3_MATCH (testing). The old "tagteam" setting
+   (phase 1: EVERY fight of the game's own menus in Tag Team mode, partners = the side's roster member 1 or the
+   tagteam_pN_char2 hook) is now a TEST switch only: it counts only in a test run (BT3_DEMO, BT3_SYNCTEST,
+   BT3_NET_SCRIPT or BT3_TAGTEAM_SETTING=1 in the environment: the regression's smoke / ref_on checks and the old
+   2-copy scripts, unchanged). The friends' package wrote tagteam=1 into the player's settings (bt3_settings.default.txt):
+   every Story / Ultimate Battle / Duel / Training fight became a 4-fighter fight; in a 1 vs 1 fighters 2 / 3 shared
+   their leaders' objects (battle_work.c) and each object was updated and driven by two AI controllers every frame: the
+   engine at double speed, the AI stuck repeating its animations, the CPU's cinematics in its hidden view, and a team
+   (Story, Duel "teams") on the field two at a time. Read every call (the Lab's settings can change it at run time); the
+   environment once. */
+static int TagTeam_SettingCounts(void) {
+    extern char *getenv(const char *name);
+    static int test = -1;
+    if (test < 0) {
+        test = getenv("BT3_DEMO") != 0 || getenv("BT3_SYNCTEST") != 0 || getenv("BT3_NET_SCRIPT") != 0 ||
+               getenv("BT3_TAGTEAM_SETTING") != 0;
+    }
+    return test && Port_Setting("tagteam", 0) != 0;
+}
+
 int Bt3TagTeam_Enabled(void) {
-    return Port_Setting("tagteam", 0) != 0 || Bt3Match_Active(); /* (BT3_MATCH, testing: always a Tag Team fight) */
+    return Bt3Match_Active() || TagTeam_SettingCounts(); /* (BT3_MATCH, testing: always a Tag Team fight) */
 }
 
 /* The match setup (BT3_MATCH, bt3_match.c, MATCH_SETUP_MODES.md): fighter f's slot has no fighter (a side of one in a
