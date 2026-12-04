@@ -1888,6 +1888,18 @@ static void V4_FacingLog(void) {
         return;
     }
     s = &sV4.slot[sV4.me];
+    {   /* (measurements) with BT3_VIEW4_SHOTAT, also ONE picture of the empty stage: the first frame the asked stage is
+           in (no stage being read) while my motion has not started (the model kept hidden); what changes from it to the motion's picture is the
+           character; asked on the 30th such frame (a picture asked in the screen's first frames stops the program), so
+           the run needs BT3_VIEW4_HIDE=40 or more (the model kept hidden that long after it is created) */
+        static s32 emptyDone V4_HOST, emptyFrames V4_HOST;
+        if (sV4ShotAt > 0 && !emptyDone && !s->tauntOn && sV4MapLd < 0 && sV4MapIdx > 0 && ++emptyFrames >= 30) {
+            extern volatile int gPortShotRequest;
+            gPortShotRequest = 1;
+            emptyDone = 1;
+            printf("bt3: view4: empty stage picture %u\n", gGsFrame);
+        }
+    }
     if (s->obj < 0 || !s->tauntOn) {
         return;
     }
