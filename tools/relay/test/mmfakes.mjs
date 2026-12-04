@@ -39,7 +39,8 @@ export function mmBackend(be, c) {
         const res = (j, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { "content-type": "application/json" } });
         if (u.origin === FAKE.BACKEND && u.pathname.startsWith("/tagteam/ingest/mm/") && init.headers?.["x-tagteam-key"] === FAKE.INGEST_KEY) {
             if (be.noMm) return res({ statusCode: 404, message: "Cannot " + (init.method ?? "GET") }, 404);
-            if (u.pathname === "/tagteam/ingest/mm/config") return be.mmConfig ? res({ matchmaking: be.mmConfig }) : res({ statusCode: 404 }, 404);
+            // (part antitrampas14) be.integrity = the backend's integrity block beside matchmaking (none = an older backend)
+            if (u.pathname === "/tagteam/ingest/mm/config") return be.mmConfig || be.integrity ? res({ matchmaking: be.mmConfig ?? {}, ...(be.integrity ? { integrity: be.integrity } : {}) }) : res({ statusCode: 404 }, 404);
             if (u.pathname === "/tagteam/ingest/mm/profile") {
                 be.profileCalls++;
                 if (be.profileDown > 0) { be.profileDown--; return res({}, 503); }

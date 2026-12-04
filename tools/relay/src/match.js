@@ -17,7 +17,7 @@
 //     fight to /ingest/match (tagsVersion). No table (backend away, none cached) = no "tags" and no tagsVersion.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
-import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getStatus, getTags, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getStatus, getTags, integrityConfig, mmProfile, postIngestFull, verifySession } from "./backend.js";
 import { CHAT_CHANNELS, CHAT_LIMITS, chatRate, cleanLine, compileSevere, maskLine } from "./chat.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
@@ -37,6 +37,10 @@ export const LIMITS = Object.freeze({
     GRACE_MS: 60_000,             // a player that drops has 60 s to come back before counting as gone
     ALL_GONE_MS: 5 * 60_000,      // everyone disconnected for 5 min: the session is closed
     RESULT_WAIT_MS: 60_000,       // after the first result of a fight, wait at most 60 s for the others
+    // (part antitrampas14, A3) with the backend's integrity.resultWaitBothTeams the 60 s start only once copies of BOTH teams
+    // reported (or a team has nobody left to report); a fight that never gets there closes at its start + 7200 s (the
+    // longest durationSec) + 120 s
+    RESULT_HARD_MS: (7200 + 120) * 1000,
     PUNCH_DELAY_MS: 1500,         // T0 = now + 1.5 s
     REPUNCH_MAX: 1,               // a link that fails both ways gets one more punch round, then the session aborts
     TURN_RENEW_MIN_MS: 10 * 60_000,
@@ -396,8 +400,12 @@ export class Match {
                 account = { accountId: null, nick: gi.nick, dev: true, guest: true };
             } else {
                 if (typeof m.token !== "string") return this.fail(ws, "bad_session");
+                // (part antitrampas14, A7) the game's hashed PC id ("pch", 64 hex; an older game sends none) goes to a backend
+                // that announced integrity: it links it to the account and refuses a PC the admin banned
+                const ic = backendOn ? await integrityConfig(this.env, this.fetchFn, this.now()) : null;
+                const pch = ic?.pcLink && typeof m.pch === "string" && /^[0-9a-f]{64}$/.test(m.pch) ? m.pch : null;
                 for (let attempt = 1; ; attempt++) {
-                    const v = await verifySession(this.env, m.token, this.fetchFn);
+                    const v = await verifySession(this.env, m.token, this.fetchFn, pch);
                     if (v.ok) { account = { ...v.account, guest: false }; break; }
                     if (!v.retry) return this.fail(ws, v.code);
                     if (this.now() >= deadline) return this.fail(ws, "backend_unavailable");
@@ -1103,9 +1111,12 @@ export class Match {
         const turnOnly = st.status?.turnOnly === true || flag(this.env.FORCE_TURN_ONLY);
         // (C-T) the awards rules, read before the lock (cached 60 s; a failure is not repeated for 60 s): they are frozen
         // for the whole session if this "ready" starts it. Never an error: without them the session goes on as before.
-        let tags = null;
+        let tags = null, integ = null;
         if (this.s?.phase === "lobby" && backendBase(this.env)) {
             try { tags = (await getTags(this.env, this.fetchFn, this.now())).tags; } catch { tags = null; }
+            // (part antitrampas14) the backend's integrity switches, frozen for the session like the tags (null = an older
+            // backend: the results are judged and reported exactly as before)
+            try { integ = await integrityConfig(this.env, this.fetchFn, this.now()); } catch { integ = null; }
         }
         await this.withLock(async () => {
             await this.load();
@@ -1134,6 +1145,7 @@ export class Match {
                     s.phase = "started";
                     s.turnOnly = turnOnly;
                     s.tags = tags; // (C-T) frozen for the session: every fight's tagsVersion and every start/session message
+                    s.integ = integ ? { v: integ.v, majority: integ.majority, waitBoth: integ.waitBoth } : null; // (antitrampas14)
                     s.looks = null;
                     s.looks = this.looksList(); // (fixb13) frozen too: a reconnection's or a spectator's copy gets the same list
                     s.seed = (randomBytes(4).reduce((a, x) => a * 256 + x, 0)) || 1; // (fixb13b) a new random seed (1..2^32-1) for each session: the game's "Random"
@@ -1530,8 +1542,9 @@ export class Match {
             if (!s.fight || s.fight.n !== this.roomN(m.n) || s.fight.done) return this.send(ws, { t: "error", code: "no_such_fight", n: m.n }); // (fixd13: the game's number)
             if (s.fight.results[slot]) return; // repeated: ignore (idempotent)
             if (!this.teamListFits(v.r.players)) return this.send(ws, { t: "error", code: "bad_result", detail: "players" }); // (part lobbyfull)
-            s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links };
+            s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links, at: this.now() };
             s.fight.firstResultAt ??= this.now();
+            this.noteBothTeams(); // (antitrampas14, A3)
             // (part turn4) a link the copies moved to TURN in a fight (direct -> TURN only, never back): its route is TURN
             // for the next fights' live.route ("mixed" when some links are direct)
             for (const l of v.links ?? []) {
@@ -1539,9 +1552,39 @@ export class Match {
                 if (L && l.route === "turn" && L.route === "direct") L.route = "turn";
             }
             await this.save();
-            if (this.expectedReporters().every((k) => s.fight.results[k])) await this.finishFight();
+            if (this.expectedReporters().every((k) => s.fight.results[k])) await this.finishFight("all");
         });
         await this.armAlarm();
+    }
+
+    // (part antitrampas14, A3) every team of the fight has a report, or nobody of it left to send one (gone / a CPU
+    // place). Before, the 60 s started with the FIRST result: one copy that sent its result right after the start closed
+    // the fight 60 s later with only its own report (single / single_team: annulled) and the honest copies' results,
+    // sent at the real end, were refused (no_such_fight).
+    bothTeamsReported() {
+        const s = this.s, f = s.fight;
+        if (!f) return false;
+        const teams = new Map();
+        for (const p of f.players ?? []) {
+            const t = teams.get(p.team) ?? { reported: false, present: false };
+            if (f.results[p.slot]) t.reported = true;
+            const q = s.players[p.slot];
+            if (q && q.connected && !q.left) t.present = true;
+            teams.set(p.team, t);
+        }
+        return teams.size > 0 && [...teams.values()].every((t) => t.reported || !t.present);
+    }
+    noteBothTeams() {
+        const f = this.s?.fight;
+        if (f && !f.done && f.firstResultAt && !f.bothAt && this.bothTeamsReported()) f.bothAt = this.now();
+    }
+    // When a fight that has results closes without the missing ones (the alarm).
+    resultDeadline() {
+        const f = this.s?.fight;
+        if (!f || f.done || !f.firstResultAt) return null;
+        if (!this.s.integ?.waitBoth) return f.firstResultAt + LIMITS.RESULT_WAIT_MS; // as before
+        if (f.bothAt) return f.bothAt + LIMITS.RESULT_WAIT_MS;
+        return Math.max(f.firstResultAt + LIMITS.RESULT_WAIT_MS, f.startedAt + LIMITS.RESULT_HARD_MS);
     }
 
     expectedReporters() {
@@ -1551,7 +1594,9 @@ export class Match {
 
     // All copies agree -> the result; otherwise the fight is a "problem" match (no result, no points) and the backend
     // is told why. Needs at least 2 agreeing copies (one copy alone is not checked by anyone).
-    async finishFight() {
+    // closedBy (part antitrampas14): "all" = every copy that could report did, "wait" = the 60 s ran out (or the session
+    // ended first), "hard" = the A3 hard cap with only one team's reports.
+    async finishFight(closedBy = "wait") {
         const s = this.s, f = s.fight;
         if (!f || f.done) return;
         f.done = true;
@@ -1561,7 +1606,11 @@ export class Match {
         s.fightNs = Object.fromEntries([...Object.entries(s.fightNs ?? {}).slice(-7), [String(f.n), this.gameN(f.n)]]);
         this.askEarlyCosmetics(s.nextFight); // (C1b) the next fight's manifest, before its selection closes
         const reps = Object.entries(f.results).map(([k, x]) => ({ slot: Number(k), ...x }));
-        const verdict = s.mm ? judgeMm(reps, s.mm.teams, s.players.map((p) => Boolean(p?.left))) : judge(reps);
+        // (part antitrampas14, A2) the strict-majority rule when the backend's switch was on at the session's start
+        const opt = { majority: s.integ?.majority === true };
+        const fightTeams = Object.fromEntries((f.players ?? []).map((p) => [p.slot, p.team]));
+        const verdict = s.mm ? judgeMm(reps, s.mm.teams, s.players.map((p) => Boolean(p?.left)), opt)
+            : judge(reps, { ...opt, teams: fightTeams, needBothTeams: new Set(reps.map((x) => fightTeams[x.slot])).size > 1 });
         const mid = this.matchId(f.n);
         const ended = new Date(this.now()).toISOString();
         if (s.mm) {
@@ -1592,6 +1641,18 @@ export class Match {
             };
             if (base.series) body.series = base.series;
             if (base.summary) body.summary = base.summary;
+            // (part antitrampas14, A1) the verdict and every copy's report, only to a backend that announced integrity at the
+            // session's start (an older one refuses unknown fields with 400 and the outbox would drop the whole match)
+            if (s.integ?.v >= 1) {
+                const minor = new Set((verdict.minority ?? []).map((x) => x.slot));
+                body.verdict = verdict.majority ? "majority" : verdict.status;
+                body.reports = reps.map((x) => ({
+                    slot: x.slot, ch: x.contentHash.slice(0, 16), hash: x.hash, winnerTeam: x.r.winnerTeam, desync: x.r.desync === true,
+                    durationSec: x.r.durationSec, atS: Math.max(0, Math.min(86400, Math.round(((x.at ?? f.startedAt) - f.startedAt) / 1000))), minority: minor.has(x.slot),
+                }));
+                if (verdict.minority?.length) body.minority = verdict.minority.slice(0, 3);
+                body.closedBy = closedBy;
+            }
             // (C-T) the rules version frozen at the start of the session (outside the summary); only when the backend gave
             // a table, i.e. it has /public/tags (and with it, the field: an older backend refuses unknown fields with 400)
             // (part menus12, L) and only when every fighter's copy declared caps "tags" (it got the table in start and
@@ -1718,7 +1779,8 @@ export class Match {
         if (s.fight && !s.fight.done) {
             s.fight.leftIn = { ...(s.fight.leftIn ?? {}), [slot]: info.why ?? 0 };
             if (!(s.mm && s.fight.surrendered?.[slot])) await this.reportLeave(slot, this.matchId(s.fight.n));
-            if (this.expectedReporters().every((k) => s.fight.results[k]) && Object.keys(s.fight.results).length) await this.finishFight();
+            this.noteBothTeams(); // (antitrampas14, A3: a team with nobody left counts as reported)
+            if (this.expectedReporters().every((k) => s.fight.results[k]) && Object.keys(s.fight.results).length) await this.finishFight("all");
         }
         if (s.players.every((q) => !q || q.left)) await this.closeSession("everyone_left");
     }
@@ -1958,7 +2020,7 @@ export class Match {
             for (const p of s.players) if (p && p.goneAt && !p.left) d.push(p.goneAt + LIMITS.GRACE_MS);
             for (const p of s.players) if (p && p.awayUntil && s.phase === "lobby") d.push(p.awayUntil); // (part randsel)
             if (s.allGoneAt) d.push(s.allGoneAt + LIMITS.ALL_GONE_MS);
-            if (s.fight && !s.fight.done && s.fight.firstResultAt) d.push(s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS);
+            if (s.fight && !s.fight.done && s.fight.firstResultAt) d.push(this.resultDeadline()); // (antitrampas14, A3)
             for (const w of this.sockets()) { const a = this.att(w); if (!(a.slot >= 0) && a.slot !== -2 && !a.helloBusy) d.push((a.at ?? 0) + LIMITS.AUTH_TIMEOUT_MS); }
             if (!s.players[this.lead()] && !s.mm) d.push(s.createdAt + LIMITS.AUTH_TIMEOUT_MS + LIMITS.BACKEND_WAIT_MS);
             if (s.mm && s.phase === "started" && s.mm.fightsDone === 0 && !s.fight && s.mm.selectBy) d.push(s.mm.selectBy);
@@ -2006,7 +2068,10 @@ export class Match {
                         if (s.phase === "lobby" && !s.mm) await this.closeSession("host_left");
                         else await this.markLeft(p.slot, null, { by: "drop" });
                     }
-                    if (s.phase !== "closed" && s.fight && !s.fight.done && s.fight.firstResultAt && now >= s.fight.firstResultAt + LIMITS.RESULT_WAIT_MS) await this.finishFight();
+                    if (s.phase !== "closed") this.noteBothTeams(); // (antitrampas14, A3: a player gone just now)
+                    if (s.phase !== "closed" && s.fight && !s.fight.done && s.fight.firstResultAt && now >= this.resultDeadline()) {
+                        await this.finishFight(!s.integ?.waitBoth || s.fight.bothAt ? "wait" : "hard");
+                    }
                 }
             }
             await this.save();
@@ -2141,29 +2206,57 @@ export function validResult(m) {
     return { r: clean, hash: m.hash.toLowerCase(), links };
 }
 
+// (part antitrampas14, A1) what a copy's result has that the majority's has not: the fields of the result (canonical
+// form) and the summary's hash
+const DIFF_FIELDS = ["winnerTeam", "durationSec", "map", "players", "series", "summary", "desync"];
+export function diffFields(base, x) {
+    const out = DIFF_FIELDS.filter((k) => canonical(base.r[k] ?? null) !== canonical(x.r[k] ?? null));
+    if (base.hash !== x.hash) out.push("hash");
+    return out;
+}
+
 // Compare the copies' results. status: "ok" (>= 2 copies, all identical), "single" (only 1 copy reported: unchecked),
 // "mismatch" (copies differ). The base result is the majority's (or the only one).
-export function judge(reps) {
-    if (!reps.length) return { status: "none", r: null, desync: false, hashMismatch: false, resultMismatch: false };
-    const byContent = new Map();
-    for (const x of reps) byContent.set(x.contentHash, [...(byContent.get(x.contentHash) ?? []), x]);
-    const groups = [...byContent.values()].sort((p, q) => q.length - p.length);
-    const resultMismatch = groups.length > 1;
+// (part antitrampas14, A2) opt.majority (the backend's integrity.majority, 2026-12-04: "se acepta el resultado de las 3 y
+// se marca la otra"): copies that differ are grouped by (result, summary hash); a group with the STRICT majority of the
+// reports (3 of 4, 2 of 3), at least 2 copies, none of them declaring a desync and, when opt.needBothTeams, copies of both
+// teams (opt.teams: slot -> team), makes the fight "ok" with its result (majority: true, no problem flags) and `minority`
+// lists the other copies with what differed. 2 against 2, 1-1-1-1 or a one-team majority stay a mismatch, as before.
+// Without the switch nothing changes, except that `minority` still names the copies outside a valid majority (marks).
+export function judge(reps, opt = {}) {
+    if (!reps.length) return { status: "none", r: null, desync: false, hashMismatch: false, resultMismatch: false, majority: false, minority: [] };
+    const key = (x) => `${x.contentHash}|${x.hash}`;
+    const byKey = new Map();
+    for (const x of reps) byKey.set(key(x), [...(byKey.get(key(x)) ?? []), x]);
+    const groups = [...byKey.values()].sort((p, q) => q.length - p.length);
+    const resultMismatch = new Set(reps.map((x) => x.contentHash)).size > 1;
     const hashMismatch = new Set(reps.map((x) => x.hash)).size > 1;
     const desync = reps.some((x) => x.r.desync);
     const status = resultMismatch || hashMismatch || desync ? "mismatch" : reps.length < 2 ? "single" : "ok";
-    return { status, r: groups[0][0].r, desync, hashMismatch, resultMismatch };
+    const top = groups[0];
+    const base = { status, r: top[0].r, desync, hashMismatch, resultMismatch, majority: false, minority: [] };
+    if (groups.length < 2) return base;
+    const strict = top.length >= 2 && top.length * 2 > reps.length;
+    const sides = new Set(top.map((x) => opt.teams?.[x.slot]));
+    const teamsOk = !opt.needBothTeams || sides.size > 1;
+    if (!strict || top[0].r.desync || !teamsOk) return base;
+    const minority = reps.filter((x) => key(x) !== key(top[0])).map((x) => ({ slot: x.slot, fields: diffFields(top[0], x) }));
+    if (!opt.majority) return { ...base, minority };
+    return { status: "ok", r: top[0].r, desync: false, hashMismatch: false, resultMismatch: false, majority: true, minority };
 }
 
 // (W1) a matchmaker room: the copies' result counts only when the agreeing copies include BOTH teams. Two copies of the
 // same team are not enough, except when the server saw the WHOLE other team leave and the result says the team that
 // stayed won (the decided "both of a team leave = that team loses"). A result whose teams are not the server's is a
 // mismatch. status: "ok" | "mismatch" | "single" | "single_team" | "none".
-export function judgeMm(reps, teams, leftBySlot) {
-    const v = judge(reps);
+// (part antitrampas14) opt.majority as in judge, with copies of both teams in the majority always required here (ranked
+// and quick): a team cannot certify its own win against the only copy of the other team that reported.
+export function judgeMm(reps, teams, leftBySlot, opt = {}) {
+    const v = judge(reps, { ...opt, teams, needBothTeams: true });
     if (!v.r) return v;
-    if (v.r.players.some((p) => p.team !== teams[p.slot])) return { ...v, status: "mismatch", resultMismatch: true };
+    if (v.r.players.some((p) => p.team !== teams[p.slot])) return { ...v, status: "mismatch", resultMismatch: true, majority: false, minority: [] };
     if (v.status !== "ok") return v;
+    if (v.majority) return v; // its group has copies of both teams (judge)
     const sides = new Set(reps.map((x) => teams[x.slot]));
     if (sides.size === 2) return v;
     const only = [...sides][0], other = 1 - only;
