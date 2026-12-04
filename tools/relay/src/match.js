@@ -21,6 +21,8 @@ import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getSta
 import { CHAT_CHANNELS, CHAT_LIMITS, chatRate, cleanLine, compileSevere, maskLine } from "./chat.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
+import { sendPoints, sendSurrenderPreview } from "./points.js"; // (part puntos15)
+import { previewSurrender } from "./backend.js"; // (part puntos15)
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
 import { FP_RE, VERSION_RE, buildOf, canonical, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex, streakOf } from "./util.js";
 
@@ -1462,6 +1464,7 @@ export class Match {
             const msg = zeniMessage(this.gameNOf(n), json, p.accountId); // (fixd13: the game's number)
             if (msg) this.sendSlot(k, msg);
         }
+        sendPoints(this, body, json); // (part puntos15) the fight's ranked points, to the same copies
     }
 
     // ---------- (part rachajuego13) the 4 ranked win streaks (TAGTEAM_API.md section 12) ----------
@@ -1726,6 +1729,7 @@ export class Match {
             await this.markLeft(slot, isInt(m.frame, 0, 10_000_000) ? m.frame : null, { why, by: "leave" });
             await this.save();
         });
+        if (why === 3) await sendSurrenderPreview(this, ws, slot, previewSurrender); // (part puntos15) before the socket closes
         this.setAtt(ws, { ...this.att(ws), slot: -2 });
         try { ws.close(1000, "left"); } catch { /* */ }
         await this.armAlarm();
