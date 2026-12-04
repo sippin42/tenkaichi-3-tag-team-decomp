@@ -4289,6 +4289,7 @@ static void Tb_Spec4Line(void) {
     s32 fight = BtlMenu_PortLive() && BtlSeq_IsFighting() && !PortNetEnd_On();
     f32 y = 396.0f;
     char *n;
+    extern int Port_NetTvPlaying(void); /* gs/net.c (part tv15) */
     Ps_Panel(TBO_KIT_DIALOG, 120.0f, y, 392.0f, y + 40.0f, 0x60);
     Ps_Align(1);
     if (fight) {
@@ -4299,11 +4300,11 @@ static void Tb_Spec4Line(void) {
             Ps_Cat(sTb4Line, n, 160);
         }
         Ps_Text(256.0f, y + 3.0f, sTb4Line, 0.5f, 250.0f, 1);
-        Ps_Copy(sTb4Line, "L1 / R1: CHANGE   START: MENU", 160);
+        Ps_Copy(sTb4Line, Port_NetTvPlaying() ? "L1 / R1: CHANGE   START: PAUSE   TRIANGLE: TV" : "L1 / R1: CHANGE   START: MENU", 160); /* (part tv15: the TV's replay) */
     } else {
-        Ps_Copy(sTb4Line, "You are watching the players", 160);
+        Ps_Copy(sTb4Line, Port_NetTvPlaying() ? "A replay of the TV" : "You are watching the players", 160);
         Ps_Text(256.0f, y + 3.0f, sTb4Line, 0.5f, 250.0f, 1);
-        Ps_Copy(sTb4Line, "TRIANGLE: BACK TO THE LOBBY", 160);
+        Ps_Copy(sTb4Line, Port_NetTvPlaying() ? "TRIANGLE: BACK TO THE TV" : "TRIANGLE: BACK TO THE LOBBY", 160);
     }
     Ps_Text(256.0f, y + 22.0f, sTb4Line, 0.42f, 250.0f, 0);
     Ps_Align(0);

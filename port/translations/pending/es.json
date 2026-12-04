@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 886,
+  "labels_count": 889,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4436,6 +4436,21 @@
       "original": "The best Ranked fights of the last 7 days. {UD} choose. {X} watch. {T} back. While watching: {L1} {R1} the fighter followed, {ST} pause.",
       "text": "Las mejores peleas Ranked de los últimos 7 días. {UD} elegir. {X} mirar. {T} volver. Mirando: {L1} {R1} el luchador que se sigue, {ST} pausa.",
       "note": "part tv15: the online menu's TV of replays"
+    },
+    "tbo/35ba6f06": {
+      "original": "L1 / R1: CHANGE   START: PAUSE   TRIANGLE: TV",
+      "text": "L1 / R1: CAMBIAR   START: PAUSA   TRIÁNGULO: TV",
+      "note": "part tv15: the TV's replay, the spectator's line"
+    },
+    "tbo/8972d7df": {
+      "original": "A replay of the TV",
+      "text": "Una repetición de la TV",
+      "note": "part tv15: the TV's replay, the spectator's line"
+    },
+    "tbo/57fce4e4": {
+      "original": "TRIANGLE: BACK TO THE TV",
+      "text": "TRIÁNGULO: VOLVER A LA TV",
+      "note": "part tv15: the TV's replay, the spectator's line"
     }
   }
 }

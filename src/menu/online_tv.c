@@ -231,9 +231,7 @@ static void OmTv_Draw(void) {
             Ps_Cat(w, t, 220);
             Ps_CopyRaw(t, w, 200);
         }
-        Ps_Align(1);
-        Ps_Text(256.0f, 318.0f, t, 0.42f, 400.0f, 3);
-        Ps_Align(0);
+        Om_FsBox(t, 60.0f, 304.0f, 452.0f, 0.45f, 12.0f, 0); /* (a long line: the font's, wrapped; Ps_Text takes short ones) */
     }
     if (sTvPlaying && p.state != NETTV_PLAY_NONE && p.state != NETTV_PLAY_FAILED) {
         OmTv_DrawPlay(&p);
