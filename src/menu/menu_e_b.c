@@ -773,6 +773,27 @@ static struct {
     s32 notice, noticeMask;   /* the notice's frames left and the slots that went back */
 } sTsMap;
 static void TeamSel_PortMapDraw(void);
+static void TeamSel_PortMapMirror(s32 q);
+
+/* (part mapafav14; the owner, 2026-12-04: "que el mapa favorito se preseleccione en la selección de mapas para votar ...
+   para que empieces desde ahí la selección") The cell of the map grid where slot q's map select starts in a vote: its
+   player's favourite map (Profile; sent only while he keeps "preselect" on, a setting of his PC, gs/net_relay4.c
+   Port_NetSlotFavMap: the same on every copy and a spectator, so the cursors stay shared state), if the grid offers it (a
+   selectable cell: not 4 / 27 nor a locked / empty one); -1 = none (the screen's first cell, Random, as before). Only the
+   cursor: the player still votes himself. */
+static s32 TeamSel_PortMapFavCell(s32 q) {
+    extern int Port_NetSlotFavMap(int g); /* port/src/gs/net_relay4.c */
+    s32 want = Port_NetSlotFavMap(q), i;
+    if (want < 0 || want >= TS_STAGE_RANDOM) {
+        return -1;
+    }
+    for (i = 0; i < gTeamSel->stageCount && i < sPortStageRows * TS_STAGE_COLS; i++) {
+        if (gTeamSel->stageIds[i] == want && StgGrid_IsSelectable(gTeamSel->stageIds, i)) {
+            return i;
+        }
+    }
+    return -1;
+}
 
 /* (part 294b; the user, 2026-11-26) THE CHARACTER SELECT'S CLOCK of the online session: 45 s to choose a character, a clock
    of its own, apart from the map vote's 20 s. "la selección arranca con 45 s; si confirmás con 30 s restantes y en la
@@ -809,7 +830,7 @@ static void TeamSel_PortClkDraw(void);
    test); the Tag Team menu's own select and every other select are untouched. SELECT (this player's own pad: his slot
    `sTsV1.me`, online Port_NetMe()) switches HIS screen between View 1 (the 4 portraits) and View 2 (the 4 models of the
    prototype approved in parts 193..212, src/menu/menu_h_b.c Port_View4Sel*); the select opens on the view used last
-   (setting "sel_view", 1 the first time). Each quadrant shows the model of its slot's cursor (its pick from Select Color
+   (setting "sel_view", 2 the first time since part mapafav14; was 1). Each quadrant shows the model of its slot's cursor (its pick from Select Color
    on) in the costume chosen there; a new character or costume is loaded once that cursor has stayed on it for
    TS_V2_SETTLE frames (~0.2 s; until then the quadrant keeps the model it had; on entering View 2 at once). View 2 is
    only up while the characters are chosen: at the stage / music (the 4 confirmed) and after, everything is given back
@@ -3182,7 +3203,9 @@ static void TeamSel_PortV2Init(void) {
     memset(&sTsV2, 0, sizeof(sTsV2));
     sTsV2.avail = 1;
     sTsV2.trace = TeamSel_PortV1Env("BT3_TRACE_SELV2", 0);
-    sTsV2.view = v == 1 || v == 2 ? v : (Port_Setting("sel_view", 1) == 2 ? 2 : 1);
+    /* (part mapafav14; the owner, 2026-12-04: "que la vista por defecto del modo online sea la vista 2, la de modelos") with
+       no "sel_view" saved (it is written only by SELECT, so only a player's own choice is kept) View 2; was View 1 */
+    sTsV2.view = v == 1 || v == 2 ? v : (Port_Setting("sel_view", 2) == 1 ? 1 : 2);
     if (Port_ViewEnvList("BT3_SEL_V2_TEST", n, 4) > 0) {
         sTsV2.testEvery = n[0];
         sTsV2.testStart = n[1];
@@ -4012,12 +4035,31 @@ static void TeamSel_PortParInput(void) {
             sTsMap.startStage = stage;
             sTsMap.startBgm = bgm;
             for (q = 0; q < TS_V1_QUADS; q++) {
-                sTsMap.col[q] = col;
-                sTsMap.row[q] = row;
-                sTsMap.stage[q] = stage;
+                s32 fav = Port_NetSlotKind(q) > 0 ? -1 : TeamSel_PortMapFavCell(q); /* (part mapafav14) */
+                sTsMap.col[q] = fav >= 0 ? fav % TS_STAGE_COLS : col;
+                sTsMap.row[q] = fav >= 0 ? fav / TS_STAGE_COLS : row;
+                sTsMap.stage[q] = fav >= 0 ? gTeamSel->stageIds[fav] : stage;
                 sTsMap.bgmCursor[q] = bgm;
                 sTsMap.bgm[q] = bgm;
                 sTsMap.state[q] = Port_NetSlotKind(q) > 0 ? TS_MAP_VOTED : TS_MAP_GRID; /* (part lobbyfull: no vote from a CPU / empty place) */
+                if (fav >= 0) {
+                    printf("bt3: mapvote: slot %d starts on its favourite map: stage %d (cell %d)%c", (int)q, (int)sTsMap.stage[q], (int)fav, 10);
+                }
+            }
+            if (sTsPar.me >= 0 && sTsPar.me < TS_V1_QUADS) { /* (part mapafav14) my screen on my own first cursor (presentation) */
+                TeamSelStage *ms = gTeamSel->stage;
+                s32 me = sTsPar.me, oldRow = ms->row, oldStage = ms->stage;
+                if (sTsMap.col[me] != ms->col || sTsMap.row[me] != ms->row) {
+                    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_off_start");
+                    TeamSel_PortMapMirror(me);
+                    TeamSel_ClipGoto(0, 0, TEAMSEL_CLIP_STAGE_CHIP, "fl_on_start");
+                    if (ms->row != oldRow) {
+                        TeamSel_SetStageChips();
+                    }
+                    if (ms->stage != oldStage) {
+                        TeamSel_RequestStage();
+                    }
+                }
             }
             printf("bt3: mapvote: frame %d: each player chooses his own map and music (my slot %d); cursor on stage %d, music %d; "
                    "vote %d, backs %d %d %d %d%c", (int)sTsPar.frame, (int)sTsPar.me, (int)stage, (int)gTeamSel->bgmIds[bgm],

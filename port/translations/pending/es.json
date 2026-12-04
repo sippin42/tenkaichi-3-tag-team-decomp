@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 859,
+  "labels_count": 861,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -3862,10 +3862,20 @@
       "text": "El traje de tu favorito. {LR} cambiar. {S} su versión dañada.",
       "note": "the online menu's lower box (keep the {..} buttons)"
     },
-    "tbo/4dcaa4bd": {
-      "original": "Your favourite map: the online menu's background and your first choice in the map vote. {LR} change.",
-      "text": "Tu mapa favorito: el fondo del menú online y tu primera opción en la votación de mapa. {LR} cambiar.",
+    "tbo/55360c4b": {
+      "original": "Your favourite map: the online menu's background and your first choice in the map vote. {LR} change. {S} preselect it in the map vote or not (kept on this PC).",
+      "text": "Tu mapa favorito: el fondo del menú online y tu primera opción en la votación de mapa. {LR} cambiar. {S} preseleccionarlo o no (se guarda en esta PC).",
       "note": "the online menu's lower box (keep the {..} buttons)"
+    },
+    "tbo/e5ea4c90": {
+      "original": "(preselected)",
+      "text": "(preseleccionado)",
+      "note": "part mapafav14: Profile, the favourite map's row, after the map: Square preselects it in the map vote"
+    },
+    "tbo/111a1cab": {
+      "original": "(not preselected)",
+      "text": "(sin preseleccionar)",
+      "note": "part mapafav14: Profile, the favourite map's row, after the map: Square turned the preselection off"
     },
     "tbo/f8059dc7": {
       "original": "Change your nick any time: 3 to 16 letters, numbers, _ and -. It must be free. {X} type it.",

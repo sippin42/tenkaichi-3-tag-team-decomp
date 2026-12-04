@@ -2621,9 +2621,15 @@ static s32 Om_Run(void) {
             extern void Relay4_SetLook(int c, int cos, int dmg); /* port/src/gs/net_relay4.c (fixb13) */
             Port_Hub_Look(pr.favChara, pr.favCostume, pr.favDamaged);
             Relay4_SetLook(pr.favChara, pr.favCostume, pr.favDamaged); /* (fixb13) and for the session's hello: the select starts on it */
+            {
+                extern void Relay4_SetLookMap(int map); /* (part mapafav14) the saved favourite map, while "preselect" is on */
+                Relay4_SetLookMap(OmPf_PreMap() ? pr.favMap : -1);
+            }
         } else if (guest) {
             extern void Relay4_SetLook(int c, int cos, int dmg);
+            extern void Relay4_SetLookMap(int map);
             Relay4_SetLook(-1, 0, 0); /* (fixb13: a guest: no favourite) */
+            Relay4_SetLookMap(-1);    /* (part mapafav14: nor a map: Random, as before) */
         }
         if (mate >= 0 || (!guest && sOmHubAsked && hp.members == 2)) { /* (part menus12, B) the partner as he saved himself */
             s32 mc = -1, mcos = 0, mdmg = 0;

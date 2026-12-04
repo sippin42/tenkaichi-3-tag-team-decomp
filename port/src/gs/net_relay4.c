@@ -930,7 +930,11 @@ static char sHello[4600];        /* (holds the token: never logged) */
    every playing slot's in "start" / "feedStart" ("looks", by its slots), the same list to every copy: the select's cursors
    start on them (src/menu/menu_e_b.c, Port_NetSlotLook). sLookMine*: the menu's thread writes, the hello reads (ints). */
 static volatile int sLookMineC = -1, sLookMineCos, sLookMineDmg;
-static int sLooks[4][3];          /* by the meeting point's slot: character (-1 none), costume, battle-damaged; under R.m */
+/* (part mapafav14, the owner: "que el mapa favorito se preseleccione en la selección de mapas para votar") the saved
+   favourite map (stage id 0..34) when this player wants it preselected (Profile, Square: a setting of this PC), else -1:
+   it goes in the same "look" ("map"); every copy's map vote starts that player's cursor on it (menu_e_b.c) */
+static volatile int sLookMineMap = -1;
+static int sLooks[4][4];          /* by the meeting point's slot: character (-1 none), costume, battle-damaged, map (-1 none); under R.m */
 static int sLooksSet;             /* a "looks" came with this session's start */
 
 /* (fixb13b, the owner: "en la primera pelea en online, si se elige el mapa aleatorio, siempre toca el mismo mapa ... el
@@ -971,47 +975,68 @@ void Relay4_SetLook(int c, int cos, int dmg) {
     sLookMineDmg = dmg != 0;
 }
 
-/* the hello's ',"look":{...}' (empty without a favourite). BT3_TEST_LOOK=c,cos,dmg (testing: a local meeting point only) */
+/* (part mapafav14) the favourite map to preselect in the map vote: 0..34, -1 none (no favourite map, or not wanted) */
+void Relay4_SetLookMap(int map) {
+    sLookMineMap = map >= 0 && map <= 34 ? map : -1;
+}
+
+/* the hello's ',"look":{...}' (empty without a favourite character nor a map to preselect; part mapafav14: "map" only when
+   there is one, and then "c" -1 when there is no favourite character). BT3_TEST_LOOK=c,cos,dmg[,map] (testing: a local
+   meeting point only; c -1 = no favourite character) */
 static const char *look_json(void) {
-    static char j[64];
-    int c = sLookMineC, cos = sLookMineCos, dmg = sLookMineDmg;
+    static char j[96];
+    int c = sLookMineC, cos = sLookMineCos, dmg = sLookMineDmg, map = sLookMineMap;
     const char *tl = getenv("BT3_TEST_LOOK"), *ru = getenv("BT3_RELAY_URL");
     if (tl != NULL && ru != NULL && strncmp(ru, "ws://127.0.0.1:", 15) == 0) {
         c = cos = dmg = 0;
-        if (sscanf(tl, "%d,%d,%d", &c, &cos, &dmg) < 1 || c < 0 || c > 160 || cos < 0 || cos > 3) {
+        map = -1;
+        if (sscanf(tl, "%d,%d,%d,%d", &c, &cos, &dmg, &map) < 1 || c < 0 || c > 160 || cos < 0 || cos > 3) {
             c = -1;
+            cos = dmg = 0;
         }
+        map = map >= 0 && map <= 34 ? map : -1;
     }
-    if (c < 0) {
+    if (c < 0 && map < 0) {
         fprintf(stderr, "bt3: relay4: the hello carries no favourite\n");
         return "";
     }
-    SDL_snprintf(j, sizeof(j), ",\"look\":{\"c\":%d,\"cos\":%d,\"dmg\":%s}", c, cos, dmg ? "true" : "false");
-    fprintf(stderr, "bt3: relay4: the hello carries this player's favourite: character %d, costume %d%s\n", c, cos + 1, dmg ? " battle-damaged" : "");
+    if (c < 0) {
+        cos = dmg = 0;
+    }
+    if (map >= 0) {
+        SDL_snprintf(j, sizeof(j), ",\"look\":{\"c\":%d,\"cos\":%d,\"dmg\":%s,\"map\":%d}", c, cos, dmg ? "true" : "false", map);
+    } else {
+        SDL_snprintf(j, sizeof(j), ",\"look\":{\"c\":%d,\"cos\":%d,\"dmg\":%s}", c, cos, dmg ? "true" : "false");
+    }
+    fprintf(stderr, "bt3: relay4: the hello carries this player's favourite: character %d, costume %d%s; map to preselect %d\n", c, cos + 1, dmg ? " battle-damaged" : "", map);
     return j;
 }
 
-/* "looks" of a start / feedStart: [{slot, c, cos, dmg}] into sLooks (under R.m) */
+/* "looks" of a start / feedStart: [{slot, c, cos, dmg[, map]}] into sLooks (under R.m) */
 static void parse_looks(const char *s, const JTok *t, int arr) {
     int i, k, n = j_len(t, arr);
     for (k = 0; k < 4; k++) {
-        sLooks[k][0] = -1;
+        sLooks[k][0] = sLooks[k][3] = -1;
         sLooks[k][1] = sLooks[k][2] = 0;
     }
     sLooksSet = arr >= 0 && t[arr].type == J_ARR;
     for (i = 0; sLooksSet && i < n && i < 8; i++) {
         int e = j_at(t, arr, i);
         long long sl = j_int(s, t, j_get(s, t, e, "slot"), -1), c = j_int(s, t, j_get(s, t, e, "c"), -1), cos = j_int(s, t, j_get(s, t, e, "cos"), -1);
+        long long map = j_int(s, t, j_get(s, t, e, "map"), -1); /* (part mapafav14) */
         if (sl >= 0 && sl < 4 && c >= 0 && c <= 160 && cos >= 0 && cos <= 3) {
             sLooks[sl][0] = (int)c;
             sLooks[sl][1] = (int)cos;
             sLooks[sl][2] = j_bool(s, t, j_get(s, t, e, "dmg"));
         }
+        if (sl >= 0 && sl < 4 && map >= 0 && map <= 34) {
+            sLooks[sl][3] = (int)map;
+        }
     }
     if (sLooksSet) {
-        fprintf(stderr, "bt3: relay4: the players' favourites (by the meeting point's slot): %d/%d%s %d/%d%s %d/%d%s %d/%d%s\n", sLooks[0][0], sLooks[0][1] + 1,
+        fprintf(stderr, "bt3: relay4: the players' favourites (by the meeting point's slot): %d/%d%s %d/%d%s %d/%d%s %d/%d%s; maps to preselect %d %d %d %d\n", sLooks[0][0], sLooks[0][1] + 1,
                 sLooks[0][2] ? "d" : "", sLooks[1][0], sLooks[1][1] + 1, sLooks[1][2] ? "d" : "", sLooks[2][0], sLooks[2][1] + 1, sLooks[2][2] ? "d" : "",
-                sLooks[3][0], sLooks[3][1] + 1, sLooks[3][2] ? "d" : "");
+                sLooks[3][0], sLooks[3][1] + 1, sLooks[3][2] ? "d" : "", sLooks[0][3], sLooks[1][3], sLooks[2][3], sLooks[3][3]);
     }
 }
 
@@ -3793,6 +3818,22 @@ int Port_NetSlotLook(int g, int *c, int *cos, int *dmg) {
     }
     r_unlock();
     return ok;
+}
+
+/* (part mapafav14) The favourite map (stage id 0..34) the player in the game's slot g wants preselected in the map vote, as
+   the meeting point's start / feedStart said it (the same on every copy); -1 none (a CPU, a guest, no favourite map, the
+   player turned it off on Profile, a meeting point without "looks" or without "map"). */
+int Port_NetSlotFavMap(int g) {
+    int mp = Relay4_CosmSlotOfFighter(g), map = -1;
+    if (mp < 0 || mp > 3 || R.m == NULL) {
+        return -1;
+    }
+    r_lock();
+    if (sLooksSet && sLooks[mp][3] >= 0 && sLooks[mp][3] <= 34) {
+        map = sLooks[mp][3];
+    }
+    r_unlock();
+    return map;
 }
 
 /* (part T4) This player's Zeni of its last fight ("zeni" of the meeting point): 0 = none yet; else *n the fight, and

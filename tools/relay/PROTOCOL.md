@@ -219,6 +219,10 @@ falta: duran toda la sesión (4 h + 10 min).
   no figura). La misma lista a las 4 copias, congelada al empezar la sesión (va igual en `welcome.session` y, para un
   espectador con la capacidad, en `feedStart`): el selector arranca el cursor de cada jugador en su favorito y, al elegirlo,
   en su traje y versión dañada (los cursores son estado del juego: todas las copias parten de los mismos datos).
+  Parte mapafav14: el `look` puede traer además `"map":0..34`, el mapa favorito que ese jugador quiere PRESELECCIONADO en la
+  votación de mapas (Perfil, Cuadrado; una opción de su PC, no va a BTLeague): el cursor de mapa de su lugar arranca ahí
+  (no vota solo). Con `map`, `c` puede ser -1 (sin personaje favorito): `{c:-1, cos:0, dmg:false, map}`. Sin `map` válido la
+  entrada es exactamente la de fixb13 (sin la clave `map`: un juego viejo recibe lo mismo de antes).
 - `seed` (parte fixb13b, a todas las copias; también en `welcome.session` y en `feedStart`): número entero 1..2^32-1, nuevo
   en cada sesión (cada `start`, también después de volver a la sala). El juego siembra con él sus generadores al arrancar
   la sesión (el "Aleatorio" de mapa, personaje y música; antes toda sesión de 4 sacaba lo mismo). Sin `seed` (un Worker
