@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 861,
+  "labels_count": 864,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4311,6 +4311,21 @@
       "original": "The install could not be started.",
       "text": "No se pudo empezar la instalación.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/1679b41d": {
+      "original": "Ranked points:",
+      "text": "Puntos de Ranked:",
+      "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
+    },
+    "tbo/6173dcb2": {
+      "original": "pending...",
+      "text": "pendiente...",
+      "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
+    },
+    "tbo/b56af6e6": {
+      "original": "this fight does not count",
+      "text": "esta pelea no cuenta",
+      "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
     }
   }
 }

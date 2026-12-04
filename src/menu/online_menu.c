@@ -906,6 +906,7 @@ static void Om_DrawHub(s32 cur, s32 guest) {
 /* Top right: with an account, the online Zeni (the card of Evolution Z's shop and the wallet's amount) and the rank
    letter with the points (the mock's places); without one, whether a session is being looked at. The nick goes under
    the model's feet (the mock's part 263), or here when no model is shown. */
+extern void Port_Points_Shown(int *points, char *rank); /* (part puntos15) port/src/gs/net_points.c */
 static void Om_DrawTop(const PortLoginStatus *st, const PortOnlineProfile *pr, s32 model) {
     char t[40];
     if (!Om_SignedIn(st)) {
@@ -923,13 +924,15 @@ static void Om_DrawTop(const PortLoginStatus *st, const PortOnlineProfile *pr, s
         Ps_Align(0);
     }
     if (pr->state == PORT_OPROF_READY) {
-        char u[24];
-        s32 r = pr->rank == 'Z' ? PS_RANK_Z : pr->rank == 'S' ? PS_RANK_S : pr->rank == 'A' ? PS_RANK_A : pr->rank == 'B' ? PS_RANK_B
-              : pr->rank == 'C' ? PS_RANK_C : pr->rank == 'D' ? PS_RANK_D : -1;
+        char u[24], rk = pr->rank;
+        s32 pts = pr->points, r;
+        Port_Points_Shown(&pts, &rk); /* (part puntos15) after a Ranked set: the number counts to the new points */
+        r = rk == 'Z' ? PS_RANK_Z : rk == 'S' ? PS_RANK_S : rk == 'A' ? PS_RANK_A : rk == 'B' ? PS_RANK_B
+          : rk == 'C' ? PS_RANK_C : rk == 'D' ? PS_RANK_D : -1;
         if (r >= 0) {
             Ps_Rank(r, 483.0f, 57.0f, 34.0f, 0x80);
         }
-        Om_Num(t, pr->points, 1, 1);
+        Om_Num(t, pts, 1, 1);
         Ps_Copy(u, "pts", 24);
         Ps_Cat(t, " ", 40);
         Ps_Cat(t, u, 40);

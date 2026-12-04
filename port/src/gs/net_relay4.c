@@ -908,6 +908,7 @@ static struct {
     int errGen;
     /* (part T4) this player's last "zeni" */
     int zeniN, zeniApplied, zeniDelta, zeniCapLost, zeniBalance, zeniGen;
+    int pointsPreviewGen; /* (part puntos15) the surrender's preview came ("points" preview:true) */
     /* (part reportes13) this player's reports of the others in this session, by the meeting point's place: 0 none, 1 sent and
        not answered yet (repNs: when), 2 taken by the meeting point, 3 refused (repCode: its word) */
     int rep[8];
@@ -1523,6 +1524,21 @@ static void on_message(const char *s, int n) {
         r_unlock();
         return;
     }
+    if (strcmp(type, "points") == 0) {
+        /* (part puntos15) this player's ranked points of fight n (gs/net_points.c: the end menu, the online menu's corner) */
+        extern void Port_Points_Took(int n, int applied, int delta, int after, int preview, int before, const char *reason);
+        char why[24] = "";
+        int pv = j_bool(s, t, j_get(s, t, 0, "preview"));
+        j_str(s, t, j_get(s, t, 0, "reason"), why, sizeof(why));
+        Port_Points_Took((int)j_int(s, t, j_get(s, t, 0, "n"), 0), j_bool(s, t, j_get(s, t, 0, "applied")), (int)j_int(s, t, j_get(s, t, 0, "delta"), 0),
+                         (int)j_int(s, t, j_get(s, t, 0, "after"), 0), pv, (int)j_int(s, t, j_get(s, t, 0, "before"), 0), why);
+        if (pv) {
+            r_lock();
+            R.pointsPreviewGen++;
+            r_unlock();
+        }
+        return;
+    }
     if (strcmp(type, "zeni") == 0) {
         /* (part T4) this player's Zeni of fight n (only its own entry): kept for the screens (Relay4_LastZeni) */
         r_lock();
@@ -1784,6 +1800,10 @@ static void on_message(const char *s, int n) {
         }
         R.started = 1;
         R.startGen++;
+        if (R.mmOn && R.mmRanked) { /* (part puntos15) a ranked set begins (gs/net_points.c) */
+            extern void Port_Points_SetStart(void);
+            Port_Points_SetStart();
+        }
         R.feedSeq = ++sFeedSeq; /* (part espect12b) */
     } else if (strcmp(type, "unready") == 0) { /* (part lobbyfull) the host's start taken back: the places changed */
         R.unreadyGen++;
@@ -1814,6 +1834,10 @@ static void on_message(const char *s, int n) {
         R.fightDone = (int)j_int(s, t, j_get(s, t, 0, "n"), R.fightDone);
         j_str(s, t, j_get(s, t, 0, "status"), st, sizeof(st));
         R.fightStatusOk = strcmp(st, "ok") == 0;
+        if (R.mmOn && R.mmRanked) { /* (part puntos15) a ranked fight closed: its points are coming (gs/net_points.c) */
+            extern void Port_Points_Expect(int n);
+            Port_Points_Expect(R.fightDone);
+        }
         fprintf(stderr, "bt3: relay4: fight %d closed at the meeting point: %s (%d copies reported); match %s-%d\n", R.fightDone, st,
                 (int)j_int(s, t, j_get(s, t, 0, "reporters"), 0), R.sessionId, R.fightDone);
     } else if (strcmp(type, "peer") == 0) {
@@ -4302,7 +4326,7 @@ void Relay4_AtExit(unsigned blank) {
 static void at_exit_core(unsigned blank) {
     uint64_t t0;
     char msg[80];
-    int closed, others, k, inFight, hostLeaves;
+    int closed, others, k, inFight, hostLeaves, surrender = 0, pv0 = 0;
     k = Bt3MatchStats_Ready();
     if (k != 0 && k != sResultSerial) {
         fight_result(k); /* (integ4) a fight closed less than 60 blanks ago: its result goes now, not lost */
@@ -4351,14 +4375,25 @@ static void at_exit_core(unsigned blank) {
                                                      normal defeat, without the abandonment's -100; tools/relay/src/match.js
                                                      onLeave). Only the network notice: nothing of the game's state changes */
             SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u,\"why\":3}", blank);
+            surrender = R.mmOn && R.mmRanked && inFight; /* (part puntos15) its preview comes before the meeting point closes the socket */
         } else {
             SDL_snprintf(msg, sizeof(msg), "{\"t\":\"leave\",\"frame\":%u}", blank);
         }
+        r_lock();
+        pv0 = R.pointsPreviewGen;
+        r_unlock();
+        if (R.mmOn && R.mmRanked && inFight) { /* (part puntos15) left in the middle of a ranked fight: its points come later */
+            extern void Port_Points_Expect(int n);
+            Port_Points_Expect(sFightN);
+        }
         r_send(msg);
-        for (t0 = now_ns(); now_ns() - t0 < 1500000000ull;) {
+        for (t0 = now_ns(); now_ns() - t0 < (surrender ? 3000000000ull : 1500000000ull);) {
             int busy;
             r_lock();
             busy = R.open && (R.outN > 0 || (sMe == 0 && !hostLeaves && Port_NetLeaveKindNow() != 6 && !R.closed));
+            /* (part puntos15) a surrender also waits (3 s at most) for its preview or the socket's close (a Worker without it
+               closes at once) */
+            busy = busy || (surrender && R.open && !R.closed && R.pointsPreviewGen == pv0);
             r_unlock();
             if (!busy) {
                 break;
