@@ -17,7 +17,7 @@
 //     fight to /ingest/match (tagsVersion). No table (backend away, none cached) = no "tags" and no tagsVersion.
 // WebSocket hibernation API: the object sleeps between messages; its state lives in storage ("s" + "ob:*" keys).
 
-import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getStatus, getTags, integrityConfig, mmProfile, postIngestFull, verifySession } from "./backend.js";
+import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getStatus, getTags, integrityConfig, mmProfile, postIngestFull, tvConfig, verifySession } from "./backend.js";
 import { CHAT_CHANNELS, CHAT_LIMITS, chatRate, cleanLine, compileSevere, maskLine } from "./chat.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
@@ -1111,12 +1111,14 @@ export class Match {
         const turnOnly = st.status?.turnOnly === true || flag(this.env.FORCE_TURN_ONLY);
         // (C-T) the awards rules, read before the lock (cached 60 s; a failure is not repeated for 60 s): they are frozen
         // for the whole session if this "ready" starts it. Never an error: without them the session goes on as before.
-        let tags = null, integ = null;
+        let tags = null, integ = null, tvc = null;
         if (this.s?.phase === "lobby" && backendBase(this.env)) {
             try { tags = (await getTags(this.env, this.fetchFn, this.now())).tags; } catch { tags = null; }
             // (part antitrampas14) the backend's integrity switches, frozen for the session like the tags (null = an older
             // backend: the results are judged and reported exactly as before)
             try { integ = await integrityConfig(this.env, this.fetchFn, this.now()); } catch { integ = null; }
+            // (part tv15) the TV block: tvInputs only to a backend that announced it, only in ranked matchmaker rooms
+            try { tvc = await tvConfig(this.env, this.fetchFn, this.now()); } catch { tvc = null; }
         }
         await this.withLock(async () => {
             await this.load();
@@ -1146,6 +1148,7 @@ export class Match {
                     s.turnOnly = turnOnly;
                     s.tags = tags; // (C-T) frozen for the session: every fight's tagsVersion and every start/session message
                     s.integ = integ ? { v: integ.v, majority: integ.majority, waitBoth: integ.waitBoth } : null; // (antitrampas14)
+                    s.tv = tvc && tvc.enabled && s.mm?.mode === "ranked" ? { v: tvc.v } : null; // (part tv15)
                     s.looks = null;
                     s.looks = this.looksList(); // (fixb13) frozen too: a reconnection's or a spectator's copy gets the same list
                     s.seed = (randomBytes(4).reduce((a, x) => a * 256 + x, 0)) || 1; // (fixb13b) a new random seed (1..2^32-1) for each session: the game's "Random"
@@ -1450,6 +1453,22 @@ export class Match {
         });
     }
 
+    // ---------- (part tv15) the TV: who uploads the fight's inputs ----------
+    // The match ingest's answer carries tv {want, id, uploadUrl, maxBytes, expiresAt, uploaderSlot} when the fight is a TV
+    // candidate waiting for its file: ONE connected copy with the "tv" capability gets "tvUpload" (the backend's
+    // uploaderSlot when it is there, else the lowest connected one). Nobody connected: nothing (the game asks GET
+    // /me/tv/uploads after the session; TAGTEAM_API.md section 14). The URL is never stored nor logged.
+    sendTvUpload(body, json) {
+        const s = this.s, n = Number(/-(\d+)$/.exec(String(body?.matchId ?? ""))?.[1]);
+        const msg = tvUploadMessage(Number.isInteger(n) ? this.gameNOf(n) : null, json);
+        if (!s || !msg) return;
+        const ok = (k) => { const p = s.players[k]; return p && p.accountId && !p.left && p.connected && p.caps?.includes(CAPS.TV); };
+        const want = json.tv.uploaderSlot;
+        const k = Number.isInteger(want) && ok(want) ? want : [0, 1, 2, 3].find(ok);
+        if (k === undefined) return;
+        this.sendSlot(k, msg);
+    }
+
     // ---------- Zeni of a fight (part C1, TAGTEAM_API.md section 7) ----------
     // The match ingest's answer carries zeni[] (one entry per player). Each capable copy that is still connected gets
     // ITS OWN entry only. Sent once, when the ingest is delivered (no retry of its own; a copy that left gets nothing).
@@ -1542,7 +1561,7 @@ export class Match {
             if (!s.fight || s.fight.n !== this.roomN(m.n) || s.fight.done) return this.send(ws, { t: "error", code: "no_such_fight", n: m.n }); // (fixd13: the game's number)
             if (s.fight.results[slot]) return; // repeated: ignore (idempotent)
             if (!this.teamListFits(v.r.players)) return this.send(ws, { t: "error", code: "bad_result", detail: "players" }); // (part lobbyfull)
-            s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links, at: this.now() };
+            s.fight.results[slot] = { hash: v.hash, contentHash, r: v.r, links: v.links, at: this.now(), ...(v.tv ? { tv: v.tv } : {}) };
             s.fight.firstResultAt ??= this.now();
             this.noteBothTeams(); // (antitrampas14, A3)
             // (part turn4) a link the copies moved to TURN in a fight (direct -> TURN only, never back): its route is TURN
@@ -1618,7 +1637,7 @@ export class Match {
             if (verdict.status === "ok") s.mm.anyCounted = true;
         }
         await this.save();
-        this.broadcast({ t: "fightDone", n: this.gameN(f.n), status: verdict.status, reporters: reps.length }); // (fixd13: the game's number)
+        this.broadcast({ t: "fightDone", n: this.gameN(f.n), status: verdict.status, reporters: reps.length, ...(s.tv ? { mid: this.matchId(f.n) } : {}) }); // (fixd13: the game's number; part tv15: the matchId, for GET /me/tv/uploads)
         if (s.mm) await this.tellHubProgress(s.mm.ref, f.n); // (part Q) the admin panel's "fights so far"
         if (!this.reporting()) return;
         if (!this.reportsMatches()) { // (part lobbyfull) a lobby with CPU / empty places: no match to the backend (no points
@@ -1673,6 +1692,10 @@ export class Match {
                     p.exit = f.surrendered?.[p.slot] ? "surrender" : why === 4 ? "quit" : why === 0 || why === undefined ? "disconnect" : "abandon";
                 }
             }
+            // (part tv15) the inputs every copy agreed on: only when the backend announced the TV at the session's start, the
+            // fight counted with every copy in agreement (no minority) and the 4 copies sent the same (hash, frames)
+            const tvh = tvInputsOf(s.tv, verdict, reps);
+            if (tvh) body.tvInputs = tvh;
             await this.enqueue(`match:${mid}`, "/tagteam/ingest/match", body);
         }
         await this.enqueue(`live:${mid}:ended`, "/tagteam/ingest/live", { matchId: mid, state: "ended" });
@@ -1983,7 +2006,7 @@ export class Match {
                     const now = this.now();
                     if (r === "done" || r === "drop" || now - cur.firstAt > LIMITS.OUTBOX_GIVE_UP_MS) {
                         await this.storage.delete(key);
-                        if (r === "done" && it.path === "/tagteam/ingest/match" && res.json) { await this.load(); this.sendZeni(it.body, res.json); await this.sendStreak(it.body, res.json); }
+                        if (r === "done" && it.path === "/tagteam/ingest/match" && res.json) { await this.load(); this.sendZeni(it.body, res.json); await this.sendStreak(it.body, res.json); this.sendTvUpload(it.body, res.json); }
                         if (r !== "done") { await this.load(); if (this.s) this.s.obDropped = (this.s.obDropped ?? 0) + 1; }
                         return false;
                     }
@@ -2177,6 +2200,26 @@ export function validSeries(s) {
     return s.winnerTeam === undefined || [0, 1, -1].includes(s.winnerTeam);
 }
 
+// (part tv15) the "tvUpload" message out of the match ingest's answer, checked; null = nothing to say.
+export function tvUploadMessage(n, json) {
+    const t = json?.tv;
+    if (!Number.isInteger(n) || !t || typeof t !== "object" || t.want !== true) return null;
+    if (typeof t.id !== "string" || !/^[0-9a-f]{24}$/.test(t.id)) return null;
+    if (typeof t.uploadUrl !== "string" || t.uploadUrl.length > 2000 || !/^(https?:\/\/|\/tagteam\/)[\x21-\x7e]+$/.test(t.uploadUrl)) return null;
+    if (!isInt(t.maxBytes, 1, 64 * 1024 * 1024)) return null;
+    const exp = typeof t.expiresAt === "string" && t.expiresAt.length <= 40 && !Number.isNaN(Date.parse(t.expiresAt)) ? t.expiresAt : null;
+    return { t: "tvUpload", n, id: t.id, url: t.uploadUrl, maxBytes: t.maxBytes, expiresAt: exp };
+}
+
+// (part tv15) {hash, frames} for /ingest/match, or null: TV on for the session, a plain "ok" (not a majority, nobody in a
+// minority), 4 reports, all with the same tv.
+export function tvInputsOf(tv, verdict, reps) {
+    if (!tv || verdict?.status !== "ok" || verdict.majority || verdict.minority?.length || reps.length !== 4) return null;
+    const t0 = reps[0].tv;
+    if (!t0 || !reps.every((x) => x.tv && x.tv.h === t0.h && x.tv.e === t0.e)) return null;
+    return { hash: t0.h, frames: t0.e };
+}
+
 // The game's "result" message (see PROTOCOL.md). Returns {r, hash, links} or {err}.
 export function validResult(m) {
     if (!isInt(m.n, 1, 100000)) return { err: "n" };
@@ -2209,7 +2252,11 @@ export function validResult(m) {
             links.push({ peer: l.peer, route: l.route, p50: l.p50, p90: l.p90 ?? null, loss: l.loss, secDirect: l.secDirect ?? 0, secTurn: l.secTurn ?? 0, switches: l.switches ?? 0 });
         }
     }
-    return { r: clean, hash: m.hash.toLowerCase(), links };
+    // (part tv15) the TV's inputs hash, OUTSIDE r (never in contentHash: it cannot change the result): sha256 of the 4 pads
+    // of blanks 0..e-1. Optional; a malformed one is dropped (the result itself still counts).
+    let tv = null;
+    if (m.tv && typeof m.tv === "object" && !Array.isArray(m.tv) && typeof m.tv.h === "string" && /^[0-9a-f]{64}$/.test(m.tv.h) && isInt(m.tv.e, 1, 10_000_000)) tv = { h: m.tv.h, e: m.tv.e };
+    return { r: clean, hash: m.hash.toLowerCase(), links, tv };
 }
 
 // (part antitrampas14, A1) what a copy's result has that the majority's has not: the fields of the result (canonical

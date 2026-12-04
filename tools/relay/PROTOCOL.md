@@ -1276,3 +1276,25 @@ vuelve 401 por la clave se reintenta una vez con la otra, y la que anduvo se rec
 `/v1/hub/admin/queue` acepta las dos. Procedimiento paso a paso: `TAGTEAM_API.md` §13.7.
 
 Pruebas: `test/antitrampas14.test.mjs`.
+
+## 23. TV de repeticiones (parte tv15; opcional, capacidad `"tv"`)
+
+Las mejores peleas Ranked de la semana se pueden mirar en el juego (TAGTEAM_API.md sección 14). Cada copia graba las
+entradas confirmadas de los 4 mandos de toda la sesión (memoria del programa, nunca el estado del juego); si el backend
+elige la pelea, UNA copia sube el archivo con una URL firmada y el backend lo valida contra el hash que acordaron las 4.
+
+- `hello.caps` con `"tv"`: la copia entiende lo de abajo. Sin la capacidad no recibe `tvUpload` (una copia vieja nunca
+  manda `result.tv`).
+- `result` (juego -> punto de encuentro) agrega, **fuera de `r`** (no entra en `contentHash`: nunca cambia ni anula un
+  resultado): `"tv": { "h": "<64 hex: sha256>", "e": <cuadros> }` = el sha256 de los 4 mandos (18 bytes cada uno, lugar
+  0..3) de cada cuadro `0..e-1` de la sesión, donde `e` es el cuadro en que cerró la pelea. Uno mal formado se ignora.
+- El punto de encuentro lee el bloque `tv` de `GET /ingest/mm/config` al empezar la sesión (como `integrity`) y lo congela
+  solo en salas Ranked del emparejador con `tv.enabled`. Con eso, en `/ingest/match` manda `tvInputs: {hash, frames}`
+  SOLO si la pelea dio `ok` sin mayoría ni minoría y las 4 copias mandaron el mismo `tv`. Un backend sin el bloque nunca
+  recibe el campo.
+- `fightDone` agrega `"mid": "<matchId>"` en esas salas (el juego lo usa con `GET /me/tv/uploads`).
+- La respuesta de la ingesta puede traer `tv: {want, id, uploadUrl, maxBytes, expiresAt, uploaderSlot}`. Entonces UNA
+  copia conectada con `"tv"` (la de `uploaderSlot`, o si no está la de lugar más bajo) recibe
+  `{"t":"tvUpload","n":<número de pelea del juego>,"id","url","maxBytes","expiresAt"}`. La URL no se guarda ni se loguea.
+  Si nadie está conectado no se manda nada: el juego, de vuelta en el menú, pregunta `GET /tagteam/me/tv/uploads`.
+- Sin costo de Durable Objects: son campos de mensajes que ya existían y un mensaje saliente por pelea elegida.

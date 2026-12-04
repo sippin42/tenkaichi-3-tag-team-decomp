@@ -281,6 +281,17 @@ export async function integrityConfig(env, fetchFn, now = Date.now()) {
     const raw = await mmConfigRaw(env, fetchFn, now);
     return raw.fromBackend ? readIntegrity(raw.json?.integrity) : null;
 }
+// (part tv15) the backend's TV block of GET /ingest/mm/config ({v, enabled}, TAGTEAM_API.md section 14), or null when the
+// backend has none (an older one refuses tvInputs with 400: then the Worker never sends it).
+export function readTv(x) {
+    if (!x || typeof x !== "object" || Array.isArray(x) || !Number.isInteger(x.v) || x.v < 1) return null;
+    return { v: x.v, enabled: x.enabled === true };
+}
+export async function tvConfig(env, fetchFn, now = Date.now()) {
+    if (backendBase(env) === null) return null;
+    const raw = await mmConfigRaw(env, fetchFn, now);
+    return raw.fromBackend ? readTv(raw.json?.tv) : null;
+}
 // (A6) may a copy with this build / disc fingerprint play ranked? Switch off or empty lists = yes (as before). A build is
 // accepted when one of the listed commits is a prefix of it (or it of one, both 7+ hex); a copy with no build (an older
 // game) is refused when the commit list is in use.
