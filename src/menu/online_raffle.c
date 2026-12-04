@@ -57,20 +57,22 @@ static void OmRf_DrawTop(const PortLoginStatus *st) {
     if (!OmRf_On(st, &v)) {
         return;
     }
-    Om_FsLine(226.0f, 16.0f, "{R2}", 0.6f, 0, 0);
-    Ps_Icon(TBO_RAFFLE, 259.0f, 23.0f, 36.0f, 0x80);
+    /* (the owner, 2026-12-04: R2 and the coupon were too close) R2 a little left, the coupon a little right; the text ends by x 329:
+       the room between it and the Zeni is the TV's ([R1] TV, part tv15) */
+    Om_FsLine(221.0f, 16.0f, "{R2}", 0.6f, 0, 0);
+    Ps_Icon(TBO_RAFFLE, 263.0f, 23.0f, 36.0f, 0x80);
     if (v.number > 0) {
         OmRf_NumText(t, 32, v.number);
-        Ps_Text(276.0f, 13.0f, t, 0.7f, 56.0f, 0);
+        Ps_Text(280.0f, 13.0f, t, 0.7f, 49.0f, 0);
     } else if (v.wins < v.need) {
         Om_Num(t, v.wins, 1, 0);
         Ps_Cat(t, "/", 32);
         Om_Num(u, v.need, 1, 0);
         Ps_Cat(t, u, 32);
-        Ps_Text(276.0f, 15.0f, t, 0.6f, 56.0f, 4);
+        Ps_Text(280.0f, 15.0f, t, 0.6f, 49.0f, 4);
     } else {
         Ps_CopyRaw(t, "--", 32);
-        Ps_Text(276.0f, 15.0f, t, 0.6f, 56.0f, 4);
+        Ps_Text(280.0f, 15.0f, t, 0.6f, 49.0f, 4);
     }
 }
 
