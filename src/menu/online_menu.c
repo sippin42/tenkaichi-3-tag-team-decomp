@@ -907,6 +907,7 @@ static void Om_DrawHub(s32 cur, s32 guest) {
    letter with the points (the mock's places); without one, whether a session is being looked at. The nick goes under
    the model's feet (the mock's part 263), or here when no model is shown. */
 extern void Port_Points_Shown(int *points, char *rank); /* (part puntos15) port/src/gs/net_points.c */
+extern void Port_Points_ZeniShown(int *zeni);           /* (part zeni15b) the same for the Zeni */
 static void Om_DrawTop(const PortLoginStatus *st, const PortOnlineProfile *pr, s32 model) {
     char t[40];
     if (!Om_SignedIn(st)) {
@@ -917,10 +918,12 @@ static void Om_DrawTop(const PortLoginStatus *st, const PortOnlineProfile *pr, s
         return;
     }
     if (pr->hasZeni) {
+        s32 zn = pr->zeni;
+        Port_Points_ZeniShown(&zn); /* (part zeni15b) after a Ranked set: the balance counts to the new one, as the points */
         Om_TexA(sOmZeni, 2, Ps_X(468.0f), 8.0f, Ps_X(498.0f), 38.0f, 0, 0, 64, 64, 0x80);
-        Om_Num(t, pr->zeni, 1, 1);
+        Om_Num(t, zn, 1, 1);
         Ps_Align(2);
-        Ps_Text(464.0f, 11.0f, t, 0.8f, 120.0f, 0);
+        Ps_Text(464.0f, 11.0f, t, 0.8f, 120.0f, 7); /* (part zeni15b) in the Zeni's gold: apart from the points' cyan */
         Ps_Align(0);
     }
     if (pr->state == PORT_OPROF_READY) {

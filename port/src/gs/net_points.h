@@ -27,4 +27,14 @@ int Port_Points_Last(int *n, int *applied, int *delta, int *after);
    and rank letter: *points / *rank come in as the profile's and go out as the ones to show. */
 void Port_Points_Shown(int *points, char *rank);
 
+/* (part zeni15b; the owner 2026-12-05: "los zeni tienen que tener la misma animación de aumentar o bajar en la pantalla del
+   inicio luego de volver de un set de peleas a la pantalla del menú online, es decir, exactamente el mismo comportamiento
+   que los puntos de ranked") The corner's Zeni (the wallet) counts from the balance before the set to the one after it
+   with the very same code, times and rules as the points (the profile's wallet answers instead of /me's). */
+/* (the relay's thread, gs/net_zeni.c) a "zeni" message: fight n; balance = the balance after it (-1: null, nothing moved). */
+void Port_Points_ZeniTook(int n, int applied, int delta, int balance);
+/* (the online menu, every frame its Zeni are drawn) what to draw instead of the wallet's balance: *zeni comes in as the
+   wallet's and goes out as the one to show. */
+void Port_Points_ZeniShown(int *zeni);
+
 #endif

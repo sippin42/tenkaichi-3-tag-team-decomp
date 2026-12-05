@@ -3,6 +3,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "net_zeni.h"
+#include "net_points.h"
 
 #define ZENI_BD_MAX_KEYS 16      /* the Worker's own check (tools/relay/src/cosmetics.js zeniMessage) */
 #define ZENI_BD_MAX_ABS 1000000
@@ -129,6 +130,7 @@ void Port_Zeni_Took(int n, int applied, int delta, int capLost, int balance, int
     Z.gen++;
     Z.v = v;
     SDL_UnlockSpinlock(&sLock);
+    Port_Points_ZeniTook(n, v.applied, v.delta, v.balance); /* (part zeni15b) the online menu's corner counts the Zeni too */
     fprintf(stderr, "bt3: zeni: fight %d: %s, %+d, %d lost to the cap, balance %d; breakdown %s", n, v.applied ? "applied" : "not applied", v.delta,
             v.capLost, v.balance, v.bdKind == PORT_ZENI_BD_OK ? "" : v.bdKind == PORT_ZENI_BD_NULL ? "null" : v.bdKind == PORT_ZENI_BD_BAD ? "not understood" : "not sent");
     for (k = 0; k < PORT_ZENI_KEYS && v.bdKind == PORT_ZENI_BD_OK; k++) {

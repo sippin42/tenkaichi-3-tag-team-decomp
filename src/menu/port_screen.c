@@ -673,6 +673,10 @@ void Ps_Text(f32 x, f32 y, char *s, f32 scale, f32 width, s32 style) {
         Ps_TextExOuter(x, y, s, scale, width, Ps_Rgba(0xFF, 0xF8, 0x80, 0x80), Ps_Rgba(0xFF, 0x40, 0x08, 0x80), Ps_Rgba(0x38, 0x04, 0x00, 0x80),
                        Ps_Rgba(0x20, 0x02, 0x00, 0x80), 1.2f);
         break;
+    case 7: /* (part zeni15b) Zeni: the coin's gold (the Zeni card's yellow to amber, a dark brown edge), apart from the
+               points' cyan and from the cursor's paler gold */
+        Ps_TextEx(x, y, s, scale, width, Ps_Rgba(0xFF, 0xF4, 0x90, 0x80), Ps_Rgba(0xFF, 0xB8, 0x10, 0x80), Ps_Rgba(0x48, 0x24, 0x00, 0x80));
+        break;
     default:
         Ps_TextEx(x, y, s, scale, width, Ps_Rgba(0xFF, 0xFF, 0xFF, 0x80), Ps_Rgba(0xE4, 0xD8, 0xFF, 0x80), Ps_Rgba(0x40, 0x14, 0x64, 0x80));
         break;
