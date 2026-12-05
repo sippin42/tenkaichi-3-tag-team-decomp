@@ -1160,7 +1160,7 @@ static s32 ne_report_frame(s32 me);           /* (part reportes13) the report bo
 static void ne_report_box(void);              /* its box, in the menu's place */
 static void ne_report_line(s32 x0, s32 y1);   /* the line under the menu: START = report, or the last report's word */
 static void ne_points_line(s32 y0);           /* (part puntos15) Ranked: this fight's points, over the box */
-static void ne_zeni_lines(s32 y0);            /* (part zeni15) Ranked: this fight's Zeni, over the points */
+static void ne_zeni_lines(s32 y0, s32 boxW);  /* (part zeni15) Ranked: this fight's Zeni, over the points */
 
 /* src/menu/port_tbo.c PortTbo_SpecDraw (Gfx_EndFrame, over every screen): the menu box, while the menu is up. */
 void PortNetEnd_Draw(void) {
@@ -1271,7 +1271,7 @@ void PortNetEnd_Draw(void) {
            menu as always with the L1 / R1 hint under it */
         s32 w = (s32)sNeMenu.w, h = (s32)sNeMenu.h;
         ne_points_line((448 - h) >> 1); /* (part puntos15) */
-        ne_zeni_lines((448 - h) >> 1);  /* (part zeni15) */
+        ne_zeni_lines((448 - h) >> 1, w); /* (part zeni15) */
         if (ne_awards_shown(me)) {
             ne_awards_draw(me, (512 - w) >> 1, (448 - h) >> 1, w, h, sNeText[9]);
         } else {
@@ -1712,7 +1712,7 @@ static void ne_points_line(s32 y0) {
  * understood): the total and the balance only. No balance in it (null: nothing moved): no balance shown. The concepts'
  * names are the ones of the ranked rules' page 7 (online_rank.c). A concept this game does not know (a newer backend)
  * goes into "Others", so the line still adds up. Amounts > 0 green, < 0 red; the cap's loss red; the balance white.
- * Rows wrap (centred, never wider than the screen) and go up from the points' line. HOST SIDE ONLY: drawn, never the
+ * Rows wrap (centred, never wider than the menu's box, as even as they can be) and go up from the points' line. HOST SIDE ONLY: drawn, never the
  * game's state.
  */
 #include "../../port/src/gs/net_zeni.h"
@@ -1742,24 +1742,35 @@ static u32 zn_rgb(s32 v) {
     return 0xFFFFFF;
 }
 
-/* Items first .. last - 1 in rows centred on the 512 screen, at most `maxW` wide; the rows' last one at y, the others over
-   it. Returns the y of the first row. */
-static s32 zn_flow(s32 first, s32 last, s32 y, s32 step, f32 s, s32 gap) {
-    s32 rows[ZN_ITEMS + 1], nrows = 0, i, w = 0, r, k, x, ry;
-    const s32 maxW = 500;
+/* Items first .. last - 1 cut into rows of at most `width` (an item is never cut); the rows' count. */
+static s32 zn_rows(s32 first, s32 last, s32 width, s32 gap, f32 s, s32 *rows) {
+    s32 n = 0, i, k, w = 0;
     for (i = first; i < last; i++) {
         s32 iw = 0;
         for (k = sZnItemAt[i]; k < sZnItemAt[i + 1]; k++) {
             iw += BtlMenu_PortTextWidth(sZnText[k], s);
         }
-        if (i == first || w + gap + iw > maxW) {
-            rows[nrows++] = i;
+        if (i == first || w + gap + iw > width) {
+            rows[n++] = i;
             w = iw;
         } else {
             w += gap + iw;
         }
     }
-    rows[nrows] = last;
+    rows[n] = last;
+    return n;
+}
+
+/* Items first .. last - 1 in rows centred on the 512 screen, never wider than the menu's box (`maxW`), as even as they can
+   be (the narrowest width that still needs no more rows); the rows' last one at y, the others over it. Returns the y of
+   the first row. */
+static s32 zn_flow(s32 first, s32 last, s32 y, s32 step, f32 s, s32 gap, s32 maxW) {
+    s32 rows[ZN_ITEMS + 1], nrows, i, r, k, x, ry, width = maxW;
+    nrows = zn_rows(first, last, maxW, gap, s, rows);
+    while (nrows > 1 && width > 64 && zn_rows(first, last, width - 8, gap, s, rows) == nrows) {
+        width -= 8;
+    }
+    nrows = zn_rows(first, last, width, gap, s, rows);
     ry = y - (nrows - 1) * step;
     for (r = 0; r < nrows; r++) {
         s32 rw = 0;
@@ -1784,7 +1795,7 @@ static s32 zn_flow(s32 first, s32 last, s32 y, s32 step, f32 s, s32 gap) {
     return ry;
 }
 
-static void ne_zeni_lines(s32 y0) {
+static void ne_zeni_lines(s32 y0, s32 boxW) {
     static const char *const kName[PORT_ZENI_KEYS] = {"Base", "Perfect win", "Counter Z", "Dodges", "Revive", "Random", "2 vs 1", "No revive", "Others"};
     PortZeniView v;
     char tr[96], buf[112];
@@ -1848,9 +1859,9 @@ static void ne_zeni_lines(s32 y0) {
     gap = (s32)(22 * s);
     /* the points' line is at y0 - 26 x (0.8 of the menu's scale) (ne_points_line): the total's row right over it */
     yTotal = y0 - (s32)(26 * ms * 0.8f) - step;
-    yTotal = zn_flow(0, totalEnd, yTotal, step, s, gap);
+    yTotal = zn_flow(0, totalEnd, yTotal, step, s, gap, boxW);
     if (ni > totalEnd) {
-        zn_flow(totalEnd, ni, yTotal - step, step, s, gap);
+        zn_flow(totalEnd, ni, yTotal - step, step, s, gap, boxW);
     }
     BtlMenu_PortDrawBox(0, 0, 0, 0, sZnLine, np);
 }
