@@ -163,13 +163,13 @@ static const struct {
     {TRN_TX_EARLY, "too_early", "Too early"},
     {TRN_TX_LATE, "too_late", "Too late"},
     {TRN_TX_REC_TITLE, "rec_title", "Recording: fighter 1"},
-    {TRN_TX_REC_WAIT, "rec_wait", "F6: control the other fighter.|F8: start recording here."},
+    {TRN_TX_REC_WAIT, "rec_wait", "F5: controller 2 drives the opponent (on / off).|F6: control the other fighter.|F8: start recording here."}, /* (part trainer15: F5) */
     {TRN_TX_REC_STARTED, "rec_started", "Loop start marked. F8: mark where it ends.|F7: try again from the start."},
-    {TRN_TX_REC_SAVED, "rec_saved", "Clip saved. The technique's page plays it now."},
+    {TRN_TX_REC_SAVED, "rec_saved", "Clip saved. The technique's page plays it now.|F7: record it again (same start). F10: again from the fight's start."}, /* (part trainer15: F7 / F10) */
     {TRN_TX_REC_FAILED, "rec_failed", "The clip could not be saved."},
     {TRN_TX_REC_TITLE2, "rec_title2", "Recording pass 2: fighter 2"},
     {TRN_TX_REC_RUN2, "rec_run2", "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."},
-    {TRN_TX_REC_SAVED1, "rec_saved1", "Clip saved. F8: record the other fighter over it (pass 2)."},
+    {TRN_TX_REC_SAVED1, "rec_saved1", "Clip saved. F8: record the other fighter over it (pass 2).|F7: record it again (same start). F10: again from the fight's start."}, /* (part trainer15) */
     {TRN_TX_VIEWER_P1, "viewer_p1", "Fighter 1"},
     {TRN_TX_VIEWER_P2, "viewer_p2", "Fighter 2"},
     {TRN_TX_REC_YOU1, "rec_you1", "Recording (1 of 2): you"},

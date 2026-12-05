@@ -969,9 +969,14 @@ void PortTrainPage_RecFrame(void) {
     const char *saved = NULL, *line;
     u64 *pkt;
     u16 *t;
+    char status[200];
+    s32 hasStatus, yText;
+    extern int Bt3Trainer_RecStatus(char *out, int size); /* (part trainer15) controller 2, the fixed gauges */
     if (!Bt3Trainer_RecState(&state, &tick, &saved) || !BtlMenu_PortLive()) {
         return;
     }
+    hasStatus = Bt3Trainer_RecStatus(status, sizeof status);
+    y0 = hasStatus ? 286 : 316; /* (part trainer15: one more line of keys, and the status line) */
     sTpLines = 0;
     Port_GsMarker(0x13); /* (2D outside the HUD, as the page) */
     BtlMenu_UploadTex();
@@ -996,7 +1001,9 @@ void PortTrainPage_RecFrame(void) {
     }
     if (state <= 1) {
         /* (part 236) state 0 of pass 1 is the positioning: who the pad drives now (F6 switches it) */
-        t = TpStr(PortTrn_Text(state == 0 && tick != 2 ? (Bt3Trainer_RecDrivesStudent() ? "rec_pos_you" : "rec_pos_opp")
+        extern int Bt3Trainer_RecPad2(void); /* (part trainer15) pass 1 with controller 2 on the opponent */
+        t = TpStr(tick != 2 && Bt3Trainer_RecPad2() ? (state == 0 ? "Positioning: both controllers" : "Recording: both controllers")
+                  : PortTrn_Text(state == 0 && tick != 2 ? (Bt3Trainer_RecDrivesStudent() ? "rec_pos_you" : "rec_pos_opp")
                                                         : Bt3Trainer_RecDrivesStudent() ? (tick == 2 ? "rec_you2" : "rec_you1") : (tick == 2 ? "rec_opp2" : "rec_opp1")), TP_STR);
         if (t != NULL) {
             Font_PrintAt(x0 + 14, y0 + 12, t);
@@ -1007,7 +1014,14 @@ void PortTrainPage_RecFrame(void) {
     Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
     Font_SetColor2RGBA(0xFF, 0xFF, 0xFF, 0x80);
     Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
-    TpWrap(line, x0 + 14, state <= 1 ? y0 + 36 : y0 + 14, x1 - x0 - 28, 18);
+    yText = TpWrap(line, x0 + 14, state <= 1 ? y0 + 36 : y0 + 14, x1 - x0 - 28, 18);
+    if (hasStatus) { /* (part trainer15) controller 2 for the opponent, the fixed gauges: under the keys' lines */
+        Font_SetScaleXY(0.5f, 0.5f);
+        Font_SetColorRGBA(0xFF, 0xD8, 0x40, 0x80);
+        Font_SetColor2RGBA(0xFF, 0xD8, 0x40, 0x80);
+        yText = TpWrap(status, x0 + 14, yText + 2, x1 - x0 - 28, 14);
+        Font_SetScaleXY(0.6f, 0.6f);
+    }
     if (state == 2 && saved != NULL) { /* the file's name (its folder: the launcher says it) */
         const char *base = saved, *p;
         for (p = saved; *p != 0; p++) {
@@ -1019,7 +1033,7 @@ void PortTrainPage_RecFrame(void) {
         Font_SetColor2RGBA(0xAA, 0xD7, 0xFF, 0x80);
         t = TpStr(base, TP_STR);
         if (t != NULL) {
-            Font_PrintAt(x0 + 14, y1 - 26, t);
+            Font_PrintAt(x0 + 14, hasStatus ? yText + 2 : y1 - 26, t); /* (part trainer15: under the status line) */
         }
     }
     Font_PopStyle();

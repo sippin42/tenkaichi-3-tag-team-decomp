@@ -369,7 +369,12 @@ void Bt3Trainer_Contact(int tech, void *atk, void *def, int ok, int shrink) {
     }
 }
 
+static void fix_apply(void *chr); /* (part trainer15, below) */
+static int sFixOn;
 void Bt3Trainer_Tick(void *chr) {
+    if (sFixOn) {
+        fix_apply(chr); /* (part trainer15) the clip's fixed gauges; nothing without them */
+    }
     if (sOn == 0 || !on()) {
         return;
     }
@@ -564,6 +569,21 @@ static int sRecFirstEnv;       /* rec: BT3_TRAINER_FIRST's fighter: who the pad 
 static int sPosCtl;            /* rec: the fighter the pad drives before the start mark (F6 switches it); at the mark it
                                   becomes pass 1's fighter */
 static volatile int sPosSwitchKey; /* rec: F6 presses not taken yet */
+/* (part trainer15, the owner's three requests for the recorder) */
+static int sPad2;              /* rec: controller 2 drives fighter 1 in pass 1 (BT3_TRAINER_PAD2=1, F5 switches it) */
+static volatile int sPad2Key;  /* rec: F5 presses not taken yet */
+static volatile int sRestartKey; /* rec: F10 presses not taken yet (record again from the fight's first tick) */
+static void *sSnap0, *sSnap0Gs, *sSnap0Se, *sSnap0Adx; /* rec: the fight's first tick, for F10 */
+static int sSnap0Taken;
+/* fixed gauges, put back every tick (BT3_TRAINER_FIX when recording, the clip's header when played): fighters 0 / 1 x
+   FIX_KI (ki points, 1 bar = 20000), FIX_BLAST (blast points, 1 stock = 100000), FIX_HP (percent of its maximum);
+   -1 = not fixed */
+enum { FIX_KI = 0, FIX_BLAST = 1, FIX_HP = 2, FIX_COUNT = 3 };
+#define FIX_FIGHTERS 2
+#define CLIP_FIX_MARK 0xF1 /* header byte 209 (0 in older clips: nothing fixed) */
+#define CLIP_FIX_AT 212    /* header bytes 212..235: FIX_FIGHTERS x FIX_COUNT int32 */
+static int sFix[FIX_FIGHTERS][FIX_COUNT] = {{-1, -1, -1}, {-1, -1, -1}};
+static int sFixOn;
 
 static int trainee(void) {
     if (sMode == SC_REC) {
@@ -711,6 +731,75 @@ static void parse_start(const char *e) {
     }
 }
 
+/* (part trainer15, the owner: "opciones para poder cambiar estadísticas y que queden fijas, por ejemplo, poder ponerle el ki
+   en 0 todo el tiempo") BT3_TRAINER_FIX: ki<f>=<ki points>, blast<f>=<blast points>, hp<f> (or health<f>)=<percent of its
+   maximum>, f = 0 or 1, comma separated: put back at the end of every tick of that fighter, the whole clip (recording,
+   WATCH and TRY); written into the clip's header. */
+static void fix_reset(void) {
+    int f, k;
+    for (f = 0; f < FIX_FIGHTERS; f++) {
+        for (k = 0; k < FIX_COUNT; k++) {
+            sFix[f][k] = -1;
+        }
+    }
+    sFixOn = 0;
+}
+static void parse_fix(const char *e) {
+    fix_reset();
+    while (e != NULL && *e != '\0') {
+        char what[8];
+        int f, v, n = 0, k = -1;
+        while (*e == ',' || *e == ' ') {
+            e++;
+        }
+        if (*e == '\0') {
+            break;
+        }
+        if (sscanf(e, "%7[a-z]%d=%d%n", what, &f, &v, &n) != 3 || f < 0 || f >= FIX_FIGHTERS || v < 0) {
+            printf("bt3: trainer: BT3_TRAINER_FIX: cannot read \"%s\" (ki0=, blast0=, hp0= .. with fighter 0 or 1)%c", e, 10);
+            break;
+        }
+        k = strcmp(what, "ki") == 0 ? FIX_KI : strcmp(what, "blast") == 0 ? FIX_BLAST
+            : strcmp(what, "hp") == 0 || strcmp(what, "health") == 0 ? FIX_HP : -1;
+        if (k < 0) {
+            printf("bt3: trainer: BT3_TRAINER_FIX: \"%s\" is not ki, blast, hp or health%c", what, 10);
+        } else {
+            sFix[f][k] = k == FIX_HP && v > 100 ? 100 : v;
+            sFixOn = 1;
+        }
+        e += n;
+    }
+}
+static void fix_text(char *out, size_t size) {
+    static const char *const kName[FIX_COUNT] = {"ki", "blast", "hp"};
+    int f, k, n = 0;
+    out[0] = '\0';
+    for (f = 0; f < FIX_FIGHTERS; f++) {
+        for (k = 0; k < FIX_COUNT; k++) {
+            if (sFix[f][k] >= 0 && n < (int)size - 24) {
+                n += snprintf(out + n, size - (size_t)n, "%s%s%d=%d%s", n ? " " : "", kName[k], f, sFix[f][k], k == FIX_HP ? "%" : "");
+            }
+        }
+    }
+}
+/* the fixed gauges of one fighter, at the end of its tick (Bt3Trainer_Tick: btl_char_mgr.c BtlChar_RaiseEvents, the
+   fighter's last step of the frame): game state written the same way on every run of the clip, from the first Fight tick */
+static void fix_apply(void *chr) {
+    int f = chr != NULL ? *(int *)((char *)chr + 8) : -1, g[6];
+    if (!sFixOn || f < 0 || f >= FIX_FIGHTERS || (sMode != SC_REC && sMode != SC_WATCH && sMode != SC_TRY) || sChecked < 0 ||
+        !gBt3TrainerState.isTick || gBt3TrainerState.tick < 0) {
+        return;
+    }
+    BtlMember_PortGauges(chr, g);
+    if (sFix[f][FIX_HP] >= 0 || sFix[f][FIX_KI] >= 0) {
+        int hp = sFix[f][FIX_HP] >= 0 ? (int)((long long)g[1] * sFix[f][FIX_HP] / 100) : g[0];
+        BtlMember_PortFuse(chr, 0, hp > 0 ? hp : 1, sFix[f][FIX_KI] >= 0 ? sFix[f][FIX_KI] : g[2]);
+    }
+    if (sFix[f][FIX_BLAST] >= 0) {
+        BtlMember_AddBlast(chr, (sFix[f][FIX_BLAST] < g[5] ? sFix[f][FIX_BLAST] : g[5]) - g[4]);
+    }
+}
+
 /* A clip from `size` bytes at `data` (a file read whole, or one built into the program: part 222). */
 static int clip_parse(const char *path, const unsigned char *data, long size) {
     const unsigned char *h = data;
@@ -731,6 +820,16 @@ static int clip_parse(const char *path, const unsigned char *data, long size) {
     sH.newMech = rd32(h + 44);
     sH.tech = (int)rd32(h + 48);
     sH.student = h[208] == 1 ? 1 : 0; /* (part 235) */
+    fix_reset(); /* (part trainer15) the fixed gauges: only in a clip whose byte 209 says so (older clips: none) */
+    if (h[209] == CLIP_FIX_MARK) {
+        int k;
+        for (f = 0; f < FIX_FIGHTERS; f++) {
+            for (k = 0; k < FIX_COUNT; k++) {
+                sFix[f][k] = (int)rd32(h + CLIP_FIX_AT + (f * FIX_COUNT + k) * 4);
+                sFixOn |= sFix[f][k] >= 0;
+            }
+        }
+    }
     sH.startFrame = (int)rd32(h + 52);
     for (f = 0; f < CLIP_FIGHTERS; f++) {
         sH.hp[f] = (int)rd32(h + 56 + f * 4);
@@ -831,6 +930,18 @@ static void sc_init(void) {
                  sRulesSet ? "rules from BT3_TRAINER_RULES" : "the fight's own rules", getenv("BT3_TRAINER_START") ? ", BT3_TRAINER_START" : "",
                  sRecMarkAt[1] > 0 ? "from BT3_TRAINER_REC" : "with F8");
         sc_say(text);
+        /* (part trainer15) the fixed gauges and controller 2 for the opponent */
+        parse_fix(getenv("BT3_TRAINER_FIX"));
+        if (sFixOn) {
+            char fx[160];
+            fix_text(fx, sizeof fx);
+            snprintf(text, sizeof text, "recording: fixed every tick (BT3_TRAINER_FIX): %s", fx);
+            sc_say(text);
+        }
+        sPad2 = getenv("BT3_TRAINER_PAD2") != NULL && atoi(getenv("BT3_TRAINER_PAD2")) == 1;
+        if (sPad2) {
+            sc_say("recording: controller 2 drives fighter 1 in pass 1 (BT3_TRAINER_PAD2=1; F5 switches it)");
+        }
         return;
     }
     if (file == NULL || file[0] == '\0') {
@@ -851,6 +962,12 @@ static void sc_init(void) {
                                 "recorded by %s",
              file, mode_name(), sH.fighters, sH.ticks, sH.loopStart, sH.tech >= 0 ? kTech[sH.tech].id : "none", sH.trainRules, sH.build);
     sc_say(text);
+    if (sFixOn) { /* (part trainer15) */
+        char fx[160];
+        fix_text(fx, sizeof fx);
+        snprintf(text, sizeof text, "scenario: fixed every tick (the clip's): %s", fx);
+        sc_say(text);
+    }
 }
 
 static int sc_tech(void) {
@@ -990,7 +1107,7 @@ static void poslog(const char *what, int t) {
     extern int BtlCharApi_GetAction(int objId);
     extern int Bt3TagTeam_GetRealObjId(int fighterIndex);
     struct { float x, y, z, w; } v;
-    char text[240];
+    char text[360];
     int f, n = BtlChar_GetCount() < 2 ? BtlChar_GetCount() : 2, len;
     extern uint32_t BtlChars_PortRecRand(void);
     extern int BtlMember_PortTotalHealth(void *chr);
@@ -1002,6 +1119,11 @@ static void poslog(const char *what, int t) {
         BtlCharApi_GetBasePos(o, &v);
         len += snprintf(text + len, sizeof text - (size_t)len, " f%d %d %d %d act %X", f, (int)(v.x * 10.0f), (int)(v.y * 10.0f),
                         (int)(v.z * 10.0f), BtlCharApi_GetAction(o));
+    }
+    for (f = 0; f < n && len < (int)sizeof text - 40; f++) { /* (part trainer15) the gauges the fixed values set */
+        int g[6];
+        BtlMember_PortGauges(BtlChar_Get(f), g);
+        len += snprintf(text + len, sizeof text - (size_t)len, " g%d hp %d ki %d blast %d", f, g[0], g[2], g[4]);
     }
     fprintf(stderr, "%s\n", text);
 }
@@ -1039,6 +1161,28 @@ static int snap_save(void) {
         }
     }
     sc_say(text);
+    return 0;
+}
+
+/* (part trainer15) the recording's first Fight tick, kept for F10 (record again from the fight's start): 1 = here
+   again, the snapshot was put back */
+static int snap0_save(void) {
+    if (sSnap0 == NULL) {
+        sSnap0 = Port_TasSnapNew();
+        sSnap0Adx = malloc((size_t)Port_AdxPosSize());
+    }
+    if (sSnap0 == NULL || sSnap0Adx == NULL) {
+        sc_say("no memory for the recording's first tick: F10 does nothing");
+        sSnap0Taken = 0;
+        return 0;
+    }
+    Gs_SlotKeep(&sSnap0Gs);
+    Port_AdxPosKeep(sSnap0Adx);
+    PortSe_SlotKeep(&sSnap0Se);
+    sSnap0Taken = 1;
+    if (Port_TasSnapSave(sSnap0) != 0) {
+        return 1;
+    }
     return 0;
 }
 
@@ -1194,6 +1338,14 @@ static void rec_write(int end) {
     }
     snprintf((char *)h + 128, 64, "%s", Bt3TtRec_BuildId());
     h[208] = (unsigned char)sRecStudent; /* (part 235) the student */
+    if (sFixOn) { /* (part trainer15) the fixed gauges, played back every tick */
+        h[209] = CLIP_FIX_MARK;
+        for (f = 0; f < FIX_FIGHTERS; f++) {
+            for (k = 0; k < FIX_COUNT; k++) {
+                wr32(h + CLIP_FIX_AT + (f * FIX_COUNT + k) * 4, (uint32_t)sFix[f][k]);
+            }
+        }
+    }
     if (sH.tech >= 0) {
         snprintf((char *)h + 192, 16, "%s", kTech[sH.tech].id);
     }
@@ -1533,6 +1685,25 @@ void Bt3Trainer_LoopTop(void) {
                 gens_take(sH.gens);
                 sH.startFrame = BtlChar_GetFrame();
                 sH.fighters = BtlChar_GetCount() < CLIP_FIGHTERS ? BtlChar_GetCount() : CLIP_FIGHTERS;
+                if (sDev && snap0_save()) {
+                    /* (part trainer15) F10: the fight's first tick put back; the recording starts again from here (the
+                       positioning too): what was recorded is let go, the next save replaces the same <clip>.clip */
+                    gPortResim = 0;
+                    Port_SyncTestForget();
+                    Gs_SlotBack(sSnap0Gs);
+                    Port_AdxResyncAt(sSnap0Adx);
+                    PortSe_SlotBack(sSnap0Se);
+                    Bt3TtRec_TrainerLoaded();
+                    if (sTicks != NULL) {
+                        memset(sTicks, 0, (size_t)sRecCap * (size_t)tick_size());
+                    }
+                    {
+                        char text[160];
+                        snprintf(text, sizeof text, "F10: the recording starts again from the fight's first tick (fight frame %d); restore %u us",
+                                 BtlChar_GetFrame(), (unsigned)((SDL_GetTicksNS() - sLoadT0) / 1000u));
+                        sc_say(text);
+                    }
+                }
                 /* (part 232, the recording mode) each fight records anew (a run may record many: back to the list and
                    in again), and the clip's validator is the technique the menu chose when BT3_TRAINER names none */
                 sRecDone = 0;
@@ -1570,6 +1741,38 @@ void Bt3Trainer_LoopTop(void) {
     if ((poslog_level() >= 2 || (poslog_level() >= 1 && t == 0)) && !gPortResim) {
         poslog("tick", t);
     }
+    if (sMode == SC_REC && !gPortResim) {
+        /* (part trainer15, testing) BT3_TRAINER_TESTKEYS=F5@50,F8@100,F7@250,F10@300...: the recorder's window keys
+           pressed by the program, each once, at that recorded tick counted from the program's first (it goes on over F7 / F10: a key is taken as the window's) */
+        static int nk = -1, kKey[16], kAt[16], kUsed[16], seq;
+        int i;
+        if (nk < 0) {
+            const char *e = getenv("BT3_TRAINER_TESTKEYS");
+            nk = 0;
+            while (e != NULL && *e != '\0' && nk < 16) {
+                int key, at, n = 0;
+                if (sscanf(e, "F%d@%d%n", &key, &at, &n) != 2) {
+                    break;
+                }
+                kKey[nk] = key;
+                kAt[nk] = at;
+                kUsed[nk++] = 0;
+                e += n;
+                while (*e == ',' || *e == ' ') {
+                    e++;
+                }
+            }
+        }
+        for (i = 0; i < nk; i++) {
+            if (!kUsed[i] && seq == kAt[i]) {
+                kUsed[i] = 1;
+                fprintf(stderr, "recording: test key F%d at clip tick %d: %s\n", kKey[i], t,
+                        (kKey[i] == 5 ? PortTrainer_Pad2Key() : kKey[i] == 6 ? PortTrainer_SwitchKey() : kKey[i] == 7 ? PortTrainer_RetryKey()
+                         : kKey[i] == 8 ? PortTrainer_DevKey() : kKey[i] == 10 ? PortTrainer_RestartKey() : 0) ? "taken" : "not taken");
+            }
+        }
+        seq++;
+    }
     if (sMode == SC_REC) {
         /* (part 234) F7 after the start mark: the loop's start again, what was recorded since is written over (the
            clip keeps only the take that is saved); F8 after pass 1: the same, for pass 2 */
@@ -1578,6 +1781,35 @@ void Bt3Trainer_LoopTop(void) {
             if (sSnapTaken && sRecStart >= 0 && !sRecDone) {
                 sRecLoad = 1;
                 sc_say("retry: the loop again from its start");
+            } else if (sSnapTaken && sRecStart >= 0 && sRecDone) {
+                /* (part trainer15, the owner: "una opción de regrabar el clip luego de terminar de grabarlo, que reemplace
+                   el mismo clip") F7 after a save: pass 1 again from the same loop start; its save replaces <clip>.clip
+                   (and keeps a dated copy of that take, as every save) */
+                sRecDone = 0;
+                sRecPass = 1;
+                sRecPassReady = 0;
+                sRecSavedAt = 0;
+                sRecEnd = -1;
+                sRecLoad = 1;
+                sc_say("record again: pass 1 from the same loop start; its save replaces the clip");
+            }
+        }
+        /* (part trainer15) F10: the whole recording again from the fight's first tick (positioning included) */
+        if (sRestartKey > 0 && !gPortResim) {
+            sRestartKey = 0;
+            if (sSnap0Taken) {
+                sLoadT0 = SDL_GetTicksNS();
+                Port_TasSnapLoad(sSnap0); /* (does not return: snap0_save returns a second time, above) */
+            }
+        }
+        /* (part trainer15) F5 while no take runs: controller 2 drives fighter 1 in pass 1 (on / off) */
+        if (sPad2Key > 0 && !gPortResim) {
+            int n = sPad2Key;
+            sPad2Key = 0;
+            if ((n & 1) && sRecPass == 1 && (sRecStart < 0 || sRecDone)) {
+                sPad2 = !sPad2;
+                sc_say(sPad2 ? "controller 2 drives fighter 1 (pass 1)" : "controller 2 no longer drives fighter 1");
+                fprintf(stderr, "recording: controller 2 %s fighter 1 from clip tick %d\n", sPad2 ? "drives" : "no longer drives", t);
             }
         }
         /* (part 236) F6 before the start mark: the pad drives the other fighter from this tick on (the positioning:
@@ -1615,6 +1847,17 @@ void Bt3Trainer_LoopTop(void) {
                 memset(p + (size_t)sRecCap * (size_t)tick_size(), 0, (size_t)(cap - sRecCap) * (size_t)tick_size());
                 sTicks = p;
                 sRecCap = cap;
+            }
+            /* (part trainer15) a take recorded over an earlier one (F7, F10): this tick's records start empty, so a
+               second sample of the earlier take (byte 6 bit 8) is not left in it. Pass 2 keeps pass 1's records of the
+               fighter it replays: only the pad's fighter is emptied there. */
+            if (sRecPass == 2) {
+                int c = 1 - sRecFirst;
+                if (c >= 0 && c < sH.fighters) {
+                    memset(tick_at(t) + CLIP_TICKHEAD + c * CLIP_REC, 0, CLIP_REC);
+                }
+            } else {
+                memset(tick_at(t) + CLIP_TICKHEAD, 0, (size_t)sH.fighters * CLIP_REC);
             }
             wr32(tick_at(t), Bt3TtRec_TickChecksum());
             wr32(tick_at(t) + 4, (uint32_t)BtlChar_GetFrame());
@@ -1742,10 +1985,26 @@ static int rec_ctl(void) {
     if (sRecPass == 2) {
         return 1 - sRecFirst;
     }
+    if (sPad2) {
+        return -1; /* (part trainer15) pass 1 with two controllers: each fighter its own (Bt3Trainer_PadFor) */
+    }
     if (sRecStart < 0) {
         return sPosCtl == 1 ? 1 : -1; /* (part 236) positioning: the fighter F6 chose */
     }
     return sRecFirst == 1 ? 1 : -1;
+}
+
+/* (part trainer15, the owner: "poder controlar los 2 personajes a la vez ... que con un botón asigne el mando 2 al
+   oponente") src/battle/btl_input.c: the game's controller fighter f reads instead of its own (its CPU's injected input),
+   -1 = as always. While recording with BT3_TRAINER_PAD2=1 / F5, in pass 1 (the positioning and the take) fighter 1 reads
+   controller 2 (the game's pad 1: F1's "player 2" controller) as a player's fighter does, from the first Fight tick on;
+   fighter 0 keeps controller 1. What it does is recorded as any input (the clip plays it back the same: WATCH and TRY
+   never ask). Pass 2 is as before (controller 1 over pass 1). */
+int Bt3Trainer_PadFor(int f) {
+    if (f != 1 || !sPad2 || sMode != SC_REC || !sDev || sRecPass != 1 || !gBt3TrainerState.isTick || gBt3TrainerState.tick < 0) {
+        return -1;
+    }
+    return 1;
 }
 
 /* ---- btl_input.c ---- */
@@ -2126,6 +2385,7 @@ static void sc_reset(void) {
     sHideShown = 0;
     sMenuOn = sMenuPage = 0;
     sMenuTech = NULL;
+    fix_reset(); /* (part trainer15) */
 #ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
     sEditOn = sEditOp = sEditRebase = 0; /* (part 249) */
 #endif
@@ -2338,9 +2598,7 @@ int Bt3Trainer_RecState(int *state, int *tick, const char **saved) {
        over pass 1; state 2 after pass 1 stays up while F8 can start pass 2 */
     *tick = sRecPass;
     if (sRecSavedAt != 0) {
-        if (!sRecPassReady && SDL_GetTicksNS() - sRecSavedAt > 5000000000ull) {
-            return 0;
-        }
+        /* (part trainer15) the window stays after a save: F7 / F10 record the clip again (it was hidden after 5 s) */
         *state = sRecFailed ? 3 : 2;
         *tick = sRecPassReady ? 1 : 2;
         *saved = sRecSaved;
@@ -2351,6 +2609,28 @@ int Bt3Trainer_RecState(int *state, int *tick, const char **saved) {
     }
     *state = sRecPass == 2 || sRecStart >= 0 ? 1 : 0;
     return 1;
+}
+
+/* (part trainer15) the recording window's status line (port_trainpage.c PortTrainPage_RecFrame): controller 2 and the
+   fixed gauges; 0 when there is nothing to say. Read only. */
+int Bt3Trainer_RecPad2(void) {
+    return sMode == SC_REC && sDev && sPad2 && sRecPass == 1;
+}
+int Bt3Trainer_RecStatus(char *out, int size) {
+    char fx[160];
+    int n = 0;
+    if (sMode != SC_REC || !sDev || size <= 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (sPad2) {
+        n += snprintf(out + n, (size_t)(size - n), "Controller 2: opponent (F5)");
+    }
+    if (sFixOn && n < size - 8) {
+        fix_text(fx, sizeof fx);
+        n += snprintf(out + n, (size_t)(size - n), "%sFixed: %s", n ? "|" : "", fx);
+    }
+    return n > 0;
 }
 
 /* ---- Part 223 (the user's six requests after B2) ---- */
@@ -2452,8 +2732,9 @@ int PortTrainer_DevKey(void) {
 /* (part 234) the window's F7 while recording (gs_gl.c / gs_gpu.c): 1 = taken (after the loop's start mark: the start
    again at the next tick's top, Bt3Trainer_LoopTop); 0 = not ours (the TAS tools' F7 is left alone otherwise). */
 int PortTrainer_RetryKey(void) {
-    rec_key_log("F7", !(!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || sRecDone));
-    if (!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || sRecDone) {
+    /* (part trainer15: after a save too, pass 1 again from the same start: the clip recorded again) */
+    rec_key_log("F7", !(!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || (sRecDone && !sSnapTaken)));
+    if (!sScInit || !sDev || sMode != SC_REC || sRecStart < 0 || (sRecDone && !sSnapTaken)) {
         return 0;
     }
     sRecRetryKey++;
@@ -2468,6 +2749,30 @@ int PortTrainer_SwitchKey(void) {
         return 0;
     }
     sPosSwitchKey++;
+    return 1;
+}
+
+/* (part trainer15) the window's F5 while recording: 1 = taken (controller 2 drives fighter 1 in pass 1, on / off, while no
+   take runs: before the loop's start mark or after a save; Bt3Trainer_LoopTop); 0 = not ours (the TAS tools' F5). */
+int PortTrainer_Pad2Key(void) {
+    int ok = sScInit && sDev && sMode == SC_REC && sRecPass == 1 && (sRecStart < 0 || sRecDone);
+    rec_key_log("F5", ok);
+    if (!ok) {
+        return 0;
+    }
+    sPad2Key++;
+    return 1;
+}
+
+/* (part trainer15) the window's F10 while recording: 1 = taken (the whole recording again from the fight's first tick,
+   Bt3Trainer_LoopTop); 0 = not ours. */
+int PortTrainer_RestartKey(void) {
+    int ok = sScInit && sDev && sMode == SC_REC && sSnap0Taken;
+    rec_key_log("F10", ok);
+    if (!ok) {
+        return 0;
+    }
+    sRestartKey++;
     return 1;
 }
 

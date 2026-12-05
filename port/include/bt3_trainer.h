@@ -119,6 +119,10 @@ int Bt3Trainer_TryVerdict(int *kind, int *age); /* (part 226) */
 int Bt3Trainer_RecState(int *state, int *tick, const char **saved); /* (part 232) the recording mode notice */
 int PortTrainer_RetryKey(void); /* (part 234) F7 while recording: the loop's start again */
 int PortTrainer_SwitchKey(void); /* (part 236) F6 before the start mark: the pad drives the other fighter */
+int PortTrainer_Pad2Key(void); /* (part trainer15) F5 while no take runs: controller 2 drives fighter 1 (on / off) */
+int PortTrainer_RestartKey(void); /* (part trainer15) F10: the recording again from the fight's first tick */
+int Bt3Trainer_PadFor(int f); /* (part trainer15) btl_input.c: the controller fighter f reads instead of its own, -1 none */
+int Bt3Trainer_RecStatus(char *out, int size); /* (part trainer15) the recording window's status line */
 int Bt3Trainer_Student(void);           /* (part 235) the clip's student fighter (0 / 1) */
 int Bt3Trainer_RecDrivesStudent(void);  /* (part 235) while recording: the pad drives the student in this pass */
 int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);

@@ -240,16 +240,16 @@
       "text": "Recording: fighter 1"
     },
     "training/rec_wait": {
-      "original": "F6: control the other fighter.|F8: start recording here.",
-      "text": "F6: control the other fighter.|F8: start recording here."
+      "original": "F5: controller 2 drives the opponent (on / off).|F6: control the other fighter.|F8: start recording here.",
+      "text": "F5: controller 2 drives the opponent (on / off).|F6: control the other fighter.|F8: start recording here."
     },
     "training/rec_started": {
       "original": "Loop start marked. F8: mark where it ends.|F7: try again from the start.",
       "text": "Loop start marked. F8: mark where it ends.|F7: try again from the start."
     },
     "training/rec_saved": {
-      "original": "Clip saved. The technique's page plays it now.",
-      "text": "Clip saved. The technique's page plays it now."
+      "original": "Clip saved. The technique's page plays it now.|F7: record it again (same start). F10: again from the fight's start.",
+      "text": "Clip saved. The technique's page plays it now.|F7: record it again (same start). F10: again from the fight's start."
     },
     "training/rec_failed": {
       "original": "The clip could not be saved.",
@@ -264,8 +264,8 @@
       "text": "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."
     },
     "training/rec_saved1": {
-      "original": "Clip saved. F8: record the other fighter over it (pass 2).",
-      "text": "Clip saved. F8: record the other fighter over it (pass 2)."
+      "original": "Clip saved. F8: record the other fighter over it (pass 2).|F7: record it again (same start). F10: again from the fight's start.",
+      "text": "Clip saved. F8: record the other fighter over it (pass 2).|F7: record it again (same start). F10: again from the fight's start."
     },
     "training/viewer_p1": {
       "original": "Fighter 1",
