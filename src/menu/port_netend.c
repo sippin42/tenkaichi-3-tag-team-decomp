@@ -1859,7 +1859,9 @@ static void ne_zeni_lines(s32 y0, s32 boxW) {
     gap = (s32)(22 * s);
     /* the points' line is at y0 - 26 x (0.8 of the menu's scale) (ne_points_line): the total's row right over it */
     yTotal = y0 - (s32)(26 * ms * 0.8f) - step;
-    yTotal = zn_flow(0, totalEnd, yTotal, step, s, gap, boxW);
+    /* the total's row may be a little wider than the box (it has at most 3 items: one row whenever it fits the screen),
+       the concepts' rows never (they go up into the screen's corners otherwise) */
+    yTotal = zn_flow(0, totalEnd, yTotal, step, s, gap, boxW > 500 ? boxW : 500);
     if (ni > totalEnd) {
         zn_flow(totalEnd, ni, yTotal - step, step, s, gap, boxW);
     }
