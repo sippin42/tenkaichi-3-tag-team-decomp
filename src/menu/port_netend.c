@@ -1160,6 +1160,7 @@ static s32 ne_report_frame(s32 me);           /* (part reportes13) the report bo
 static void ne_report_box(void);              /* its box, in the menu's place */
 static void ne_report_line(s32 x0, s32 y1);   /* the line under the menu: START = report, or the last report's word */
 static void ne_points_line(s32 y0);           /* (part puntos15) Ranked: this fight's points, over the box */
+static void ne_zeni_lines(s32 y0);            /* (part zeni15) Ranked: this fight's Zeni, over the points */
 
 /* src/menu/port_tbo.c PortTbo_SpecDraw (Gfx_EndFrame, over every screen): the menu box, while the menu is up. */
 void PortNetEnd_Draw(void) {
@@ -1270,6 +1271,7 @@ void PortNetEnd_Draw(void) {
            menu as always with the L1 / R1 hint under it */
         s32 w = (s32)sNeMenu.w, h = (s32)sNeMenu.h;
         ne_points_line((448 - h) >> 1); /* (part puntos15) */
+        ne_zeni_lines((448 - h) >> 1);  /* (part zeni15) */
         if (ne_awards_shown(me)) {
             ne_awards_draw(me, (512 - w) >> 1, (448 - h) >> 1, w, h, sNeText[9]);
         } else {
@@ -1693,4 +1695,162 @@ static void ne_points_line(s32 y0) {
         x += BtlMenu_PortTextWidth(sPtText[k], s);
     }
     BtlMenu_PortDrawBox(0, 0, 0, 0, sPtLine, cnt);
+}
+
+/*
+ * (part zeni15; the owner 2026-12-05: "nos falta mostrar los zeni ganados, las monedas del juego y también obviamente mostrar
+ * los bonus por separado en pantalla"; ONLINE_DECISIONS.md: "Mostrar en la pantalla del final de la pelea cuanto se gano y
+ * cuanto se perdio por el tope") RANKED ONLY, over the points' line (so over the box, in both views: the menu and the
+ * awards), in the menu's font, smaller than the points:
+ *     Base +100   Perfect win +50   Counter Z +10   Dodges +10          <- each concept apart (only the ones that paid)
+ *     Zeni of this fight: +170   Lost to the cap: 20   Your Zeni: 4380 <- the total, the cap's loss (if any), the balance
+ *     Ranked points: +280   5280 pts                                    <- (part puntos15)
+ * The numbers are the meeting point's "zeni" of THIS fight (gs/net_zeni.c, the backend's answer to its result; the number
+ * must be the menu's fight: a rematch shows its own): until it comes "Zeni of this fight: pending..."; a fight that gives no
+ * Zeni (annulled, no result, over the fights' cap, a dev account, a summary not valid; an older meeting point's "applied"
+ * false) "Zeni of this fight: this fight gives no Zeni". No breakdown in the message (an older meeting point, or one not
+ * understood): the total and the balance only. No balance in it (null: nothing moved): no balance shown. The concepts'
+ * names are the ones of the ranked rules' page 7 (online_rank.c). A concept this game does not know (a newer backend)
+ * goes into "Others", so the line still adds up. Amounts > 0 green, < 0 red; the cap's loss red; the balance white.
+ * Rows wrap (centred, never wider than the screen) and go up from the points' line. HOST SIDE ONLY: drawn, never the
+ * game's state.
+ */
+#include "../../port/src/gs/net_zeni.h"
+#define ZN_SEG 24 /* the drawn pieces: per item a name and an amount; 3 items of the total + 9 concepts */
+#define ZN_ITEMS 12
+static u16 sZnText[ZN_SEG][AW_CH] NE_HOST;
+static BtlPortText sZnLine[ZN_SEG] NE_HOST;
+static s32 sZnItemAt[ZN_ITEMS + 1] NE_HOST; /* item i = pieces sZnItemAt[i] .. sZnItemAt[i + 1] - 1 */
+
+static s32 zn_piece(s32 k, const char *s, u32 rgb) {
+    if (k >= ZN_SEG) {
+        return k;
+    }
+    aw_put(sZnText[k], s);
+    sZnLine[k].text = sZnText[k];
+    sZnLine[k].r = (u8)(rgb >> 16), sZnLine[k].g = (u8)(rgb >> 8), sZnLine[k].b = (u8)rgb;
+    return k + 1;
+}
+
+static u32 zn_rgb(s32 v) {
+    if (v > 0) {
+        return 0x6CF050; /* as the points: green */
+    }
+    if (v < 0) {
+        return 0xFF5A3C; /* red */
+    }
+    return 0xFFFFFF;
+}
+
+/* Items first .. last - 1 in rows centred on the 512 screen, at most `maxW` wide; the rows' last one at y, the others over
+   it. Returns the y of the first row. */
+static s32 zn_flow(s32 first, s32 last, s32 y, s32 step, f32 s, s32 gap) {
+    s32 rows[ZN_ITEMS + 1], nrows = 0, i, w = 0, r, k, x, ry;
+    const s32 maxW = 500;
+    for (i = first; i < last; i++) {
+        s32 iw = 0;
+        for (k = sZnItemAt[i]; k < sZnItemAt[i + 1]; k++) {
+            iw += BtlMenu_PortTextWidth(sZnText[k], s);
+        }
+        if (i == first || w + gap + iw > maxW) {
+            rows[nrows++] = i;
+            w = iw;
+        } else {
+            w += gap + iw;
+        }
+    }
+    rows[nrows] = last;
+    ry = y - (nrows - 1) * step;
+    for (r = 0; r < nrows; r++) {
+        s32 rw = 0;
+        for (i = rows[r]; i < rows[r + 1]; i++) {
+            for (k = sZnItemAt[i]; k < sZnItemAt[i + 1]; k++) {
+                rw += BtlMenu_PortTextWidth(sZnText[k], s);
+            }
+            rw += i > rows[r] ? gap : 0;
+        }
+        x = (512 - rw) >> 1;
+        for (i = rows[r]; i < rows[r + 1]; i++) {
+            x += i > rows[r] ? gap : 0;
+            for (k = sZnItemAt[i]; k < sZnItemAt[i + 1]; k++) {
+                sZnLine[k].x = x;
+                sZnLine[k].y = ry + r * step;
+                sZnLine[k].scale = s;
+                sZnLine[k].align = 0;
+                x += BtlMenu_PortTextWidth(sZnText[k], s);
+            }
+        }
+    }
+    return ry;
+}
+
+static void ne_zeni_lines(s32 y0) {
+    static const char *const kName[PORT_ZENI_KEYS] = {"Base", "Perfect win", "Counter Z", "Dodges", "Revive", "Random", "2 vs 1", "No revive", "Others"};
+    PortZeniView v;
+    char tr[96], buf[112];
+    s32 k, np = 0, ni = 0, totalEnd, g, step, gap, yTotal;
+    f32 ms = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f, s = ms * 0.7f;
+    if (Port_NetSessionRule(9) <= 0 && Port_NetSessionRule(7) <= 0) {
+        return; /* (not Ranked: no Zeni) */
+    }
+    memset(&v, 0, sizeof(v));
+    g = Port_Zeni_Last(&v);
+    /* the total's row: "Zeni of this fight: <amount or state>", the cap's loss, the balance */
+    sZnItemAt[ni++] = np;
+    sprintf(buf, "%s ", aw_tr("Zeni of this fight:", tr, sizeof tr));
+    np = zn_piece(np, buf, 0xD0D0D0);
+    if (g == 0 || v.n != sNE.played) {
+        np = zn_piece(np, aw_tr("pending...", tr, sizeof tr), 0x989898);
+    } else if (!v.applied || (v.bdKind == PORT_ZENI_BD_NULL && v.delta == 0)) {
+        np = zn_piece(np, aw_tr("this fight gives no Zeni", tr, sizeof tr), 0x989898);
+    } else {
+        if (v.delta > 0) {
+            sprintf(buf, "+%d", v.delta);
+        } else {
+            sprintf(buf, "%d", v.delta);
+        }
+        np = zn_piece(np, buf, zn_rgb(v.delta));
+        if (v.capLost > 0) {
+            sZnItemAt[ni++] = np;
+            sprintf(buf, "%s ", aw_tr("Lost to the cap:", tr, sizeof tr));
+            np = zn_piece(np, buf, 0xD0D0D0);
+            sprintf(buf, "%d", v.capLost);
+            np = zn_piece(np, buf, 0xFF5A3C);
+        }
+        if (v.balance >= 0) {
+            sZnItemAt[ni++] = np;
+            sprintf(buf, "%s ", aw_tr("Your Zeni:", tr, sizeof tr));
+            np = zn_piece(np, buf, 0xD0D0D0);
+            sprintf(buf, "%d", v.balance);
+            np = zn_piece(np, buf, 0xFFFFFF);
+        }
+    }
+    totalEnd = ni;
+    /* the concepts' row(s): the base, then each one that paid something (or took: No revive) */
+    if (g != 0 && v.n == sNE.played && v.applied && v.bdKind == PORT_ZENI_BD_OK) {
+        for (k = 0; k < PORT_ZENI_KEYS && ni < ZN_ITEMS; k++) {
+            if (!v.has[k] || (k != PORT_ZENI_BASE && v.amount[k] == 0)) {
+                continue;
+            }
+            sZnItemAt[ni++] = np;
+            sprintf(buf, "%s ", aw_tr(kName[k], tr, sizeof tr));
+            np = zn_piece(np, buf, 0xD0D0D0);
+            if (v.amount[k] > 0) {
+                sprintf(buf, "+%d", v.amount[k]);
+            } else {
+                sprintf(buf, "%d", v.amount[k]);
+            }
+            np = zn_piece(np, buf, zn_rgb(v.amount[k]));
+        }
+    }
+    sZnItemAt[ni] = np;
+    step = (s32)(23 * s);
+    gap = (s32)(22 * s);
+    /* the points' line is at y0 - 26 x (0.8 of the menu's scale) (ne_points_line): the total's row right over it */
+    yTotal = y0 - (s32)(26 * ms * 0.8f) - step;
+    yTotal = zn_flow(0, totalEnd, yTotal, step, s, gap);
+    if (ni > totalEnd) {
+        zn_flow(totalEnd, ni, yTotal - step, step, s, gap);
+    }
+    BtlMenu_PortDrawBox(0, 0, 0, 0, sZnLine, np);
 }

@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include "online_profile.h"
 #include "net_points.h"
+#include "net_zeni.h"
 
 #define PTS_ANIM_MS 1200u        /* the count up / down: quick, not instant (the owner) */
 #define PTS_ANIM_DELAY_MS 400u   /* after the menu's fade in, so that it is seen */
@@ -43,6 +44,7 @@ void Port_Points_SetStart(void) {
     P.lastGen = 0;
     P.lastN = 0;
     SDL_UnlockSpinlock(&sLock);
+    Port_Zeni_SetStart(); /* (part zeni15) the end menu's Zeni too: the last set's is forgotten */
     fprintf(stderr, "bt3: points: a ranked set begins (the menu showed %d points%s)\n", P.menuPoints, P.menuOk ? "" : ": not known");
 }
 
