@@ -13,7 +13,8 @@
  * the file downloaded (its sha256 checked), unpacked and checked (its inputs hash), the 4 players' cosmetics asked
  * (gs/net_cosm.c, the meeting point's own manifests' format), then the spectator's session of 4 (gs/net.c role 5) runs from
  * the file instead of the meeting point's feed (gs/net_relay4.c Relay4_SpecFromFile): without picture up to the chosen
- * fight's start, then at its own pace to the fight's close, and back to the TV page.
+ * fight's opening (part tv15b: the header's openFrame, the blank its battle began right after the stage's loading screen;
+ * a file without it: a second before the fight's start), then at its own pace to the fight's close, and back to the TV page.
  * Never logged: tokens, signed addresses, keys. */
 #ifndef NET_TV_H
 #define NET_TV_H
@@ -33,6 +34,9 @@ void NetTv_RecAppend(uint32_t first, int count, const uint8_t *data, int len, co
 /* the game's summary serial of a fight began / closed at that blank (called at every blank, also the ones run again) */
 void NetTv_NoteLive(int serial, unsigned blank);
 void NetTv_NoteClose(int serial, unsigned blank);
+/* (tv15b) the blank the opening of the fight with that serial began (the battle sequence entered its intro: right after the
+   stage's loading screen); noted when the fight begins (its start), from the newest opening before it */
+void NetTv_NoteOpen(int serial, unsigned blank);
 uint32_t NetTv_RecFlushAt(void); /* the newest fight close noted: the recorder closes its record at that blank */
 
 /* ---- gs/net_relay4.c ---- */
@@ -75,6 +79,7 @@ void NetTv_PlayGet(NetTvPlay *out);
 void NetTv_PlayCancel(void);
 /* the decoded replay of the last READY play (net.c / net_relay4.c, the TV's session) */
 int NetTv_PlayData(const uint8_t **pads, unsigned *blanks, unsigned *frames, unsigned *startFrame, int *fight);
+unsigned NetTv_PlayOpen(void); /* (tv15b) the blank the chosen fight's opening began (the file's openFrame), 0 = not known */
 void NetTv_PlayNicks(char nick[4][20]); /* by the meeting point's slot */
 int NetTv_PlayDone(void);   /* 1 once after a TV session ended (the menu opens the TV page again) */
 void NetTv_PlaySetDone(int why);

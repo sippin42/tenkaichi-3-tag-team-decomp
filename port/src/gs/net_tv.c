@@ -28,7 +28,7 @@ enum { TV_PAD = 18, TV_BLANK = 4 * TV_PAD, TV_FIGHTS = 8, TV_REC_MAX = 24 << 20,
 
 typedef struct {
     int n, serial, state; /* state: 0 none, 1 hashed, 2 uploading, 3 uploaded (or given up) */
-    unsigned frames, start;
+    unsigned frames, start, open; /* (tv15b) open: the blank its opening began (0 = not known) */
     char hash[65], mid[72];
 } TvFight;
 
@@ -49,7 +49,7 @@ typedef struct {
 static SDL_Mutex *sM;
 static TvRec sCur, sPrev;
 static int sGen;
-static struct { int serial; unsigned blank; } sLive[16], sClose[16];
+static struct { int serial; unsigned blank; } sLive[16], sClose[16], sOpen[16];
 static int sUploads; /* uploads begun in this run (a cap) */
 static volatile uint32_t sFlushAt; /* the newest fight close noted (NetTv_RecFlushAt) */
 
@@ -92,7 +92,7 @@ void NetTv_RecBegin(void) {
     }
     sCur.gen = ++sGen;
     for (k = 0; k < 16; k++) {
-        sLive[k].serial = sClose[k].serial = 0;
+        sLive[k].serial = sClose[k].serial = sOpen[k].serial = 0;
     }
     sFlushAt = 0;
     tv_unlock();
@@ -208,6 +208,9 @@ static int note_of(void *arr, int serial, unsigned *blank) {
 }
 void NetTv_NoteLive(int serial, unsigned blank) {
     note_at(sLive, serial, blank);
+}
+void NetTv_NoteOpen(int serial, unsigned blank) {
+    note_at(sOpen, serial, blank);
 }
 void NetTv_NoteClose(int serial, unsigned blank) {
     note_at(sClose, serial, blank);
@@ -361,7 +364,7 @@ void NetTv_HashPads(const uint8_t *pads, unsigned frames, char hex[65]) {
 /* ------------------------------------------------------------------ a fight's hash, the file */
 
 int NetTv_FightHash(int n, int serial, uint32_t seed, const int looks[4][4], int looksSet, char hex[65], unsigned *frames) {
-    unsigned close = 0, start = 0, blanks = 0;
+    unsigned close = 0, start = 0, open = 0, blanks = 0;
     uint8_t *pads = NULL;
     int k, ok = 0;
     TvFight *f;
@@ -371,6 +374,9 @@ int NetTv_FightHash(int n, int serial, uint32_t seed, const int looks[4][4], int
     }
     if (!note_of(sLive, serial, &start) || start >= close) {
         start = 0;
+    }
+    if (!note_of(sOpen, serial, &open) || open >= start) { /* (tv15b) the fight's opening: before its start, else not known */
+        open = 0;
     }
     tv_lock();
     if (sCur.over || sCur.blanks < close) {
@@ -401,10 +407,12 @@ int NetTv_FightHash(int n, int serial, uint32_t seed, const int looks[4][4], int
             f->state = 1;
             f->frames = close;
             f->start = start;
+            f->open = open;
             SDL_strlcpy(f->hash, hex, sizeof(f->hash));
         }
         *frames = close;
-        fprintf(stderr, "bt3: tv: fight %d: inputs hash %.16s... of blanks 0..%u (the fight began at %u)\n", n, hex, close - 1, start);
+        fprintf(stderr, "bt3: tv: fight %d: inputs hash %.16s... of blanks 0..%u (its opening began at %u, the fight at %u)\n", n, hex, close - 1, open,
+                start);
     }
     tv_unlock();
     return ok;
@@ -429,9 +437,9 @@ static uint8_t *tv_file(const TvRec *r, const TvFight *f, size_t *outLen) {
     uint8_t *plain, *z;
     Port_TvCompat(ver, sizeof(ver), build, sizeof(build));
     hl = SDL_snprintf(head, sizeof(head),
-                      "{\"fmt\":1,\"gameVersion\":\"%s\",\"release\":%d,\"build\":\"%s\",\"fp\":\"%016llx\",\"fight\":%d,\"frames\":%u,\"startFrame\":%u,"
+                      "{\"fmt\":1,\"gameVersion\":\"%s\",\"release\":%d,\"build\":\"%s\",\"fp\":\"%016llx\",\"fight\":%d,\"frames\":%u,\"startFrame\":%u,\"openFrame\":%u,"
                       "\"inputsHash\":\"%s\",\"seed\":%u,\"looksSet\":%d,\"looks\":[[%d,%d,%d,%d],[%d,%d,%d,%d],[%d,%d,%d,%d],[%d,%d,%d,%d]]}",
-                      ver, PORT_RELEASE, build, r->fp, f->n, f->frames, f->start, f->hash, (unsigned)r->seed, r->looksSet, r->looks[0][0], r->looks[0][1],
+                      ver, PORT_RELEASE, build, r->fp, f->n, f->frames, f->start, f->open, f->hash, (unsigned)r->seed, r->looksSet, r->looks[0][0], r->looks[0][1],
                       r->looks[0][2], r->looks[0][3], r->looks[1][0], r->looks[1][1], r->looks[1][2], r->looks[1][3], r->looks[2][0], r->looks[2][1],
                       r->looks[2][2], r->looks[2][3], r->looks[3][0], r->looks[3][1], r->looks[3][2], r->looks[3][3]);
     if (hl <= 0 || hl >= (int)sizeof(head)) {
@@ -889,7 +897,7 @@ static struct {
     NetTvPlay v;
     int call;
     char id[28], url[2048], sha[65];
-    unsigned bytes, frames, start;
+    unsigned bytes, frames, start, open; /* (tv15b) open: the header's openFrame (0 = the file has none) */
     int fight;
     char nick[4][20];
     uint8_t *file; /* the downloaded file, until it is checked */
@@ -1041,6 +1049,9 @@ static int play_check(const uint8_t *file, size_t len) {
         Port_TvCompat(ver, sizeof(ver), build, sizeof(build));
         Port_DataFingerprint(&fp);
         ok = Json_IntOr(&d, Json_Get(&d, 0, "fmt"), 0) == 1 && strcmp(hv, ver) == 0 && ffp == fp && (unsigned)Json_IntOr(&d, Json_Get(&d, 0, "frames"), 0) == P.frames;
+        /* (tv15b) where the picture begins: the fight's opening (the blank its battle began, right after the stage's loading
+           screen), noted by the players' copies; a file without it (an older one): a second before the fight, as before */
+        P.open = (unsigned)Json_IntOr(&d, Json_Get(&d, 0, "openFrame"), 0);
         if (!ok) {
             fprintf(stderr, "bt3: tv: the file is of another game (version %s, fingerprint %s; this one %s, %016llx)\n", hv, hfp, ver, fp);
         } else {
@@ -1094,8 +1105,8 @@ static int play_check(const uint8_t *file, size_t len) {
         free(nv);
     }
     mz_free(plain);
-    fprintf(stderr, "bt3: tv: the replay's file checked: %u blanks, fight %d from blank %u to %u (%u ms after asking)\n", P.blanks, P.fight, P.start, P.frames,
-            (unsigned)(tv_ms() - P.askedAt));
+    fprintf(stderr, "bt3: tv: the replay's file checked: %u blanks, fight %d from blank %u (its opening %u) to %u (%u ms after asking)\n", P.blanks, P.fight,
+            P.start, P.open, P.frames, (unsigned)(tv_ms() - P.askedAt));
     return 1;
 }
 
@@ -1224,6 +1235,10 @@ int NetTv_PlayData(const uint8_t **pads, unsigned *blanks, unsigned *frames, uns
     return 1;
 }
 
+unsigned NetTv_PlayOpen(void) {
+    return P.open != 0 && P.open < P.start ? P.open : 0;
+}
+
 void NetTv_PlayNicks(char nick[4][20]) {
     memcpy(nick, P.nick, sizeof(P.nick));
 }
@@ -1300,7 +1315,7 @@ void NetTv_TestSave(int n) {
             SDL_snprintf(path, sizeof(path), "%s/fight_%d.txt", dir, n);
             f = fopen(path, "wb");
             if (f != NULL) {
-                fprintf(f, "%u %u %s\n", sCur.f[k].frames, sCur.f[k].start, sCur.f[k].hash);
+                fprintf(f, "%u %u %s %u\n", sCur.f[k].frames, sCur.f[k].start, sCur.f[k].hash, sCur.f[k].open);
                 fclose(f);
             }
             mz_free(file);

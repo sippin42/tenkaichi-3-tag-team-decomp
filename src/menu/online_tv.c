@@ -146,8 +146,10 @@ static void OmTv_Row(const NetTvRow *w, s32 i, f32 y, s32 sel, s32 now) {
     OmTv_Clock(u, w->durationSec);
     Ps_Cat(t, u, 80);
     if (w->startFrame > 1800) { /* (the load runs the session up to the fight without picture; measured with the window, the
-                                    lists not walked, 2026-12-04: ~3 s up to the first fight, then ~880 blanks a second) */
-        s32 s = 3 + (w->startFrame > 6800u ? (s32)((w->startFrame - 6800u) / 880u) : 0);
+                                    lists not walked, 2026-12-04: ~3 s up to the first fight, then ~880 blanks a second.
+                                    (part tv15b) the picture now begins at the fight's opening, ~1400 blanks before its start
+                                    (the list has only the start): ~2 s up to the first fight's opening, then the same pace) */
+        s32 s = 2 + (w->startFrame > 8200u ? (s32)((w->startFrame - 8200u) / 880u) : 0);
         Ps_Cat(t, " - ~", 80);
         if (s >= 60) {
             Om_Num(u, (s + 30) / 60, 1, 0);
