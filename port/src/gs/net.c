@@ -3408,6 +3408,9 @@ static void mesh_feed(uint32_t sure) {
    fight never waits for it (host memory, gs/net_tv.c). BT3_TV_RECORD=0: off (testing). */
 static int sTvPlay;              /* (part tv15) the spectator's session plays the TV's replay (a file, no meeting point) */
 static volatile int sTvPauseAsk; /* (spec_menu.c, START) */
+static volatile int sTvSkipAsk;  /* (part tv15b) START in the intro: Port_NetTvSkipAsk */
+static int sTvSkipFrom = -1;    /* (part tv15b) the battle sequence's state being skipped (-1: none) */
+void Port_NetTvSkipAsk(void);   /* (part tv15b) below */
 static int sTvPaused;
 extern void Port_Cosm_RelayReset(void);
 static void tv_record(uint32_t sure) {
@@ -4731,7 +4734,38 @@ static void tv_spec_pace(unsigned tick) {
     if (from == 0) {
         from = start > 60u ? start - 60u : 0u;
     }
-    skip = tick < from;
+    if (tick < from) { /* (a new replay, or still before its opening: no skip of the spectator's) */
+        sTvSkipFrom = -1;
+        sTvSkipAsk = 0;
+    }
+    {   /* (testing) BT3_TEST_TV_SKIP=<blank>[,<blank>...]: the spectator's START in the intro at those blanks (Port_NetTvSkipAsk) */
+        const char *ts = getenv("BT3_TEST_TV_SKIP");
+        while (ts != NULL && *ts != '\0') {
+            if ((unsigned)atoi(ts) == tick) {
+                fprintf(stderr, "bt3: tv: (test) START of the spectator at blank %u\n", tick);
+                Port_NetTvSkipAsk();
+            }
+            ts = strchr(ts, ',');
+            ts = ts != NULL ? ts + 1 : NULL;
+        }
+    }
+    {   /* (part tv15b) the spectator's skip of the part of the intro shown now (Port_NetTvSkipAsk): without picture while the
+           battle sequence stays in that state (never past the fight's start) */
+        extern int Port_BattleSeqState(void);
+        int s = Port_BattleSeqState();
+        if (sTvSkipAsk) {
+            sTvSkipAsk = 0;
+            if (sTvSkipFrom < 0 && tick >= from && (s == 0 || s == 1)) {
+                sTvSkipFrom = s;
+                fprintf(stderr, "bt3: tv: START of the spectator at blank %u: the %s without picture\n", tick, s == 0 ? "stage's fly-through" : "entrances");
+            }
+        }
+        if (sTvSkipFrom >= 0 && (s != sTvSkipFrom || tick >= start)) {
+            fprintf(stderr, "bt3: tv: the skip is over at blank %u (the battle sequence %d)\n", tick, s);
+            sTvSkipFrom = -1;
+        }
+    }
+    skip = tick < from || sTvSkipFrom >= 0;
     {   /* the battle sequence's states as the replay passes them (the log: what is seen from where) */
         extern int Port_BattleSeqState(void);
         extern unsigned gPortVBlanks;
@@ -4747,8 +4781,12 @@ static void tv_spec_pace(unsigned tick) {
         Port_AdxResync();
         Port_UiBannerProgress(-1.0f);
         Port_UiBanner(NULL, 0);
-        fprintf(stderr, "bt3: tv: fight %d reached at blank %u (%s; the fight at %u; %u blanks without picture, %u ms since the session began)\n", fight, tick,
-                NetTv_PlayOpen() != 0 ? "its opening" : "a second before the fight: the file has no opening", start, sMSpecSkipped, now_ms() - sStartedMs);
+        if (tick > from) {
+            fprintf(stderr, "bt3: tv: the picture again at blank %u (%u blanks without picture in all)\n", tick, sMSpecSkipped);
+        } else {
+            fprintf(stderr, "bt3: tv: fight %d reached at blank %u (%s; the fight at %u; %u blanks without picture, %u ms since the session began)\n", fight, tick,
+                    NetTv_PlayOpen() != 0 ? "its opening" : "a second before the fight: the file has no opening", start, sMSpecSkipped, now_ms() - sStartedMs);
+        }
     }
     sMSpecSkip = skip;
     sMSpecNudge = 0;
@@ -4772,7 +4810,11 @@ static void tv_spec_pace(unsigned tick) {
             holdNs = 0;
             gGsResimGifNs = gGsResimListNs = 0;
         }
-        if (now - lastHold > 100000000ull) {
+        if (now - lastHold > 100000000ull && tick >= from) { /* (the spectator's skip: short; the last picture stays) */
+            lastHold = now;
+            Gs_HoldFrame();
+            spec4_pump();
+        } else if (now - lastHold > 100000000ull) {
             char line[160];
             float f = from > 0 ? (float)(int)tick / (float)(int)from : 1.0f; /* (through int: no u64 -> float helper) */
             lastHold = now;
@@ -5865,6 +5907,25 @@ int Port_NetTvPlaying(void) {
 void Port_NetTvPauseAsk(void) {
     if (sTvPlay) {
         sTvPauseAsk = 1;
+    }
+}
+/* (part tv15b, the owner: "lo que puede saltear el que ve es los openings, las animaciones de cada personaje y el paseo por el
+   mapa, como funciona el juego normal si sos vos el que juega") THE SPECTATOR'S SKIP, the game's own: in a fight the player's
+   START skips the part of the intro it is in (src/battle/btl_seq.c: the stage's fly-through, state 0 -> the entrances, state
+   1; the entrances, all of them at once -> the "Ready?", state 2; the "Ready?" and the fight are not skipped; the poll is
+   hud_e_d.c BtlPause_CheckStart). In the TV's replay START does the same to the PICTURE only: the rest of that part runs
+   without picture, as the blanks before the opening do (every blank simulated with the file's inputs, nothing of the inputs
+   or of the game's state changed: the session stays the players'), and the picture comes back at the first blank of the
+   next part. A skip of the players' own (their START is in the file's inputs) the replay already plays as the game state.
+   START from the "Ready?" on is the replay's pause, as before. */
+int Port_NetTvCanSkip(void) {
+    extern int Port_BattleSeqState(void);
+    int s = Port_BattleSeqState();
+    return sTvPlay && sMSpec && !sMSpecSkip && sTvSkipFrom < 0 && (s == 0 || s == 1);
+}
+void Port_NetTvSkipAsk(void) {
+    if (Port_NetTvCanSkip()) {
+        sTvSkipAsk = 1;
     }
 }
 

@@ -4304,7 +4304,10 @@ static void Tb_Spec4Line(void) {
     } else {
         Ps_Copy(sTb4Line, Port_NetTvPlaying() ? "A replay of the TV" : "You are watching the players", 160);
         Ps_Text(256.0f, y + 3.0f, sTb4Line, 0.5f, 250.0f, 1);
-        Ps_Copy(sTb4Line, Port_NetTvPlaying() ? "TRIANGLE: BACK TO THE TV" : "TRIANGLE: BACK TO THE LOBBY", 160);
+        { /* (part tv15b) in the replay's intro START skips its part, as in a fight */
+            extern int Port_NetTvCanSkip(void);
+            Ps_Copy(sTb4Line, !Port_NetTvPlaying() ? "TRIANGLE: BACK TO THE LOBBY" : Port_NetTvCanSkip() ? "START: SKIP   TRIANGLE: BACK TO THE TV" : "TRIANGLE: BACK TO THE TV", 160);
+        }
     }
     Ps_Text(256.0f, y + 22.0f, sTb4Line, 0.42f, 250.0f, 0);
     Ps_Align(0);

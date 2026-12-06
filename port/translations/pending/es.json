@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 889,
+  "labels_count": 890,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4451,6 +4451,11 @@
       "original": "TRIANGLE: BACK TO THE TV",
       "text": "TRIÁNGULO: VOLVER A LA TV",
       "note": "part tv15: the TV's replay, the spectator's line"
+    },
+    "tbo/258c2def": {
+      "original": "START: SKIP   TRIANGLE: BACK TO THE TV",
+      "text": "START: SALTAR   TRIÁNGULO: VOLVER A LA TV",
+      "note": "part tv15b: the TV's replay, the spectator's line in the intro (START skips it, as in a fight)"
     }
   }
 }

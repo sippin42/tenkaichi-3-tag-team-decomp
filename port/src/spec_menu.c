@@ -933,6 +933,8 @@ extern int Port_NetDrawFighter(void);
 extern void Port_NetSpec4FollowSet(int f), Port_NetSpec4Leave(int where);
 extern int Port_NetTvPlaying(void);   /* gs/net.c (part tv15) */
 extern void Port_NetTvPauseAsk(void); /* gs/net.c (part tv15) */
+extern int Port_NetTvCanSkip(void);   /* gs/net.c (part tv15b): the intro shown (the stage's fly-through, the entrances) */
+extern void Port_NetTvSkipAsk(void);  /* gs/net.c (part tv15b): START there skips it, as the game does (the picture only) */
 extern int Bt3TagTeam_IsOut(int f), Bt3TagTeam_Absent(int f);
 extern s32 TeamSel_PortParFrame(void);
 static BtlMenuItem s4Item[5];
@@ -1085,7 +1087,11 @@ static int spec4_frame(int vsyncs) {
     }
     if (!s4Open && Port_NetTvPlaying()) { /* (part tv15) the TV's replay: START = its own pause (the picture freezes, gs/net.c
                                              tv_pause), Triangle = back to the TV, L1 / R1 = the fighter followed */
-        if (p & B_START) {
+        if ((p & B_START) && Port_NetTvCanSkip()) { /* (part tv15b) in the intro: the game's own skip, the picture only */
+            printf("bt3: spec4: START in the TV's replay's intro: skipped%c", 10);
+            PortSe_PlayUi(1);
+            Port_NetTvSkipAsk();
+        } else if (p & B_START) {
             printf("bt3: spec4: START in the TV's replay: paused%c", 10);
             PortSe_PlayUi(1);
             Port_NetTvPauseAsk();
