@@ -612,6 +612,64 @@ int Bt3Trainer_RecDrivesStudent(void) {
     int ctl = sRecPass == 2 ? 1 - sRecFirst : sRecStart < 0 ? sPosCtl : sRecFirst; /* (part 236: positioning: F6's choice) */
     return ctl == sRecStudent;
 }
+/* (part entren15, round 3: the owner after trying the menu) a technique's own practice rules, set before its fight by
+   the menu (Bt3Trainer_MenuTry, src/menu/port_trainmenu.c) and never changed during it: the same on every pass. */
+static int sSnapTaken, sCycle;   /* (tentative: defined below) */
+static int sTryOos = -1, sTryOosCycle = -1; /* (testing, BT3_TRAINER_TRYCHECK: below) */
+static void sc_say(const char *text);
+#define TRY_RIVAL_ZC 1   /* the rival counters (Z Counter) every blow it gets, its recorded buttons left out (A16) */
+#define TRY_AUTO_FIRST 2 /* the student's first Square of the loop is the clip's own, the pad after it (I01) */
+#define TRY_AUTO_MASK 0x00000008u /* (BTLB_RUSH: Square) */
+static int sTryMode;
+static int sTryAutoEnd = -1; /* the clip tick the pad takes over at (TRY_AUTO_FIRST), -1 not looked up yet */
+void Bt3Trainer_MenuTry(int mode) {
+    sTryMode = mode;
+    sTryAutoEnd = -1;
+}
+static int try_auto_end(void) {
+    if (sTryAutoEnd < 0) { /* the first Square held at or pressed after the loop's start, and the tick it is let go */
+        int k, pressed = -1, who = Bt3Trainer_Student();
+        unsigned int b = 0, prev = 0;
+        sTryAutoEnd = sH.loopStart;
+        for (k = sH.loopStart; k < sH.ticks && Bt3Trainer_ClipInputAt(who, k, &b); k++) {
+            b &= TRY_AUTO_MASK;
+            if (pressed < 0 && (b & ~prev) != 0) { /* (I01: the charge began before the loop's start: held at its first tick) */
+                pressed = k;
+            } else if (pressed >= 0 && b == 0) {
+                sTryAutoEnd = k; /* (the first tick it is up: the pad's) */
+                break;
+            }
+            prev = b;
+        }
+        if (!gPortResim) {
+            char text[120];
+            snprintf(text, sizeof text, "practice: the student's first Square is the clip's (clip ticks %d..%d), the pad's after it",
+                     pressed, sTryAutoEnd - 1);
+            sc_say(text);
+        }
+    }
+    return sTryAutoEnd;
+}
+/* src/battle/btl_char_hit.c BtlHit_PortTestDefender, at every blow's contact: 1 = fighter `def` counters it (its
+   counter-Z window opened at the contact, as the game's test hook BT3_TEST_ZC does): the rival of a TRY_RIVAL_ZC
+   technique's practice, so its vanish war starts at the student's first blow whenever it comes (the owner: "que cell haga
+   una contra z automática cuando lo van a golpear"). A forced window never misses: one attempt. Decided by the mode and
+   the fighter only: the same in frames run again. */
+int Bt3Trainer_AutoZc(void *def) {
+    static int lastCycle = -1;
+    if (!(sTryMode & TRY_RIVAL_ZC) || sMode != SC_TRY || !sSnapTaken || def == NULL ||
+        *(int *)((char *)def + 8) != 1 - trainee()) {
+        return 0;
+    }
+    if (!gPortResim && lastCycle != sCycle) {
+        char text[120];
+        lastCycle = sCycle;
+        snprintf(text, sizeof text, "practice: the rival's automatic Z Counter at clip tick %d (cycle %d, attempt 1)",
+                 gBt3TrainerState.tick, sCycle);
+        sc_say(text);
+    }
+    return 1;
+}
 static int sSlow = 100;        /* WATCH's slow motion, percent */
 #ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
 /* (part 249) the technique page's input cleaning (R1): the state of its list; not game state (the clip is this file's) */
@@ -646,6 +704,7 @@ static volatile int sMenuPage; /* its page (the box, the texts, silence) while i
 static const char *sMenuTech;  /* the technique's id of the menu's table (the page's texts) */
 static int sWant;              /* a mode asked by the page's buttons (SC_TRY / SC_WATCH), taken at the next tick's top */
 static int sWantExit;          /* the page's Triangle: leave the fight for the technique list, at the next tick's top */
+static int sWantQuick;         /* (part entren15) sWant came from the practice's L1 + R1 (the log line only) */
 static int sWantForce;         /* (part 223) sWant restarts the loop even in the same mode (TRY's pause: "Reset standing position") */
 static unsigned int sSwallow;  /* (part 226) pad 0's buttons (the read's bits) held when the practice started: up for the game until let go */
 static int sSwallowArm;        /* (part 226) take the buttons held at the next read as sSwallow (after the pause's restart) */
@@ -1257,6 +1316,10 @@ static void cycle_end(int t) {
                  sVerdict[0] >= 0 && sVerdict[0] < 5 ? kKind[sVerdict[0]] : "?", sVerdictTick, sVerdictSeq - sCycleSeq);
     } else {
         snprintf(text, sizeof text, "try cycle %d ends at clip tick %d: no attempt (no verdict)", sCycle, t);
+    }
+    if (sMode == SC_TRY && sTryOosCycle == sCycle && getenv("BT3_TRAINER_TRYCHECK") != NULL) { /* (part entren15, testing) */
+        snprintf(text + strlen(text), sizeof text - strlen(text), sTryOos < 0 ? "; every tick equal to the clip's"
+                 : "; first tick different from the clip's: %d (loop from %d)", sTryOos, sH.loopStart);
     }
     sc_say(text);
     if (poslog_level() >= 1) { /* (part 250, testing) the cycle's checksums too */
@@ -1924,9 +1987,10 @@ void Bt3Trainer_LoopTop(void) {
         if (to != sMode || sWantForce) {
             char text[120];
             snprintf(text, sizeof text, "page: %s at clip tick %d: the loop starts again in %s",
-                     sWantForce ? "the pause's \"Reset standing position\"" : to == SC_TRY ? "Cross" : "Triangle", t,
+                     sWantQuick ? "L1 + R1 (quick restart)" : sWantForce ? "the pause's \"Reset standing position\"" : to == SC_TRY ? "Cross" : "Triangle", t,
                      to == SC_TRY ? "TRY, full screen, with sound" : "WATCH, on the technique's page");
             sWantForce = 0;
+            sWantQuick = 0;
             sc_say(text);
             sMode = to;
             sLoadT0 = SDL_GetTicksNS();
@@ -1976,6 +2040,23 @@ void Bt3Trainer_LoopTop(void) {
         }
         if (t == sH.loopStart - 1) {
             fprintf(stderr, "poslog lead-in: %d of %d ticks equal to the clip's\n", leadOk, sH.loopStart);
+        }
+    }
+    {   /* (part entren15, testing) BT3_TRAINER_TRYCHECK=1: the practice's ticks compared with the clip's too; the cycle's
+           end line says the first one that differs (with the clip's own record as the student, BT3_TRAINER_TRYCLIP=0:
+           none; with the pad: where the student first did otherwise) */
+        static int check = -1;
+        if (check < 0) {
+            check = getenv("BT3_TRAINER_TRYCHECK") != NULL;
+        }
+        if (check && sMode == SC_TRY && !gPortResim && sSnapTaken && t >= sH.loopStart && t < sH.ticks) {
+            if (t == sH.loopStart || sTryOosCycle != sCycle) {
+                sTryOosCycle = sCycle;
+                sTryOos = -1;
+            }
+            if (sTryOos < 0 && Bt3TtRec_TickChecksum() != rd32(tick_at(t))) {
+                sTryOos = t;
+            }
         }
     }
     if (sMode == SC_WATCH && !gPortResim && sSnapTaken && t >= sH.loopStart && t < sH.ticks) {
@@ -2099,6 +2180,34 @@ int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
     }
     if (!s->isTick || s->tick < 0 || f < 0 || f >= CLIP_FIGHTERS) {
         return 0;
+    }
+    if (sMode == SC_TRY && s->tick >= sH.loopStart && s->tick < sH.ticks && f >= 0 && f < sH.fighters) {
+        /* (part entren15, round 3) a technique's own practice rules (Bt3Trainer_MenuTry):
+           TRY_AUTO_FIRST: the student's first press of sTryAutoMask in the loop (I01: the Hyper Smash, Square and a
+           direction held to its charge) is the clip's own, from the loop's start to the tick it is let go: the pad takes
+           over after it;
+           TRY_RIVAL_ZC: the rival plays no recorded button (it stands; Bt3Trainer_AutoZc counters for it). */
+        int other = 1 - trainee();
+        if ((sTryMode & TRY_AUTO_FIRST) && f == trainee() && s->tick < try_auto_end()) {
+            phase = s->sampled[f]++;
+            x = tick_at(s->tick) + CLIP_TICKHEAD + f * CLIP_REC;
+            if (phase == 0 || !(x[6] & 8)) {
+                *buttons = rd32(x);
+                stick[0] = x[4];
+                stick[1] = x[5];
+            } else {
+                *buttons = rd32(x + 8);
+                stick[0] = x[12];
+                stick[1] = x[13];
+            }
+            return 1;
+        }
+        if ((sTryMode & TRY_RIVAL_ZC) && f == other) {
+            s->sampled[f]++;
+            *buttons = 0;
+            stick[0] = stick[1] = 0x7F;
+            return 1;
+        }
     }
     {   /* (part entren15, testing) BT3_TRAINER_TRYCLIP=<n>: in the practice the trainee plays the clip's own record n ticks
            late (n < 0: early), as a player pressing like the demo, so the practice's cue, verdicts and "Success!" can be
@@ -2542,6 +2651,8 @@ int Bt3Trainer_MenuScenario(const char *id) {
 #define RAW_CROSS 0x4000
 #define RAW_SQUARE 0x8000 /* (part 247) */
 #define RAW_CIRCLE 0x2000 /* (part 248) */
+#define RAW_L1B 0x0400   /* (part entren15: the practice's quick restart, L1 + R1) */
+#define RAW_R1B 0x0800
 #ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
 #define RAW_UP 0x10 /* (part 249: the cleaning list) */
 #define RAW_RIGHT 0x20
@@ -2620,6 +2731,17 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
             Bt3Trainer_SetSlow(sSlow > 50 ? 50 : sSlow > 25 ? 25 : 100);
             PortSe_PlayUi(1);
             sc_say(sSlow == 50 ? "page: Circle: replay speed 50 %" : sSlow == 25 ? "page: Circle: replay speed 25 %" : "page: Circle: replay speed 100 %"); /* (part entren15: in the log) */
+        }
+        /* (part entren15, round 3, the owner: "una opción de reiniciar rápido con L1 + R1 dentro del try") in the practice
+           L1 and R1 held together (the second of them just pressed) start the loop again at once, as the pause's "Reset
+           standing position" does; the two buttons are kept from the fight until let go */
+        if (sMode == SC_TRY && sSnapTaken && (now & (RAW_L1B | RAW_R1B)) == (RAW_L1B | RAW_R1B) &&
+            (edge & (RAW_L1B | RAW_R1B)) != 0 && sWant == 0) {
+            sWant = SC_TRY;
+            sWantForce = 1;
+            sWantQuick = 1;
+            sSwallowArm = 1;
+            PortSe_PlayUi(1);
         }
         /* (part 223, the user: "no volvamos con triángulo directamente": in TRY Triangle is the fight's again; the
            pause's two entries lead out, Bt3Trainer_TryPause) */

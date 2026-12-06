@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 5,
+  "labels_version": 6,
   "translation_version": 1,
-  "labels_count": 1009,
+  "labels_count": 1010,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4451,6 +4451,11 @@
       "original": "Replay speed",
       "text": "Velocidad",
       "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/page_restart": {
+      "original": "Restart (in Try)",
+      "text": "Reiniciar (en Probar)",
+      "note": "the training technique page: L1 + R1 restart the practice at once"
     },
     "training/name_fast_dragon_dash": {
       "original": "Fast Dragon Dash",

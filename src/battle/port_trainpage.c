@@ -607,7 +607,7 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
                line take the first size whose lines all end above the window's buttons (the original 0.7 / 22 first) */
             static const f32 kScale[3] = {0.7f, 0.62f, 0.55f};
             static const s32 kStep[3] = {22, 19, 17};
-            s32 bottom = py1 - (two ? 82 : 58) - 6, k, save, yy;
+            s32 bottom = py1 - (two ? 106 : 82) - 6, k, save, yy; /* (part entren15, round 3: the L1 + R1 line too) */
             for (k = 0; k < 2; k++) {
                 Font_SetScaleXY(kScale[k], kScale[k]);
                 save = sTpLines;
@@ -702,6 +702,15 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
                 t = TpPromptOne(10, word); /* (kTpIcons[10] = Circle) */
                 if (t != NULL) {
                     Font_PrintAt(px0 + 14, py1 - (two ? 82 : 58), t);
+                }
+            }
+            {   /* (part entren15, round 3) L1 + R1: the practice's quick restart (port/src/bt3_trainer.c PortTrainer_PadGate) */
+                u16 *d = sTpLines < TP_LINES ? sTpLine[sTpLines++] : NULL;
+                if (d != NULL) {
+                    s32 n = TpPut(d, 0, 4, "+");              /* (kTpIcons[4] = L1) */
+                    n = TpPut(d, n, 6, PortTrn_Text("page_restart")); /* (kTpIcons[6] = R1) */
+                    d[n] = 0;
+                    Font_PrintAt(px0 + 14, py1 - (two ? 106 : 82), d);
                 }
             }
         }

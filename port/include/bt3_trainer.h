@@ -131,6 +131,11 @@ int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
 /* (part entren15) the menu technique's cue buttons (BTLB_*; 0 = the first new press of the loop, as before): every new
    press of those buttons by the student in the loop is cued in its turn. Set before the fight (port_trainmenu.c). */
 void Bt3Trainer_MenuCue(unsigned int mask);
+/* (part entren15, round 3) the menu technique's practice rules (1 = the rival counters every blow: A16; 2 = the student's
+   first Square of the loop is the clip's: I01), set before the fight; AutoZc = 1 when fighter `def` counters the blow
+   it gets now (src/battle/btl_char_hit.c BtlHit_PortTestDefender). */
+void Bt3Trainer_MenuTry(int mode);
+int Bt3Trainer_AutoZc(void *def);
 void PortTrainer_PadGate(int socket, unsigned char *data);
 
 #ifdef __cplusplus

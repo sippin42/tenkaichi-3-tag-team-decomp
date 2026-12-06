@@ -94,6 +94,7 @@ enum {
     TRN_TX_PAGE_HIDE_OPP, /* (part 247: the page's Square) */
     TRN_TX_PAGE_SHOW_OPP,
     TRN_TX_PAGE_SPEED, /* (part 248: the page's Circle) */
+    TRN_TX_PAGE_RESTART, /* (part entren15, round 3: the practice's L1 + R1) */
     /* (part entren15) the 40 techniques of the owner's MECANICAS.md: name, page text, note "with New mechanics" */
     TRN_TX_N_FAST_DRAGON_DASH, /* (B01) */
     TRN_TX_S_FAST_DRAGON_DASH,
@@ -265,6 +266,7 @@ static const struct {
     {TRN_TX_PAGE_HIDE_OPP, "page_hide_opp", "Hide opponent"},
     {TRN_TX_PAGE_SHOW_OPP, "page_show_opp", "Show opponent"},
     {TRN_TX_PAGE_SPEED, "page_speed", "Replay speed"},
+    {TRN_TX_PAGE_RESTART, "page_restart", "Restart (in Try)"},
     /* (part entren15) the owner's 40 techniques (tagteam_pc_port/entrenamientos/mecanicas/MECANICAS.md: the section's
        title, "Title (EN)", "Texto del juego (ES)" / "Game text (EN)"; the game's own names where it has them,
        PARTE_entren15.md lists every change), and the note "with New mechanics" read from bt3_newmech.c */
@@ -460,6 +462,7 @@ typedef struct TrnTech {
     const char *validator;
     u32 cue; /* (part entren15) the buttons whose clip presses the practice cues one by one (0: its first press, as before) */
     u8 recorder; /* (part entren15) 1 = its clip comes from the clip recorder: its fight is set up as that one (PortTrn_Leave) */
+    u8 tryMode;  /* (part entren15, round 3) its practice's own rule: 1 the rival counters every blow, 2 the first Square is the clip's (Bt3Trainer_MenuTry) */
 } TrnTech;
 
 #define TRN_CUE_CIRCLE 0x00000001u /* (part entren15) BTLB_GUARD (include/battle/btl_input.h): Circle */
@@ -485,7 +488,7 @@ static const TrnTech kTrnTech[] = {
     {"semi_vs_rush", 0, TRN_TX_N_SEMI_VS_RUSH, TRN_TX_S_SEMI_VS_RUSH, TRN_TX_M_SEMI_VS_RUSH, {38, 52}, 0, NULL, 0, 1}, /* B13 */
     {"step_dodge_combos", 0, TRN_TX_N_STEP_DODGE_COMBOS, TRN_TX_S_STEP_DODGE_COMBOS, TRN_TX_M_STEP_DODGE_COMBOS, {94, 1}, 2, "step", TRN_CUE_CROSS, 1}, /* B14 */
     {"step_dodge_chasers", 0, TRN_TX_N_STEP_DODGE_CHASERS, TRN_TX_S_STEP_DODGE_CHASERS, TRN_TX_M_STEP_DODGE_CHASERS, {94, 1}, 2, "step", TRN_CUE_CROSS, 1}, /* B15 */
-    {"dragon_dash_cancel", 1, TRN_TX_N_DRAGON_DASH_CANCEL, TRN_TX_S_DRAGON_DASH_CANCEL, TRN_TX_M_DRAGON_DASH_CANCEL, {6, 117}, 1, NULL, 0, 1}, /* I01 */
+    {"dragon_dash_cancel", 1, TRN_TX_N_DRAGON_DASH_CANCEL, TRN_TX_S_DRAGON_DASH_CANCEL, TRN_TX_M_DRAGON_DASH_CANCEL, {6, 117}, 1, NULL, 0, 1, 2}, /* I01: the Hyper Smash is the clip's in the practice (round 3) */
     {"wave_return_normal", 1, TRN_TX_N_WAVE_RETURN_NORMAL, TRN_TX_S_WAVE_RETURN_NORMAL, TRN_TX_M_WAVE_RETURN_NORMAL, {108, 16}, 6, NULL, 0, 1}, /* I02 */
     {"wave_punish", 1, TRN_TX_N_WAVE_PUNISH, TRN_TX_S_WAVE_PUNISH, TRN_TX_M_WAVE_PUNISH, {41, 107}, 13, NULL, 0, 1}, /* I03 */
     {"big_wave_return", 1, TRN_TX_N_BIG_WAVE_RETURN, TRN_TX_S_BIG_WAVE_RETURN, TRN_TX_M_BIG_WAVE_RETURN, {101, 41}, 9, NULL, 0, 1}, /* I04 */
@@ -508,7 +511,7 @@ static const TrnTech kTrnTech[] = {
     {"combined_chipping", 2, TRN_TX_N_COMBINED_CHIPPING, TRN_TX_S_COMBINED_CHIPPING, TRN_TX_M_COMBINED_CHIPPING, {107, 52}, 34, NULL, 0, 1}, /* A13 */
     {"flanking_broly", 2, TRN_TX_N_FLANKING_BROLY, TRN_TX_S_FLANKING_BROLY, TRN_TX_M_FLANKING_BROLY, {133, 41}, 19, NULL, 0, 1}, /* A14 */
     {"dodge_timing_minus1", 2, TRN_TX_N_DODGE_TIMING_MINUS1, TRN_TX_S_DODGE_TIMING_MINUS1, TRN_TX_M_DODGE_TIMING_MINUS1, {88, 107}, 6, "dodge_super", TRN_CUE_CIRCLE, 1}, /* A15 */
-    {"afterimage_bug_zc", 2, TRN_TX_N_AFTERIMAGE_BUG_ZC, TRN_TX_S_AFTERIMAGE_BUG_ZC, TRN_TX_M_AFTERIMAGE_BUG_ZC, {88, 107}, 6, NULL, 0, 1}, /* A16 */
+    {"afterimage_bug_zc", 2, TRN_TX_N_AFTERIMAGE_BUG_ZC, TRN_TX_S_AFTERIMAGE_BUG_ZC, TRN_TX_M_AFTERIMAGE_BUG_ZC, {88, 107}, 6, NULL, 0, 1, 1}, /* A16: Cell counters automatically in the practice (round 3) */
     {"afterimage_bug_l1", 2, TRN_TX_N_AFTERIMAGE_BUG_L1, TRN_TX_S_AFTERIMAGE_BUG_L1, TRN_TX_M_AFTERIMAGE_BUG_L1, {88, 107}, 6, NULL, 0, 1}, /* A17 */
 };
 #define TRN_TECHS ((s32)(sizeof(kTrnTech) / sizeof(kTrnTech[0])))
@@ -1098,6 +1101,10 @@ s32 PortTrn_Leave(void) {
        a technique without a clip yet: the fight of part 217 as it was (no page) */
     sTrnPage = Bt3Trainer_MenuScenario(tech->id);
     Bt3Trainer_MenuCue(tech->cue); /* (part entren15: the timed dodges' cue, from the clip's own presses) */
+    {
+        extern void Bt3Trainer_MenuTry(int mode);
+        Bt3Trainer_MenuTry(tech->tryMode); /* (part entren15, round 3) */
+    }
     if (TrnTrace()) {
         printf("bt3: trainmenu: fight set up: technique %s, mode 6, chara %d vs %d, stage %d, bgm %d, validator %s, page %d%c", tech->id,
                (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator != NULL ? tech->validator : "none", (int)sTrnPage, 10);
@@ -1115,6 +1122,10 @@ void PortTrn_AfterBattle(void) {
     Bt3Trainer_Select(NULL); /* (the validator back to BT3_TRAINER: unset = off) */
     Bt3Trainer_MenuScenario(NULL); /* (part 222: the technique's clip and page off) */
     Bt3Trainer_MenuCue(0);         /* (part entren15) */
+    {
+        extern void Bt3Trainer_MenuTry(int mode);
+        Bt3Trainer_MenuTry(0);
+    }
     {   /* (part entren15) the player's own settings again */
         extern void Port_SettingsTrainingForce(int on);
         extern int Port_Setting(const char *name, int def);

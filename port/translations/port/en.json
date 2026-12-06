@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 5,
+  "labels_version": 6,
   "translation_version": 1,
-  "labels_count": 222,
+  "labels_count": 223,
   "locale": "en",
   "name": "English",
   "order": 1,
@@ -246,6 +246,10 @@
     "training/page_speed": {
       "original": "Replay speed",
       "text": "Replay speed"
+    },
+    "training/page_restart": {
+      "original": "Restart (in Try)",
+      "text": "Restart (in Try)"
     },
     "tbo/0b07d123": {
       "original": "%s (you)",
