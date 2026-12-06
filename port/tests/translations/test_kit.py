@@ -334,9 +334,9 @@ class Kit(unittest.TestCase):
             self.assertIn(line, by, line)
             self.assertTrue(by[line][0].startswith("tbo/"))
         for gone in ("mc_mode_1", "tt_mode0", "mc_ch_a_db_%d", "BT3_TEST_RANKS", "Select language", "Ranks (test)",
-                     "training screen start", "Melee vanish"):
+                     "training screen start", "Fast Dragon Dash"):
             self.assertNotIn(tbo.line_id(gone), t, gone)  # clips, settings, switches, the reader's, test screens, ids
-        self.assertEqual(t["training/name_vanish_melee"]["original"], "Melee vanish")
+        self.assertEqual(t["training/name_fast_dragon_dash"]["original"], "Fast Dragon Dash")  # (part entren15: the list is the 40)
         self.assertEqual(by["Player 0 joined!"][1].get("keep"), ["0"])
         self.assertNotIn("keep", by["Team full"][1])
         self.assertEqual(by["Every fighter for themselves:\na free-for-all of four!"][1]["draw"], "window_latin")

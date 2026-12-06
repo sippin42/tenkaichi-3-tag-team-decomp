@@ -359,10 +359,10 @@ static void OmRk_RulesText(s32 pg, char *title, char *body) {
     case 2:
         Ps_Copy(title, "WHAT NEW MECHANICS DOES", 60);
         OmRk_Para(body, "- Powers with timing -1 now have timing 0."); /* (the owner, 2026-11-30: the line stays; only "timing" is not explained here) */
-        OmRk_Para(body, "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Counter Z still works).");
-        OmRk_Para(body, "- Counter Z works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.");
+        OmRk_Para(body, "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Z Counter still works).");
+        OmRk_Para(body, "- Z Counter works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.");
         OmRk_Para(body, "- No stun when you move up or down with R1 / R2 right after being hit.");
-        OmRk_Para(body, "- No endless ground grab: if a power or a combo of fewer than 10 hits knocks you down, you can get up with Circle.");
+        OmRk_Para(body, "- No endless Giant Throw.");
         OmRk_Para(body, "- Balance: fighters of DP 6 or more push armoured characters with plain blows; a fighter with a broken guard and no ki loses no ki to grabs or to blows its armour takes; an uncharged ki blast does not push a giant.");
         OmRk_Para(body, "- All of this applies in every fight with New mechanics ON.");
         break;
@@ -393,7 +393,7 @@ static void OmRk_RulesText(s32 pg, char *title, char *body) {
     default:
         Ps_Copy(title, "ZENI AND FAIR PLAY", 60);
         OmRk_Para(body, "Only ranked fights give online Zeni: 100 for a win, 40 for a defeat (none if you leave).");
-        OmRk_Para(body, "Bonuses: a perfect win +50; 3 or more Counter Z +10; 5 or more dodges +10; reviving your partner +10; winning with a Random character +10; winning a 2 vs 1 +200. Not reviving a partner you could have revived (you had 4 skill points during the 2 vs 1): -100.");
+        OmRk_Para(body, "Bonuses: a perfect win +50; 3 or more Z Counters +10; 5 or more dodges +10; reviving your partner +10; winning with a Random character +10; winning a 2 vs 1 +200. Not reviving a partner you could have revived (you had 4 skill points during the 2 vs 1): -100.");
         OmRk_Para(body, "You can keep up to 50,000 Zeni: what you win above that is lost. Your Zeni stay from season to season.");
         OmRk_Para(body, "Every copy of the game checks the result, and results may be reviewed by hand: abuse can remove points.");
         break;

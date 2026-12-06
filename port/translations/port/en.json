@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 3,
+  "labels_version": 6,
   "translation_version": 1,
-  "labels_count": 18,
+  "labels_count": 223,
   "locale": "en",
   "name": "English",
   "order": 1,
@@ -139,78 +139,6 @@
       "original": "Close",
       "text": "Close"
     },
-    "training/name_vanish_melee": {
-      "original": "Melee vanish",
-      "text": "Melee vanish"
-    },
-    "training/say_vanish_melee": {
-      "original": "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health.",
-      "text": "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health."
-    },
-    "training/name_throw_break": {
-      "original": "Throw break",
-      "text": "Throw break"
-    },
-    "training/say_throw_break": {
-      "original": "Circle right as you are grabbed.|The window is 5 frames.",
-      "text": "Circle right as you are grabbed.|The window is 5 frames."
-    },
-    "training/name_counter_z": {
-      "original": "Counter Z",
-      "text": "Counter Z"
-    },
-    "training/say_counter_z": {
-      "original": "Up + Square just before a blow lands.|The window is 1 frame.",
-      "text": "Up + Square just before a blow lands.|The window is 1 frame."
-    },
-    "training/name_rush_dodge": {
-      "original": "Rush dodge",
-      "text": "Rush dodge"
-    },
-    "training/say_rush_dodge": {
-      "original": "Circle as a rushing attack reaches you.|The window is 2 frames.",
-      "text": "Circle as a rushing attack reaches you.|The window is 2 frames."
-    },
-    "training/name_dodge_super": {
-      "original": "Super dodge",
-      "text": "Super dodge"
-    },
-    "training/say_dodge_super": {
-      "original": "Circle as a super attack reaches you.|The window is 2 frames.",
-      "text": "Circle as a super attack reaches you.|The window is 2 frames."
-    },
-    "training/name_deflect": {
-      "original": "Perfect deflect",
-      "text": "Perfect deflect"
-    },
-    "training/say_deflect": {
-      "original": "Guard + Left / Right as a ki blast hits.|The window is 5 frames.",
-      "text": "Guard + Left / Right as a ki blast hits.|The window is 5 frames."
-    },
-    "training/nm_vanish_melee": {
-      "original": "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar.",
-      "text": "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar."
-    },
-    "training/nm_throw_break": {
-      "original": "With New mechanics (ranked): no change.",
-      "text": "With New mechanics (ranked): no change."
-    },
-    "training/nm_counter_z": {
-      "original": "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows.",
-      "text": "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows."
-    },
-    "training/nm_rush_dodge": {
-      "original": "With New mechanics (ranked): no change.",
-      "text": "With New mechanics (ranked): no change."
-    },
-    "training/nm_dodge_super": {
-      "original": "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0).",
-      "text": "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0)."
-    },
-    "training/nm_deflect": {
-      "original": "With New mechanics (ranked): no change.",
-      "text": "With New mechanics (ranked): no change."
-    },
     "training/page_try": {
       "original": "Try",
       "text": "Try"
@@ -240,16 +168,16 @@
       "text": "Recording: fighter 1"
     },
     "training/rec_wait": {
-      "original": "F6: control the other fighter.|F8: start recording here.",
-      "text": "F6: control the other fighter.|F8: start recording here."
+      "original": "F5: controller 2 drives the opponent (on / off).|F6: control the other fighter.|F8: start recording here.",
+      "text": "F5: controller 2 drives the opponent (on / off).|F6: control the other fighter.|F8: start recording here."
     },
     "training/rec_started": {
       "original": "Loop start marked. F8: mark where it ends.|F7: try again from the start.",
       "text": "Loop start marked. F8: mark where it ends.|F7: try again from the start."
     },
     "training/rec_saved": {
-      "original": "Clip saved. The technique's page plays it now.",
-      "text": "Clip saved. The technique's page plays it now."
+      "original": "Clip saved. The technique's page plays it now.|F7: record it again (same start). F10: again from the fight's start.",
+      "text": "Clip saved. The technique's page plays it now.|F7: record it again (same start). F10: again from the fight's start."
     },
     "training/rec_failed": {
       "original": "The clip could not be saved.",
@@ -264,8 +192,8 @@
       "text": "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start."
     },
     "training/rec_saved1": {
-      "original": "Clip saved. F8: record the other fighter over it (pass 2).",
-      "text": "Clip saved. F8: record the other fighter over it (pass 2)."
+      "original": "Clip saved. F8: record the other fighter over it (pass 2).|F7: record it again (same start). F10: again from the fight's start.",
+      "text": "Clip saved. F8: record the other fighter over it (pass 2).|F7: record it again (same start). F10: again from the fight's start."
     },
     "training/viewer_p1": {
       "original": "Fighter 1",
@@ -307,18 +235,6 @@
       "original": "Positioning: opponent",
       "text": "Positioning: opponent"
     },
-    "training/name_wave_return": {
-      "original": "Explosive Wave recovery",
-      "text": "Explosive Wave recovery"
-    },
-    "training/say_wave_return": {
-      "original": "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him.",
-      "text": "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him."
-    },
-    "training/nm_wave_return": {
-      "original": "Your own recording. With New mechanics (ranked): not reviewed yet.",
-      "text": "Your own recording. With New mechanics (ranked): not reviewed yet."
-    },
     "training/page_hide_opp": {
       "original": "Hide opponent",
       "text": "Hide opponent"
@@ -330,6 +246,10 @@
     "training/page_speed": {
       "original": "Replay speed",
       "text": "Replay speed"
+    },
+    "training/page_restart": {
+      "original": "Restart (in Try)",
+      "text": "Restart (in Try)"
     },
     "tbo/0b07d123": {
       "original": "%s (you)",
@@ -423,9 +343,9 @@
       "original": "Punching Bag",
       "text": "Punching Bag"
     },
-    "tbo/ff82c84a": {
-      "original": "The one who landed the most Z-Counters",
-      "text": "The one who landed the most Z-Counters"
+    "tbo/3c51dd69": {
+      "original": "The one who landed the most Z Counters",
+      "text": "The one who landed the most Z Counters"
     },
     "tbo/7f491ff8": {
       "original": "The one who barely got hit",
@@ -498,6 +418,486 @@
     "tbo/060a0813": {
       "original": "The one who took the most hits",
       "text": "The one who took the most hits"
+    },
+    "training/name_fast_dragon_dash": {
+      "original": "Fast Dragon Dash",
+      "text": "Fast Dragon Dash"
+    },
+    "training/say_fast_dragon_dash": {
+      "original": "Cancel the Dragon Dash animation with a very short double R1 and chain the Dragon Dash right away: you reach the rival faster, without the animation that gives away your approach.",
+      "text": "Cancel the Dragon Dash animation with a very short double R1 and chain the Dragon Dash right away: you reach the rival faster, without the animation that gives away your approach."
+    },
+    "training/nm_fast_dragon_dash": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_safe_combos": {
+      "original": "Safe combos",
+      "text": "Safe combos"
+    },
+    "training/say_safe_combos": {
+      "original": "Triangle combos ending in Kiai Cannon, Flying Kick or Blaster Wave cannot be dodged with Circle; Heavy Finish and Rolling Hammer can. Mixed with slow Square hits, they reset the combo.",
+      "text": "Triangle combos ending in Kiai Cannon, Flying Kick or Blaster Wave cannot be dodged with Circle; Heavy Finish and Rolling Hammer can. Mixed with slow Square hits, they reset the combo."
+    },
+    "training/nm_safe_combos": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_safe_step": {
+      "original": "Safe step",
+      "text": "Safe step"
+    },
+    "training/say_safe_step": {
+      "original": "In a combo with Kiai Cannon or Blaster Wave, use X + Triangle instead of continuing with Square. If your character does not do the \"sway\" (leaning the head back), the rival can neither guard nor dodge. It extends combos.",
+      "text": "In a combo with Kiai Cannon or Blaster Wave, use X + Triangle instead of continuing with Square. If your character does not do the \"sway\" (leaning the head back), the rival can neither guard nor dodge. It extends combos."
+    },
+    "training/nm_safe_step": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_endless_giant_throw": {
+      "original": "Endless Giant Throw",
+      "text": "Endless Giant Throw"
+    },
+    "training/say_endless_giant_throw": {
+      "original": "With the rival face up on the ground (or after a Ground Slash), stand next to him: Up + Triangle grabs his foot and throws him. If you chain it with powers of fewer than 10 hits, he cannot recover. Double L1 or a Z Counter stops it.",
+      "text": "With the rival face up on the ground (or after a Ground Slash), stand next to him: Up + Triangle grabs his foot and throws him. If you chain it with powers of fewer than 10 hits, he cannot recover. Double L1 or a Z Counter stops it."
+    },
+    "training/nm_endless_giant_throw": {
+      "original": "With New mechanics (ranked): after a Giant Throw the rival can get up with Circle even with fewer than 10 hits, so the loop does not work.",
+      "text": "With New mechanics (ranked): after a Giant Throw the rival can get up with Circle even with fewer than 10 hits, so the loop does not work."
+    },
+    "training/name_rise_and_drop": {
+      "original": "Rise and drop",
+      "text": "Rise and drop"
+    },
+    "training/say_rise_and_drop": {
+      "original": "After the Flying Kick, rise with R1 toward one side and drop with R2 toward the same side: you get behind the rival without taking much of a counter.",
+      "text": "After the Flying Kick, rise with R1 toward one side and drop with R2 toward the same side: you get behind the rival without taking much of a counter."
+    },
+    "training/nm_rise_and_drop": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_drop_and_rise": {
+      "original": "Drop and rise",
+      "text": "Drop and rise"
+    },
+    "training/say_drop_and_rise": {
+      "original": "It is Rise and drop reversed: drop first, then rise. While rising you can fire R1 + Triangle (a Ki blast volley) to get behind the rival. It is ideal for characters that cannot fly.",
+      "text": "It is Rise and drop reversed: drop first, then rise. While rising you can fire R1 + Triangle (a Ki blast volley) to get behind the rival. It is ideal for characters that cannot fly."
+    },
+    "training/nm_drop_and_rise": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_second_push_behind": {
+      "original": "Second push and getting behind",
+      "text": "Second push and getting behind"
+    },
+    "training/say_second_push_behind": {
+      "original": "If you use a semi-charged hit or a Triangle combo in the first string and finish with Square, the rival is pushed farther. Fire a Ki blast, fly with X, cancel with R1/R2 and turn with Forward + Square: you end up behind him.",
+      "text": "If you use a semi-charged hit or a Triangle combo in the first string and finish with Square, the rival is pushed farther. Fire a Ki blast, fly with X, cancel with R1/R2 and turn with Forward + Square: you end up behind him."
+    },
+    "training/nm_second_push_behind": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_dodge_timing_plus1": {
+      "original": "Timing +1 dodge",
+      "text": "Timing +1 dodge"
+    },
+    "training/say_dodge_timing_plus1": {
+      "original": "The magnet is the melee area: the zone around the rival where characters move slower. If the power starts farther away than its edge, dodge with Circle a little before it connects. Chasing supers are always +1.",
+      "text": "The magnet is the melee area: the zone around the rival where characters move slower. If the power starts farther away than its edge, dodge with Circle a little before it connects. Chasing supers are always +1."
+    },
+    "training/nm_dodge_timing_plus1": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_dodge_timing_0": {
+      "original": "Timing 0 dodge",
+      "text": "Timing 0 dodge"
+    },
+    "training/say_dodge_timing_0": {
+      "original": "If the power starts with an activation animation, or it is a rushing attack, and you are near or inside the magnet, hold Circle during the animation and it dodges by itself. It does not work on chasing or chargeable supers.",
+      "text": "If the power starts with an activation animation, or it is a rushing attack, and you are near or inside the magnet, hold Circle during the animation and it dodges by itself. It does not work on chasing or chargeable supers."
+    },
+    "training/nm_dodge_timing_0": {
+      "original": "With New mechanics (ranked): the -1 powers become timing 0, so holding Circle also works against them.",
+      "text": "With New mechanics (ranked): the -1 powers become timing 0, so holding Circle also works against them."
+    },
+    "training/name_semi_cut_combo": {
+      "original": "Semi-charged hit to cut a combo",
+      "text": "Semi-charged hit to cut a combo"
+    },
+    "training/say_semi_cut_combo": {
+      "original": "A semi-charged hit (Square held for a moment) has armor. Use it in the middle of the rival's combo to cut it off and take the advantage.",
+      "text": "A semi-charged hit (Square held for a moment) has armor. Use it in the middle of the rival's combo to cut it off and take the advantage."
+    },
+    "training/nm_semi_cut_combo": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_semi_vs_teleport": {
+      "original": "Semi-charged hit vs teleport",
+      "text": "Semi-charged hit vs teleport"
+    },
+    "training/say_semi_vs_teleport": {
+      "original": "If the rival teleports behind you with Square + Circle + direction, a semi-charged hit at that moment stops him and gives you the advantage.",
+      "text": "If the rival teleports behind you with Square + Circle + direction, a semi-charged hit at that moment stops him and gives you the advantage."
+    },
+    "training/nm_semi_vs_teleport": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_semi_vs_dragon_dash": {
+      "original": "Semi-charged hit vs Dragon Dash",
+      "text": "Semi-charged hit vs Dragon Dash"
+    },
+    "training/say_semi_vs_dragon_dash": {
+      "original": "If the rival attacks you with a Dragon Dash, release a semi-charged hit right as he reaches you: you stop him and take the advantage.",
+      "text": "If the rival attacks you with a Dragon Dash, release a semi-charged hit right as he reaches you: you stop him and take the advantage."
+    },
+    "training/nm_semi_vs_dragon_dash": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_semi_vs_rush": {
+      "original": "Semi-charged hit vs rushing attack",
+      "text": "Semi-charged hit vs rushing attack"
+    },
+    "training/say_semi_vs_rush": {
+      "original": "A rushing super against your guard leaves both fighters stunned and pushed apart. The semi-charged hit beats normal Square hits thanks to its armor: whoever starts the combo first takes the advantage.",
+      "text": "A rushing super against your guard leaves both fighters stunned and pushed apart. The semi-charged hit beats normal Square hits thanks to its armor: whoever starts the combo first takes the advantage."
+    },
+    "training/nm_semi_vs_rush": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_step_dodge_combos": {
+      "original": "Step dodge in combos",
+      "text": "Step dodge in combos"
+    },
+    "training/say_step_dodge_combos": {
+      "original": "Chargeable Triangle combos (Heavy Finish, Rolling Hammer, Kiai Cannon, Blaster Wave and Rush Ki Wave) can be dodged with X (a step) inside the magnet, right before the hit. The Flying Kick cannot.",
+      "text": "Chargeable Triangle combos (Heavy Finish, Rolling Hammer, Kiai Cannon, Blaster Wave and Rush Ki Wave) can be dodged with X (a step) inside the magnet, right before the hit. The Flying Kick cannot."
+    },
+    "training/nm_step_dodge_combos": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_step_dodge_chasers": {
+      "original": "Step dodge vs chasers",
+      "text": "Step dodge vs chasers"
+    },
+    "training/say_step_dodge_chasers": {
+      "original": "With less than 1 ki bar, dodging a chasing super with Circle is risky: if you miss, your guard breaks. Use the step (X) right before it connects: it is easier and risk-free.",
+      "text": "With less than 1 ki bar, dodging a chasing super with Circle is risky: if you miss, your guard breaks. Use the step (X) right before it connects: it is easier and risk-free."
+    },
+    "training/nm_step_dodge_chasers": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_dragon_dash_cancel": {
+      "original": "Dragon Dash cancel",
+      "text": "Dragon Dash cancel"
+    },
+    "training/say_dragon_dash_cancel": {
+      "original": "Send the rival flying with a Hyper Smash (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed.",
+      "text": "Send the rival flying with a Hyper Smash (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed."
+    },
+    "training/nm_dragon_dash_cancel": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_wave_return_normal": {
+      "original": "Wave return",
+      "text": "Wave return"
+    },
+    "training/say_wave_return_normal": {
+      "original": "After the rival's Explosive Wave, recover with X + direction, cancel the flight with R1/R2 and correct with the opposite one in a short arc until you end up behind him before he can move.",
+      "text": "After the rival's Explosive Wave, recover with X + direction, cancel the flight with R1/R2 and correct with the opposite one in a short arc until you end up behind him before he can move."
+    },
+    "training/nm_wave_return_normal": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_wave_punish": {
+      "original": "Wave punish",
+      "text": "Wave punish"
+    },
+    "training/say_wave_punish": {
+      "original": "Same as the wave return, but without entering the magnet: recover, cancel and fire a beam super right away. The rival is still in his animation and cannot dodge. You need ki.",
+      "text": "Same as the wave return, but without entering the magnet: recover, cancel and fire a beam super right away. The rival is still in his animation and cannot dodge. You need ki."
+    },
+    "training/nm_wave_punish": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_big_wave_return": {
+      "original": "Big wave return",
+      "text": "Big wave return"
+    },
+    "training/say_big_wave_return": {
+      "original": "Some characters have a bigger Explosive Wave with more reach. Make the same arc as the wave return, but wider, so the second hit does not land.",
+      "text": "Some characters have a bigger Explosive Wave with more reach. Make the same arc as the wave return, but wider, so the second hit does not land."
+    },
+    "training/nm_big_wave_return": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_kiblast_flanking": {
+      "original": "Ki blast flanking",
+      "text": "Ki blast flanking"
+    },
+    "training/say_kiblast_flanking": {
+      "original": "Fly toward the rival with X and fire a Ki blast volley with Triangle. Halfway through the volley, deflect with Circle, make an arc and fire another volley: you end up behind him.",
+      "text": "Fly toward the rival with X and fire a Ki blast volley with Triangle. Halfway through the volley, deflect with Circle, make an arc and fire another volley: you end up behind him."
+    },
+    "training/nm_kiblast_flanking": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_flanking_variant": {
+      "original": "Flanking variant",
+      "text": "Flanking variant"
+    },
+    "training/say_flanking_variant": {
+      "original": "Same as Flanking, but at the end of the arc fire a charged Ki blast (it stuns better), then R1 + Triangle to cancel and continue with Square from behind.",
+      "text": "Same as Flanking, but at the end of the arc fire a charged Ki blast (it stuns better), then R1 + Triangle to cancel and continue with Square from behind."
+    },
+    "training/nm_flanking_variant": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_basic_chipping": {
+      "original": "Basic chipping",
+      "text": "Basic chipping"
+    },
+    "training/say_basic_chipping": {
+      "original": "Chipping is zoning with Ki blasts: you limit the rival and move more freely. Fly, cancel with R1/R2 depending on his height, close in with Forward and always fire Ki blasts facing him so you do not turn around.",
+      "text": "Chipping is zoning with Ki blasts: you limit the rival and move more freely. Fly, cancel with R1/R2 depending on his height, close in with Forward and always fire Ki blasts facing him so you do not turn around."
+    },
+    "training/nm_basic_chipping": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_kid_buu_poke": {
+      "original": "Kid Buu poke",
+      "text": "Kid Buu poke"
+    },
+    "training/say_kid_buu_poke": {
+      "original": "Right next to the rival: drop with R2, fly at him with X + a charged Triangle (not at full charge) and repeat while circling him. The stun keeps him still; watch the timing so you do not knock him down.",
+      "text": "Right next to the rival: drop with R2, fly at him with X + a charged Triangle (not at full charge) and repeat while circling him. The stun keeps him still; watch the timing so you do not knock him down."
+    },
+    "training/nm_kid_buu_poke": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_slide": {
+      "original": "Slide",
+      "text": "Slide"
+    },
+    "training/say_slide": {
+      "original": "From the ground, inside the magnet: R1 (a jump) canceled at once with X + a side direction and then R2 with an arc toward the same side. You end up behind the rival.",
+      "text": "From the ground, inside the magnet: R1 (a jump) canceled at once with X + a side direction and then R2 with an arc toward the same side. You end up behind the rival."
+    },
+    "training/nm_slide": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_air_slide": {
+      "original": "Air slide",
+      "text": "Air slide"
+    },
+    "training/say_air_slide": {
+      "original": "Fly at the rival with X + Forward and, just before entering his magnet, cancel with R1 or R2 toward one side. Arc toward that side and forward, correcting your height with R1/R2, until you are behind him. Finish with Forward + Square to hit without turning.",
+      "text": "Fly at the rival with X + Forward and, just before entering his magnet, cancel with R1 or R2 toward one side. Arc toward that side and forward, correcting your height with R1/R2, until you are behind him. Finish with Forward + Square to hit without turning."
+    },
+    "training/nm_air_slide": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_slide_broly": {
+      "original": "Slide with Broly",
+      "text": "Slide with Broly"
+    },
+    "training/say_slide_broly": {
+      "original": "The Slide with Broly, a big character with more limited movement. Practice it to see how the timings change.",
+      "text": "The Slide with Broly, a big character with more limited movement. Practice it to see how the timings change."
+    },
+    "training/nm_slide_broly": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_speed_boost": {
+      "original": "Speed boost",
+      "text": "Speed boost"
+    },
+    "training/say_speed_boost": {
+      "original": "Flight has inertia: alternate X + Left and X + Right without cutting the flight and you will go faster and faster. It lets you escape chasers or supers, stall, or switch characters.",
+      "text": "Flight has inertia: alternate X + Left and X + Right without cutting the flight and you will go faster and faster. It lets you escape chasers or supers, stall, or switch characters."
+    },
+    "training/nm_speed_boost": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_magnet_break": {
+      "original": "Magnet break",
+      "text": "Magnet break"
+    },
+    "training/say_magnet_break": {
+      "original": "Fly at the rival and charge a Ki blast until it stuns him without knocking him down; when it explodes, fly to one side and correct with R1/R2. You break out of the magnet, where you move slower, and get behind him.",
+      "text": "Fly at the rival and charge a Ki blast until it stuns him without knocking him down; when it explodes, fly to one side and correct with R1/R2. You break out of the magnet, where you move slower, and get behind him."
+    },
+    "training/nm_magnet_break": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_reverse_chipping": {
+      "original": "Reverse chipping",
+      "text": "Reverse chipping"
+    },
+    "training/say_reverse_chipping": {
+      "original": "After the push from the 5 Squares: drop backward with R2, fire a quick Ki blast (Triangle + Forward), fly under the rival and cancel with R1 + Forward: you end up behind him.",
+      "text": "After the push from the 5 Squares: drop backward with R2, fire a quick Ki blast (Triangle + Forward), fly under the rival and cancel with R1 + Forward: you end up behind him."
+    },
+    "training/nm_reverse_chipping": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_reverse_chipping_small": {
+      "original": "Reverse chipping, small characters",
+      "text": "Reverse chipping, small characters"
+    },
+    "training/say_reverse_chipping_small": {
+      "original": "Reverse Chipping with a small character (Kid Buu): the moves are the same, but size changes the magnet and the timings.",
+      "text": "Reverse Chipping with a small character (Kid Buu): the moves are the same, but size changes the magnet and the timings."
+    },
+    "training/nm_reverse_chipping_small": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_reverse_chipping_big": {
+      "original": "Reverse chipping, big characters",
+      "text": "Reverse chipping, big characters"
+    },
+    "training/say_reverse_chipping_big": {
+      "original": "Reverse Chipping with a big character (Broly): the magnet and the body size change, so you have to adjust the timings.",
+      "text": "Reverse Chipping with a big character (Broly): the magnet and the body size change, so you have to adjust the timings."
+    },
+    "training/nm_reverse_chipping_big": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_magnet_break_chipping": {
+      "original": "Magnet break with chipping",
+      "text": "Magnet break with chipping"
+    },
+    "training/say_magnet_break_chipping": {
+      "original": "Widen the arc of the Magnet Break to reach the edge of the magnet from behind the rival, chip with Triangles from there and return behind him with flight, cancel and correction.",
+      "text": "Widen the arc of the Magnet Break to reach the edge of the magnet from behind the rival, chip with Triangles from there and return behind him with flight, cancel and correction."
+    },
+    "training/nm_magnet_break_chipping": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_chipping_bounce": {
+      "original": "Chipping bounce variant",
+      "text": "Chipping bounce variant"
+    },
+    "training/say_chipping_bounce": {
+      "original": "The Bounce: fly forward, cancel with R1, fly backward, cancel and fire Ki blasts (with Forward so you do not turn). Then finish the Reverse Chipping. It confuses the rival.",
+      "text": "The Bounce: fly forward, cancel with R1, fly backward, cancel and fire Ki blasts (with Forward so you do not turn). Then finish the Reverse Chipping. It confuses the rival."
+    },
+    "training/nm_chipping_bounce": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_ring": {
+      "original": "Ring",
+      "text": "Ring"
+    },
+    "training/say_ring": {
+      "original": "The Ring: overshoot with the deflect and circle the rival firing well-timed charged Ki blasts while he stays stunned. With a speed boost first and a single Ki blast, cancel and get behind him.",
+      "text": "The Ring: overshoot with the deflect and circle the rival firing well-timed charged Ki blasts while he stays stunned. With a speed boost first and a single Ki blast, cancel and get behind him."
+    },
+    "training/nm_ring": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_ring_power": {
+      "original": "Ring with power",
+      "text": "Ring with power"
+    },
+    "training/say_ring_power": {
+      "original": "Ring variant: after a speed boost, fire 3 semi-charged Ki blasts while circling and cancel with R1/R2 to leave the magnet. Fire a -1 power at once on the stunned rival.",
+      "text": "Ring variant: after a speed boost, fire 3 semi-charged Ki blasts while circling and cancel with R1/R2 to leave the magnet. Fire a -1 power at once on the stunned rival."
+    },
+    "training/nm_ring_power": {
+      "original": "With New mechanics (ranked): the -1 powers become timing 0.",
+      "text": "With New mechanics (ranked): the -1 powers become timing 0."
+    },
+    "training/name_combined_chipping": {
+      "original": "Combined chipping",
+      "text": "Combined chipping"
+    },
+    "training/say_combined_chipping": {
+      "original": "All together: Reverse Chipping, Bounce, Magnet Break with a semi-charged Ki blast and the Magnet Break variant to get behind the rival.",
+      "text": "All together: Reverse Chipping, Bounce, Magnet Break with a semi-charged Ki blast and the Magnet Break variant to get behind the rival."
+    },
+    "training/nm_combined_chipping": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_flanking_broly": {
+      "original": "Flanking with Broly",
+      "text": "Flanking with Broly"
+    },
+    "training/say_flanking_broly": {
+      "original": "Flanking with a big character, very hard. Once you are behind the rival, use Broly's second power (L2 + Up + Triangle): it is a grab, so it has no step back.",
+      "text": "Flanking with a big character, very hard. Once you are behind the rival, use Broly's second power (L2 + Up + Triangle): it is a grab, so it has no step back."
+    },
+    "training/nm_flanking_broly": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
+    },
+    "training/name_dodge_timing_minus1": {
+      "original": "Timing -1 dodge",
+      "text": "Timing -1 dodge"
+    },
+    "training/say_dodge_timing_minus1": {
+      "original": "-1 powers must be dodged before the animation starts. Inside the magnet, dodge halfway through the step back; at the edge there is no step back: you have to guess.",
+      "text": "-1 powers must be dodged before the animation starts. Inside the magnet, dodge halfway through the step back; at the edge there is no step back: you have to guess."
+    },
+    "training/nm_dodge_timing_minus1": {
+      "original": "With New mechanics (ranked): the -1 powers become timing 0: hold Circle during their animation, as in the Timing 0 dodge.",
+      "text": "With New mechanics (ranked): the -1 powers become timing 0: hold Circle during their animation, as in the Timing 0 dodge."
+    },
+    "training/name_afterimage_bug_zc": {
+      "original": "Afterimage bug vs Z Counter",
+      "text": "Afterimage bug vs Z Counter"
+    },
+    "training/say_afterimage_bug_zc": {
+      "original": "In a Vanish war, activate Afterimage (L2 + Circle) instead of dodging: it cancels your animation and the rival is left stunned. Fire a -1 power right away (timing 0 powers can still be dodged).",
+      "text": "In a Vanish war, activate Afterimage (L2 + Circle) instead of dodging: it cancels your animation and the rival is left stunned. Fire a -1 power right away (timing 0 powers can still be dodged)."
+    },
+    "training/nm_afterimage_bug_zc": {
+      "original": "With New mechanics (ranked): the -1 powers become timing 0, so the rival can dodge the follow-up by holding Circle.",
+      "text": "With New mechanics (ranked): the -1 powers become timing 0, so the rival can dodge the follow-up by holding Circle."
+    },
+    "training/name_afterimage_bug_l1": {
+      "original": "Afterimage bug with double L1",
+      "text": "Afterimage bug with double L1"
+    },
+    "training/say_afterimage_bug_l1": {
+      "original": "If the rival uses the Emergency Blaster Wave (double L1), activate Afterimage to cancel the push animation and fire a power right away: even timing 0 powers cannot be dodged.",
+      "text": "If the rival uses the Emergency Blaster Wave (double L1), activate Afterimage to cancel the push animation and fire a power right away: even timing 0 powers cannot be dodged."
+    },
+    "training/nm_afterimage_bug_l1": {
+      "original": "With New mechanics (ranked): no change.",
+      "text": "With New mechanics (ranked): no change."
     }
   }
 }

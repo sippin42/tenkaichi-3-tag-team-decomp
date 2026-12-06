@@ -243,9 +243,10 @@ static void TpBg_Draw(f32 wide, f32 bx0, f32 by0, f32 bx1, f32 by1) {
 
 /* ============================================================================================ text */
 #define TP_STR 160
-#define TP_LINES 24
+#define TP_LINES 40 /* (part entren15: 24 -> 40, the owner's longer texts in smaller letters) */
 static u16 sTpLine[TP_LINES][TP_STR] TP_HOST; /* (the font keeps pointers until its flush: one buffer per line) */
 static s32 sTpLines TP_HOST;
+static s32 sTpDry TP_HOST; /* (part entren15) TpWrap only measures (how many lines a text takes), nothing is printed */
 
 extern s32 PortTrn_Utf16(const char *s, s32 len, u16 *d, s32 max); /* menu/port_trainmenu.c (part 227) */
 
@@ -287,7 +288,7 @@ static s32 TpWrap(const char *text, s32 x, s32 y, s32 w, s32 step) {
             fit = end;
         }
         line = TpStr(text, fit);
-        if (line != NULL) {
+        if (line != NULL && !sTpDry) {
             Font_PrintAt(x, y, line);
         }
         y += step;
@@ -592,16 +593,41 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         if (name != NULL) {
             u16 *t = TpStr(name, TP_STR);
             if (t != NULL) {
-                Font_PrintAt(px0 + 14, py0 + 14, t);
+                /* (part entren15) a long title (the owner's "Esquive de perseguidores con step") in smaller letters, so
+                   it stays inside the title bar */
+                static const f32 kTitle[5] = {0.85f, 0.78f, 0.72f, 0.66f, 0.6f};
+                s32 k;
+                for (k = 0; k < 4 && Font_GetWidth(t) > w; k++) {
+                    Font_SetScaleXY(kTitle[k + 1], kTitle[k + 1]);
+                }
+                Font_PrintAt(px0 + 14, py0 + 14 + (k > 0 ? 2 : 0), t);
             }
         }
-        Font_SetScaleXY(0.7f, 0.7f);
-        Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
-        Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
-        y = TpWrap(say, px0 + 14, py0 + 60, w, 22);
-        Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
-        Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
-        TpWrap(nm, px0 + 14, y + 12, w, 22);
+        {   /* (part entren15) the owner's techniques have texts of up to ~260 letters: the text and the "New mechanics"
+               line take the first size whose lines all end above the window's buttons (the original 0.7 / 22 first) */
+            static const f32 kScale[3] = {0.7f, 0.62f, 0.55f};
+            static const s32 kStep[3] = {22, 19, 17};
+            s32 bottom = py1 - (two ? 106 : 82) - 6, k, save, yy; /* (part entren15, round 3: the L1 + R1 line too) */
+            for (k = 0; k < 2; k++) {
+                Font_SetScaleXY(kScale[k], kScale[k]);
+                save = sTpLines;
+                sTpDry = 1;
+                yy = TpWrap(say, px0 + 14, py0 + 60, w, kStep[k]);
+                yy = TpWrap(nm, px0 + 14, yy + (k == 0 ? 12 : kStep[k] / 2), w, kStep[k]);
+                sTpDry = 0;
+                sTpLines = save;
+                if (yy - kStep[k] + kStep[k] * 3 / 4 <= bottom) {
+                    break;
+                }
+            }
+            Font_SetScaleXY(kScale[k], kScale[k]);
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
+            Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+            y = TpWrap(say, px0 + 14, py0 + 60, w, kStep[k]);
+            Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
+            Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
+            TpWrap(nm, px0 + 14, y + (k == 0 ? 12 : kStep[k] / 2), w, kStep[k]); /* (12: as before) */
+        }
 #ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
         if (!hidden && name != NULL && edit) { /* (part 249, the cleaning tool: BT3_TRAINER_CLEAN=1 only) its buttons */
             u16 *t;
@@ -676,6 +702,15 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
                 t = TpPromptOne(10, word); /* (kTpIcons[10] = Circle) */
                 if (t != NULL) {
                     Font_PrintAt(px0 + 14, py1 - (two ? 82 : 58), t);
+                }
+            }
+            {   /* (part entren15, round 3) L1 + R1: the practice's quick restart (port/src/bt3_trainer.c PortTrainer_PadGate) */
+                u16 *d = sTpLines < TP_LINES ? sTpLine[sTpLines++] : NULL;
+                if (d != NULL) {
+                    s32 n = TpPut(d, 0, 4, "+");              /* (kTpIcons[4] = L1) */
+                    n = TpPut(d, n, 6, PortTrn_Text("page_restart")); /* (kTpIcons[6] = R1) */
+                    d[n] = 0;
+                    Font_PrintAt(px0 + 14, py1 - (two ? 106 : 82), d);
                 }
             }
         }
@@ -969,9 +1004,14 @@ void PortTrainPage_RecFrame(void) {
     const char *saved = NULL, *line;
     u64 *pkt;
     u16 *t;
+    char status[200];
+    s32 hasStatus, yText;
+    extern int Bt3Trainer_RecStatus(char *out, int size); /* (part trainer15) controller 2, the fixed gauges */
     if (!Bt3Trainer_RecState(&state, &tick, &saved) || !BtlMenu_PortLive()) {
         return;
     }
+    hasStatus = Bt3Trainer_RecStatus(status, sizeof status);
+    y0 = hasStatus ? 286 : 316; /* (part trainer15: one more line of keys, and the status line) */
     sTpLines = 0;
     Port_GsMarker(0x13); /* (2D outside the HUD, as the page) */
     BtlMenu_UploadTex();
@@ -996,7 +1036,9 @@ void PortTrainPage_RecFrame(void) {
     }
     if (state <= 1) {
         /* (part 236) state 0 of pass 1 is the positioning: who the pad drives now (F6 switches it) */
-        t = TpStr(PortTrn_Text(state == 0 && tick != 2 ? (Bt3Trainer_RecDrivesStudent() ? "rec_pos_you" : "rec_pos_opp")
+        extern int Bt3Trainer_RecPad2(void); /* (part trainer15) pass 1 with controller 2 on the opponent */
+        t = TpStr(tick != 2 && Bt3Trainer_RecPad2() ? (state == 0 ? "Positioning: both controllers" : "Recording: both controllers")
+                  : PortTrn_Text(state == 0 && tick != 2 ? (Bt3Trainer_RecDrivesStudent() ? "rec_pos_you" : "rec_pos_opp")
                                                         : Bt3Trainer_RecDrivesStudent() ? (tick == 2 ? "rec_you2" : "rec_you1") : (tick == 2 ? "rec_opp2" : "rec_opp1")), TP_STR);
         if (t != NULL) {
             Font_PrintAt(x0 + 14, y0 + 12, t);
@@ -1007,7 +1049,14 @@ void PortTrainPage_RecFrame(void) {
     Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
     Font_SetColor2RGBA(0xFF, 0xFF, 0xFF, 0x80);
     Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
-    TpWrap(line, x0 + 14, state <= 1 ? y0 + 36 : y0 + 14, x1 - x0 - 28, 18);
+    yText = TpWrap(line, x0 + 14, state <= 1 ? y0 + 36 : y0 + 14, x1 - x0 - 28, 18);
+    if (hasStatus) { /* (part trainer15) controller 2 for the opponent, the fixed gauges: under the keys' lines */
+        Font_SetScaleXY(0.5f, 0.5f);
+        Font_SetColorRGBA(0xFF, 0xD8, 0x40, 0x80);
+        Font_SetColor2RGBA(0xFF, 0xD8, 0x40, 0x80);
+        yText = TpWrap(status, x0 + 14, yText + 2, x1 - x0 - 28, 14);
+        Font_SetScaleXY(0.6f, 0.6f);
+    }
     if (state == 2 && saved != NULL) { /* the file's name (its folder: the launcher says it) */
         const char *base = saved, *p;
         for (p = saved; *p != 0; p++) {
@@ -1019,7 +1068,7 @@ void PortTrainPage_RecFrame(void) {
         Font_SetColor2RGBA(0xAA, 0xD7, 0xFF, 0x80);
         t = TpStr(base, TP_STR);
         if (t != NULL) {
-            Font_PrintAt(x0 + 14, y1 - 26, t);
+            Font_PrintAt(x0 + 14, hasStatus ? yText + 2 : y1 - 26, t); /* (part trainer15: under the status line) */
         }
     }
     Font_PopStyle();

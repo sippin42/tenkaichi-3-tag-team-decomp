@@ -176,6 +176,16 @@ BtlMenu *PauseMenu_GetMenu(s32 which) {
                     break;
                 }
             }
+            {   /* (part entren15) the owner's training techniques are set up as the clip recorder's versus fight (battle
+                   mode 0, src/menu/port_trainmenu.c PortTrn_Leave): their practice pauses with the training's own menu and
+                   its short form, as the techniques in free practice (mode 6) do */
+                extern int PortTrn_BattleTechnique(const char **id, int *page, const char **validator);
+                if (!BattleReplay_IsActive() && PortTrn_BattleTechnique(NULL, NULL, NULL) >= 0) {
+                    menu = &gPauseMenuMode6;
+                    PauseMenu_PortTrain(menu);
+                    break;
+                }
+            }
 #endif
             if (!BattleReplay_IsActive()) {
                 menu = &gPauseMenuVersus;

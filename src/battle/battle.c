@@ -581,6 +581,15 @@ void Battle_Loop(void) {
             /* (part 250) a clip's hidden lead-in after its first (frozen) picture: none of its pictures is ever shown, so
                the game's drawing is not even prepared (about half of each hidden tick's time); the fight's steps are all
                computed as always, checked tick by tick against the clip (BT3_TRAINER_POSLOG: "lead-in: N of N ticks equal") */
+            /* (part trainer15, the owner's "está bugueada la textura": rainbow blocks in the page's box) the effects still
+               queue their textures every blank (eft_u_b.c EftPtcl_UploadTexture, in their update); the queue's rewind ran
+               only in the skipped scene drawing (btl_scene.c BtlScene_Draw), so over a long hidden lead-in (an SSJ3 aura:
+               the clip goku_end_ssj3_vs_kid_buu, 1382 ticks) its cursors went past the effects' VRAM ("CHECK effect VRAM
+               cursors past the effects' area", fight frame 0), the loop start's snapshot kept that queue, and every cycle's
+               first picture uploaded it over the stage's and fighters' textures. The rewind runs here too, as the
+               spectator's catch-up does (part espect12g); nothing is uploaded (nothing is shown). */
+            extern void EftVram_Reset(void);
+            EftVram_Reset();
         } else if (Bt3Trainer_Box(&box[0], &box[1], &box[2], &box[3])) {
             /* (part 219) a training scenario in WATCH drawn small in a box, and (part 220) the technique's page around
                it, drawing only (btl_cam.c, port_trainpage.c) */

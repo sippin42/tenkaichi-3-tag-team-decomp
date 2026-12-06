@@ -153,6 +153,16 @@ s32 BtlPause_CheckOpen(void) {
             return 0;
         }
     }
+    {   /* (part entren15, round 3, the owner: "si pongo pausa en medio de la transición cuando se repite el bucle, el menu
+           queda desvanecido") in a training technique's practice the pause does not open while the screen's cross-fade
+           of the loop's restart is drawn (~1 s, stg_b.c ScrXfade_PortActive): it is frozen with the pause and its old
+           frame was drawn over the menu. START is taken again once the fade has ended. */
+        extern int Bt3Trainer_TryPause(void);
+        extern s32 ScrXfade_PortActive(void);
+        if (Bt3Trainer_TryPause() && ScrXfade_PortActive()) {
+            return 0;
+        }
+    }
     if ((i = BtlPause_PortStart()) >= 0) { /* (parts 122 / 123: a human not on its side's own port: its side's menu) */
         work->pad = BtlPause_PortSideOf(i);
         sPortPauseBy = i;

@@ -702,7 +702,7 @@ const Bt3TagRules *PortNetEnd_AwardRules(void) {
 static const struct {
     const char *id, *name, *say;
 } kAwSay[] = {
-    {"contra", "Counter Master", "The one who landed the most Z-Counters"},
+    {"contra", "Counter Master", "The one who landed the most Z Counters"},
     {"intocable", "Untouchable", "The one who barely got hit"},
     {"bateria", "Low Battery", "The one who ran out of ki the most"},
     {"fenix", "Phoenix", "Came back to life and won"},

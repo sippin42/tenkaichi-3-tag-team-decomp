@@ -1141,6 +1141,15 @@ void ScrXfade_Update(void) {
     }
 }
 
+#ifdef PORT
+/* (part entren15, round 3) 1 while the cross-fade from a captured frame is drawn over the picture (its alpha not 0): the
+   training practice's pause waits for it to end (hud_e_d.c BtlPause_CheckOpen), or the pause menu would be drawn under
+   the old frame and read faded (the owner's report). Read only. */
+s32 ScrXfade_PortActive(void) {
+    return gScrXfade != NULL && gScrXfade->alpha != 0;
+}
+#endif
+
 /* Captures the finished frame when a capture was asked for. */
 void ScrXfade_PostDraw(void) {
     if (gScrXfade->request == 1) {

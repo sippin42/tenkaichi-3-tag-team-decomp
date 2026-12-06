@@ -519,7 +519,13 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
     prevButtons = chr->input.rec.buttons;
     prevCommands = chr->input.rec.commands;
     stick[1] = stick[0] = BTL_STICK_CENTER;
+#ifdef PORT
+    if (chr->injectOn && ({ extern int Bt3Trainer_PadFor(int f); Bt3Trainer_PadFor(*(s32 *)((u8 *)chr + 8)) < 0; })) {
+        /* (part trainer15: a training clip's recording with two controllers: the opponent's CPU fighter takes the pad's
+           path below, its sample from controller 2, BtlInput_Sample) */
+#else
     if (chr->injectOn) {
+#endif
         f32 x = chr->injectStickX;
         f32 y = chr->injectStickY;
 
@@ -818,14 +824,16 @@ void BtlInput_Init(BtlInputChr *chr) {
    hooks' -- against the record's. Reads only. */
 s32 BtlInput_PortNewlyHeld(BtlInputChr *chr) {
     u32 now;
-    if (chr->injectOn) {
+    extern int Bt3Trainer_PadFor(int f); /* (part trainer15) a training clip's recording with two controllers */
+    s32 tpad = Bt3Trainer_PadFor(*(s32 *)((u8 *)chr + 8));
+    if (chr->injectOn && tpad < 0) {
         now = chr->injectButtons;
     } else {
         BtlCharInput *raw = BtlInput_Get(chr);
         if (raw == NULL) {
             return 0;
         }
-        now = BtlInput_RemapButtons(BtlChar_GetPad(chr)->held, raw->mask);
+        now = BtlInput_RemapButtons((tpad >= 0 ? PAD_AT(tpad) : BtlChar_GetPad(chr))->held, raw->mask);
         {   /* (part 187) the replay viewer: no local pad (BtlInput_Sample) */
             extern int Bt3TtRec_ViewerOn(void);
             if (Bt3TtRec_ViewerOn()) {
@@ -904,6 +912,16 @@ s32 BtlInput_PortPhudCombo(void) {
 void BtlInput_Sample(BtlInputChr *chr) {
     Pad *pad = BtlChar_GetPad(chr);
     BtlCharInput *in = &chr->input;
+#ifdef PORT
+    {   /* (part trainer15) a training clip's recording with two controllers (port/src/bt3_trainer.c Bt3Trainer_PadFor):
+           the opponent's fighter reads controller 2; nothing otherwise */
+        extern int Bt3Trainer_PadFor(int f);
+        s32 k = Bt3Trainer_PadFor(*(s32 *)((u8 *)chr + 8));
+        if (k >= 0) {
+            pad = PAD_AT(k);
+        }
+    }
+#endif
 
     in->padStatus = pad->status;
     in->padLastStatus = pad->lastStatus;

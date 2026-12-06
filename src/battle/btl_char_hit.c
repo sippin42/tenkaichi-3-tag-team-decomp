@@ -651,8 +651,12 @@ static void BtlHit_PortTestDefender(HitChr *def) {
         dodge = getenv("BT3_TEST_DODGE") != NULL ? atoi(getenv("BT3_TEST_DODGE")) : -1;
         noKi = getenv("BT3_TEST_NOKI") != NULL ? atoi(getenv("BT3_TEST_NOKI")) : -1;
     }
-    if (def->side == zc && def->unk1070 <= 0) {
-        def->unk1070 = 1;
+    {   /* (part entren15, round 3) the training menu's "Afterimage bug vs Z Counter" practice: its rival counters every
+           blow (port/src/bt3_trainer.c Bt3Trainer_AutoZc: 0 in any other fight) */
+        extern int Bt3Trainer_AutoZc(void *def);
+        if ((def->side == zc || Bt3Trainer_AutoZc(def)) && def->unk1070 <= 0) {
+            def->unk1070 = 1;
+        }
     }
     if (def->side == dodge && def->unk1068 <= 0) {
         def->unk1068 = 4;

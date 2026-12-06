@@ -849,6 +849,14 @@ static void frame_end(void) {
             extern int PortTrainer_SwitchKey(void);
             if (PortTrainer_SwitchKey()) { continue; }
         }
+        if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F5) { /* (part trainer15) bt3_trainer.c: controller 2 for the opponent */
+            extern int PortTrainer_Pad2Key(void);
+            if (PortTrainer_Pad2Key()) { continue; }
+        }
+        if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.scancode == SDL_SCANCODE_F10) { /* (part trainer15) bt3_trainer.c: the recording again from the fight's start */
+            extern int PortTrainer_RestartKey(void);
+            if (PortTrainer_RestartKey()) { continue; }
+        }
         { extern int PortTas_Event(const SDL_Event *ev); if (PortTas_Event(&ev)) { continue; } } /* (part 174) tas.c: F5 / F6 / F7, TAS tools on */
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE) { if (!ev.key.repeat && !Ui_QuitAsk()) { exit(0); } /* (asks first) */ }
         if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && ev.key.key == SDLK_F9) { /* in-between pictures on / off */
