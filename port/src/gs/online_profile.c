@@ -10,6 +10,10 @@
 
 static PortOnlineProfile sProf = { PORT_OPROF_NONE, 0, "", 0, 0, -1, -1, 0, 0, 0, 0 };
 static int sMeId, sWalletId; /* the calls under way (0 none) */
+static int sMeGen; /* (part puntos15) the /me answers taken (Port_OnlineProfile_Gen) */
+int Port_OnlineProfile_Gen(void) {
+    return sMeGen;
+}
 
 static int mate_nick_ok(const char *n); /* (part menus12: below) */
 static void forget_calls(void) {
@@ -101,6 +105,7 @@ void Port_OnlineProfile_Step(void) {
                 sProf.favCostume = v >= 0 && v <= 3 ? (int)v : 0;
                 sProf.favDamaged = Json_Bool(&d, Json_Get(&d, 0, "favoriteDamaged"), 0) ? 1 : 0;
                 sProf.state = PORT_OPROF_READY;
+                sMeGen++; /* (part puntos15) */
                 fprintf(stderr, "bt3: online menu: profile: %s, %d points, rank %c, favourite %d, map %d\n", sProf.nick, sProf.points,
                         sProf.rank ? sProf.rank : '-', sProf.favChara, sProf.favMap);
                 Json_Free(&d);

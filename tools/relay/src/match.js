@@ -21,6 +21,8 @@ import { backendBase, chatFilterVersion, cosmeticsSession, getChatFilter, getSta
 import { CHAT_CHANNELS, CHAT_LIMITS, chatRate, cleanLine, compileSevere, maskLine } from "./chat.js";
 import { CAPS, COSM_LIMITS, expiresOf, parseCaps, peerMessages, readSession, selfMessage, zeniMessage } from "./cosmetics.js";
 import { HUB_NAME } from "./hub.js";
+import { sendPoints, sendSurrenderPreview } from "./points.js"; // (part puntos15)
+import { previewSurrender } from "./backend.js"; // (part puntos15)
 import { clampTurnTtl, mintTurn, turnConfigured } from "./turn.js";
 import { FP_RE, VERSION_RE, buildOf, canonical, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, isInt, isNum, newSessionId, parseAddr, randomBytes, sha256hex, streakOf } from "./util.js";
 
@@ -236,7 +238,8 @@ export class Match {
                 mm: {
                     ref: b.ref, mode: b.mode, nm: b.nm === "off" ? "off" : "on", rules: b.rules && typeof b.rules === "object" ? b.rules : {},
                     teams: [0, 0, 1, 1], slots: b.slots.map((x) => ({ accountId: x.accountId, nick: typeof x.nick === "string" ? x.nick.slice(0, 32) : null, guest: x.guest === true, passHash: x.passHash, used: false, hubAcc: typeof x.hubAcc === "string" ? x.hubAcc.slice(0, 32) : null,
-                        streak: x.streak && Number.isInteger(x.streak.n) && Number.isInteger(x.streak.m) ? { n: Math.max(0, x.streak.n), m: Math.max(100, Math.min(x.streak.m, 1000)) } : null })), // (part rachajuego13)
+                        streak: x.streak && Number.isInteger(x.streak.n) && Number.isInteger(x.streak.m) ? { n: Math.max(0, x.streak.n), m: Math.max(100, Math.min(x.streak.m, 1000)) } : null,
+                        rank: typeof x.rank === "string" && /^[ZSABCD]$/.test(x.rank) ? x.rank : null })), // (part rachajuego13; part puntos15: rank)
                     capMs: Number.isFinite(b.capMs) ? b.capMs : null, marginMs: Number.isFinite(b.marginMs) ? b.marginMs : 20,
                     // (W1d) the fight cap is ranked only (points: the first + 2 rematches); quick has unlimited rematches (null = no cap)
                     maxFights: b.mode === "ranked" ? (isInt(b.maxFights, 1, 10) ? b.maxFights : 3) : null, selectMaxMs: (isInt(b.selectMaxS, 60, 900) ? b.selectMaxS : 240) * 1000,
@@ -1221,6 +1224,7 @@ export class Match {
         // session; before, every session of 4 began from the same boot state and drew the same "Random" map / character)
         if (Number.isSafeInteger(s.seed)) out.seed = s.seed;
         if (s.players[me]?.caps?.includes(CAPS.STREAK)) out.streak = this.streakList(); // (part rachajuego13) the 4 win streaks, for the select
+        if (s.mm?.mode === "ranked" && s.players[me]?.caps?.includes(CAPS.STREAK)) out.ranks = s.mm.slots.map((x) => x?.rank ?? null); // (part puntos15) the 4 rank letters under the select's names (ranked only; an older game ignores it)
         if (s.feedOn && s.feedSlot === me) out.feed = { next: s.feedNext ?? 0, ...(this.feedQuietCap(me) ? { live: this.feedLiveNow(t === "start") } : {}) }; // (part espect12) this copy sends the spectators' feed (part rachajuego13: live / quiet)
         if (t0) { out.t0 = t0; out.t0In = Math.max(0, t0 - now); }
         return out;
@@ -1462,6 +1466,7 @@ export class Match {
             const msg = zeniMessage(this.gameNOf(n), json, p.accountId); // (fixd13: the game's number)
             if (msg) this.sendSlot(k, msg);
         }
+        sendPoints(this, body, json); // (part puntos15) the fight's ranked points, to the same copies
     }
 
     // ---------- (part rachajuego13) the 4 ranked win streaks (TAGTEAM_API.md section 12) ----------
@@ -1726,6 +1731,7 @@ export class Match {
             await this.markLeft(slot, isInt(m.frame, 0, 10_000_000) ? m.frame : null, { why, by: "leave" });
             await this.save();
         });
+        if (why === 3) await sendSurrenderPreview(this, ws, slot, previewSurrender); // (part puntos15) before the socket closes
         this.setAtt(ws, { ...this.att(ws), slot: -2 });
         try { ws.close(1000, "left"); } catch { /* */ }
         await this.armAlarm();

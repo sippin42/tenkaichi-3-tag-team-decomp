@@ -88,5 +88,6 @@ enum { PS_RANK_Z, PS_RANK_S, PS_RANK_A, PS_RANK_B, PS_RANK_C, PS_RANK_D, PS_RANK
 s32 Ps_RanksLoad(void);
 void Ps_RanksFree(void);
 void Ps_Rank(s32 rank, f32 cx, f32 cy, f32 h, s32 alpha);
+void Ps_RankScreen(s32 rank, f32 cx, f32 cy, f32 w, f32 h, s32 alpha); /* (part puntos15) on the screen, no page */
 #endif
 #endif

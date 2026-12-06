@@ -1159,6 +1159,7 @@ static void ne_menu_hint(s32 x0, s32 y1) {
 static s32 ne_report_frame(s32 me);           /* (part reportes13) the report box: its buttons; 1 while it is up */
 static void ne_report_box(void);              /* its box, in the menu's place */
 static void ne_report_line(s32 x0, s32 y1);   /* the line under the menu: START = report, or the last report's word */
+static void ne_points_line(s32 y0);           /* (part puntos15) Ranked: this fight's points, over the box */
 
 /* src/menu/port_tbo.c PortTbo_SpecDraw (Gfx_EndFrame, over every screen): the menu box, while the menu is up. */
 void PortNetEnd_Draw(void) {
@@ -1268,6 +1269,7 @@ void PortNetEnd_Draw(void) {
     {   /* (part G-T2) the awards in the menu's own place and size (BtlMenu_Draw: centred on the 512 x 448 screen), or the
            menu as always with the L1 / R1 hint under it */
         s32 w = (s32)sNeMenu.w, h = (s32)sNeMenu.h;
+        ne_points_line((448 - h) >> 1); /* (part puntos15) */
         if (ne_awards_shown(me)) {
             ne_awards_draw(me, (512 - w) >> 1, (448 - h) >> 1, w, h, sNeText[9]);
         } else {
@@ -1624,3 +1626,71 @@ static void ne_report_line(s32 x0, s32 y1) {
     BtlMenu_PortDrawBox(0, 0, 0, 0, L, 1);
 }
 #endif
+
+/*
+ * (part puntos15; the owner 2026-12-04: "mostrar cuántos puntos se ganaron o perdieron al final de la partida, con el estilo
+ * del juego como siempre, en el menú del final") RANKED ONLY: one line over the end menu's box (and over the awards' view,
+ * which takes the same place), in the menu's font: "Ranked points: +280  5280 pts", the change in green (won) or red (lost),
+ * the total in white. The numbers are the meeting point's "points" of THIS fight (gs/net_points.c, the backend's answer to
+ * its result): until they come, "Ranked points: pending..."; a fight that gives no points (no result, annulled, over the
+ * cap) "Ranked points: this fight does not count". Nothing is made up here. Quick Match and lobbies: no line. A rematch's end
+ * menu shows its own fight (the number must match). HOST SIDE ONLY: drawn, never the game's state.
+ */
+extern int Port_Points_Last(int *n, int *applied, int *delta, int *after); /* port/src/gs/net_points.c */
+static u16 sPtText[3][AW_CH] NE_HOST;
+static BtlPortText sPtLine[3] NE_HOST;
+
+static void ne_points_line(s32 y0) {
+    char tr[96], buf[64];
+    int n = 0, applied = 0, delta = 0, after = 0, g;
+    s32 k, cnt, wsum, x;
+    f32 s = (gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f) * 0.8f;
+    if (Port_NetSessionRule(9) <= 0 && Port_NetSessionRule(7) <= 0) {
+        return; /* (not Ranked: no points) */
+    }
+    g = Port_Points_Last(&n, &applied, &delta, &after);
+    sprintf(buf, "%s ", aw_tr("Ranked points:", tr, sizeof tr));
+    aw_put(sPtText[0], buf);
+    sPtLine[0].r = 0xD0, sPtLine[0].g = 0xD0, sPtLine[0].b = 0xD0;
+    if (g == 0 || n != sNE.played) {
+        aw_put(sPtText[1], aw_tr("pending...", tr, sizeof tr));
+        sPtLine[1].r = 0x98, sPtLine[1].g = 0x98, sPtLine[1].b = 0x98;
+        cnt = 2;
+    } else if (!applied) {
+        aw_put(sPtText[1], aw_tr("this fight does not count", tr, sizeof tr));
+        sPtLine[1].r = 0x98, sPtLine[1].g = 0x98, sPtLine[1].b = 0x98;
+        cnt = 2;
+    } else {
+        if (delta > 0) {
+            sprintf(buf, "+%d", delta);
+        } else {
+            sprintf(buf, "%d", delta);
+        }
+        aw_put(sPtText[1], buf);
+        if (delta > 0) {
+            sPtLine[1].r = 0x6C, sPtLine[1].g = 0xF0, sPtLine[1].b = 0x50; /* won: green */
+        } else if (delta < 0) {
+            sPtLine[1].r = 0xFF, sPtLine[1].g = 0x5A, sPtLine[1].b = 0x3C; /* lost: the team A red */
+        } else {
+            sPtLine[1].r = 0xD0, sPtLine[1].g = 0xD0, sPtLine[1].b = 0xD0;
+        }
+        sprintf(buf, "   %d %s", after, aw_tr("pts", tr, sizeof tr));
+        aw_put(sPtText[2], buf);
+        sPtLine[2].r = 0xFF, sPtLine[2].g = 0xFF, sPtLine[2].b = 0xFF;
+        cnt = 3;
+    }
+    wsum = 0;
+    for (k = 0; k < cnt; k++) {
+        wsum += BtlMenu_PortTextWidth(sPtText[k], s);
+    }
+    x = (512 - wsum) >> 1; /* centred over the box */
+    for (k = 0; k < cnt; k++) {
+        sPtLine[k].text = sPtText[k];
+        sPtLine[k].x = x;
+        sPtLine[k].y = y0 - (s32)(26 * s);
+        sPtLine[k].scale = s;
+        sPtLine[k].align = 0;
+        x += BtlMenu_PortTextWidth(sPtText[k], s);
+    }
+    BtlMenu_PortDrawBox(0, 0, 0, 0, sPtLine, cnt);
+}

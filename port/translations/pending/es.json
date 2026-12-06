@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 879,
+  "labels_count": 882,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4401,6 +4401,21 @@
       "original": "Fights that do not count: Quick Match and Lobby, fights shorter than 1 minute, fights where a copy of the game did not agree with the others, and fights the online service flagged as suspicious.",
       "text": "No cuentan: Partida rápida y Sala, las peleas de menos de 1 minuto, las peleas en las que una copia del juego no coincidió con las otras y las que el servicio online marcó como sospechosas.",
       "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/1679b41d": {
+      "original": "Ranked points:",
+      "text": "Puntos de Ranked:",
+      "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
+    },
+    "tbo/6173dcb2": {
+      "original": "pending...",
+      "text": "pendiente...",
+      "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
+    },
+    "tbo/b56af6e6": {
+      "original": "this fight does not count",
+      "text": "esta pelea no cuenta",
+      "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
     }
   }
 }

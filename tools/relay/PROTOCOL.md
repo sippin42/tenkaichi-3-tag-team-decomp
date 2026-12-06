@@ -496,6 +496,22 @@ cada copia con `caps` `zeni`, **conectada y que no se fue**, recibe SOLO su entr
   si el backend estaba dormido). Si la respuesta no trae `zeni[]` (`status:"duplicate"`, backend viejo) o la copia ya se
   fue o la sesión se cerró: no sale nada. Sin reintentos propios.
 
+### `points` (servidor → juego; parte puntos15, solo Ranked)
+Los puntos de Ranked de una pelea, a las MISMAS copias que reciben `zeni` (con `caps` `zeni`, conectadas, que no se
+fueron), junto con él; sin capacidad propia (un juego sin esta parte saltea el tipo desconocido):
+```json
+{"t":"points","n":1,"applied":true,"delta":-280,"after":4720}
+{"t":"points","n":2,"applied":false,"reason":"no_result"}
+```
+- `delta` / `after` = `pointsDelta` / `pointsAfter` de SU entrada en `players[]` de la respuesta de `/ingest/match`;
+  `applied:false` = `pointsApplied:false` con su `skippedReason` (sin resultado, problema, tope, dev...). Quick / sala: nada.
+  Respuesta `duplicate`: nada.
+- **Rendición** (`leave` con `why:3`, sala Ranked del emparejador, pelea en curso): antes de cerrar el socket de esa
+  copia, el servidor pregunta `POST /tagteam/ingest/surrender-preview` (una vez, 2,5 s de tope, sin reintento) y le manda
+  `{"t":"points","n":1,"preview":true,"applied":true,"delta":-280,"after":4720,"before":5000}`. Backend viejo (404),
+  sin respuesta o `applied:false`: no sale nada (el `leave` sigue igual). El resultado real de esa pelea no le llega por
+  acá (ya se fue): el juego lo toma de su perfil (`/auth/me`).
+
 ### Decisiones y huecos del contrato (sección 8 de TAGTEAM_API.md)
 - **Un pedido por pelea, no dos.** El contrato propone pedir al armar la sesión y otra vez al cerrar la selección (con
   `characters`). El Worker pide una sola vez por pelea: desde C1b, ANTES de su selección (al empezar la sesión / al cerrarse

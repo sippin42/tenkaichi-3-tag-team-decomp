@@ -374,3 +374,13 @@ export async function friendsRelation(env, accountId, nick, fetchFn, timeoutMs =
     if (j.ok !== true || typeof j.accountId !== "string" || !/^[0-9a-f]{24}$/i.test(j.accountId)) return { ok: true, found: false };
     return { ok: true, found: true, accountId: j.accountId.toLowerCase(), friends: j.friends === true, pendingToThem: j.pendingToThem === true, pendingToMe: j.pendingToMe === true };
 }
+
+// (part puntos15) POST /tagteam/ingest/surrender-preview {mode, accountId, players:[{accountId, team}], sessionId?,
+// fightIndex?} -> 200 {applied, accountId, pointsBefore, pointsDelta, pointsAfter} | {applied:false, reason}: what the
+// surrendering player will lose (TAGTEAM_API.md section 2). One call, short timeout, no retry. {ok:true, json} | {ok:false, code}
+export async function previewSurrender(env, body, fetchFn, timeoutMs = 2500) {
+    const r = await call(env, fetchFn, "POST", "/tagteam/ingest/surrender-preview", body, true, timeoutMs);
+    if (r.status === 404) return { ok: false, code: "no_route" };
+    if (r.status !== 200 || !r.json || typeof r.json !== "object") return { ok: false, code: r.status === 0 ? "unreachable" : `http_${r.status}` };
+    return { ok: true, json: r.json };
+}

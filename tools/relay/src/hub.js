@@ -987,7 +987,7 @@ export class Hub {
             selectMaxS: cfg.selectMaxS, backendMm: this.backendMm === true,
             rules: { ...cfg.rules, newMechanics: f.mode === "ranked" ? true : f.nm === "on" },
             teamOrigin: teams.map((tm) => (ticketOf(tm[0]) === ticketOf(tm[1]) ? "group" : "solo")), soloPairs: f.soloPairs,
-            slots: await Promise.all(slotsAcc.map(async (acc, k) => { const m = memberOf(acc); return { accountId: m.guest ? null : acc, hubAcc: acc, guest: m.guest, nick: m.nick, team: k < 2 ? 0 : 1, passHash: await sha256hex(passes[k]), ...(m.streak ? { streak: m.streak } : {}) }; })),
+            slots: await Promise.all(slotsAcc.map(async (acc, k) => { const m = memberOf(acc); return { accountId: m.guest ? null : acc, hubAcc: acc, guest: m.guest, nick: m.nick, team: k < 2 ? 0 : 1, passHash: await sha256hex(passes[k]), ...(m.streak ? { streak: m.streak } : {}), ...(m.rank ? { rank: m.rank } : {}) }; })), // (part puntos15: rank)
         };
         let ok = false;
         try {

@@ -1805,6 +1805,22 @@ static void TeamSel_PortParDraw(void) {
    nothing drawn. Drawing only: nothing of the game's state is read but the select's own (the same on every copy) and
    nothing is written. */
 extern int Bt3HudInfo_DrawName(int f, float x, float base, float cap, float maxw, int align, int alpha, float narrow);
+/* (part puntos15; the owner: "en la selección de personajes, en las 2 vistas, debajo del nombre agregar el icono del rango
+   del jugador, que no sea demasiado grande ... solo el rango, los puntos como tal no; y solo para Ranked") the rank icon
+   (the online menu's letters, menu/port_screen.c Ps_Rank) under the player's name, small: only in a Ranked room of the
+   matchmaker (gs/net_relay4.c Relay4_RankOfFighter: the Worker's start.ranks); a CPU, a guest, a player not ranked yet:
+   nothing. Drawing only: nothing of the select's state is read but which name is drawn. */
+extern int Relay4_RankOfFighter(int f);
+extern void Ps_RankScreen(s32 rank, f32 cx, f32 cy, f32 w, f32 h, s32 alpha);
+static f32 TeamSel_PortNameK(void);
+#define TS_RANK_H 14.0f /* the icon's height (screen units): smaller than the names' line */
+static void TeamSel_PortRank(s32 q, f32 cx, f32 cy) {
+    s32 l = Relay4_RankOfFighter(q), r;
+    r = l == 'Z' ? 0 : l == 'S' ? 1 : l == 'A' ? 2 : l == 'B' ? 3 : l == 'C' ? 4 : l == 'D' ? 5 : -1; /* PS_RANK_* */
+    if (r >= 0) {
+        Ps_RankScreen(r, cx, cy, TS_RANK_H / TeamSel_PortNameK(), TS_RANK_H, 0x80); /* (square on a stretched wide layout too) */
+    }
+}
 extern s32 Port_View4NameAt(s32 q, f32 *x, f32 *y); /* menu_h_b.c: the feet in View 2's drawing */
 extern int Port_MenusWide(void);
 extern int Port_IsWide(void);
@@ -1836,8 +1852,10 @@ static void TeamSel_PortNamesV1(void) {
         f32 yt = (f32)(TS_V1_TOP + m * TS_V1_QH + m * TS_V1_LINE_B);
         if (q & 1) { /* (the right column's bars against the right edge: their inner end that much nearer to it) */
             Bt3HudInfo_DrawName(q, 512.0f - (256.0f - TS_NAME_V1_GAP) / k, yt + TS_NAME_V1_BASE, TS_NAME_CAP, 200.0f / k, 0, 0x80, 1.0f / k);
+            TeamSel_PortRank(q, 512.0f - (256.0f - TS_NAME_V1_GAP) / k + TS_RANK_H * 0.5f / k, yt + TS_NAME_V1_BASE + 4.0f + TS_RANK_H * 0.5f); /* (part puntos15) */
         } else {
             Bt3HudInfo_DrawName(q, (256.0f - TS_NAME_V1_GAP) / k, yt + TS_NAME_V1_BASE, TS_NAME_CAP, 200.0f / k, 2, 0x80, 1.0f / k);
+            TeamSel_PortRank(q, (256.0f - TS_NAME_V1_GAP) / k - TS_RANK_H * 0.5f / k, yt + TS_NAME_V1_BASE + 4.0f + TS_RANK_H * 0.5f); /* (part puntos15) */
         }
     }
 }
@@ -1854,6 +1872,7 @@ static void TeamSel_PortNamesV2(void) {
     for (q = 0; q < TS_V1_QUADS; q++) {
         if (Port_View4NameAt(q, &x, &y)) {
             Bt3HudInfo_DrawName(q, x, y + TS_NAME_V2_DOWN, TS_NAME_CAP, 150.0f / k, 1, 0x80, 1.0f / k);
+            TeamSel_PortRank(q, x, y + TS_NAME_V2_DOWN + 4.0f + TS_RANK_H * 0.5f); /* (part puntos15) */
         }
     }
 }
