@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "labels_version": 6,
+  "labels_version": 7,
   "translation_version": 1,
   "labels_count": 1010,
   "locale": "es",
@@ -4454,7 +4454,7 @@
     },
     "training/page_restart": {
       "original": "Restart (in Try)",
-      "text": "Reiniciar (en Probar)",
+      "text": "Reiniciar (al probar)",
       "note": "the training technique page: L1 + R1 restart the practice at once"
     },
     "training/name_fast_dragon_dash": {
