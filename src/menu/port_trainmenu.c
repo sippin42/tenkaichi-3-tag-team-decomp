@@ -836,7 +836,11 @@ static s32 TrnWrap(u16 *d, s32 n) {
     Font_PushStyle();
     Font_SetScale(1.0f);
     Font_SetScaleXY(1.0f, 1.0f);
-    n = TrnWrapIn(d, n, MsgWin_PortLineRoom(470));
+    {   /* (before the window's first picture its line's x is not known yet, MsgWin_PortLineRoom then counts from 40: the
+           room the window has at rest, its line at x 108, is the most a line gets) */
+        s32 room = MsgWin_PortLineRoom(470);
+        n = TrnWrapIn(d, n, room > 362 || room <= 0 ? 362 : room);
+    }
     Font_PopStyle();
     return n;
 }
