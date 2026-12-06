@@ -64,27 +64,8 @@ enum {
     TRN_TX_START,
     TRN_TX_BACK,
     TRN_TX_CLOSE,
-    /* the techniques' names and short texts ('|' = a new line of the message window) */
-    TRN_TX_NAME_VANISH,
-    TRN_TX_SAY_VANISH,
-    TRN_TX_NAME_THROW,
-    TRN_TX_SAY_THROW,
-    TRN_TX_NAME_ZC,
-    TRN_TX_SAY_ZC,
-    TRN_TX_NAME_RUSH,
-    TRN_TX_SAY_RUSH,
-    TRN_TX_NAME_SUPER,
-    TRN_TX_SAY_SUPER,
-    TRN_TX_NAME_DEFLECT,
-    TRN_TX_SAY_DEFLECT,
-    /* (part 220, the technique's page: the note "with New mechanics", user decision 7: the ranked rules; the training
-       keeps them off) */
-    TRN_TX_NM_VANISH,
-    TRN_TX_NM_THROW,
-    TRN_TX_NM_ZC,
-    TRN_TX_NM_RUSH,
-    TRN_TX_NM_SUPER,
-    TRN_TX_NM_DEFLECT,
+    /* (part entren15, the owner's decision of 2026-12-06: the six techniques of part 217 and the recording of part 246
+       left the menu with their texts; the 40 below are the list) */
     /* (part 223) the technique's page and practice */
     TRN_TX_PAGE_TRY,
     TRN_TX_PAGE_BACK,
@@ -110,9 +91,6 @@ enum {
     TRN_TX_VIEWER_OPP,
     TRN_TX_REC_POS_YOU, /* (part 236: the positioning before the start mark) */
     TRN_TX_REC_POS_OPP,
-    TRN_TX_NAME_WAVE, /* (part 246: the user's own recording as a technique of the list) */
-    TRN_TX_SAY_WAVE,
-    TRN_TX_NM_WAVE,
     TRN_TX_PAGE_HIDE_OPP, /* (part 247: the page's Square) */
     TRN_TX_PAGE_SHOW_OPP,
     TRN_TX_PAGE_SPEED, /* (part 248: the page's Circle) */
@@ -260,24 +238,6 @@ static const struct {
     {TRN_TX_START, "start", "Practice"},
     {TRN_TX_BACK, "back", "Back"},
     {TRN_TX_CLOSE, "close", "Close"},
-    {TRN_TX_NAME_VANISH, "name_vanish_melee", "Melee vanish"},
-    {TRN_TX_SAY_VANISH, "say_vanish_melee", "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health."},
-    {TRN_TX_NAME_THROW, "name_throw_break", "Throw break"},
-    {TRN_TX_SAY_THROW, "say_throw_break", "Circle right as you are grabbed.|The window is 5 frames."},
-    {TRN_TX_NAME_ZC, "name_counter_z", "Counter Z"},
-    {TRN_TX_SAY_ZC, "say_counter_z", "Up + Square just before a blow lands.|The window is 1 frame."},
-    {TRN_TX_NAME_RUSH, "name_rush_dodge", "Rush dodge"},
-    {TRN_TX_SAY_RUSH, "say_rush_dodge", "Circle as a rushing attack reaches you.|The window is 2 frames."},
-    {TRN_TX_NAME_SUPER, "name_dodge_super", "Super dodge"},
-    {TRN_TX_SAY_SUPER, "say_dodge_super", "Circle as a super attack reaches you.|The window is 2 frames."},
-    {TRN_TX_NAME_DEFLECT, "name_deflect", "Perfect deflect"},
-    {TRN_TX_SAY_DEFLECT, "say_deflect", "Guard + Left / Right as a ki blast hits.|The window is 5 frames."},
-    {TRN_TX_NM_VANISH, "nm_vanish_melee", "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar."},
-    {TRN_TX_NM_THROW, "nm_throw_break", "With New mechanics (ranked): no change."},
-    {TRN_TX_NM_ZC, "nm_counter_z", "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows."},
-    {TRN_TX_NM_RUSH, "nm_rush_dodge", "With New mechanics (ranked): no change."},
-    {TRN_TX_NM_SUPER, "nm_dodge_super", "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0)."},
-    {TRN_TX_NM_DEFLECT, "nm_deflect", "With New mechanics (ranked): no change."},
     {TRN_TX_PAGE_TRY, "page_try", "Try"},
     {TRN_TX_PAGE_BACK, "page_back", "Back"},
     {TRN_TX_PAUSE_BACK, "pause_back", "Return to Training Menu"},
@@ -302,9 +262,6 @@ static const struct {
     {TRN_TX_VIEWER_OPP, "viewer_opp", "Opponent"},
     {TRN_TX_REC_POS_YOU, "rec_pos_you", "Positioning: you"},
     {TRN_TX_REC_POS_OPP, "rec_pos_opp", "Positioning: opponent"},
-    {TRN_TX_NAME_WAVE, "name_wave_return", "Explosive Wave recovery"},
-    {TRN_TX_SAY_WAVE, "say_wave_return", "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him."},
-    {TRN_TX_NM_WAVE, "nm_wave_return", "Your own recording. With New mechanics (ranked): not reviewed yet."},
     {TRN_TX_PAGE_HIDE_OPP, "page_hide_opp", "Hide opponent"},
     {TRN_TX_PAGE_SHOW_OPP, "page_show_opp", "Show opponent"},
     {TRN_TX_PAGE_SPEED, "page_speed", "Replay speed"},
@@ -357,7 +314,7 @@ static const struct {
     {TRN_TX_S_STEP_DODGE_CHASERS, "say_step_dodge_chasers", "With less than 1 ki bar, dodging a chasing super with Circle is risky: if you miss, your guard breaks. Use the step (X) right before it connects: it is easier and risk-free."},
     {TRN_TX_M_STEP_DODGE_CHASERS, "nm_step_dodge_chasers", "With New mechanics (ranked): no change."},
     {TRN_TX_N_DRAGON_DASH_CANCEL, "name_dragon_dash_cancel", "Dragon Dash cancel"},
-    {TRN_TX_S_DRAGON_DASH_CANCEL, "say_dragon_dash_cancel", "Send the rival flying with a fully charged hit (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed."},
+    {TRN_TX_S_DRAGON_DASH_CANCEL, "say_dragon_dash_cancel", "Send the rival flying with a Hyper Smash (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed."},
     {TRN_TX_M_DRAGON_DASH_CANCEL, "nm_dragon_dash_cancel", "With New mechanics (ranked): no change."},
     {TRN_TX_N_WAVE_RETURN_NORMAL, "name_wave_return_normal", "Wave return"},
     {TRN_TX_S_WAVE_RETURN_NORMAL, "say_wave_return_normal", "After the rival's Explosive Wave, recover with X + direction, cancel the flight with R1/R2 and correct with the opposite one in a short arc until you end up behind him before he can move."},
@@ -487,9 +444,9 @@ s32 PortTrn_Utf16(const char *s, s32 len, u16 *d, s32 max) {
    THE TABLE (the only place): T4 / T5 add rows. Columns: internal id, folder (0 Basic, 1 Intermediate, 2 Advanced),
    name and short text (text ids above), the fight's characters (side 0 = the trainee, the pad; side 1 = the dummy, the
    CPU; ids of the character table) and stage, the T1 validator id (bt3_trainer.c: counter_z, vanish_melee, dodge_super,
-   throw_break, rush_dodge, deflect).
-   PROVISIONAL: the six techniques the T1 validator supports, spread over the three folders for now; the final list,
-   folders and characters are for the user and the community to review before T4 (decision 9). */
+   throw_break, rush_dodge, deflect, step; NULL none).
+   (part entren15) The list is the owner's 40 mechanics (MECANICAS.md), each folder in its order; the six provisional
+   techniques of part 217 and the recording of part 246 were taken out at the owner's decision (2026-12-06). */
 #define TRN_FOLDERS 3
 
 typedef struct TrnTech {
@@ -509,15 +466,8 @@ typedef struct TrnTech {
 #define TRN_CUE_CROSS 0x00000002u  /* BTLB_DASH: Cross (X), the step */
 
 static const TrnTech kTrnTech[] = {
-    /* id              folder name                  say                  nm (part 220)     chara (trainee, dummy)  stage  validator */
-    {"vanish_melee", 0, TRN_TX_NAME_VANISH, TRN_TX_SAY_VANISH, TRN_TX_NM_VANISH, {0, 31}, 0, "vanish_melee"},   /* Goku (Early) vs Vegeta, Wasteland - Noon */
-    {"throw_break", 0, TRN_TX_NAME_THROW, TRN_TX_SAY_THROW, TRN_TX_NM_THROW, {0, 31}, 0, "throw_break"},
-    {"counter_z", 1, TRN_TX_NAME_ZC, TRN_TX_SAY_ZC, TRN_TX_NM_ZC, {0, 31}, 0, "counter_z"},
-    {"rush_dodge", 1, TRN_TX_NAME_RUSH, TRN_TX_SAY_RUSH, TRN_TX_NM_RUSH, {0, 31}, 0, "rush_dodge"},
-    {"dodge_super", 2, TRN_TX_NAME_SUPER, TRN_TX_SAY_SUPER, TRN_TX_NM_SUPER, {0, 1}, 0, "dodge_super"},     /* the dummy: Goku (Med), a Kamehameha */
-    {"deflect", 2, TRN_TX_NAME_DEFLECT, TRN_TX_SAY_DEFLECT, TRN_TX_NM_DEFLECT, {0, 31}, 0, "deflect"},        /* (Goku (Early) can open the deflect window) */
-    {"wave_return", 2, TRN_TX_NAME_WAVE, TRN_TX_SAY_WAVE, TRN_TX_NM_WAVE, {0, 107}, 0, NULL},           /* (part 246) the user's recording: Goku (Early) vs Perfect Cell; no validator */
-    /* (part entren15) the owner's 40 techniques, each level in MECANICAS.md's order after the ones above: trainee and
+    /* id  folder  name  say  nm (part 220)  chara (trainee, dummy)  stage  validator  cue  recorder */
+    /* (part entren15) the owner's 40 techniques, each level in MECANICAS.md's order: trainee and
        dummy, stage and clip as recorded (ia_mecanicas_datos/clips.csv, checked against the recording launchers);
        the timed dodges with their validator and the button whose clip presses are cued (Bt3Trainer_MenuCue) */
     {"fast_dragon_dash", 0, TRN_TX_N_FAST_DRAGON_DASH, TRN_TX_S_FAST_DRAGON_DASH, TRN_TX_M_FAST_DRAGON_DASH, {2, 32}, 17, NULL, 0, 1}, /* B01 */
