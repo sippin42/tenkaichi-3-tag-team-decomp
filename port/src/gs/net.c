@@ -5905,7 +5905,9 @@ int Port_NetTvPlaying(void) {
 }
 /* (part tv15) START in the TV's replay: the picture freezes (the game is NOT paused: its pause would change the session) */
 void Port_NetTvPauseAsk(void) {
-    if (sTvPlay) {
+    extern int Port_BattleSeqState(void);
+    if (sTvPlay && Port_BattleSeqState() >= 3) { /* (part tv15b, the owner: in the intro START skips, never pauses; the pause
+                                                    from the "Fight!" on, where the game's own pause opens: btl_seq state 3) */
         sTvPauseAsk = 1;
     }
 }
@@ -5917,7 +5919,8 @@ void Port_NetTvPauseAsk(void) {
    without picture, as the blanks before the opening do (every blank simulated with the file's inputs, nothing of the inputs
    or of the game's state changed: the session stays the players'), and the picture comes back at the first blank of the
    next part. A skip of the players' own (their START is in the file's inputs) the replay already plays as the game state.
-   START from the "Ready?" on is the replay's pause, as before. */
+   In the "Ready?" START does nothing (the game's own Ready takes none); from the "Fight!" (state 3) on it is the replay's
+   pause (Port_NetTvPauseAsk), as the game's own pause opens there. */
 int Port_NetTvCanSkip(void) {
     extern int Port_BattleSeqState(void);
     int s = Port_BattleSeqState();

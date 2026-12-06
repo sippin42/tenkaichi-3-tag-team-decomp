@@ -935,6 +935,7 @@ extern int Port_NetTvPlaying(void);   /* gs/net.c (part tv15) */
 extern void Port_NetTvPauseAsk(void); /* gs/net.c (part tv15) */
 extern int Port_NetTvCanSkip(void);   /* gs/net.c (part tv15b): the intro shown (the stage's fly-through, the entrances) */
 extern void Port_NetTvSkipAsk(void);  /* gs/net.c (part tv15b): START there skips it, as the game does (the picture only) */
+extern int Port_BattleSeqState(void); /* headless.c: the battle sequence's state, -1 outside a battle */
 extern int Bt3TagTeam_IsOut(int f), Bt3TagTeam_Absent(int f);
 extern s32 TeamSel_PortParFrame(void);
 static BtlMenuItem s4Item[5];
@@ -1091,6 +1092,9 @@ static int spec4_frame(int vsyncs) {
             printf("bt3: spec4: START in the TV's replay's intro: skipped%c", 10);
             PortSe_PlayUi(1);
             Port_NetTvSkipAsk();
+        } else if ((p & B_START) && Port_BattleSeqState() < 3) { /* (part tv15b, the owner: the pause only once the fight
+                                                                    began: the "Ready?" takes no START, as in a fight) */
+            printf("bt3: spec4: START in the TV's replay before the fight: nothing%c", 10);
         } else if (p & B_START) {
             printf("bt3: spec4: START in the TV's replay: paused%c", 10);
             PortSe_PlayUi(1);
