@@ -902,7 +902,12 @@ static unsigned script_buttons(void) {
  * game sees an ordinary pad, so the two copies of an online match compute the same fight whoever has it on. */
 static int sClashSquare = -1;
 
+extern int Port_SettingsTrainingForced(void); /* plat_settings.c (part entren15) */
+
 int Port_ClashSquare(void) {
+    if (Port_SettingsTrainingForced()) {
+        return 0; /* (part entren15: a training technique plays with the clips' settings: off) */
+    }
     if (sClashSquare < 0) {
         sClashSquare = getenv("BT3_CLASH_SQUARE") != NULL ? atoi(getenv("BT3_CLASH_SQUARE")) != 0 : Port_Setting("clash_square", 0) != 0;
     }
@@ -913,6 +918,9 @@ int Port_ClashSquare(void) {
 static int sClashSquareX = -1;
 
 int Port_ClashSquareX(void) {
+    if (Port_SettingsTrainingForced()) {
+        return 9; /* (part entren15: the clips' value, the default) */
+    }
     if (sClashSquareX < 0) {
         int x = getenv("BT3_CLASH_SQUARE_X") != NULL ? atoi(getenv("BT3_CLASH_SQUARE_X")) : Port_Setting("clash_square_x", 9);
         sClashSquareX = x == 4 || x == 6 || x == 7 || x == 8 || x == 9 ? x : 9;

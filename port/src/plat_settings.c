@@ -92,10 +92,40 @@ static void load(void) {
     }
 }
 
+/* (part entren15, the owner: "el menu de entrenamiento debe forzar durante el entrenamiento la configuración") While a
+   technique of the training menu runs (its page, WATCH and the practice: src/menu/port_trainmenu.c turns this on in
+   PortTrn_Leave and off in PortTrn_AfterBattle), the settings that enter a training clip's key (bt3_ttrec.c
+   TtRec_ConfigKeyEx: its setting lines but the volumes, the pace, frame_skip, new_mechanics and tagteam) read as the
+   clips were recorded with (match_tests\trainer_p222\settings_p222.txt: only fx_off=0; every other line absent, so its
+   reader's default): a player's own values in them would refuse every clip and change the fight. Nothing is stored:
+   the file and Port_SettingSave are untouched, and once the technique is left every read is the player's own again.
+   Not game state (a setting read, as the file's). */
+static const struct { const char *name; int present, value; } kTrainForce[] = {
+    {"revive", 0, 0}, {"fusion", 0, 0}, {"fusion_time", 0, 0}, {"fusion_buffs", 0, 0}, {"lone_buffs", 0, 0},
+    {"assist_cpu", 0, 0}, {"tt_time", 0, 0}, {"tech_zcounter2", 0, 0}, {"tech_bombardment", 0, 0},
+    {"clash_square", 0, 0}, {"clash_square_x", 0, 0}, {"fx_off", 1, 0}, {"late_input", 0, 0},
+};
+static volatile int sTrainForce;
+void Port_SettingsTrainingForce(int on) {
+    sTrainForce = on != 0;
+}
+int Port_SettingsTrainingForced(void) {
+    return sTrainForce;
+}
+
 /* The saved value of a setting, or `def` when the file does not have it. */
 int Port_Setting(const char *name, int def) {
     int i, v = def;
     extern int Port_NetMeshCopies(void); /* gs/net.c (part 186) */
+
+    if (sTrainForce) { /* (part entren15) a training technique: the clips' values */
+        size_t k;
+        for (k = 0; k < sizeof(kTrainForce) / sizeof(kTrainForce[0]); k++) {
+            if (strcmp(name, kTrainForce[k].name) == 0) {
+                return kTrainForce[k].present ? kTrainForce[k].value : def;
+            }
+        }
+    }
 
     /* A copy of a session of 4 (BT3_NET_PEERS=4, testing): the Tag Team menu's remembered choices (tt_*: each member's
        grid cursor, form, colour; the stage, the music, the time, the branch / mode) are not this player's but their

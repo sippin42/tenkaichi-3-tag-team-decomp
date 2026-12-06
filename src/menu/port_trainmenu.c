@@ -1056,6 +1056,12 @@ s32 PortTrn_Leave(void) {
         return 0;
     }
     tech = &kTrnTech[sTrnChosen];
+    {   /* (part entren15, the owner's decision: "el menu de entrenamiento debe forzar durante el entrenamiento la
+           configuración") from here to the end of the technique's fight the clips' settings are read, not the player's
+           (port/src/plat_settings.c kTrainForce); nothing is stored */
+        extern void Port_SettingsTrainingForce(int on);
+        Port_SettingsTrainingForce(1);
+    }
     memset(items, 0, sizeof(items));
     bgm = gTrain->tbl.lessons[0].bgm; /* (the music of the first lesson's battle: the training's own) */
     Battle_ClearWork();
@@ -1109,6 +1115,21 @@ void PortTrn_AfterBattle(void) {
     Bt3Trainer_Select(NULL); /* (the validator back to BT3_TRAINER: unset = off) */
     Bt3Trainer_MenuScenario(NULL); /* (part 222: the technique's clip and page off) */
     Bt3Trainer_MenuCue(0);         /* (part entren15) */
+    {   /* (part entren15) the player's own settings again */
+        extern void Port_SettingsTrainingForce(int on);
+        extern int Port_Setting(const char *name, int def);
+        Port_SettingsTrainingForce(0);
+        if (TrnTrace()) {
+            printf("bt3: trainmenu: settings back to the player's: revive %d fusion %d fusion_time %d fusion_buffs %d lone_buffs %d "
+                   "assist_cpu %d tt_time %d tech_zcounter2 %d tech_bombardment %d clash_square %d clash_square_x %d fx_off %d "
+                   "late_input %d (-1 = not in the file)%c",
+                   Port_Setting("revive", -1), Port_Setting("fusion", -1), Port_Setting("fusion_time", -1),
+                   Port_Setting("fusion_buffs", -1), Port_Setting("lone_buffs", -1), Port_Setting("assist_cpu", -1),
+                   Port_Setting("tt_time", -1), Port_Setting("tech_zcounter2", -1), Port_Setting("tech_bombardment", -1),
+                   Port_Setting("clash_square", -1), Port_Setting("clash_square_x", -1), Port_Setting("fx_off", -1),
+                   Port_Setting("late_input", -1), 10);
+        }
+    }
     {
         extern void Bt3Match_ClearRuntime(void);
         Bt3Match_ClearRuntime(); /* (the fight's 1 vs 1 match setup, PortTrn_Leave) */
