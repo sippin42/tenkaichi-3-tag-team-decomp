@@ -243,9 +243,10 @@ static void TpBg_Draw(f32 wide, f32 bx0, f32 by0, f32 bx1, f32 by1) {
 
 /* ============================================================================================ text */
 #define TP_STR 160
-#define TP_LINES 24
+#define TP_LINES 40 /* (part entren15: 24 -> 40, the owner's longer texts in smaller letters) */
 static u16 sTpLine[TP_LINES][TP_STR] TP_HOST; /* (the font keeps pointers until its flush: one buffer per line) */
 static s32 sTpLines TP_HOST;
+static s32 sTpDry TP_HOST; /* (part entren15) TpWrap only measures (how many lines a text takes), nothing is printed */
 
 extern s32 PortTrn_Utf16(const char *s, s32 len, u16 *d, s32 max); /* menu/port_trainmenu.c (part 227) */
 
@@ -287,7 +288,7 @@ static s32 TpWrap(const char *text, s32 x, s32 y, s32 w, s32 step) {
             fit = end;
         }
         line = TpStr(text, fit);
-        if (line != NULL) {
+        if (line != NULL && !sTpDry) {
             Font_PrintAt(x, y, line);
         }
         y += step;
@@ -595,13 +596,31 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
                 Font_PrintAt(px0 + 14, py0 + 14, t);
             }
         }
-        Font_SetScaleXY(0.7f, 0.7f);
-        Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
-        Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
-        y = TpWrap(say, px0 + 14, py0 + 60, w, 22);
-        Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
-        Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
-        TpWrap(nm, px0 + 14, y + 12, w, 22);
+        {   /* (part entren15) the owner's techniques have texts of up to ~260 letters: the text and the "New mechanics"
+               line take the first size whose lines all end above the window's buttons (the original 0.7 / 22 first) */
+            static const f32 kScale[3] = {0.7f, 0.62f, 0.55f};
+            static const s32 kStep[3] = {22, 19, 17};
+            s32 bottom = py1 - (two ? 82 : 58) - 6, k, save, yy;
+            for (k = 0; k < 2; k++) {
+                Font_SetScaleXY(kScale[k], kScale[k]);
+                save = sTpLines;
+                sTpDry = 1;
+                yy = TpWrap(say, px0 + 14, py0 + 60, w, kStep[k]);
+                yy = TpWrap(nm, px0 + 14, yy + (k == 0 ? 12 : kStep[k] / 2), w, kStep[k]);
+                sTpDry = 0;
+                sTpLines = save;
+                if (yy - kStep[k] + kStep[k] * 3 / 4 <= bottom) {
+                    break;
+                }
+            }
+            Font_SetScaleXY(kScale[k], kScale[k]);
+            Font_SetColorRGBA(0xFF, 0xFF, 0xFF, 0x80);
+            Font_SetShadowColorRGBA(0x20, 0x2B, 0x5E, 0x40);
+            y = TpWrap(say, px0 + 14, py0 + 60, w, kStep[k]);
+            Font_SetColorRGBA(0xAA, 0xD7, 0xFF, 0x80);
+            Font_SetShadowColorRGBA(0x2B, 0x36, 0x40, 0x40);
+            TpWrap(nm, px0 + 14, y + (k == 0 ? 12 : kStep[k] / 2), w, kStep[k]); /* (12: as before) */
+        }
 #ifdef BT3_TRAINER_TOOLS /* (part 250: the clip cleaning tool, only in a training authoring build: build.sh --trainer-tools) */
         if (!hidden && name != NULL && edit) { /* (part 249, the cleaning tool: BT3_TRAINER_CLEAN=1 only) its buttons */
             u16 *t;

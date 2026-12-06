@@ -43,6 +43,7 @@ extern void MsgWin_PortDrawString(u16 *str);
 extern void PortA11y_Say(const char *text, int flags);
 extern void Bt3Trainer_Select(const char *id); /* port/src/bt3_trainer.c (part 217) */
 extern int Bt3Trainer_MenuScenario(const char *id); /* port/src/bt3_trainer.c (part 222, B2) */
+extern void Bt3Trainer_MenuCue(u32 mask); /* port/src/bt3_trainer.c (part entren15) */
 
 /* ============================================================================================ the texts (decision 10)
    Every visible line, by identifier, one column per language: English now; a Spanish column is added by filling `es`
@@ -115,6 +116,127 @@ enum {
     TRN_TX_PAGE_HIDE_OPP, /* (part 247: the page's Square) */
     TRN_TX_PAGE_SHOW_OPP,
     TRN_TX_PAGE_SPEED, /* (part 248: the page's Circle) */
+    /* (part entren15) the 40 techniques of the owner's MECANICAS.md: name, page text, note "with New mechanics" */
+    TRN_TX_N_FAST_DRAGON_DASH, /* (B01) */
+    TRN_TX_S_FAST_DRAGON_DASH,
+    TRN_TX_M_FAST_DRAGON_DASH,
+    TRN_TX_N_SAFE_COMBOS, /* (B02) */
+    TRN_TX_S_SAFE_COMBOS,
+    TRN_TX_M_SAFE_COMBOS,
+    TRN_TX_N_SAFE_STEP, /* (B03) */
+    TRN_TX_S_SAFE_STEP,
+    TRN_TX_M_SAFE_STEP,
+    TRN_TX_N_ENDLESS_GIANT_THROW, /* (B04) */
+    TRN_TX_S_ENDLESS_GIANT_THROW,
+    TRN_TX_M_ENDLESS_GIANT_THROW,
+    TRN_TX_N_RISE_AND_DROP, /* (B05) */
+    TRN_TX_S_RISE_AND_DROP,
+    TRN_TX_M_RISE_AND_DROP,
+    TRN_TX_N_DROP_AND_RISE, /* (B06) */
+    TRN_TX_S_DROP_AND_RISE,
+    TRN_TX_M_DROP_AND_RISE,
+    TRN_TX_N_SECOND_PUSH_BEHIND, /* (B07) */
+    TRN_TX_S_SECOND_PUSH_BEHIND,
+    TRN_TX_M_SECOND_PUSH_BEHIND,
+    TRN_TX_N_DODGE_TIMING_PLUS1, /* (B08) */
+    TRN_TX_S_DODGE_TIMING_PLUS1,
+    TRN_TX_M_DODGE_TIMING_PLUS1,
+    TRN_TX_N_DODGE_TIMING_0, /* (B09) */
+    TRN_TX_S_DODGE_TIMING_0,
+    TRN_TX_M_DODGE_TIMING_0,
+    TRN_TX_N_SEMI_CUT_COMBO, /* (B10) */
+    TRN_TX_S_SEMI_CUT_COMBO,
+    TRN_TX_M_SEMI_CUT_COMBO,
+    TRN_TX_N_SEMI_VS_TELEPORT, /* (B11) */
+    TRN_TX_S_SEMI_VS_TELEPORT,
+    TRN_TX_M_SEMI_VS_TELEPORT,
+    TRN_TX_N_SEMI_VS_DRAGON_DASH, /* (B12) */
+    TRN_TX_S_SEMI_VS_DRAGON_DASH,
+    TRN_TX_M_SEMI_VS_DRAGON_DASH,
+    TRN_TX_N_SEMI_VS_RUSH, /* (B13) */
+    TRN_TX_S_SEMI_VS_RUSH,
+    TRN_TX_M_SEMI_VS_RUSH,
+    TRN_TX_N_STEP_DODGE_COMBOS, /* (B14) */
+    TRN_TX_S_STEP_DODGE_COMBOS,
+    TRN_TX_M_STEP_DODGE_COMBOS,
+    TRN_TX_N_STEP_DODGE_CHASERS, /* (B15) */
+    TRN_TX_S_STEP_DODGE_CHASERS,
+    TRN_TX_M_STEP_DODGE_CHASERS,
+    TRN_TX_N_DRAGON_DASH_CANCEL, /* (I01) */
+    TRN_TX_S_DRAGON_DASH_CANCEL,
+    TRN_TX_M_DRAGON_DASH_CANCEL,
+    TRN_TX_N_WAVE_RETURN_NORMAL, /* (I02) */
+    TRN_TX_S_WAVE_RETURN_NORMAL,
+    TRN_TX_M_WAVE_RETURN_NORMAL,
+    TRN_TX_N_WAVE_PUNISH, /* (I03) */
+    TRN_TX_S_WAVE_PUNISH,
+    TRN_TX_M_WAVE_PUNISH,
+    TRN_TX_N_BIG_WAVE_RETURN, /* (I04) */
+    TRN_TX_S_BIG_WAVE_RETURN,
+    TRN_TX_M_BIG_WAVE_RETURN,
+    TRN_TX_N_KIBLAST_FLANKING, /* (I05) */
+    TRN_TX_S_KIBLAST_FLANKING,
+    TRN_TX_M_KIBLAST_FLANKING,
+    TRN_TX_N_FLANKING_VARIANT, /* (I06) */
+    TRN_TX_S_FLANKING_VARIANT,
+    TRN_TX_M_FLANKING_VARIANT,
+    TRN_TX_N_BASIC_CHIPPING, /* (I07) */
+    TRN_TX_S_BASIC_CHIPPING,
+    TRN_TX_M_BASIC_CHIPPING,
+    TRN_TX_N_KID_BUU_POKE, /* (I08) */
+    TRN_TX_S_KID_BUU_POKE,
+    TRN_TX_M_KID_BUU_POKE,
+    TRN_TX_N_SLIDE, /* (A01) */
+    TRN_TX_S_SLIDE,
+    TRN_TX_M_SLIDE,
+    TRN_TX_N_AIR_SLIDE, /* (A02) */
+    TRN_TX_S_AIR_SLIDE,
+    TRN_TX_M_AIR_SLIDE,
+    TRN_TX_N_SLIDE_BROLY, /* (A03) */
+    TRN_TX_S_SLIDE_BROLY,
+    TRN_TX_M_SLIDE_BROLY,
+    TRN_TX_N_SPEED_BOOST, /* (A04) */
+    TRN_TX_S_SPEED_BOOST,
+    TRN_TX_M_SPEED_BOOST,
+    TRN_TX_N_MAGNET_BREAK, /* (A05) */
+    TRN_TX_S_MAGNET_BREAK,
+    TRN_TX_M_MAGNET_BREAK,
+    TRN_TX_N_REVERSE_CHIPPING, /* (A06) */
+    TRN_TX_S_REVERSE_CHIPPING,
+    TRN_TX_M_REVERSE_CHIPPING,
+    TRN_TX_N_REVERSE_CHIPPING_SMALL, /* (A07) */
+    TRN_TX_S_REVERSE_CHIPPING_SMALL,
+    TRN_TX_M_REVERSE_CHIPPING_SMALL,
+    TRN_TX_N_REVERSE_CHIPPING_BIG, /* (A08) */
+    TRN_TX_S_REVERSE_CHIPPING_BIG,
+    TRN_TX_M_REVERSE_CHIPPING_BIG,
+    TRN_TX_N_MAGNET_BREAK_CHIPPING, /* (A09) */
+    TRN_TX_S_MAGNET_BREAK_CHIPPING,
+    TRN_TX_M_MAGNET_BREAK_CHIPPING,
+    TRN_TX_N_CHIPPING_BOUNCE, /* (A10) */
+    TRN_TX_S_CHIPPING_BOUNCE,
+    TRN_TX_M_CHIPPING_BOUNCE,
+    TRN_TX_N_RING, /* (A11) */
+    TRN_TX_S_RING,
+    TRN_TX_M_RING,
+    TRN_TX_N_RING_POWER, /* (A12) */
+    TRN_TX_S_RING_POWER,
+    TRN_TX_M_RING_POWER,
+    TRN_TX_N_COMBINED_CHIPPING, /* (A13) */
+    TRN_TX_S_COMBINED_CHIPPING,
+    TRN_TX_M_COMBINED_CHIPPING,
+    TRN_TX_N_FLANKING_BROLY, /* (A14) */
+    TRN_TX_S_FLANKING_BROLY,
+    TRN_TX_M_FLANKING_BROLY,
+    TRN_TX_N_DODGE_TIMING_MINUS1, /* (A15) */
+    TRN_TX_S_DODGE_TIMING_MINUS1,
+    TRN_TX_M_DODGE_TIMING_MINUS1,
+    TRN_TX_N_AFTERIMAGE_BUG_ZC, /* (A16) */
+    TRN_TX_S_AFTERIMAGE_BUG_ZC,
+    TRN_TX_M_AFTERIMAGE_BUG_ZC,
+    TRN_TX_N_AFTERIMAGE_BUG_L1, /* (A17) */
+    TRN_TX_S_AFTERIMAGE_BUG_L1,
+    TRN_TX_M_AFTERIMAGE_BUG_L1,
     TRN_TX_COUNT
 };
 
@@ -186,6 +308,129 @@ static const struct {
     {TRN_TX_PAGE_HIDE_OPP, "page_hide_opp", "Hide opponent"},
     {TRN_TX_PAGE_SHOW_OPP, "page_show_opp", "Show opponent"},
     {TRN_TX_PAGE_SPEED, "page_speed", "Replay speed"},
+    /* (part entren15) the owner's 40 techniques (tagteam_pc_port/entrenamientos/mecanicas/MECANICAS.md: the section's
+       title, "Title (EN)", "Texto del juego (ES)" / "Game text (EN)"; the game's own names where it has them,
+       PARTE_entren15.md lists every change), and the note "with New mechanics" read from bt3_newmech.c */
+    {TRN_TX_N_FAST_DRAGON_DASH, "name_fast_dragon_dash", "Fast Dragon Dash"},
+    {TRN_TX_S_FAST_DRAGON_DASH, "say_fast_dragon_dash", "Cancel the Dragon Dash animation with a very short double R1 and chain the Dragon Dash right away: you reach the rival faster, without the animation that gives away your approach."},
+    {TRN_TX_M_FAST_DRAGON_DASH, "nm_fast_dragon_dash", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SAFE_COMBOS, "name_safe_combos", "Safe combos"},
+    {TRN_TX_S_SAFE_COMBOS, "say_safe_combos", "Triangle combos ending in Kiai Cannon, Flying Kick or Blaster Wave cannot be dodged with Circle; Heavy Finish and Rolling Hammer can. Mixed with slow Square hits, they reset the combo."},
+    {TRN_TX_M_SAFE_COMBOS, "nm_safe_combos", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SAFE_STEP, "name_safe_step", "Safe step"},
+    {TRN_TX_S_SAFE_STEP, "say_safe_step", "In a combo with Kiai Cannon or Blaster Wave, use X + Triangle instead of continuing with Square. If your character does not do the \"sway\" (leaning the head back), the rival can neither guard nor dodge. It extends combos."},
+    {TRN_TX_M_SAFE_STEP, "nm_safe_step", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_ENDLESS_GIANT_THROW, "name_endless_giant_throw", "Endless Giant Throw"},
+    {TRN_TX_S_ENDLESS_GIANT_THROW, "say_endless_giant_throw", "With the rival face up on the ground (or after a Ground Slash), stand next to him: Up + Triangle grabs his foot and throws him. If you chain it with powers of fewer than 10 hits, he cannot recover. Double L1 or a Z Counter stops it."},
+    {TRN_TX_M_ENDLESS_GIANT_THROW, "nm_endless_giant_throw", "With New mechanics (ranked): after a Giant Throw the rival can get up with Circle even with fewer than 10 hits, so the loop does not work."},
+    {TRN_TX_N_RISE_AND_DROP, "name_rise_and_drop", "Rise and drop"},
+    {TRN_TX_S_RISE_AND_DROP, "say_rise_and_drop", "After the Flying Kick, rise with R1 toward one side and drop with R2 toward the same side: you get behind the rival without taking much of a counter."},
+    {TRN_TX_M_RISE_AND_DROP, "nm_rise_and_drop", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_DROP_AND_RISE, "name_drop_and_rise", "Drop and rise"},
+    {TRN_TX_S_DROP_AND_RISE, "say_drop_and_rise", "It is Rise and drop reversed: drop first, then rise. While rising you can fire R1 + Triangle (a Ki blast volley) to get behind the rival. It is ideal for characters that cannot fly."},
+    {TRN_TX_M_DROP_AND_RISE, "nm_drop_and_rise", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SECOND_PUSH_BEHIND, "name_second_push_behind", "Second push and getting behind"},
+    {TRN_TX_S_SECOND_PUSH_BEHIND, "say_second_push_behind", "If you use a semi-charged hit or a Triangle combo in the first string and finish with Square, the rival is pushed farther. Fire a Ki blast, fly with X, cancel with R1/R2 and turn with Forward + Square: you end up behind him."},
+    {TRN_TX_M_SECOND_PUSH_BEHIND, "nm_second_push_behind", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_DODGE_TIMING_PLUS1, "name_dodge_timing_plus1", "Timing +1 dodge"},
+    {TRN_TX_S_DODGE_TIMING_PLUS1, "say_dodge_timing_plus1", "The magnet is the melee area: the zone around the rival where characters move slower. If the power starts farther away than its edge, dodge with Circle a little before it connects. Chasing supers are always +1."},
+    {TRN_TX_M_DODGE_TIMING_PLUS1, "nm_dodge_timing_plus1", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_DODGE_TIMING_0, "name_dodge_timing_0", "Timing 0 dodge"},
+    {TRN_TX_S_DODGE_TIMING_0, "say_dodge_timing_0", "If the power starts with an activation animation, or it is a rushing attack, and you are near or inside the magnet, hold Circle during the animation and it dodges by itself. It does not work on chasing or chargeable supers."},
+    {TRN_TX_M_DODGE_TIMING_0, "nm_dodge_timing_0", "With New mechanics (ranked): the -1 powers become timing 0, so holding Circle also works against them."},
+    {TRN_TX_N_SEMI_CUT_COMBO, "name_semi_cut_combo", "Semi-charged hit to cut a combo"},
+    {TRN_TX_S_SEMI_CUT_COMBO, "say_semi_cut_combo", "A semi-charged hit (Square held for a moment) has armor. Use it in the middle of the rival's combo to cut it off and take the advantage."},
+    {TRN_TX_M_SEMI_CUT_COMBO, "nm_semi_cut_combo", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SEMI_VS_TELEPORT, "name_semi_vs_teleport", "Semi-charged hit vs teleport"},
+    {TRN_TX_S_SEMI_VS_TELEPORT, "say_semi_vs_teleport", "If the rival teleports behind you with Square + Circle + direction, a semi-charged hit at that moment stops him and gives you the advantage."},
+    {TRN_TX_M_SEMI_VS_TELEPORT, "nm_semi_vs_teleport", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SEMI_VS_DRAGON_DASH, "name_semi_vs_dragon_dash", "Semi-charged hit vs Dragon Dash"},
+    {TRN_TX_S_SEMI_VS_DRAGON_DASH, "say_semi_vs_dragon_dash", "If the rival attacks you with a Dragon Dash, release a semi-charged hit right as he reaches you: you stop him and take the advantage."},
+    {TRN_TX_M_SEMI_VS_DRAGON_DASH, "nm_semi_vs_dragon_dash", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SEMI_VS_RUSH, "name_semi_vs_rush", "Semi-charged hit vs rushing attack"},
+    {TRN_TX_S_SEMI_VS_RUSH, "say_semi_vs_rush", "A rushing super against your guard leaves both fighters stunned and pushed apart. The semi-charged hit beats normal Square hits thanks to its armor: whoever starts the combo first takes the advantage."},
+    {TRN_TX_M_SEMI_VS_RUSH, "nm_semi_vs_rush", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_STEP_DODGE_COMBOS, "name_step_dodge_combos", "Step dodge in combos"},
+    {TRN_TX_S_STEP_DODGE_COMBOS, "say_step_dodge_combos", "Chargeable Triangle combos (Heavy Finish, Rolling Hammer, Kiai Cannon, Blaster Wave and Rush Ki Wave) can be dodged with X (a step) inside the magnet, right before the hit. The Flying Kick cannot."},
+    {TRN_TX_M_STEP_DODGE_COMBOS, "nm_step_dodge_combos", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_STEP_DODGE_CHASERS, "name_step_dodge_chasers", "Step dodge vs chasers"},
+    {TRN_TX_S_STEP_DODGE_CHASERS, "say_step_dodge_chasers", "With less than 1 ki bar, dodging a chasing super with Circle is risky: if you miss, your guard breaks. Use the step (X) right before it connects: it is easier and risk-free."},
+    {TRN_TX_M_STEP_DODGE_CHASERS, "nm_step_dodge_chasers", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_DRAGON_DASH_CANCEL, "name_dragon_dash_cancel", "Dragon Dash cancel"},
+    {TRN_TX_S_DRAGON_DASH_CANCEL, "say_dragon_dash_cancel", "Send the rival flying with a fully charged hit (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed."},
+    {TRN_TX_M_DRAGON_DASH_CANCEL, "nm_dragon_dash_cancel", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_WAVE_RETURN_NORMAL, "name_wave_return_normal", "Wave return"},
+    {TRN_TX_S_WAVE_RETURN_NORMAL, "say_wave_return_normal", "After the rival's Explosive Wave, recover with X + direction, cancel the flight with R1/R2 and correct with the opposite one in a short arc until you end up behind him before he can move."},
+    {TRN_TX_M_WAVE_RETURN_NORMAL, "nm_wave_return_normal", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_WAVE_PUNISH, "name_wave_punish", "Wave punish"},
+    {TRN_TX_S_WAVE_PUNISH, "say_wave_punish", "Same as the wave return, but without entering the magnet: recover, cancel and fire a beam super right away. The rival is still in his animation and cannot dodge. You need ki."},
+    {TRN_TX_M_WAVE_PUNISH, "nm_wave_punish", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_BIG_WAVE_RETURN, "name_big_wave_return", "Big wave return"},
+    {TRN_TX_S_BIG_WAVE_RETURN, "say_big_wave_return", "Some characters have a bigger Explosive Wave with more reach. Make the same arc as the wave return, but wider, so the second hit does not land."},
+    {TRN_TX_M_BIG_WAVE_RETURN, "nm_big_wave_return", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_KIBLAST_FLANKING, "name_kiblast_flanking", "Ki blast flanking"},
+    {TRN_TX_S_KIBLAST_FLANKING, "say_kiblast_flanking", "Fly toward the rival with X and fire a Ki blast volley with Triangle. Halfway through the volley, deflect with Circle, make an arc and fire another volley: you end up behind him."},
+    {TRN_TX_M_KIBLAST_FLANKING, "nm_kiblast_flanking", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_FLANKING_VARIANT, "name_flanking_variant", "Flanking variant"},
+    {TRN_TX_S_FLANKING_VARIANT, "say_flanking_variant", "Same as Flanking, but at the end of the arc fire a charged Ki blast (it stuns better), then R1 + Triangle to cancel and continue with Square from behind."},
+    {TRN_TX_M_FLANKING_VARIANT, "nm_flanking_variant", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_BASIC_CHIPPING, "name_basic_chipping", "Basic chipping"},
+    {TRN_TX_S_BASIC_CHIPPING, "say_basic_chipping", "Chipping is zoning with Ki blasts: you limit the rival and move more freely. Fly, cancel with R1/R2 depending on his height, close in with Forward and always fire Ki blasts facing him so you do not turn around."},
+    {TRN_TX_M_BASIC_CHIPPING, "nm_basic_chipping", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_KID_BUU_POKE, "name_kid_buu_poke", "Kid Buu poke"},
+    {TRN_TX_S_KID_BUU_POKE, "say_kid_buu_poke", "Right next to the rival: drop with R2, fly at him with X + a charged Triangle (not at full charge) and repeat while circling him. The stun keeps him still; watch the timing so you do not knock him down."},
+    {TRN_TX_M_KID_BUU_POKE, "nm_kid_buu_poke", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SLIDE, "name_slide", "Slide"},
+    {TRN_TX_S_SLIDE, "say_slide", "From the ground, inside the magnet: R1 (a jump) canceled at once with X + a side direction and then R2 with an arc toward the same side. You end up behind the rival."},
+    {TRN_TX_M_SLIDE, "nm_slide", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_AIR_SLIDE, "name_air_slide", "Air slide"},
+    {TRN_TX_S_AIR_SLIDE, "say_air_slide", "Fly at the rival with X + Forward and, just before entering his magnet, cancel with R1 or R2 toward one side. Arc toward that side and forward, correcting your height with R1/R2, until you are behind him. Finish with Forward + Square to hit without turning."},
+    {TRN_TX_M_AIR_SLIDE, "nm_air_slide", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SLIDE_BROLY, "name_slide_broly", "Slide with Broly"},
+    {TRN_TX_S_SLIDE_BROLY, "say_slide_broly", "The Slide with Broly, a big character with more limited movement. Practice it to see how the timings change."},
+    {TRN_TX_M_SLIDE_BROLY, "nm_slide_broly", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_SPEED_BOOST, "name_speed_boost", "Speed boost"},
+    {TRN_TX_S_SPEED_BOOST, "say_speed_boost", "Flight has inertia: alternate X + Left and X + Right without cutting the flight and you will go faster and faster. It lets you escape chasers or supers, stall, or switch characters."},
+    {TRN_TX_M_SPEED_BOOST, "nm_speed_boost", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_MAGNET_BREAK, "name_magnet_break", "Magnet break"},
+    {TRN_TX_S_MAGNET_BREAK, "say_magnet_break", "Fly at the rival and charge a Ki blast until it stuns him without knocking him down; when it explodes, fly to one side and correct with R1/R2. You break out of the magnet, where you move slower, and get behind him."},
+    {TRN_TX_M_MAGNET_BREAK, "nm_magnet_break", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_REVERSE_CHIPPING, "name_reverse_chipping", "Reverse chipping"},
+    {TRN_TX_S_REVERSE_CHIPPING, "say_reverse_chipping", "After the push from the 5 Squares: drop backward with R2, fire a quick Ki blast (Triangle + Forward), fly under the rival and cancel with R1 + Forward: you end up behind him."},
+    {TRN_TX_M_REVERSE_CHIPPING, "nm_reverse_chipping", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_REVERSE_CHIPPING_SMALL, "name_reverse_chipping_small", "Reverse chipping, small characters"},
+    {TRN_TX_S_REVERSE_CHIPPING_SMALL, "say_reverse_chipping_small", "Reverse Chipping with a small character (Kid Buu): the moves are the same, but size changes the magnet and the timings."},
+    {TRN_TX_M_REVERSE_CHIPPING_SMALL, "nm_reverse_chipping_small", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_REVERSE_CHIPPING_BIG, "name_reverse_chipping_big", "Reverse chipping, big characters"},
+    {TRN_TX_S_REVERSE_CHIPPING_BIG, "say_reverse_chipping_big", "Reverse Chipping with a big character (Broly): the magnet and the body size change, so you have to adjust the timings."},
+    {TRN_TX_M_REVERSE_CHIPPING_BIG, "nm_reverse_chipping_big", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_MAGNET_BREAK_CHIPPING, "name_magnet_break_chipping", "Magnet break with chipping"},
+    {TRN_TX_S_MAGNET_BREAK_CHIPPING, "say_magnet_break_chipping", "Widen the arc of the Magnet Break to reach the edge of the magnet from behind the rival, chip with Triangles from there and return behind him with flight, cancel and correction."},
+    {TRN_TX_M_MAGNET_BREAK_CHIPPING, "nm_magnet_break_chipping", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_CHIPPING_BOUNCE, "name_chipping_bounce", "Chipping bounce variant"},
+    {TRN_TX_S_CHIPPING_BOUNCE, "say_chipping_bounce", "The Bounce: fly forward, cancel with R1, fly backward, cancel and fire Ki blasts (with Forward so you do not turn). Then finish the Reverse Chipping. It confuses the rival."},
+    {TRN_TX_M_CHIPPING_BOUNCE, "nm_chipping_bounce", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_RING, "name_ring", "Ring"},
+    {TRN_TX_S_RING, "say_ring", "The Ring: overshoot with the deflect and circle the rival firing well-timed charged Ki blasts while he stays stunned. With a speed boost first and a single Ki blast, cancel and get behind him."},
+    {TRN_TX_M_RING, "nm_ring", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_RING_POWER, "name_ring_power", "Ring with power"},
+    {TRN_TX_S_RING_POWER, "say_ring_power", "Ring variant: after a speed boost, fire 3 semi-charged Ki blasts while circling and cancel with R1/R2 to leave the magnet. Fire a -1 power at once on the stunned rival."},
+    {TRN_TX_M_RING_POWER, "nm_ring_power", "With New mechanics (ranked): the -1 powers become timing 0."},
+    {TRN_TX_N_COMBINED_CHIPPING, "name_combined_chipping", "Combined chipping"},
+    {TRN_TX_S_COMBINED_CHIPPING, "say_combined_chipping", "All together: Reverse Chipping, Bounce, Magnet Break with a semi-charged Ki blast and the Magnet Break variant to get behind the rival."},
+    {TRN_TX_M_COMBINED_CHIPPING, "nm_combined_chipping", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_FLANKING_BROLY, "name_flanking_broly", "Flanking with Broly"},
+    {TRN_TX_S_FLANKING_BROLY, "say_flanking_broly", "Flanking with a big character, very hard. Once you are behind the rival, use Broly's second power (L2 + Up + Triangle): it is a grab, so it has no step back."},
+    {TRN_TX_M_FLANKING_BROLY, "nm_flanking_broly", "With New mechanics (ranked): no change."},
+    {TRN_TX_N_DODGE_TIMING_MINUS1, "name_dodge_timing_minus1", "Timing -1 dodge"},
+    {TRN_TX_S_DODGE_TIMING_MINUS1, "say_dodge_timing_minus1", "-1 powers must be dodged before the animation starts. Inside the magnet, dodge halfway through the step back; at the edge there is no step back: you have to guess."},
+    {TRN_TX_M_DODGE_TIMING_MINUS1, "nm_dodge_timing_minus1", "With New mechanics (ranked): the -1 powers become timing 0: hold Circle during their animation, as in the Timing 0 dodge."},
+    {TRN_TX_N_AFTERIMAGE_BUG_ZC, "name_afterimage_bug_zc", "Afterimage bug vs Z Counter"},
+    {TRN_TX_S_AFTERIMAGE_BUG_ZC, "say_afterimage_bug_zc", "In a Vanish war, activate Afterimage (L2 + Circle) instead of dodging: it cancels your animation and the rival is left stunned. Fire a -1 power right away (timing 0 powers can still be dodged)."},
+    {TRN_TX_M_AFTERIMAGE_BUG_ZC, "nm_afterimage_bug_zc", "With New mechanics (ranked): the -1 powers become timing 0, so the rival can dodge the follow-up by holding Circle."},
+    {TRN_TX_N_AFTERIMAGE_BUG_L1, "name_afterimage_bug_l1", "Afterimage bug with double L1"},
+    {TRN_TX_S_AFTERIMAGE_BUG_L1, "say_afterimage_bug_l1", "If the rival uses the Emergency Blaster Wave (double L1), activate Afterimage to cancel the push animation and fire a power right away: even timing 0 powers cannot be dodged."},
+    {TRN_TX_M_AFTERIMAGE_BUG_L1, "nm_afterimage_bug_l1", "With New mechanics (ranked): no change."},
 };
 
 /* (part 227, the user: "que vaya agregando todos los textos ... en un diccionario ... por las traducciones") The line in
@@ -256,7 +501,11 @@ typedef struct TrnTech {
     u8 chara[2];
     u8 stage;
     const char *validator;
+    u32 cue; /* (part entren15) the buttons whose clip presses the practice cues one by one (0: its first press, as before) */
 } TrnTech;
+
+#define TRN_CUE_CIRCLE 0x00000001u /* (part entren15) BTLB_GUARD (include/battle/btl_input.h): Circle */
+#define TRN_CUE_CROSS 0x00000002u  /* BTLB_DASH: Cross (X), the step */
 
 static const TrnTech kTrnTech[] = {
     /* id              folder name                  say                  nm (part 220)     chara (trainee, dummy)  stage  validator */
@@ -267,6 +516,49 @@ static const TrnTech kTrnTech[] = {
     {"dodge_super", 2, TRN_TX_NAME_SUPER, TRN_TX_SAY_SUPER, TRN_TX_NM_SUPER, {0, 1}, 0, "dodge_super"},     /* the dummy: Goku (Med), a Kamehameha */
     {"deflect", 2, TRN_TX_NAME_DEFLECT, TRN_TX_SAY_DEFLECT, TRN_TX_NM_DEFLECT, {0, 31}, 0, "deflect"},        /* (Goku (Early) can open the deflect window) */
     {"wave_return", 2, TRN_TX_NAME_WAVE, TRN_TX_SAY_WAVE, TRN_TX_NM_WAVE, {0, 107}, 0, NULL},           /* (part 246) the user's recording: Goku (Early) vs Perfect Cell; no validator */
+    /* (part entren15) the owner's 40 techniques, each level in MECANICAS.md's order after the ones above: trainee and
+       dummy, stage and clip as recorded (ia_mecanicas_datos/clips.csv, checked against the recording launchers);
+       the timed dodges with their validator and the button whose clip presses are cued (Bt3Trainer_MenuCue) */
+    {"fast_dragon_dash", 0, TRN_TX_N_FAST_DRAGON_DASH, TRN_TX_S_FAST_DRAGON_DASH, TRN_TX_M_FAST_DRAGON_DASH, {2, 32}, 17, NULL, 0}, /* B01 */
+    {"safe_combos", 0, TRN_TX_N_SAFE_COMBOS, TRN_TX_S_SAFE_COMBOS, TRN_TX_M_SAFE_COMBOS, {41, 101}, 6, NULL, 0}, /* B02 */
+    {"safe_step", 0, TRN_TX_N_SAFE_STEP, TRN_TX_S_SAFE_STEP, TRN_TX_M_SAFE_STEP, {41, 101}, 6, NULL, 0}, /* B03 */
+    {"endless_giant_throw", 0, TRN_TX_N_ENDLESS_GIANT_THROW, TRN_TX_S_ENDLESS_GIANT_THROW, TRN_TX_M_ENDLESS_GIANT_THROW, {51, 145}, 8, NULL, 0}, /* B04 */
+    {"rise_and_drop", 0, TRN_TX_N_RISE_AND_DROP, TRN_TX_S_RISE_AND_DROP, TRN_TX_M_RISE_AND_DROP, {107, 41}, 20, NULL, 0}, /* B05 */
+    {"drop_and_rise", 0, TRN_TX_N_DROP_AND_RISE, TRN_TX_S_DROP_AND_RISE, TRN_TX_M_DROP_AND_RISE, {107, 41}, 20, NULL, 0}, /* B06 */
+    {"second_push_behind", 0, TRN_TX_N_SECOND_PUSH_BEHIND, TRN_TX_S_SECOND_PUSH_BEHIND, TRN_TX_M_SECOND_PUSH_BEHIND, {117, 36}, 7, NULL, 0}, /* B07 */
+    {"dodge_timing_plus1", 0, TRN_TX_N_DODGE_TIMING_PLUS1, TRN_TX_S_DODGE_TIMING_PLUS1, TRN_TX_M_DODGE_TIMING_PLUS1, {96, 39}, 29, "dodge_super", TRN_CUE_CIRCLE}, /* B08 */
+    {"dodge_timing_0", 0, TRN_TX_N_DODGE_TIMING_0, TRN_TX_S_DODGE_TIMING_0, TRN_TX_M_DODGE_TIMING_0, {96, 39}, 29, "dodge_super", TRN_CUE_CIRCLE}, /* B09 */
+    {"semi_cut_combo", 0, TRN_TX_N_SEMI_CUT_COMBO, TRN_TX_S_SEMI_CUT_COMBO, TRN_TX_M_SEMI_CUT_COMBO, {38, 52}, 0, NULL, 0}, /* B10 */
+    {"semi_vs_teleport", 0, TRN_TX_N_SEMI_VS_TELEPORT, TRN_TX_S_SEMI_VS_TELEPORT, TRN_TX_M_SEMI_VS_TELEPORT, {38, 52}, 0, NULL, 0}, /* B11 */
+    {"semi_vs_dragon_dash", 0, TRN_TX_N_SEMI_VS_DRAGON_DASH, TRN_TX_S_SEMI_VS_DRAGON_DASH, TRN_TX_M_SEMI_VS_DRAGON_DASH, {38, 52}, 0, NULL, 0}, /* B12 */
+    {"semi_vs_rush", 0, TRN_TX_N_SEMI_VS_RUSH, TRN_TX_S_SEMI_VS_RUSH, TRN_TX_M_SEMI_VS_RUSH, {38, 52}, 0, NULL, 0}, /* B13 */
+    {"step_dodge_combos", 0, TRN_TX_N_STEP_DODGE_COMBOS, TRN_TX_S_STEP_DODGE_COMBOS, TRN_TX_M_STEP_DODGE_COMBOS, {94, 1}, 2, "step", TRN_CUE_CROSS}, /* B14 */
+    {"step_dodge_chasers", 0, TRN_TX_N_STEP_DODGE_CHASERS, TRN_TX_S_STEP_DODGE_CHASERS, TRN_TX_M_STEP_DODGE_CHASERS, {94, 1}, 2, "step", TRN_CUE_CROSS}, /* B15 */
+    {"dragon_dash_cancel", 1, TRN_TX_N_DRAGON_DASH_CANCEL, TRN_TX_S_DRAGON_DASH_CANCEL, TRN_TX_M_DRAGON_DASH_CANCEL, {6, 117}, 1, NULL, 0}, /* I01 */
+    {"wave_return_normal", 1, TRN_TX_N_WAVE_RETURN_NORMAL, TRN_TX_S_WAVE_RETURN_NORMAL, TRN_TX_M_WAVE_RETURN_NORMAL, {108, 16}, 6, NULL, 0}, /* I02 */
+    {"wave_punish", 1, TRN_TX_N_WAVE_PUNISH, TRN_TX_S_WAVE_PUNISH, TRN_TX_M_WAVE_PUNISH, {41, 107}, 13, NULL, 0}, /* I03 */
+    {"big_wave_return", 1, TRN_TX_N_BIG_WAVE_RETURN, TRN_TX_S_BIG_WAVE_RETURN, TRN_TX_M_BIG_WAVE_RETURN, {101, 41}, 9, NULL, 0}, /* I04 */
+    {"kiblast_flanking", 1, TRN_TX_N_KIBLAST_FLANKING, TRN_TX_S_KIBLAST_FLANKING, TRN_TX_M_KIBLAST_FLANKING, {41, 106}, 0, NULL, 0}, /* I05 */
+    {"flanking_variant", 1, TRN_TX_N_FLANKING_VARIANT, TRN_TX_S_FLANKING_VARIANT, TRN_TX_M_FLANKING_VARIANT, {107, 33}, 6, NULL, 0}, /* I06 */
+    {"basic_chipping", 1, TRN_TX_N_BASIC_CHIPPING, TRN_TX_S_BASIC_CHIPPING, TRN_TX_M_BASIC_CHIPPING, {117, 5}, 18, NULL, 0}, /* I07 */
+    {"kid_buu_poke", 1, TRN_TX_N_KID_BUU_POKE, TRN_TX_S_KID_BUU_POKE, TRN_TX_M_KID_BUU_POKE, {117, 5}, 18, NULL, 0}, /* I08 */
+    {"slide", 2, TRN_TX_N_SLIDE, TRN_TX_S_SLIDE, TRN_TX_M_SLIDE, {51, 116}, 1, NULL, 0}, /* A01 */
+    {"air_slide", 2, TRN_TX_N_AIR_SLIDE, TRN_TX_S_AIR_SLIDE, TRN_TX_M_AIR_SLIDE, {16, 54}, 17, NULL, 0}, /* A02 */
+    {"slide_broly", 2, TRN_TX_N_SLIDE_BROLY, TRN_TX_S_SLIDE_BROLY, TRN_TX_M_SLIDE_BROLY, {133, 41}, 19, NULL, 0}, /* A03 */
+    {"speed_boost", 2, TRN_TX_N_SPEED_BOOST, TRN_TX_S_SPEED_BOOST, TRN_TX_M_SPEED_BOOST, {15, 23}, 22, NULL, 0}, /* A04 */
+    {"magnet_break", 2, TRN_TX_N_MAGNET_BREAK, TRN_TX_S_MAGNET_BREAK, TRN_TX_M_MAGNET_BREAK, {107, 4}, 6, NULL, 0}, /* A05 */
+    {"reverse_chipping", 2, TRN_TX_N_REVERSE_CHIPPING, TRN_TX_S_REVERSE_CHIPPING, TRN_TX_M_REVERSE_CHIPPING, {107, 52}, 34, NULL, 0}, /* A06 */
+    {"reverse_chipping_small", 2, TRN_TX_N_REVERSE_CHIPPING_SMALL, TRN_TX_S_REVERSE_CHIPPING_SMALL, TRN_TX_M_REVERSE_CHIPPING_SMALL, {117, 5}, 18, NULL, 0}, /* A07 */
+    {"reverse_chipping_big", 2, TRN_TX_N_REVERSE_CHIPPING_BIG, TRN_TX_S_REVERSE_CHIPPING_BIG, TRN_TX_M_REVERSE_CHIPPING_BIG, {133, 41}, 19, NULL, 0}, /* A08 */
+    {"magnet_break_chipping", 2, TRN_TX_N_MAGNET_BREAK_CHIPPING, TRN_TX_S_MAGNET_BREAK_CHIPPING, TRN_TX_M_MAGNET_BREAK_CHIPPING, {107, 4}, 6, NULL, 0}, /* A09 */
+    {"chipping_bounce", 2, TRN_TX_N_CHIPPING_BOUNCE, TRN_TX_S_CHIPPING_BOUNCE, TRN_TX_M_CHIPPING_BOUNCE, {117, 5}, 18, NULL, 0}, /* A10 */
+    {"ring", 2, TRN_TX_N_RING, TRN_TX_S_RING, TRN_TX_M_RING, {107, 33}, 6, NULL, 0}, /* A11 */
+    {"ring_power", 2, TRN_TX_N_RING_POWER, TRN_TX_S_RING_POWER, TRN_TX_M_RING_POWER, {107, 33}, 6, NULL, 0}, /* A12 */
+    {"combined_chipping", 2, TRN_TX_N_COMBINED_CHIPPING, TRN_TX_S_COMBINED_CHIPPING, TRN_TX_M_COMBINED_CHIPPING, {107, 52}, 34, NULL, 0}, /* A13 */
+    {"flanking_broly", 2, TRN_TX_N_FLANKING_BROLY, TRN_TX_S_FLANKING_BROLY, TRN_TX_M_FLANKING_BROLY, {133, 41}, 19, NULL, 0}, /* A14 */
+    {"dodge_timing_minus1", 2, TRN_TX_N_DODGE_TIMING_MINUS1, TRN_TX_S_DODGE_TIMING_MINUS1, TRN_TX_M_DODGE_TIMING_MINUS1, {88, 107}, 6, "dodge_super", TRN_CUE_CIRCLE}, /* A15 */
+    {"afterimage_bug_zc", 2, TRN_TX_N_AFTERIMAGE_BUG_ZC, TRN_TX_S_AFTERIMAGE_BUG_ZC, TRN_TX_M_AFTERIMAGE_BUG_ZC, {88, 107}, 6, NULL, 0}, /* A16 */
+    {"afterimage_bug_l1", 2, TRN_TX_N_AFTERIMAGE_BUG_L1, TRN_TX_S_AFTERIMAGE_BUG_L1, TRN_TX_M_AFTERIMAGE_BUG_L1, {88, 107}, 6, NULL, 0}, /* A17 */
 };
 #define TRN_TECHS ((s32)(sizeof(kTrnTech) / sizeof(kTrnTech[0])))
 
@@ -408,6 +700,41 @@ s32 PortTrn_Input(void) {
         }
         sTrnHeldBack = 0;
     }
+    if (sTrnOpen == TRN_CLOSED && gTrain->level == TRAIN_LV_TOP && !sTrnBack) {
+        /* (part entren15, testing) BT3_TRAINMENU_PICK=<technique id>: the first time the screen takes input, that
+           technique is chosen as Square, its folder and Cross would choose it (its fight, its page), so a test reaches a
+           technique's page without stepping through the list. Unset (always for a player): nothing. */
+        static s32 picked PORT_HOST;
+        const char *want = getenv("BT3_TRAINMENU_PICK");
+        if (!picked && want != NULL && want[0] != 0) {
+            s32 t, k, j;
+            picked = 1;
+            for (t = 0; t < TRN_TECHS; t++) {
+                for (k = 0; kTrnTech[t].id[k] != 0 && kTrnTech[t].id[k] == want[k]; k++) {
+                }
+                if (kTrnTech[t].id[k] == 0 && want[k] == 0) {
+                    s32 rows[64];
+                    s32 n = TrnList(kTrnTech[t].folder, rows, 64);
+                    sTrnFolder = kTrnTech[t].folder;
+                    for (j = 0; j < n && j < 64; j++) {
+                        if (rows[j] == t) {
+                            sTrnCur[sTrnFolder] = j;
+                        }
+                    }
+                    TrnKeepVisible(sTrnFolder);
+                    sTrnOpen = TRN_LIST_UP;
+                    sTrnChosen = t;
+                    gTrain->result = 1;
+                    gTrain->flags |= TRAIN_LEAVING;
+                    Flash_GotoLabel(&gTrain->flash[0], "fl_cancel_1", 1);
+                    printf("bt3: trainmenu: BT3_TRAINMENU_PICK=%s: technique %d chosen (folder %d, row %d)%c", want, (int)t,
+                           (int)sTrnFolder, (int)sTrnCur[sTrnFolder], 10);
+                    return 1;
+                }
+            }
+            printf("bt3: trainmenu: BT3_TRAINMENU_PICK=%s: no such technique%c", want, 10);
+        }
+    }
     if (sTrnOpen == TRN_CLOSED) {
         if (gTrain->level != TRAIN_LV_TOP || !(pad->gamePressed & PADG_SQUARE)) {
             return 0;
@@ -482,9 +809,64 @@ s32 PortTrn_Input(void) {
     return 1;
 }
 
+/* (part entren15) A long text with no '|' of its own (the owner's techniques' page texts, up to ~260 letters): wrapped
+   into the message window's lines here, at most TRN_MSG_LINES; when it does not fit, it ends at the last full sentence
+   that fits (the page shows all of it), or with "..." when not even the first one does. `d` holds the letters (no
+   0xFEFF), n of them; returns the new count. */
+#define TRN_MSG_LINES 3
+#define TRN_MSG_MAX 400
+extern s32 Font_GetWidth(u16 *str);
+extern s32 MsgWin_PortLineRoom(s32 right);
+static s32 TrnWrap(u16 *d, s32 n) {
+    static u16 line[TRN_MSG_MAX] PORT_HOST;
+    s32 room = MsgWin_PortLineRoom(470);
+    s32 start = 0, lines = 1, i, lastSpace = -1, lastStop = -1;
+
+    for (i = 0; i < n; i++) {
+        if (d[i] == 10) {
+            return n; /* (a text with its own lines: as it is) */
+        }
+    }
+    for (i = 0; i < n; i++) {
+        s32 k;
+        if (d[i] == ' ') {
+            lastSpace = i;
+        }
+        for (k = start; k <= i; k++) {
+            line[k - start] = d[k];
+        }
+        line[i - start + 1] = 0;
+        if (Font_GetWidth(line) > room && lastSpace > start) {
+            if (lines == TRN_MSG_LINES) { /* (too long: cut) */
+                if (lastStop > 0) {
+                    return lastStop + 1;
+                }
+                n = lastSpace;
+                line[n - start] = 0;
+                while (n > start && Font_GetWidth(line) > room - 12) {
+                    n--;
+                    line[n - start] = 0;
+                }
+                d[n++] = '.';
+                d[n++] = '.';
+                d[n++] = '.';
+                return n;
+            }
+            d[lastSpace] = 10;
+            start = lastSpace + 1;
+            lines++;
+            lastSpace = -1;
+        }
+        if ((d[i] == '.' || d[i] == ':' || d[i] == ';') && (i + 1 >= n || d[i + 1] == ' ')) {
+            lastStop = d[i] == '.' ? i : lastStop; /* (only a full stop ends the window's text) */
+        }
+    }
+    return n;
+}
+
 /* A line of ours in the message window ('|' a new line), as the Tag Team menu writes its own (port_ttmenu.c). */
 static void TrnSay(const char *s) {
-    static u16 buf[2][192] PORT_HOST; /* (part 230: the window's line in this PC's language: PORT_HOST, all three) */
+    static u16 buf[2][TRN_MSG_MAX] PORT_HOST; /* (part 230: the window's line in this PC's language: PORT_HOST, all three; part entren15: 400) */
     static s32 cur PORT_HOST;
     static const char *last PORT_HOST;
     s32 n = 1;
@@ -494,12 +876,14 @@ static void TrnSay(const char *s) {
         cur = !cur;
         last = s;
         buf[cur][0] = 0xFEFF;
-        n += PortTrn_Utf16(s, -1, buf[cur] + 1, 190); /* (part 227: a translation's accents) */
+        n += PortTrn_Utf16(s, -1, buf[cur] + 1, TRN_MSG_MAX - 8); /* (part 227: a translation's accents) */
         for (i = 1; i < n; i++) {
             if (buf[cur][i] == '|') {
                 buf[cur][i] = 10;
             }
         }
+        n = 1 + TrnWrap(buf[cur] + 1, n - 1); /* (part entren15) */
+        buf[cur][n] = 0;
     }
     MsgWin_PortDrawString(buf[cur]);
     sTrnPortLine = 1;
@@ -629,9 +1013,30 @@ void PortTrn_Overlay(void) {
         s32 f = sTrnFolder;
         f32 y;
 
-        Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_FOLDER0 + f), 1.2f, 340.0f, 0x80, 5);
+        Ps_HeadingKind(84.0f, Ps_TextTop(68.0f, 1.2f), (char *)TrnT(TRN_TX_FOLDER0 + f), 1.2f, 260.0f, 0x80, 5);
         if (n == 0) {
             TrnText(90.0f, 112.0f, TrnT(TRN_TX_EMPTY), 0.7f, 330.0f, 4);
+        }
+        if (n > 0) { /* (part entren15) where the cursor is, "3 / 17", at the heading's right */
+            char count[16];
+            s32 c = 0, v, d;
+            for (v = sTrnCur[f] + 1, d = 100; d > 0; d /= 10) {
+                if (v >= d || d == 1 || c > 0) {
+                    count[c++] = (char)('0' + v / d % 10);
+                }
+            }
+            count[c++] = ' ';
+            count[c++] = '/';
+            count[c++] = ' ';
+            for (v = n, d = 100; d > 0; d /= 10) {
+                if (v >= d || d == 1 || count[c - 1] != ' ') {
+                    count[c++] = (char)('0' + v / d % 10);
+                }
+            }
+            count[c] = 0;
+            Ps_Align(2);
+            TrnText(426.0f, 70.0f, count, 0.7f, 0.0f, 3);
+            Ps_Align(0);
         }
         TrnKeepVisible(f);
         y = 104.0f - 24.0f; /* (part 227: added up, as the folders' rows above) */
@@ -640,7 +1045,8 @@ void PortTrn_Overlay(void) {
             s32 t = rows[k];
 
             y += 24.0f;
-            TrnText(90.0f, y, TrnT(kTrnTech[t].name), 0.7f, 240.0f, k == sTrnCur[f] ? 1 : 0);
+            /* (part entren15: the owner's long titles get the row's whole width when no "cleared" mark is beside them) */
+            TrnText(90.0f, y, TrnT(kTrnTech[t].name), 0.7f, TrnCleared(t) ? 240.0f : 330.0f, k == sTrnCur[f] ? 1 : 0);
             if (TrnCleared(t)) {
                 Ps_Align(2);
                 TrnText(426.0f, y, TrnT(TRN_TX_CLEARED), 0.6f, 90.0f, 3);
@@ -705,6 +1111,7 @@ s32 PortTrn_Leave(void) {
     /* (part 222, B2) the technique's page: its clip (built into the program, by the technique's id) in WATCH on the page;
        a technique without a clip yet: the fight of part 217 as it was (no page) */
     sTrnPage = Bt3Trainer_MenuScenario(tech->id);
+    Bt3Trainer_MenuCue(tech->cue); /* (part entren15: the timed dodges' cue, from the clip's own presses) */
     if (TrnTrace()) {
         printf("bt3: trainmenu: fight set up: technique %s, mode 6, chara %d vs %d, stage %d, bgm %d, validator %s, page %d%c", tech->id,
                (int)tech->chara[0], (int)tech->chara[1], (int)tech->stage, (int)bgm, tech->validator != NULL ? tech->validator : "none", (int)sTrnPage, 10);
@@ -721,6 +1128,7 @@ void PortTrn_AfterBattle(void) {
     sTrnPage = 0;
     Bt3Trainer_Select(NULL); /* (the validator back to BT3_TRAINER: unset = off) */
     Bt3Trainer_MenuScenario(NULL); /* (part 222: the technique's clip and page off) */
+    Bt3Trainer_MenuCue(0);         /* (part entren15) */
     {
         extern void Bt3Match_ClearRuntime(void);
         Bt3Match_ClearRuntime(); /* (the fight's 1 vs 1 match setup, PortTrn_Leave) */
