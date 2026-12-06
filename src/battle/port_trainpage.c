@@ -593,7 +593,14 @@ static void TpPage_Draw(s32 bx, s32 by, s32 bw, s32 bh, s32 hidden) {
         if (name != NULL) {
             u16 *t = TpStr(name, TP_STR);
             if (t != NULL) {
-                Font_PrintAt(px0 + 14, py0 + 14, t);
+                /* (part entren15) a long title (the owner's "Esquive de perseguidores con step") in smaller letters, so
+                   it stays inside the title bar */
+                static const f32 kTitle[5] = {0.85f, 0.78f, 0.72f, 0.66f, 0.6f};
+                s32 k;
+                for (k = 0; k < 4 && Font_GetWidth(t) > w; k++) {
+                    Font_SetScaleXY(kTitle[k + 1], kTitle[k + 1]);
+                }
+                Font_PrintAt(px0 + 14, py0 + 14 + (k > 0 ? 2 : 0), t);
             }
         }
         {   /* (part entren15) the owner's techniques have texts of up to ~260 letters: the text and the "New mechanics"
