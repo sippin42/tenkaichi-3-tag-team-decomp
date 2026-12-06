@@ -818,16 +818,32 @@ s32 PortTrn_Input(void) {
 #define TRN_MSG_MAX 400
 extern s32 Font_GetWidth(u16 *str);
 extern s32 MsgWin_PortLineRoom(s32 right);
+extern void Font_PushStyle(void);
+extern void Font_PopStyle(void);
+extern void Font_SetScale(f32 scale);
+extern void Font_SetScaleXY(f32 x, f32 y);
+static s32 TrnWrapIn(u16 *d, s32 n, s32 room);
 static s32 TrnWrap(u16 *d, s32 n) {
-    static u16 line[TRN_MSG_MAX] PORT_HOST;
-    s32 room = MsgWin_PortLineRoom(470);
-    s32 start = 0, lines = 1, i, lastSpace = -1, lastStop = -1;
+    s32 i;
 
     for (i = 0; i < n; i++) {
         if (d[i] == 10) {
             return n; /* (a text with its own lines: as it is) */
         }
     }
+    /* (measured at the window's own size, 1: the style left by whatever was drawn before is not the window's; a text
+       measured smaller ran out of the window on the right) */
+    Font_PushStyle();
+    Font_SetScale(1.0f);
+    Font_SetScaleXY(1.0f, 1.0f);
+    n = TrnWrapIn(d, n, MsgWin_PortLineRoom(470));
+    Font_PopStyle();
+    return n;
+}
+static s32 TrnWrapIn(u16 *d, s32 n, s32 room) {
+    static u16 line[TRN_MSG_MAX] PORT_HOST;
+    s32 start = 0, lines = 1, i, lastSpace = -1, lastStop = -1;
+
     for (i = 0; i < n; i++) {
         s32 k;
         if (d[i] == ' ') {
