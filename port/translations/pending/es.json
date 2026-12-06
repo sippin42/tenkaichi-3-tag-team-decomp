@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 4,
+  "labels_version": 5,
   "translation_version": 1,
-  "labels_count": 1030,
+  "labels_count": 1009,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -837,8 +837,8 @@
       "text": "Imán de golpes",
       "note": "end-of-fight awards (online 2 vs 2): a player's award, its name"
     },
-    "tbo/ff82c84a": {
-      "original": "The one who landed the most Z-Counters",
+    "tbo/3c51dd69": {
+      "original": "The one who landed the most Z Counters",
       "text": "El que más Contra Z hizo",
       "note": "end-of-fight awards (online 2 vs 2): a player's award, its short phrase"
     },
@@ -3504,7 +3504,7 @@
     },
     "tbo/fe631fb9": {
       "original": "Ranked is 2 vs 2, only with a BTLeague account: search alone or with a friend (a group of 2).",
-      "text": "La clasificatoria es 2 contra 2, solo con cuenta de BTLeague: buscá solo o con un amigo (un grupo de 2).",
+      "text": "La clasificatoria es 2 contra 2, solo con cuenta de BTLeague: busca solo o con un amigo (un grupo de 2).",
       "note": "ranked Rules, page 1, paragraph 1"
     },
     "tbo/e48132dc": {
@@ -3534,7 +3534,7 @@
     },
     "tbo/d7ecfdbd": {
       "original": "FUSION: ON. Only the pairs the game fuses (the skill list's Transformation page): hold R3 + the row's direction, your partner answers with the same command. Once per team, 30 seconds, it costs that row's skill points. Then both come back with their full starting health and a debuff until the fight ends.",
-      "text": "FUSIÓN: SÍ. Solo las parejas que el juego fusiona (la página Transformación de la lista de habilidades): mantené R3 + la dirección de esa fila y tu compañero responde con el mismo comando. Una vez por equipo, 30 segundos, cuesta los puntos de habilidad de esa fila. Después los dos vuelven con toda su salud inicial y una desventaja hasta el final de la pelea.",
+      "text": "FUSIÓN: SÍ. Solo las parejas que el juego fusiona (la página Transformación de la lista de habilidades): mantén R3 + la dirección de esa fila y tu compañero responde con el mismo comando. Una vez por equipo, 30 segundos, cuesta los puntos de habilidad de esa fila. Después los dos vuelven con toda su salud inicial y una desventaja hasta el final de la pelea.",
       "note": "ranked Rules, page 2, paragraph 3"
     },
     "tbo/ed7918b3": {
@@ -3547,13 +3547,13 @@
       "text": "MEJORAS 2 CONTRA 1: SÍ. El que queda solo recibe armadura y mejoras.",
       "note": "ranked Rules, page 2, paragraph 5"
     },
-    "tbo/8607ba0a": {
-      "original": "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Counter Z still works).",
+    "tbo/8b9cd94a": {
+      "original": "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Z Counter still works).",
       "text": "- No se puede esquivar en una guerra de vanish ni en un Dragon Homing sin al menos 1 barra de ki (el Contra Z sigue funcionando).",
       "note": "ranked Rules, page 3, paragraph 1"
     },
-    "tbo/3247d3be": {
-      "original": "- Counter Z works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.",
+    "tbo/9776f8a6": {
+      "original": "- Z Counter works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.",
       "text": "- El Contra Z se puede hacer durante una guerra de vanish, su margen es el doble y cada uno te da 1 barra de ki.",
       "note": "ranked Rules, page 3, paragraph 2"
     },
@@ -3562,14 +3562,14 @@
       "text": "- No hay aturdimiento al subir o bajar con R1 / R2 justo después de recibir un golpe.",
       "note": "ranked Rules, page 3, paragraph 3"
     },
-    "tbo/05f92f35": {
-      "original": "- No endless Giant Throw: if a power or a combo of fewer than 10 hits knocks you down, you can get up with Circle.",
-      "text": "- Se acabó el lanzamiento gigante infinito: si un poder o un combo de menos de 10 golpes te tira al piso, te podés levantar con Círculo.",
+    "tbo/273e5c08": {
+      "original": "- No endless Giant Throw.",
+      "text": "- Se acabó el lanzamiento gigante infinito.",
       "note": "ranked Rules, page 3, paragraph 4"
     },
     "tbo/5b9b5eca": {
       "original": "- Balance: fighters of DP 6 or more push armoured characters with plain blows; a fighter with a broken guard and no ki loses no ki to grabs or to blows its armour takes; an uncharged ki blast does not push a giant.",
-      "text": "- Balance: los personajes de PD 6 o más mueven a los blindados con golpes normales; con la guardia rota y sin ki no perdés ki por agarres ni por golpes que absorbe tu armadura; una ráfaga de ki sin cargar no mueve a un gigante.",
+      "text": "- Balance: los personajes de PD 6 o más mueven a los blindados con golpes normales; con la guardia rota y sin ki no pierdes ki por agarres ni por golpes que absorbe tu armadura; una ráfaga de ki sin cargar no mueve a un gigante.",
       "note": "ranked Rules, page 3, paragraph 5"
     },
     "tbo/a340e41e": {
@@ -3579,7 +3579,7 @@
     },
     "tbo/34c17a9d": {
       "original": "A ranked match is up to 3 fights with the same 4 players (the first one and 2 rematches); each fight gives or takes points on its own. After the third you can only search another match or go back to the online menu. If a player leaves, nobody can ask for a rematch.",
-      "text": "Una partida clasificatoria son hasta 3 peleas con los mismos 4 jugadores (la primera y 2 revanchas); cada pelea da o quita puntos por separado. Después de la tercera solo podés buscar otra partida o volver al menú online. Si un jugador se va, nadie puede pedir revancha.",
+      "text": "Una partida clasificatoria son hasta 3 peleas con los mismos 4 jugadores (la primera y 2 revanchas); cada pelea da o quita puntos por separado. Después de la tercera solo puedes buscar otra partida o volver al menú online. Si un jugador se va, nadie puede pedir revancha.",
       "note": "ranked Rules, page 4, paragraph 1"
     },
     "tbo/a15a77f0": {
@@ -3609,27 +3609,27 @@
     },
     "tbo/fb3bc1a5": {
       "original": "You appear in the ranking and get a rank after 5 ranked fights in the season. Developer accounts are never in it.",
-      "text": "Aparecés en la clasificación y tenés rango después de 5 peleas clasificatorias en la temporada. Las cuentas de desarrollo nunca figuran.",
+      "text": "Apareces en la clasificación y tienes rango después de 5 peleas clasificatorias en la temporada. Las cuentas de desarrollo nunca figuran.",
       "note": "ranked Rules, page 5, paragraph 3"
     },
     "tbo/88ac23e5": {
       "original": "A season lasts a month. Then everybody starts again with 1000 points and rank D; if you reached Z, you start in C.",
-      "text": "Una temporada dura un mes. Después todos vuelven a 1000 puntos y rango D; si llegaste a Z, empezás en C.",
+      "text": "Una temporada dura un mes. Después todos vuelven a 1000 puntos y rango D; si llegaste a Z, empiezas en C.",
       "note": "ranked Rules, page 5, paragraph 4"
     },
     "tbo/78559625": {
       "original": "Choose the connection (Very good: up to 150 ms between every two players; Good: up to 250 ms; Any) and the rank you prefer (Similar, Higher or Any: only a priority). The connection limit never relaxes; the gap of points allowed widens by itself while you wait.",
-      "text": "Elegí la conexión (Muy buena: hasta 150 ms entre cada par de jugadores; Buena: hasta 250 ms; Cualquiera) y el rango que preferís (Similar, Más alto o Cualquiera: solo es una prioridad). El límite de conexión nunca se afloja; la diferencia de puntos permitida se abre sola mientras esperás.",
+      "text": "Elige la conexión (Muy buena: hasta 150 ms entre cada par de jugadores; Buena: hasta 250 ms; Cualquiera) y el rango que prefieres (Similar, Más alto o Cualquiera: solo es una prioridad). El límite de conexión nunca se afloja; la diferencia de puntos permitida se abre sola mientras esperas.",
       "note": "ranked Rules, page 6, paragraph 1"
     },
     "tbo/82d10d13": {
       "original": "Accept the match found within 10 seconds. Missing it 3 times in 15 minutes: 5 minutes without ranked.",
-      "text": "Aceptá la partida encontrada dentro de 10 segundos. Si no aceptás 3 veces en 15 minutos: 5 minutos sin clasificatoria.",
+      "text": "Acepta la partida encontrada dentro de 10 segundos. Si no aceptas 3 veces en 15 minutos: 5 minutos sin clasificatoria.",
       "note": "ranked Rules, page 6, paragraph 2"
     },
     "tbo/375f5dcb": {
       "original": "In a group, the two friends can be at most 2 ranks apart. You do not meet again the last 2 teams you played, nor your last 2 partners when you search alone. After 5 minutes the game suggests Quick Match (the search goes on).",
-      "text": "En grupo, los dos amigos pueden tener como máximo 2 rangos de diferencia. No te vuelven a tocar los últimos 2 equipos contra los que jugaste, ni tus últimos 2 compañeros si buscás solo. A los 5 minutos el juego te sugiere Partida rápida (la búsqueda sigue).",
+      "text": "En grupo, los dos amigos pueden tener como máximo 2 rangos de diferencia. No te vuelven a tocar los últimos 2 equipos contra los que jugaste, ni tus últimos 2 compañeros si buscas solo. A los 5 minutos el juego te sugiere Partida rápida (la búsqueda sigue).",
       "note": "ranked Rules, page 6, paragraph 3"
     },
     "tbo/cb25a515": {
@@ -3637,14 +3637,14 @@
       "text": "Solo las peleas clasificatorias dan Zeni online: 100 por victoria, 40 por derrota (nada si te vas).",
       "note": "ranked Rules, page 7, paragraph 1"
     },
-    "tbo/c56c1e37": {
-      "original": "Bonuses: a perfect win +50; 3 or more Counter Z +10; 5 or more dodges +10; reviving your partner +10; winning with a Random character +10; winning a 2 vs 1 +200. Not reviving a partner you could have revived (you had 4 skill points during the 2 vs 1): -100.",
+    "tbo/d689c50a": {
+      "original": "Bonuses: a perfect win +50; 3 or more Z Counters +10; 5 or more dodges +10; reviving your partner +10; winning with a Random character +10; winning a 2 vs 1 +200. Not reviving a partner you could have revived (you had 4 skill points during the 2 vs 1): -100.",
       "text": "Bonos: victoria perfecta +50; 3 o más Contra Z +10; 5 o más esquivas +10; revivir a tu compañero +10; ganar con un personaje Aleatorio +10; ganar un 2 contra 1 +200. No revivir a un compañero que podías revivir (tuviste 4 puntos de habilidad durante el 2 contra 1): -100.",
       "note": "ranked Rules, page 7, paragraph 2"
     },
     "tbo/cb4f1be8": {
       "original": "You can keep up to 50,000 Zeni: what you win above that is lost. Your Zeni stay from season to season.",
-      "text": "Podés guardar hasta 50.000 Zeni: lo que ganes por encima se pierde. Tu Zeni se conserva de una temporada a otra.",
+      "text": "Puedes guardar hasta 50.000 Zeni: lo que ganes por encima se pierde. Tu Zeni se conserva de una temporada a otra.",
       "note": "ranked Rules, page 7, paragraph 3"
     },
     "tbo/adc6e95d": {
@@ -4387,96 +4387,6 @@
       "text": "Cerrar",
       "note": "the training menu ('|' = a new line in the message window)"
     },
-    "training/name_vanish_melee": {
-      "original": "Melee vanish",
-      "text": "Vanish cuerpo a cuerpo",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_vanish_melee": {
-      "original": "Circle just before a melee blow lands.|2 to 4 frames: shorter with less health.",
-      "text": "Círculo justo antes de que llegue un golpe.|De 2 a 4 cuadros: menos con poca vida.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/name_throw_break": {
-      "original": "Throw break",
-      "text": "Romper agarre",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_throw_break": {
-      "original": "Circle right as you are grabbed.|The window is 5 frames.",
-      "text": "Círculo justo cuando te agarran.|El margen es de 5 cuadros.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/name_counter_z": {
-      "original": "Counter Z",
-      "text": "Contra Z",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_counter_z": {
-      "original": "Up + Square just before a blow lands.|The window is 1 frame.",
-      "text": "Arriba + Cuadrado justo antes del golpe.|El margen es de 1 cuadro.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/name_rush_dodge": {
-      "original": "Rush dodge",
-      "text": "Esquivar acometida",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_rush_dodge": {
-      "original": "Circle as a rushing attack reaches you.|The window is 2 frames.",
-      "text": "Círculo cuando te alcanza una acometida.|El margen es de 2 cuadros.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/name_dodge_super": {
-      "original": "Super dodge",
-      "text": "Esquivar súper",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_dodge_super": {
-      "original": "Circle as a super attack reaches you.|The window is 2 frames.",
-      "text": "Círculo cuando te alcanza un súper.|El margen es de 2 cuadros.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/name_deflect": {
-      "original": "Perfect deflect",
-      "text": "Desvío perfecto",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_deflect": {
-      "original": "Guard + Left / Right as a ki blast hits.|The window is 5 frames.",
-      "text": "Guardia + Izquierda / Derecha cuando llega una ráfaga de ki.|El margen es de 5 cuadros.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_vanish_melee": {
-      "original": "With New mechanics (ranked): against vanish-war blows and Dragon Homing it needs 1 ki bar.",
-      "text": "Con New mechanics (ranked): contra golpes de guerra de vanish y Dragon Homing hace falta 1 barra de ki.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_throw_break": {
-      "original": "With New mechanics (ranked): no change.",
-      "text": "Con New mechanics (ranked): sin cambios.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_counter_z": {
-      "original": "With New mechanics (ranked): the window is 2 frames, and it also works against vanish-war blows.",
-      "text": "Con New mechanics (ranked): el margen es de 2 cuadros, y también funciona contra golpes de guerra de vanish.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_rush_dodge": {
-      "original": "With New mechanics (ranked): no change.",
-      "text": "Con New mechanics (ranked): sin cambios.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_dodge_super": {
-      "original": "With New mechanics (ranked): 1 frame more when it opens on the first frame after a freeze (the -1 supers become 0).",
-      "text": "Con New mechanics (ranked): 1 cuadro más cuando se abre en el primer cuadro tras una pausa (los súper -1 pasan a 0).",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_deflect": {
-      "original": "With New mechanics (ranked): no change.",
-      "text": "Con New mechanics (ranked): sin cambios.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
     "training/page_try": {
       "original": "Try",
       "text": "Probar",
@@ -4527,21 +4437,6 @@
       "text": "Rival",
       "note": "the training menu ('|' = a new line in the message window)"
     },
-    "training/name_wave_return": {
-      "original": "Explosive Wave recovery",
-      "text": "Vuelta de Onda explosiva",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/say_wave_return": {
-      "original": "Perfect Cell hits you with his Explosive Wave.|Get back up at once and go back at him.",
-      "text": "Cell perfecto te golpea con su Onda explosiva.|Recupérate enseguida y vuelve sobre él.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
-    "training/nm_wave_return": {
-      "original": "Your own recording. With New mechanics (ranked): not reviewed yet.",
-      "text": "Tu propia grabación. Con New mechanics (ranked): aún sin revisar.",
-      "note": "the training menu ('|' = a new line in the message window)"
-    },
     "training/page_hide_opp": {
       "original": "Hide opponent",
       "text": "Ocultar rival",
@@ -4579,7 +4474,7 @@
     },
     "training/say_safe_combos": {
       "original": "Triangle combos ending in Kiai Cannon, Flying Kick or Blaster Wave cannot be dodged with Circle; Heavy Finish and Rolling Hammer can. Mixed with slow Square hits, they reset the combo.",
-      "text": "Los combos de Triángulo con Cañón de Ki, Patadas voladoras y Onda blaster no se pueden esquivar con Círculo; el Final fuerte y el Martillo giratorio sí. Con golpes de Cuadrado pausados sirven para resetear el combo.",
+      "text": "Los combos de Triángulo con Cañón de Ki, Patada voladora y Combo bláster de onda no se pueden esquivar con Círculo; el Final fuerte y el Martillo giratorio sí. Con golpes de Cuadrado pausados sirven para resetear el combo.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_safe_combos": {
@@ -4594,7 +4489,7 @@
     },
     "training/say_safe_step": {
       "original": "In a combo with Kiai Cannon or Blaster Wave, use X + Triangle instead of continuing with Square. If your character does not do the \"sway\" (leaning the head back), the rival can neither guard nor dodge. It extends combos.",
-      "text": "En un combo con Cañón de Ki u Onda blaster, usa X + Triángulo en vez de seguir con Cuadrado. Si tu personaje no hace el «sway» (echar la cabeza hacia atrás), el rival no puede cubrirse ni esquivar. Sirve para extender combos.",
+      "text": "En un combo con Cañón de Ki o Combo bláster de onda, usa X + Triángulo en vez de seguir con Cuadrado. Si tu personaje no hace la «Oscilación» (echar la cabeza hacia atrás), el rival no puede cubrirse ni esquivar. Sirve para extender combos.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_safe_step": {
@@ -4624,7 +4519,7 @@
     },
     "training/say_rise_and_drop": {
       "original": "After the Flying Kick, rise with R1 toward one side and drop with R2 toward the same side: you get behind the rival without taking much of a counter.",
-      "text": "Tras las Patadas voladoras, sube con R1 hacia un lado y baja con R2 hacia el mismo lado: ganas la espalda del rival sin recibir demasiado contraataque.",
+      "text": "Tras la Patada voladora, sube con R1 hacia un lado y baja con R2 hacia el mismo lado: ganas la espalda del rival sin recibir demasiado contraataque.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_rise_and_drop": {
@@ -4759,7 +4654,7 @@
     },
     "training/say_step_dodge_combos": {
       "original": "Chargeable Triangle combos (Heavy Finish, Rolling Hammer, Kiai Cannon, Blaster Wave and Rush Ki Wave) can be dodged with X (a step) inside the magnet, right before the hit. The Flying Kick cannot.",
-      "text": "Los combos de Triángulo cargables (Final fuerte, Martillo giratorio, Cañón de Ki, Onda blaster y Ráfaga de ola Ki) se esquivan con X (step) dentro del imán, justo antes del golpe. Las Patadas voladoras no.",
+      "text": "Los combos de Triángulo cargables (Final fuerte, Martillo giratorio, Cañón de Ki, Combo bláster de onda y Ráfaga de ola Ki) se esquivan con X (step) dentro del imán, justo antes del golpe. La Patada voladora no.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_step_dodge_combos": {
@@ -4788,8 +4683,8 @@
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/say_dragon_dash_cancel": {
-      "original": "Send the rival flying with a fully charged hit (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed.",
-      "text": "Manda al rival lejos con un golpe cargado (Cuadrado + dirección al máximo) y sigue la secuencia del clip para frenar el Dragon Dash justo en su espalda. Hace falta un personaje con suficiente velocidad.",
+      "original": "Send the rival flying with a Hyper Smash (Square + direction at full charge) and follow the clip's sequence to stop the Dragon Dash right behind him. Your character needs enough speed.",
+      "text": "Manda al rival lejos con un Hipergolpe (Cuadrado + dirección al máximo) y sigue la secuencia del clip para frenar el Dragon Dash justo en su espalda. Hace falta un personaje con suficiente velocidad.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_dragon_dash_cancel": {
@@ -5134,7 +5029,7 @@
     },
     "training/say_afterimage_bug_zc": {
       "original": "In a Vanish war, activate Afterimage (L2 + Circle) instead of dodging: it cancels your animation and the rival is left stunned. Fire a -1 power right away (timing 0 powers can still be dodged).",
-      "text": "En una guerra de vanish, activa la Imagen (L2 + Círculo) en lugar de esquivar: cancela tu animación y el rival queda aturdido. Lanza un poder -1 enseguida (los de timing 0 aún se pueden esquivar).",
+      "text": "En una guerra de vanish, activa la Imagen reflejada (L2 + Círculo) en lugar de esquivar: cancela tu animación y el rival queda aturdido. Lanza un poder -1 enseguida (los de timing 0 aún se pueden esquivar).",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_afterimage_bug_zc": {
@@ -5149,7 +5044,7 @@
     },
     "training/say_afterimage_bug_l1": {
       "original": "If the rival uses the Emergency Blaster Wave (double L1), activate Afterimage to cancel the push animation and fire a power right away: even timing 0 powers cannot be dodged.",
-      "text": "Si el rival usa la Onda de emergencia (doble L1), activa la Imagen para cancelar la animación del empuje y lanza un poder enseguida: ni los de timing 0 se pueden esquivar.",
+      "text": "Si el rival usa la Onda de emergencia (doble L1), activa la Imagen reflejada para cancelar la animación del empuje y lanza un poder enseguida: ni los de timing 0 se pueden esquivar.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
     },
     "training/nm_afterimage_bug_l1": {
