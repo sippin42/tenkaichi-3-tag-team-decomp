@@ -362,7 +362,7 @@ static void OmRk_RulesText(s32 pg, char *title, char *body) {
         OmRk_Para(body, "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Counter Z still works).");
         OmRk_Para(body, "- Counter Z works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.");
         OmRk_Para(body, "- No stun when you move up or down with R1 / R2 right after being hit.");
-        OmRk_Para(body, "- No endless ground grab: if a power or a combo of fewer than 10 hits knocks you down, you can get up with Circle.");
+        OmRk_Para(body, "- No endless Giant Throw: if a power or a combo of fewer than 10 hits knocks you down, you can get up with Circle.");
         OmRk_Para(body, "- Balance: fighters of DP 6 or more push armoured characters with plain blows; a fighter with a broken guard and no ki loses no ki to grabs or to blows its armour takes; an uncharged ki blast does not push a giant.");
         OmRk_Para(body, "- All of this applies in every fight with New mechanics ON.");
         break;
