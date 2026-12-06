@@ -1034,6 +1034,12 @@ static void sc_check(void) {
     if (key != sH.key && old == sH.key) {
         key = old; /* (a clip recorded before part 222: the replays' key, with every setting line) */
     }
+    if (key != sH.key && sMode != SC_REC && getenv("BT3_TRAINER_ANYKEY") != NULL) {
+        /* (part entren15, testing only) BT3_TRAINER_ANYKEY=1: a clip of another set-up is played anyway, to see where
+           this fight's ticks stop matching it (BT3_TRAINER_POSLOG); a player never sets it */
+        fprintf(stderr, "trainer: BT3_TRAINER_ANYKEY: this fight's key %08X played with the clip's %08X\n", key, sH.key);
+        key = sH.key;
+    }
     if (sMode == SC_REC) {
         sH.key = key;
         sH.rulesRev = gr.revision;
