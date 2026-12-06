@@ -502,6 +502,7 @@ typedef struct TrnTech {
     u8 stage;
     const char *validator;
     u32 cue; /* (part entren15) the buttons whose clip presses the practice cues one by one (0: its first press, as before) */
+    u8 recorder; /* (part entren15) 1 = its clip comes from the clip recorder: its fight is set up as that one (PortTrn_Leave) */
 } TrnTech;
 
 #define TRN_CUE_CIRCLE 0x00000001u /* (part entren15) BTLB_GUARD (include/battle/btl_input.h): Circle */
@@ -519,46 +520,46 @@ static const TrnTech kTrnTech[] = {
     /* (part entren15) the owner's 40 techniques, each level in MECANICAS.md's order after the ones above: trainee and
        dummy, stage and clip as recorded (ia_mecanicas_datos/clips.csv, checked against the recording launchers);
        the timed dodges with their validator and the button whose clip presses are cued (Bt3Trainer_MenuCue) */
-    {"fast_dragon_dash", 0, TRN_TX_N_FAST_DRAGON_DASH, TRN_TX_S_FAST_DRAGON_DASH, TRN_TX_M_FAST_DRAGON_DASH, {2, 32}, 17, NULL, 0}, /* B01 */
-    {"safe_combos", 0, TRN_TX_N_SAFE_COMBOS, TRN_TX_S_SAFE_COMBOS, TRN_TX_M_SAFE_COMBOS, {41, 101}, 6, NULL, 0}, /* B02 */
-    {"safe_step", 0, TRN_TX_N_SAFE_STEP, TRN_TX_S_SAFE_STEP, TRN_TX_M_SAFE_STEP, {41, 101}, 6, NULL, 0}, /* B03 */
-    {"endless_giant_throw", 0, TRN_TX_N_ENDLESS_GIANT_THROW, TRN_TX_S_ENDLESS_GIANT_THROW, TRN_TX_M_ENDLESS_GIANT_THROW, {51, 145}, 8, NULL, 0}, /* B04 */
-    {"rise_and_drop", 0, TRN_TX_N_RISE_AND_DROP, TRN_TX_S_RISE_AND_DROP, TRN_TX_M_RISE_AND_DROP, {107, 41}, 20, NULL, 0}, /* B05 */
-    {"drop_and_rise", 0, TRN_TX_N_DROP_AND_RISE, TRN_TX_S_DROP_AND_RISE, TRN_TX_M_DROP_AND_RISE, {107, 41}, 20, NULL, 0}, /* B06 */
-    {"second_push_behind", 0, TRN_TX_N_SECOND_PUSH_BEHIND, TRN_TX_S_SECOND_PUSH_BEHIND, TRN_TX_M_SECOND_PUSH_BEHIND, {117, 36}, 7, NULL, 0}, /* B07 */
-    {"dodge_timing_plus1", 0, TRN_TX_N_DODGE_TIMING_PLUS1, TRN_TX_S_DODGE_TIMING_PLUS1, TRN_TX_M_DODGE_TIMING_PLUS1, {96, 39}, 29, "dodge_super", TRN_CUE_CIRCLE}, /* B08 */
-    {"dodge_timing_0", 0, TRN_TX_N_DODGE_TIMING_0, TRN_TX_S_DODGE_TIMING_0, TRN_TX_M_DODGE_TIMING_0, {96, 39}, 29, "dodge_super", TRN_CUE_CIRCLE}, /* B09 */
-    {"semi_cut_combo", 0, TRN_TX_N_SEMI_CUT_COMBO, TRN_TX_S_SEMI_CUT_COMBO, TRN_TX_M_SEMI_CUT_COMBO, {38, 52}, 0, NULL, 0}, /* B10 */
-    {"semi_vs_teleport", 0, TRN_TX_N_SEMI_VS_TELEPORT, TRN_TX_S_SEMI_VS_TELEPORT, TRN_TX_M_SEMI_VS_TELEPORT, {38, 52}, 0, NULL, 0}, /* B11 */
-    {"semi_vs_dragon_dash", 0, TRN_TX_N_SEMI_VS_DRAGON_DASH, TRN_TX_S_SEMI_VS_DRAGON_DASH, TRN_TX_M_SEMI_VS_DRAGON_DASH, {38, 52}, 0, NULL, 0}, /* B12 */
-    {"semi_vs_rush", 0, TRN_TX_N_SEMI_VS_RUSH, TRN_TX_S_SEMI_VS_RUSH, TRN_TX_M_SEMI_VS_RUSH, {38, 52}, 0, NULL, 0}, /* B13 */
-    {"step_dodge_combos", 0, TRN_TX_N_STEP_DODGE_COMBOS, TRN_TX_S_STEP_DODGE_COMBOS, TRN_TX_M_STEP_DODGE_COMBOS, {94, 1}, 2, "step", TRN_CUE_CROSS}, /* B14 */
-    {"step_dodge_chasers", 0, TRN_TX_N_STEP_DODGE_CHASERS, TRN_TX_S_STEP_DODGE_CHASERS, TRN_TX_M_STEP_DODGE_CHASERS, {94, 1}, 2, "step", TRN_CUE_CROSS}, /* B15 */
-    {"dragon_dash_cancel", 1, TRN_TX_N_DRAGON_DASH_CANCEL, TRN_TX_S_DRAGON_DASH_CANCEL, TRN_TX_M_DRAGON_DASH_CANCEL, {6, 117}, 1, NULL, 0}, /* I01 */
-    {"wave_return_normal", 1, TRN_TX_N_WAVE_RETURN_NORMAL, TRN_TX_S_WAVE_RETURN_NORMAL, TRN_TX_M_WAVE_RETURN_NORMAL, {108, 16}, 6, NULL, 0}, /* I02 */
-    {"wave_punish", 1, TRN_TX_N_WAVE_PUNISH, TRN_TX_S_WAVE_PUNISH, TRN_TX_M_WAVE_PUNISH, {41, 107}, 13, NULL, 0}, /* I03 */
-    {"big_wave_return", 1, TRN_TX_N_BIG_WAVE_RETURN, TRN_TX_S_BIG_WAVE_RETURN, TRN_TX_M_BIG_WAVE_RETURN, {101, 41}, 9, NULL, 0}, /* I04 */
-    {"kiblast_flanking", 1, TRN_TX_N_KIBLAST_FLANKING, TRN_TX_S_KIBLAST_FLANKING, TRN_TX_M_KIBLAST_FLANKING, {41, 106}, 0, NULL, 0}, /* I05 */
-    {"flanking_variant", 1, TRN_TX_N_FLANKING_VARIANT, TRN_TX_S_FLANKING_VARIANT, TRN_TX_M_FLANKING_VARIANT, {107, 33}, 6, NULL, 0}, /* I06 */
-    {"basic_chipping", 1, TRN_TX_N_BASIC_CHIPPING, TRN_TX_S_BASIC_CHIPPING, TRN_TX_M_BASIC_CHIPPING, {117, 5}, 18, NULL, 0}, /* I07 */
-    {"kid_buu_poke", 1, TRN_TX_N_KID_BUU_POKE, TRN_TX_S_KID_BUU_POKE, TRN_TX_M_KID_BUU_POKE, {117, 5}, 18, NULL, 0}, /* I08 */
-    {"slide", 2, TRN_TX_N_SLIDE, TRN_TX_S_SLIDE, TRN_TX_M_SLIDE, {51, 116}, 1, NULL, 0}, /* A01 */
-    {"air_slide", 2, TRN_TX_N_AIR_SLIDE, TRN_TX_S_AIR_SLIDE, TRN_TX_M_AIR_SLIDE, {16, 54}, 17, NULL, 0}, /* A02 */
-    {"slide_broly", 2, TRN_TX_N_SLIDE_BROLY, TRN_TX_S_SLIDE_BROLY, TRN_TX_M_SLIDE_BROLY, {133, 41}, 19, NULL, 0}, /* A03 */
-    {"speed_boost", 2, TRN_TX_N_SPEED_BOOST, TRN_TX_S_SPEED_BOOST, TRN_TX_M_SPEED_BOOST, {15, 23}, 22, NULL, 0}, /* A04 */
-    {"magnet_break", 2, TRN_TX_N_MAGNET_BREAK, TRN_TX_S_MAGNET_BREAK, TRN_TX_M_MAGNET_BREAK, {107, 4}, 6, NULL, 0}, /* A05 */
-    {"reverse_chipping", 2, TRN_TX_N_REVERSE_CHIPPING, TRN_TX_S_REVERSE_CHIPPING, TRN_TX_M_REVERSE_CHIPPING, {107, 52}, 34, NULL, 0}, /* A06 */
-    {"reverse_chipping_small", 2, TRN_TX_N_REVERSE_CHIPPING_SMALL, TRN_TX_S_REVERSE_CHIPPING_SMALL, TRN_TX_M_REVERSE_CHIPPING_SMALL, {117, 5}, 18, NULL, 0}, /* A07 */
-    {"reverse_chipping_big", 2, TRN_TX_N_REVERSE_CHIPPING_BIG, TRN_TX_S_REVERSE_CHIPPING_BIG, TRN_TX_M_REVERSE_CHIPPING_BIG, {133, 41}, 19, NULL, 0}, /* A08 */
-    {"magnet_break_chipping", 2, TRN_TX_N_MAGNET_BREAK_CHIPPING, TRN_TX_S_MAGNET_BREAK_CHIPPING, TRN_TX_M_MAGNET_BREAK_CHIPPING, {107, 4}, 6, NULL, 0}, /* A09 */
-    {"chipping_bounce", 2, TRN_TX_N_CHIPPING_BOUNCE, TRN_TX_S_CHIPPING_BOUNCE, TRN_TX_M_CHIPPING_BOUNCE, {117, 5}, 18, NULL, 0}, /* A10 */
-    {"ring", 2, TRN_TX_N_RING, TRN_TX_S_RING, TRN_TX_M_RING, {107, 33}, 6, NULL, 0}, /* A11 */
-    {"ring_power", 2, TRN_TX_N_RING_POWER, TRN_TX_S_RING_POWER, TRN_TX_M_RING_POWER, {107, 33}, 6, NULL, 0}, /* A12 */
-    {"combined_chipping", 2, TRN_TX_N_COMBINED_CHIPPING, TRN_TX_S_COMBINED_CHIPPING, TRN_TX_M_COMBINED_CHIPPING, {107, 52}, 34, NULL, 0}, /* A13 */
-    {"flanking_broly", 2, TRN_TX_N_FLANKING_BROLY, TRN_TX_S_FLANKING_BROLY, TRN_TX_M_FLANKING_BROLY, {133, 41}, 19, NULL, 0}, /* A14 */
-    {"dodge_timing_minus1", 2, TRN_TX_N_DODGE_TIMING_MINUS1, TRN_TX_S_DODGE_TIMING_MINUS1, TRN_TX_M_DODGE_TIMING_MINUS1, {88, 107}, 6, "dodge_super", TRN_CUE_CIRCLE}, /* A15 */
-    {"afterimage_bug_zc", 2, TRN_TX_N_AFTERIMAGE_BUG_ZC, TRN_TX_S_AFTERIMAGE_BUG_ZC, TRN_TX_M_AFTERIMAGE_BUG_ZC, {88, 107}, 6, NULL, 0}, /* A16 */
-    {"afterimage_bug_l1", 2, TRN_TX_N_AFTERIMAGE_BUG_L1, TRN_TX_S_AFTERIMAGE_BUG_L1, TRN_TX_M_AFTERIMAGE_BUG_L1, {88, 107}, 6, NULL, 0}, /* A17 */
+    {"fast_dragon_dash", 0, TRN_TX_N_FAST_DRAGON_DASH, TRN_TX_S_FAST_DRAGON_DASH, TRN_TX_M_FAST_DRAGON_DASH, {2, 32}, 17, NULL, 0, 1}, /* B01 */
+    {"safe_combos", 0, TRN_TX_N_SAFE_COMBOS, TRN_TX_S_SAFE_COMBOS, TRN_TX_M_SAFE_COMBOS, {41, 101}, 6, NULL, 0, 1}, /* B02 */
+    {"safe_step", 0, TRN_TX_N_SAFE_STEP, TRN_TX_S_SAFE_STEP, TRN_TX_M_SAFE_STEP, {41, 101}, 6, NULL, 0, 1}, /* B03 */
+    {"endless_giant_throw", 0, TRN_TX_N_ENDLESS_GIANT_THROW, TRN_TX_S_ENDLESS_GIANT_THROW, TRN_TX_M_ENDLESS_GIANT_THROW, {51, 145}, 8, NULL, 0, 1}, /* B04 */
+    {"rise_and_drop", 0, TRN_TX_N_RISE_AND_DROP, TRN_TX_S_RISE_AND_DROP, TRN_TX_M_RISE_AND_DROP, {107, 41}, 20, NULL, 0, 1}, /* B05 */
+    {"drop_and_rise", 0, TRN_TX_N_DROP_AND_RISE, TRN_TX_S_DROP_AND_RISE, TRN_TX_M_DROP_AND_RISE, {107, 41}, 20, NULL, 0, 1}, /* B06 */
+    {"second_push_behind", 0, TRN_TX_N_SECOND_PUSH_BEHIND, TRN_TX_S_SECOND_PUSH_BEHIND, TRN_TX_M_SECOND_PUSH_BEHIND, {117, 36}, 7, NULL, 0, 1}, /* B07 */
+    {"dodge_timing_plus1", 0, TRN_TX_N_DODGE_TIMING_PLUS1, TRN_TX_S_DODGE_TIMING_PLUS1, TRN_TX_M_DODGE_TIMING_PLUS1, {96, 39}, 29, "dodge_super", TRN_CUE_CIRCLE, 1}, /* B08 */
+    {"dodge_timing_0", 0, TRN_TX_N_DODGE_TIMING_0, TRN_TX_S_DODGE_TIMING_0, TRN_TX_M_DODGE_TIMING_0, {96, 39}, 29, "dodge_super", TRN_CUE_CIRCLE, 1}, /* B09 */
+    {"semi_cut_combo", 0, TRN_TX_N_SEMI_CUT_COMBO, TRN_TX_S_SEMI_CUT_COMBO, TRN_TX_M_SEMI_CUT_COMBO, {38, 52}, 0, NULL, 0, 1}, /* B10 */
+    {"semi_vs_teleport", 0, TRN_TX_N_SEMI_VS_TELEPORT, TRN_TX_S_SEMI_VS_TELEPORT, TRN_TX_M_SEMI_VS_TELEPORT, {38, 52}, 0, NULL, 0, 1}, /* B11 */
+    {"semi_vs_dragon_dash", 0, TRN_TX_N_SEMI_VS_DRAGON_DASH, TRN_TX_S_SEMI_VS_DRAGON_DASH, TRN_TX_M_SEMI_VS_DRAGON_DASH, {38, 52}, 0, NULL, 0, 1}, /* B12 */
+    {"semi_vs_rush", 0, TRN_TX_N_SEMI_VS_RUSH, TRN_TX_S_SEMI_VS_RUSH, TRN_TX_M_SEMI_VS_RUSH, {38, 52}, 0, NULL, 0, 1}, /* B13 */
+    {"step_dodge_combos", 0, TRN_TX_N_STEP_DODGE_COMBOS, TRN_TX_S_STEP_DODGE_COMBOS, TRN_TX_M_STEP_DODGE_COMBOS, {94, 1}, 2, "step", TRN_CUE_CROSS, 1}, /* B14 */
+    {"step_dodge_chasers", 0, TRN_TX_N_STEP_DODGE_CHASERS, TRN_TX_S_STEP_DODGE_CHASERS, TRN_TX_M_STEP_DODGE_CHASERS, {94, 1}, 2, "step", TRN_CUE_CROSS, 1}, /* B15 */
+    {"dragon_dash_cancel", 1, TRN_TX_N_DRAGON_DASH_CANCEL, TRN_TX_S_DRAGON_DASH_CANCEL, TRN_TX_M_DRAGON_DASH_CANCEL, {6, 117}, 1, NULL, 0, 1}, /* I01 */
+    {"wave_return_normal", 1, TRN_TX_N_WAVE_RETURN_NORMAL, TRN_TX_S_WAVE_RETURN_NORMAL, TRN_TX_M_WAVE_RETURN_NORMAL, {108, 16}, 6, NULL, 0, 1}, /* I02 */
+    {"wave_punish", 1, TRN_TX_N_WAVE_PUNISH, TRN_TX_S_WAVE_PUNISH, TRN_TX_M_WAVE_PUNISH, {41, 107}, 13, NULL, 0, 1}, /* I03 */
+    {"big_wave_return", 1, TRN_TX_N_BIG_WAVE_RETURN, TRN_TX_S_BIG_WAVE_RETURN, TRN_TX_M_BIG_WAVE_RETURN, {101, 41}, 9, NULL, 0, 1}, /* I04 */
+    {"kiblast_flanking", 1, TRN_TX_N_KIBLAST_FLANKING, TRN_TX_S_KIBLAST_FLANKING, TRN_TX_M_KIBLAST_FLANKING, {41, 106}, 0, NULL, 0, 1}, /* I05 */
+    {"flanking_variant", 1, TRN_TX_N_FLANKING_VARIANT, TRN_TX_S_FLANKING_VARIANT, TRN_TX_M_FLANKING_VARIANT, {107, 33}, 6, NULL, 0, 1}, /* I06 */
+    {"basic_chipping", 1, TRN_TX_N_BASIC_CHIPPING, TRN_TX_S_BASIC_CHIPPING, TRN_TX_M_BASIC_CHIPPING, {117, 5}, 18, NULL, 0, 1}, /* I07 */
+    {"kid_buu_poke", 1, TRN_TX_N_KID_BUU_POKE, TRN_TX_S_KID_BUU_POKE, TRN_TX_M_KID_BUU_POKE, {117, 5}, 18, NULL, 0, 1}, /* I08 */
+    {"slide", 2, TRN_TX_N_SLIDE, TRN_TX_S_SLIDE, TRN_TX_M_SLIDE, {51, 116}, 1, NULL, 0, 1}, /* A01 */
+    {"air_slide", 2, TRN_TX_N_AIR_SLIDE, TRN_TX_S_AIR_SLIDE, TRN_TX_M_AIR_SLIDE, {16, 54}, 17, NULL, 0, 1}, /* A02 */
+    {"slide_broly", 2, TRN_TX_N_SLIDE_BROLY, TRN_TX_S_SLIDE_BROLY, TRN_TX_M_SLIDE_BROLY, {133, 41}, 19, NULL, 0, 1}, /* A03 */
+    {"speed_boost", 2, TRN_TX_N_SPEED_BOOST, TRN_TX_S_SPEED_BOOST, TRN_TX_M_SPEED_BOOST, {15, 23}, 22, NULL, 0, 1}, /* A04 */
+    {"magnet_break", 2, TRN_TX_N_MAGNET_BREAK, TRN_TX_S_MAGNET_BREAK, TRN_TX_M_MAGNET_BREAK, {107, 4}, 6, NULL, 0, 1}, /* A05 */
+    {"reverse_chipping", 2, TRN_TX_N_REVERSE_CHIPPING, TRN_TX_S_REVERSE_CHIPPING, TRN_TX_M_REVERSE_CHIPPING, {107, 52}, 34, NULL, 0, 1}, /* A06 */
+    {"reverse_chipping_small", 2, TRN_TX_N_REVERSE_CHIPPING_SMALL, TRN_TX_S_REVERSE_CHIPPING_SMALL, TRN_TX_M_REVERSE_CHIPPING_SMALL, {117, 5}, 18, NULL, 0, 1}, /* A07 */
+    {"reverse_chipping_big", 2, TRN_TX_N_REVERSE_CHIPPING_BIG, TRN_TX_S_REVERSE_CHIPPING_BIG, TRN_TX_M_REVERSE_CHIPPING_BIG, {133, 41}, 19, NULL, 0, 1}, /* A08 */
+    {"magnet_break_chipping", 2, TRN_TX_N_MAGNET_BREAK_CHIPPING, TRN_TX_S_MAGNET_BREAK_CHIPPING, TRN_TX_M_MAGNET_BREAK_CHIPPING, {107, 4}, 6, NULL, 0, 1}, /* A09 */
+    {"chipping_bounce", 2, TRN_TX_N_CHIPPING_BOUNCE, TRN_TX_S_CHIPPING_BOUNCE, TRN_TX_M_CHIPPING_BOUNCE, {117, 5}, 18, NULL, 0, 1}, /* A10 */
+    {"ring", 2, TRN_TX_N_RING, TRN_TX_S_RING, TRN_TX_M_RING, {107, 33}, 6, NULL, 0, 1}, /* A11 */
+    {"ring_power", 2, TRN_TX_N_RING_POWER, TRN_TX_S_RING_POWER, TRN_TX_M_RING_POWER, {107, 33}, 6, NULL, 0, 1}, /* A12 */
+    {"combined_chipping", 2, TRN_TX_N_COMBINED_CHIPPING, TRN_TX_S_COMBINED_CHIPPING, TRN_TX_M_COMBINED_CHIPPING, {107, 52}, 34, NULL, 0, 1}, /* A13 */
+    {"flanking_broly", 2, TRN_TX_N_FLANKING_BROLY, TRN_TX_S_FLANKING_BROLY, TRN_TX_M_FLANKING_BROLY, {133, 41}, 19, NULL, 0, 1}, /* A14 */
+    {"dodge_timing_minus1", 2, TRN_TX_N_DODGE_TIMING_MINUS1, TRN_TX_S_DODGE_TIMING_MINUS1, TRN_TX_M_DODGE_TIMING_MINUS1, {88, 107}, 6, "dodge_super", TRN_CUE_CIRCLE, 1}, /* A15 */
+    {"afterimage_bug_zc", 2, TRN_TX_N_AFTERIMAGE_BUG_ZC, TRN_TX_S_AFTERIMAGE_BUG_ZC, TRN_TX_M_AFTERIMAGE_BUG_ZC, {88, 107}, 6, NULL, 0, 1}, /* A16 */
+    {"afterimage_bug_l1", 2, TRN_TX_N_AFTERIMAGE_BUG_L1, TRN_TX_S_AFTERIMAGE_BUG_L1, TRN_TX_M_AFTERIMAGE_BUG_L1, {88, 107}, 6, NULL, 0, 1}, /* A17 */
 };
 #define TRN_TECHS ((s32)(sizeof(kTrnTech) / sizeof(kTrnTech[0])))
 
@@ -1088,7 +1089,16 @@ s32 PortTrn_Leave(void) {
     memset(items, 0, sizeof(items));
     bgm = gTrain->tbl.lessons[0].bgm; /* (the music of the first lesson's battle: the training's own) */
     Battle_ClearWork();
-    BattleSetup_SetRule(0, 6, bgm, 0, 1, tech->stage, 0); /* battle mode 6 (free practice), no time limit */
+    if (tech->recorder) {
+        /* (part entren15) a clip of the clip recorder (mode_trainer15.cmd: BT3_MATCH's versus fight, src/battle/view_b_c.c
+           Demo_PortSetupMatch) plays in the fight it was recorded in: screen 1, battle mode 0, music 8, announcer 4. In
+           free practice (mode 6) three of the owner's 40 clips do not repeat (measured: Supreme Kai's start places differ
+           at the first tick; two of Rocky Area's leave the clip later); with these values all 40 repeat every tick. The
+           training rules are the clip's own (Bt3Trainer_Rule), as when it was recorded. */
+        BattleSetup_SetRule(1, 0, 8, 0, 4, tech->stage, 0);
+    } else {
+        BattleSetup_SetRule(0, 6, bgm, 0, 1, tech->stage, 0); /* battle mode 6 (free practice), no time limit */
+    }
     BattleSetup_SetSide(0, 0, 0, 1, 1, 1, 0, NULL);       /* side 0: pad 0 */
     BattleSetup_SetSide(1, 2, 1, 1, 1, 1, 0, NULL);       /* side 1: the CPU */
     for (i = 0; i < 2; i++) {
