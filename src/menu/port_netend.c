@@ -1160,6 +1160,7 @@ static s32 ne_report_frame(s32 me);           /* (part reportes13) the report bo
 static void ne_report_box(void);              /* its box, in the menu's place */
 static void ne_report_line(s32 x0, s32 y1);   /* the line under the menu: START = report, or the last report's word */
 static void ne_points_line(s32 y0);           /* (part puntos15) Ranked: this fight's points, over the box */
+static void ne_zeni_lines(s32 y0, s32 boxW);  /* (part zeni15) Ranked: this fight's Zeni, over the points */
 
 /* src/menu/port_tbo.c PortTbo_SpecDraw (Gfx_EndFrame, over every screen): the menu box, while the menu is up. */
 void PortNetEnd_Draw(void) {
@@ -1270,6 +1271,7 @@ void PortNetEnd_Draw(void) {
            menu as always with the L1 / R1 hint under it */
         s32 w = (s32)sNeMenu.w, h = (s32)sNeMenu.h;
         ne_points_line((448 - h) >> 1); /* (part puntos15) */
+        ne_zeni_lines((448 - h) >> 1, w); /* (part zeni15) */
         if (ne_awards_shown(me)) {
             ne_awards_draw(me, (512 - w) >> 1, (448 - h) >> 1, w, h, sNeText[9]);
         } else {
@@ -1693,4 +1695,296 @@ static void ne_points_line(s32 y0) {
         x += BtlMenu_PortTextWidth(sPtText[k], s);
     }
     BtlMenu_PortDrawBox(0, 0, 0, 0, sPtLine, cnt);
+}
+
+/*
+ * (part zeni15; the owner 2026-12-05: "nos falta mostrar los zeni ganados, las monedas del juego y también obviamente mostrar
+ * los bonus por separado en pantalla"; ONLINE_DECISIONS.md: "Mostrar en la pantalla del final de la pelea cuanto se gano y
+ * cuanto se perdio por el tope") RANKED ONLY, over the points' line (so over the box, in both views: the menu and the
+ * awards), in the menu's font.
+ * (part zeni15b; the owner: "la disposición es algo rara" with many bonuses, and "estaría bien que los zeni se diferencien de
+ * alguna forma de los puntos de ranked, queda todo junto y es todo muy parecido") The Zeni go in A BOX OF THEIR OWN (the
+ * battle menu's own frame, smaller), over the points' line, with their amounts in the Zeni's gold (the points keep their
+ * green / red with no box):
+ *     +------------------------------------------------------+
+ *     | Zeni of this fight: +160            Your Zeni: 49810 |   <- the total and the balance (the cap's loss on a row of
+ *     |  Base        +100  Perfect win  +50  Counter Z  +10  |      its own, or between them when the room is short)
+ *     +------------------------------------------------------+   <- each concept that paid (or took), in aligned columns
+ *     Ranked points: +280   5280 pts                               (the names left, the amounts right), a little smaller
+ *                                                                  (part puntos15's line, unchanged)
+ * The box is always ZN_PANEL_W wide (the menu's box if narrower), centred, so that every case looks alike and it stays
+ * clear of the meter (the FPS counter, top left of the window, when it is on). The room is the band over the points' line
+ * (the menu's box starts at about y 88 of 448): inside the box the first layout that fits it is taken (3 columns; 4 or 5
+ * when 3 would be too tall: all 9 concepts in 2 rows; the cap's loss between the total and the balance when it fits
+ * there). The columns spread from under the total to under the balance. It never goes up past the screen's top.
+ * The numbers are the meeting point's "zeni" of THIS fight (gs/net_zeni.c, the backend's answer to its result; the number
+ * must be the menu's fight: a rematch shows its own): until it comes "Zeni of this fight: pending..."; a fight that gives no
+ * Zeni (annulled, no result, over the fights' cap, a dev account, a summary not valid; an older meeting point's "applied"
+ * false) "Zeni of this fight: this fight gives no Zeni". No breakdown in the message (an older meeting point, or one not
+ * understood): the total and the balance only. No balance in it (null: nothing moved): no balance shown. The concepts'
+ * names are the ones of the ranked rules' page 7 (online_rank.c). A concept this game does not know (a newer backend)
+ * goes into "Others", so the line still adds up. Amounts > 0 gold, < 0 red; the cap's loss red; the balance gold. HOST
+ * SIDE ONLY: drawn, never the game's state.
+ */
+#include "../../port/src/gs/net_zeni.h"
+#define ZN_SEG 24 /* the drawn pieces: per item a name and an amount; 3 items of the total + 9 concepts */
+#define ZN_GOLD 0xFFD040u  /* (the Zeni's gold: the card's) */
+#define ZN_RED 0xFF5A3Cu   /* (the points' red) */
+#define ZN_NAME 0xD0D0D0u
+#define ZN_GREY 0x989898u
+#define ZN_PANEL_W 384     /* the box's width: the menu's box is 449 at most; from x 64 to 448 when centred */
+#define ZN_FPS_RIGHT 64    /* the meter's box (the FPS counter, top left of the WINDOW) on this 512 x 448 screen, which is the */
+#define ZN_FPS_BOTTOM 42   /* 4:3 middle of a 16:9 window: up to x 61 and y 40 in a 1138 x 640 one (measured) */
+static u16 sZnText[ZN_SEG][AW_CH] NE_HOST;
+static BtlPortText sZnLine[ZN_SEG] NE_HOST;
+static s32 sZnW[ZN_SEG] NE_HOST; /* each piece's width at its scale */
+
+static s32 zn_piece(s32 k, const char *s, u32 rgb) {
+    if (k >= ZN_SEG) {
+        return k;
+    }
+    aw_put(sZnText[k], s);
+    sZnLine[k].text = sZnText[k];
+    sZnLine[k].r = (u8)(rgb >> 16), sZnLine[k].g = (u8)(rgb >> 8), sZnLine[k].b = (u8)rgb;
+    sZnLine[k].align = 0;
+    return k + 1;
+}
+
+static u32 zn_rgb(s32 v) {
+    return v > 0 ? ZN_GOLD : v < 0 ? ZN_RED : 0xFFFFFFu;
+}
+
+static void zn_put(s32 k, s32 x, s32 y, s32 align, f32 s) {
+    sZnLine[k].x = x;
+    sZnLine[k].y = y;
+    sZnLine[k].align = align;
+    sZnLine[k].scale = s;
+}
+
+static void zn_amount(char *buf, s32 v) {
+    if (v > 0) {
+        sprintf(buf, "+%d", v);
+    } else {
+        sprintf(buf, "%d", v);
+    }
+}
+
+/* The concepts (cell[k] = the name's piece, the amount's next) in at most c columns, row by row, as even as they can be
+   (*rows rows of *cols): each column as wide as its widest name + its widest amount; the grid's width. */
+static s32 zn_grid(s32 nc, const s32 *cell, s32 c, f32 s, s32 colGap, s32 *colW, s32 *cols, s32 *rows, s32 *gridW) {
+    s32 j, k;
+    for (k = 0; k < nc; k++) {
+        sZnW[cell[k]] = BtlMenu_PortTextWidth(sZnText[cell[k]], s);
+        sZnW[cell[k] + 1] = BtlMenu_PortTextWidth(sZnText[cell[k] + 1], s);
+    }
+    *rows = (nc + c - 1) / c;
+    *cols = (nc + *rows - 1) / *rows;
+    *gridW = 0;
+    for (j = 0; j < *cols; j++) {
+        s32 nw = 0, aw = 0;
+        for (k = j; k < nc; k += *cols) {
+            nw = sZnW[cell[k]] > nw ? sZnW[cell[k]] : nw;
+            aw = sZnW[cell[k] + 1] > aw ? sZnW[cell[k] + 1] : aw;
+        }
+        colW[j] = nw + (s32)(10 * s) + aw;
+        *gridW += colW[j] + (j > 0 ? colGap : 0);
+    }
+    return *gridW;
+}
+
+static void ne_zeni_lines(s32 y0, s32 boxW) {
+    static const char *const kName[PORT_ZENI_KEYS] = {"Base", "Perfect win", "Counter Z", "Dodges", "Revive", "Random", "2 vs 1", "No revive", "Others"};
+    static const f32 kGridScale[2] = {0.6f, 0.55f};
+    PortZeniView v;
+    char tr[96], buf[112];
+    s32 k, np = 0, g, nc = 0, cell[PORT_ZENI_KEYS];
+    s32 tot = -1, cap = -1, bal = -1;           /* the header's items: their first piece (name; the amount is the next) */
+    s32 totW = 0, capW = 0, balW = 0, hdrW, hdrRows, capAlone = 0;
+    s32 cols = 1, rows = 0, colW[5], gridW = 0, gi, pass;
+    s32 panelW, innerW, padX, gap, colGap, top, bottom, y, x0, x1, hStep, gStep, gridH;
+    f32 ms = gPauseMenuVersus.scale > 0.0f ? gPauseMenuVersus.scale : 1.0f, sh = ms * 0.66f, sg = ms * kGridScale[0];
+    if (Port_NetSessionRule(9) <= 0 && Port_NetSessionRule(7) <= 0) {
+        return; /* (not Ranked: no Zeni) */
+    }
+    memset(&v, 0, sizeof(v));
+    g = Port_Zeni_Last(&v);
+    /* the header: "Zeni of this fight: <amount or state>", the cap's loss, the balance */
+    tot = np;
+    sprintf(buf, "%s ", aw_tr("Zeni of this fight:", tr, sizeof tr));
+    np = zn_piece(np, buf, ZN_NAME);
+    if (g == 0 || v.n != sNE.played) {
+        np = zn_piece(np, aw_tr("pending...", tr, sizeof tr), ZN_GREY);
+    } else if (!v.applied || (v.bdKind == PORT_ZENI_BD_NULL && v.delta == 0)) {
+        np = zn_piece(np, aw_tr("this fight gives no Zeni", tr, sizeof tr), ZN_GREY);
+    } else {
+        zn_amount(buf, v.delta);
+        np = zn_piece(np, buf, zn_rgb(v.delta));
+        if (v.capLost > 0) {
+            cap = np;
+            sprintf(buf, "%s ", aw_tr("Lost to the cap:", tr, sizeof tr));
+            np = zn_piece(np, buf, ZN_NAME);
+            sprintf(buf, "%d", v.capLost);
+            np = zn_piece(np, buf, ZN_RED);
+        }
+        if (v.balance >= 0) {
+            bal = np;
+            sprintf(buf, "%s ", aw_tr("Your Zeni:", tr, sizeof tr));
+            np = zn_piece(np, buf, ZN_NAME);
+            sprintf(buf, "%d", v.balance);
+            np = zn_piece(np, buf, ZN_GOLD);
+        }
+    }
+    /* the concepts: the base, then each one that paid something (or took: No revive) */
+    if (g != 0 && v.n == sNE.played && v.applied && v.bdKind == PORT_ZENI_BD_OK) {
+        for (k = 0; k < PORT_ZENI_KEYS && np + 2 <= ZN_SEG; k++) {
+            if (!v.has[k] || (k != PORT_ZENI_BASE && v.amount[k] == 0)) {
+                continue;
+            }
+            cell[nc++] = np;
+            np = zn_piece(np, aw_tr(kName[k], tr, sizeof tr), ZN_NAME);
+            zn_amount(buf, v.amount[k]);
+            np = zn_piece(np, buf, zn_rgb(v.amount[k]));
+        }
+    }
+    padX = (s32)(22 * ms); /* (clear of the frame's corner pieces) */
+    gap = (s32)(18 * sh);
+    hStep = (s32)(23 * sh);
+    /* the header's widths (its scale) */
+    for (k = 0; k < (nc > 0 ? cell[0] : np); k++) {
+        sZnW[k] = BtlMenu_PortTextWidth(sZnText[k], sh);
+    }
+    totW = sZnW[tot] + sZnW[tot + 1];
+    capW = cap >= 0 ? sZnW[cap] + sZnW[cap + 1] : 0;
+    balW = bal >= 0 ? sZnW[bal] + sZnW[bal + 1] : 0;
+    /* the points' line is at y0 - 26 x (0.8 of the menu's scale) (ne_points_line): the box right over it, never past the
+       screen's top */
+    bottom = y0 - (s32)(26 * ms * 0.8f) - (s32)(4 * ms);
+    /* The box: as wide as ZN_PANEL_W (or the menu's box, if narrower), so that every case looks the same and it stays
+       clear of the window's top left corner. Inside it, the first layout that fits the room over the points' line, in
+       this order: that width, then up to the screen's (500); the grid's scale (0.6, then 0.55); its columns (3, or as
+       many concepts as there are; then 4 and 5, shorter; then fewer); the cap's loss on a row of its own, then between the
+       total and the balance (shorter, wider). Nothing fits: the shortest one tried. */
+    panelW = boxW < ZN_PANEL_W && boxW > 0 ? boxW : ZN_PANEL_W;
+    {
+        s32 best = -1, bestH = 0x7FFF, bestW = 0, done = 0, ki, cm, inner = panelW - 2 * padX, cand[6], nCand = 0, most = nc < 3 ? nc : 3;
+        if (nc == 0) {
+            cand[nCand++] = 1;
+        } else {
+            cand[nCand++] = most;
+            for (k = 4; k <= 5 && k <= nc; k++) {
+                cand[nCand++] = k;
+            }
+            for (k = most - 1; k >= 1; k--) {
+                cand[nCand++] = k;
+            }
+        }
+        for (pass = 0; pass < 2 && !done; pass++) {
+          s32 lim = pass ? 500 - 2 * padX : inner;
+          for (gi = 0; gi < 2 && !done; gi++) {
+            for (ki = 0; ki < nCand && !done; ki++) {
+                s32 ci = cand[ki];
+                for (cm = 1; cm >= 0 && !done; cm--) { /* cm 1: the cap on a row of its own; 0: between the total and the balance */
+                    s32 h, w, hw;
+                    if (cm == 1 && cap < 0) {
+                        continue;
+                    }
+                    colGap = (s32)(14 * ms * kGridScale[gi]);
+                    gridW = 0;
+                    rows = 0;
+                    if (nc > 0) {
+                        zn_grid(nc, cell, ci, ms * kGridScale[gi], colGap, colW, &cols, &rows, &gridW);
+                    }
+                    hw = cm ? (totW + (bal >= 0 ? gap + balW : 0) > capW ? totW + (bal >= 0 ? gap + balW : 0) : capW)
+                            : totW + (cap >= 0 ? gap + capW : 0) + (bal >= 0 ? gap + balW : 0);
+                    w = hw > gridW ? hw : gridW;
+                    h = (s32)(8 * ms) + (1 + cm) * hStep + (nc > 0 ? rows * (s32)(22 * ms * kGridScale[gi]) + (s32)(2 * ms) : 0) + (s32)(5 * ms);
+                    if (w <= lim && bottom - h >= 2) {
+                        done = 1;
+                    } else if (h > bestH || (h == bestH && w >= bestW)) {
+                        continue;
+                    }
+                    best = gi * 100 + ci * 2 + cm;
+                    bestH = h;
+                    bestW = w;
+                }
+            }
+          }
+        }
+        if (best < 0) {
+            best = 2;
+        }
+        gi = best / 100;
+        capAlone = cap >= 0 ? best % 2 : 0;
+        sg = ms * kGridScale[gi];
+        colGap = (s32)(14 * sg);
+        gStep = (s32)(22 * sg);
+        gridW = 0;
+        rows = 0;
+        if (nc > 0) {
+            zn_grid(nc, cell, (best % 100) / 2, sg, colGap, colW, &cols, &rows, &gridW);
+        }
+        hdrRows = 1 + capAlone;
+        hdrW = capAlone ? (totW + (bal >= 0 ? gap + balW : 0) > capW ? totW + (bal >= 0 ? gap + balW : 0) : capW)
+                        : totW + (cap >= 0 ? gap + capW : 0) + (bal >= 0 ? gap + balW : 0);
+        gridH = nc > 0 ? rows * gStep + (s32)(2 * ms) : 0; /* (a little air between the header and the grid) */
+        if ((hdrW > gridW ? hdrW : gridW) + 2 * padX > panelW) { /* (a wider layout was needed) */
+            panelW = (hdrW > gridW ? hdrW : gridW) + 2 * padX;
+            panelW = panelW > 500 ? 500 : panelW;
+        }
+        top = bottom - ((s32)(8 * ms) + hdrRows * hStep + gridH + (s32)(5 * ms));
+    }
+    innerW = panelW - 2 * padX;
+    x0 = (512 - panelW) >> 1;
+    /* (the meter, when it is on: the FPS counter's box at the window's top left) a box that reaches into its band moves
+       right just enough to leave it clear, as long as it still fits the screen */
+    if (top < ZN_FPS_BOTTOM && x0 < ZN_FPS_RIGHT) {
+        x0 = ZN_FPS_RIGHT + panelW <= 508 ? ZN_FPS_RIGHT : 508 - panelW;
+        x0 = x0 < 4 ? 4 : x0;
+    }
+    x1 = x0 + panelW;
+    if (top < 2) { /* (never past the screen's top: the box goes down onto the points' line's air instead) */
+        bottom += 2 - top;
+        top = 2;
+    }
+    y = top + (s32)(8 * ms);
+    /* the header: the total at the left, the balance at the right, the cap between them (or under the total) */
+    zn_put(tot, x0 + padX, y, 0, sh);
+    zn_put(tot + 1, x0 + padX + sZnW[tot], y, 0, sh);
+    if (bal >= 0) {
+        zn_put(bal, x1 - padX - sZnW[bal + 1], y, 2, sh);
+        zn_put(bal + 1, x1 - padX, y, 2, sh);
+    }
+    if (cap >= 0) {
+        s32 cx, cy = y;
+        if (capAlone) {
+            cy = y + hStep;
+            cx = x0 + padX;
+        } else { /* centred in the room between the total and the balance */
+            s32 l = x0 + padX + totW, r = bal >= 0 ? x1 - padX - balW : x1 - padX;
+            cx = l + ((r - l - capW) >> 1);
+        }
+        zn_put(cap, cx, cy, 0, sh);
+        zn_put(cap + 1, cx + sZnW[cap], cy, 0, sh);
+    }
+    /* the grid: each column's names left, its amounts right; the first column under the total, the last one's amounts
+       under the balance, the room left over shared between the columns */
+    if (nc > 0) {
+        s32 sum = 0, space, gy = y + hdrRows * hStep + (s32)(2 * ms), j, cx;
+        for (j = 0; j < cols; j++) {
+            sum += colW[j];
+        }
+        space = cols > 1 ? (innerW - sum) / (cols - 1) : 0;
+        space = space < colGap ? colGap : space;
+        for (k = 0; k < nc; k++) {
+            s32 r = k / cols, jj;
+            j = k % cols;
+            cx = x0 + padX;
+            for (jj = 0; jj < j; jj++) {
+                cx += colW[jj] + space;
+            }
+            zn_put(cell[k], cx, gy + r * gStep, 0, sg);
+            zn_put(cell[k] + 1, cx + colW[j], gy + r * gStep, 2, sg);
+        }
+    }
+    BtlMenu_PortDrawBox(x0, top, x1, bottom, sZnLine, np);
 }

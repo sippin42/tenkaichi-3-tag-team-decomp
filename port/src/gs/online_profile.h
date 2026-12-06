@@ -62,6 +62,8 @@ void Port_OnlineProfile_Step(void);
 void Port_OnlineProfile_Get(PortOnlineProfile *out);
 /* (part puntos15) How many /me answers were taken (one more each time the points may have changed). */
 int Port_OnlineProfile_Gen(void);
+/* (part zeni15b) How many wallet answers with a balance were taken (the same for the Zeni). */
+int Port_OnlineProfile_WalletGen(void);
 /* Forgets everything (signed out) and drops the calls under way. */
 void Port_OnlineProfile_Forget(void);
 /* (part R6b) The group partner's favourite character, for his model on the first page: the backend's PUBLIC profile by

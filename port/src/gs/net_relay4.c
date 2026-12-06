@@ -1552,6 +1552,13 @@ static void on_message(const char *s, int n) {
         fprintf(stderr, "bt3: relay4: Zeni of fight %d: %s, %+d (%d lost to the cap), balance %d\n", R.zeniN, R.zeniApplied ? "applied" : "not applied",
                 R.zeniDelta, R.zeniCapLost, R.zeniBalance);
         r_unlock();
+        {   /* (part zeni15) with its breakdown, for the end menu (gs/net_zeni.c: checked there) */
+            extern void Port_Zeni_Took(int n, int applied, int delta, int capLost, int balance, int bdKind, const char *bd, int bdLen);
+            int bd = j_get(s, t, 0, "breakdown"), kind = bd < 0 ? 0 : t[bd].type == J_OBJ ? 2 : t[bd].type == J_LIT && s[t[bd].start] == 'n' ? 1 : 3;
+            Port_Zeni_Took((int)j_int(s, t, j_get(s, t, 0, "n"), 0), j_bool(s, t, j_get(s, t, 0, "applied")), (int)j_int(s, t, j_get(s, t, 0, "delta"), 0),
+                           (int)j_int(s, t, j_get(s, t, 0, "capLost"), 0), (int)j_int(s, t, j_get(s, t, 0, "balanceAfter"), -1), kind,
+                           kind == 2 ? s + t[bd].start : NULL, kind == 2 ? t[bd].end - t[bd].start : 0);
+        }
         return;
     }
     r_lock();

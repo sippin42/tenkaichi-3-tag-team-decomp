@@ -14,6 +14,10 @@ static int sMeGen; /* (part puntos15) the /me answers taken (Port_OnlineProfile_
 int Port_OnlineProfile_Gen(void) {
     return sMeGen;
 }
+static int sWalletGen; /* (part zeni15b) the wallet answers with a balance taken */
+int Port_OnlineProfile_WalletGen(void) {
+    return sWalletGen;
+}
 
 static int mate_nick_ok(const char *n); /* (part menus12: below) */
 static void forget_calls(void) {
@@ -126,6 +130,7 @@ void Port_OnlineProfile_Step(void) {
                 if (Json_Int(&d, Json_Get(&d, 0, "balance"), &v) && v >= 0 && v < 1000000000) {
                     sProf.zeni = (int)v;
                     sProf.hasZeni = 1;
+                    sWalletGen++; /* (part zeni15b) */
                     fprintf(stderr, "bt3: online menu: wallet: %d Zeni\n", sProf.zeni);
                 }
                 Json_Free(&d);

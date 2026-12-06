@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 882,
+  "labels_count": 892,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4416,6 +4416,56 @@
       "original": "this fight does not count",
       "text": "esta pelea no cuenta",
       "note": "part puntos15: the end menu of a Ranked fight, the line over the box (this fight's points)"
+    },
+    "tbo/af9660be": {
+      "original": "Zeni of this fight:",
+      "text": "Zeni de la pelea:",
+      "note": "part zeni15: the end menu of a Ranked fight, the Zeni over the points' line (this fight's Zeni, the cap, the balance)"
+    },
+    "tbo/4b56daef": {
+      "original": "Lost to the cap:",
+      "text": "Perdidos por el tope:",
+      "note": "part zeni15: the end menu of a Ranked fight, the Zeni over the points' line (this fight's Zeni, the cap, the balance)"
+    },
+    "tbo/f9342848": {
+      "original": "Your Zeni:",
+      "text": "Tus Zeni:",
+      "note": "part zeni15: the end menu of a Ranked fight, the Zeni over the points' line (this fight's Zeni, the cap, the balance)"
+    },
+    "tbo/368dde74": {
+      "original": "this fight gives no Zeni",
+      "text": "esta pelea no da Zeni",
+      "note": "part zeni15: the end menu of a Ranked fight, the Zeni over the points' line (this fight's Zeni, the cap, the balance)"
+    },
+    "tbo/942cae6c": {
+      "original": "Perfect win",
+      "text": "Victoria perfecta",
+      "note": "part zeni15: the end menu of a Ranked fight, a Zeni bonus's name before its amount (as in the ranked rules' page 7)"
+    },
+    "tbo/64bbeeb9": {
+      "original": "Counter Z",
+      "text": "Contra Z",
+      "note": "part zeni15: the end menu of a Ranked fight, a Zeni bonus's name before its amount (as in the ranked rules' page 7)"
+    },
+    "tbo/ef22e6b9": {
+      "original": "Dodges",
+      "text": "Esquivas",
+      "note": "part zeni15: the end menu of a Ranked fight, a Zeni bonus's name before its amount (as in the ranked rules' page 7)"
+    },
+    "tbo/208234fb": {
+      "original": "2 vs 1",
+      "text": "2 contra 1",
+      "note": "part zeni15: the end menu of a Ranked fight, a Zeni bonus's name before its amount (as in the ranked rules' page 7)"
+    },
+    "tbo/23035e0b": {
+      "original": "No revive",
+      "text": "No revivir",
+      "note": "part zeni15: the end menu of a Ranked fight, a Zeni bonus's name before its amount (as in the ranked rules' page 7)"
+    },
+    "tbo/69bad712": {
+      "original": "Others",
+      "text": "Otros",
+      "note": "part zeni15: the end menu of a Ranked fight, the Zeni of bonuses this game does not know yet, added up"
     }
   }
 }
