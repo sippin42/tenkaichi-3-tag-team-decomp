@@ -27,6 +27,8 @@ enum {
     BT3T_DEFLECT,    /* deflect       +0x1074 */
     BT3T_THROW,      /* throw_break   +0x1078 */
     BT3T_RUSH,       /* rush_dodge    +0x107C */
+    BT3T_STEP,       /* step (part entren15): X's step that makes a blow miss; no window field: judged by its outcome
+                        (Bt3Trainer_Tick, below) around the clip's own press */
     BT3T_COUNT
 };
 
@@ -126,6 +128,9 @@ int Bt3Trainer_RecStatus(char *out, int size); /* (part trainer15) the recording
 int Bt3Trainer_Student(void);           /* (part 235) the clip's student fighter (0 / 1) */
 int Bt3Trainer_RecDrivesStudent(void);  /* (part 235) while recording: the pad drives the student in this pass */
 int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo);
+/* (part entren15) the menu technique's cue buttons (BTLB_*; 0 = the first new press of the loop, as before): every new
+   press of those buttons by the student in the loop is cued in its turn. Set before the fight (port_trainmenu.c). */
+void Bt3Trainer_MenuCue(unsigned int mask);
 void PortTrainer_PadGate(int socket, unsigned char *data);
 
 #ifdef __cplusplus

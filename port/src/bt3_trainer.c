@@ -90,7 +90,7 @@ static const struct {
     {TX_LATE, "late", "LATE %d"},
     {TX_LOCKOUT, "lockout", "LOCKOUT %d"},
     {TX_FREEZE, "freeze", "FREEZE"},
-    {TX_UNKNOWN, "unknown", "trainer: unknown technique '%s' (counter_z, vanish_melee, dodge_super, throw_break, rush_dodge, deflect)"},
+    {TX_UNKNOWN, "unknown", "trainer: unknown technique '%s' (counter_z, vanish_melee, dodge_super, throw_break, rush_dodge, deflect, step)"},
     {TX_NEWMECH, "newmech", "trainer: note: New mechanics are on in this fight: %s's window is theirs, not the original game's (the training keeps them off)"},
     {TX_NOT1V1, "not1v1", "trainer: note: not a 1 vs 1 fight: nothing is validated"},
     {TX_NODEFLECT, "nodeflect", "trainer: note: fighter 0's character cannot open the perfect deflect window (its parameter flags2 lack 0x20)"},
@@ -110,6 +110,7 @@ static const struct {
     {"deflect", 0x1074, -15, 5},
     {"throw_break", 0x1078, -30, 5},
     {"rush_dodge", 0x107C, -30, 0},   /* (0: 2, 4 with flag 0x138) */
+    {"step", 0, 0, 0},                /* (part entren15: no window field; Bt3Trainer_Tick judges it: step_judge) */
 };
 
 typedef struct {
@@ -290,7 +291,7 @@ static int nominal(void *chr, int vanishLen) {
 
 void Bt3Trainer_Windows(void *chr, int circle, int vanishLen) {
     int v, press, opened;
-    if (sOn == 0 || !on() || fid(chr) != trainee()) {
+    if (sOn == 0 || !on() || fid(chr) != trainee() || sTech == BT3T_STEP) { /* (part entren15: the step has no window) */
         return;
     }
     v = field(chr);
@@ -371,11 +372,16 @@ void Bt3Trainer_Contact(int tech, void *atk, void *def, int ok, int shrink) {
 
 static void fix_apply(void *chr); /* (part trainer15, below) */
 static int sFixOn;
+static void step_judge(void *chr); /* (part entren15, below) */
 void Bt3Trainer_Tick(void *chr) {
     if (sFixOn) {
         fix_apply(chr); /* (part trainer15) the clip's fixed gauges; nothing without them */
     }
     if (sOn == 0 || !on()) {
+        return;
+    }
+    if (sTech == BT3T_STEP) {
+        step_judge(chr); /* (part entren15) the step: judged by its outcome, in the practice only */
         return;
     }
     if (BtlChar_IsFrozen(BtlChar_Get(trainee()))) {
@@ -463,6 +469,11 @@ int PortTrainer_Text(char *out, int size) {
  * ================================================================================================================== */
 #include <stdlib.h>
 #include <stdint.h>
+#define MINIZ_NO_ARCHIVE_WRITING_APIS /* (part entren15: the packed built-in clips; miniz is compiled in gs/net_update.c) */
+#define MINIZ_NO_STDIO
+#define MINIZ_NO_TIME
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#include "../third_party/miniz/miniz.h"
 #include <time.h> /* (part 232: the recording mode names its clips by date) */
 
 typedef struct {
@@ -613,7 +624,9 @@ static int sEditRebase;        /* 2 = cleaned: the next cycle takes the new chec
 static unsigned sEditMask = 0xFFFFFFFFu, sEditDirs; /* the viewer's buttons (and its directions), from the page */
 static void edit_save(void);
 #endif
-typedef struct { const char *id; const unsigned char *data; unsigned size; } Bt3TrainerClip; /* (bt3_trainer_clips.c) */
+/* (bt3_trainer_clips.c) part entren15: `raw` = the clip's size when `data` is its zlib stream (port/tools/trainer_clips.py
+   packs every clip: the owner's 40 take 5.8 MB as they are, 1.3 MB packed), 0 = stored as it is */
+typedef struct { const char *id; const unsigned char *data; unsigned size, raw; } Bt3TrainerClip;
 extern const Bt3TrainerClip gBt3TrainerClips[];
 extern const int gBt3TrainerClipCount;
 static int sBoxParsed, sBoxOk, sBox[4], sBoxDrawing; /* (part 219 B0: the box; part 220: read by the pace too) */
@@ -2081,6 +2094,35 @@ int Bt3Trainer_Input(int f, unsigned int *buttons, unsigned char *stick) {
     if (!s->isTick || s->tick < 0 || f < 0 || f >= CLIP_FIGHTERS) {
         return 0;
     }
+    {   /* (part entren15, testing) BT3_TRAINER_TRYCLIP=<n>: in the practice the trainee plays the clip's own record n ticks
+           late (n < 0: early), as a player pressing like the demo, so the practice's cue, verdicts and "Success!" can be
+           checked without a person at the pad. Unset (always for a player): the trainee is the pad, as before. */
+        static int tryClip = -1, tryOff;
+        if (tryClip < 0) {
+            tryClip = getenv("BT3_TRAINER_TRYCLIP") != NULL;
+            tryOff = tryClip ? atoi(getenv("BT3_TRAINER_TRYCLIP")) : 0;
+        }
+        if (sMode == SC_TRY && f == 0 && s->tick >= sH.loopStart && tryClip) {
+            int tt = s->tick - tryOff;
+            phase = s->sampled[f]++;
+            if (tt < sH.loopStart || tt >= sH.ticks) {
+                *buttons = 0;
+                stick[0] = stick[1] = 0x7F;
+                return 1;
+            }
+            x = tick_at(tt) + CLIP_TICKHEAD + f * CLIP_REC;
+            if (phase == 0 || !(x[6] & 8)) {
+                *buttons = rd32(x);
+                stick[0] = x[4];
+                stick[1] = x[5];
+            } else {
+                *buttons = rd32(x + 8);
+                stick[0] = x[12];
+                stick[1] = x[13];
+            }
+            return 1;
+        }
+    }
     if (sMode == SC_TRY && f == 0 && s->tick >= sH.loopStart) {
         return 0; /* (the trainee: the pad) */
     }
@@ -2454,7 +2496,20 @@ int Bt3Trainer_MenuScenario(const char *id) {
         return 0;
     }
     snprintf(sPath, sizeof sPath, "(built in) %s", id);
-    if (!clip_parse(sPath, gBt3TrainerClips[i].data, (long)gBt3TrainerClips[i].size)) {
+    if (gBt3TrainerClips[i].raw != 0) { /* (part entren15) a packed clip: unpacked here, once per fight */
+        size_t got = 0;
+        void *raw = tinfl_decompress_mem_to_heap(gBt3TrainerClips[i].data, gBt3TrainerClips[i].size, &got, TINFL_FLAG_PARSE_ZLIB_HEADER);
+        int ok = raw != NULL && got == gBt3TrainerClips[i].raw && clip_parse(sPath, (const unsigned char *)raw, (long)got);
+        if (raw == NULL || got != gBt3TrainerClips[i].raw) {
+            snprintf(text, sizeof text, "the menu's technique %s: its built-in clip could not be unpacked (%u of %u bytes)", id,
+                     (unsigned)got, gBt3TrainerClips[i].raw);
+            sc_say(text);
+        }
+        mz_free(raw);
+        if (!ok) {
+            return 0;
+        }
+    } else if (!clip_parse(sPath, gBt3TrainerClips[i].data, (long)gBt3TrainerClips[i].size)) {
         return 0;
     }
     sMode = SC_WATCH;
@@ -2551,12 +2606,14 @@ void PortTrainer_PadGate(int socket, unsigned char *data) {
         } else if (sMode == SC_WATCH && (edge & RAW_SQUARE) && sSnapTaken) {
             sPageOnlyYou = !sPageOnlyYou; /* (part 247) the viewer: only the student's buttons / both */
             PortSe_PlayUi(1);
+            sc_say(sPageOnlyYou ? "page: Square: the viewer shows only the student's buttons" : "page: Square: the viewer shows both fighters' buttons"); /* (part entren15: in the log) */
         } else if (sMode == SC_WATCH && (edge & RAW_CIRCLE) && sSnapTaken) {
             /* (part 248, the user: "poner mas lento el clip en el menu ... solo en la repeticion en el menu con el monitor en
                pequeno") the page's Circle: the replay in the box at 100 -> 50 -> 25 -> 100 % (WATCH only: the practice and
                every other fight keep the normal pace; the blanks' pace only, PortTrainer_SpeedPercent) */
             Bt3Trainer_SetSlow(sSlow > 50 ? 50 : sSlow > 25 ? 25 : 100);
             PortSe_PlayUi(1);
+            sc_say(sSlow == 50 ? "page: Circle: replay speed 50 %" : sSlow == 25 ? "page: Circle: replay speed 25 %" : "page: Circle: replay speed 100 %"); /* (part entren15: in the log) */
         }
         /* (part 223, the user: "no volvamos con triángulo directamente": in TRY Triangle is the fight's again; the
            pause's two entries lead out, Bt3Trainer_TryPause) */
@@ -2683,11 +2740,56 @@ int Bt3Trainer_TryVerdict(int *kind, int *age) {
 /* (request 6) The cue of a timed technique: the clip's own press of fighter 0 in the loop (the first new press after
    the loop's start, the demo's button(s)). Returns 1 with its buttons (BTLB_*) and how many ticks from now it comes
    (negative once past), from the clip only (read only). */
+/* (part entren15) The menu technique's cue buttons (Bt3Trainer_MenuCue; 0 = the first new press, as before) and the
+   clip ticks of the student's new presses of them in the loop (the clip's own moments: the owner's request "el propio
+   clip muestra el momento donde se debe mostrar el input"). Drawing and the step's judging read them; not game state. */
+static unsigned int sCueMask;
+#define CUE_MAX 32
+#define CUE_LIT 4 /* (port_trainpage.c TP_CUE_LIT: a press stays the one cued, lit, for this many ticks) */
+void Bt3Trainer_MenuCue(unsigned int mask) {
+    sCueMask = mask;
+}
+static int cue_ticks(int *out, int max) {
+    int k, n = 0;
+    unsigned int prev = 0, b = 0;
+    for (k = sH.loopStart; k < sH.ticks && n < max; k++) {
+        if (!Bt3Trainer_ClipInputAt(trainee(), k, &b)) {
+            break;
+        }
+        b &= sCueMask;
+        if ((b & ~prev) != 0 && k > sH.loopStart) {
+            out[n++] = k;
+        }
+        prev = b;
+    }
+    return n;
+}
+
 int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo) {
     int t = gBt3TrainerState.tick, k;
     unsigned int prev = 0, b = 0;
-    if (!Bt3Trainer_TryPause() || t < 0 || sH.tech < 0) {
+    if (!Bt3Trainer_TryPause() || t < 0 || (sH.tech < 0 && sOn != 1)) { /* (part entren15: or the menu's validator) */
         return 0;
+    }
+    if (sCueMask != 0) { /* (part entren15) each new press of the cue buttons in its turn: the one pressed in the last
+                            CUE_LIT ticks (the latest), else the next one */
+        int c[CUE_MAX], n = cue_ticks(c, CUE_MAX), i, pick = -1;
+        for (i = 0; i < n; i++) {
+            if (t - c[i] >= 0 && t - c[i] < CUE_LIT) {
+                pick = i;
+            }
+        }
+        for (i = 0; pick < 0 && i < n; i++) {
+            if (c[i] > t) {
+                pick = i;
+            }
+        }
+        if (pick < 0 || !Bt3Trainer_ClipInputAt(trainee(), c[pick], &b)) {
+            return 0;
+        }
+        *buttons = b & sCueMask;
+        *ticksTo = c[pick] - t;
+        return 1;
     }
     for (k = sH.loopStart; k < sH.ticks; k++) {
         if (!Bt3Trainer_ClipInputAt(0, k, &b)) {
@@ -2701,6 +2803,62 @@ int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo) {
         prev = b;
     }
     return 0;
+}
+
+/* (part entren15) The step ("step", Basic 14 / 15 of the owner's mechanics): the game opens no window for it (X near
+   the rival is a step, actions 0x1B..0x1F, and a blow that reaches a stepping fighter misses), so the practice judges
+   it by its outcome around the clip's own press of X (the cue, cue_ticks): from STEP_BEFORE ticks before that tick to
+   STEP_AFTER after it the student must not lose health (a blow that lands) and must have pressed X: OK at the end of
+   that stretch; a blow that lands after a press made before the clip's tick = EARLY, after one made at or after it
+   (or within LATE_TICKS after the blow) = LATE; no press and no blow = no attempt. Read only, as the other validators:
+   the student's health (BtlMember_PortTotalHealth) and its new presses; nothing written; skipped while frames are run
+   again. The tick numbers in the verdict line are the fight's frames, as the others'. */
+#define STEP_BEFORE 20
+#define STEP_AFTER 30
+#define STEP_PRESS_FROM 40 /* (a press this long before the clip's tick is still this attempt's) */
+extern int BtlMember_PortTotalHealth(void *chr);
+static void step_judge(void *chr) {
+    static int cycle = -1, lastTick = -1, prevHp, pressT, pressF, hitT, hitF, done;
+    int c[CUE_MAX], t = gBt3TrainerState.tick, hp, cue;
+    if (sMode != SC_TRY || !sSnapTaken || gPortResim || fid(chr) != trainee() || sCueMask == 0 || t < sH.loopStart) {
+        return;
+    }
+    if (cycle != sCycle) {
+        cycle = sCycle;
+        lastTick = -1;
+        prevHp = -1;
+        pressT = hitT = -1;
+        done = 0;
+    }
+    if (t == lastTick || done || cue_ticks(c, 1) < 1) {
+        return;
+    }
+    lastTick = t;
+    cue = c[0];
+    hp = BtlMember_PortTotalHealth(chr);
+    if (BtlInput_IsPressed(chr, sCueMask) && t >= cue - STEP_PRESS_FROM) {
+        pressT = t;
+        pressF = BtlChar_GetFrame();
+        if (hitT >= 0 && pressT - hitT <= LATE_TICKS) { /* (pressed only after the blow landed) */
+            verdict(TX_LATE, pressT - hitT, pressF, hitF, 0);
+            done = 1;
+            return;
+        }
+    }
+    if (prevHp >= 0 && hp < prevHp && t >= cue - STEP_BEFORE && t <= cue + STEP_AFTER && hitT < 0) {
+        hitT = t;
+        hitF = BtlChar_GetFrame();
+        if (pressT >= 0) {
+            verdict(pressT < cue ? TX_EARLY : TX_LATE, pressT < cue ? cue - pressT : pressT - cue + 1, pressF, hitF, 0);
+            done = 1;
+            return;
+        }
+    }
+    prevHp = hp;
+    if (t == cue + STEP_AFTER && hitT < 0 && pressT >= 0) {
+        verdict(TX_OK, 0, pressF, BtlChar_GetFrame(), 0);
+        done = 1;
+    }
 }
 
 /* (gs/ui.cpp, any thread) 1 when a trainer line may be up: a scenario / recording runs, or the validator gave a line */
