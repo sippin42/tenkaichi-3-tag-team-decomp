@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 3,
   "translation_version": 1,
-  "labels_count": 861,
+  "labels_count": 879,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4311,6 +4311,96 @@
       "original": "The install could not be started.",
       "text": "No se pudo empezar la instalación.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
+    },
+    "tbo/793b9194": {
+      "original": "Weekly draw",
+      "text": "Sorteo semanal",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/523d6bdc": {
+      "original": "No.",
+      "text": "Nro.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/2368b061": {
+      "original": "You got your number for the weekly draw:",
+      "text": "Ya tenés tu número para el sorteo semanal:",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/c68974b4": {
+      "original": "WEEKLY DRAW",
+      "text": "SORTEO SEMANAL",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/c3f8ae4a": {
+      "original": "Every week the prizes the owner chooses from the shop (skins and accessories) are drawn among the players with a draw number.",
+      "text": "Cada semana se sortean premios de la tienda (skins y accesorios) entre los jugadores que tienen número de sorteo.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/1758d4c9": {
+      "original": "How to get your number: win a Ranked fight that lasts at least 1 minute, without surrendering or leaving. You need at least 5 Ranked wins in the season (the one that gives you the number counts).",
+      "text": "Cómo conseguir tu número: ganá una pelea Ranked que dure al menos 1 minuto, sin rendirte ni desconectarte. Necesitás haber ganado al menos 5 Ranked en la temporada (la que te da el número cuenta).",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/df811256": {
+      "original": "One number per draw: winning more fights does not give you more numbers.",
+      "text": "Un solo número por sorteo: ganar más peleas no te da más números.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/fb5b287e": {
+      "original": "The draw is on Sunday at 20:00 (Argentina time). Then every number is deleted: your first Ranked win after the draw gives you a new number for the next one.",
+      "text": "El sorteo es el domingo a las 20:00 (hora de Argentina). Al resolverse se borran todos los números: tu primera Ranked ganada después del sorteo te da un número nuevo para el siguiente.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/b563fd9f": {
+      "original": "The prizes go straight to the winner's inventory (a prize he already has is paid in Zeni) and the winner is published in BTLeague's News. The 5 wins start again with each season.",
+      "text": "Los premios van directo al inventario del ganador (si ya tiene uno, se le paga en Zeni) y el ganador se publica en las Novedades de BTLeague. Las 5 victorias se cuentan de nuevo en cada temporada.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/16f9690b": {
+      "original": "YOUR NUMBER",
+      "text": "TU NÚMERO",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/4a36a6f7": {
+      "original": "Your number this week:",
+      "text": "Tu número de esta semana:",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/e7dcb6f4": {
+      "original": "Valid Ranked wins this season:",
+      "text": "Victorias Ranked válidas de la temporada:",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/db55aa95": {
+      "original": "When you reach them, your next Ranked win gives you your number.",
+      "text": "Cuando las tengas, tu próxima Ranked ganada te da tu número.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/7d95c009": {
+      "original": "You have no number this week yet: win a Ranked fight to get one.",
+      "text": "Todavía no tenés número esta semana: ganá una Ranked para conseguirlo.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/0fadf9b1": {
+      "original": "Next draw in:",
+      "text": "Próximo sorteo en:",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/646e3f71": {
+      "original": "How the weekly draw works. {LR} page. {T} back.",
+      "text": "Cómo funciona el sorteo semanal. {LR} página. {T} volver.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/91655c07": {
+      "original": "You won the weekly draw!",
+      "text": "¡Ganaste el sorteo semanal!",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
+    },
+    "tbo/d490374f": {
+      "original": "Fights that do not count: Quick Match and Lobby, fights shorter than 1 minute, fights where a copy of the game did not agree with the others, and fights the online service flagged as suspicious.",
+      "text": "No cuentan: Partida rápida y Sala, las peleas de menos de 1 minuto, las peleas en las que una copia del juego no coincidió con las otras y las que el servicio online marcó como sospechosas.",
+      "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
     }
   }
 }

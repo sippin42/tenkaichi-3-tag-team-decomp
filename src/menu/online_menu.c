@@ -46,6 +46,7 @@
 #include "../../port/src/gs/online_profile.h"
 #include "../../port/src/gs/net_hub.h"
 #include "../../port/src/gs/online_friends.h" /* (part friends) */
+#include "../../port/src/gs/online_raffle.h" /* (part sorteo15) */
 #include "menu/port_shop.h" /* (parts G1-G3) Shop, Inventory, Customize: src/menu/port_shop.c */
 #define PORT_SHOP_GAME_SIDE
 #include "../../port/src/gs/net_shop.h"
@@ -96,6 +97,7 @@ enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and 
        OM_STORE, /* (parts G1-G3: port_shop.c's pages; integration 10: last, so the test driver's page numbers uN of R4 stay) */
        OM_FRIENDS, /* (part friends: online_friends.c; after the others, their numbers stay) */
        OM_RANKING, OM_RULES, /* (part menus12: online_rank.c; after the others, their numbers stay) */
+       OM_RAFFLE, /* (part sorteo15: the weekly draw's help, online_raffle.c; last, the numbers before it stay) */
        OM_PAGES };
 /* (part menus12) Ranked > Ranking, Ranked > Rules and the first page's Top 10: src/menu/online_rank.c */
 static void OmRk_EnterRanking(void);
@@ -123,6 +125,18 @@ static void OmFr_PickInput(Pad *pad);
 extern char *strstr(const char *s, const char *find);
 static s32 sOmKeyFor PORT_HOST;       /* the keyboard is for: 0 Invite (part R6), 1 Add friend (part friends) */
 static s32 sOmToastFriends PORT_HOST; /* the toast is about friends (its title "Friends", not "Group") */
+static s32 sOmToastRaffle PORT_HOST;  /* (part sorteo15) the toast is the weekly draw's (its title "Weekly draw") */
+/* (part sorteo15) the weekly draw: src/menu/online_raffle.c, included below (before Profile) */
+static void OmRf_Frame(void);
+static void OmRf_DrawTop(const PortLoginStatus *st);
+static s32 OmRf_HubInput(Pad *pad, const PortLoginStatus *st);
+static void OmRf_Draw(void);
+static void OmRf_Input(Pad *pad);
+static void OmRf_Help(char *out);
+static s32 OmRf_NoticeOn(void);
+static void OmRf_NoticeDraw(void);
+static s32 OmRf_NoticeInput(Pad *pad);
+static s32 OmRf_ScriptDone(s32 n);
 /* (part R4) Quick Match and Ranked connected to the matchmaker: src/menu/online_mm.c, included below (after the model) */
 static void OmMm_Title(char *out);
 static void OmMm_Help(char *out);
@@ -424,7 +438,7 @@ static void Om_FullPanel(f32 p) {
 }
 
 /* ------------------------------------------------------------- lines in the game's font with its button icons
-   In the text: {X} cross, {T} triangle, {S} square, {O} circle, {L1} {R1} {L2} the shoulders, {LR} left / right, {UD}
+   In the text: {X} cross, {T} triangle, {S} square, {O} circle, {L1} {R1} {L2} {R2} the shoulders, {LR} left / right, {UD}
    up / down become the printer's <PAD=...> tags; '|' starts a new line. A translation's accents (2-byte UTF-8) become
    the font's 16-bit letters. One proportion for the icons of every line (the mock's part 290m): 0.7 x scale / 0.62. */
 static u16 sOmFs[220] PORT_HOST;
@@ -499,6 +513,8 @@ static s32 Om_FsBuild(const char *s, s32 from, s32 to) {
                 n = Om_FsTag(n, 0xFF32, 0xFF11);
             } else if (c0 == 'L' && c1 == '2') {
                 n = Om_FsTag(n, 0xFF2C, 0xFF12);
+            } else if (c0 == 'R' && c1 == '2') { /* (part sorteo15) R2: the weekly draw's help */
+                n = Om_FsTag(n, 0xFF32, 0xFF12);
             } else if (c0 == 'L' && c1 == 'R') {
                 n = Om_FsTag(n, 0x2190, 0);
                 n = Om_FsTag(n, 0x2192, 0);
@@ -1066,6 +1082,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, kOmItem[4], 40);
     } else if (sOmPage == OM_RANKING || sOmPage == OM_RULES) { /* (part menus12) */
         Ps_CopyRaw(out, sOmPage == OM_RANKING ? "Ranking" : "Rules", 40);
+    } else if (sOmPage == OM_RAFFLE) { /* (part sorteo15) */
+        Ps_CopyRaw(out, "Weekly draw", 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
     } else if (sOmPage == OM_STORE) { /* (parts G1-G3; before R4's range below) */
@@ -1148,6 +1166,9 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
     case OM_RANKING: /* (part menus12) */
     case OM_RULES:
         OmRk_Help(out);
+        return;
+    case OM_RAFFLE: /* (part sorteo15) */
+        OmRf_Help(out);
         return;
     case OM_KEYS:
         if (sOmKeyFor == 2) { /* (part menus12) */
@@ -1303,6 +1324,7 @@ static void Om_NickLine(char *out, s32 max, const char *before, const char *nick
 }
 static void Om_ToastSet(const char *before, const char *nick, const char *after) {
     sOmToastFriends = 0; /* (part friends: the caller sets it after, for a friends' toast) */
+    sOmToastRaffle = 0;  /* (part sorteo15: the same for the weekly draw's) */
     Om_NickLine(sOmToast, 160, before, nick, after);
     sOmToastT = 300;
     Port_OnlineProfile_TestSay("notice (no buttons) shown", Ps_Len(sOmToast));
@@ -1426,9 +1448,11 @@ static void Om_DrawNotice(const PortHubParty *p, const PortHubView *hv) {
         OmLb_OfferDraw();
     } else if (OmFr_NoticeOn()) { /* (part friends) a friend request: START accepts, Circle declines */
         OmFr_NoticeDraw();
+    } else if (OmRf_NoticeOn()) { /* (part sorteo15) the last draw's notice: START hides it (seen) */
+        OmRf_NoticeDraw();
     } else if (sOmToastT > 0) {
         Om_NoteBox(&x0, &x1);
-        Ps_CopyRaw(t, sOmToastFriends ? "Friends" : "Group", 200);
+        Ps_CopyRaw(t, sOmToastRaffle ? "Weekly draw" : sOmToastFriends ? "Friends" : "Group", 200);
         Om_Row(x0 + 12.0f, OM_NOTE_Y0 + 14.0f, t, 0.62f, x1 - x0 - 24.0f, 1);
         Om_FsBox(sOmToast, x0 + 12.0f, OM_NOTE_Y0 + 26.0f, x1 - 12.0f, 0.52f, 14.0f, 0);
     } else if (hv->state == PORT_HUB_FAILED && strcmp(hv->failWord, "version_too_old") == 0) {
@@ -1552,7 +1576,7 @@ static s32 Om_UpdInput(Pad *pad) {
 /* START / Circle on the notice, on every page (taken out of the page's buttons). Not under a pop-up window. */
 static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
     u32 pr = pad->gamePressed;
-    if (p->inN == 0 && !OmLb_OfferInput(NULL) && !OmFr_NoticeOn() && Om_UpdInput(pad)) { /* (part rachajuego13) */
+    if (p->inN == 0 && !OmLb_OfferInput(NULL) && !OmFr_NoticeOn() && !OmRf_NoticeOn() && Om_UpdInput(pad)) { /* (part rachajuego13) */
         return;
     }
     if (p->inN == 0 && OmLb_OfferInput(pad)) { /* (part lobbyfull) the partner's lobby: START joins, Circle drops it */
@@ -1560,6 +1584,9 @@ static void Om_NoticeInput(Pad *pad, const PortHubParty *p) {
     }
     if (p->inN == 0 && !OmLb_OfferInput(NULL) && OmFr_NoticeOn()) { /* (part friends) */
         OmFr_NoticeInput(pad);
+        return;
+    }
+    if (p->inN == 0 && !OmLb_OfferInput(NULL) && OmRf_NoticeInput(pad)) { /* (part sorteo15) the weekly draw's notice */
         return;
     }
     if (p->inN == 0 || p->in[0].replied || !(pr & (PADG_START | PADG_CIRCLE))) {
@@ -2167,6 +2194,7 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
              : u == 690 ? !PortShop_Busy() /* (parts G1-G3) W (integration 10: 690, as 700 + N is R4's uN) */
              : u >= 700 ? sOmPage == u - 700 /* (part R4) uN: the page N */
              : u == 600 ? Om_MateShown() /* (part R6b) k */
+             : u >= 650 && u < 660 ? OmRf_ScriptDone(u - 650) /* (part sorteo15) Q */
              : u == 100 ? (!Om_SignedIn(st) || pr->state == PORT_OPROF_ERROR ||
                            (pr->state == PORT_OPROF_READY && (pr->favChara < 0 || Port_View4SelShown(1, NULL, NULL) == pr->favChara)))
              : u >= 500 ? hp->inN == u - 500
@@ -2323,6 +2351,13 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
         sOmScrUntil = 800 + 20 * OmFr_ScriptKind(op) + Om_ScrNum();
         sOmScrT = 0;
         break;
+    case 'J': /* (part sorteo15) R2 */
+        pad->gamePressed |= PADG_R2;
+        break;
+    case 'Q': /* (part sorteo15) QN: wait for the weekly draw: 1 its answer, 2 its notice, 3 a number, 0 no notice */
+        sOmScrUntil = 650 + Om_ScrNum();
+        sOmScrT = 0;
+        break;
     case 'v': /* (part friends) L1 */
         pad->gamePressed |= PADG_L1;
         break;
@@ -2343,6 +2378,10 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
 /* (part menus12) Ranked > Ranking, Ranked > Rules, the first page's Top 10 (a file of its own; after Friends: its renders) */
 #define OM_RK_INSIDE
 #include "online_rank.c"
+
+/* (part sorteo15) the weekly draw: the top row's number, its help (R2), the last draw's notice (a file of its own) */
+#define OM_RF_INSIDE
+#include "online_raffle.c"
 
 /* (part menus12) Profile with an account: its page, its Save (a file of its own) */
 #define OM_PF_INSIDE
@@ -2444,6 +2483,7 @@ static s32 Om_Run(void) {
     sOmLastLogin = st.state;
     if (Om_SignedIn(&st)) { /* (the numbers may have changed since the menu was last up) */
         Port_OnlineProfile_Ask();
+        Port_Raffle_Ask(); /* (part sorteo15) the weekly draw */
         Port_Friends_Refresh(); /* (part friends) the friends and the requests (their notices) */
     }
     printf("bt3: online menu: open (model viewer %d)%c", (int)sOmView, 10);
@@ -2463,13 +2503,16 @@ static s32 Om_Run(void) {
         Port_Login_Status(&st);
         Port_OnlineProfile_Step();
         Port_Ranking_Step(); /* (part menus12) the ranking's answers */
+        OmRf_Frame();        /* (part sorteo15) the weekly draw's answers, its "number got" toast */
         if (st.state != sOmLastLogin) { /* a sign-in that ended: the profile; signed out (or lost): forgotten */
             Port_OnlineProfile_TestSay("sign-in state", st.state); /* (its log line, at once) */
             if (st.state == PORT_LOGIN_SIGNED_IN) {
                 Port_OnlineProfile_Ask();
+                Port_Raffle_Ask(); /* (part sorteo15) */
                 Port_Friends_Refresh(); /* (part friends) */
             } else if (sOmLastLogin == PORT_LOGIN_SIGNED_IN && st.state != PORT_LOGIN_CHECKING) {
                 Port_OnlineProfile_Forget();
+                Port_Raffle_Forget(); /* (part sorteo15) */
                 Port_Friends_Forget(); /* (part friends) */
                 Port_Ranking_Forget(); /* (part menus12) */
             }
@@ -2540,7 +2583,8 @@ static s32 Om_Run(void) {
             switch (sOmPage) {
             case OM_HUB:
                 Ps_Move(&sOmCur[OM_HUB], OM_ROWS);
-                if (pad->gamePressed & PADG_CROSS) {
+                if (OmRf_HubInput(pad, &st)) { /* (part sorteo15) R2: the weekly draw's help */
+                } else if (pad->gamePressed & PADG_CROSS) {
                     Om_HubEnter(&st);
                 } else if ((pad->gamePressed & PADG_CIRCLE) && hp.inN == 0 && !OmFr_NoticeOn() && !OmLb_OfferInput(NULL)) {
                     OmRk_Top10Toggle(); /* (part menus12: the Top 10; a notice at the bottom left takes Circle first) */
@@ -2573,6 +2617,13 @@ static s32 Om_Run(void) {
                 break;
             case OM_RULES:
                 OmRk_RulesInput(pad);
+                break;
+            case OM_RAFFLE: /* (part sorteo15) */
+                if (guest) {
+                    sOmPage = OM_HUB;
+                } else {
+                    OmRf_Input(pad);
+                }
                 break;
             case OM_SOON:
                 if (pad->gamePressed & (PADG_TRIANGLE | PADG_CIRCLE | PADG_CROSS)) {
@@ -2672,7 +2723,7 @@ static s32 Om_Run(void) {
         Bt3Acc_MenuObjectOn(1, sOmView && mate >= 0 ? Port_View4SelObjId(3) : -1); /* (part menus12, B) his accessories on his model */
         {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
                pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
-            s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES;
+            s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES || sOmPage == OM_RAFFLE; /* (part sorteo15: its help too) */
             if (sOmView && away != sOmModelAway) {
                 Port_View4SelMenuLook(1, away ? 30000 : 1500, 0, 1500, 4800, -800, 8, 2750);
                 sOmModelAway = away;
@@ -2706,6 +2757,9 @@ static s32 Om_Run(void) {
             break;
         case OM_RULES:
             OmRk_DrawRules();
+            break;
+        case OM_RAFFLE: /* (part sorteo15) */
+            OmRf_Draw();
             break;
         case OM_PROFILE:
             if (Om_SignedIn(&st)) { /* (part menus12) */
@@ -2741,6 +2795,9 @@ static s32 Om_Run(void) {
             break;
         }
         Om_DrawTop(&st, &pr, model);
+        if (sOmPage == OM_HUB) { /* (part sorteo15) R2, the coupon and the draw number, left of the Zeni */
+            OmRf_DrawTop(&st);
+        }
         if (sOmPage == OM_HUB && sOmHubAsked) { /* (part R6) the group's partner, under the account's numbers */
             Om_DrawMate(&hp, &hv, model ? 80.0f : 98.0f);
         }
@@ -2763,7 +2820,7 @@ static s32 Om_Run(void) {
         OmPf_PopDraw();  /* (part menus12) "Save the changes?" */
         OmFr_PickDraw(); /* (part friends) the lobby's "invite a friend" */
         if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
-            Om_Prompts(sOmPage != OM_SOON && sOmPage != OM_RANKING && sOmPage != OM_RULES); /* (part menus12: nothing to enter there) */
+            Om_Prompts(sOmPage != OM_SOON && sOmPage != OM_RANKING && sOmPage != OM_RULES && sOmPage != OM_RAFFLE); /* (part menus12: nothing to enter there) */
         }
         ColorFade_Draw();
         Port_MenuPage(0);
