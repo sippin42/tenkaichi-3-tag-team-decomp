@@ -643,6 +643,23 @@ static void tv_test_auto(void) {
     if (state == 0 && ++calls < 180) { /* (the boot's state is kept first: Port_SessionCan) */
         return;
     }
+    if (state == 0 && getenv("BT3_TEST_TV_AFTER") != NULL) {
+        /* (part tv15b, testing) BT3_TEST_TV_AFTER=<n>: the file is played only once this process has played n sessions of
+           the online menu and is back in the menu 5 s (a replay after a session played in the same process) */
+        static uint64_t backAt;
+        int want = atoi(getenv("BT3_TEST_TV_AFTER"));
+        if (sCur.gen < want || sCur.endedMs == 0) {
+            backAt = 0;
+            return;
+        }
+        if (backAt == 0) {
+            backAt = tv_ms();
+            fprintf(stderr, "bt3: tv: (test) %d session(s) played in this process: the file in 5 s\n", sCur.gen);
+        }
+        if (tv_ms() - backAt < 5000) {
+            return;
+        }
+    }
     if (state == 0) {
         unsigned long long fp;
         if (!tv_fp(&fp)) {
