@@ -98,11 +98,16 @@ enum { OM_HUB, OM_PROFILE, OM_SOON, OM_INVITE, OM_KEYS, /* (part R6: Invite and 
        OM_FRIENDS, /* (part friends: online_friends.c; after the others, their numbers stay) */
        OM_RANKING, OM_RULES, /* (part menus12: online_rank.c; after the others, their numbers stay) */
        OM_RAFFLE, /* (part sorteo15: the weekly draw's help, online_raffle.c; last, the numbers before it stay) */
+       OM_TV, /* (part tv15: online_tv.c; after the others, their numbers stay) */
        OM_PAGES };
 /* (part menus12) Ranked > Ranking, Ranked > Rules and the first page's Top 10: src/menu/online_rank.c */
 static void OmRk_EnterRanking(void);
 static void OmRk_EnterRules(void);
 static void OmRk_Help(char *out);
+/* (part tv15) the TV of replays: src/menu/online_tv.c */
+static void OmTv_Enter(void);
+static void OmTv_Help(char *out);
+static void OmTv_DrawIcon(void);
 /* (part menus12) Profile with an account, editable: src/menu/online_prof.c */
 static void OmPf_Enter(void);
 static void OmPf_Help(char *out);
@@ -933,6 +938,9 @@ static void Om_DrawTop(const PortLoginStatus *st, const PortOnlineProfile *pr, s
         Ps_Align(0);
         return;
     }
+    if (sOmPage == OM_HUB) { /* (part tv15) [R1] and the TV's icon, left of the Zeni */
+        OmTv_DrawIcon();
+    }
     if (pr->hasZeni) {
         s32 zn = pr->zeni;
         Port_Points_ZeniShown(&zn); /* (part zeni15b) after a Ranked set: the balance counts to the new one, as the points */
@@ -1090,6 +1098,8 @@ static void Om_Title(char *out) {
         Ps_CopyRaw(out, sOmPage == OM_RANKING ? "Ranking" : "Rules", 40);
     } else if (sOmPage == OM_RAFFLE) { /* (part sorteo15) */
         Ps_CopyRaw(out, "Weekly draw", 40);
+    } else if (sOmPage == OM_TV) { /* (part tv15) */
+        Ps_CopyRaw(out, "TV", 40);
     } else if (sOmPage == OM_INVITE || sOmPage == OM_KEYS) {
         Ps_CopyRaw(out, "Invite", 40);
     } else if (sOmPage == OM_STORE) { /* (parts G1-G3; before R4's range below) */
@@ -1175,6 +1185,9 @@ static void Om_Help(const PortLoginStatus *st, char *out) {
         return;
     case OM_RAFFLE: /* (part sorteo15) */
         OmRf_Help(out);
+        return;
+    case OM_TV: /* (part tv15) */
+        OmTv_Help(out);
         return;
     case OM_KEYS:
         if (sOmKeyFor == 2) { /* (part menus12) */
@@ -2384,6 +2397,8 @@ static void Om_Script(Pad *pad, const PortLoginStatus *st, const PortOnlineProfi
 /* (part menus12) Ranked > Ranking, Ranked > Rules, the first page's Top 10 (a file of its own; after Friends: its renders) */
 #define OM_RK_INSIDE
 #include "online_rank.c"
+#define OM_TV_INSIDE /* (part tv15) the TV of replays */
+#include "online_tv.c"
 
 /* (part sorteo15) the weekly draw: the top row's number, its help (R2), the last draw's notice (a file of its own) */
 #define OM_RF_INSIDE
@@ -2510,6 +2525,7 @@ static s32 Om_Run(void) {
         Port_OnlineProfile_Step();
         Port_Ranking_Step(); /* (part menus12) the ranking's answers */
         OmRf_Frame();        /* (part sorteo15) the weekly draw's answers, its "number got" toast */
+        OmTv_Frame();
         if (st.state != sOmLastLogin) { /* a sign-in that ended: the profile; signed out (or lost): forgotten */
             Port_OnlineProfile_TestSay("sign-in state", st.state); /* (its log line, at once) */
             if (st.state == PORT_LOGIN_SIGNED_IN) {
@@ -2594,6 +2610,8 @@ static s32 Om_Run(void) {
                     Om_HubEnter(&st);
                 } else if ((pad->gamePressed & PADG_CIRCLE) && hp.inN == 0 && !OmFr_NoticeOn() && !OmLb_OfferInput(NULL)) {
                     OmRk_Top10Toggle(); /* (part menus12: the Top 10; a notice at the bottom left takes Circle first) */
+                } else if ((pad->gamePressed & PADG_R1) && !guest) { /* (part tv15) R1: the TV (its icon at the top; only with an account) */
+                    OmTv_Enter();
                 } else if (pad->gamePressed & PADG_SQUARE) { /* (part reportes13) Square "Visit us": btleague.org/tagteam */
                     extern int Port_Login_OpenSite(void); /* gs/net_login.c: in the system's browser, on its own thread */
                     s32 ok = Port_Login_OpenSite();
@@ -2629,6 +2647,13 @@ static s32 Om_Run(void) {
                     sOmPage = OM_HUB;
                 } else {
                     OmRf_Input(pad);
+                }
+                break;
+            case OM_TV: /* (part tv15) */
+                if (guest) {
+                    sOmPage = OM_HUB;
+                } else {
+                    OmTv_Input(pad);
                 }
                 break;
             case OM_SOON:
@@ -2729,7 +2754,7 @@ static s32 Om_Run(void) {
         Bt3Acc_MenuObjectOn(1, sOmView && mate >= 0 ? Port_View4SelObjId(3) : -1); /* (part menus12, B) his accessories on his model */
         {   /* (part menus12) the full pages of Ranked > Ranking / Rules have no model (the owner, 2026-11-25: "sin modelo en las de
                pantalla completa"; their window is narrow): it stands far off to the side meanwhile (the viewer keeps it: no reload) */
-            s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES || sOmPage == OM_RAFFLE; /* (part sorteo15: its help too) */
+            s32 away = sOmPage == OM_RANKING || sOmPage == OM_RULES || sOmPage == OM_RAFFLE || sOmPage == OM_TV; /* (part sorteo15: its help too; part tv15: the TV's too) */
             if (sOmView && away != sOmModelAway) {
                 Port_View4SelMenuLook(1, away ? 30000 : 1500, 0, 1500, 4800, -800, 8, 2750);
                 sOmModelAway = away;
@@ -2766,6 +2791,9 @@ static s32 Om_Run(void) {
             break;
         case OM_RAFFLE: /* (part sorteo15) */
             OmRf_Draw();
+            break;
+        case OM_TV: /* (part tv15) */
+            OmTv_Draw();
             break;
         case OM_PROFILE:
             if (Om_SignedIn(&st)) { /* (part menus12) */
@@ -2826,7 +2854,7 @@ static s32 Om_Run(void) {
         OmPf_PopDraw();  /* (part menus12) "Save the changes?" */
         OmFr_PickDraw(); /* (part friends) the lobby's "invite a friend" */
         if (!OmMm_Prompts()) { /* (part R4: the search's pages have their own) */
-            Om_Prompts(sOmPage != OM_SOON && sOmPage != OM_RANKING && sOmPage != OM_RULES && sOmPage != OM_RAFFLE); /* (part menus12: nothing to enter there) */
+            Om_Prompts(sOmPage != OM_SOON && sOmPage != OM_RANKING && sOmPage != OM_RULES && sOmPage != OM_RAFFLE); /* (part menus12: nothing to enter there; part tv15: Cross watches) */
         }
         ColorFade_Draw();
         Port_MenuPage(0);

@@ -74,6 +74,7 @@ static const uint32_t kVersion = NET_VERSION;
 #include "net_lobby.h"
 #include "net_update.h"
 #include "net_relay4.h"
+#include "net_tv.h" /* (part tv15) */
 #include "../port_release.h"
 static int sLobbyOther;
 
@@ -3400,6 +3401,136 @@ static void mesh_feed(uint32_t sure) {
         }
     }
 }
+/* (part tv15) THE TV'S RECORDING (gs/net_tv.h): a player's copy of the online menu's session keeps every SURE blank's 4 pads
+   from blank 0, in the feed's format (above), in records of up to 240 blanks / ~4 KB closed by the blanks alone (never by the
+   clock: the 4 copies make the same records). Each record's "c" is mesh_feed_c's (the session's configuration in the first;
+   this copy's newest sure check value). Reads sMIn only, never while blanks run again: nothing of the game's state, the
+   fight never waits for it (host memory, gs/net_tv.c). BT3_TV_RECORD=0: off (testing). */
+static int sTvPlay;              /* (part tv15) the spectator's session plays the TV's replay (a file, no meeting point) */
+static volatile int sTvPauseAsk; /* (spec_menu.c, START) */
+static volatile int sTvSkipAsk;  /* (part tv15b) START in the intro: Port_NetTvSkipAsk */
+static int sTvSkipFrom = -1;    /* (part tv15b) the battle sequence's state being skipped (-1: none) */
+void Port_NetTvSkipAsk(void);   /* (part tv15b) below */
+static int sTvPaused;
+extern void Port_Cosm_RelayReset(void);
+static void tv_record(uint32_t sure) {
+    static int gen = -1, off = -1;
+    static uint32_t next, first;
+    static uint8_t prev[MESH_MAX][PAD], buf[FEED_BYTES_MAX + 1 + MESH_MAX * PAD];
+    static int len, count, run = -1;
+    int k;
+    if (off < 0) {
+        const char *e = getenv("BT3_TV_RECORD");
+        off = e != NULL && strcmp(e, "0") == 0;
+    }
+    if (off || !sRelay4 || !sMeshMenu || sMSpec || gPortResim || NetTv_RecGen() == 0) {
+        return;
+    }
+    if (NetTv_RecGen() != gen) { /* a new session: from its blank 0 */
+        unsigned long long fp = 0;
+        gen = NetTv_RecGen();
+        next = first = 0;
+        len = count = 0;
+        run = -1;
+        if (fprint_mine(&fp)) {
+            NetTv_RecFp(fp);
+        }
+    }
+    while (next < sure && sure - next < RING) {
+        uint8_t mask = 0;
+        if (count == 0) {
+            first = next;
+            mask = 0x0F;
+        } else {
+            for (k = 0; k < MESH_MAX; k++) {
+                if (memcmp(prev[k], sMIn[k][next % RING], PAD) != 0) {
+                    mask |= (uint8_t)(1u << k);
+                }
+            }
+        }
+        if (mask == 0 && run >= 0 && (buf[run] & 0x7F) < 0x7F) {
+            buf[run]++;
+        } else if (mask == 0) {
+            run = len;
+            buf[len++] = 0x80;
+        } else {
+            run = -1;
+            buf[len++] = mask;
+            for (k = 0; k < MESH_MAX; k++) {
+                if (mask & (1u << k)) {
+                    memcpy(buf + len, sMIn[k][next % RING], PAD);
+                    len += PAD;
+                }
+            }
+        }
+        for (k = 0; k < MESH_MAX; k++) {
+            memcpy(prev[k], sMIn[k][next % RING], PAD);
+        }
+        next++;
+        count++;
+        if (count >= FEED_BLANKS_MAX || len >= FEED_BYTES_MAX || next == NetTv_RecFlushAt()) { /* (a fight's close: its blanks complete) */
+            uint8_t c[96];
+            int clen = mesh_feed_c(first, c);
+            NetTv_RecAppend(first, count, buf, len, c, clen);
+            len = count = 0;
+            run = -1;
+        }
+    }
+}
+/* (part tv15b) 1 while the battle sequence is in its intro (src/battle/btl_seq.h: 0 the stage's fly-through, 1 the fighters'
+   entrance; -1 = no battle: the menus, the selects, the stage's loading screen). An opening begins at the first blank of an
+   intro: a new battle (right after the stage's loading screen: Battle_Init allocates the sequence after Battle_Load) or a
+   battle begun again in the same stage. Reads the game's state only (headless.c Port_BattleSeqState). */
+static int tv_intro(void) {
+    extern int Port_BattleSeqState(void);
+    int s = Port_BattleSeqState();
+    return s == 0 || s == 1;
+}
+/* (part tv15) a fight's start / close blank (Bt3MatchStats_Live / _Ready change): every blank of a player's copy, the ones run
+   again too (a guessed close is put right by the blanks run again). Reads the game's summary only. (part tv15b) And the blank
+   its opening began (tv_intro), noted with the fight's start: the TV's replay shows the fight from there. */
+static void tv_note_blank(unsigned tick) {
+    extern int Bt3MatchStats_Live(void);
+    extern int Bt3MatchStats_Ready(void);
+    /* each blank's values as the blank found them, by blank: after a rollback the blank before is still the right one (blanks
+       before the first one run again were never guessed) */
+    static struct { unsigned tick; int live, ready, set, intro; } at[256];
+    static unsigned openAt; /* (tv15b) the newest blank an opening began (0 = none) */
+    int l, r, in;
+    if (!sMeshMenu || sMSpec) {
+        return;
+    }
+    if (tick == 0) {
+        memset(at, 0, sizeof(at));
+        openAt = 0;
+    }
+    if (openAt >= tick) { /* (blanks run again from here: an opening noted at or after this blank is noted again or was guessed) */
+        openAt = 0;
+    }
+    l = Bt3MatchStats_Live();
+    r = Bt3MatchStats_Ready();
+    in = tv_intro();
+    at[tick % 256].tick = tick;
+    at[tick % 256].live = l;
+    at[tick % 256].ready = r;
+    at[tick % 256].intro = in;
+    at[tick % 256].set = 1;
+    if (tick > 0 && at[(tick - 1) % 256].set && at[(tick - 1) % 256].tick == tick - 1) {
+        if (in && !at[(tick - 1) % 256].intro) {
+            openAt = tick;
+        }
+        if (l != 0 && l != at[(tick - 1) % 256].live) {
+            NetTv_NoteLive(l, tick);
+            if (openAt != 0 && openAt < tick) {
+                NetTv_NoteOpen(l, openAt);
+            }
+        }
+        if (r != 0 && r != at[(tick - 1) % 256].ready) {
+            NetTv_NoteClose(r, tick);
+        }
+    }
+}
+
 /* At a blank's start (both ways of a session of 4): the player's leave, once its blank is sure. */
 static void mesh_leave_due(uint32_t sure) {
     static const char *const kWhere[7] = {"", "Find Another Match", "Back to Online Menu", "Surrender. Back to Online Menu", "",
@@ -3946,6 +4077,30 @@ static void mesh_sample(unsigned tick) {
     } else if (!Port_PadRead(0, mine)) {
         memcpy(mine, kIdle, PAD);
     }
+    {   /* (part tv15b, testing) BT3_TEST_READY_MOVE=1: while this copy's battle is in its "Ready?" (the battle sequence's state
+           2, the fighters already free) its player moves: the left stick to a side of its own that turns every 20 blanks, and
+           Circle held every other turn (the scripts' pads otherwise). As a player who moves before "Fight": what the TV's
+           replay has to show. Only the pad this copy sends (an input like any other: the 4 copies and the file get it). */
+        static int on = -1;
+        if (on < 0) {
+            on = getenv("BT3_TEST_READY_MOVE") != NULL && atoi(getenv("BT3_TEST_READY_MOVE")) != 0;
+        }
+        if (on) {
+            extern int Port_BattleSeqState(void);
+            if (Port_BattleSeqState() == 2) {
+                static const uint8_t kDir[4][2] = {{0x00, 0x80}, {0xFF, 0x80}, {0x80, 0x00}, {0x80, 0xFF}};
+                int turn = (int)(tick / 20u + (unsigned)sMe) % 4;
+                mine[4] = kDir[turn][0];
+                mine[5] = kDir[turn][1];
+                if ((tick / 20u) % 2u == 1u) {
+                    mine[1] = (uint8_t)(mine[1] & ~0x20); /* (Circle, active low: the second byte's 0x20) */
+                }
+                if (tick % 20u == 0u) {
+                    fprintf(stderr, "bt3: net4: (test) slot %d moves in the Ready at blank %u (for blank %u)\n", sMe, tick, at);
+                }
+            }
+        }
+    }
     PortSessPause_Sample(mine); /* (part 284) the player's own pause menu takes these buttons (the game gets an idle pad then) */
     memcpy(sMIn[sMe][at % RING], mine, PAD);
     sMHave[sMe] = at + 1;
@@ -4162,6 +4317,7 @@ static void mesh_roll_tick(unsigned tick) {
         mesh_sync_check(sure, tick); /* (every blank below `sure` was run with the 4 real inputs) */
         mesh_trace_out(sure);
         mesh_feed(sure); /* (part espect12) */
+        tv_record(sure); /* (part tv15) */
         mesh_leave_due(sure); /* (part 237) */
         {   /* the log, every 30 s of blanks: how the last ones went (for a session played by hand) */
             static uint64_t lastNs;
@@ -4293,6 +4449,7 @@ static void mesh_tick(unsigned tick) {
         mesh_spec_tick(tick);
         return;
     }
+    tv_note_blank(tick); /* (part tv15) */
     if (sMeshSess && !sArrived) { /* (part 277) the session mode's start-up, then the meeting */
         mesh_warp_tick(tick);
         return;
@@ -4330,6 +4487,7 @@ static void mesh_tick(unsigned tick) {
     sync_note(tick); /* (nothing is guessed: every blank is sure when it begins) */
     mesh_sync_check(tick, tick);
     mesh_feed(tick); /* (part espect12) */
+    tv_record(tick); /* (part tv15) */
     mesh_leave_due(tick); /* (part 237) */
     if (sMeshTrace) {
         extern unsigned TeamSel_PortParHash(void); /* src/menu/menu_e_b.c: the parallel select's state (BT3_SEL_PAR) */
@@ -4363,6 +4521,20 @@ static void mesh_spec_end(int why, const char *line) {
                                         "another game (release or game data) than the players'", "the fight cannot be followed (its feed stopped or has a hole)",
                                         "this copy's fight came apart from the players'"};
     sMSpecEnd = why;
+    if (sTvPlay) { /* (part tv15) the replayed fight's summary hash (the players' result "summary <hash>"): the same fight */
+        extern int Bt3MatchStats_Json(char *out, int size);
+        extern unsigned long long Bt3MatchStats_Hash(const char *s, int n);
+        extern int Bt3MatchStats_Ready(void);
+        static char sum[4096];
+        int n = Bt3MatchStats_Ready() != 0 ? Bt3MatchStats_Json(sum, (int)sizeof(sum)) : -1;
+        if (n > 0) {
+            extern void Relay4_SummarySlots(char *summary);
+            Relay4_SummarySlots(sum); /* (as the players' result: the meeting point's slots) */
+            fprintf(stderr, "bt3: tv: the replay's fight closed: summary %016llx (%d bytes)\n", Bt3MatchStats_Hash(sum, n), n);
+        } else {
+            fprintf(stderr, "bt3: tv: the replay ended before its fight closed\n");
+        }
+    }
     fprintf(stderr, "bt3: net4: spectator: the end at blank %u: %s%s%s; %u checks against the emitter, %u differed%s; %u blanks run without picture, "
                     "%u waits for the feed\n", (unsigned)sTick, why >= 1 && why <= 8 ? kWhy[why] : "?", line != NULL ? ": " : "", line != NULL ? line : "",
             sMSpecCompared, sMSpecDiffered, sMSpecApartAt != 0 ? " (see above)" : "", sMSpecSkipped, sMSpecWaits);
@@ -4480,16 +4652,189 @@ static void mesh_spec_start(void) {
         extern int Relay4_CosmSlotOfFighter(int f);
         extern void Bt3HudInfo_SetName(int f, const char *name);
         static Relay4MenuView nv;
+        static char tvNick[4][20];
         Relay4_MenuView(&nv);
+        if (sTvPlay) { /* (part tv15) the TV's replay: the players' nicks of the TV's list (their current ones) */
+            NetTv_PlayNicks(tvNick);
+        }
         for (k = 0; k < MESH_MAX; k++) {
             int m = Relay4_CosmSlotOfFighter(k);
-            const char *n = sMKind[k] == 'H' && m >= 0 && m < 4 ? nv.nick[m] : sMKind[k] == 'C' ? "CPU" : "";
+            const char *n = sMKind[k] == 'H' && m >= 0 && m < 4 ? (sTvPlay ? tvNick[m] : nv.nick[m]) : sMKind[k] == 'C' ? "CPU" : "";
             Bt3HudInfo_SetName(k, n);
         }
     }
     sStartedMs = now_ms();
     fprintf(stderr, "bt3: net4: spectator: the session's rules word %08x, slots %s, CPU level %d, input delay %d; the emitter is game slot %d (followed first); "
                     "the configuration came in %u ms\n", (unsigned)sSessCfg, sMKind, sLobbyLv, sDelay, sMe, (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull));
+}
+
+/* (part tv15) THE TV'S REPLAY's own text (the online menu's catalog: translations/port/<lang>.json "tbo/..." by its English) */
+static const char *tv_text(const char *english) {
+    extern const char *MenuTranslation_Line(const char *original);
+    const char *t = MenuTranslation_Line(english);
+    return t != NULL ? t : english;
+}
+extern void Port_UiBannerProgress(float fraction); /* ui.cpp (part tv15): a bar under the banner's line, < 0 none */
+/* (part tv15) the replay's pause: the picture freezes with its line (the game's own pause is game state: it would make the
+   session another one); START goes on, Triangle back to the TV. The window stays alive; nothing of the game runs. */
+static void mesh_spec_end(int why, const char *line);
+extern void Port_HangQuietFor(unsigned seconds); /* plat_hang.c */
+static void tv_pause(unsigned tick) {
+    unsigned char d[18];
+    unsigned held = 0xFFFFu, now;
+    uint64_t t0 = SDL_GetTicksNS(), testMs = 0;
+    const char *tp = getenv("BT3_TEST_TV_PAUSE");
+    if (tp != NULL && strchr(tp, ':') != NULL) {
+        testMs = (uint64_t)strtoul(strchr(tp, ':') + 1, NULL, 10);
+    }
+    sTvPauseAsk = 0;
+    sTvPaused = 1;
+    fprintf(stderr, "bt3: tv: paused at blank %u (the picture only)\n", tick);
+    Port_UiBannerProgress(-1.0f);
+    Port_UiBanner(tv_text("Paused. START: go on. Triangle: back to the TV."), 0);
+    for (;;) {
+        unsigned pressed;
+        Port_HangQuietFor(5); /* (plat_hang.c: no vertical blank while paused is not a hang; a "bt3_hang.txt" was written after
+                                 20 s of pause, 2026-12-04) */
+        spec4_pump();
+        memset(d, 0, sizeof(d));
+        d[0] = d[1] = 0xFF;
+        Port_PadRead(0, d);
+        now = ~((unsigned)d[0] | ((unsigned)d[1] << 8)) & 0xFFFFu;
+        pressed = held == 0xFFFFu ? 0u : now & ~held;
+        held = now;
+        if ((pressed & 0x0008u) || (testMs != 0 && SDL_GetTicksNS() - t0 >= testMs * 1000000ull)) { /* START */
+            break;
+        }
+        if (pressed & 0x1000u) { /* Triangle */
+            sTvPaused = 0;
+            Port_UiBanner(NULL, 0);
+            mesh_spec_end(SPEC4_END_ROOM, "back to the TV (from the pause)");
+        }
+        Gs_HoldFrame();
+        SDL_Delay(16);
+    }
+    sTvPaused = 0;
+    Port_HangQuietFor(0);
+    Port_UiBanner(NULL, 0);
+    fprintf(stderr, "bt3: tv: going on at blank %u after %u ms\n", tick, (unsigned)((SDL_GetTicksNS() - t0) / 1000000ull));
+}
+static void tv_spec_pace(unsigned tick) {
+    static uint64_t lastHold;
+    const uint8_t *pads;
+    unsigned blanks = 0, frames = 0, start = 0, from;
+    int fight = 1, skip;
+    NetTv_PlayData(&pads, &blanks, &frames, &start, &fight);
+    /* (part tv15b, the owner: "la repeticion deberia empezar desde el opening de los personajes ... apenas termina la pantalla
+       de carga de luego de elegir mapa") the picture from the fight's opening (the file's openFrame: the first blank of its
+       intro, right after the stage's loading screen), so the entrances, the "Ready?" (the fighters already move there) and
+       the "Fight" are seen; every blank before it runs too, only without picture. A file without it: a second before the
+       fight's start, as tv15 did. */
+    from = NetTv_PlayOpen();
+    if (from == 0) {
+        from = start > 60u ? start - 60u : 0u;
+    }
+    if (tick < from) { /* (a new replay, or still before its opening: no skip of the spectator's) */
+        sTvSkipFrom = -1;
+        sTvSkipAsk = 0;
+    }
+    {   /* (testing) BT3_TEST_TV_SKIP=<blank>[,<blank>...]: the spectator's START in the intro at those blanks (Port_NetTvSkipAsk) */
+        const char *ts = getenv("BT3_TEST_TV_SKIP");
+        while (ts != NULL && *ts != '\0') {
+            if ((unsigned)atoi(ts) == tick) {
+                fprintf(stderr, "bt3: tv: (test) START of the spectator at blank %u\n", tick);
+                Port_NetTvSkipAsk();
+            }
+            ts = strchr(ts, ',');
+            ts = ts != NULL ? ts + 1 : NULL;
+        }
+    }
+    {   /* (part tv15b) the spectator's skip of the part of the intro shown now (Port_NetTvSkipAsk): without picture while the
+           battle sequence stays in that state (never past the fight's start) */
+        extern int Port_BattleSeqState(void);
+        int s = Port_BattleSeqState();
+        if (sTvSkipAsk) {
+            sTvSkipAsk = 0;
+            if (sTvSkipFrom < 0 && tick >= from && (s == 0 || s == 1)) {
+                sTvSkipFrom = s;
+                fprintf(stderr, "bt3: tv: START of the spectator at blank %u: the %s without picture\n", tick, s == 0 ? "stage's fly-through" : "entrances");
+            }
+        }
+        if (sTvSkipFrom >= 0 && (s != sTvSkipFrom || tick >= start)) {
+            fprintf(stderr, "bt3: tv: the skip is over at blank %u (the battle sequence %d)\n", tick, s);
+            sTvSkipFrom = -1;
+        }
+    }
+    skip = tick < from || sTvSkipFrom >= 0;
+    {   /* the battle sequence's states as the replay passes them (the log: what is seen from where) */
+        extern int Port_BattleSeqState(void);
+        extern unsigned gPortVBlanks;
+        static int last = -2;
+        int s = Port_BattleSeqState();
+        if (s != last) {
+            fprintf(stderr, "bt3: tv: blank %u (vertical blank %u): the battle sequence %d -> %d%s\n", tick, gPortVBlanks, last, s, skip ? " (without picture)" : "");
+            last = s;
+        }
+    }
+    if (sMSpecSkip && !skip) {
+        extern void Port_AdxResync(void);
+        Port_AdxResync();
+        Port_UiBannerProgress(-1.0f);
+        Port_UiBanner(NULL, 0);
+        if (tick > from) {
+            fprintf(stderr, "bt3: tv: the picture again at blank %u (%u blanks without picture in all)\n", tick, sMSpecSkipped);
+        } else {
+            fprintf(stderr, "bt3: tv: fight %d reached at blank %u (%s; the fight at %u; %u blanks without picture, %u ms since the session began)\n", fight, tick,
+                    NetTv_PlayOpen() != 0 ? "its opening" : "a second before the fight: the file has no opening", start, sMSpecSkipped, now_ms() - sStartedMs);
+        }
+    }
+    sMSpecSkip = skip;
+    sMSpecNudge = 0;
+    if (skip) {
+        static uint64_t rateNs, holdNs;
+        static unsigned rateTick;
+        uint64_t now = SDL_GetTicksNS();
+        sMSpecSkipped++;
+        if (rateNs == 0 || tick < rateTick) {
+            rateNs = now;
+            rateTick = tick;
+            holdNs = 0;
+        } else if (tick - rateTick >= 1000u) { /* (measured: the blanks a second without picture, and the banner's share) */
+            extern uint64_t gGsResimGifNs, gGsResimListNs; /* gs_core.c */
+            fprintf(stderr, "bt3: tv: blanks %u..%u without picture: %.0f a second (%u ms; of it the banner and the window %u ms, the GIF channel %u ms, "
+                            "the frames' lists %u ms)\n", rateTick, tick, (double)(tick - rateTick) * 1e9 / (double)(now - rateNs),
+                    (unsigned)((now - rateNs) / 1000000ull), (unsigned)(holdNs / 1000000ull), (unsigned)(gGsResimGifNs / 1000000ull),
+                    (unsigned)(gGsResimListNs / 1000000ull));
+            rateNs = now;
+            rateTick = tick;
+            holdNs = 0;
+            gGsResimGifNs = gGsResimListNs = 0;
+        }
+        if (now - lastHold > 100000000ull && tick >= from) { /* (the spectator's skip: short; the last picture stays) */
+            lastHold = now;
+            Gs_HoldFrame();
+            spec4_pump();
+        } else if (now - lastHold > 100000000ull) {
+            char line[160];
+            float f = from > 0 ? (float)(int)tick / (float)(int)from : 1.0f; /* (through int: no u64 -> float helper) */
+            lastHold = now;
+            snprintf(line, sizeof(line), "%s %d", tv_text("Loading the replay. Fight"), fight);
+            Port_UiBanner(line, 0);
+            Port_UiBannerProgress(f > 1.0f ? 1.0f : f);
+            Gs_HoldFrame();
+            spec4_pump();
+            holdNs += SDL_GetTicksNS() - now;
+        }
+    }
+    {   /* (testing) BT3_TEST_TV_PAUSE=<blank>:<ms>: the pause at that blank, for that long */
+        const char *tp = getenv("BT3_TEST_TV_PAUSE");
+        if (tp != NULL && (unsigned)atoi(tp) == tick) {
+            sTvPauseAsk = 1;
+        }
+    }
+    if (sTvPauseAsk && !skip) {
+        tv_pause(tick);
+    }
 }
 
 /* (part espect12b) A blank of the spectator: its 4 inputs from the feed (waiting for them when they have not come), the
@@ -4569,7 +4914,9 @@ static void mesh_spec_tick(unsigned tick) {
             printf("bt3: net4: blank %u selpar frame %d hash %08x\n", tick, frame, TeamSel_PortParHash());
         }
     }
-    {   /* the pace: ~SPEC4_LEAD blanks behind the newest; far behind: without picture until back there; a little: one blank in 16 */
+    if (sTvPlay) { /* (part tv15) the TV's replay: without picture up to a second before the chosen fight, then at its own pace */
+        tv_spec_pace(tick);
+    } else {   /* the pace: ~SPEC4_LEAD blanks behind the newest; far behind: without picture until back there; a little: one blank in 16 */
         uint32_t behind = have - tick;
         if (!sMSpecSkip && behind > (uint32_t)SPEC4_LEAD + 90u) {
             sMSpecSkip = 1;
@@ -5030,6 +5377,15 @@ int Port_NetSpecCatchingUp(void) {
    only paces it): src/battle/battle.c skips the scene's drawing then. 0 on every player's copy. */
 int Port_NetSpec4Ahead(void) {
     return sMSpec && sMode == MESH_MODE && sMSpecSkip;
+}
+/* (part tv15) 1 while the TV's replay runs ahead without picture (its start-up, the select, the fights before the chosen one):
+   gs/gs_core.c does not walk the frames' lists then. BT3_TV_FASTSKIP=0 (testing): walked as before. */
+int Port_NetTvFastSkip(void) {
+    static int off = -1;
+    if (off < 0) {
+        off = getenv("BT3_TV_FASTSKIP") != NULL && atoi(getenv("BT3_TV_FASTSKIP")) == 0;
+    }
+    return !off && sTvPlay && sMSpec && sMode == MESH_MODE && (sMSpecSkip || !sArrived);
 }
 int Port_NetSpecSkip(void) {
     if (sMSpec && sMode == MESH_MODE) { /* (part espect12b) the spectator of a session of 4 */
@@ -5530,6 +5886,52 @@ int Port_NetMenuSessionAsk(void) {
 /* (part espect12b) The room's spectator watches the fight going on (its feed began: net_relay4.c): at the game's next blank
    the menu's state is kept and the game starts again from its first blank as the players' session, computed from the feed
    (role 5, mesh_spec_menu_begin). 0 = this program cannot. */
+/* (part tv15) The online menu's TV plays a replay (gs/net_tv.c checked its file and gave it to net_relay4.c): the spectator's
+   session of 4 (role 5) from the file. 0 = this program cannot. */
+int Port_NetTvSessionAsk(void) {
+    extern int Relay4_TvFile(void);
+    if (!Port_SessionCan() || !Relay4_TvFile()) {
+        return 0;
+    }
+    sTvPlay = 1;
+    sTvPaused = 0;
+    fprintf(stderr, "bt3: net4: the TV plays a replay: the menu is kept, the game starts again as the players' session, from the file\n");
+    Port_SessionRequest(5, "", 0);
+    return 1;
+}
+/* (part tv15) the TV's replay runs (spec_menu.c: its own buttons) */
+int Port_NetTvPlaying(void) {
+    return sTvPlay && sMSpec;
+}
+/* (part tv15) START in the TV's replay: the picture freezes (the game is NOT paused: its pause would change the session) */
+void Port_NetTvPauseAsk(void) {
+    extern int Port_BattleSeqState(void);
+    if (sTvPlay && Port_BattleSeqState() >= 3) { /* (part tv15b, the owner: in the intro START skips, never pauses; the pause
+                                                    from the "Fight!" on, where the game's own pause opens: btl_seq state 3) */
+        sTvPauseAsk = 1;
+    }
+}
+/* (part tv15b, the owner: "lo que puede saltear el que ve es los openings, las animaciones de cada personaje y el paseo por el
+   mapa, como funciona el juego normal si sos vos el que juega") THE SPECTATOR'S SKIP, the game's own: in a fight the player's
+   START skips the part of the intro it is in (src/battle/btl_seq.c: the stage's fly-through, state 0 -> the entrances, state
+   1; the entrances, all of them at once -> the "Ready?", state 2; the "Ready?" and the fight are not skipped; the poll is
+   hud_e_d.c BtlPause_CheckStart). In the TV's replay START does the same to the PICTURE only: the rest of that part runs
+   without picture, as the blanks before the opening do (every blank simulated with the file's inputs, nothing of the inputs
+   or of the game's state changed: the session stays the players'), and the picture comes back at the first blank of the
+   next part. A skip of the players' own (their START is in the file's inputs) the replay already plays as the game state.
+   In the "Ready?" START does nothing (the game's own Ready takes none); from the "Fight!" (state 3) on it is the replay's
+   pause (Port_NetTvPauseAsk), as the game's own pause opens there. */
+int Port_NetTvCanSkip(void) {
+    extern int Port_BattleSeqState(void);
+    int s = Port_BattleSeqState();
+    return sTvPlay && sMSpec && !sMSpecSkip && sTvSkipFrom < 0 && (s == 0 || s == 1);
+}
+void Port_NetTvSkipAsk(void) {
+    if (Port_NetTvCanSkip()) {
+        sTvSkipAsk = 1;
+    }
+}
+
 int Port_NetSpecSessionAsk(void) {
     if (!Port_SessionCan()) {
         return 0;
@@ -5610,6 +6012,7 @@ static void mesh_menu_begin(void) {
     sGoPending = 0;
     sMet = 0;
     sBannerSaid[0] = 0;
+    NetTv_RecBegin(); /* (part tv15) the TV's recording of this session, from its blank 0 */
     mesh_start();
 }
 
@@ -5678,6 +6081,7 @@ int Port_NetMenuLastLeave(void) {
 /* Every end of the menu's session: the others told (when the mesh ran), then back to the menu (does not return). */
 static void mesh_menu_end(int kind, const char *line, unsigned slots) {
     sMenuLastLeave = sLeaveKind;
+    NetTv_RecEnd(); /* (part tv15) its fights may still be asked for by the TV (GET /me/tv/uploads) */
     gPortExitFade = 1.0f; /* (part randsel) the menu comes in from black (after this copy's fade out, or a sudden end) */
     gPortExitFadeDir = -1;
     if (line != NULL) {
@@ -5942,7 +6346,15 @@ void Port_NetSessionEnd(void) {
             PortSe_SlotBack(sSpecSeKept); /* (part espect12g: the menu's sound effects, above mesh_spec_menu_begin) */
         }
         Relay4_SpecSession(0);
-        if (sMSpecEnd == SPEC4_END_MENU) {
+        if (sTvPlay) { /* (part tv15) the TV's replay: no room, no meeting point; back to the TV page */
+            extern void Relay4_TvFileEnd(void);
+            Relay4_TvFileEnd();
+            Port_Cosm_RelayReset();
+            NetTv_PlaySetDone(sMSpecEnd);
+            sTvPlay = 0;
+            sTvPaused = 0;
+            Port_UiBanner(NULL, 0);
+        } else if (sMSpecEnd == SPEC4_END_MENU) {
             Relay4_MenuLeave(); /* (back to the online menu: the room left; the leader's "close" closes it, without a notice) */
         } else if (sMSpecEnd == SPEC4_END_ROOM || sMSpecEnd == SPEC4_END_NOTSAME || sMSpecEnd == SPEC4_END_LOST || sMSpecEnd == SPEC4_END_APART) {
             Relay4_SpecWatch(0); /* (the fight goes on: this copy stops receiving it) */

@@ -40,7 +40,7 @@ export function mmBackend(be, c) {
         if (u.origin === FAKE.BACKEND && u.pathname.startsWith("/tagteam/ingest/mm/") && init.headers?.["x-tagteam-key"] === FAKE.INGEST_KEY) {
             if (be.noMm) return res({ statusCode: 404, message: "Cannot " + (init.method ?? "GET") }, 404);
             // (part antitrampas14) be.integrity = the backend's integrity block beside matchmaking (none = an older backend)
-            if (u.pathname === "/tagteam/ingest/mm/config") return be.mmConfig || be.integrity ? res({ matchmaking: be.mmConfig ?? {}, ...(be.integrity ? { integrity: be.integrity } : {}) }) : res({ statusCode: 404 }, 404);
+            if (u.pathname === "/tagteam/ingest/mm/config") return be.mmConfig || be.integrity || be.tv ? res({ matchmaking: be.mmConfig ?? {}, ...(be.integrity ? { integrity: be.integrity } : {}), ...(be.tv ? { tv: be.tv } : {}) }) : res({ statusCode: 404 }, 404);
             if (u.pathname === "/tagteam/ingest/mm/profile") {
                 be.profileCalls++;
                 if (be.profileDown > 0) { be.profileDown--; return res({}, 503); }
@@ -145,7 +145,7 @@ export function mmSetup(envExtra = {}) {
         const ws = (await r.m.fetch(req)).server;
         ws.slot = mt.slot;
         ws.room = r;
-        await r.m.webSocketMessage(ws, JSON.stringify({ t: "hello", p: 1, pass: o.pass ?? mt.pass, caps: ["mm"], game: { version: "0.1.0", fp: "ab".repeat(16), ...(o.game ?? {}) } }));
+        await r.m.webSocketMessage(ws, JSON.stringify({ t: "hello", p: 1, pass: o.pass ?? mt.pass, caps: o.caps ?? h.roomCaps ?? ["mm"], game: { version: "0.1.0", fp: "ab".repeat(16), ...(o.game ?? {}) } }));
         return ws;
     };
     h.rmsg = (ws, obj) => ws.room.m.webSocketMessage(ws, JSON.stringify(obj));

@@ -422,6 +422,11 @@ void Port_VBlank(void) {
         extern void Port_HubTest(void); /* gs/net_hub.c (part R3): BT3_TEST_HUB, the matchmaker's Hub client without a screen (tests) */
         Port_HubTest();
     }
+    {
+        extern void NetTv_MenuTick(void); /* gs/net_tv.c (part tv15): the TV's uploads after a session (also for copies without
+                                             a menu screen), a replay's download steps; host memory only, never the game's state */
+        NetTv_MenuTick();
+    }
     /* BT3_PACED=1: real-time pacing without a window too (sound tests) */
     {
         extern int Port_NetSession(void), Port_NetWarp(void); /* gs/net.c */

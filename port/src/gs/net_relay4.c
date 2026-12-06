@@ -61,6 +61,8 @@
 #include "net_cosm.h"
 #include "net_chat.h" /* (part chat13) */
 #include "net_sign.h" /* (part antitrampas14: Sign_Sha256 for the hashed PC id) */
+#include "net_tv.h" /* (part tv15) */
+extern void NetTv_TestSave(int n);
 
 #define RELAY_URL_DEFAULT "https://tagteam-relay.stunninvvs42.workers.dev" /* (the owner's Worker, ONLINE_DECISIONS 2026-11-26) */
 #define STUN_DEFAULT "stun.cloudflare.com:3478,stun.cloudflare.com:53" /* (the code lobby's default, the owner's decision of 2026-11-26) */
@@ -1858,6 +1860,22 @@ static void on_message(const char *s, int n) {
         }
         fprintf(stderr, "bt3: relay4: fight %d closed at the meeting point: %s (%d copies reported); match %s-%d\n", R.fightDone, st,
                 (int)j_int(s, t, j_get(s, t, 0, "reporters"), 0), R.sessionId, R.fightDone);
+        {   /* (part tv15) the matchId of a fight that may go to the TV (for GET /me/tv/uploads after the session) */
+            char mid[72] = "";
+            if (j_str(s, t, j_get(s, t, 0, "mid"), mid, sizeof(mid)) && mid[0] != '\0') {
+                NetTv_FightMid(R.fightDone, mid);
+            }
+        }
+    } else if (strcmp(type, "tvUpload") == 0) { /* (part tv15) this copy uploads fight n's inputs to the TV */
+        static char url[2100];
+        char id[32] = "";
+        int n = (int)j_int(s, t, j_get(s, t, 0, "n"), 0);
+        long maxBytes = (long)j_int(s, t, j_get(s, t, 0, "maxBytes"), 0);
+        url[0] = '\0';
+        if (j_str(s, t, j_get(s, t, 0, "id"), id, sizeof(id)) && j_str(s, t, j_get(s, t, 0, "url"), url, sizeof(url))) {
+            fprintf(stderr, "bt3: relay4: the TV wants fight %d: this copy uploads it\n", n);
+            NetTv_UploadAsk(n, id, url, maxBytes);
+        }
     } else if (strcmp(type, "peer") == 0) {
         int k = (int)j_int(s, t, j_get(s, t, 0, "slot"), -1);
         char st[12] = "";
@@ -3270,6 +3288,18 @@ static void game_version(char *version, size_t size) {
 /* (part rachajuego13) The hello's game.build: ,"build":"<the commit this program was built from>" (gs/net_update.c
    Port_BuildCommit), or nothing when the build was not told it. BT3_RELAY_BUILD=<7..40 hex> (testing) another build.
    The meeting point and the Hub let only the same build play together (tools/relay/PROTOCOL.md). */
+/* (part tv15) the TV's "same game": the hello's version and build (the commit; "" none) */
+void Port_TvCompat(char *version, size_t vsize, char *build, size_t bsize) {
+    extern const char *Port_BuildCommit(void);
+    const char *b = envs("BT3_RELAY_BUILD") != NULL ? envs("BT3_RELAY_BUILD") : Port_BuildCommit();
+    size_t n = b != NULL ? strlen(b) : 0;
+    game_version(version, vsize);
+    build[0] = '\0';
+    if (n >= 7 && n <= 40 && strspn(b, "0123456789abcdef") == n) {
+        SDL_strlcpy(build, b, bsize);
+    }
+}
+
 void Port_GameBuildField(char *out, size_t size) {
     extern const char *Port_BuildCommit(void);
     const char *b = envs("BT3_RELAY_BUILD") != NULL ? envs("BT3_RELAY_BUILD") : Port_BuildCommit();
@@ -4236,9 +4266,23 @@ static void fight_announce(int serial) {
     fprintf(stderr, "bt3: relay4: fight %d began (stage %d): told to the meeting point\n", sFightN, stage);
 }
 
+/* (part tv15) a summary's "s" (the game's fighter number) into the meeting point's slot (sInv), in place */
+void Relay4_SummarySlots(char *summary) {
+    char *q = summary;
+    while ((q = strstr(q, "{\"s\":")) != NULL) {
+        q += 5;
+        if (q[0] >= '0' && q[0] <= '3' && (q[1] == ',' || q[1] == '}')) {
+            int f = q[0] - '0';
+            if (sInv[f] >= 0 && sInv[f] <= 3) {
+                q[0] = (char)('0' + sInv[f]);
+            }
+        }
+    }
+}
+
 static void fight_result(int serial) {
     static char summary[4096];
-    char players[500], links[700];
+    char players[500], links[700], tvField[120];
     char *msg;
     unsigned long long h;
     int win, sec, n, k, stage = Battle_GetStage();
@@ -4254,6 +4298,15 @@ static void fight_result(int serial) {
         if (Bt3MatchStats_Fighter(4, &t5, &c5, &p5) || Bt3MatchStats_Fighter(5, &t5, &c5, &p5)) {
             n = -1;
         }
+    }
+    if (n > 0) {
+        /* (part tv15, the supervisor's OK 2026-12-04) each fighter's "s" in the summary is the MEETING POINT'S slot, as in
+           `players` (fight_players: sInv[i]) and as the backend reads it (TAGTEAM_API.md section 2: "s = slot de players[]").
+           It was the game's fighter number: with the matchmaker's teams AABB (the meeting point's slots 0-3 are the game's
+           fighters 0 2 1 3) slot 1 came with team 1 while players[slot 1] is team 0, and the backend kept every such fight's
+           summary as "invalid" (no B3 statistics, awards, summary Zeni bonuses; no TV). Text only, after the summary is
+           made: the 4 copies rewrite it alike (the same sInv), so their summaries and hashes still agree. */
+        Relay4_SummarySlots(summary);
     }
     Bt3MatchStats_Outcome(&win, &sec);
     if (n < 0 || !fight_players(players, sizeof(players), 1) || stage < 0 || stage > 255) {
@@ -4288,13 +4341,27 @@ static void fight_result(int serial) {
             sSwitches[k] = 0;
         }
     }
+    {   /* (part tv15) a matchmaker's room: the TV's inputs hash of this fight (blanks 0 .. its close), OUTSIDE `r` (the meeting
+           point never compares it with the result: it cannot change or annul one); not known = not sent */
+        char hex[65];
+        unsigned frames = 0;
+        tvField[0] = '\0';
+        static int all = -1; /* (testing) BT3_TEST_TV_ALL=1: every session's fights hashed (a code lobby's too: the replay tests) */
+        if (all < 0) {
+            all = envs("BT3_TEST_TV_ALL") != NULL;
+        }
+        if ((sMenuMm || all) && NetTv_FightHash(sFightN, serial, sSessSeed, (const int(*)[4])sLooks, sLooksSet, hex, &frames)) {
+            SDL_snprintf(tvField, sizeof(tvField), ",\"tv\":{\"h\":\"%s\",\"e\":%u}", hex, frames);
+            NetTv_TestSave(sFightN);
+        }
+    }
     msg = (char *)SDL_malloc(8192);
     /* `r`: the same on the 4 copies (the game's state only); `hash` = FNV-1a 64 of the summary (a function of the state at the
        fight's close); `links` = this copy's */
     SDL_snprintf(msg, 8192, "{\"t\":\"result\",\"n\":%d,\"hash\":\"%016llx\",\"r\":{\"winnerTeam\":%d,\"durationSec\":%d,\"map\":%d,\"desync\":%s,\"players\":%s,\"summary\":%s},"
-                            "\"links\":%s}",
+                            "\"links\":%s%s}",
                  sFightN, h, win == 0 || win == 1 ? win : -1, sec < 0 ? 0 : sec > 7200 ? 7200 : sec, stage, Port_NetMeshDiffered() != 0 ? "true" : "false", players,
-                 summary, links);
+                 summary, links, tvField);
     sResultN = sFightN;
     fprintf(stderr, "bt3: relay4: fight %d over: winner team %d, %d s, summary %016llx (%d bytes); result %s\n", sFightN, win, sec, h, n,
             sMe == 0 ? "told to the meeting point" : "told once the meeting point knows the fight");
@@ -4529,7 +4596,7 @@ static int SDLCALL menu_thread(void *arg) {
     Port_GameBuildField(bfield, sizeof(bfield)); /* (part rachajuego13) the build (the commit) */
     if (sMenuMm) { /* (part R4) a matchmaker's room: its one-use pass instead of the token (PROTOCOL.md 10 "La sala del emparejador") */
         Port_PcId(pcid); /* (part espect12: the contract "pc") */
-        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\"]%s}", /* (integration 10: T4's caps in the matchmaker's room too; part menus12: tags; fixb13: looks; part rachajuego13: build, streak) */
+        SDL_snprintf(sHello, sizeof(sHello), "{\"t\":\"hello\",\"p\":1,\"pass\":\"%s\",\"pc\":\"%s\",\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s},\"caps\":[\"mm\",\"cosmetics\",\"zeni\",\"tags\",\"looks\",\"streak\",\"tv\"]%s}", /* (part tv15: tv; integration 10: T4's caps in the matchmaker's room too; part menus12: tags; fixb13: looks; part rachajuego13: build, streak) */
                      sMenuMmPass, pcid, version, (Uint64)fp, bfield, look_json());
         Port_Login_Wipe(sMenuMmPass, sizeof(sMenuMmPass));
         SDL_strlcpy(sUrl.path, sMenuMmPath, sizeof(sUrl.path));
@@ -5114,6 +5181,62 @@ void Relay4_FeedStop(const char *why) {
     fprintf(stderr, "bt3: relay4: the spectators' feed stopped for this session: %s\n", why);
 }
 
+/* (part tv15) THE TV'S REPLAY in the spectator's place: the feed is a file the online menu downloaded and checked
+   (gs/net_tv.c), whole before the session begins, without the meeting point. Set once before the session (the game's
+   thread), only read during it: no lock. Its seed and favourites are the players' (the file's header). */
+static int sTvFile;
+void Relay4_TvSessionSet(uint32_t seed, const int looks[4][4], int looksSet) {
+    sSessSeed = seed;
+    memcpy(sLooks, looks, sizeof(sLooks));
+    sLooksSet = looksSet != 0;
+}
+void Relay4_SpecFromFile(const uint8_t *pads, unsigned blanks, const uint32_t *noteTick, const uint64_t *noteVal, unsigned notes,
+                         const uint8_t *conf, int confLen) {
+    uint8_t *in = (uint8_t *)SDL_malloc((size_t)(blanks ? blanks : 1) * 4 * SPEC_PAD);
+    uint32_t *nt = (uint32_t *)SDL_malloc((notes ? notes : 1) * sizeof(uint32_t));
+    uint64_t *nv = (uint64_t *)SDL_malloc((notes ? notes : 1) * sizeof(uint64_t));
+    if (in == NULL || nt == NULL || nv == NULL) {
+        SDL_free(in);
+        SDL_free(nt);
+        SDL_free(nv);
+        return;
+    }
+    memcpy(in, pads, (size_t)blanks * 4 * SPEC_PAD);
+    if (notes) {
+        memcpy(nt, noteTick, notes * sizeof(uint32_t));
+        memcpy(nv, noteVal, notes * sizeof(uint64_t));
+    }
+    SDL_free(SP.in);
+    SDL_free(SP.noteTick);
+    SDL_free(SP.noteVal);
+    SP.in = in;
+    SP.cap = SP.next = blanks;
+    SP.noteTick = nt;
+    SP.noteVal = nv;
+    SP.notes = SP.noteCap = notes ? notes : 1;
+    SP.notes = notes;
+    SP.gen++;
+    SP.on = 1;
+    SP.ended = 1; /* (all of it is here: nothing more comes; the session ends at its last blank) */
+    SP.lost = SP.none = SP.waitMs = 0;
+    SP.confOk = 0;
+    SP.lastNs = now_ns();
+    SDL_strlcpy(SP.sid, "tv", sizeof(SP.sid));
+    spec_take_c(conf, confLen);
+    sTvFile = SP.confOk;
+    fprintf(stderr, "bt3: relay4: the TV's replay: %u blanks, %u check values, the configuration %s\n", blanks, notes, SP.confOk ? "understood" : "NOT understood");
+}
+int Relay4_TvFile(void) {
+    return sTvFile;
+}
+void Relay4_TvFileEnd(void) {
+    if (sTvFile) {
+        sTvFile = 0;
+        SP.on = 0;
+        SP.ended = 1;
+    }
+}
+
 /* (part espect12b) THE SPECTATOR'S FEED for gs/net.c and the room (src/menu/online_lobby.c). Any thread; under R.m. */
 /* The feed this copy follows: its number (a new session = a new number), 0 none. */
 int Relay4_SpecGen(void) {
@@ -5129,6 +5252,10 @@ int Relay4_SpecGen(void) {
 /* The emitter's configuration of the session (its first message's "c"): 1 once it came. */
 int Relay4_SpecCfg(Relay4SpecCfg *c) {
     int ok;
+    if (sTvFile) { /* (part tv15) */
+        *c = SP.conf;
+        return SP.confOk;
+    }
     if (R.m == NULL) {
         return 0;
     }
@@ -5144,6 +5271,12 @@ int Relay4_SpecCfg(Relay4SpecCfg *c) {
    *lost: its start is not there (it cannot be computed); *quietMs: since the last feed message. */
 unsigned Relay4_SpecHave(int *ended, int *lost, unsigned *quietMs) {
     unsigned n;
+    if (sTvFile) { /* (part tv15) the whole file: ended, never quiet, never lost */
+        *ended = 1;
+        *lost = 0;
+        *quietMs = 0;
+        return SP.next;
+    }
     if (R.m == NULL) {
         *ended = 1;
         *lost = 0;
@@ -5161,6 +5294,13 @@ unsigned Relay4_SpecHave(int *ended, int *lost, unsigned *quietMs) {
 /* The 4 pads of blank b (game slot order: the emitter's sMIn), 1 if known. */
 int Relay4_SpecBlank(unsigned b, unsigned char out[4][18]) {
     int ok;
+    if (sTvFile) { /* (part tv15) */
+        if (b >= SP.next || SP.in == NULL) {
+            return 0;
+        }
+        memcpy(out, SP.in + (size_t)b * 4 * SPEC_PAD, 4 * SPEC_PAD);
+        return 1;
+    }
     if (R.m == NULL) {
         return 0;
     }
@@ -5177,6 +5317,15 @@ int Relay4_SpecBlank(unsigned b, unsigned char out[4][18]) {
 int Relay4_SpecNote(unsigned tick, unsigned long long *v) {
     int ok = 0;
     unsigned i;
+    if (sTvFile) { /* (part tv15: read only) */
+        for (i = SP.notes; i > 0; i--) {
+            if (SP.noteTick[i - 1] == tick) {
+                *v = SP.noteVal[i - 1];
+                return 1;
+            }
+        }
+        return 0;
+    }
     if (R.m == NULL) {
         return 0;
     }
@@ -5238,6 +5387,9 @@ int Relay4_SpecRoom(int *gen, int *none, int *waitMs) {
 /* The spectator's session cannot go on: 2 the leader removed / banned this copy, 1 the room is closed or the line lost, 0. */
 int Relay4_SpecGone(void) {
     int g = 0;
+    if (sTvFile) { /* (part tv15) no room to lose */
+        return 0;
+    }
     if (R.m == NULL || !sMenu) {
         return 1;
     }
@@ -5254,7 +5406,11 @@ int Relay4_SpecGone(void) {
    emitter's (its sInv, in the configuration). */
 void Relay4_SpecSession(int on) {
     int k;
-    if (on && R.m != NULL) {
+    if (on && sTvFile) { /* (part tv15) */
+        for (k = 0; k < 4; k++) {
+            sInv[k] = SP.conf.inv[k] >= 0 && SP.conf.inv[k] < 4 ? SP.conf.inv[k] : -1;
+        }
+    } else if (on && R.m != NULL) {
         r_lock();
         for (k = 0; k < 4; k++) {
             sInv[k] = SP.conf.inv[k] >= 0 && SP.conf.inv[k] < 4 ? SP.conf.inv[k] : -1;

@@ -3057,6 +3057,11 @@ extern "C" void Port_UiBanner(const char *text, int ms) {
     }
     sBannerUntil = ms > 0 ? SDL_GetTicks() + (Uint64)ms : 0;
 }
+// (part tv15) the TV's replay loading: a bar under the banner's line (0..1), < 0 none
+static float sBannerBar = -1.0f;
+extern "C" void Port_UiBannerProgress(float fraction) {
+    sBannerBar = fraction < 0.0f ? -1.0f : fraction > 1.0f ? 1.0f : fraction;
+}
 
 // The save icon (quick saving, src/sys/mcflow_a.c): a small memory card in the bottom right corner of the picture
 // while the game saves, at least a second, then it fades. Set from the game's thread: 1 saving, 0 saved, -1 the
@@ -4620,6 +4625,19 @@ static bool frame_build(void) {
             }
         }
         dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 236, 120, 255), sBanner, NULL, wrap);
+        if (sBannerBar >= 0.0f) { // (part tv15) the replay's loading bar: the game's orange on a dark track, outlined
+            float bw = io.DisplaySize.x * 0.5f, bh = size * 0.55f, bx = (io.DisplaySize.x - bw) * 0.5f, by = y + extent.y + size * 1.1f;
+            dl->AddRectFilled(ImVec2(bx - 3.0f, by - 3.0f), ImVec2(bx + bw + 3.0f, by + bh + 3.0f), IM_COL32(0, 0, 0, 230), bh * 0.5f);
+            dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(20, 30, 70, 255), bh * 0.4f);
+            if (sBannerBar > 0.0f) {
+                dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw * sBannerBar, by + bh), IM_COL32(255, 150, 30, 255), bh * 0.4f);
+                dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw * sBannerBar, by + bh * 0.45f), IM_COL32(255, 210, 90, 255), bh * 0.4f);
+            }
+            char pct[16];
+            SDL_snprintf(pct, sizeof(pct), "%d%%", (int)(sBannerBar * 100.0f + 0.5f));
+            ImVec2 pe = font->CalcTextSizeA(size * 0.6f, FLT_MAX, 0.0f, pct);
+            dl->AddText(font, size * 0.6f, ImVec2(bx + (bw - pe.x) * 0.5f, by + (bh - pe.y) * 0.5f), IM_COL32(255, 255, 255, 255), pct);
+        }
     }
     { // (part 97) the teammate fusion's countdown, "Fusion 0:42" in the Battle font (F1 > UI, the typeface the game's battle
       // announcements use there), at the bottom right of each view that shows the fused fighter (its own view and its

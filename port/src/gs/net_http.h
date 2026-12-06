@@ -83,6 +83,7 @@ typedef struct NetHttpCall {
        (set r->body = NULL then, and free it later with NetHttp_FreeBody). */
     void (*done)(void *user, NetHttpResult *r);
     void *user;
+    int binary;            /* (part tv15) the body is a file: Content-Type: application/octet-stream (a PUT to a signed address) */
 } NetHttpCall;
 
 /* Queues a call (everything in it is copied). The call's number (> 0), or 0 = refused (`why` gets the reason; may be
