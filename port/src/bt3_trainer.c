@@ -2816,12 +2816,14 @@ int Bt3Trainer_TryCue(unsigned int *buttons, int *ticksTo) {
    it by its outcome around the clip's own press of X (the cue, cue_ticks): from STEP_BEFORE ticks before that tick to
    STEP_AFTER after it the student must not lose health (a blow that lands) and must have pressed X: OK at the end of
    that stretch; a blow that lands after a press made before the clip's tick = EARLY, after one made at or after it
-   (or within LATE_TICKS after the blow) = LATE; no press and no blow = no attempt. Read only, as the other validators:
+   (or within LATE_TICKS after the blow) = LATE; no press and no blow = no attempt. A chasing super's blow lands after
+   its cinematic (STEP_HIT_MAX): OK waits until the student is not frozen (a late press against one gives no verdict: measured). Read only, as the other validators:
    the student's health (BtlMember_PortTotalHealth) and its new presses; nothing written; skipped while frames are run
    again. The tick numbers in the verdict line are the fight's frames, as the others'. */
 #define STEP_BEFORE 20
 #define STEP_AFTER 30
 #define STEP_PRESS_FROM 40 /* (a press this long before the clip's tick is still this attempt's) */
+#define STEP_HIT_MAX 150   /* (a blow landing this long after the clip's tick still counts: a chasing super's cinematic) */
 extern int BtlMember_PortTotalHealth(void *chr);
 static void step_judge(void *chr) {
     static int cycle = -1, lastTick = -1, prevHp, pressT, pressF, hitT, hitF, done;
@@ -2851,7 +2853,7 @@ static void step_judge(void *chr) {
             return;
         }
     }
-    if (prevHp >= 0 && hp < prevHp && t >= cue - STEP_BEFORE && t <= cue + STEP_AFTER && hitT < 0) {
+    if (prevHp >= 0 && hp < prevHp && t >= cue - STEP_BEFORE && t <= cue + STEP_HIT_MAX && hitT < 0) {
         hitT = t;
         hitF = BtlChar_GetFrame();
         if (pressT >= 0) {
@@ -2861,7 +2863,7 @@ static void step_judge(void *chr) {
         }
     }
     prevHp = hp;
-    if (t == cue + STEP_AFTER && hitT < 0 && pressT >= 0) {
+    if (t >= cue + STEP_AFTER && hitT < 0 && pressT >= 0 && !BtlChar_IsFrozen(chr)) { /* (a chasing super that caught the student freezes it: its blow lands later) */
         verdict(TX_OK, 0, pressF, BtlChar_GetFrame(), 0);
         done = 1;
     }
