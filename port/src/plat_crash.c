@@ -152,6 +152,27 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+/* (part dibujo16) 1 when what the program says through `h` reaches nobody: no handle, or a character device that is not a
+   console (the NUL device). The setup's "Play" button (port/setup/setup.cpp) starts the program with the setup's own
+   handles, and the setup is a window program without any: measured with the real setup of the 0.1.41 friends' package,
+   the program started from "Play" wrote no bt3_log.txt (the friends' error zips of 2026-12-07 had none). A pipe or a
+   file (a terminal's redirection, the setup's demo fight, the test harnesses) and a console are kept as before. */
+static int output_lost(HANDLE h) {
+    DWORD mode;
+    if (h == NULL || h == INVALID_HANDLE_VALUE) {
+        return 1;
+    }
+    switch (GetFileType(h)) {
+    case FILE_TYPE_DISK:
+    case FILE_TYPE_PIPE:
+        return 0;
+    case FILE_TYPE_CHAR:
+        return !GetConsoleMode(h, &mode);
+    default:
+        return 1;
+    }
+}
+
 /* (priority 101: before the other start-up code of the port, which reads the game data and reserves memory) */
 __attribute__((constructor(101))) static void crash_init(void) {
     /* The program is a window program (no console window of its own). Started from a terminal, its messages go
@@ -159,8 +180,9 @@ __attribute__((constructor(101))) static void crash_init(void) {
     if (GetStdHandle(STD_OUTPUT_HANDLE) == NULL && AttachConsole(ATTACH_PARENT_PROCESS)) {
         freopen("CONOUT$", "w", stdout);
         freopen("CONOUT$", "w", stderr);
-    } else if (GetStdHandle(STD_ERROR_HANDLE) == NULL) {
-        /* Started from the Explorer or a shortcut: no terminal and no pipe, and what the program says would be lost.
+    } else if (output_lost(GetStdHandle(STD_ERROR_HANDLE))) {
+        /* Started from the Explorer or a shortcut (or the setup's "Play", part dibujo16): no terminal and no pipe, and
+           what the program says would be lost.
            It goes to bt3_log.txt next to the program instead (the run before kept as bt3_log_prev.txt), so that a
            report can carry it. Nothing when that folder cannot be written. */
         wchar_t path[MAX_PATH + 32], prev[MAX_PATH + 32];
