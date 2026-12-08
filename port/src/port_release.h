@@ -3,7 +3,7 @@
    releases older than the one its keeper names (port/matchmaking: the variable MIN_RELEASE). */
 #ifndef PORT_RELEASE_H
 #define PORT_RELEASE_H
-#define PORT_RELEASE 142
+#define PORT_RELEASE 143
 /* (part rachajuego13) THE program's name in a Tag Team release (the owner's name for the game, 2026-11-27): the program
    <name>.exe, its <name>.dat, <name>-setup.exe, the release's <name>-windows-x64.zip (-linux-x64, -macos-arm64) with one
    folder <name>/ inside and the zip's <name>-...zip.sig. port/tools/package.py, port/release/inside.sh (the setup's name)
