@@ -20,6 +20,13 @@ Once the new release can be downloaded, the owner sets that number as the minimu
 versión mínima del juego, `minGameVersion`, e.g. `0.1.40`): older games are then told "Tu versión está desactualizada" and
 cannot enter the Lobby, Quick Match or Ranked. Besides, every program carries the commit it was built from (`BT3_COMMIT`,
 given by the workflow / tools/build.sh) in its hello: two different builds never play together, even with the same number.
+**Tag Team 1.0.0 (part rc100).** `PORT_RELEASE` = major * 10000 + minor * 100 + patch: below 10000 the numbers mean what
+they meant (144 = 0.1.44); the first public release is `PORT_RELEASE 10000`, tag `v1.0.0`, panel minimum `1.0.0`, and the
+next ones 10001 = `v1.0.1`, 10100 = `v1.1.0`. A release has no Mac zip (the owner: the Mac is not a target for now):
+release.yml no longer waits for macos.yml (which still runs on its own as a build check) and signs and attaches the
+Linux and Windows zips. The release folder also holds `LEEME.txt` (the player's notes in Spanish), the port's Spanish
+(`translations/port/es.json`, from `port/translations/pending/es.json`) and `bt3_settings.default.txt` (English menus,
+render thread on; the setup makes it the player's `bt3_settings.txt` only when there is none).
 **Tag Team: the release's files, ONE contract (part rachajuego13; the owner: the update must be automatic, never by
 hand).** The program's name is `PORT_GAME_NAME` in `port/src/port_release.h` (`Tenkaichi3TagTeamDecomp`). A release has,
 for each system, `<name>-windows-x64.zip` (`-linux-x64`, `-macos-arm64`) with every file in ONE folder `<name>/` (paths
@@ -56,10 +63,9 @@ game installs anything by itself.
    updates that every game installs. Never commit it.
 3. In `port/src/update_key.h`, replace the zeros of `PORT_UPDATE_KEY_RELEASE` with the printed public key, and commit.
    (`python3 port/tools/update_key.py public --key-file update_signing_key.txt` prints it again.)
-4. Tag the next release. The workflow signs the three zips (`update_key.py sign`), checks the signatures, and
-   attaches `Tenkaichi3Decomp-linux-x64.zip.sig`, `Tenkaichi3Decomp-windows-x64.zip.sig` and
-   `Tenkaichi3Decomp-macos-arm64.zip.sig` to the draft (the Mac zip is built on GitHub's Mac by macos.yml, which
-   release.yml calls for a tag, with the release's key and number). If the secret does
+4. Tag the next release. The workflow signs the zips (`update_key.py sign`), checks the signatures, and
+   attaches `Tenkaichi3TagTeamDecomp-linux-x64.zip.sig` and `Tenkaichi3TagTeamDecomp-windows-x64.zip.sig` to the
+   draft (no Mac zip since part rc100). If the secret does
    not match the key in update_key.h the job stops: no game could check those signatures.
 
 Games built before step 3 cannot update themselves (they have no key): their players update by hand once, to the

@@ -46,8 +46,16 @@ README = """Dragon Ball Z: Budokai Tenkaichi 3 - PC port (Linux, 64-bit)
    setup again and press "Add languages...".
 3. Press Play. Later, start  Tenkaichi3Decomp  itself (or the setup again, and press Play).
 
+Tag Team: this is the Tag Team version of the port. The main menu has a Tag Team item (fights of up to four
+fighters, two per side, with players and the computer) and Dragon Online (2 vs 2 over the internet: Lobby by code,
+Quick Match and Ranked). Ranked and the shop need a free account (the game opens the sign-in page in your browser;
+Google account); Lobby and Quick Match can also be played as a guest. Only the newest version plays online: when the
+game says an update is needed, press START and it updates itself.
+
 In the game, F1 opens the settings: resolution, widescreen, controls and sound.
-With the European languages added, the first launch shows a language list in the game window before loading game or memory card data. Change it later with F1 > UI > Language.
+Language: the game starts in English. F1 > UI > Language changes it (on the next start); Spanish is included for the
+port's own screens (online, Tag Team, settings), and the game's own menus follow the disc (with the European disc
+added, its languages too). LEEME.txt has these notes in Spanish.
 Saves are kept in saves/. A file placed in gamedata/mods/<same path as the original> replaces the original.
 Texture packs (PCSX2 naming, .dds or .png) go into textures/, stages and music from outside the disc into
 stages/ and songs/: see the note in each folder. Script mods (Lua) go into mods/: see mods/README.txt.
@@ -187,6 +195,52 @@ def take_translations(out):
             if re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z]{2,3})?", source.stem):
                 shutil.copy2(source, target / kind / source.name)
 
+# (part rc100) the Tag Team's Spanish for the port's own text (online menu, Tag Team screens...): it lives in
+# port/translations/pending/es.json and the game reads it as translations/port/es.json beside the program (the friends'
+# test packages had it the same way). Offered in F1 > UI > Language; the game starts in English (DEFAULT_SETTINGS).
+def take_tagteam_spanish(out):
+    es = ROOT / "port/translations/pending/es.json"
+    target = out / "translations/port/es.json"
+    if es.exists() and not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(es, target)
+
+# (part rc100) the release's starting settings: the setup copies bt3_settings.default.txt to bt3_settings.txt once, only
+# when the player has none (port/setup/native.cpp Native_DefaultSettings); an update never writes bt3_settings.txt.
+# English menus (no language list at the first start) and the render thread on, as every tested Tag Team package had.
+# The update check keeps its default (on).
+DEFAULT_SETTINGS = 'render_thread=1\nmenu_lang="en"\n'
+
+LEEME = """Dragon Ball Z: Budokai Tenkaichi 3 - Tag Team (PC) - notas en espanol
+
+1. Abri  {setup}
+2. Elegi tu propia imagen del disco USA (SLUS-21678), un archivo .iso. El setup la revisa y deja los datos del juego
+   en esta carpeta (hacen falta unos 4 GB). El juego no viene en este paquete: los datos salen de tu disco.
+3. Toca Play. Despues abri  {game}  directamente (o el setup otra vez y Play).
+
+- Idioma: el juego arranca en ingles. Para espanol: F1 > UI > Language > Espanol (se aplica al volver a abrir el
+  juego). Las pantallas propias del port (online, Tag Team, ajustes) quedan en espanol; los menus del juego siguen al
+  disco (con el disco europeo agregado desde el setup, "Add languages...", tambien en espanol).
+- Tag Team: en el menu principal, Tag Team (peleas de hasta 4 luchadores, 2 por lado, jugadores y CPU).
+- Online: Dragon Online en el menu principal (2 contra 2: sala con codigo, Partida rapida y Ranked). Ranked y la tienda
+  necesitan una cuenta gratis (el juego abre en tu navegador la pagina para entrar con Google); la sala y la Partida
+  rapida tambien se pueden jugar como invitado.
+- Solo la ultima version juega online. Cuando el juego diga que hace falta actualizar, toca START y se actualiza solo.
+  Tus partidas, ajustes y datos del juego no se tocan.
+- F1 abre los ajustes (video, controles, sonido). README.txt tiene todo en ingles.
+
+Codigo del port: GNU AGPL 3 (carpeta licenses). Fuente: https://github.com/sippin42/tenkaichi-3-tag-team-decomp
+Basado en Tenkaichi3Decomp de z3xox: https://github.com/z3xox/Tenkaichi3Decomp
+"""
+
+def take_tagteam_files(out, windows):
+    """(part rc100) bt3_settings.default.txt and LEEME.txt (the notes in Spanish) of a Tag Team release; CRLF on Windows."""
+    eol = "\r\n" if windows else "\n"
+    ext = ".exe" if windows else ""
+    (out / "bt3_settings.default.txt").write_bytes(DEFAULT_SETTINGS.replace("\n", eol).encode("ascii"))
+    leeme = LEEME.format(setup=NAME + "-setup" + ext, game=NAME + ext)
+    (out / "LEEME.txt").write_bytes(leeme.replace("\n", eol).encode("ascii"))
+
 def take_fonts(out, lic):
     """The fonts the settings offer, and their licences next to them and in licenses/. Only what is in the
     repository: the list of menu labels (gamedata/game-text) is made from the disc, by the game at its first start
@@ -258,6 +312,8 @@ def main_win():
     take_program(exe, out)
     take_lang(out)
     take_translations(out)
+    take_tagteam_spanish(out)
+    take_tagteam_files(out, True)
     if (NAME + ".exe").encode() not in setup.read_bytes():  # (part rachajuego13) built for this name: BT3_SETUP_GAME
         sys.exit(f"the setup does not start {NAME}.exe: build it with BT3_SETUP_GAME={NAME} sh port/setup/build.sh win")
     shutil.copy2(setup, out / (NAME + "-setup.exe"))
@@ -398,6 +454,8 @@ def main():
     take_program(exe, OUT)
     take_lang(OUT)
     take_translations(OUT)
+    take_tagteam_spanish(OUT)
+    take_tagteam_files(OUT, False)
     shutil.copy2(setup, OUT / (NAME + "-setup"))
     (OUT / "lib").mkdir()
     lib = next((p for d in ("/usr/local/lib", "/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu") for p in sorted(pathlib.Path(d).glob("libSDL3.so.0"))), None)

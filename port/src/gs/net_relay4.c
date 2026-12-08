@@ -3281,7 +3281,8 @@ static void game_version(char *version, size_t size) {
     if (ver != NULL) {
         SDL_strlcpy(version, ver, size); /* (testing: another version) */
     } else {
-        SDL_snprintf(version, size, "0.%d.%d", PORT_RELEASE / 100, PORT_RELEASE % 100);
+        /* (part rc100) <major>.<minor>.<patch> of PORT_RELEASE (port_release.h): 144 = 0.1.44, 10000 = 1.0.0 */
+        SDL_snprintf(version, size, "%d.%d.%d", PORT_RELEASE / 10000, PORT_RELEASE / 100 % 100, PORT_RELEASE % 100);
     }
 }
 

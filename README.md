@@ -5,8 +5,8 @@ A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA r
 [Tenkaichi3Decomp by z3xox](https://github.com/z3xox/Tenkaichi3Decomp), the real PC port of the game's own
 code, with a new renderer, sound and input layer underneath; it is not an emulator.
 
-> **Work in progress.** Tag Team is a development build, tested locally. There is no online Tag Team yet and no
-> release of this fork yet; see [What this fork adds](#what-this-fork-adds) for what works and what is planned.
+> **Release 1.0.0** (Windows and Linux, 64-bit): local Tag Team and online Tag Team (2 vs 2). Download it from this
+> repository's Releases; see [What this fork adds](#what-this-fork-adds) and [Installing a release](#installing-a-release).
 
 ## Credits
 
@@ -37,7 +37,7 @@ game's data from it, and it stays on your computer.
 ## What this fork adds
 
 Tag Team: each side has a **leader** and a **partner**, so a fight has up to four fighters at once (actors 0 and 1
-are the leaders; 2 is the partner of 0 and 3 the partner of 1). In development. A Tag Team fight is set up by the
+are the leaders; 2 is the partner of 0 and 3 the partner of 1). A Tag Team fight is set up by the
 Tag Team menu, the Lab, a Tag Team replay or an online session; every other mode (Story, Ultimate Battle, Duel,
 Training...) plays as in the original, one fighter a side at a time. The old `tagteam` setting (`tagteam=1`) only
 counts in test runs (BT3_DEMO, BT3_SYNCTEST, BT3_NET_SCRIPT, or BT3_TAGTEAM_SETTING=1).
@@ -56,9 +56,17 @@ Working now (local play):
   ground throw. They follow the PS2 mod's patches.
 - Test controllers for the extra fighters (F1, "Tag Team test controllers").
 
-Planned: a real third and fourth controller, cameras for 2 against 1 and 1 against 2, a new menu and character
-selection, and online Tag Team (quick match, lobbies and a ranking, with every match going through a relay), with
-3 against 3 only if it turns out to work well.
+Also in 1.0.0:
+- The Tag Team item of the main menu (local play with up to four controllers; 1 against 1 up to 3 against 3, one
+  against many, everyone against everyone; computer fighters), revive and fusion between partners, the partner's
+  mini HUD, Tag Team replays.
+- Online Tag Team, **Dragon Online** in the main menu: 2 against 2 in lobbies by code (with spectators), Quick Match
+  and Ranked. Ranked and the shop of skins and accessories need a free account (sign-in with Google in the browser;
+  points and the ranking are kept by BTLeague); lobbies and Quick Match can also be played as a guest. Only the
+  newest release plays online; the game updates itself.
+- The port's own screens in English and Spanish (F1 > UI > Language).
+
+Not in 1.0.0: 3 against 3 online; the macOS build is not released.
 
 ## What works
 
@@ -143,13 +151,13 @@ See [docs/port/README.md](docs/port/README.md) for the running log of what is do
 
 ## Installing a release
 
-Unpack the release, start `Tenkaichi3Decomp-setup` (`Tenkaichi3Decomp-setup.exe` on Windows), choose your disc image, press Play. The
+Unpack the release, start `Tenkaichi3TagTeamDecomp-setup` (`Tenkaichi3TagTeamDecomp-setup.exe` on Windows), choose your disc image, press Play. The
 setup checks that the image is the unmodified USA release and unpacks the game's data next to the program.
 
 On a machine without a working Vulkan the setup window and the game use OpenGL by themselves. To ask for OpenGL
 from the start (a Vulkan driver that starts but is incomplete, as on Intel Ivy Bridge), set `BT3_GPU_API=gl`:
-`BT3_GPU_API=gl ./Tenkaichi3Decomp-setup`, and the same for `./Tenkaichi3Decomp`. The setup also runs without a
-window: `./Tenkaichi3Decomp-setup --install <disc image>`.
+`BT3_GPU_API=gl ./Tenkaichi3TagTeamDecomp-setup`, and the same for `./Tenkaichi3TagTeamDecomp`. The setup also runs
+without a window: `./Tenkaichi3TagTeamDecomp-setup --install <disc image>`.
 
 **Updates.** Once per start the game asks GitHub for the newest release (F1 > Misc > "Check for updates" turns that
 off). A newer one is announced over the main menu; F1 has Update now, Later and What's new. The download runs while
