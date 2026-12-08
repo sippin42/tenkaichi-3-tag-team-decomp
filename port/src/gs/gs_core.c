@@ -1660,6 +1660,20 @@ static void gif_channel(uint32_t addr, uint32_t qwc, int chain) {
 static void vif1_chain(uint32_t tadr, int tte);
 void Port_GsVif1Chain(uint32_t tadr, int tte) {
     extern int Port_NetTvFastSkip(void); /* gs/net.c (part tv15) */
+    extern int Port_GsListStale(void);   /* gs/state.c (part dibujo16) */
+    if (Port_GsListStale() && gs_on()) { /* (without a renderer no list is walked anyway) */
+        /* (part dibujo16) the list built before a rollback's restore, View 2 having drawn since: its blocks refer to
+           View 2's memory as it was then, not as it is (gs/state.c, over Port_GsListStale). Not walked: a blank run
+           again, not shown; the blanks after it are drawn again. */
+        static unsigned said;
+        if (said++ < 4 || said % 1000 == 0) {
+            extern unsigned gPortVBlanks;
+            fprintf(stderr, "bt3: gs: blank %u: the list built before the rollback's restore is not drawn (View 2's memory has moved on; %u so far)\n",
+                    gPortVBlanks, said);
+        }
+        Port_GameOwnLend(0);
+        return;
+    }
     if (gPortResim && Port_NetTvFastSkip()) {
         /* (part tv15, the owner's "¿no podemos hacer que la carga sea más rápida?") the TV's replay running ahead without
            picture: its frames' lists are not walked at all (measured: the character select's lists were ~7 ms a blank with

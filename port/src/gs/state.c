@@ -248,10 +248,15 @@ void Port_ScratchKeep(int restore) {
 }
 
 static int sOwnLent;
+static unsigned sOwnLentBlank; /* (part dibujo16) the blank View 2 last drew in (Lend 1), + 1; 0 never: Port_GsListStale */
 static uint8_t *sOwnRefBufs[2];
 static size_t sOwnRefCaps[2];
 void Port_GameOwnLend(int on) {
     sOwnLent = on;
+    if (on) { /* (part dibujo16) View 2 has drawn into this blank's list: Port_GsListStale */
+        extern unsigned gPortVBlanks;
+        sOwnLentBlank = gPortVBlanks + 1;
+    }
 }
 /* `slot` 0 / 1: two results can be in use at once (a tag and the block it refers to); each stays valid until the next
    call with the same slot. NULL: nothing of the module's in that block, read the memory itself. */
@@ -1059,6 +1064,32 @@ static int __attribute__((noinline)) roll_save(void) {
     return back;
 }
 
+/* (part dibujo16) THE DISPLAY LIST A ROLLBACK FINDS IN THE GAME'S MEMORY. A rollback (online, gs/net.c; BT3_TEST_ROLLBACK)
+   goes back to a save made at a vertical blank, after that frame's list was built and before Dma_Flush sends it: the
+   first list sent after the restore is the one built back then, its blocks put back with the game's memory. The
+   select's View 2 (src/menu/menu_h_b.c) draws from memory that is NOT the game's state and does not go back: its
+   models, their packets and its ordering table in the port's view region, changed by every drawing since (a model
+   shown: the old one's buffer freed, the next model's file read into it). That old list still CALLs into those
+   buffers: it sent another file's bytes (floats) as tags and data. Measured (1 copy, BT3_TEST_ROLLBACK=3,4 in the
+   select with View 2): every bad block ("a display list data at c12c1c14 ... is not memory", the friends' log of
+   2026-12-07) was in that first list after a restore; the readable ones reached VU1 as programs ("over the frame's
+   budget", ~500 ms a frame, the "2 FPS" of the owner's friend, the rest of the session and into the fight). Without
+   rollbacks (a session with a far player has hundreds every 30 s) it never happened. So that one list is not walked
+   when View 2 has drawn since the restored blank (Port_GsListStale): it is a blank run again, not shown (the blanks
+   after it are drawn again with View 2 as it is now, and the last of them is the picture), and nothing of the
+   game's state comes from a list (a copy without a window never walks one). In a fight without View 2 the list
+   refers to the game's memory only, which went back with it: walked as before. Host memory, not the game's. */
+static int sListBeforeRestore;
+
+/* 1 once for the first list handed over after a rollback's restore when View 2 has drawn in the restored blank or
+   since: that list is not to be walked (gs_core.c Port_GsVif1Chain). */
+int Port_GsListStale(void) {
+    extern unsigned gPortVBlanks;
+    int stale = sListBeforeRestore && sOwnLentBlank != 0 && sOwnLentBlank >= gPortVBlanks;
+    sListBeforeRestore = 0;
+    return stale;
+}
+
 /* Back to the state of k saves ago (1: the newest). Does not return: roll_save of that save returns 1. */
 static void roll_back(int k) {
     int target = sRolls - k, j;
@@ -1095,6 +1126,7 @@ static void roll_back(int k) {
         sStamp[r->pg[i]] = r->id;
     }
     sRollLoading = 1;
+    sListBeforeRestore = 1; /* (part dibujo16) */
     state_load(&r->small);
 }
 
@@ -1605,6 +1637,7 @@ void Port_SessionReturn(void) {
 int Port_RollCan(void) { return 0; }
 int Port_RollSave(void) { return 0; }
 void Port_RollBack(int k) { (void)k; }
+int Port_GsListStale(void) { return 0; } /* (part dibujo16) */
 void Port_StateTouch(void *p, unsigned long n) { (void)p; (void)n; }
 volatile int gPortNetWindowClose;
 void Port_SyncTest(unsigned vblank) { (void)vblank; }
