@@ -190,6 +190,12 @@ extern "C" int Bt3TtRec_DcOn(void), Bt3TtRec_ViewerOn(void); // (part 154: the D
 extern "C" int Bt3TtRec_DcText(char *title, int tsize, char *line, int lsize, char *keys, int ksize);
 extern "C" void Bt3TagTeam_ViewRectGs(int v, int *x0, int *y0, int *x1, int *y1);
 extern "C" int Bt3TagTeam_OverlayRectGs(int v, int *x0, int *y0, int *x1, int *y1); // (part 99: full screen follows)
+// (part texto16) the overlay's fight texts are drawn from the snapshot the game's thread took with the frame's list
+// (bt3_tagteam.c Bt3TagTeam_OverlayCapture): never the live fight state from here (the render thread), which the game frees
+// after a fight (the owner's crash: a fight won fused, then the select: BtlScene_IsSingleView on the freed scene).
+extern "C" int Bt3TagTeam_OvFusion(int v), Bt3TagTeam_OvAssist(int v), Bt3TagTeam_OvSingleView(void);
+extern "C" const char *Bt3TagTeam_OvRevive(int v, int *warn);
+extern "C" int Bt3TagTeam_OvRect(int v, int *x0, int *y0, int *x1, int *y1);
 static void spec_view_next(void);               // watching a match: the next view (player 1, player 2, both)
 void ModsUi_Tab(void);                          // gs/mods_ui.cpp: the settings window's Mods tab
 void ModsUi_Draw(void);                         // ... the script mods' shapes over the picture
@@ -4644,12 +4650,12 @@ static bool frame_build(void) {
       // merged teammate's), scaled to the view: 1 view, halves and quadrants alike. Clear of the gauges (top), the game's
       // command rows (lower left) and the prompts (centre). Red in the last 10 seconds.
         for (int v = 0; v < 4; v++) {
-            int left = Bt3TagTeam_FusionTimerView(v);
+            int left = Bt3TagTeam_OvFusion(v); // (part texto16: the snapshot)
             if (left < 0) {
                 continue;
             }
             int gx0, gy0, gx1, gy1;
-            if (!Bt3TagTeam_OverlayRectGs(v, &gx0, &gy0, &gx1, &gy1)) { // (part 99: a full-screen view takes the text along)
+            if (!Bt3TagTeam_OvRect(v, &gx0, &gy0, &gx1, &gy1)) { // (part 99: a full-screen view takes the text along)
                 continue;
             }
             float px = (float)gUiPresentX, py = (float)gUiPresentY, pw = (float)gUiPresentW, ph = (float)gUiPresentH;
@@ -4819,12 +4825,12 @@ static bool frame_build(void) {
         for (int v = 0; v < 4; v++) {
             int warn = 0;
             // (part 94: the ally revive's prompt, or why a press was refused, the same box; red for a refusal)
-            const char *revive = Bt3TagTeam_RevivePromptView(v, &warn);
+            const char *revive = Bt3TagTeam_OvRevive(v, &warn); // (part texto16: the snapshot)
             bool reviveWord = false;
             if (revive != NULL && (strncmp(revive, "REVIVE", 6) == 0 || strncmp(revive, "L2 +", 4) == 0)) {
                 // (part 114, the user: the revive's prompt and refusals never while one view fills the screen of a
                 // split fight -- a cinematic, the fusion's dance, a transformation --, only over the ordinary quadrants)
-                if (Port_BattleQuadrants() && BtlScene_IsSingleView()) {
+                if (Bt3TagTeam_OvSingleView()) { // (Port_BattleQuadrants() && BtlScene_IsSingleView(), taken with the snapshot)
                     revive = NULL;
                 } else if (revive[0] == 'L') {
                     // (part 114: the prompt's buttons are the game's own icons, drawn by the HUD at the bottom centre
@@ -4833,11 +4839,11 @@ static bool frame_build(void) {
                     reviveWord = true;
                 }
             }
-            if (!Bt3TagTeam_AssistPromptView(v) && revive == NULL) {
+            if (!Bt3TagTeam_OvAssist(v) && revive == NULL) {
                 continue;
             }
             int gx0, gy0, gx1, gy1;
-            if (!Bt3TagTeam_OverlayRectGs(v, &gx0, &gy0, &gx1, &gy1)) { // (part 99: a full-screen view takes the text along)
+            if (!Bt3TagTeam_OvRect(v, &gx0, &gy0, &gx1, &gy1)) { // (part 99: a full-screen view takes the text along)
                 continue;
             }
             float px = (float)gUiPresentX, py = (float)gUiPresentY, pw = (float)gUiPresentW, ph = (float)gUiPresentH;
@@ -4880,7 +4886,7 @@ static bool frame_build(void) {
                 nsize = nsize < 13.0f ? 13.0f : nsize;
                 ImVec2 nex = bf->CalcTextSizeA(nsize, FLT_MAX, 0.0f, text);
                 float right = x1 - (x1 - x0) * 0.02f;
-                if (Bt3TagTeam_FusionTimerView(v) >= 0) { // (the countdown's box, as it is drawn below)
+                if (Bt3TagTeam_OvFusion(v) >= 0) { // (the countdown's box, as it is drawn below)
                     float tsize = (y1 - y0) * 0.075f;
                     tsize = tsize < 16.0f ? 16.0f : tsize;
                     ImVec2 tex = bf->CalcTextSizeA(tsize, FLT_MAX, 0.0f, "Fusion 0:00");

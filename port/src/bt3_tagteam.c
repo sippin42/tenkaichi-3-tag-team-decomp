@@ -582,6 +582,129 @@ int Bt3TagTeam_FusionTimerView(int v) {
     return BtlFuse_PortTimer(Bt3TagTeam_ViewFighter(v));
 }
 
+/* (part texto16, the owner: "gané una pelea estando fusionado, fui a selección y se crasheó") THE OVERLAY'S SNAPSHOT.
+   The window's overlay (gs/ui.cpp: the fusion's countdown, the revive / fusion / assist texts) asked the questions above
+   while it drew, on the render thread, at the same time as the game's thread ran the next tick: after a fight won fused,
+   the fusion's state (this file's and btl_char_action.c's statics, which live on after the fight) still said "fused",
+   the setup still said split screen, and Bt3TagTeam_OverlayRectGs read the battle scene (BtlScene_IsSingleView:
+   gBtlScene->singleView) after BtlScene_Term had freed it and set it to NULL: an access violation reading 0x24 on the
+   render thread. Now the questions are asked ONLY on the game's thread, when the frame's list is handed over to be drawn
+   (gs/gs_core.c), and only while the battle scene and its cameras exist; their answers are copied (texts too) into a
+   snapshot that the drawing reads. Without a battle the snapshot is empty: no countdown or prompt outside a fight. The
+   render thread takes the snapshot under the same lock as the list (gs_core.c render_thread), so it is never read half
+   written. Reads the game's state only; the game never reads the snapshot. Drawing only. */
+typedef struct {
+    int valid;          /* a battle was on when it was taken */
+    int fusion[4];      /* Bt3TagTeam_FusionTimerView */
+    int assist[4];      /* Bt3TagTeam_AssistPromptView */
+    int reviveSet[4];   /* Bt3TagTeam_RevivePromptView != NULL */
+    int warn[4];
+    char revive[4][64]; /* its text (the game's strings are literals; copied anyway) */
+    int rectOk[4];      /* Bt3TagTeam_OverlayRectGs */
+    int rect[4][4];
+    int single;         /* Port_BattleQuadrants() && BtlScene_IsSingleView() */
+} Bt3TtOverlay;
+static Bt3TtOverlay sOvNext, sOvCur;
+
+/* 1 while the battle scene and the battle cameras exist (game's thread). */
+static int Bt3TagTeam_BattleAlive(void) {
+    extern void *gBtlScene, *gBtlCam;
+    return gBtlScene != NULL && gBtlCam != NULL;
+}
+
+/* The game's thread, as a frame's list is handed over to be drawn (gs/gs_core.c), the render thread idle: the questions. */
+void Bt3TagTeam_OverlayCapture(void) {
+    extern int BtlScene_IsSingleView(void), Port_BattleQuadrants(void);
+    Bt3TtOverlay *o = &sOvNext;
+    int v;
+    static const Bt3TtOverlay kEmpty;
+    *o = kEmpty;
+    for (v = 0; v < 4; v++) {
+        o->fusion[v] = -1;
+    }
+    if (!Bt3TagTeam_Enabled() || !Bt3TagTeam_BattleAlive()) {
+        return;
+    }
+    o->valid = 1;
+    o->single = Port_BattleQuadrants() && BtlScene_IsSingleView();
+    for (v = 0; v < 4; v++) {
+        const char *t;
+        int w = 0, n;
+        o->fusion[v] = Bt3TagTeam_FusionTimerView(v);
+        o->assist[v] = Bt3TagTeam_AssistPromptView(v);
+        t = Bt3TagTeam_RevivePromptView(v, &w);
+        if (t != NULL) {
+            o->reviveSet[v] = 1;
+            o->warn[v] = w;
+            for (n = 0; n < (int)sizeof(o->revive[v]) - 1 && t[n] != '\0'; n++) {
+                o->revive[v][n] = t[n];
+            }
+        }
+        o->rectOk[v] = Bt3TagTeam_OverlayRectGs(v, &o->rect[v][0], &o->rect[v][1], &o->rect[v][2], &o->rect[v][3]);
+    }
+}
+
+/* The snapshot taken last becomes the one drawn: on the render thread as it takes the list (under the list's lock), or on
+   the game's thread without the render thread. */
+void Bt3TagTeam_OverlayPublish(void) {
+    sOvCur = sOvNext;
+}
+
+/* What the overlay draws (gs/ui.cpp), from the snapshot only: the drawing's thread. */
+int Bt3TagTeam_OvFusion(int v) {
+    return v >= 0 && v < 4 && sOvCur.valid ? sOvCur.fusion[v] : -1;
+}
+int Bt3TagTeam_OvAssist(int v) {
+    return v >= 0 && v < 4 && sOvCur.valid ? sOvCur.assist[v] : 0;
+}
+const char *Bt3TagTeam_OvRevive(int v, int *warn) {
+    *warn = 0;
+    if (v < 0 || v >= 4 || !sOvCur.valid || !sOvCur.reviveSet[v]) {
+        return NULL;
+    }
+    *warn = sOvCur.warn[v];
+    return sOvCur.revive[v];
+}
+int Bt3TagTeam_OvRect(int v, int *x0, int *y0, int *x1, int *y1) {
+    if (v < 0 || v >= 4 || !sOvCur.valid || !sOvCur.rectOk[v]) {
+        return 0;
+    }
+    *x0 = sOvCur.rect[v][0];
+    *y0 = sOvCur.rect[v][1];
+    *x1 = sOvCur.rect[v][2];
+    *y1 = sOvCur.rect[v][3];
+    return 1;
+}
+int Bt3TagTeam_OvSingleView(void) {
+    return sOvCur.valid && sOvCur.single;
+}
+
+/* (part texto16, testing: BT3_TEST_OVERLAY=1, gs/gs_core.c, a copy without the render thread) after each list's snapshot,
+   the overlay's questions as gs/ui.cpp asks them (the accessors above), on the game's thread; a line when the answer
+   changes: whether a battle is on, which views would show the fusion's countdown, which a prompt. Reads only. */
+void Bt3TagTeam_OverlayTestProbe(void) {
+    extern int printf(const char *, ...);
+    extern unsigned gPortVBlanks;
+    static int last = -1;
+    int v, now, cd = 0, pr = 0;
+    for (v = 0; v < 4; v++) {
+        int gx0, gy0, gx1, gy1, warn;
+        if (Bt3TagTeam_OvFusion(v) >= 0 && Bt3TagTeam_OvRect(v, &gx0, &gy0, &gx1, &gy1)) {
+            cd |= 1 << v;
+        }
+        if ((Bt3TagTeam_OvRevive(v, &warn) != NULL || Bt3TagTeam_OvAssist(v)) && Bt3TagTeam_OvRect(v, &gx0, &gy0, &gx1, &gy1)) {
+            pr |= 1 << v;
+        }
+    }
+    (void)Bt3TagTeam_OvSingleView();
+    now = (sOvCur.valid ? 1 : 0) | cd << 1 | pr << 5;
+    if (now != last) {
+        last = now;
+        printf("bt3: overlay test: blank %u: battle %d, countdown views %d%d%d%d, prompt views %d%d%d%d%c", gPortVBlanks, sOvCur.valid,
+               cd & 1, cd >> 1 & 1, cd >> 2 & 1, cd >> 3 & 1, pr & 1, pr >> 1 & 1, pr >> 2 & 1, pr >> 3 & 1, 10);
+    }
+}
+
 /* (part 79, P1) The sequence of fighters a and b is over: whoever assisted either of them is let go too. */
 static void Bt3TagTeam_DropAssists(int a, int b) {
     extern void EftDet_PortAssistCleanup(int f);

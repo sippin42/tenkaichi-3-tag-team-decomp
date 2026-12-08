@@ -216,6 +216,21 @@ int __wrap_Progress_Main(int arg) {
     }
     if (sBattles++ > 0) {
         printf("bt3: battle finished\n");
+        if (getenv("BT3_TEST_AFTER_MENU") != NULL && gProgress != NULL && gSaveData != NULL) {
+            /* (part texto16, testing) BT3_TEST_AFTER_MENU=<progress mode>: after the fight, the real menus at that mode (40: the
+               team select) instead of the end, as a Tag Team menu fight goes back to its select (the owner's crash: a fight
+               won fused, then the select); the run ends with BT3_STOP_BLANKS */
+            printf("bt3: after the battle: the menus at mode %d\n", atoi(getenv("BT3_TEST_AFTER_MENU")));
+            fflush(stdout);
+            gProgress->mode = atoi(getenv("BT3_TEST_AFTER_MENU"));
+            gPortMenuMode = 1;
+            {
+                int r = __real_Progress_Main(arg);
+                gPortMenuMode = 0;
+                sFromMenu = 1;
+                return r;
+            }
+        }
         exit(0);
     }
     if (path != NULL) {

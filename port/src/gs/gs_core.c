@@ -1384,6 +1384,10 @@ static void *render_thread(void *arg) {
             uint64_t t0 = now_ns();
             gGsResim = sJobResim; /* (part 233: the list's frame, not the blank the game is at now) */
             gGsMenuMode = sJobMenuMode; /* (part 255) */
+            {   /* (part texto16) the overlay's snapshot the game took with this list (bt3_tagteam.c), under the lock */
+                extern void Bt3TagTeam_OverlayPublish(void);
+                Bt3TagTeam_OverlayPublish();
+            }
             pthread_mutex_unlock(&sLock);
             {
                 extern void GsGpu_InterpHurry(int on);
@@ -1656,11 +1660,31 @@ static void gif_channel(uint32_t addr, uint32_t qwc, int chain) {
     }
 }
 
+/* (part texto16, the owner's crash after a fight won fused: the overlay read the freed battle scene on the render thread)
+   The window overlay's answers about the fight (the fusion's countdown, the revive / fusion / assist texts, where each
+   view is) are taken HERE, on the game's thread, as a frame's list is handed over, and the overlay draws only that copy
+   (port/src/bt3_tagteam.c Bt3TagTeam_OverlayCapture). `publish` 1: the copy is the one drawn at once (no render thread);
+   0: the render thread takes it with the list (render_thread, under sLock). BT3_TEST_OVERLAY=1 (testing): the overlay's
+   questions asked after each publish, with a line when the answer changes. Drawing only: nothing of the game's state. */
+static void overlay_snapshot(int publish) {
+    extern void Bt3TagTeam_OverlayCapture(void), Bt3TagTeam_OverlayPublish(void), Bt3TagTeam_OverlayTestProbe(void);
+    Bt3TagTeam_OverlayCapture();
+    if (publish) {
+        Bt3TagTeam_OverlayPublish();
+        if (getenv("BT3_TEST_OVERLAY") != NULL) {
+            Bt3TagTeam_OverlayTestProbe();
+        }
+    }
+}
+
 /* Carries out a source-chain transfer on VIF1 that starts at `tadr` (PS2 address = host address). */
 static void vif1_chain(uint32_t tadr, int tte);
 void Port_GsVif1Chain(uint32_t tadr, int tte) {
     extern int Port_NetTvFastSkip(void); /* gs/net.c (part tv15) */
     extern int Port_GsListStale(void);   /* gs/state.c (part dibujo16) */
+    if (!gs_on() && getenv("BT3_TEST_OVERLAY") != NULL) {
+        overlay_snapshot(1); /* (part texto16, testing: a copy without a renderer hands no list over; the same questions here) */
+    }
     if (Port_GsListStale() && gs_on()) { /* (without a renderer no list is walked anyway) */
         /* (part dibujo16) the list built before a rollback's restore, View 2 having drawn since: its blocks refer to
            View 2's memory as it was then, not as it is (gs/state.c, over Port_GsListStale). Not walked: a blank run
@@ -1701,6 +1725,7 @@ static void vif1_chain(uint32_t tadr, int tte) {
     if (!sGpu) {
         gGsResim = gPortResim; /* (part 233) */
         gGsMenuMode = gPortMenuMode; /* (part 255) */
+        overlay_snapshot(1); /* (part texto16) */
         run_chain(tadr, tte);
         Port_GameOwnLend(0); /* (part 233: the list is read; see gs/state.c Port_GameOwnRef) */
         return;
@@ -1710,9 +1735,11 @@ static void vif1_chain(uint32_t tadr, int tte) {
         extern void GsGpu_InterpHurry(int on); /* gs_draw.c: the next list is here: the tick's real picture at once */
         GsGpu_InterpHurry(1);
         render_wait(); /* the previous list must be finished before this one starts (the PS2's sceGsSyncPath) */
+        overlay_snapshot(0); /* (part texto16: the render thread idle; it takes the snapshot with the list) */
     } else {
         gGsResim = gPortResim; /* (part 233) */
         gGsMenuMode = gPortMenuMode; /* (part 255) */
+        overlay_snapshot(1); /* (part texto16) */
         run_chain(tadr, tte);
     }
     /* The frame's work ends here. Time it (BT3_GS_VERBOSE), then keep 30 frames per second. */
