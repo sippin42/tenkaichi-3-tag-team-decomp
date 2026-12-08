@@ -659,8 +659,11 @@ s32 PortTrn_Input(void) {
            technique is chosen as Square, its folder and Cross would choose it (its fight, its page), so a test reaches a
            technique's page without stepping through the list. Unset (always for a player): nothing. */
         static s32 picked PORT_HOST;
-        const char *want = getenv("BT3_TRAINMENU_PICK");
-        if (!picked && want != NULL && want[0] != 0) {
+        /* (part texto16) copied by the port (bt3_trainer.c Port_EnvCopy): a getenv pointer kept in this file's 32-bit
+           pointers was cut on Linux (the environment lies above 4 GB there: the hook crashed in PortTrn_Input) */
+        extern int Port_EnvCopy(const char *name, char *out, int size);
+        char want[64];
+        if (!picked && Port_EnvCopy("BT3_TRAINMENU_PICK", want, (int)sizeof(want)) && want[0] != 0) {
             s32 t, k, j;
             picked = 1;
             for (t = 0; t < TRN_TECHS; t++) {
@@ -1078,8 +1081,22 @@ s32 PortTrn_Leave(void) {
     } else {
         BattleSetup_SetRule(0, 6, bgm, 0, 1, tech->stage, 0); /* battle mode 6 (free practice), no time limit */
     }
-    BattleSetup_SetSide(0, 0, 0, 1, 1, 1, 0, NULL);       /* side 0: pad 0 */
-    BattleSetup_SetSide(1, 2, 1, 1, 1, 1, 0, NULL);       /* side 1: the CPU */
+    {   /* (part texto16, the owner: "entro a cualquier entrenamiento y en lugar de mostrarme la pantalla de entrenamiento me
+           pone una pelea con los personajes del entrenamiento") The characters a side may turn into (tested before a
+           transformation or a fusion) came from the player's save: a save with more characters unlocked (F1 > Cheats >
+           Unlock everything, or the game played further) made another fight than the clips', so its key differed
+           ("scenario REFUSED") and the fight ran without the page. Every technique's fight now has the same ones, a new
+           save's (what the 40 clips were checked and keyed with: measured, the key of a new save is the clips'), whatever
+           this player's save says. The save is not touched. */
+        static const u64 kTrnNewSaveBits[8] = {0xFFBFFFBFFEFFF87Full, 0xFEFFBFFDFFFFE61Full, 0x1DFFFFull, 0, 0, 0, 0, 0};
+        u64 bits[8];
+        s32 b;
+        for (b = 0; b < 8; b++) {
+            bits[b] = kTrnNewSaveBits[b];
+        }
+        BattleSetup_SetSide(0, 0, 0, 1, 1, 1, 0, bits); /* side 0: pad 0 */
+        BattleSetup_SetSide(1, 2, 1, 1, 1, 1, 0, bits); /* side 1: the CPU */
+    }
     for (i = 0; i < 2; i++) {
         BattleSetup_SetMember(i, 0, tech->chara[i], 0, 0, -1, 100.0f, items); /* (CPU level -1 = off: the dummy stands) */
     }
@@ -1094,6 +1111,13 @@ s32 PortTrn_Leave(void) {
         Bt3Match_SetRuntime(ctrl, none, costume, 0);
     }
     BattleSetup_Finish();
+    {   /* (part texto16) the two per-side options (fighter + 0x49C / + 0x4B8) BattleSetup_Finish took from the player's save
+           (SaveData.unk1694 / unk1698, BattleSetup_DefaultOptions): a new save's 0, as the clips were keyed with, whatever
+           this player's save says (they too are in the fight's key). The "taken from the save" mark stays as it was. */
+        extern void *Battle_GetSetup(void);
+        s32 *opt = (s32 *)((u8 *)Battle_GetSetup() + 0x2C); /* BattleSetup.option: isSet, optA[2], optB[2] */
+        opt[1] = opt[2] = opt[3] = opt[4] = 0;
+    }
     sTrnBattle = sTrnChosen;
     sTrnChosen = -1;
     Bt3Trainer_Select(tech->validator);

@@ -3090,3 +3090,18 @@ int PortTrainer_Status(char *out, int size) {
     }
     return 1;
 }
+
+/* (part texto16, for the game's files: their pointers are 32-bit, and on Linux the environment lies above 4 GB) a copy of
+   environment variable name in out (at most size - 1 characters); 1 when it is set. */
+int Port_EnvCopy(const char *name, char *out, int size) {
+    const char *v = getenv(name);
+    if (size <= 0) {
+        return 0;
+    }
+    out[0] = 0;
+    if (v == NULL) {
+        return 0;
+    }
+    snprintf(out, (size_t)size, "%s", v);
+    return 1;
+}

@@ -2022,6 +2022,23 @@ static unsigned TtRec_ConfigKeyEx(int trainer) {
         }
         h = (h ^ (unsigned char)t.text[k]) * 16777619u;
     }
+    if (trainer && getenv("BT3_TRAINER_KEYDUMP") != NULL) { /* (part texto16, testing) what the training key was made of */
+        printf("trainer keydump: key %08X text [", (unsigned)h);
+        for (k = 0; k < t.textLen; k++) {
+            printf("%c", t.text[k] == '\n' ? ';' : t.text[k]);
+        }
+        printf("] setup:");
+        for (k = 0; k < TTREC_SETUP_SIZE; k++) {
+            printf("%s%02X", k % 32 == 0 ? "\ntrainer keydump setup " : "", s[k]);
+        }
+        printf("\ntrainer keydump slots:");
+        for (f = 0; f < TTREC_FIGHTERS; f++) {
+            printf(" [%d %d %d %d %d]", Bt3Match_Active() ? (Bt3Match_Present(f) ? Bt3Match_Pad(f) : -1) : -2, Bt3Match_Chara(f),
+                   Bt3Match_Costume(f), Bt3Match_NoAi(f), Bt3TagTeam_Absent(f));
+        }
+        printf(" flags %d cpu %d%c", Bt3TagTeam_Enabled() | Bt3TagTeam_Ffa() << 1 | Bt3TagTeam_Uneven() << 2 | Bt3Match_FromEnv() << 3,
+               Bt3Match_CpuSetting(), 10);
+    }
     return h;
 }
 
