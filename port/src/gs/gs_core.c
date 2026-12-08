@@ -1410,7 +1410,9 @@ static void *render_thread(void *arg) {
             {
                 extern void GsGpu_InterpRun(void); /* gs_draw.c: Smooth motion's pictures after the first, each when due */
                 if (sGpu) {
+                    extern void GsGpu_RenderListDone(uint64_t busy); /* gs_draw.c (part vegito16): Smooth motion's governor */
                     GsGpu_InterpRun();
+                    GsGpu_RenderListDone(now_ns() - t0);
                 }
             }
             rt_perf(now_ns() - t0);

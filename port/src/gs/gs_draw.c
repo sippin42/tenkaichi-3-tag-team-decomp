@@ -1800,6 +1800,33 @@ static int same_state(const GsDraw *a, const GsDraw *b) {
            memcmp(a->scissor, b->scissor, sizeof(a->scissor)) == 0;
 }
 
+/* (part vegito16, measuring) BT3_DRAW_STATS=1: what the frame's draws are, by vertex program (0 none, 1 the fighters'
+   models, 2 stage, 3 shadow, ...), and of the fighters' draws how many follow a draw of the same state that differs
+   only by its uniform block (the bones of the strip): one draw each now, one draw for all with the bones per strip. */
+void GsDraw_DrawStats(void) {
+    unsigned byVu[8] = {0}, natives = 0, vu1Uni = 0, vu1Bones = 0, i;
+    for (i = 0; i < gsDrawCount; i++) {
+        const GsDraw *d = &gsDraws[i];
+        if (d->native) {
+            natives++;
+            continue;
+        }
+        byVu[d->vu & 7]++;
+        if (d->vu == 1 && i > 0 && same_state(&gsDraws[i - 1], d)) {
+            const Vu0Uniform *a = &gsVuUni[gsDraws[i - 1].uniform], *b = &gsVuUni[d->uniform];
+            vu1Uni++;
+            if (memcmp(a->screen, b->screen, sizeof(a->screen)) == 0 && memcmp(a->light, b->light, sizeof(a->light)) == 0 &&
+                memcmp(a->misc, b->misc, sizeof(a->misc)) == 0 && memcmp(a->color0, b->color0, sizeof(a->color0)) == 0 &&
+                memcmp(a->color1, b->color1, sizeof(a->color1)) == 0) {
+                vu1Bones++; /* (the same camera, light, colours and layer: only the strip's bones differ) */
+            }
+        }
+    }
+    fprintf(stderr, "drawstats: frame %u: %u draws: native %u, vu0 %u, fighters %u (of them %u after a draw of the same state, %u of those "
+                    "differing only by bones), stage %u, shadow %u, other %u\n",
+            gGsFrame, gsDrawCount, natives, byVu[0], byVu[1], vu1Uni, vu1Bones, byVu[2], byVu[3], byVu[4] + byVu[5] + byVu[6] + byVu[7]);
+}
+
 /* A draw that tests the alpha already in the frame buffer (TEST.DATE: the fill of a HUD bar cut to length by a
    mask, a word shown through a band, and also some of the stage's own layers): at the start of a run of such
    draws, a copy of the alpha bytes is taken for them to read. Called by every way a primitive can be recorded;
@@ -5313,6 +5340,60 @@ static void quad_govern(uint64_t work) {
     }
 }
 
+/* (part vegito16) Smooth motion with the render thread. The governor in interp_cost weighs only what showing one picture
+   costs (the back end's end of frame), against a fixed 33.4 ms tick. With the render thread the thread also walks the
+   tick's list and pairs / blends the pictures, and a game sped up ("Game speed" 114%) has a 29.3 ms tick: in split
+   screen (two views: every picture's draws twice) a fighter with many draws (Super Vegito: 19% more than Goku) took the
+   thread over the tick with one in-between picture, and the game waited for it -- with "frame_skip" off the fight itself
+   ran slowly (measured: speed 86.7 against 92 with Goku, and 104 for both without Smooth motion), while interp_cost
+   still saw room (9.5 ms a picture, 2 pictures, under 70% of 33.4). Here the thread's whole work per list (without its
+   waits for a picture's moment) is weighed against the tick's real length, as quad_govern does for the game's thread:
+   over 80%, one picture less (held 5 s at least); under 60% with one picture more, one more (held 2 s). Drawing only:
+   nothing of the game's state. BT3_RT_GOVERN=0: as before. */
+static uint64_t sRtSleepNs;         /* the render thread's waits for a picture's moment in this list (GsGpu_InterpRun) */
+static uint64_t sRtWorkNs, sRtHoldNs, sRtSumNs;
+static unsigned sRtLists, sRtDown, sRtUp;
+static int sRtGov = -1;
+static int rt_govern_on(void) {
+    if (sRtGov < 0) {
+        sRtGov = getenv("BT3_RT_GOVERN") == NULL || atoi(getenv("BT3_RT_GOVERN")) != 0;
+    }
+    return sRtGov && Gs_RenderThreaded() && getenv("BT3_INTERP_NOCAP") == NULL;
+}
+void GsGpu_RenderListDone(uint64_t busy) { /* (gs_core.c render_thread: after the list and its pictures) */
+    uint64_t work = busy > sRtSleepNs ? busy - sRtSleepNs : 0, now = gpu_now();
+    uint64_t tick = sInterpTickNs != 0 ? sInterpTickNs : 2ull * Port_BlankNs();
+    int steps = interp_steps(), cap = sInterpCap < steps ? sInterpCap : steps;
+    static int said;
+    sRtSleepNs = 0;
+    if (!rt_govern_on() || gsInterp <= 0) {
+        return;
+    }
+    sRtWorkNs = sRtWorkNs == 0 ? work : (sRtWorkNs * 7 + work) / 8;
+    sRtSumNs += work;
+    if (cap > 1 && sRtWorkNs > tick * 8 / 10) {
+        sInterpCap = cap / 2;
+        sRtHoldNs = now + 5000000000ull;
+        sRtDown++;
+        if (!said) {
+            said = 1;
+            fprintf(stderr, "bt3: smooth motion: the render thread takes %.1f ms of a %.1f ms tick; fewer in-between pictures while that lasts\n",
+                    (double)sRtWorkNs / 1e6, (double)tick / 1e6);
+        }
+    } else if (cap < steps && now >= sRtHoldNs && sRtWorkNs + sInterpCostNs * (uint64_t)cap < tick * 6 / 10) {
+        sInterpCap = cap * 2;
+        sRtHoldNs = now + 2000000000ull;
+        sRtUp++;
+    }
+    if (perf_on() && ++sRtLists == 300) {
+        fprintf(stderr, "perf: render thread work (without its waits), 300 lists: avg %.1f ms of a %.1f ms tick; cap %d; %u steps down, %u up\n",
+                (double)sRtSumNs / 300e6, (double)tick / 1e6, sInterpCap, sRtDown, sRtUp);
+        sRtLists = 0;
+        sRtSumNs = 0;
+        sRtDown = sRtUp = 0;
+    }
+}
+
 void GsDraw_PerfTick(uint64_t game, uint64_t list) {
     extern int gsInterp;
     uint64_t sorted[300], tick;
@@ -5385,7 +5466,8 @@ static void interp_cost(uint64_t ns) {
     while (sInterpCap > 1 && sInterpCostNs * (uint64_t)sInterpCap > 33366700ull * 7 / 10) {
         sInterpCap /= 2;
     }
-    if (sInterpCap == was && sInterpCap < 8 && sInterpCostNs * (uint64_t)sInterpCap * 2 < 33366700ull / 2) {
+    if (sInterpCap == was && sInterpCap < 8 && sInterpCostNs * (uint64_t)sInterpCap * 2 < 33366700ull / 2 &&
+        !(rt_govern_on() && gsInterp > 0)) { /* (part vegito16: with the render thread, steps up are GsGpu_RenderListDone's) */
         sInterpCap *= 2;
     }
     if (sInterpCap < was && sInterpCap < interp_steps() && !said) {
@@ -5510,10 +5592,12 @@ void GsGpu_InterpRun(void) {
     while (sInterpNext != 0 && sBackend != NULL) {
         uint64_t due = interp_due(), now;
         if (getenv("BT3_UNCAPPED") == NULL) {
+            uint64_t w0 = gpu_now();
             while ((now = gpu_now()) < due && !__atomic_load_n(&sInterpHurry, __ATOMIC_ACQUIRE)) {
                 SDL_DelayPrecise(due - now < 1000000ull ? due - now : 1000000ull); /* (a millisecond at a time: a hurry is seen) */
                 PortInput_Pump();
             }
+            sRtSleepNs += gpu_now() - w0; /* (part vegito16: waiting, not work: GsGpu_RenderListDone) */
         }
         if (__atomic_load_n(&sInterpHurry, __ATOMIC_ACQUIRE)) {
             sInterpNext = sInterpSteps; /* the game is back with its next tick: what is left is dropped, but the real picture */

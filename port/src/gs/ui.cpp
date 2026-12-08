@@ -3182,6 +3182,15 @@ static void meter_count(void) { // once per frame shown
         worst = 0;
         sFps = (float)frames * 1000.0f / (float)(now - t0);
         sSpeed = (float)(gPortLiveBlanks - blanks0) * 1000.0f / (float)(now - t0) / 60.0f * 100.0f;
+        {   // (part vegito16, measuring) BT3_METER_LOG=1: the meter's numbers in the log, every half second
+            static int logOn = -1;
+            if (logOn < 0) {
+                logOn = getenv("BT3_METER_LOG") != NULL;
+            }
+            if (logOn) {
+                fprintf(stderr, "meter: blank %u fps %.1f speed %.1f worst %u ms\n", gPortLiveBlanks, sFps, sSpeed, sWorstMs);
+            }
+        }
         frames = 0;
         blanks0 = gPortLiveBlanks;
         t0 = now;
