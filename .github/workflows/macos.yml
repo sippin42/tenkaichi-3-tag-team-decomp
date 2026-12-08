@@ -5,15 +5,12 @@
 # The tools are the ones install.py asks for: Homebrew's LLVM, SDL3, glslc and spirv-cross, and libclang 18 in .venv
 # for ptr32.py. The program is kept as an artifact of the run for a while (for testers); on a tag, release.yml calls
 # this workflow and attaches the zip to the release.
+# (part rc100, the owner: the Mac is not a target of the Tag Team for now, and its build fails since 2026-12-02) it no
+# longer runs on pushes, pull requests or tags, and release.yml no longer calls it: only by hand (Actions > macos >
+# Run workflow), for whoever works on the Mac again.
 name: macos
 
 on:
-  push:
-    branches: ["**"]   # (a tag's build is release.yml's, which calls this one with the release's key and number)
-    paths-ignore: ["docs/**", "**.md", "LICENSE", "LICENSE-MIT"]
-  workflow_call:       # release.yml: the Mac zip of a release
-  pull_request:
-    paths-ignore: ["docs/**", "**.md", "LICENSE", "LICENSE-MIT"]
   workflow_dispatch:
 
 permissions:
