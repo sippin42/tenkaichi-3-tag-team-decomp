@@ -5972,6 +5972,10 @@ unsigned Port_NetBootSeed(void) {
 static void mesh_menu_begin(void) {
     int k;
     PortSe_SlotKeep(&sMenuSeKept); /* (part fixc13) */
+    {   /* (part botcrash16) the match setup as it is now: the session's fight sets its 2 vs 2 there (bt3_match.c) */
+        extern void Bt3Match_SessionKeep(void);
+        Bt3Match_SessionKeep();
+    }
     for (k = 0; k < 7; k++) { /* (taken back when the session ends) */
         const char *v = (getenv)(kMenuEnv[k]); /* (the C library's: this file's getenv remembers its first answer, gs_internal.h) */
         sMenuEnvSet[k] = v != NULL;
@@ -6029,6 +6033,10 @@ static void mesh_spec_menu_begin(void) {
     int k;
     if ((getenv)("BT3_TEST_SPEC_SE_OLD") == NULL) { /* (testing: the old way, to compare) */
         PortSe_SlotKeep(&sSpecSeKept); /* (part espect12g) */
+    }
+    {   /* (part botcrash16) the match setup as it is now: the watched fight sets its 2 vs 2 there too (bt3_match.c) */
+        extern void Bt3Match_SessionKeep(void);
+        Bt3Match_SessionKeep();
     }
     for (k = 0; k < 7; k++) {
         const char *v = (getenv)(kMenuEnv[k]);
@@ -6339,6 +6347,12 @@ void Port_NetSessionEnd(void) {
            numbers now (another team). Thawed here, as the fight's unload would. Host memory only. */
         extern void Port_Skin_Thaw(void);
         Port_Skin_Thaw();
+    }
+    if (sMeshMenu) { /* (part botcrash16) the match setup back to the one before the session (bt3_match.c): the session's 2 vs 2
+                        stayed set and made the next fight outside the Tag Team screens (the title's attract demo) a Tag Team
+                        fight of four slots -- the video launcher's three bots crashed together in its HUD */
+        extern void Bt3Match_SessionBack(void);
+        Bt3Match_SessionBack();
     }
     if (sMeshMenu && sMSpec) { /* (part espect12b) the spectator's: the room stays (its line to the meeting point too) */
         int k;

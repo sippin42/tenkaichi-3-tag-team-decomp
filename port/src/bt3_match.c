@@ -644,3 +644,89 @@ void Bt3Match_LabLoad(const void *in) {
         sRuntimeTeam[i] = m->runtimeTeam[i];
     }
 }
+
+/* (part botcrash16) An online session of 4 (a player's or a spectator's, gs/net.c) sets ITS 2 vs 2 here when its fight is
+   set up (Bt3Match_SetRuntime), and when the session ends the game's state goes back to the menu's (state.c
+   Port_SessionReturn) but this match setup is host memory: it stayed. Every later fight that is not set up through a screen
+   that clears it (the team select, the Tag Team menu, the replay menu, Training) was then a Tag Team fight of the
+   session's four slots: in the video launcher's bots (no menu input, on the title screen) the attract demo, a 1 vs 1 whose
+   fighter 2 was never set up, read by the HUD (Hud_PreUpdate -> Bt3TagTeam_GetOpponent -> BtlChar_IsDead): access
+   violation, the three bots at once. The setup as it was is kept when a session begins and put back when it ends, as the
+   rest of the game's state is. BT3_TEST_SESSION_MATCH_OLD=1 (testing): not put back, the old way, to compare. */
+static MatchLab sSessionKept;
+static int sSessionKeptOn;
+
+void Bt3Match_SessionKeep(void) {
+    Bt3Match_LabSave(&sSessionKept);
+    sSessionKeptOn = 1;
+}
+
+void Bt3Match_SessionBack(void) {
+    int wasOn = sOn;
+    if (!sSessionKeptOn) {
+        return;
+    }
+    sSessionKeptOn = 0;
+    if (getenv("BT3_TEST_SESSION_MATCH_OLD") != 0) {
+        printf("bt3: match: the session is over: its match setup is left as it is (BT3_TEST_SESSION_MATCH_OLD; Tag Team fight %s)%c",
+               sOn ? "on" : "off", 10);
+        return;
+    }
+    Bt3Match_LabLoad(&sSessionKept);
+    Bt3TagTeam_PortMatchChanged();
+    {   /* (the team table from the setup again, as Bt3Match_ClearRuntime does; the menu's own state put back right after
+           by state.c overwrites it with the one it kept, built from this same setup) */
+        extern void Bt3TagTeam_BuildTeams(void);
+        Bt3TagTeam_BuildTeams();
+    }
+    printf("bt3: match: the session is over: the match setup is the one before it again (Tag Team fight %s, was %s)%c",
+           sOn ? "on" : "off", wasOn ? "on" : "off", 10);
+}
+
+/* (part botcrash16, testing) BT3_TEST_STALE_MATCH=1: once, on the menus' first entry (headless.c), what a session of 4 does
+   to the match setup -- kept as the session begins, its 2 vs 2 set as its fight is set up (the values of the video
+   launcher's session: pads 0..3, partners 39 / 22, CPU level 2), the session's end -- without a network. Then the menus run
+   as usual: with no input the title screen's attract demo comes after its idle time. */
+static void Match_TestStaleNow(const char *when) {
+    static const int ctrl[TT_FIGHTER_MAX] = {0, 1, 2, 3, -1, -1};
+    static const int chara[TT_FIGHTER_MAX] = {0, 16, 39, 22, -1, -1};
+    static const int costume[TT_FIGHTER_MAX] = {0, 0, 0, 0, 0, 0};
+    printf("bt3: match: test: a session of 4 sets its 2 vs 2 and ends, %s (BT3_TEST_STALE_MATCH)%c", when, 10);
+    Bt3Match_SetRuntime(ctrl, chara, costume, 2);
+    Bt3Match_SessionBack();
+}
+
+/* BT3_TEST_STALE_MATCH=late: the session is kept on the menus' first entry as well, but its 2 vs 2 and its end come
+   BT3_TEST_STALE_MATCH_DELAY (600) blanks after the attract demo was set up (Bt3Match_TestDemoBegan, menu_a_c.c): the
+   menu's state that a session's end puts back can be a fight the game had already built without Tag Team (the bots'
+   attract demo, a 1 vs 1 of 2 fighter records); with the setup left on, that same fight goes on as a Tag Team one. */
+static int sTestLate, sTestLateAt = -1;
+void Bt3Match_TestStaleSession(void) {
+    static int done;
+    const char *v = getenv("BT3_TEST_STALE_MATCH");
+    if (done || v == 0) {
+        return;
+    }
+    done = 1;
+    Bt3Match_SessionKeep(); /* (a session of 4 begins) */
+    if (v[0] == 'l') {
+        sTestLate = 1;
+        printf("bt3: match: test: a session of 4 begins; its fight and end come during the attract demo (BT3_TEST_STALE_MATCH=late)%c", 10);
+        return;
+    }
+    Match_TestStaleNow("on the menus' first entry");
+}
+
+void Bt3Match_TestDemoBegan(void) {
+    if (sTestLate && sTestLateAt < 0) {
+        sTestLateAt = getenv("BT3_TEST_STALE_MATCH_DELAY") != 0 ? (int)strtol(getenv("BT3_TEST_STALE_MATCH_DELAY"), 0, 10) : 600;
+    }
+}
+
+/* Once a blank (state.c Port_SessionPoll). */
+void Bt3Match_TestStaleTick(void) {
+    if (sTestLate && sTestLateAt >= 0 && sTestLateAt-- == 0) {
+        sTestLate = 0;
+        Match_TestStaleNow("during the attract demo");
+    }
+}

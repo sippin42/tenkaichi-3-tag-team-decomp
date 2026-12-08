@@ -1560,6 +1560,10 @@ void Port_SessionRequest(int role, const char *address, int port) {
 
 /* At the top of every vertical blank, on the game's thread (Port_VBlank). */
 void Port_SessionPoll(void) {
+    {   /* (part botcrash16, testing: BT3_TEST_STALE_MATCH=late, bt3_match.c) */
+        extern void Bt3Match_TestStaleTick(void);
+        Bt3Match_TestStaleTick();
+    }
     if (sBootTaken < 0) {
         return;
     }

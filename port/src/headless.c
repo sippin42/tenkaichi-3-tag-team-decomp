@@ -207,6 +207,10 @@ int __wrap_Progress_Main(int arg) {
                     gProgress->mode = 80; /* MPROG_MODE_PORT_SCREEN */
                 }
             }
+            {   /* (part botcrash16, testing) BT3_TEST_STALE_MATCH=1: a session of 4's mark on the match setup, without a network */
+                extern void Bt3Match_TestStaleSession(void);
+                Bt3Match_TestStaleSession();
+            }
             gPortMenuMode = 1; /* the renderer treats all 2D as one centred 4:3 page while the menus run */
             r = __real_Progress_Main(arg);
             gPortMenuMode = 0;

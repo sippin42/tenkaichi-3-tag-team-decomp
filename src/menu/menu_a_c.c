@@ -37,6 +37,15 @@ void Title_Idle(s32 *result) {
         case 0:
         case 1:
             Demo_SetupBattle();
+#ifdef PORT
+            {   /* (part botcrash16) a log line: the bots' crash came in this fight */
+                extern int printf(const char *, ...);
+                extern int Bt3TagTeam_Enabled(void);
+                extern void Bt3Match_TestDemoBegan(void);
+                printf("bt3: title: idle: the attract demo (Tag Team fight %s)%c", Bt3TagTeam_Enabled() ? "on" : "off", 10);
+                Bt3Match_TestDemoBegan(); /* (testing: BT3_TEST_STALE_MATCH=late) */
+            }
+#endif
             *result = 1;
             gProgress->demoCount++;
             break;
