@@ -1318,6 +1318,7 @@ static uint32_t blend_key(uint64_t alpha, int abe) {
    20..21 vertices: 0 GS vertices, 1 program 0, 2 program 4, 3 program 6, 22 full-screen table pass,
    23 the fragment shader without its own depth output, 24 flat-shadow stencil mask, 25 that shader with the GS's
    1x sampling of a work buffer (gswb.frag). */
+static uint32_t sPipeKeyOf[4096]; /* (part vegito16, measuring: BT3_DRAW_STATS) each pipeline's key */
 static int pipeline_get(int ctx, int topo, int vu, int shadow) {
     uint64_t test = gGs.test[ctx], zb = gGs.zbuf[ctx];
     int zte = (test >> 16) & 1, ztst = (test >> 17) & 3, zwrite = !((zb >> 32) & 1);
@@ -1366,6 +1367,9 @@ static int pipeline_get(int ctx, int topo, int vu, int shadow) {
             return cache[h].idx - 1;
         }
         i = sBackend->pipeGet(key);
+        if (i >= 0 && i < 4096) {
+            sPipeKeyOf[i] = key;
+        }
         if (i >= 0) {
             cache[h].key = key;
             cache[h].idx = i + 1;
@@ -1804,7 +1808,7 @@ static int same_state(const GsDraw *a, const GsDraw *b) {
    models, 2 stage, 3 shadow, ...), and of the fighters' draws how many follow a draw of the same state that differs
    only by its uniform block (the bones of the strip): one draw each now, one draw for all with the bones per strip. */
 void GsDraw_DrawStats(void) {
-    unsigned byVu[8] = {0}, natives = 0, vu1Uni = 0, vu1Bones = 0, i;
+    unsigned byVu[8] = {0}, natives = 0, vu1Uni = 0, vu1Bones = 0, i, sWhy[9] = {0};
     for (i = 0; i < gsDrawCount; i++) {
         const GsDraw *d = &gsDraws[i];
         if (d->native) {
@@ -1812,6 +1816,13 @@ void GsDraw_DrawStats(void) {
             continue;
         }
         byVu[d->vu & 7]++;
+        if (d->vu == 1 && i > 0 && gsDraws[i - 1].vu == 1 && !gsDraws[i - 1].native && !same_state(&gsDraws[i - 1], d)) {
+            const GsDraw *p = &gsDraws[i - 1];
+            int k = p->target != d->target ? 0 : p->tex != d->tex ? 1 : p->sampler != d->sampler ? 2 : p->pipeline != d->pipeline ? 3 :
+                    memcmp(p->mode, d->mode, sizeof(d->mode)) != 0 ? 4 : memcmp(p->misc, d->misc, sizeof(d->misc)) != 0 ? 5 :
+                    p->blendc != d->blendc ? 6 : memcmp(p->scissor, d->scissor, sizeof(d->scissor)) != 0 ? 7 : 8;
+            sWhy[k]++;
+        }
         if (d->vu == 1 && i > 0 && same_state(&gsDraws[i - 1], d)) {
             const Vu0Uniform *a = &gsVuUni[gsDraws[i - 1].uniform], *b = &gsVuUni[d->uniform];
             vu1Uni++;
@@ -1825,6 +1836,40 @@ void GsDraw_DrawStats(void) {
     fprintf(stderr, "drawstats: frame %u: %u draws: native %u, vu0 %u, fighters %u (of them %u after a draw of the same state, %u of those "
                     "differing only by bones), stage %u, shadow %u, other %u\n",
             gGsFrame, gsDrawCount, natives, byVu[0], byVu[1], vu1Uni, vu1Bones, byVu[2], byVu[3], byVu[4] + byVu[5] + byVu[6] + byVu[7]);
+    {   /* the fighters' draws by layer: depth test / write, blending, alpha test, DATE (the conditions of a reorder) */
+        static struct { int layer, ztst, zw, atst; uint32_t bkey; float date; unsigned n; } kinds[16];
+        int nk = 0, k;
+        for (i = 0; i < gsDrawCount; i++) {
+            const GsDraw *d = &gsDraws[i];
+            uint32_t key;
+            int layer;
+            if (d->native || d->vu != 1) {
+                continue;
+            }
+            key = d->pipeline >= 0 && d->pipeline < 4096 ? sPipeKeyOf[d->pipeline] : 0;
+            layer = (int)gsVuUni[d->uniform].misc[3];
+            for (k = 0; k < nk; k++) {
+                if (kinds[k].layer == layer && kinds[k].ztst == (int)(key >> 10 & 3) && kinds[k].zw == (int)(key >> 12 & 1) &&
+                    kinds[k].atst == d->mode[3] && kinds[k].bkey == (key & 0x3FF) && kinds[k].date == d->misc[1]) {
+                    break;
+                }
+            }
+            if (k == nk && nk < 16) {
+                kinds[k].layer = layer; kinds[k].ztst = (int)(key >> 10 & 3); kinds[k].zw = (int)(key >> 12 & 1);
+                kinds[k].atst = d->mode[3]; kinds[k].bkey = key & 0x3FF; kinds[k].date = d->misc[1]; kinds[k].n = 0;
+                nk++;
+            }
+            if (k < nk) {
+                kinds[k].n++;
+            }
+        }
+        for (k = 0; k < nk; k++) {
+            fprintf(stderr, "drawstats:   kind: layer %d ztst %d zwrite %d atest %d blend %03x date %.0f: %u draws\n", kinds[k].layer, kinds[k].ztst,
+                    kinds[k].zw, kinds[k].atst, kinds[k].bkey, kinds[k].date, kinds[k].n);
+        }
+    }
+    fprintf(stderr, "drawstats:   fighter draw after a fighter draw, first difference: target %u tex %u sampler %u pipeline %u mode %u misc %u "
+                    "blend %u scissor %u other %u\n", sWhy[0], sWhy[1], sWhy[2], sWhy[3], sWhy[4], sWhy[5], sWhy[6], sWhy[7], sWhy[8]);
 }
 
 /* A draw that tests the alpha already in the frame buffer (TEST.DATE: the fill of a HUD bar cut to length by a

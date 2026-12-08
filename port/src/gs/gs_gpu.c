@@ -82,6 +82,11 @@ static uint64_t gpu_now(void) { return SDL_GetTicksNS(); }
 #define SHADER_ENTRY "main"
 #define SHADER_CODE(name) name##Spv, sizeof(name##Spv)
 #endif
+/* (part vegito16, measuring, BT3_DRAW_STATS) the vertex programs' uniform pushes and draw calls in the issuing loop */
+static int sIssueStats = -1;
+static uint64_t sIssuePushNs, sIssueVuDrawNs, sIssueLoopNs;
+static unsigned sIssuePushes, sIssueVuDraws, sIssuePictures, sIssuePipes, sIssueSamplers, sIssueFrag;
+static int sGroupAb = -1, sGroupAbPass; /* (part vegito16, testing: BT3_GROUP_AB, vk_frame_end_ab) */
 static SDL_GPUShader *shader(const unsigned char *code, size_t size, SDL_GPUShaderStage stage, int samplers, int ubos) {
     SDL_GPUShaderCreateInfo ci;
     SDL_zero(ci);
@@ -568,6 +573,21 @@ static int pipeline_create(uint32_t key, int remember) {
         ci.depth_stencil_state.write_mask = 0xff;
         ci.depth_stencil_state.enable_stencil_test = true;
     }
+    if (key & (3u << 27)) {
+        /* (part vegito16, group_layers) bit 27: the strip's first layer writes its number wherever it is drawn; bit 28:
+           its second layer is drawn only where that number still is (where the first layer was the last one drawn) */
+        SDL_GPUStencilOpState op;
+        SDL_zero(op);
+        op.fail_op = SDL_GPU_STENCILOP_KEEP;
+        op.depth_fail_op = SDL_GPU_STENCILOP_KEEP;
+        op.pass_op = (key & (1u << 27)) ? SDL_GPU_STENCILOP_REPLACE : SDL_GPU_STENCILOP_KEEP;
+        op.compare_op = (key & (1u << 27)) ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_EQUAL;
+        ci.depth_stencil_state.front_stencil_state = op;
+        ci.depth_stencil_state.back_stencil_state = op;
+        ci.depth_stencil_state.compare_mask = 0xff;
+        ci.depth_stencil_state.write_mask = (key & (1u << 27)) ? 0xff : 0;
+        ci.depth_stencil_state.enable_stencil_test = true;
+    }
     /* the exact alpha byte: never blended, written whenever the frame's alpha is writable */
     cds[1].format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
     cds[1].blend_state.color_write_mask = (wmask & SDL_GPU_COLORCOMPONENT_A) && !(key & (1u << 26)) ? SDL_GPU_COLORCOMPONENT_R : 0;
@@ -620,10 +640,10 @@ static void pipelines_preload(void) {
         return;
     }
     while (fscanf(f, "%x", &key) == 1) {
-        if (!sShadowStencil) { key &= ~(1u << 24); }
+        if (!sShadowStencil) { key &= ~(1u << 24 | 3u << 27); } /* (part vegito16: 27 / 28 need the stencil too) */
         for (i = 0; i < sPipeCount && sPipes[i].key != key; i++) {
         }
-        if (i == sPipeCount && (key & ~0x7FF7FFFu) == 0) {
+        if (i == sPipeCount && (key & ~0x1FFF7FFFu) == 0) {
             pipeline_create(key, 0);
             n++;
         }
@@ -1069,7 +1089,158 @@ static int pipe_no_aux(int p) {
     return sPipes[p].noAux - 1;
 }
 
+/* (part vegito16) A fighter's model comes as strips, and each strip as two draws, its first layer (the texture) and
+   its second (the shading ramp taken off it): x0 y0 x1 y1 x2 y2 ... Every draw changes pipeline, texture and fragment
+   block, and the library writes new descriptor sets for each: in split screen with Smooth motion that was the
+   largest single part of the render thread's work (Super Vegito: 5532 such draws a picture against Goku's 4584). Here
+   a run of such pairs is drawn x0 x1 x2 ... y0 y1 y2 ..., with the stencil keeping the result exactly what the pairs
+   drawn in order give: each first layer writes its strip's number (1..255) where it is drawn, and each second layer
+   is drawn only where that number still is. Why that is the same picture, pixel for pixel, under the conditions
+   checked below (both layers test depth "greater or equal"; the first writes depth and does not depend on what is
+   under it -- no blending with the destination, or blending by a fixed 1.0 --; no alpha test, no DATE, so no
+   fragment is dropped but by depth; the second layer's triangles are the first's, vertex for vertex, with the same
+   position math; same target and scissor):
+   - depth only grows under "greater or equal" with depth written, so a second layer whose depth test passes at a
+     pixel stands exactly at the depth stored there, which its own first layer wrote (and then the number is its
+     own) or a later strip's first layer wrote at the same depth (then the number is that strip's: refused, as in
+     order, where that later strip covered it);
+   - where its number is there, nothing but its own first layer has been drawn there since, so the second layer
+     blends over the same colour as in order, and the later strips' second layers only where their own number is;
+   - numbers run 1..255 inside a group of at most 255 pairs; groups follow each other whole.
+   Drawing only, the Vulkan back end; the same list for each of a tick's pictures (in place: a regrouped run no
+   longer alternates, so the next picture of the tick leaves it). BT3_GROUP_LAYERS=0: as before. */
+static int pair_same_triangles(const GsDraw *x, const GsDraw *y) {
+    const Vu0Uniform *a = &gsVuUni[x->uniform], *b = &gsVuUni[y->uniform];
+    uint32_t k;
+    if (x->count != y->count || memcmp(a->boneA, b->boneA, sizeof(a->boneA)) != 0 || memcmp(a->boneB, b->boneB, sizeof(a->boneB)) != 0 ||
+        memcmp(a->pivotA, b->pivotA, sizeof(a->pivotA)) != 0 || memcmp(a->pivotB, b->pivotB, sizeof(a->pivotB)) != 0 ||
+        memcmp(a->screen, b->screen, sizeof(a->screen)) != 0 || memcmp(a->misc, b->misc, 3 * sizeof(float)) != 0 ||
+        memcmp(a->target, b->target, sizeof(a->target)) != 0) {
+        return 0;
+    }
+    for (k = 0; k < x->count; k++) {
+        if (memcmp(&gsVuVerts[gsVuIdx[x->first + k] * 12], &gsVuVerts[gsVuIdx[y->first + k] * 12], 16) != 0) {
+            return 0; /* (position and weight: what the position math reads of a vertex) */
+        }
+    }
+    return 1;
+}
+static int first_layer_ok(const GsDraw *d) {
+    uint32_t key = sPipes[d->pipeline].key, bk = key & 0x3FF;
+    int kd = (int)(bk >> 4 & 7), c = (int)(bk >> 7 & 3);
+    if (((key >> 10) & 3) != 2 || !((key >> 12) & 1)) {
+        return 0; /* depth "greater or equal", written */
+    }
+    /* not blended, or the destination taken by nothing, or by 1 - FIX with FIX exactly 1.0 */
+    return bk == 0 || kd == 0 || (kd == 4 && c == 2 && d->blendc == 1.0f);
+}
+static int group_draw_ok(const GsDraw *d) {
+    uint32_t key = sPipes[d->pipeline].key;
+    return !d->native && d->vu == 1 && d->sref == 0 && !d->wall && (key & (1u << 24 | 3u << 27)) == 0 && ((key >> 10) & 3) == 2 &&
+           d->mode[3] == 0 && d->misc[1] == 0.0f;
+}
+static void group_layers(void) {
+    static int on = -1;
+    static GsDraw tmp[2 * 255];
+    uint32_t a = 0, b, k, m, n;
+    if (on < 0) {
+        on = getenv("BT3_GROUP_LAYERS") == NULL || atoi(getenv("BT3_GROUP_LAYERS")) != 0;
+    }
+    if (!on || !sShadowStencil || sGroupAbPass == 1 || (sGroupAbPass == 2 && sGroupAb == 2)) {
+        return; /* (BT3_GROUP_AB: the first drawing of a shot picture without, the second with -- or without, the control) */
+    }
+    while (a + 3 < gsDrawCount) {
+        const GsDraw *s = &gsDraws[a];
+        float lx, ly;
+        if (!group_draw_ok(s) || !group_draw_ok(&gsDraws[a + 1]) || !first_layer_ok(s)) {
+            a++;
+            continue;
+        }
+        lx = gsVuUni[s->uniform].misc[3];
+        ly = gsVuUni[gsDraws[a + 1].uniform].misc[3];
+        if (ly == lx || !pair_same_triangles(s, &gsDraws[a + 1])) {
+            a++;
+            continue;
+        }
+        /* the run: pairs (x, y) with the same target and scissor, at most 255 */
+        for (b = a; b + 1 < gsDrawCount && (b - a) / 2 < 255; b += 2) {
+            const GsDraw *x = &gsDraws[b], *y = &gsDraws[b + 1];
+            if (!group_draw_ok(x) || !group_draw_ok(y) || x->target != s->target || y->target != s->target ||
+                memcmp(x->scissor, s->scissor, sizeof(s->scissor)) != 0 || memcmp(y->scissor, s->scissor, sizeof(s->scissor)) != 0 ||
+                gsVuUni[x->uniform].misc[3] != lx || gsVuUni[y->uniform].misc[3] != ly || !first_layer_ok(x) || !pair_same_triangles(x, y)) {
+                break;
+            }
+        }
+        m = (b - a) / 2; /* pairs */
+        if (m < 2) {
+            a++;
+            continue;
+        }
+        for (k = 0; k < m; k++) {
+            int px = pipe_get(sPipes[gsDraws[a + 2 * k].pipeline].key | 1u << 27);
+            int py = pipe_get(sPipes[gsDraws[a + 2 * k + 1].pipeline].key | 1u << 28);
+            if (px < 0 || py < 0) {
+                break;
+            }
+            tmp[k] = gsDraws[a + 2 * k];
+            tmp[k].pipeline = px;
+            tmp[k].sref = (int)k + 1;
+            tmp[m + k] = gsDraws[a + 2 * k + 1];
+            tmp[m + k].pipeline = py;
+            tmp[m + k].sref = (int)k + 1;
+        }
+        if (k < m) {
+            return; /* (no pipeline for it: the rest as it is) */
+        }
+        n = 2 * m;
+        memcpy(&gsDraws[a], tmp, n * sizeof(GsDraw));
+        a += n;
+    }
+}
+
+/* (part vegito16, testing) BT3_GROUP_AB=1 with BT3_SHOT / BT3_SHOT_DIR: each picture that is shot is drawn twice from the
+   same list, first without group_layers (shot ..._a.ppm), then with it (..._b.ppm): the same frame of the same run,
+   compared pixel for pixel. BT3_GROUP_AB=2: both without (the control: what drawing a list twice changes by itself). */
+static void vk_frame_end(void);
+static int vk_shot_frame(void) {
+    const char *e = getenv("BT3_SHOT");
+    return e != NULL && atoi(e) > 0 && gGsFrame % (unsigned)atoi(e) == 0 &&
+           (getenv("BT3_SHOT_FROM") == NULL || (int)gGsFrame >= atoi(getenv("BT3_SHOT_FROM"))) &&
+           (getenv("BT3_SHOT_TO") == NULL || (int)gGsFrame <= atoi(getenv("BT3_SHOT_TO")));
+}
+static void vk_frame_end_ab(void) {
+    static GsDraw *keep;
+    uint32_t v = gsVertCount, vv = gsVuVertCount, vi = gsVuIdxCount, vu = gsVuUniCount, dc = gsDrawCount;
+    int anchor = gsAnchor, i;
+    unsigned sk = gsSkipped, na = gsNative, td[MAX_TARGETS];
+    if (keep == NULL) {
+        keep = malloc(MAX_DRAWS * sizeof(GsDraw));
+    }
+    memcpy(keep, gsDraws, dc * sizeof(GsDraw));
+    for (i = 0; i < gsTargetCount && i < MAX_TARGETS; i++) {
+        td[i] = gsTargets[i].draws;
+    }
+    sGroupAbPass = 1;
+    vk_frame_end();
+    gsVertCount = v; gsVuVertCount = vv; gsVuIdxCount = vi; gsVuUniCount = vu; gsDrawCount = dc;
+    gsAnchor = anchor; gsSkipped = sk; gsNative = na;
+    memcpy(gsDraws, keep, dc * sizeof(GsDraw));
+    for (i = 0; i < gsTargetCount && i < MAX_TARGETS; i++) {
+        gsTargets[i].draws = td[i];
+    }
+    sGroupAbPass = 2;
+    vk_frame_end();
+    sGroupAbPass = 0;
+}
+
 static void vk_frame_end(void) {
+    if (sGroupAb < 0) {
+        sGroupAb = getenv("BT3_GROUP_AB") != NULL ? atoi(getenv("BT3_GROUP_AB")) : 0;
+    }
+    if (sGroupAb && sGroupAbPass == 0 && vk_shot_frame()) {
+        vk_frame_end_ab();
+        return;
+    }
     fx_frame();
     SDL_GPUCommandBuffer *cmd;
     SDL_GPUCopyPass *copy;
@@ -1080,7 +1251,7 @@ static void vk_frame_end(void) {
     int cur = -1, best = -1, bound = -1, i;
     bool acquired;
     uint64_t sEndT[5];
-    int lastPipe = -1, lastUni = -1, lastSampler = -1, haveFu = 0, haveScissor = 0, pipe, split; /* what the pass has set (the replay loop) */
+    int lastPipe = -1, lastUni = -1, lastSampler = -1, lastRef = 0, haveFu = 0, haveScissor = 0, pipe, split; /* what the pass has set (the replay loop) */
     SDL_GPUTexture *lastTex = NULL;
     struct { int32_t mode[4]; float misc[4]; float rect[4]; float orig[4]; float extra[4]; } lastFu;
     int lastScissor[4];
@@ -1183,6 +1354,13 @@ static void vk_frame_end(void) {
         if (getenv("BT3_DRAW_STATS") != NULL) { /* (part vegito16, measuring) */
             extern void GsDraw_DrawStats(void);
             GsDraw_DrawStats();
+            if (sIssuePictures > 0) {
+                fprintf(stderr, "issuestats: per picture (%u): issuing %.2f ms, of it %u uniform pushes %.2f ms, %u program draws %.2f ms; %u pipeline binds, %u sampler binds, %u fragment pushes\n",
+                        sIssuePictures, (double)sIssueLoopNs / sIssuePictures / 1e6, sIssuePushes / sIssuePictures,
+                        (double)sIssuePushNs / sIssuePictures / 1e6, sIssueVuDraws / sIssuePictures, (double)sIssueVuDrawNs / sIssuePictures / 1e6, sIssuePipes / sIssuePictures, sIssueSamplers / sIssuePictures, sIssueFrag / sIssuePictures);
+            }
+            sIssueLoopNs = sIssuePushNs = sIssueVuDrawNs = 0;
+            sIssuePushes = sIssueVuDraws = sIssuePictures = sIssuePipes = sIssueSamplers = sIssueFrag = 0;
         }
     }
     if (getenv("BT3_GPU_CUT") != NULL && (int)gGsFrame == atoi(getenv("BT3_GPU_CUT")) && strchr(getenv("BT3_GPU_CUT"), ':') != NULL) {
@@ -1364,6 +1542,8 @@ static void vk_frame_end(void) {
     sEndT[1] = gpu_now();
     /* replay the frame */
     lastPipe = lastUni = lastSampler = -1;
+    lastRef = 0;
+    group_layers();
     if (aux_plan_on()) {
         aux_plan();
     }
@@ -1653,6 +1833,7 @@ static void vk_frame_end(void) {
                 cur = d->target;
                 bound = -1;
                 lastPipe = lastUni = lastSampler = -1;
+                lastRef = 0; /* (part vegito16: a new pass's stencil reference is 0) */
                 lastTex = NULL;
                 haveFu = haveScissor = 0;
                 lastBlend = -1.0f;
@@ -1695,6 +1876,7 @@ static void vk_frame_end(void) {
             cur = d->target;
             bound = -1;
             lastPipe = lastUni = lastSampler = -1; /* a new pass: everything is set again */
+            lastRef = 0; /* (part vegito16: a new pass's stencil reference is 0) */
             lastTex = NULL;
             haveFu = haveScissor = 0;
             lastBlend = -1.0f;
@@ -1715,8 +1897,10 @@ static void vk_frame_end(void) {
            neighbour in one thing (the matrix, or the texture), and each call below costs time in the graphics
            driver (a texture binding makes the library write a new descriptor set). */
         if (d->vu && (int)d->uniform != lastUni) {
+            uint64_t p0 = sIssueStats ? gpu_now() : 0;
             SDL_PushGPUVertexUniformData(cmd, 0, &gsVuUni[d->uniform], sizeof(Vu0Uniform));
             lastUni = (int)d->uniform;
+            if (sIssueStats) { sIssuePushNs += gpu_now() - p0; sIssuePushes++; }
         }
         /* the alpha bytes: kept where they are read later, left alone elsewhere (aux_plan) */
         pipe = (int)d->pipeline;
@@ -1733,6 +1917,7 @@ static void vk_frame_end(void) {
         if (pipe != lastPipe) {
             SDL_BindGPUGraphicsPipeline(pass, sPipes[pipe].p);
             lastPipe = pipe;
+            sIssuePipes++;
         }
         if ((SDL_GPUTexture *)(uintptr_t)d->tex != lastTex || (int)d->sampler != lastSampler) {
             SDL_GPUTextureSamplerBinding two[2];
@@ -1743,6 +1928,7 @@ static void vk_frame_end(void) {
             two[1].texture = sDateCopy;
             two[1].sampler = sSamplers[6];
             SDL_BindGPUFragmentSamplers(pass, 0, two, 2);
+            sIssueSamplers++;
         }
         memset(&fu, 0, sizeof(fu));
         memcpy(fu.mode, d->mode, sizeof(fu.mode));
@@ -1753,6 +1939,7 @@ static void vk_frame_end(void) {
         fu.extra[1] = (sPipes[d->pipeline].key & (1u << 9)) ? 1.0f : 0.0f; /* the source scaled by its alpha */
         if (!haveFu || memcmp(&fu, &lastFu, sizeof(fu)) != 0) {
             SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
+            sIssueFrag++;
             memcpy(&lastFu, &fu, sizeof(fu));
             haveFu = 1;
         }
@@ -1770,8 +1957,14 @@ static void vk_frame_end(void) {
         if (fx_measure(d)) {
             continue;
         }
+        if (d->sref != lastRef && sShadowStencil) { /* (part vegito16, group_layers: the strip's number) */
+            SDL_SetGPUStencilReference(pass, (Uint8)d->sref);
+            lastRef = d->sref;
+        }
         if (d->vu) {
+            uint64_t q0 = sIssueStats ? gpu_now() : 0;
             SDL_DrawGPUIndexedPrimitives(pass, d->count, 1, d->first, 0, 0);
+            if (sIssueStats) { sIssueVuDrawNs += gpu_now() - q0; sIssueVuDraws++; }
         } else if (split) {
             /* inside the part read later with the byte, the rest of its scissor without: four bands around it */
             const int16_t *r = sAuxNeed[n];
@@ -1806,6 +1999,13 @@ static void vk_frame_end(void) {
         best = i;
     }
     sEndT[2] = gpu_now();
+    if (sIssueStats < 0) {
+        sIssueStats = getenv("BT3_DRAW_STATS") != NULL;
+    }
+    if (sIssueStats) {
+        sIssueLoopNs += sEndT[2] - sEndT[1];
+        sIssuePictures++;
+    }
     acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, sWindow, &swap, &sw, &sh);
     sEndT[3] = gpu_now();
     if (acquired && swap != NULL && best >= 0 && gsTargets[best].cleared) {
@@ -2036,7 +2236,8 @@ static void vk_frame_end(void) {
                 /* BT3_SHOT_DIR=<folder>: there instead, the vertical blank in the name too (several copies at once;
                    two copies' pictures of the same blank compared) */
                 extern unsigned gPortVBlanks;
-                snprintf(name, sizeof(name), "%s/gpu_%05u_v%06u.ppm", getenv("BT3_SHOT_DIR"), gGsFrame, gPortVBlanks);
+                snprintf(name, sizeof(name), "%s/gpu_%05u_v%06u%s.ppm", getenv("BT3_SHOT_DIR"), gGsFrame, gPortVBlanks,
+                         sGroupAbPass == 1 ? "_a" : sGroupAbPass == 2 ? "_b" : "");
             } else {
                 snprintf(name, sizeof(name), "port/build/shots/gpu_%05u.ppm", gGsFrame);
             }
