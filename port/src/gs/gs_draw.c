@@ -5394,14 +5394,16 @@ static void quad_govern(uint64_t work) {
    still saw room (9.5 ms a picture, 2 pictures, under 70% of 33.4). Here the thread's whole work per list (without its
    waits for a picture's moment) is weighed against the tick's real length, as quad_govern does for the game's thread:
    over 80%, one picture less (held 5 s at least); under 60% with one picture more, one more (held 2 s). Drawing only:
-   nothing of the game's state. BT3_RT_GOVERN=0: as before. */
+   nothing of the game's state. OFF by default since 0.1.44 (the owner, 2026-12-08: on his PC, 100 Hz, split screen at
+   114% with the layer grouping, ~34 pictures a second with it and ~67 without it, no lag he could perceive);
+   BT3_RT_GOVERN=1 turns it on (a PC whose split screen with heavy fighters still slows the fight down). */
 static uint64_t sRtSleepNs;         /* the render thread's waits for a picture's moment in this list (GsGpu_InterpRun) */
 static uint64_t sRtWorkNs, sRtHoldNs, sRtSumNs;
 static unsigned sRtLists, sRtDown, sRtUp;
 static int sRtGov = -1;
 static int rt_govern_on(void) {
     if (sRtGov < 0) {
-        sRtGov = getenv("BT3_RT_GOVERN") == NULL || atoi(getenv("BT3_RT_GOVERN")) != 0;
+        sRtGov = getenv("BT3_RT_GOVERN") != NULL && atoi(getenv("BT3_RT_GOVERN")) != 0;
     }
     return sRtGov && Gs_RenderThreaded() && getenv("BT3_INTERP_NOCAP") == NULL;
 }
