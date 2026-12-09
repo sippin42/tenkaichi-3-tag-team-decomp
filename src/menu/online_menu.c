@@ -875,27 +875,14 @@ static void Om_PopInput(Pad *pad) {
    apart, letters ~0.73 of the game's, measured on the real Versus Menu in part 259); the title's emblem (Dragon Net
    Battle's icon); two passes, every plate / glyph / cursor / icon first, then the texts (part 263: no plate over an
    earlier row's letters). */
-/* (part buscando102) "Searching: <n>" at page x, beside a row whose middle is y (gold on the chosen row) */
-static void Om_DrawQueueCount(f32 x, f32 y, s32 count, s32 on) {
-    char n[16], t[64];
-    Om_Num(n, count, 1, 1);
-    Ps_Copy(t, "Searching:", 64);
-    Ps_Cat(t, " ", 64);
-    Ps_Cat(t, n, 64);
-    Ps_Text(x, Ps_TextTop(y, 0.5f), t, 0.5f, 110.0f, on ? 1 : 3);
-}
-static void Om_DrawHub(s32 cur, s32 guest, const PortHubView *hv) {
+static void Om_DrawHub(s32 cur, s32 guest) {
     f32 left = Ps_Left();
     f32 s = (512.0f - 2.0f * left) / 512.0f;
     f32 y0 = 92.0f, step = 27.5f, half = 13.0f, k = 0.95f, textF = 84.0f;
-    f32 maxEnd = 0.0f, plateEnd;
+    f32 maxEnd = 0.0f;
     s32 i;
     char text[40];
 
-    plateEnd = sOmTextEnd > 0.0f ? sOmTextEnd + 22.0f * s : left + 322.0f * s; /* (as each plate's end below) */
-    if (plateEnd > left + 322.0f * s) {
-        plateEnd = left + 322.0f * s;
-    }
     Om_Icon(4, left + 4.0f * s, 2.0f, left + 64.0f * s, 62.0f);
     for (i = 0; i < OM_ROWS; i++) {
         f32 y = y0 + (f32)i * step;
@@ -935,18 +922,6 @@ static void Om_DrawHub(s32 cur, s32 guest, const PortHubView *hv) {
         }
     }
     sOmTextEnd = maxEnd;
-    /* (part buscando102; the owner: "cuantos hay sí, quienes no hace falta en ningún caso") beside Quick Match and Ranked: how
-       many players are searching now in the queues this copy can play (the Hub's queueCounts: only the number; only with a
-       Hub that says it, never a 0 it did not say; Ranked not for a guest). (Outside the loop above: inside it the compiler
-       made the row's number a 64-bit one, whose float conversion is a helper this build does not have.) */
-    if (hv->qc && (hv->state == PORT_HUB_IDLE || hv->state == PORT_HUB_MATCHED)) {
-        if (hv->qQuick >= 0) {
-            Om_DrawQueueCount(plateEnd + 6.0f * s, y0, hv->qQuick, cur == 0);
-        }
-        if (hv->qRanked >= 0 && !guest) {
-            Om_DrawQueueCount(plateEnd + 6.0f * s, y0 + step, hv->qRanked, cur == 1);
-        }
-    }
 }
 
 /* Top right: with an account, the online Zeni (the card of Evolution Z's shop and the wallet's amount) and the rank
@@ -2805,7 +2780,7 @@ static s32 Om_Run(void) {
         Ps_HeadingKind(70.0f, Ps_TextTop(32.0f, 1.3f), title, 1.3f, 260.0f, 0x80, 5);
         switch (sOmPage) {
         case OM_HUB:
-            Om_DrawHub(sOmCur[OM_HUB], guest, &hv);
+            Om_DrawHub(sOmCur[OM_HUB], guest);
             OmRk_DrawTop10(); /* (part menus12) */
             break;
         case OM_RANKING: /* (part menus12) */

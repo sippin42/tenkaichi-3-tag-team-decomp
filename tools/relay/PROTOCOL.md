@@ -748,7 +748,9 @@ quiénes); en la pantalla de búsqueda, **cuatro casilleros** que se llenan a me
 - **`queueCounts {ranked, quick}`** (Hub → juego, en el menú: conectado, sin búsqueda propia y fuera de una partida):
   cuántas **cuentas** están buscando ahora (esperando o en un "Match found") en las colas que esa copia puede jugar
   (su `version`, `fp`, `dev` y `build`, las mismas claves que separan las colas; en quick juntas New mechanics on / off /
-  any). Un grupo cuenta 2. Solo números: ningún apodo, id, rango ni puntos.
+  any). Un grupo cuenta 2. Solo números: ningún apodo, id, rango ni puntos. (Parte int102: el juego lo muestra solo en
+  las páginas donde se arma la búsqueda, Partida rápida y Búsqueda de Clasificatoria, no en la primera página del menú
+  online; el Hub no cambia: esas páginas son "en el menú" para él.)
 - **`searchFill {n, of:4}`** (Hub → juego, mientras su búsqueda espera en la cola; a los 2 de un grupo): cuántos de los
   4 casilleros se ven llenos: los suyos (1, o 2 en grupo) **más** las cuentas de los otros tickets de su misma cola que
   podrían jugar con él, **como mucho 3**. El 4 nunca llega por acá: con 4 posibles el planificador arma la partida y llega

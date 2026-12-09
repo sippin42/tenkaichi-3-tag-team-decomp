@@ -181,9 +181,25 @@ static void OmMm_MultText(char *out, s32 m) {
     Om_Num(u, m % 100, 2, 0);
     Ps_Cat(out, u, 16);
 }
+/* (part int102; the owner: "no mostremos nada en el menu online principal, sólo dentro de los menu de búsqueda") how many
+   players are searching now in the queues this copy can play (the Hub's queueCounts, part buscando102: Quick Match's for
+   Quick Match's page, Ranked's for Ranked Search's), as the value of the page's search row; -1: none to show (an older
+   Hub that does not say it: never a 0 it did not say; or not idle). Set by OmMm_DrawRows from the Hub's view. Ranked
+   Search is only for an account, so a guest never sees Ranked's. */
+static s32 sMmQCount PORT_HOST = -1;
+static s32 OmMm_QRow(s32 page, s32 i) {
+    return (page == OM_QUICK && i == 3) || (page == OM_RSEARCH && i == 2);
+}
 static void OmMm_Val(s32 page, s32 i, char *out) {
     char t[40];
     out[0] = 0;
+    if (OmMm_QRow(page, i) && sMmQCount >= 0) { /* "Searching: <n>" */
+        Ps_Copy(out, "Searching:", 48);
+        Ps_Cat(out, " ", 48);
+        Om_Num(t, sMmQCount, 1, 1);
+        Ps_Cat(out, t, 48);
+        return;
+    }
     if (page == OM_RANKED && i == 0 && sMmStreak > 100) { /* (part rachajuego13) the search row's multiplier, in fire */
         OmMm_MultText(out, sMmStreak);
         return;
@@ -223,6 +239,10 @@ static void OmMm_DrawRows(s32 page, s32 cur, const PortHubView *v) {
     char text[48], val[48];
     if (page == OM_RANKED) {
         sMmStreak = OmMm_StreakNow(v, &sMmStreakN); /* (part rachajuego13) */
+    }
+    sMmQCount = -1; /* (part int102) */
+    if (v->qc && (v->state == PORT_HUB_IDLE || v->state == PORT_HUB_MATCHED)) {
+        sMmQCount = page == OM_QUICK ? v->qQuick : page == OM_RSEARCH ? v->qRanked : -1;
     }
     for (i = 0; i < n; i++) {
         f32 vw;

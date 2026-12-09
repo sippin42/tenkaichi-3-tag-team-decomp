@@ -105,7 +105,8 @@ typedef struct { /* (no pointers: the game's code reads it) */
     int wsOn, wsN, wsFrom[20], wsMult[20];
     /* (part buscando102) how many are searching (the Hub's queueCounts / searchFill, PROTOCOL.md 10 "Cuántos buscan"; hello
        caps "qc"): qc = this connection's welcome said they will come (0: an older Hub: nothing of this is shown); qRanked /
-       qQuick = the players searching in this copy's queues, for the online menu (-1 = not said yet); fill = the search
+       qQuick = the players searching in this copy's queues, for the pages where a search is set up (part int102: Quick
+       Match's, Ranked Search's; not the first page) (-1 = not said yet); fill = the search
        page's boxes taken (1..3: this player's own and who could play with him; 0 = not said yet). Presentation only. */
     int qc, qRanked, qQuick, fill;
 } PortHubView;
