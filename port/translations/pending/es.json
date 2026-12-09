@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 8,
+  "labels_version": 9,
   "translation_version": 1,
-  "labels_count": 1092,
+  "labels_count": 1515,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -160,17 +160,17 @@
     },
     "tbo/c24c1fcc": {
       "original": "Could not sign in. Try again.",
-      "text": "No se pudo iniciar sesión. Probá de nuevo.",
+      "text": "No se pudo iniciar sesión. Prueba de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/afd0d31f": {
       "original": "Could not reach the online service. Check your internet connection and try again.",
-      "text": "No se pudo conectar con el servicio online. Revisá tu conexión a internet y probá de nuevo.",
+      "text": "No se pudo conectar con el servicio online. Revisa tu conexión a internet y prueba de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/9eb5a24e": {
       "original": "The online service had a problem. Try again in a moment.",
-      "text": "El servicio online tuvo un problema. Probá de nuevo en un momento.",
+      "text": "El servicio online tuvo un problema. Prueba de nuevo en un momento.",
       "note": "in Om_LoginError"
     },
     "tbo/8b2c2a38": {
@@ -185,7 +185,7 @@
     },
     "tbo/8b5297cf": {
       "original": "The code expired before it was approved. Try again.",
-      "text": "El código venció antes de aprobarse. Probá de nuevo.",
+      "text": "El código venció antes de aprobarse. Prueba de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/2a9581c3": {
@@ -195,27 +195,27 @@
     },
     "tbo/711a942c": {
       "original": "Your session was closed (signed out elsewhere, or by an administrator). Sign in again.",
-      "text": "Tu sesión se cerró (desde otro lugar o por un administrador). Iniciá sesión de nuevo.",
+      "text": "Tu sesión se cerró (desde otro lugar o por un administrador). Inicia sesión de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/7166695d": {
       "original": "Your saved session was used by another copy of the game and was closed for safety. Sign in again.",
-      "text": "Otra copia del juego usó tu sesión guardada y se cerró por seguridad. Iniciá sesión de nuevo.",
+      "text": "Otra copia del juego usó tu sesión guardada y se cerró por seguridad. Inicia sesión de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/70e33abc": {
       "original": "Too many sign-in codes were asked for. Wait a few minutes and try again.",
-      "text": "Se pidieron demasiados códigos de inicio de sesión. Esperá unos minutos y probá de nuevo.",
+      "text": "Se pidieron demasiados códigos de inicio de sesión. Espera unos minutos y prueba de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/b2d3579b": {
       "original": "Too many tries. Wait a moment and try again.",
-      "text": "Demasiados intentos. Esperá un momento y probá de nuevo.",
+      "text": "Demasiados intentos. Espera un momento y prueba de nuevo.",
       "note": "in Om_LoginError"
     },
     "tbo/ee952561": {
       "original": "The online service answered something the game did not understand. Try again later.",
-      "text": "El servicio online respondió algo que el juego no entiende. Probá más tarde.",
+      "text": "El servicio online respondió algo que el juego no entiende. Prueba más tarde.",
       "note": "in Om_LoginError"
     },
     "tbo/c3b0317e": {
@@ -235,12 +235,12 @@
     },
     "tbo/2b76c74d": {
       "original": "Sign in first",
-      "text": "Primero iniciá sesión",
+      "text": "Primero inicia sesión",
       "note": "in Om_PopDraw"
     },
     "tbo/b187beca": {
       "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in now, in Profile?",
-      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). ¿Iniciás sesión ahora, en Perfil?",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). ¿Inicias sesión ahora, en Perfil?",
       "note": "in Om_PopDraw"
     },
     "tbo/744be623": {
@@ -300,7 +300,7 @@
     },
     "tbo/97edd33d": {
       "original": "Approve this code in your browser",
-      "text": "Aprobá este código en tu navegador",
+      "text": "Aprueba este código en tu navegador",
       "note": "in Om_DrawProfile"
     },
     "tbo/96a90eb4": {
@@ -320,7 +320,7 @@
     },
     "tbo/768fa59a": {
       "original": "Sign in with your BTLeague account (Google) to play online. Your browser opens BTLeague's page: sign in there and approve the code this screen shows.",
-      "text": "Iniciá sesión con tu cuenta de BTLeague (Google) para jugar online. Se abre la página de BTLeague en tu navegador: entrá ahí y aprobá el código que muestra esta pantalla.",
+      "text": "Inicia sesión con tu cuenta de BTLeague (Google) para jugar online. Se abre la página de BTLeague en tu navegador: entra ahí y aprueba el código que muestra esta pantalla.",
       "note": "in Om_DrawProfile"
     },
     "tbo/68683db2": {
@@ -330,12 +330,12 @@
     },
     "tbo/7c0bf4ae": {
       "original": "The page opened in your browser. If it did not, open this address:",
-      "text": "La página se abrió en tu navegador. Si no se abrió, entrá a esta dirección:",
+      "text": "La página se abrió en tu navegador. Si no se abrió, entra a esta dirección:",
       "note": "in Om_DrawProfile"
     },
     "tbo/902c6c4d": {
       "original": "Open this address in your browser:",
-      "text": "Entrá a esta dirección en tu navegador:",
+      "text": "Entra a esta dirección en tu navegador:",
       "note": "in Om_DrawProfile"
     },
     "tbo/8459a285": {
@@ -370,7 +370,7 @@
     },
     "tbo/8d6d342f": {
       "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile.",
-      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Iniciá sesión en Perfil.",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Inicia sesión en Perfil.",
       "note": "in Om_Help"
     },
     "tbo/b6fe0f1d": {
@@ -380,17 +380,17 @@
     },
     "tbo/205917b5": {
       "original": "Ranked: 2 vs 2 with New mechanics always on. Search by rank and connection quality, see the ranking (the top 100 and your own top) and the rules. Only ranked matches give online Zeni.",
-      "text": "Clasificatoria: 2 contra 2 con New mechanics siempre activadas. Buscá por rango y calidad de conexión, mirá la clasificación (el top 100 y tu propio top) y las reglas. Solo las clasificatorias dan Zeni online.",
+      "text": "Clasificatoria: 2 contra 2 con New mechanics siempre activadas. Busca por rango y calidad de conexión, mira la clasificación (el top 100 y tu propio top) y las reglas. Solo las clasificatorias dan Zeni online.",
       "note": "in Om_Help"
     },
     "tbo/5b2ca1d7": {
       "original": "Create a lobby with every Tag Team rule (revive, fusion, New mechanics, time) and share its code, or join one with a code. Up to 8: 4 fight and 4 watch; no points.",
-      "text": "Creá una sala con todas las reglas de Tag Team (revivir, fusión, New mechanics, tiempo) y compartí su código, o entrá a una con un código. Hasta 8: 4 pelean y 4 miran; sin puntos.",
+      "text": "Crea una sala con todas las reglas de Tag Team (revivir, fusión, New mechanics, tiempo) y comparte su código, o entra a una con un código. Hasta 8: 4 pelean y 4 miran; sin puntos.",
       "note": "in Om_Help"
     },
     "tbo/68ffb87b": {
       "original": "Invite a player by his nick to search together (a group of 2: you lead it). An invitation for you shows at the bottom left: {ST} accepts, {O} declines.",
-      "text": "Invitá a un jugador por su nick para buscar juntos (un grupo de 2: vos sos el líder). Una invitación para vos aparece abajo a la izquierda: {ST} acepta, {O} rechaza.",
+      "text": "Invita a un jugador por su nick para buscar juntos (un grupo de 2: tú eres el líder). Una invitación para ti aparece abajo a la izquierda: {ST} acepta, {O} rechaza.",
       "note": "in Om_Help"
     },
     "tbo/6fd280dd": {
@@ -405,22 +405,22 @@
     },
     "tbo/5d6adf5f": {
       "original": "This season's shop: accessories and skins, from common to legendary, paid with the online Zeni you win in ranked. Your favourite character shows each piece.",
-      "text": "La tienda de la temporada: accesorios y skins, de comunes a legendarios, que se pagan con el Zeni online que ganás en clasificatorias. Tu personaje favorito muestra cada pieza.",
+      "text": "La tienda de la temporada: accesorios y skins, de comunes a legendarios, que se pagan con el Zeni online que ganas en clasificatorias. Tu personaje favorito muestra cada pieza.",
       "note": "in Om_Help"
     },
     "tbo/c87684e7": {
       "original": "What you own: accessories and skins.",
-      "text": "Lo que tenés: accesorios y skins.",
+      "text": "Lo que tienes: accesorios y skins.",
       "note": "in Om_Help"
     },
     "tbo/7a648afc": {
       "original": "Sign in with your BTLeague account (Google).",
-      "text": "Iniciá sesión con tu cuenta de BTLeague (Google).",
+      "text": "Inicia sesión con tu cuenta de BTLeague (Google).",
       "note": "in Om_Help"
     },
     "tbo/198caac1": {
       "original": "Sign in on BTLeague's page with Google and approve the code shown here. {X} cancels.",
-      "text": "Iniciá sesión en la página de BTLeague con Google y aprobá el código que se ve acá. {X} cancela.",
+      "text": "Inicia sesión en la página de BTLeague con Google y aprueba el código que se ve aquí. {X} cancela.",
       "note": "in Om_Help"
     },
     "tbo/9a47027f": {
@@ -450,7 +450,7 @@
     },
     "tbo/03641dfd": {
       "original": "Invite a player by his nick to search together: if he says yes, he joins your group (2 players) and you lead it. {X} type the nick. {T} back.",
-      "text": "Invitá a un jugador por su nick para buscar juntos: si acepta, se une a tu grupo (2 jugadores) y vos sos el líder. {X} escribir el nick. {T} volver.",
+      "text": "Invita a un jugador por su nick para buscar juntos: si acepta, se une a tu grupo (2 jugadores) y tú eres el líder. {X} escribir el nick. {T} volver.",
       "note": "in Om_Help"
     },
     "tbo/ba46ae4f": {
@@ -465,12 +465,12 @@
     },
     "tbo/60c9e61a": {
       "original": "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.",
-      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} enviar. {T} volver. De 3 a 16: letras, números, _ y -. O escribí con el teclado de la PC: Enter envía, Esc vuelve, Ctrl+V pega.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} enviar. {T} volver. De 3 a 16: letras, números, _ y -. O escribe con el teclado de la PC: Enter envía, Esc vuelve, Ctrl+V pega.",
       "note": "in Om_Help"
     },
     "tbo/c7547f88": {
       "original": "joined your group: you lead it.",
-      "text": "se unió a tu grupo: vos sos el líder.",
+      "text": "se unió a tu grupo: tú eres el líder.",
       "note": "in Om_HubEvents"
     },
     "tbo/df580f84": {
@@ -575,12 +575,12 @@
     },
     "tbo/f0038243": {
       "original": "(you lead)",
-      "text": "(vos sos el líder)",
+      "text": "(tú eres el líder)",
       "note": "in Om_DrawMate"
     },
     "tbo/bc5f7e1b": {
       "original": "Group: only you",
-      "text": "Grupo: solo vos",
+      "text": "Grupo: solo tú",
       "note": "in Om_DrawMate"
     },
     "tbo/d1f753bc": {
@@ -595,27 +595,27 @@
     },
     "tbo/0adf9c5b": {
       "original": "Sign in first (Profile) to invite.",
-      "text": "Para invitar, primero iniciá sesión (Perfil).",
+      "text": "Para invitar, primero inicia sesión (Perfil).",
       "note": "in Om_InviteRefused"
     },
     "tbo/c625389a": {
       "original": "Too many invitations in a minute. Wait a moment and try again.",
-      "text": "Demasiadas invitaciones en un minuto. Esperá un momento y probá de nuevo.",
+      "text": "Demasiadas invitaciones en un minuto. Espera un momento y prueba de nuevo.",
       "note": "in Om_InviteRefused"
     },
     "tbo/ef64a8bb": {
       "original": "said no a moment ago: you can invite him again 5 minutes after his answer.",
-      "text": "rechazó hace un momento: podés volver a invitarlo 5 minutos después de su respuesta.",
+      "text": "rechazó hace un momento: puedes volver a invitarlo 5 minutos después de su respuesta.",
       "note": "in Om_InviteRefused"
     },
     "tbo/51df22d2": {
       "original": "Wait for the answer to your invitation first (or cancel it).",
-      "text": "Primero esperá la respuesta a tu invitación (o cancelala).",
+      "text": "Primero espera la respuesta a tu invitación (o cancélala).",
       "note": "in Om_InviteRefused"
     },
     "tbo/f57b20b2": {
       "original": "Your group is full (2 players). Leave it to invite someone else.",
-      "text": "Tu grupo está completo (2 jugadores). Salí del grupo para invitar a otra persona.",
+      "text": "Tu grupo está completo (2 jugadores). Sal del grupo para invitar a otra persona.",
       "note": "in Om_InviteRefused"
     },
     "tbo/ce160ef5": {
@@ -625,7 +625,7 @@
     },
     "tbo/1e9bc542": {
       "original": "You cannot invite while searching for a match.",
-      "text": "No podés invitar mientras buscás partida.",
+      "text": "No puedes invitar mientras buscas partida.",
       "note": "in Om_InviteRefused"
     },
     "tbo/216eb16d": {
@@ -635,12 +635,12 @@
     },
     "tbo/2bf29081": {
       "original": "The invitation could not be sent. Try again.",
-      "text": "No se pudo mandar la invitación. Probá de nuevo.",
+      "text": "No se pudo mandar la invitación. Prueba de nuevo.",
       "note": "in Om_InviteRefused"
     },
     "tbo/9a521c8e": {
       "original": "Wait:",
-      "text": "Esperá:",
+      "text": "Espera:",
       "note": "in Om_InviteRefused"
     },
     "tbo/2ba60131": {
@@ -660,17 +660,17 @@
     },
     "tbo/28f0028a": {
       "original": "This version of the game is too old for the online service: update it.",
-      "text": "Esta versión del juego es demasiado vieja para el servicio online: actualizala.",
+      "text": "Esta versión del juego es demasiado vieja para el servicio online: actualízala.",
       "note": "in Om_HubLine"
     },
     "tbo/d69b7899": {
       "original": "The online service is in maintenance. Try again later.",
-      "text": "El servicio online está en mantenimiento. Probá más tarde.",
+      "text": "El servicio online está en mantenimiento. Prueba más tarde.",
       "note": "in Om_HubLine"
     },
     "tbo/f40b3ac6": {
       "original": "Could not connect to the online service. Leave Dragon Online and come back to try again.",
-      "text": "No se pudo conectar con el servicio online. Salí de Dragon Online y volvé a entrar para intentarlo de nuevo.",
+      "text": "No se pudo conectar con el servicio online. Sal de Dragon Online y vuelve a entrar para intentarlo de nuevo.",
       "note": "in Om_HubLine"
     },
     "tbo/9f28b88b": {
@@ -690,7 +690,7 @@
     },
     "tbo/394c6255": {
       "original": "(you)",
-      "text": "(vos)",
+      "text": "(tú)",
       "note": "in Om_DrawInvite"
     },
     "tbo/1e0b20d9": {
@@ -700,7 +700,7 @@
     },
     "tbo/5ba762da": {
       "original": "Only you for now (you lead it).",
-      "text": "Por ahora solo vos (sos el líder).",
+      "text": "Por ahora solo tú (eres el líder).",
       "note": "in Om_DrawInvite"
     },
     "tbo/68123d94": {
@@ -715,7 +715,7 @@
     },
     "tbo/6db2bebb": {
       "original": "(press {X} to type it)",
-      "text": "(apretá {X} para escribirlo)",
+      "text": "(aprieta {X} para escribirlo)",
       "note": "in Om_DrawInvite"
     },
     "tbo/2f9bedaa": {
@@ -750,17 +750,17 @@
     },
     "tbo/87328b08": {
       "original": "said yes: he is in your group and you lead it.",
-      "text": "aceptó: está en tu grupo y vos sos el líder.",
+      "text": "aceptó: está en tu grupo y tú eres el líder.",
       "note": "in Om_DrawInvite"
     },
     "tbo/b8c0e9b8": {
       "original": "said no. You can invite him again in 5 minutes.",
-      "text": "rechazó. Podés volver a invitarlo en 5 minutos.",
+      "text": "rechazó. Puedes volver a invitarlo en 5 minutos.",
       "note": "in Om_DrawInvite"
     },
     "tbo/8a9bb9e4": {
       "original": ". The player has to be in Dragon Online, not searching and not in a full group (check the nick).",
-      "text": ". El jugador tiene que estar en Dragon Online, sin buscar partida y sin un grupo completo (revisá el nick).",
+      "text": ". El jugador tiene que estar en Dragon Online, sin buscar partida y sin un grupo completo (revisa el nick).",
       "note": "in Om_DrawInvite"
     },
     "tbo/99a902c9": {
@@ -775,7 +775,7 @@
     },
     "tbo/b3978da9": {
       "original": "You can send another invitation in",
-      "text": "Podés mandar otra invitación en",
+      "text": "Puedes mandar otra invitación en",
       "note": "in Om_DrawInvite"
     },
     "tbo/56c9cd7e": {
@@ -805,7 +805,7 @@
     },
     "tbo/0b07d123": {
       "original": "%s (you)",
-      "text": "%s (vos)",
+      "text": "%s (tú)",
       "note": "end-of-fight awards (online 2 vs 2): this player's own name (%s: the nick; keep it)"
     },
     "tbo/760ebb6a": {
@@ -1095,7 +1095,7 @@
     },
     "tbo/8212bfb6": {
       "original": "You search with your group:",
-      "text": "Buscás con tu grupo:",
+      "text": "Buscas con tu grupo:",
       "note": "in OmMm_DrawUnder"
     },
     "tbo/9885230e": {
@@ -1105,7 +1105,7 @@
     },
     "tbo/f752756c": {
       "original": "(you follow his search)",
-      "text": "(seguís su búsqueda)",
+      "text": "(sigues su búsqueda)",
       "note": "in OmMm_DrawUnder"
     },
     "tbo/66cfbda1": {
@@ -1270,27 +1270,27 @@
     },
     "tbo/904def5a": {
       "original": "In a group only its leader searches: his search shows here when he starts it.",
-      "text": "En un grupo solo busca el líder: su búsqueda aparece acá cuando la empieza.",
+      "text": "En un grupo solo busca el líder: su búsqueda aparece aquí cuando la empieza.",
       "note": "in OmMm_Search"
     },
     "tbo/d6b122f4": {
       "original": "The online service is waking up (this can take up to a minute). Try again in a moment.",
-      "text": "El servicio online se está despertando (puede tardar hasta un minuto). Probá de nuevo en un momento.",
+      "text": "El servicio online se está despertando (puede tardar hasta un minuto). Prueba de nuevo en un momento.",
       "note": "in OmMm_Search"
     },
     "tbo/332a7502": {
       "original": "Connecting to the online service... Try again in a moment.",
-      "text": "Conectando con el servicio online... Probá de nuevo en un momento.",
+      "text": "Conectando con el servicio online... Prueba de nuevo en un momento.",
       "note": "in OmMm_Search"
     },
     "tbo/12c40832": {
       "original": "Wait a moment before searching again:",
-      "text": "Esperá un momento antes de volver a buscar:",
+      "text": "Espera un momento antes de volver a buscar:",
       "note": "in OmMm_Search"
     },
     "tbo/71962471": {
       "original": "Too many searches in a short time. You can search again in",
-      "text": "Demasiadas búsquedas en poco tiempo. Podés volver a buscar en",
+      "text": "Demasiadas búsquedas en poco tiempo. Puedes volver a buscar en",
       "note": "in OmMm_ErrorNote"
     },
     "tbo/6d61b778": {
@@ -1300,7 +1300,7 @@
     },
     "tbo/f44930eb": {
       "original": "Ranked is locked for you for a while (3 matches found and not accepted in 15 minutes). Time left:",
-      "text": "La clasificatoria está bloqueada un rato para vos (3 partidas encontradas sin aceptar en 15 minutos). Falta:",
+      "text": "La clasificatoria está bloqueada un rato para ti (3 partidas encontradas sin aceptar en 15 minutos). Falta:",
       "note": "in OmMm_ErrorNote"
     },
     "tbo/bb6d8f0b": {
@@ -1315,7 +1315,7 @@
     },
     "tbo/10c9295f": {
       "original": "Ranked cannot start: BTLeague's server does not answer. Try again later (Quick Match works).",
-      "text": "La clasificatoria no puede empezar: el servidor de BTLeague no responde. Probá más tarde (Partida rápida funciona).",
+      "text": "La clasificatoria no puede empezar: el servidor de BTLeague no responde. Prueba más tarde (Partida rápida funciona).",
       "note": "in OmMm_ErrorNote"
     },
     "tbo/5d4c961e": {
@@ -1345,17 +1345,17 @@
     },
     "tbo/95a902ce": {
       "original": "Not connected to the online service yet. Try again in a moment.",
-      "text": "Todavía no hay conexión con el servicio online. Probá de nuevo en un momento.",
+      "text": "Todavía no hay conexión con el servicio online. Prueba de nuevo en un momento.",
       "note": "in OmMm_ErrorNote"
     },
     "tbo/0adf5836": {
       "original": "The match could not be read. Search again.",
-      "text": "No se pudo leer la partida. Buscá de nuevo.",
+      "text": "No se pudo leer la partida. Busca de nuevo.",
       "note": "in OmMm_ErrorNote"
     },
     "tbo/fbbce802": {
       "original": "The search could not be sent. Try again.",
-      "text": "No se pudo enviar la búsqueda. Probá de nuevo.",
+      "text": "No se pudo enviar la búsqueda. Prueba de nuevo.",
       "note": "in OmMm_ErrorNote"
     },
     "tbo/3bb7c7e3": {
@@ -1425,7 +1425,7 @@
     },
     "tbo/6080b950": {
       "original": "The search ended when the connection to the online service was lost. Search again.",
-      "text": "La búsqueda terminó al perderse la conexión con el servicio online. Buscá de nuevo.",
+      "text": "La búsqueda terminó al perderse la conexión con el servicio online. Busca de nuevo.",
       "note": "in OmMm_Event"
     },
     "tbo/74516a34": {
@@ -1500,7 +1500,7 @@
     },
     "tbo/51f0619c": {
       "original": "The match did not start: the other players did not come in 60 seconds. Search again.",
-      "text": "La partida no empezó: los otros jugadores no llegaron en 60 segundos. Buscá de nuevo.",
+      "text": "La partida no empezó: los otros jugadores no llegaron en 60 segundos. Busca de nuevo.",
       "note": "in OmMm_Frame"
     },
     "tbo/4aa5de0f": {
@@ -1540,7 +1540,7 @@
     },
     "tbo/57569b2c": {
       "original": "Connection: Very good = up to 150 ms between every two players, Good = up to 250 ms, Any = no limit. Never relaxed while you wait.",
-      "text": "Conexión: Muy buena = hasta 150 ms entre cada par de jugadores, Buena = hasta 250 ms, Cualquiera = sin límite. Nunca se relaja mientras esperás.",
+      "text": "Conexión: Muy buena = hasta 150 ms entre cada par de jugadores, Buena = hasta 250 ms, Cualquiera = sin límite. Nunca se relaja mientras esperas.",
       "note": "in OmMm_Help"
     },
     "tbo/e335c6e5": {
@@ -1550,7 +1550,7 @@
     },
     "tbo/e0ab80a2": {
       "original": "Search a ranked 2 vs 2 match: points, ranks and online Zeni. New mechanics always on; up to 3 fights with the same players.",
-      "text": "Buscá una partida clasificatoria 2 vs 2: puntos, rangos y Zeni online. Nuevas mecánicas siempre encendidas; hasta 3 peleas con los mismos jugadores.",
+      "text": "Busca una partida clasificatoria 2 vs 2: puntos, rangos y Zeni online. Nuevas mecánicas siempre encendidas; hasta 3 peleas con los mismos jugadores.",
       "note": "in OmMm_Help"
     },
     "tbo/a9ecfb19": {
@@ -1560,17 +1560,17 @@
     },
     "tbo/94e89438": {
       "original": "{X} starts the search (your choices are kept for the next time). Accept the match found within 10 seconds.",
-      "text": "{X} empieza la búsqueda (tus opciones se guardan para la próxima). Aceptá la partida encontrada dentro de 10 segundos.",
+      "text": "{X} empieza la búsqueda (tus opciones se guardan para la próxima). Acepta la partida encontrada dentro de 10 segundos.",
       "note": "in OmMm_Help"
     },
     "tbo/a752a19c": {
       "original": "The search widens by itself while you wait. {O} cancels the search.",
-      "text": "La búsqueda se amplía sola mientras esperás. {O} cancela la búsqueda.",
+      "text": "La búsqueda se amplía sola mientras esperas. {O} cancela la búsqueda.",
       "note": "in OmMm_Help"
     },
     "tbo/eea31707": {
       "original": "Accept within 10 seconds: {X} or {ST} accepts, {O} declines. If someone does not accept, the others go back to the queue with their time.",
-      "text": "Aceptá dentro de 10 segundos: {X} o {ST} acepta, {O} rechaza. Si alguien no acepta, los demás vuelven a la cola con su tiempo.",
+      "text": "Acepta dentro de 10 segundos: {X} o {ST} acepta, {O} rechaza. Si alguien no acepta, los demás vuelven a la cola con su tiempo.",
       "note": "in OmMm_Help"
     },
     "tbo/dbb9b799": {
@@ -1590,7 +1590,7 @@
     },
     "tbo/0de55895": {
       "original": "Create a lobby and give its code to your friends, or join one with a code: 2 vs 2, 4 players. You choose the teams when you lead it; it gives no points.",
-      "text": "Creá una sala y pasales su código a tus amigos, o entrá a una con un código: 2 contra 2, 4 jugadores. Si sos el líder, elegís los equipos; no da puntos.",
+      "text": "Crea una sala y pásales su código a tus amigos, o entra a una con un código: 2 contra 2, 4 jugadores. Si eres el líder, eliges los equipos; no da puntos.",
       "note": "in Om_Help"
     },
     "tbo/fa2f3260": {
@@ -1600,7 +1600,7 @@
     },
     "tbo/7d5272a9": {
       "original": "There is no lobby with that code. Check the code (the lobby may have closed or expired).",
-      "text": "No hay ninguna sala con ese código. Revisá el código (puede que la sala se haya cerrado o vencido).",
+      "text": "No hay ninguna sala con ese código. Revisa el código (puede que la sala se haya cerrado o vencido).",
       "note": "in OmLb_RefusedText"
     },
     "tbo/32cd3662": {
@@ -1625,12 +1625,12 @@
     },
     "tbo/7260038c": {
       "original": "This version of the game is too old for the online service. Update the game.",
-      "text": "Esta versión del juego es demasiado vieja para el servicio online. Actualizá el juego.",
+      "text": "Esta versión del juego es demasiado vieja para el servicio online. Actualiza el juego.",
       "note": "in OmLb_RefusedText"
     },
     "tbo/7f41fe27": {
       "original": "Your sign-in is not valid any more. Sign in again in Profile.",
-      "text": "Tu sesión ya no es válida. Iniciá sesión de nuevo en Perfil.",
+      "text": "Tu sesión ya no es válida. Inicia sesión de nuevo en Perfil.",
       "note": "in OmLb_RefusedText"
     },
     "tbo/f5bb1c5e": {
@@ -1645,7 +1645,7 @@
     },
     "tbo/e6e83704": {
       "original": "BTLeague's server did not answer. Try again in a minute.",
-      "text": "El servidor de BTLeague no respondió. Probá de nuevo en un minuto.",
+      "text": "El servidor de BTLeague no respondió. Prueba de nuevo en un minuto.",
       "note": "in OmLb_RefusedText"
     },
     "tbo/0a3698ea": {
@@ -1770,7 +1770,7 @@
     },
     "tbo/95d0e939": {
       "original": "Everyone is ready: choose the teams and start the fight.",
-      "text": "Están todos listos: elegí los equipos y empezá la pelea.",
+      "text": "Están todos listos: elige los equipos y empieza la pelea.",
       "note": "in OmLb_DrawRoom"
     },
     "tbo/231cdf64": {
@@ -1785,7 +1785,7 @@
     },
     "tbo/23cdc11b": {
       "original": "You made this lobby: you lead it",
-      "text": "Creaste esta sala: sos el líder",
+      "text": "Creaste esta sala: eres el líder",
       "note": "in OmLb_DrawRoom"
     },
     "tbo/3b393285": {
@@ -1850,32 +1850,32 @@
     },
     "tbo/e9fe4b97": {
       "original": "Make a lobby and get its code: give it to the other 3 players. You lead it: you choose the teams and start the fight. 2 vs 2; it gives no points.",
-      "text": "Creá una sala y obtené su código: pasáselo a los otros 3 jugadores. Sos el líder: elegís los equipos y empezás la pelea. 2 contra 2; no da puntos.",
+      "text": "Crea una sala y obtén su código: pásaselo a los otros 3 jugadores. Eres el líder: eliges los equipos y empiezas la pelea. 2 contra 2; no da puntos.",
       "note": "in OmLb_Help"
     },
     "tbo/1e192935": {
       "original": "Join a friend's lobby: type its code (5 letters and numbers).",
-      "text": "Entrá a la sala de un amigo: escribí su código (5 letras y números).",
+      "text": "Entra a la sala de un amigo: escribe su código (5 letras y números).",
       "note": "in OmLb_Help"
     },
     "tbo/9d59e440": {
       "original": "{X} type. {S} delete. {L2} paste. {ST} join. {T} back. A code has 5 letters and numbers. Or type on the PC keyboard: Enter joins, Esc back, Ctrl+V paste.",
-      "text": "{X} escribir. {S} borrar. {L2} pegar. {ST} entrar. {T} volver. Un código tiene 5 letras y números. O escribí con el teclado de la PC: Enter entra, Esc vuelve, Ctrl+V pega.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {ST} entrar. {T} volver. Un código tiene 5 letras y números. O escribe con el teclado de la PC: Enter entra, Esc vuelve, Ctrl+V pega.",
       "note": "in OmLb_Help"
     },
     "tbo/71450682": {
       "original": "{UD} choose. {LR} a player's team, or how the teams are made. {X} on Start the fight: start (the 4 here, the other 3 ready). {L2} copy the code. {T} leave: the lobby closes for everyone.",
-      "text": "{UD} elegir. {LR} el equipo de un jugador, o cómo se arman los equipos. {X} en Empezar la pelea: empezar (los 4 acá y los otros 3 listos). {L2} copiar el código. {T} salir: la sala se cierra para todos.",
+      "text": "{UD} elegir. {LR} el equipo de un jugador, o cómo se arman los equipos. {X} en Empezar la pelea: empezar (los 4 aquí y los otros 3 listos). {L2} copiar el código. {T} salir: la sala se cierra para todos.",
       "note": "in OmLb_Help"
     },
     "tbo/2a853b99": {
       "original": "{X} Ready when you are (it cannot be taken back: leave the lobby to undo it). The leader chooses the teams and starts. {L2} copy the code. {T} leave the lobby.",
-      "text": "{X} Listo cuando lo estés (no se puede deshacer: salí de la sala para deshacerlo). El líder elige los equipos y empieza. {L2} copiar el código. {T} salir de la sala.",
+      "text": "{X} Listo cuando lo estés (no se puede deshacer: sal de la sala para deshacerlo). El líder elige los equipos y empieza. {L2} copiar el código. {T} salir de la sala.",
       "note": "in OmLb_Help"
     },
     "tbo/b8e16661": {
       "original": "Each team needs 2 players: move one with Left / Right.",
-      "text": "Cada equipo necesita 2 jugadores: mové uno con Izquierda / Derecha.",
+      "text": "Cada equipo necesita 2 jugadores: mueve uno con Izquierda / Derecha.",
       "note": "in OmLb_Start"
     },
     "tbo/5e2e38b8": {
@@ -1890,7 +1890,7 @@
     },
     "tbo/545ece1e": {
       "original": "You can join it again with its code.",
-      "text": "Podés volver a entrar con su código.",
+      "text": "Puedes volver a entrar con su código.",
       "note": "in OmLb_RoomInput"
     },
     "tbo/96bc725d": {
@@ -1905,7 +1905,7 @@
     },
     "tbo/8848683e": {
       "original": "The last lobby is still closing. Try again in a moment.",
-      "text": "La sala anterior se está cerrando. Probá de nuevo en un momento.",
+      "text": "La sala anterior se está cerrando. Prueba de nuevo en un momento.",
       "note": "in OmLb_Frame"
     },
     "tbo/ae4697e8": {
@@ -1995,17 +1995,17 @@
     },
     "tbo/6c8f14ba": {
       "original": "Your session is not valid any more. Sign in again in Profile.",
-      "text": "Tu sesión ya no es válida. Iniciá sesión de nuevo en Perfil.",
+      "text": "Tu sesión ya no es válida. Inicia sesión de nuevo en Perfil.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/d38e18a4": {
       "original": "Too many requests. Wait a moment and try again.",
-      "text": "Demasiados pedidos. Esperá un momento y probá de nuevo.",
+      "text": "Demasiados pedidos. Espera un momento y prueba de nuevo.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/a2db8f56": {
       "original": "Could not reach the online service. Check your internet connection. {X} try again.",
-      "text": "No se pudo llegar al servicio online. Revisá tu conexión a internet. {X} probar de nuevo.",
+      "text": "No se pudo llegar al servicio online. Revisa tu conexión a internet. {X} probar de nuevo.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/4c5d7718": {
@@ -2065,12 +2065,12 @@
     },
     "tbo/ad381ef4": {
       "original": "No accessories yet: the Shop has this season's.",
-      "text": "Todavía no tenés accesorios: la Tienda tiene los de esta temporada.",
+      "text": "Todavía no tienes accesorios: la Tienda tiene los de esta temporada.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/c479f31c": {
       "original": "No skins yet: the Shop has this season's.",
-      "text": "Todavía no tenés skins: la Tienda tiene las de esta temporada.",
+      "text": "Todavía no tienes skins: la Tienda tiene las de esta temporada.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/304ff7fb": {
@@ -2190,7 +2190,7 @@
     },
     "tbo/ac4f647f": {
       "original": "You already have it",
-      "text": "Ya lo tenés",
+      "text": "Ya lo tienes",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/86c8e202": {
@@ -2230,7 +2230,7 @@
     },
     "tbo/ac13a845": {
       "original": "The shop is closed for maintenance. Try again later. Nothing was charged.",
-      "text": "La tienda está cerrada por mantenimiento. Probá más tarde. No se cobró nada.",
+      "text": "La tienda está cerrada por mantenimiento. Prueba más tarde. No se cobró nada.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/cf54f871": {
@@ -2240,7 +2240,7 @@
     },
     "tbo/3803a039": {
       "original": "Wait a moment and try again.",
-      "text": "Esperá un momento y probá de nuevo.",
+      "text": "Espera un momento y prueba de nuevo.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/6aa63bb8": {
@@ -2255,7 +2255,7 @@
     },
     "tbo/1184ff4b": {
       "original": "Sign in again",
-      "text": "Iniciá sesión de nuevo",
+      "text": "Inicia sesión de nuevo",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/d15bf2ad": {
@@ -2265,7 +2265,7 @@
     },
     "tbo/c7234668": {
       "original": "The server did not take this character's choices (an item you do not have, or one that does not fit it): they are back to the saved ones.",
-      "text": "El servidor no aceptó lo elegido para este personaje (un ítem que no tenés o que no le va): volvió a lo guardado.",
+      "text": "El servidor no aceptó lo elegido para este personaje (un ítem que no tienes o que no le va): volvió a lo guardado.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/76fc465e": {
@@ -2290,12 +2290,12 @@
     },
     "tbo/ca2d5f54": {
       "original": "(you have",
-      "text": "(tenés",
+      "text": "(tienes",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/fe90a2f1": {
       "original": "One purchase: wear it on the left wrist, the right one or both.",
-      "text": "Una sola compra: ponelo en la muñeca izquierda, en la derecha o en las dos.",
+      "text": "Una sola compra: ponlo en la muñeca izquierda, en la derecha o en las dos.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/c3c96e9e": {
@@ -2330,7 +2330,7 @@
     },
     "tbo/eda25666": {
       "original": "is in your Inventory. Put it on in Customize.",
-      "text": "está en tu Inventario. Ponételo en Personalizar.",
+      "text": "está en tu Inventario. Póntelo en Personalizar.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/9c421360": {
@@ -2355,12 +2355,12 @@
     },
     "tbo/e0ac6f53": {
       "original": "Zeni and you have",
-      "text": "Zeni y tenés",
+      "text": "Zeni y tienes",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/f882cc5a": {
       "original": "Put it on in Customize.",
-      "text": "Ponételo en Personalizar.",
+      "text": "Póntelo en Personalizar.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/e69d7403": {
@@ -2370,7 +2370,7 @@
     },
     "tbo/6476981d": {
       "original": "You changed what your characters wear and did not save it. Save it (everyone sees it in your fights), or discard the changes: they go back to the saved ones.",
-      "text": "Cambiaste lo que llevan tus personajes y no lo guardaste. Guardalo (todos lo ven en tus peleas) o descartá los cambios: vuelven a lo guardado.",
+      "text": "Cambiaste lo que llevan tus personajes y no lo guardaste. Guárdalo (todos lo ven en tus peleas) o descarta los cambios: vuelven a lo guardado.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/ccff7e48": {
@@ -2405,7 +2405,7 @@
     },
     "tbo/44525629": {
       "original": "Could not reach the online service. Your changes are kept here: try Save again.",
-      "text": "No se pudo llegar al servicio online. Tus cambios siguen acá: probá Guardar de nuevo.",
+      "text": "No se pudo llegar al servicio online. Tus cambios siguen aquí: prueba Guardar de nuevo.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/1f648006": {
@@ -2420,12 +2420,12 @@
     },
     "tbo/1c21dc59": {
       "original": "This season's shop, paid with the online Zeni you win in ranked. {X} buy. {S} see it on your favourite. {L1} {R1} skins. {UD} more cards. {T} back.",
-      "text": "La tienda de la temporada, que se paga con el Zeni online que ganás en clasificatorias. {X} comprar. {S} verlo en tu favorito. {L1} {R1} skins. {UD} más tarjetas. {T} volver.",
+      "text": "La tienda de la temporada, que se paga con el Zeni online que ganas en clasificatorias. {X} comprar. {S} verlo en tu favorito. {L1} {R1} skins. {UD} más tarjetas. {T} volver.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/24e78386": {
       "original": "This season's skins, paid with the online Zeni you win in ranked. {X} buy. {S} see it on its character. {L1} {R1} accessories. {UD} more cards. {T} back.",
-      "text": "Las skins de la temporada, que se pagan con el Zeni online que ganás en clasificatorias. {X} comprar. {S} verla en su personaje. {L1} {R1} accesorios. {UD} más tarjetas. {T} volver.",
+      "text": "Las skins de la temporada, que se pagan con el Zeni online que ganas en clasificatorias. {X} comprar. {S} verla en su personaje. {L1} {R1} accesorios. {UD} más tarjetas. {T} volver.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/7d16d2c0": {
@@ -2440,7 +2440,7 @@
     },
     "tbo/6bd1e8ed": {
       "original": "{LR} the character to dress. Your choices are saved to your account with Save: the other players see them in your online fights.",
-      "text": "{LR} el personaje a vestir. Lo que elegís se guarda en tu cuenta con Guardar: los demás jugadores lo ven en tus peleas online.",
+      "text": "{LR} el personaje a vestir. Lo que eliges se guarda en tu cuenta con Guardar: los demás jugadores lo ven en tus peleas online.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/a034afb5": {
@@ -2465,7 +2465,7 @@
     },
     "tbo/3cfe9d04": {
       "original": "{X} save: what your characters wear goes to your account. Leaving with changes not saved asks first.",
-      "text": "{X} guardar: lo que llevan tus personajes va a tu cuenta. Si salís con cambios sin guardar, se pregunta antes.",
+      "text": "{X} guardar: lo que llevan tus personajes va a tu cuenta. Si sales con cambios sin guardar, se pregunta antes.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/97aa550d": {
@@ -2505,12 +2505,12 @@
     },
     "tbo/287c74ab": {
       "original": "Put them on in Customize.",
-      "text": "Ponételos en Personalizar.",
+      "text": "Póntelos en Personalizar.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/fa41723a": {
       "original": "You already have everything in this bundle: nothing was charged.",
-      "text": "Ya tenés todo lo de este paquete: no se cobró nada.",
+      "text": "Ya tienes todo lo de este paquete: no se cobró nada.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/a9bc5b6d": {
@@ -2520,12 +2520,12 @@
     },
     "tbo/a7482cdf": {
       "original": "You already have everything in it.",
-      "text": "Ya tenés todo lo que trae.",
+      "text": "Ya tienes todo lo que trae.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/47e832d4": {
       "original": "Price for you:",
-      "text": "Precio para vos:",
+      "text": "Precio para ti:",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/7c0fa089": {
@@ -2535,7 +2535,7 @@
     },
     "tbo/f6490051": {
       "original": "you save",
-      "text": "ahorrás",
+      "text": "ahorras",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/8f830e8a": {
@@ -2550,12 +2550,12 @@
     },
     "tbo/8f79c4c4": {
       "original": "You already have everything in this bundle.",
-      "text": "Ya tenés todo lo de este paquete.",
+      "text": "Ya tienes todo lo de este paquete.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/dd088590": {
       "original": "Bundles: several items for one price. If you have some of them already, you pay only for what you lack. {X} see it and buy. {L1} {R1} accessories / skins. {T} back.",
-      "text": "Paquetes: varios ítems por un solo precio. Si ya tenés algunos, pagás solo lo que te falta. {X} verlo y comprar. {L1} {R1} accesorios / skins. {T} volver.",
+      "text": "Paquetes: varios ítems por un solo precio. Si ya tienes algunos, pagas solo lo que te falta. {X} verlo y comprar. {L1} {R1} accesorios / skins. {T} volver.",
       "note": "the online menu's shop (Shop, Inventory, Customize)"
     },
     "tbo/6914b110": {
@@ -2665,7 +2665,7 @@
     },
     "tbo/c7951a51": {
       "original": "Everyone here is ready: start the fight (free places: CPU or empty).",
-      "text": "Todos los presentes están listos: empezá la pelea (lugares libres: CPU o vacío).",
+      "text": "Todos los presentes están listos: empieza la pelea (lugares libres: CPU o vacío).",
       "note": "the Lobby's room (part lobbyfull)"
     },
     "tbo/f0b87798": {
@@ -2680,12 +2680,12 @@
     },
     "tbo/4a95e665": {
       "original": "Each team needs 1 or 2 fighters (players or CPUs): move one with Left / Right, or make a free place a CPU with Square.",
-      "text": "Cada equipo necesita 1 o 2 luchadores (jugadores o CPU): mové uno con Izquierda / Derecha, o hacé CPU un lugar libre con Cuadrado.",
+      "text": "Cada equipo necesita 1 o 2 luchadores (jugadores o CPU): mueve uno con Izquierda / Derecha, o haz CPU un lugar libre con Cuadrado.",
       "note": "the Lobby's room (part lobbyfull)"
     },
     "tbo/16cc2642": {
       "original": "The players changed before the start: check the places and start again.",
-      "text": "Los jugadores cambiaron antes de empezar: revisá los lugares y empezá de nuevo.",
+      "text": "Los jugadores cambiaron antes de empezar: revisa los lugares y empieza de nuevo.",
       "note": "the Lobby's room (part lobbyfull)"
     },
     "tbo/0c479099": {
@@ -2705,12 +2705,12 @@
     },
     "tbo/9c693fc3": {
       "original": "{X} Ready when you are (leave the lobby to undo it). {S} the lobby's rules. The leader chooses the teams, the CPUs and the rules. {L2} copy the code. {T} leave.",
-      "text": "{X} Listo cuando quieras (salí de la sala para deshacerlo). {S} las reglas de la sala. El líder elige los equipos, las CPU y las reglas. {L2} copiar el código. {T} salir.",
+      "text": "{X} Listo cuando quieras (sal de la sala para deshacerlo). {S} las reglas de la sala. El líder elige los equipos, las CPU y las reglas. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part lobbyfull)"
     },
     "tbo/29701b3d": {
       "original": "Make a lobby and get its code: give it to your friends (1 to 3). You lead it: teams, CPUs in the free places, the rules. 1 vs 1 to 2 vs 2; it gives no points.",
-      "text": "Creá una sala y recibí su código: pasáselo a tus amigos (1 a 3). Vos la dirigís: equipos, CPU en los lugares libres, las reglas. De 1 contra 1 a 2 contra 2; no da puntos.",
+      "text": "Crea una sala y recibe su código: pásaselo a tus amigos (1 a 3). Tú la diriges: equipos, CPU en los lugares libres, las reglas. De 1 contra 1 a 2 contra 2; no da puntos.",
       "note": "the Lobby's room (part lobbyfull)"
     },
     "tbo/30025399": {
@@ -2735,7 +2735,7 @@
     },
     "tbo/01f68d64": {
       "original": " {R1} bring your group partner.",
-      "text": " {R1} traé a tu compañero de grupo.",
+      "text": " {R1} trae a tu compañero de grupo.",
       "note": "the Lobby's room (part lobbyfull)"
     },
     "tbo/0d69bacc": {
@@ -2780,7 +2780,7 @@
     },
     "tbo/02c19477": {
       "original": "Try again (make or join a lobby again).",
-      "text": "Volvé a intentarlo (creá o entrá a una sala de nuevo).",
+      "text": "Vuelve a intentarlo (crea o entra a una sala de nuevo).",
       "note": "in OmLb_EndSay (part randsel)"
     },
     "tbo/0f1bc384": {
@@ -2805,17 +2805,17 @@
     },
     "tbo/97f5653e": {
       "original": "You watch this lobby. The leader chooses who plays and who watches.",
-      "text": "Mirás esta sala. El líder elige quién juega y quién mira.",
+      "text": "Miras esta sala. El líder elige quién juega y quién mira.",
       "note": "the Lobby's room (part randsel, spectators)"
     },
     "tbo/27179c6f": {
       "original": "{UD} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you play or watch. {L1} a person: to play / to watch. {X} Rules / Start the fight (2 players at least, the others ready). {L2} copy the code. {T} leave.",
-      "text": "{UD} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: jugás o mirás. {L1} una persona: a jugar / a mirar. {X} Reglas / Empezar la pelea (2 jugadores como mínimo, los demás listos). {L2} copiar el código. {T} salir.",
+      "text": "{UD} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: juegas o miras. {L1} una persona: a jugar / a mirar. {X} Reglas / Empezar la pelea (2 jugadores como mínimo, los demás listos). {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part randsel, spectators)"
     },
     "tbo/5ac7a101": {
       "original": "You watch: the leader chooses who plays. {S} the lobby's rules. {L2} copy the code. {T} leave.",
-      "text": "Mirás: el líder elige quién juega. {S} las reglas de la sala. {L2} copiar el código. {T} salir.",
+      "text": "Miras: el líder elige quién juega. {S} las reglas de la sala. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part randsel, spectators)"
     },
     "tbo/d8d1dd40": {
@@ -2835,12 +2835,12 @@
     },
     "tbo/69442343": {
       "original": "When the leader watches, only 3 places play: move a player to watch first, then the leader.",
-      "text": "Cuando el líder mira, juegan solo 3 lugares: primero pasá a un jugador a mirar y después al líder.",
+      "text": "Cuando el líder mira, juegan solo 3 lugares: primero pasa a un jugador a mirar y después al líder.",
       "note": "the Lobby's room (part randsel, spectators 1b)"
     },
     "tbo/b6f0c59c": {
       "original": "No free spectator's place: move a spectator to play first.",
-      "text": "No hay lugar de espectador libre: primero pasá a un espectador a jugar.",
+      "text": "No hay lugar de espectador libre: primero pasa a un espectador a jugar.",
       "note": "the Lobby's room (part randsel, spectators 1b)"
     },
     "tbo/80065eca": {
@@ -2850,7 +2850,7 @@
     },
     "tbo/4d4c4e25": {
       "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
-      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
+      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: miras / juegas. {L1} una persona (tú también) y después {L1} un lugar: va ahí, o los dos se intercambian. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part randsel, spectators 1b)"
     },
     "tbo/310798d8": {
@@ -2880,12 +2880,12 @@
     },
     "tbo/61ba3933": {
       "original": "No free place there: pick yourself with L1, then L1 on a person to swap places with him.",
-      "text": "No hay lugar libre ahí: elegite con L1 y después L1 sobre una persona para intercambiar lugares con ella.",
+      "text": "No hay lugar libre ahí: elígete con L1 y después L1 sobre una persona para intercambiar lugares con ella.",
       "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
     },
     "tbo/e8798f7d": {
       "original": "The leader of that lobby banned you: you cannot join it while it exists.",
-      "text": "El líder de esa sala te baneó: no podés entrar mientras exista.",
+      "text": "El líder de esa sala te baneó: no puedes entrar mientras exista.",
       "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
     },
     "tbo/ea817524": {
@@ -2900,12 +2900,12 @@
     },
     "tbo/d9c3f211": {
       "original": "The lobby's leader banned you: you cannot join that lobby again while it exists.",
-      "text": "El líder de la sala te baneó: no podés volver a entrar a esa sala mientras exista.",
+      "text": "El líder de la sala te baneó: no puedes volver a entrar a esa sala mientras exista.",
       "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
     },
     "tbo/125bbc3a": {
       "original": "The lobby's leader removed you from the lobby. You can join it again with its code.",
-      "text": "El líder de la sala te expulsó. Podés volver a entrar con su código.",
+      "text": "El líder de la sala te expulsó. Puedes volver a entrar con su código.",
       "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
     },
     "tbo/4cef0f2d": {
@@ -2925,7 +2925,7 @@
     },
     "tbo/ca82f998": {
       "original": "{UD}{LR} choose. {LR} a team, the teams' way or the CPU level. {S} a free place: CPU or empty; your own place: you watch / play. {L1} a person (you too), then {L1} a place: he moves there, or the two swap. {O} a person: remove or ban him. {X} Rules / Start the fight. {L2} copy the code. {T} leave.",
-      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: mirás / jugás. {L1} una persona (vos también) y después {L1} un lugar: va ahí, o los dos se intercambian. {O} una persona: expulsarla o banearla. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
+      "text": "{UD}{LR} elegir. {LR} un equipo, cómo se arman o el nivel de la CPU. {S} un lugar libre: CPU o vacío; tu propio lugar: miras / juegas. {L1} una persona (tú también) y después {L1} un lugar: va ahí, o los dos se intercambian. {O} una persona: expulsarla o banearla. {X} Reglas / Empezar la pelea. {L2} copiar el código. {T} salir.",
       "note": "the Lobby's room (part espect12: remove / ban, the leader watches)"
     },
     "tbo/2cfbaa3f": {
@@ -2945,12 +2945,12 @@
     },
     "tbo/697ed7f0": {
       "original": "Could not load your friends. Try again later.",
-      "text": "No se pudieron cargar tus amigos. Probá de nuevo más tarde.",
+      "text": "No se pudieron cargar tus amigos. Prueba de nuevo más tarde.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/97402144": {
       "original": "No requests: the ones you get and the ones you send show here.",
-      "text": "No hay solicitudes: acá aparecen las que recibís y las que mandás.",
+      "text": "No hay solicitudes: aquí aparecen las que recibes y las que mandas.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/6a7bbb34": {
@@ -2995,7 +2995,7 @@
     },
     "tbo/de772595": {
       "original": "You and",
-      "text": "Vos y",
+      "text": "Tú y",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/18621588": {
@@ -3035,7 +3035,7 @@
     },
     "tbo/c27067b8": {
       "original": "Your friend list is full (10 friends). Remove one first.",
-      "text": "Tu lista de amigos está llena (10). Eliminá uno primero.",
+      "text": "Tu lista de amigos está llena (10). Elimina uno primero.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/e18acbf5": {
@@ -3050,7 +3050,7 @@
     },
     "tbo/7e67006c": {
       "original": "You have 10 requests waiting for an answer: cancel one first.",
-      "text": "Tenés 10 solicitudes esperando respuesta: cancelá una primero.",
+      "text": "Tienes 10 solicitudes esperando respuesta: cancela una primero.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/b40da85e": {
@@ -3060,7 +3060,7 @@
     },
     "tbo/6022147d": {
       "original": "a request: wait for the answer (or cancel it).",
-      "text": "una solicitud: esperá la respuesta (o cancelala).",
+      "text": "una solicitud: espera la respuesta (o cancélala).",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/7ad6022e": {
@@ -3070,7 +3070,7 @@
     },
     "tbo/d0bd3c8b": {
       "original": "Too many requests. Wait a while and try again.",
-      "text": "Demasiadas solicitudes. Esperá un rato y probá de nuevo.",
+      "text": "Demasiadas solicitudes. Espera un rato y prueba de nuevo.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/2c901a82": {
@@ -3080,12 +3080,12 @@
     },
     "tbo/1b75493b": {
       "original": "Choose your nick first (BTLeague's page).",
-      "text": "Primero elegí tu nick (en la página de BTLeague).",
+      "text": "Primero elige tu nick (en la página de BTLeague).",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/0c938ac6": {
       "original": "Could not reach the online service. Try again.",
-      "text": "No se pudo conectar con el servicio online. Probá de nuevo.",
+      "text": "No se pudo conectar con el servicio online. Prueba de nuevo.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/687521a8": {
@@ -3110,7 +3110,7 @@
     },
     "tbo/ab27fa9f": {
       "original": "leaves your friend list (and you leave his). He is not told.",
-      "text": "sale de tu lista de amigos (y vos de la suya). No se le avisa.",
+      "text": "sale de tu lista de amigos (y tú de la suya). No se le avisa.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/21a5901d": {
@@ -3165,12 +3165,12 @@
     },
     "tbo/4ff60eb4": {
       "original": "Wait a few seconds before sending it again.",
-      "text": "Esperá unos segundos antes de mandarlo de nuevo.",
+      "text": "Espera unos segundos antes de mandarlo de nuevo.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/39865cfc": {
       "original": "You sent many lobby invitations in the last hour. Try again later.",
-      "text": "Mandaste muchas invitaciones a la sala en la última hora. Probá de nuevo más tarde.",
+      "text": "Mandaste muchas invitaciones a la sala en la última hora. Prueba de nuevo más tarde.",
       "note": "the online menu's Friends: past the 100 lobby invitations an hour (part fixb13)"
     },
     "tbo/df48af54": {
@@ -3185,7 +3185,7 @@
     },
     "tbo/f5781a4c": {
       "original": "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} send the friend request. {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter sends, Esc back, Ctrl+V paste.",
-      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} mandar la solicitud de amistad. {T} volver. De 3 a 16: letras, números, _ y -. O escribí con el teclado de la PC: Enter manda, Esc vuelve, Ctrl+V pega.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} mandar la solicitud de amistad. {T} volver. De 3 a 16: letras, números, _ y -. O escribe con el teclado de la PC: Enter manda, Esc vuelve, Ctrl+V pega.",
       "note": "the online menu's Friends (part friends)"
     },
     "tbo/490be6d7": {
@@ -3285,7 +3285,7 @@
     },
     "tbo/b8a3140f": {
       "original": "The fight was sent a moment ago: try again in a few seconds.",
-      "text": "La pelea se mandó hace un momento: probá de nuevo en unos segundos.",
+      "text": "La pelea se mandó hace un momento: prueba de nuevo en unos segundos.",
       "note": "the room"
     },
     "tbo/1b19f8f9": {
@@ -3295,7 +3295,7 @@
     },
     "tbo/2611763e": {
       "original": "The players are fighting: watch their fight (you cannot send messages).",
-      "text": "Los jugadores están peleando: mirá su pelea (no podés mandar mensajes).",
+      "text": "Los jugadores están peleando: mira su pelea (no puedes mandar mensajes).",
       "note": "the room"
     },
     "tbo/b24127bf": {
@@ -3345,7 +3345,7 @@
     },
     "tbo/a9f6ac25": {
       "original": "You watch from here.",
-      "text": "Mirás desde acá.",
+      "text": "Miras desde aquí.",
       "note": "the room's help panel, the leader's cursor (part espect12b)"
     },
     "tbo/ab13f8a2": {
@@ -3390,7 +3390,7 @@
     },
     "tbo/a493b9a3": {
       "original": "No free place there: pick yourself with X, then X on a person to swap places with him.",
-      "text": "No hay lugar libre ahí: elegite con X y después X sobre una persona para intercambiar lugares.",
+      "text": "No hay lugar libre ahí: elígete con X y después X sobre una persona para intercambiar lugares.",
       "note": "the room (part espect12b)"
     },
     "tbo/3557c571": {
@@ -3460,7 +3460,7 @@
     },
     "tbo/23acbe45": {
       "original": "Your top: 10 above and 10 below you",
-      "text": "Tu top: 10 por encima y 10 por debajo de vos",
+      "text": "Tu top: 10 por encima y 10 por debajo de ti",
       "note": "the online menu's Ranking: the heading"
     },
     "tbo/1c70fc20": {
@@ -3480,7 +3480,7 @@
     },
     "tbo/8210df49": {
       "original": "Could not load the ranking. Try again later.",
-      "text": "No se pudo cargar la clasificación. Probá más tarde.",
+      "text": "No se pudo cargar la clasificación. Prueba más tarde.",
       "note": "the online menu's Ranking"
     },
     "tbo/583dee6a": {
@@ -3535,17 +3535,17 @@
     },
     "tbo/e95bfe90": {
       "original": "The top 100 of this season. {LR} pages. {L1} {R1} your top (10 above and 10 below you). Your row is the yellow one. {T} back.",
-      "text": "El top 100 de esta temporada. {LR} páginas. {L1} {R1} tu top (10 por encima y 10 por debajo de vos). Tu fila es la amarilla. {T} volver.",
+      "text": "El top 100 de esta temporada. {LR} páginas. {L1} {R1} tu top (10 por encima y 10 por debajo de ti). Tu fila es la amarilla. {T} volver.",
       "note": "the online menu's lower box (keep the {..} buttons)"
     },
     "tbo/316da91f": {
       "original": "Your top: 10 above and 10 below you (in the top 100: its page). {LR} more rows. {L1} {R1} the top 100. {T} back.",
-      "text": "Tu top: 10 por encima y 10 por debajo de vos (si estás en el top 100: su página). {LR} más filas. {L1} {R1} el top 100. {T} volver.",
+      "text": "Tu top: 10 por encima y 10 por debajo de ti (si estás en el top 100: su página). {LR} más filas. {L1} {R1} el top 100. {T} volver.",
       "note": "the online menu's lower box (keep the {..} buttons)"
     },
     "tbo/9b5658fd": {
       "original": "The ranking of this season: the top 100 and your own top (10 above and 10 below you).",
-      "text": "La clasificación de esta temporada: el top 100 y tu propio top (10 por encima y 10 por debajo de vos).",
+      "text": "La clasificación de esta temporada: el top 100 y tu propio top (10 por encima y 10 por debajo de ti).",
       "note": "the online menu's lower box: Ranked's row"
     },
     "tbo/67d6234d": {
@@ -3635,12 +3635,12 @@
     },
     "tbo/8b9cd94a": {
       "original": "- No dodging in a Vanish war or a Dragon Homing without at least 1 ki bar (Z Counter still works).",
-      "text": "- No se puede esquivar en una guerra de vanish ni en un Dragon Homing sin al menos 1 barra de ki (el Contra Z sigue funcionando).",
+      "text": "- No se puede esquivar en una guerra de vanish ni en un Dragon Homing sin al menos 1 barra de ki (la Contra Z sigue funcionando).",
       "note": "ranked Rules, page 3, paragraph 1"
     },
     "tbo/9776f8a6": {
       "original": "- Z Counter works during a Vanish war, its window is twice as long and each one gives you 1 ki bar.",
-      "text": "- El Contra Z se puede hacer durante una guerra de vanish, su margen es el doble y cada uno te da 1 barra de ki.",
+      "text": "- La Contra Z se puede hacer durante una guerra de vanish, su margen es el doble y cada una te da 1 barra de ki.",
       "note": "ranked Rules, page 3, paragraph 2"
     },
     "tbo/f641ac3d": {
@@ -3845,7 +3845,7 @@
     },
     "tbo/e9617fdb": {
       "original": "Could not load your numbers. Try again later.",
-      "text": "No se pudieron cargar tus números. Probá más tarde.",
+      "text": "No se pudieron cargar tus números. Prueba más tarde.",
       "note": "the online menu's Profile"
     },
     "tbo/746afb7e": {
@@ -3890,27 +3890,27 @@
     },
     "tbo/93f400a0": {
       "original": "That nick is taken: choose another one.",
-      "text": "Ese nick ya está en uso: elegí otro.",
+      "text": "Ese nick ya está en uso: elige otro.",
       "note": "the online menu's Profile"
     },
     "tbo/08a7820a": {
       "original": "That nick is not allowed: choose another one.",
-      "text": "Ese nick no está permitido: elegí otro.",
+      "text": "Ese nick no está permitido: elige otro.",
       "note": "the online menu's Profile"
     },
     "tbo/8488d6ab": {
       "original": "Too many changes: wait a moment and try again.",
-      "text": "Demasiados cambios: esperá un momento y probá de nuevo.",
+      "text": "Demasiados cambios: espera un momento y prueba de nuevo.",
       "note": "the online menu's Profile"
     },
     "tbo/f3d07310": {
       "original": "Your session is not valid any more. Sign in again.",
-      "text": "Tu sesión ya no es válida. Iniciá sesión de nuevo.",
+      "text": "Tu sesión ya no es válida. Inicia sesión de nuevo.",
       "note": "the online menu's Profile"
     },
     "tbo/907edd2d": {
       "original": "The online service could not save it. Try again.",
-      "text": "El servicio online no pudo guardarlo. Probá de nuevo.",
+      "text": "El servicio online no pudo guardarlo. Prueba de nuevo.",
       "note": "the online menu's Profile"
     },
     "tbo/fb7d4fa3": {
@@ -3920,7 +3920,7 @@
     },
     "tbo/43e76ea5": {
       "original": "You changed your profile and did not save it. Save it, or discard the changes: they go back to the saved ones.",
-      "text": "Cambiaste tu perfil y no lo guardaste. Guardalo o descartá los cambios: vuelven a los guardados.",
+      "text": "Cambiaste tu perfil y no lo guardaste. Guárdalo o descarta los cambios: vuelven a los guardados.",
       "note": "the online menu's Profile: the leave window"
     },
     "tbo/1e706c21": {
@@ -3965,7 +3965,7 @@
     },
     "tbo/f8059dc7": {
       "original": "Change your nick any time: 3 to 16 letters, numbers, _ and -. It must be free. {X} type it.",
-      "text": "Cambiá tu nick cuando quieras: de 3 a 16 letras, números, _ y -. Tiene que estar libre. {X} escribirlo.",
+      "text": "Cambia tu nick cuando quieras: de 3 a 16 letras, números, _ y -. Tiene que estar libre. {X} escribirlo.",
       "note": "the online menu's lower box (keep the {..} buttons)"
     },
     "tbo/093b340a": {
@@ -3980,12 +3980,12 @@
     },
     "tbo/646b6061": {
       "original": "{X} type. {S} delete. {L2} paste. {L1} {R1} upper / lower case. {ST} done (then Save profile). {T} back. 3 to 16: letters, numbers, _ and -. Or type on the PC keyboard: Enter done, Esc back, Ctrl+V paste.",
-      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} listo (después Guardar perfil). {T} volver. De 3 a 16: letras, números, _ y -. O escribí con el teclado de la PC: Enter listo, Esc volver, Ctrl+V pegar.",
+      "text": "{X} escribir. {S} borrar. {L2} pegar. {L1} {R1} mayúsculas / minúsculas. {ST} listo (después Guardar perfil). {T} volver. De 3 a 16: letras, números, _ y -. O escribe con el teclado de la PC: Enter listo, Esc volver, Ctrl+V pegar.",
       "note": "the online menu's lower box (keep the {..} buttons)"
     },
     "tbo/57ee51ec": {
       "original": "Your profile: your numbers and last ranked fights, your favourite character (and its costume), your favourite map, your nick. Sign out to change the account.",
-      "text": "Tu perfil: tus números y últimas peleas clasificatorias, tu personaje favorito (y su traje), tu mapa favorito, tu nick. Cerrá sesión para cambiar de cuenta.",
+      "text": "Tu perfil: tus números y últimas peleas clasificatorias, tu personaje favorito (y su traje), tu mapa favorito, tu nick. Cierra sesión para cambiar de cuenta.",
       "note": "the online menu's lower box: Profile's row"
     },
     "tbo/e268aa04": {
@@ -3995,7 +3995,7 @@
     },
     "tbo/d54b5b8b": {
       "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Without one you can play Quick Match and Lobby as a guest. Sign in now, in Profile?",
-      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Sin cuenta podés jugar Partida rápida y Sala como invitado. ¿Iniciar sesión ahora, en Perfil?",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Sin cuenta puedes jugar Partida rápida y Sala como invitado. ¿Iniciar sesión ahora, en Perfil?",
       "note": "the online menu's window: a locked row without an account"
     },
     "tbo/2c77855d": {
@@ -4005,22 +4005,22 @@
     },
     "tbo/040eb8d3": {
       "original": "Ranked, Invite, Friends, Customize, Shop and Inventory need your BTLeague account (Google). Sign in in Profile. Without one: Quick Match and Lobby, as a guest.",
-      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Iniciá sesión en Perfil. Sin cuenta: Partida rápida y Sala, como invitado.",
+      "text": "Clasificatoria, Invitar, Amigos, Personalizar, Tienda e Inventario necesitan tu cuenta de BTLeague (Google). Inicia sesión en Perfil. Sin cuenta: Partida rápida y Sala, como invitado.",
       "note": "the online menu's lower box: a locked row"
     },
     "tbo/dd6b64b6": {
       "original": "Sign in first (Profile): ranked needs your BTLeague account.",
-      "text": "Primero iniciá sesión (Perfil): la clasificatoria necesita tu cuenta de BTLeague.",
+      "text": "Primero inicia sesión (Perfil): la clasificatoria necesita tu cuenta de BTLeague.",
       "note": "the online menu's Ranked: a guest"
     },
     "tbo/8e6908c9": {
       "original": "Playing without an account is turned off right now: sign in with your BTLeague account (Profile).",
-      "text": "Jugar sin cuenta está desactivado en este momento: iniciá sesión con tu cuenta de BTLeague (Perfil).",
+      "text": "Jugar sin cuenta está desactivado en este momento: inicia sesión con tu cuenta de BTLeague (Perfil).",
       "note": "the online menu's Lobby: the Worker's guests_disabled"
     },
     "tbo/2dc87201": {
       "original": "Too many tries without an account from this connection. Wait a while, or sign in (Profile).",
-      "text": "Demasiados intentos sin cuenta desde esta conexión. Esperá un rato o iniciá sesión (Perfil).",
+      "text": "Demasiados intentos sin cuenta desde esta conexión. Espera un rato o inicia sesión (Perfil).",
       "note": "the online menu's Lobby: the Worker's too_many_guests"
     },
     "tbo/96456114": {
@@ -4085,7 +4085,7 @@
     },
     "tbo/144e8aad": {
       "original": "Too many reports for now. Try again later.",
-      "text": "Demasiados reportes por ahora. Probá más tarde.",
+      "text": "Demasiados reportes por ahora. Prueba más tarde.",
       "note": "the end-of-fight menu: report a player (part reportes13)"
     },
     "tbo/c16112db": {
@@ -4095,12 +4095,12 @@
     },
     "tbo/2d36ce40": {
       "original": "Visit us",
-      "text": "Visitanos",
+      "text": "Visítanos",
       "note": "the online menu's first page and the game's main menu: Square opens btleague.org/tagteam (part reportes13)"
     },
     "tbo/da87a081": {
       "original": "Slow down: wait a moment before the next line.",
-      "text": "Más despacio: esperá un momento antes de la próxima línea.",
+      "text": "Más despacio: espera un momento antes de la próxima línea.",
       "note": "the players' chat of an online room (part chat13)"
     },
     "tbo/241939ab": {
@@ -4110,12 +4110,12 @@
     },
     "tbo/400e0137": {
       "original": "You can only read the chat here.",
-      "text": "Acá solo podés leer el chat.",
+      "text": "Aquí solo puedes leer el chat.",
       "note": "the players' chat of an online room (part chat13)"
     },
     "tbo/71fc81b8": {
       "original": "The teams are not set yet: write to Everybody.",
-      "text": "Todavía no hay equipos: escribí a Todos.",
+      "text": "Todavía no hay equipos: escribe a Todos.",
       "note": "the players' chat of an online room (part chat13)"
     },
     "tbo/f99406a9": {
@@ -4150,7 +4150,7 @@
     },
     "tbo/8ef332e3": {
       "original": "Pick a line with Up / Down first.",
-      "text": "Primero elegí una línea con Arriba / Abajo.",
+      "text": "Primero elige una línea con Arriba / Abajo.",
       "note": "the players' chat of an online room (part chat13)"
     },
     "tbo/16b28759": {
@@ -4240,7 +4240,7 @@
     },
     "tbo/dd502863": {
       "original": "Your version of the game is out of date: update it to play online (Lobby, Quick Match and Ranked).",
-      "text": "Tu versión está desactualizada: actualizá el juego para jugar online (Sala, Partida rápida y Clasificatoria).",
+      "text": "Tu versión está desactualizada: actualiza el juego para jugar online (Sala, Partida rápida y Clasificatoria).",
       "note": "part rachajuego13: the online service refused an old version (the panel's minimum)"
     },
     "tbo/a9953159": {
@@ -4250,7 +4250,7 @@
     },
     "tbo/2c9b9d17": {
       "original": "You have a different version of the game from the lobby's creator. Everyone needs the same version: the latest.",
-      "text": "Tenés una versión distinta a la del creador de la sala. Todos necesitan la misma versión: la última.",
+      "text": "Tienes una versión distinta a la del creador de la sala. Todos necesitan la misma versión: la última.",
       "note": "part rachajuego13: version_mismatch / build_mismatch"
     },
     "tbo/2a4d2b45": {
@@ -4290,7 +4290,7 @@
     },
     "tbo/8b6e1fa3": {
       "original": "This is a test build: it cannot update itself. Ask for the new test package.",
-      "text": "Esta es una versión de prueba: no se puede actualizar sola. Pedí el paquete de prueba nuevo.",
+      "text": "Esta es una versión de prueba: no se puede actualizar sola. Pide el paquete de prueba nuevo.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/fa4beed8": {
@@ -4300,7 +4300,7 @@
     },
     "tbo/8e9d105d": {
       "original": "The update could not be found right now. Try again in a minute.",
-      "text": "Ahora no se pudo encontrar la actualización. Probá de nuevo en un minuto.",
+      "text": "Ahora no se pudo encontrar la actualización. Prueba de nuevo en un minuto.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/c4aaa62e": {
@@ -4335,47 +4335,47 @@
     },
     "tbo/d7d89ac6": {
       "original": "This build has no update key: it cannot install updates itself. Download the release by hand.",
-      "text": "Esta versión no tiene clave de actualización: no puede instalarse actualizaciones sola. Bajá la versión nueva a mano.",
+      "text": "Esta versión no tiene clave de actualización: no puede instalarse actualizaciones sola. Descarga la versión nueva a mano.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/e7e13de1": {
       "original": "The release has no Tenkaichi3Decomp-windows-x64.zip: download it by hand.",
-      "text": "La versión publicada no trae Tenkaichi3Decomp-windows-x64.zip: bajala a mano.",
+      "text": "La versión publicada no trae Tenkaichi3Decomp-windows-x64.zip: descárgala a mano.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/18bda876": {
       "original": "The release is not signed (no Tenkaichi3Decomp-windows-x64.zip.sig), so the game will not install it. Download it by hand.",
-      "text": "La versión publicada no está firmada (no trae Tenkaichi3Decomp-windows-x64.zip.sig), así que el juego no la instala. Bajala a mano.",
+      "text": "La versión publicada no está firmada (no trae Tenkaichi3Decomp-windows-x64.zip.sig), así que el juego no la instala. Descárgala a mano.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/68f8cb2c": {
       "original": "This copy is not a release's folder (no Tenkaichi3Decomp.dat beside the program): update it by hand.",
-      "text": "Esta copia no es la carpeta de una versión publicada (no hay Tenkaichi3Decomp.dat junto al programa): actualizala a mano.",
+      "text": "Esta copia no es la carpeta de una versión publicada (no hay Tenkaichi3Decomp.dat junto al programa): actualízala a mano.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/5536f514": {
       "original": "The program is not named Tenkaichi3Decomp.exe: update it by hand.",
-      "text": "El programa no se llama Tenkaichi3Decomp.exe: actualizalo a mano.",
+      "text": "El programa no se llama Tenkaichi3Decomp.exe: actualízalo a mano.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/6ec78808": {
       "original": "The release's signature (Tenkaichi3Decomp-windows-x64.zip.sig) could not be downloaded or read. Try again later.",
-      "text": "No se pudo bajar o leer la firma de la versión (Tenkaichi3Decomp-windows-x64.zip.sig). Probá más tarde.",
+      "text": "No se pudo bajar o leer la firma de la versión (Tenkaichi3Decomp-windows-x64.zip.sig). Prueba más tarde.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/903c25aa": {
       "original": "The download failed (no connection, or it was cut off). Try again later.",
-      "text": "La descarga falló (sin conexión, o se cortó). Probá más tarde.",
+      "text": "La descarga falló (sin conexión, o se cortó). Prueba más tarde.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/dd68b931": {
       "original": "The download is damaged: its SHA-256 is not the one GitHub lists for it. Try again later.",
-      "text": "La descarga está dañada: su SHA-256 no es el que indica GitHub. Probá más tarde.",
+      "text": "La descarga está dañada: su SHA-256 no es el que indica GitHub. Prueba más tarde.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/a66693f6": {
       "original": "The archive's signature is NOT valid: it was not signed with this game's release key, so nothing was installed. Download the release from its page only if you trust where it comes from.",
-      "text": "La firma del archivo NO es válida: no la firmó la clave de este juego, así que no se instaló nada. Bajá la versión desde su página solo si confiás en de dónde viene.",
+      "text": "La firma del archivo NO es válida: no la firmó la clave de este juego, así que no se instaló nada. Descarga la versión desde su página solo si confías en de dónde viene.",
       "note": "part rachajuego13: the online menu's 'Update needed' window (START updates, the game's own updater)"
     },
     "tbo/4427ad23": {
@@ -4410,7 +4410,7 @@
     },
     "tbo/2368b061": {
       "original": "You got your number for the weekly draw:",
-      "text": "Ya tenés tu número para el sorteo semanal:",
+      "text": "Ya tienes tu número para el sorteo semanal:",
       "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
     },
     "tbo/c68974b4": {
@@ -4425,7 +4425,7 @@
     },
     "tbo/1758d4c9": {
       "original": "How to get your number: win a Ranked fight that lasts at least 1 minute, without surrendering or leaving. You need at least 5 Ranked wins in the season (the one that gives you the number counts).",
-      "text": "Cómo conseguir tu número: ganá una pelea Ranked que dure al menos 1 minuto, sin rendirte ni desconectarte. Necesitás haber ganado al menos 5 Ranked en la temporada (la que te da el número cuenta).",
+      "text": "Cómo conseguir tu número: gana una pelea Ranked que dure al menos 1 minuto, sin rendirte ni desconectarte. Necesitas haber ganado al menos 5 Ranked en la temporada (la que te da el número cuenta).",
       "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
     },
     "tbo/df811256": {
@@ -4465,7 +4465,7 @@
     },
     "tbo/7d95c009": {
       "original": "You have no number this week yet: win a Ranked fight to get one.",
-      "text": "Todavía no tenés número esta semana: ganá una Ranked para conseguirlo.",
+      "text": "Todavía no tienes número esta semana: gana una Ranked para conseguirlo.",
       "note": "part sorteo15: the online menu's weekly draw (top row, R2 help, notice, Profile)"
     },
     "tbo/0fadf9b1": {
@@ -4625,7 +4625,7 @@
     },
     "tbo/738deb31": {
       "original": "Could not load the TV. Try again later.",
-      "text": "No se pudo cargar la TV. Probá más tarde.",
+      "text": "No se pudo cargar la TV. Prueba más tarde.",
       "note": "part tv15: the online menu's TV of replays"
     },
     "tbo/f92df183": {
@@ -4640,17 +4640,17 @@
     },
     "tbo/2aaae706": {
       "original": "Ranked fights with an S or Z player and a good analysis show up here.",
-      "text": "Las peleas Ranked con un jugador de rango S o Z y buen análisis aparecen acá.",
+      "text": "Las peleas Ranked con un jugador de rango S o Z y buen análisis aparecen aquí.",
       "note": "part tv15: the online menu's TV of replays"
     },
     "tbo/3824db55": {
       "original": "1 fight of another version of the game is not shown: update the game to see it.",
-      "text": "1 pelea de otra versión del juego no se muestra: actualizá el juego para verla.",
+      "text": "1 pelea de otra versión del juego no se muestra: actualiza el juego para verla.",
       "note": "part tv15: the online menu's TV of replays"
     },
     "tbo/e40d834a": {
       "original": "fights of another version of the game are not shown: update the game to see them.",
-      "text": "peleas de otra versión del juego no se muestran: actualizá el juego para verlas.",
+      "text": "peleas de otra versión del juego no se muestran: actualiza el juego para verlas.",
       "note": "part tv15: the online menu's TV of replays"
     },
     "tbo/f75a68cc": {
@@ -4670,7 +4670,7 @@
     },
     "tbo/e25c9278": {
       "original": "The replay could not be loaded. Try again later.",
-      "text": "No se pudo cargar la repetición. Probá más tarde.",
+      "text": "No se pudo cargar la repetición. Prueba más tarde.",
       "note": "part tv15: the online menu's TV of replays"
     },
     "tbo/38c07a9f": {
@@ -5447,6 +5447,2121 @@
       "original": "With New mechanics (ranked): no change.",
       "text": "Con New mechanics (ranked): sin cambios.",
       "note": "the training menu: a technique of MECANICAS.md (its page; the list's message window shows its start)"
+    },
+    "quit/confirm": {
+      "original": "Close the game?\nUnsaved progress will be lost.",
+      "text": "¿Cerrar el juego?\nSe perderá el progreso que no se haya guardado.",
+      "note": "shown by the PC port"
+    },
+    "net/connecting": {
+      "original": "Connecting to your rival...",
+      "text": "Conectando con tu rival...",
+      "note": "shown by the PC port"
+    },
+    "net/rival_here": {
+      "original": "Your rival \"{name}\" is here! The match begins.",
+      "text": "¡Tu rival \"{name}\" llegó! Empieza la partida.",
+      "note": "shown by the PC port"
+    },
+    "net/lobby_joined": {
+      "original": "You are in the lobby. Its screen opens from the main menu (Tenkaichi Budokai Online).",
+      "text": "Estás en la sala. Su pantalla se abre desde el menú principal (Tenkaichi Budokai Online).",
+      "note": "shown by the PC port"
+    },
+    "net/rival_from": {
+      "original": "Your rival \"{name}\" from {region} is here! The match begins.",
+      "text": "¡Tu rival \"{name}\" de {region} llegó! Empieza la partida.",
+      "note": "shown by the PC port"
+    },
+    "net/round_trip": {
+      "original": "Round trip: ~{ms} ms",
+      "text": "Ida y vuelta: ~{ms} ms",
+      "note": "shown by the PC port"
+    },
+    "region/NA": {
+      "original": "North America",
+      "text": "América del Norte",
+      "note": "shown by the PC port"
+    },
+    "region/SA": {
+      "original": "South America",
+      "text": "América del Sur",
+      "note": "shown by the PC port"
+    },
+    "region/EU": {
+      "original": "Europe",
+      "text": "Europa",
+      "note": "shown by the PC port"
+    },
+    "region/ME": {
+      "original": "the Middle East",
+      "text": "Oriente Medio",
+      "note": "shown by the PC port"
+    },
+    "region/AF": {
+      "original": "Africa",
+      "text": "África",
+      "note": "shown by the PC port"
+    },
+    "region/AS": {
+      "original": "Asia",
+      "text": "Asia",
+      "note": "shown by the PC port"
+    },
+    "region/OC": {
+      "original": "Oceania",
+      "text": "Oceanía",
+      "note": "shown by the PC port"
+    },
+    "training/rec_title": {
+      "original": "Recording: fighter 1",
+      "text": "Grabando: luchador 1",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_wait": {
+      "original": "F5: controller 2 drives the opponent (on / off).|F6: control the other fighter.|F8: start recording here.",
+      "text": "F5: el mando 2 maneja al rival (sí / no).|F6: controlar al otro luchador.|F8: empezar a grabar aquí.",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_started": {
+      "original": "Loop start marked. F8: mark where it ends.|F7: try again from the start.",
+      "text": "Comienzo del bucle marcado. F8: marca dónde termina.|F7: intentar de nuevo desde el comienzo.",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_saved": {
+      "original": "Clip saved. The technique's page plays it now.|F7: record it again (same start). F10: again from the fight's start.",
+      "text": "Clip guardado. La página de la técnica ahora lo reproduce.|F7: grabarlo de nuevo (mismo comienzo). F10: de nuevo desde el comienzo de la pelea.",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_failed": {
+      "original": "The clip could not be saved.",
+      "text": "No se pudo guardar el clip.",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_title2": {
+      "original": "Recording pass 2: fighter 2",
+      "text": "Grabando la pasada 2: luchador 2",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_run2": {
+      "original": "The other fighter repeats pass 1. It ends where pass 1 ended.|F7: try again from the start.",
+      "text": "El otro luchador repite la pasada 1. Termina donde terminó la pasada 1.|F7: intentar de nuevo desde el comienzo.",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_saved1": {
+      "original": "Clip saved. F8: record the other fighter over it (pass 2).|F7: record it again (same start). F10: again from the fight's start.",
+      "text": "Clip guardado. F8: grabar encima al otro luchador (pasada 2).|F7: grabarlo de nuevo (mismo comienzo). F10: de nuevo desde el comienzo de la pelea.",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_you1": {
+      "original": "Recording (1 of 2): you",
+      "text": "Grabando (1 de 2): tú",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_opp1": {
+      "original": "Recording (1 of 2): opponent",
+      "text": "Grabando (1 de 2): rival",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_you2": {
+      "original": "Recording (2 of 2): you",
+      "text": "Grabando (2 de 2): tú",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_opp2": {
+      "original": "Recording (2 of 2): opponent",
+      "text": "Grabando (2 de 2): rival",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_pos_you": {
+      "original": "Positioning: you",
+      "text": "Posicionando: tú",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/rec_pos_opp": {
+      "original": "Positioning: opponent",
+      "text": "Posicionando: rival",
+      "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "f1/7af4a997": {
+      "original": "Not while a Lab movie plays: the settings that change the game are greyed until it ends (Lab panel: Stop). Picture, sound and speed can still be changed.",
+      "text": "No mientras se reproduce una película del Lab: los ajustes que cambian el juego quedan en gris hasta que termine (panel del Lab: Stop). La imagen, el sonido y la velocidad se pueden cambiar igual.",
+      "note": "the settings window (F1)"
+    },
+    "f1/19dc307e": {
+      "original": "Default",
+      "text": "Predeterminada",
+      "note": "the settings window (F1)"
+    },
+    "f1/09e6bab5": {
+      "original": "Exit game",
+      "text": "Salir del juego",
+      "note": "the settings window (F1)"
+    },
+    "f1/34ce44a5": {
+      "original": "Exit",
+      "text": "Salir",
+      "note": "the settings window (F1)"
+    },
+    "f1/35afca3b": {
+      "original": "Cancel",
+      "text": "Cancelar",
+      "note": "the settings window (F1)"
+    },
+    "f1/5a7dc9ae": {
+      "original": "Checking your game data... The search begins when it is done.",
+      "text": "Comprobando los datos del juego... La búsqueda empieza cuando termine.",
+      "note": "the settings window (F1)"
+    },
+    "f1/56ad3981": {
+      "original": "Found a player. Connecting...",
+      "text": "Se encontró un jugador. Conectando...",
+      "note": "the settings window (F1)"
+    },
+    "f1/0b39e04c": {
+      "original": "Searching for a player in this queue...",
+      "text": "Buscando un jugador en esta cola...",
+      "note": "the settings window (F1)"
+    },
+    "f1/29f32027": {
+      "original": "Searching for %d:%02d more. Leave the window open.",
+      "text": "Se sigue buscando %d:%02d más. Deja la ventana abierta.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/ce0826a8": {
+      "original": "The two games could not reach each other, directly or through the relay. Search again for another player.",
+      "text": "Los dos juegos no pudieron conectarse, ni directamente ni a través del relé. Busca de nuevo otro jugador.",
+      "note": "the settings window (F1)"
+    },
+    "f1/63423687": {
+      "original": "The other player's game is a different version. Search again.",
+      "text": "El juego del otro jugador es de otra versión. Busca de nuevo.",
+      "note": "the settings window (F1)"
+    },
+    "f1/3e6d9a05": {
+      "original": "Nobody was searching this queue in the last three minutes. Search again, or try another queue.",
+      "text": "Nadie buscó en esta cola en los últimos tres minutos. Busca de nuevo o prueba otra cola.",
+      "note": "the settings window (F1)"
+    },
+    "f1/53e0f204": {
+      "original": "Checking your game data...",
+      "text": "Comprobando los datos del juego...",
+      "note": "the settings window (F1)"
+    },
+    "f1/1f01df71": {
+      "original": "Search again",
+      "text": "Buscar de nuevo",
+      "note": "the settings window (F1)"
+    },
+    "f1/900b02b4": {
+      "original": "Search for a match",
+      "text": "Buscar partida",
+      "note": "the settings window (F1)"
+    },
+    "f1/ebfc6f85": {
+      "original": "Dragon Net Battle",
+      "text": "Dragon Net Battle",
+      "note": "the settings window (F1)"
+    },
+    "f1/69760784": {
+      "original": "Update available. Online servers are unreachable until you update.",
+      "text": "Hay una actualización. Los servidores online no están disponibles hasta que actualices.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ce647326": {
+      "original": "You have %d.%d.%d; %d.%d.%d or newer is needed. github.com/sippin42/tenkaichi-3-tag-team-decomp/releases",
+      "text": "Tienes la %d.%d.%d; hace falta la %d.%d.%d o posterior. github.com/sippin42/tenkaichi-3-tag-team-decomp/releases",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/b68f1e85": {
+      "original": "Update available: release %d.%d.%d.",
+      "text": "Hay una actualización: versión %d.%d.%d.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/77786fa3": {
+      "original": "F1 to update, or github.com/sippin42/tenkaichi-3-tag-team-decomp/releases",
+      "text": "F1 para actualizar, o github.com/sippin42/tenkaichi-3-tag-team-decomp/releases",
+      "note": "the settings window (F1)"
+    },
+    "f1/d52258a6": {
+      "original": "Fight players on other computers. One of you opens a lobby, the others join it with its code or the owner's address; its page (Tenkaichi Budokai Online) has the places, the rules and the matches.",
+      "text": "Pelea contra jugadores de otras computadoras. Uno abre una sala y los demás entran con su código o con la dirección del dueño; su página (Tenkaichi Budokai Online) tiene los lugares, las reglas y las partidas.",
+      "note": "the settings window (F1)"
+    },
+    "f1/f2bd8183": {
+      "original": "Player name",
+      "text": "Nombre del jugador",
+      "note": "the settings window (F1)"
+    },
+    "f1/302af18f": {
+      "original": "Host",
+      "text": "Crear",
+      "note": "the settings window (F1)"
+    },
+    "f1/f47bdffa": {
+      "original": "Off (wait for each other)",
+      "text": "No (se esperan entre sí)",
+      "note": "the settings window (F1)"
+    },
+    "f1/e3c6c893": {
+      "original": "Up to 2 frames",
+      "text": "Hasta 2 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/6d62049d": {
+      "original": "Up to 4 frames",
+      "text": "Hasta 4 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/408e728f": {
+      "original": "Up to 6 frames",
+      "text": "Hasta 6 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/de1d77d9": {
+      "original": "Up to 8 frames",
+      "text": "Hasta 8 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/97438739": {
+      "original": "Use a code (no port forwarding needed)",
+      "text": "Usar un código (sin abrir puertos)",
+      "note": "the settings window (F1)"
+    },
+    "f1/3f856cfb": {
+      "original": "Your lobby gets a short code to tell the others, and the games find each other through a\nsmall matchmaking service. Works with most home routers. Without it the lobby is on a port,\nwhich must be reachable from the others (port forwarding or a virtual network).",
+      "text": "Tu sala recibe un código corto para pasarles a los demás, y los juegos se encuentran a través de un\npequeño servicio de emparejamiento. Funciona con la mayoría de los routers. Sin él, la sala está en un puerto,\nque los demás tienen que poder alcanzar (abriendo el puerto o con una red virtual).",
+      "note": "the settings window (F1)"
+    },
+    "f1/e2c53cc6": {
+      "original": "Port",
+      "text": "Puerto",
+      "note": "the settings window (F1)"
+    },
+    "f1/769c309d": {
+      "original": "Rollback",
+      "text": "Rollback",
+      "note": "the settings window (F1)"
+    },
+    "f1/4b5d793f": {
+      "original": "With rollback your own moves come out at once and the game corrects itself when the\nother player's buttons arrive. More frames cope with a slower connection and cost\nmore processor time. Off: both games wait for each other every frame.",
+      "text": "Con rollback tus movimientos salen al instante y el juego se corrige cuando llegan\nlos botones del otro jugador. Más cuadros aguantan una conexión más lenta y gastan\nmás procesador. No: los dos juegos se esperan en cada cuadro.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ad8ef4e8": {
+      "original": "Automatic (from the connection)",
+      "text": "Automático (según la conexión)",
+      "note": "the settings window (F1)"
+    },
+    "f1/338ba5b7": {
+      "original": "0 frames",
+      "text": "0 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/22fbca11": {
+      "original": "1 frame",
+      "text": "1 cuadro",
+      "note": "the settings window (F1)"
+    },
+    "f1/42390dc5": {
+      "original": "2 frames",
+      "text": "2 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/b26f144c": {
+      "original": "3 frames",
+      "text": "3 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/f760d4fb": {
+      "original": "4 frames",
+      "text": "4 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/fb2e948a": {
+      "original": "5 frames",
+      "text": "5 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/e1512ff9": {
+      "original": "6 frames",
+      "text": "6 cuadros",
+      "note": "the settings window (F1)"
+    },
+    "f1/9583ff54": {
+      "original": "Input delay",
+      "text": "Retraso de entrada",
+      "note": "the settings window (F1)"
+    },
+    "f1/10edbcc2": {
+      "original": "How long after a press your own move comes out. A slow connection needs more, or the game\nhas to guess too far ahead and stutters. Automatic measures the connection when the match\nstarts: 1 frame on a good one, more on a slow one.",
+      "text": "Cuánto tarda en salir tu movimiento después de apretar. Una conexión lenta necesita más, o el juego\ntiene que adivinar demasiado y da tirones. Automático mide la conexión al empezar la partida:\n1 cuadro con una buena, más con una lenta.",
+      "note": "the settings window (F1)"
+    },
+    "f1/3b1e94e9": {
+      "original": "Single battle",
+      "text": "Batalla individual",
+      "note": "the settings window (F1)"
+    },
+    "f1/5559ca8e": {
+      "original": "Team battle",
+      "text": "Batalla por equipos",
+      "note": "the settings window (F1)"
+    },
+    "f1/4b75fa5f": {
+      "original": "DP battle (10 DP)",
+      "text": "Batalla DP (10 DP)",
+      "note": "the settings window (F1)"
+    },
+    "f1/a9b233f0": {
+      "original": "DP battle (15 DP)",
+      "text": "Batalla DP (15 DP)",
+      "note": "the settings window (F1)"
+    },
+    "f1/5004deb4": {
+      "original": "DP battle (20 DP)",
+      "text": "Batalla DP (20 DP)",
+      "note": "the settings window (F1)"
+    },
+    "f1/1f37498e": {
+      "original": "60 seconds",
+      "text": "60 segundos",
+      "note": "the settings window (F1)"
+    },
+    "f1/f777d6b9": {
+      "original": "90 seconds",
+      "text": "90 segundos",
+      "note": "the settings window (F1)"
+    },
+    "f1/ba727161": {
+      "original": "180 seconds",
+      "text": "180 segundos",
+      "note": "the settings window (F1)"
+    },
+    "f1/0adb7730": {
+      "original": "240 seconds",
+      "text": "240 segundos",
+      "note": "the settings window (F1)"
+    },
+    "f1/6de7f47d": {
+      "original": "No limit",
+      "text": "Sin límite",
+      "note": "the settings window (F1)"
+    },
+    "f1/957fd957": {
+      "original": "Battle",
+      "text": "Batalla",
+      "note": "the settings window (F1)"
+    },
+    "f1/45d2d64f": {
+      "original": "Time limit",
+      "text": "Tiempo límite",
+      "note": "the settings window (F1)"
+    },
+    "f1/4192c6c0": {
+      "original": "Game speed",
+      "text": "Velocidad del juego",
+      "note": "the settings window (F1)"
+    },
+    "f1/ed8fe6b4": {
+      "original": "How fast the match runs, for both players; the sound keeps its pitch.\n100%% is the game's own speed. %d%% is the competitive standard, and what\nquick matches run at.\nWith a player on 0.1.29 only 100%% and 120%% are possible, with an older\nrelease only 100%%.",
+      "text": "A qué velocidad va la partida, para los dos jugadores; el sonido mantiene su tono.\n100%% es la velocidad propia del juego. %d%% es el estándar competitivo, y la de\nlas partidas rápidas.\nCon un jugador en la 0.1.29 solo se puede 100%% y 120%%; con una versión\nmás vieja, solo 100%%.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/5b9057df": {
+      "original": "The lobby's first rules; its owner changes them on its page. Everyone needs the same game data.",
+      "text": "Las primeras reglas de la sala; su dueño las cambia en su página. Todos necesitan los mismos datos del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/1620246d": {
+      "original": "Quick match",
+      "text": "Partida rápida",
+      "note": "the settings window (F1)"
+    },
+    "f1/8fb5462d": {
+      "original": "Be matched with whoever is searching the same queue. All quick matches have no time limit and run at %d%% speed, between games with the original disc's data.",
+      "text": "Te empareja con quien esté buscando en la misma cola. Todas las partidas rápidas son sin límite de tiempo y van al %d%% de velocidad, entre juegos con los datos del disco original.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/906a7cc8": {
+      "original": "%s   (%d searching)###q%d",
+      "text": "%s   (%d buscando)###q%d",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/6bfbe3b2": {
+      "original": "The two games connect to each other directly when they can, as in most online fighting",
+      "text": "Los dos juegos se conectan directamente cuando pueden, como en la mayoría de los juegos de pelea",
+      "note": "the settings window (F1)"
+    },
+    "f1/237fe01c": {
+      "original": "games: a player who inspects their own network traffic can see the other's address.",
+      "text": "online: un jugador que revise su propio tráfico de red puede ver la dirección del otro.",
+      "note": "the settings window (F1)"
+    },
+    "f1/30025399": {
+      "original": "Join",
+      "text": "Unirse",
+      "note": "the settings window (F1)"
+    },
+    "f1/d2ccaad3": {
+      "original": "Room code",
+      "text": "Código de sala",
+      "note": "the settings window (F1)"
+    },
+    "f1/b34a0288": {
+      "original": "Paste",
+      "text": "Pegar",
+      "note": "the settings window (F1)"
+    },
+    "f1/49838a2b": {
+      "original": "or, without a code, the host's address and port:",
+      "text": "o, sin código, la dirección y el puerto del anfitrión:",
+      "note": "the settings window (F1)"
+    },
+    "f1/8bab2f91": {
+      "original": "Host's address",
+      "text": "Dirección del anfitrión",
+      "note": "the settings window (F1)"
+    },
+    "f1/7cc9d8a5": {
+      "original": "Checking your game data... Connecting begins when it is done.",
+      "text": "Comprobando los datos del juego... La conexión empieza cuando termine.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ec5685ca": {
+      "original": "Found the lobby. Connecting to its owner...",
+      "text": "Se encontró la sala. Conectando con su dueño...",
+      "note": "the settings window (F1)"
+    },
+    "f1/a5bd9cd4": {
+      "original": "Looking for the lobby...",
+      "text": "Buscando la sala...",
+      "note": "the settings window (F1)"
+    },
+    "f1/57f4d027": {
+      "original": "The two games could not reach each other, directly or through the relay. Hosting on a port (with port forwarding or a virtual network such as Tailscale) still works.",
+      "text": "Los dos juegos no pudieron conectarse, ni directamente ni a través del relé. Crear la sala en un puerto (abriendo el puerto o con una red virtual como Tailscale) sigue funcionando.",
+      "note": "the settings window (F1)"
+    },
+    "f1/b56d482a": {
+      "original": "Open a lobby",
+      "text": "Abrir una sala",
+      "note": "the settings window (F1)"
+    },
+    "f1/4f30652a": {
+      "original": "Join the lobby",
+      "text": "Entrar a la sala",
+      "note": "the settings window (F1)"
+    },
+    "f1/c2954bc2": {
+      "original": "Back",
+      "text": "Volver",
+      "note": "the settings window (F1)"
+    },
+    "f1/bbbcc8fc": {
+      "original": "The other game is a different version. Everyone needs the same release.",
+      "text": "El otro juego es de otra versión. Todos necesitan la misma versión.",
+      "note": "the settings window (F1)"
+    },
+    "f1/0166b97a": {
+      "original": "The search could not be started.",
+      "text": "No se pudo empezar la búsqueda.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e6e1a2ae": {
+      "original": "In a match both players get the same roster, with everything unlocked, and your own save is",
+      "text": "En una partida los dos jugadores tienen los mismos personajes, todo desbloqueado, y tu partida guardada",
+      "note": "the settings window (F1)"
+    },
+    "f1/0564d132": {
+      "original": "left alone. When the match ends everyone is back on the lobby's page.",
+      "text": "no se toca. Cuando termina la partida, todos vuelven a la página de la sala.",
+      "note": "the settings window (F1)"
+    },
+    "f1/cc78b051": {
+      "original": "A / Cross",
+      "text": "A / Cruz",
+      "note": "the settings window (F1)"
+    },
+    "f1/f1c2a894": {
+      "original": "B / Circle",
+      "text": "B / Círculo",
+      "note": "the settings window (F1)"
+    },
+    "f1/67578309": {
+      "original": "X / Square",
+      "text": "X / Cuadrado",
+      "note": "the settings window (F1)"
+    },
+    "f1/8be1a537": {
+      "original": "Y / Triangle",
+      "text": "Y / Triángulo",
+      "note": "the settings window (F1)"
+    },
+    "f1/707867e9": {
+      "original": "Back / Select",
+      "text": "Back / Select",
+      "note": "the settings window (F1)"
+    },
+    "f1/478503eb": {
+      "original": "Guide",
+      "text": "Guía",
+      "note": "the settings window (F1)"
+    },
+    "f1/0ae8097f": {
+      "original": "Start",
+      "text": "Start",
+      "note": "the settings window (F1)"
+    },
+    "f1/5f4d5b48": {
+      "original": "Left stick click",
+      "text": "Clic del stick izquierdo",
+      "note": "the settings window (F1)"
+    },
+    "f1/6198daad": {
+      "original": "Right stick click",
+      "text": "Clic del stick derecho",
+      "note": "the settings window (F1)"
+    },
+    "f1/3671b2f8": {
+      "original": "Left shoulder",
+      "text": "Botón superior izquierdo",
+      "note": "the settings window (F1)"
+    },
+    "f1/b2d1109b": {
+      "original": "Right shoulder",
+      "text": "Botón superior derecho",
+      "note": "the settings window (F1)"
+    },
+    "f1/cfc44694": {
+      "original": "D-pad up",
+      "text": "Cruceta arriba",
+      "note": "the settings window (F1)"
+    },
+    "f1/7e8fed21": {
+      "original": "D-pad down",
+      "text": "Cruceta abajo",
+      "note": "the settings window (F1)"
+    },
+    "f1/3c3d1bbc": {
+      "original": "D-pad left",
+      "text": "Cruceta izquierda",
+      "note": "the settings window (F1)"
+    },
+    "f1/777fd089": {
+      "original": "D-pad right",
+      "text": "Cruceta derecha",
+      "note": "the settings window (F1)"
+    },
+    "f1/b9060cee": {
+      "original": "Misc 1",
+      "text": "Extra 1",
+      "note": "the settings window (F1)"
+    },
+    "f1/1f7dab24": {
+      "original": "Right paddle 1",
+      "text": "Paleta derecha 1",
+      "note": "the settings window (F1)"
+    },
+    "f1/2982084b": {
+      "original": "Left paddle 1",
+      "text": "Paleta izquierda 1",
+      "note": "the settings window (F1)"
+    },
+    "f1/227dafdd": {
+      "original": "Right paddle 2",
+      "text": "Paleta derecha 2",
+      "note": "the settings window (F1)"
+    },
+    "f1/2a8209de": {
+      "original": "Left paddle 2",
+      "text": "Paleta izquierda 2",
+      "note": "the settings window (F1)"
+    },
+    "f1/38dbf44d": {
+      "original": "Touchpad",
+      "text": "Panel táctil",
+      "note": "the settings window (F1)"
+    },
+    "f1/c025c80c": {
+      "original": "Left trigger",
+      "text": "Gatillo izquierdo",
+      "note": "the settings window (F1)"
+    },
+    "f1/5d8023c1": {
+      "original": "Right trigger",
+      "text": "Gatillo derecho",
+      "note": "the settings window (F1)"
+    },
+    "f1/72472622": {
+      "original": "Button %d",
+      "text": "Botón %d",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/dcbb37d2": {
+      "original": "4:3 (original)",
+      "text": "4:3 (original)",
+      "note": "the settings window (F1)"
+    },
+    "f1/92d2fd02": {
+      "original": "Internal resolution",
+      "text": "Resolución interna",
+      "note": "the settings window (F1)"
+    },
+    "f1/8cf704b7": {
+      "original": "How finely the game is drawn. 1x is the PlayStation 2's own resolution.\nHigher is sharper and uses more video memory.",
+      "text": "Con cuánto detalle se dibuja el juego. 1x es la resolución propia de la PlayStation 2.\nMás alta es más nítida y usa más memoria de video.",
+      "note": "the settings window (F1)"
+    },
+    "f1/3081a8a6": {
+      "original": "Aspect ratio",
+      "text": "Relación de aspecto",
+      "note": "the settings window (F1)"
+    },
+    "f1/0b4a9c3f": {
+      "original": "Wider than 4:3 shows more of the fight to the sides. Menus are stretched.",
+      "text": "Más ancho que 4:3 muestra más de la pelea a los costados. Los menús se estiran.",
+      "note": "the settings window (F1)"
+    },
+    "f1/7ce57b0d": {
+      "original": "2D filtering",
+      "text": "Filtrado 2D",
+      "note": "the settings window (F1)"
+    },
+    "f1/4a02d9cf": {
+      "original": "Smooth",
+      "text": "Suave",
+      "note": "the settings window (F1)"
+    },
+    "f1/0713ec1f": {
+      "original": "Sharp (console)",
+      "text": "Nítido (consola)",
+      "note": "the settings window (F1)"
+    },
+    "f1/2c21922c": {
+      "original": "How the display of a fight, the menus and text are drawn above 1x internal resolution.\nSharp: each of the PlayStation 2's pixels is a block. Smooth: as an emulator shows them.\nNo difference at 1x.",
+      "text": "Cómo se dibujan los indicadores de la pelea, los menús y el texto por encima de 1x de resolución interna.\nNítido: cada píxel de la PlayStation 2 es un bloque. Suave: como los muestra un emulador.\nSin diferencia en 1x.",
+      "note": "the settings window (F1)"
+    },
+    "f1/4edbbee0": {
+      "original": "Full screen",
+      "text": "Pantalla completa",
+      "note": "the settings window (F1)"
+    },
+    "f1/4824d5ef": {
+      "original": "V-sync",
+      "text": "V-sync",
+      "note": "the settings window (F1)"
+    },
+    "f1/851d025b": {
+      "original": "Each picture waits for the display's refresh. Turn it on if the picture tears.\nOff is the default: it adds a little delay.",
+      "text": "Cada imagen espera el refresco de la pantalla. Actívalo si la imagen se corta.\nDesactivado por defecto: agrega un poco de retraso.",
+      "note": "the settings window (F1)"
+    },
+    "f1/54ffade1": {
+      "original": "Skip pictures instead of slowing down",
+      "text": "Saltar imágenes en vez de ir más lento",
+      "note": "the settings window (F1)"
+    },
+    "f1/0e9ac519": {
+      "original": "When this machine cannot show a picture in time, the game normally runs slower.\nWith this on it stays at full speed and leaves pictures out instead (choppier,\nnot slower). It helps where the graphics chip is the slow part. On by default.",
+      "text": "Cuando esta máquina no puede mostrar una imagen a tiempo, el juego normalmente va más lento.\nCon esto activado sigue a toda velocidad y en cambio omite imágenes (menos fluido,\nno más lento). Ayuda cuando la parte lenta es la placa de video. Activado por defecto.",
+      "note": "the settings window (F1)"
+    },
+    "f1/022ad366": {
+      "original": "Low input lag (experimental)",
+      "text": "Baja latencia de entrada (experimental)",
+      "note": "the settings window (F1)"
+    },
+    "f1/03799a36": {
+      "original": "The game reads the controller, computes, and then waits before the picture is shown:\nabout 33 ms in a fight. With this on the wait comes first, so the picture follows\nyour press by the few milliseconds the machine needs. The game itself is unchanged.\nWith Smooth motion as well: its in-between picture then follows your press at once and\nthe full one a refresh later. Not used online. Off by default: on a machine that\ncannot keep up it may stutter where the original order would not.",
+      "text": "El juego lee el mando, calcula y después espera antes de mostrar la imagen:\nunos 33 ms en una pelea. Con esto activado la espera va primero, así que la imagen sigue\na tu botón con los pocos milisegundos que necesita la máquina. El juego en sí no cambia.\nCon Movimiento suave también: la imagen intermedia sigue a tu botón al instante y\nla completa un refresco después. No se usa online. Desactivado por defecto: en una máquina\nque no da abasto puede dar tirones donde el orden original no los daría.",
+      "note": "the settings window (F1)"
+    },
+    "f1/4143b995": {
+      "original": "Render on a second processor core (experimental, after a restart)",
+      "text": "Dibujar en un segundo núcleo (experimental, al reiniciar)",
+      "note": "the settings window (F1)"
+    },
+    "f1/c6a89af8": {
+      "original": "The picture is prepared and shown on a core of its own while the game computes the next\nmoment: faster where the processor is the slow part (older or low-power machines).\nThe same picture and the same game. Takes effect when the game is started again.\nNot with the OpenGL renderer, and not on machines with two cores or fewer.",
+      "text": "La imagen se prepara y se muestra en un núcleo propio mientras el juego calcula el momento\nsiguiente: más rápido cuando la parte lenta es el procesador (máquinas viejas o de bajo consumo).\nLa misma imagen y el mismo juego. Se aplica cuando el juego se vuelve a abrir.\nNo con el renderizador OpenGL, ni en máquinas de dos núcleos o menos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/8d9ab4bf": {
+      "original": "Chosen by the desktop",
+      "text": "La que elija el escritorio",
+      "note": "the settings window (F1)"
+    },
+    "f1/5a05d9b5": {
+      "original": "Display",
+      "text": "Pantalla",
+      "note": "the settings window (F1)"
+    },
+    "f1/62b9bfc9": {
+      "original": "Takes effect the next time the game starts.",
+      "text": "Se aplica la próxima vez que se abra el juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/594a391e": {
+      "original": "Renderer",
+      "text": "Renderizador",
+      "note": "the settings window (F1)"
+    },
+    "f1/faa06be2": {
+      "original": "Takes effect the next time the game starts. Both draw the same picture; Vulkan is faster.\nIf the chosen one cannot start, the game tries the other.",
+      "text": "Se aplica la próxima vez que se abra el juego. Los dos dibujan la misma imagen; Vulkan es más rápido.\nSi el elegido no puede arrancar, el juego prueba el otro.",
+      "note": "the settings window (F1)"
+    },
+    "f1/43d739f6": {
+      "original": "Running now: %s. %s from the next start.",
+      "text": "Ahora funciona: %s. %s desde el próximo arranque.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/e3490667": {
+      "original": "Active GPU: %s",
+      "text": "GPU activa: %s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/71eaf22a": {
+      "original": "Off (30, as the console)",
+      "text": "No (30, como la consola)",
+      "note": "the settings window (F1)"
+    },
+    "f1/48edcf57": {
+      "original": "60 pictures a second",
+      "text": "60 imágenes por segundo",
+      "note": "the settings window (F1)"
+    },
+    "f1/edc46556": {
+      "original": "120 pictures a second",
+      "text": "120 imágenes por segundo",
+      "note": "the settings window (F1)"
+    },
+    "f1/8b0131b1": {
+      "original": "240 pictures a second",
+      "text": "240 imágenes por segundo",
+      "note": "the settings window (F1)"
+    },
+    "f1/8f26288f": {
+      "original": "Smooth motion",
+      "text": "Movimiento suave",
+      "note": "the settings window (F1)"
+    },
+    "f1/43597f39": {
+      "original": "Experimental. The game computes a fight 30 times a second. With this, more pictures are\ndrawn between each two. The fight itself does not change, and neither does online play.\nThe newest picture reaches the screen later: 17 ms at 60, 25 ms at 120, 29 ms at 240.\nChoose what your screen can show. F9 switches it off and on.",
+      "text": "Experimental. El juego calcula una pelea 30 veces por segundo. Con esto se dibujan más imágenes\nentre cada dos. La pelea en sí no cambia, y el juego online tampoco.\nLa imagen más nueva llega más tarde a la pantalla: 17 ms a 60, 25 ms a 120, 29 ms a 240.\nElige lo que tu pantalla pueda mostrar. F9 lo apaga y lo enciende.",
+      "note": "the settings window (F1)"
+    },
+    "f1/26498f4f": {
+      "original": "Menu size",
+      "text": "Tamaño de los menús",
+      "note": "the settings window (F1)"
+    },
+    "f1/8493cec6": {
+      "original": "The size of this window, the online windows, the chat and the notices. They already grow\nwith a picture taller than 1080 pixels; this makes them larger or smaller than that.",
+      "text": "El tamaño de esta ventana, las ventanas online, el chat y los avisos. Ya crecen solos\ncon una imagen de más de 1080 píxeles de alto; esto los hace más grandes o más chicos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e6a8b885": {
+      "original": "Show frame rate, and the connection in an online match",
+      "text": "Mostrar los cuadros por segundo, y la conexión en una partida online",
+      "note": "the settings window (F1)"
+    },
+    "f1/1f904613": {
+      "original": "Show FPS",
+      "text": "Mostrar FPS",
+      "note": "the settings window (F1)"
+    },
+    "f1/b680164f": {
+      "original": "The frames shown per second, in a corner of the picture.",
+      "text": "Los cuadros que se muestran por segundo, en una esquina de la imagen.",
+      "note": "the settings window (F1)"
+    },
+    "f1/742f48ac": {
+      "original": "Show ping",
+      "text": "Mostrar ping",
+      "note": "the settings window (F1)"
+    },
+    "f1/f14e7491": {
+      "original": "The connection's round trip in an online session (in a session of 4: the slowest link),\nin the same corner. Steadied over the last 5 seconds.",
+      "text": "La ida y vuelta de la conexión en una sesión online (en una sesión de 4: el enlace más lento),\nen la misma esquina. Promediado en los últimos 5 segundos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/72a03a73": {
+      "original": "Short ping",
+      "text": "Ping corto",
+      "note": "the settings window (F1)"
+    },
+    "f1/a584feb3": {
+      "original": "The ping as \"45 ms\" only.",
+      "text": "El ping solo como \"45 ms\".",
+      "note": "the settings window (F1)"
+    },
+    "f1/28146935": {
+      "original": "Top left",
+      "text": "Arriba a la izquierda",
+      "note": "the settings window (F1)"
+    },
+    "f1/7010974e": {
+      "original": "Top right",
+      "text": "Arriba a la derecha",
+      "note": "the settings window (F1)"
+    },
+    "f1/7626220b": {
+      "original": "Bottom left",
+      "text": "Abajo a la izquierda",
+      "note": "the settings window (F1)"
+    },
+    "f1/0a3d4c14": {
+      "original": "Bottom right",
+      "text": "Abajo a la derecha",
+      "note": "the settings window (F1)"
+    },
+    "f1/74ad282c": {
+      "original": "FPS / ping corner",
+      "text": "Esquina de FPS / ping",
+      "note": "the settings window (F1)"
+    },
+    "f1/f572dfff": {
+      "original": "Texture pack (%d textures)",
+      "text": "Paquete de texturas (%d texturas)",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/f984e6d5": {
+      "original": "Replacement textures from the folder \"textures\" next to the game.",
+      "text": "Texturas de reemplazo de la carpeta \"textures\" junto al juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/5707d45e": {
+      "original": "Texture pack (none found)",
+      "text": "Paquete de texturas (no se encontró ninguno)",
+      "note": "the settings window (F1)"
+    },
+    "f1/8d183ea3": {
+      "original": "Put a pack's files (PCSX2 naming, .dds or .png) into a folder \"textures\" next to the game.",
+      "text": "Pon los archivos de un paquete (con los nombres de PCSX2, .dds o .png) en una carpeta \"textures\" junto al juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/1085e05d": {
+      "original": "Outline",
+      "text": "Contorno",
+      "note": "the settings window (F1)"
+    },
+    "f1/4272cc67": {
+      "original": "The black line around the fighters.",
+      "text": "La línea negra alrededor de los luchadores.",
+      "note": "the settings window (F1)"
+    },
+    "f1/448f51e1": {
+      "original": "See-through tint",
+      "text": "Tinte de transparencia",
+      "note": "the settings window (F1)"
+    },
+    "f1/c4f97c57": {
+      "original": "The tint that shows a fighter behind scenery.",
+      "text": "El tinte que muestra a un luchador detrás del escenario.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e1a04acf": {
+      "original": "Depth tint",
+      "text": "Tinte de profundidad",
+      "note": "the settings window (F1)"
+    },
+    "f1/a568e186": {
+      "original": "The haze that colours distant things.",
+      "text": "La bruma que colorea las cosas lejanas.",
+      "note": "the settings window (F1)"
+    },
+    "f1/dd5dbd2e": {
+      "original": "Glare and glow",
+      "text": "Resplandor y brillo",
+      "note": "the settings window (F1)"
+    },
+    "f1/57a68b8b": {
+      "original": "The bloom around bright things and the sky's glare.",
+      "text": "El halo alrededor de las cosas brillantes y el resplandor del cielo.",
+      "note": "the settings window (F1)"
+    },
+    "f1/721d4867": {
+      "original": "Distance blur",
+      "text": "Desenfoque de distancia",
+      "note": "the settings window (F1)"
+    },
+    "f1/f77b5ee9": {
+      "original": "The soft focus on distant scenery.",
+      "text": "El enfoque suave del escenario lejano.",
+      "note": "the settings window (F1)"
+    },
+    "f1/dbbc75d1": {
+      "original": "Movement blur",
+      "text": "Desenfoque de movimiento",
+      "note": "the settings window (F1)"
+    },
+    "f1/45122282": {
+      "original": "The blur of the scenery while the view turns or moves fast.",
+      "text": "El desenfoque del escenario mientras la vista gira o se mueve rápido.",
+      "note": "the settings window (F1)"
+    },
+    "f1/66eab633": {
+      "original": "Weather",
+      "text": "Clima",
+      "note": "the settings window (F1)"
+    },
+    "f1/80fd17f8": {
+      "original": "The haze of dust or mist that drifts over some stages (Desert and Rocky Area at noon, Rocky Area\nin the evening, Kami's Lookout; Glacier, Muscle Tower and the Time Chamber have a little of it too).\nA faint tint, made of big soft sprites over the whole picture: off, those stages run as fast as the\nothers (a fifth faster at 3x).",
+      "text": "La bruma de polvo o niebla que flota sobre algunos escenarios (Desierto y Zona rocosa al mediodía, Zona rocosa\nal atardecer, el Templo de Kami; el Glaciar, la Torre Músculo y la Habitación del Tiempo también tienen un poco).\nUn tinte suave, hecho de sprites grandes y difusos sobre toda la imagen: desactivado, esos escenarios van tan rápido\ncomo los demás (un quinto más rápido en 3x).",
+      "note": "the settings window (F1)"
+    },
+    "f1/7fa5ff5c": {
+      "original": "Full",
+      "text": "Completo",
+      "note": "the settings window (F1)"
+    },
+    "f1/8ad2f8cf": {
+      "original": "Light",
+      "text": "Ligero",
+      "note": "the settings window (F1)"
+    },
+    "f1/3e06dc25": {
+      "original": "Weather amount",
+      "text": "Cantidad de clima",
+      "note": "the settings window (F1)"
+    },
+    "f1/f908c1ed": {
+      "original": "Light: half of the haze's sprites, a thinner haze; about half of what switching it off gains.",
+      "text": "Ligero: la mitad de los sprites de la bruma, una bruma más fina; más o menos la mitad de lo que se gana al desactivarlo.",
+      "note": "the settings window (F1)"
+    },
+    "f1/a1ab591d": {
+      "original": "Glow strength",
+      "text": "Intensidad del brillo",
+      "note": "the settings window (F1)"
+    },
+    "f1/c9f70138": {
+      "original": "The glow around characters and things (a Super Saiyan's hair, auras).\n100%% is what the PlayStation 2 draws; the default here is 60%%.",
+      "text": "El brillo alrededor de personajes y cosas (el pelo de un Super Saiyan, las auras).\n100%% es lo que dibuja la PlayStation 2; aquí el valor por defecto es 60%%.",
+      "note": "the settings window (F1); keep %% as it is (it shows one % sign)"
+    },
+    "f1/2829ca09": {
+      "original": "Glare strength",
+      "text": "Intensidad del resplandor",
+      "note": "the settings window (F1)"
+    },
+    "f1/cf7779f6": {
+      "original": "The glare of the sky and the stage's light.\n100%% is what the PlayStation 2 draws; the default here is 60%%.",
+      "text": "El resplandor del cielo y de la luz del escenario.\n100%% es lo que dibuja la PlayStation 2; aquí el valor por defecto es 60%%.",
+      "note": "the settings window (F1); keep %% as it is (it shows one % sign)"
+    },
+    "f1/d3af1a02": {
+      "original": "Sharp stage blur",
+      "text": "Desenfoque nítido del escenario",
+      "note": "the settings window (F1)"
+    },
+    "f1/69c93b7f": {
+      "original": "On: the stage's blur keeps the detail of the internal resolution (crisper, as other\nemulators show it upscaled). Off: as soft as the PlayStation 2 draws it. No difference at 1x.",
+      "text": "Activado: el desenfoque del escenario mantiene el detalle de la resolución interna (más nítido, como lo muestran\notros emuladores escalado). Desactivado: tan suave como lo dibuja la PlayStation 2. Sin diferencia en 1x.",
+      "note": "the settings window (F1)"
+    },
+    "f1/3d3198ec": {
+      "original": "Finish the online session first.",
+      "text": "Termina primero la sesión online.",
+      "note": "the settings window (F1)"
+    },
+    "f1/fbb3007f": {
+      "original": "Updated to %s.",
+      "text": "Actualizado a la %s.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/ed3fb570": {
+      "original": "Update %s available (this is %s).",
+      "text": "Actualización %s disponible (esta es la %s).",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/2f071495": {
+      "original": "Downloading %s: %d%% (%.1f of %.1f MB). You can go on playing.",
+      "text": "Descargando la %s: %d%% (%.1f de %.1f MB). Puedes seguir jugando.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/c9cb3dd4": {
+      "original": "Checking the download of %s (its signature)...",
+      "text": "Comprobando la descarga de la %s (su firma)...",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/26220582": {
+      "original": "Update %s is downloaded and verified.",
+      "text": "La actualización %s está descargada y comprobada.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/72bd7c32": {
+      "original": "Installing %s...",
+      "text": "Instalando la %s...",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/105a16f2": {
+      "original": "The update to %s was not installed: %s",
+      "text": "La actualización a la %s no se instaló: %s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/e9601784": {
+      "original": "Update now",
+      "text": "Actualizar ahora",
+      "note": "the settings window (F1)"
+    },
+    "f1/25dece9e": {
+      "original": "Downloads the new version in the background and checks its signature; you go on playing\nmeanwhile (online play waits only while it downloads). Then Restart now installs it.\nYour saves, settings, game data, mods and texture packs are not touched.",
+      "text": "Descarga la versión nueva en segundo plano y comprueba su firma; mientras tanto sigues jugando\n(el juego online solo espera mientras se descarga). Después, Reiniciar ahora la instala.\nTus partidas guardadas, ajustes, datos del juego, mods y paquetes de texturas no se tocan.",
+      "note": "the settings window (F1)"
+    },
+    "f1/f7f62b49": {
+      "original": "Later",
+      "text": "Después",
+      "note": "the settings window (F1)"
+    },
+    "f1/8b8b6937": {
+      "original": "No reminder over the menus until the next start.",
+      "text": "Sin recordatorio en los menús hasta el próximo arranque.",
+      "note": "the settings window (F1)"
+    },
+    "f1/54001a7c": {
+      "original": "Restart now",
+      "text": "Reiniciar ahora",
+      "note": "the settings window (F1)"
+    },
+    "f1/71d0307f": {
+      "original": "Not during an online session: finish it first.",
+      "text": "No durante una sesión online: termínala primero.",
+      "note": "the settings window (F1)"
+    },
+    "f1/70bf4ba3": {
+      "original": "Installs the update over the game's folder and starts the new version (if anything\ngoes wrong, every file is put back). Your saves and settings are not touched.",
+      "text": "Instala la actualización sobre la carpeta del juego y abre la versión nueva (si algo\nsale mal, se restaura cada archivo). Tus partidas guardadas y ajustes no se tocan.",
+      "note": "the settings window (F1)"
+    },
+    "f1/213e90fa": {
+      "original": "Try again",
+      "text": "Reintentar",
+      "note": "the settings window (F1)"
+    },
+    "f1/04e6a4f1": {
+      "original": "Hide what's new",
+      "text": "Ocultar las novedades",
+      "note": "the settings window (F1)"
+    },
+    "f1/091ebd33": {
+      "original": "What's new",
+      "text": "Novedades",
+      "note": "the settings window (F1)"
+    },
+    "f1/2ffbb381": {
+      "original": "Release page",
+      "text": "Página de la versión",
+      "note": "the settings window (F1)"
+    },
+    "f1/9e2cc02b": {
+      "original": "Opens the release page in your browser. To update by hand, copy the new files over the old ones.",
+      "text": "Abre la página de la versión en tu navegador. Para actualizar a mano, copia los archivos nuevos sobre los viejos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/0fbe4c56": {
+      "original": "(The release has no notes.)",
+      "text": "(La versión no tiene notas.)",
+      "note": "the settings window (F1)"
+    },
+    "f1/70ad7706": {
+      "original": "Check for updates",
+      "text": "Buscar actualizaciones",
+      "note": "the settings window (F1)"
+    },
+    "f1/866cf231": {
+      "original": "Asks GitHub for the newest release when the game starts and every 5 minutes while it is open\n(not during an online session). Off: nothing is asked by itself; Check now still asks.",
+      "text": "Le pregunta a GitHub por la versión más nueva al abrir el juego y cada 5 minutos mientras está abierto\n(no durante una sesión online). Desactivado: no pregunta nada solo; Buscar ahora sigue preguntando.",
+      "note": "the settings window (F1)"
+    },
+    "f1/5e02ba38": {
+      "original": "(installed: %s)",
+      "text": "(instalada: %s)",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/941df7f6": {
+      "original": "The version of Tenkaichi3Decomp currently running (\"dev\": built locally, never offered updates).",
+      "text": "La versión de Tenkaichi3Decomp que está funcionando (\"dev\": compilada localmente, nunca recibe actualizaciones).",
+      "note": "the settings window (F1)"
+    },
+    "f1/83787b9a": {
+      "original": "Automatic updates",
+      "text": "Actualizaciones automáticas",
+      "note": "the settings window (F1)"
+    },
+    "f1/5e29c642": {
+      "original": "On: a new version is downloaded by itself in the background (not during an online session), and then\na notice in the menus offers Restart now / Later. Off: the notice offers Update / Later first.\nThe game never restarts by itself. Your saves, settings, game data and mods are not touched.",
+      "text": "Activado: una versión nueva se descarga sola en segundo plano (no durante una sesión online), y después\nun aviso en los menús ofrece Reiniciar ahora / Después. Desactivado: el aviso ofrece primero Actualizar / Después.\nEl juego nunca se reinicia solo. Tus partidas guardadas, ajustes, datos del juego y mods no se tocan.",
+      "note": "the settings window (F1)"
+    },
+    "f1/5cb004c2": {
+      "original": "Check for updates now",
+      "text": "Buscar actualizaciones ahora",
+      "note": "the settings window (F1)"
+    },
+    "f1/d1d2f741": {
+      "original": "Asks GitHub now whether there is a newer version of the game.",
+      "text": "Le pregunta ahora a GitHub si hay una versión más nueva del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e626f2f5": {
+      "original": "Checking...",
+      "text": "Buscando...",
+      "note": "the settings window (F1)"
+    },
+    "f1/b7bc44fb": {
+      "original": "You have the latest version (%s).",
+      "text": "Tienes la última versión (%s).",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/3b57ff1b": {
+      "original": "Version %s is available (see the top of this window).",
+      "text": "La versión %s está disponible (mira arriba de esta ventana).",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/ce368007": {
+      "original": "GitHub does not answer this connection for now (too many checks). Try again later.",
+      "text": "GitHub no responde a esta conexión por ahora (demasiadas consultas). Vuelve a intentarlo más tarde.",
+      "note": "the settings window (F1)"
+    },
+    "f1/6afcbb29": {
+      "original": "This is a development build (%s): it is not offered updates.",
+      "text": "Esta es una compilación de desarrollo (%s): no recibe actualizaciones.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/f35ca282": {
+      "original": "Could not check for updates (no connection?). Try again later.",
+      "text": "No se pudieron buscar actualizaciones (¿sin conexión?). Vuelve a intentarlo más tarde.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e85832fe": {
+      "original": "Skip logos",
+      "text": "Saltar logos",
+      "note": "the settings window (F1)"
+    },
+    "f1/13e5e75f": {
+      "original": "Start without the publisher and developer logos. From the next start of the game.",
+      "text": "Empezar sin los logos de la distribuidora y del estudio. Desde el próximo arranque del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e0f80b43": {
+      "original": "Skip intro video",
+      "text": "Saltar el video de introducción",
+      "note": "the settings window (F1)"
+    },
+    "f1/3458780c": {
+      "original": "Start without the opening movie. From the next start of the game.",
+      "text": "Empezar sin el video de apertura. Desde el próximo arranque del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ed1b0fee": {
+      "original": "Skip copyright page",
+      "text": "Saltar la página de copyright",
+      "note": "the settings window (F1)"
+    },
+    "f1/b5281889": {
+      "original": "The page of legal text shown for five seconds before the title screen, every time.",
+      "text": "La página de texto legal que se muestra cinco segundos antes de la pantalla de título, cada vez.",
+      "note": "the settings window (F1)"
+    },
+    "f1/622cdd31": {
+      "original": "Hide the mouse pointer during play",
+      "text": "Ocultar el puntero del mouse al jugar",
+      "note": "the settings window (F1)"
+    },
+    "f1/22761fab": {
+      "original": "The pointer is hidden over the game and shown in this window, the online windows, the\nquestion before the game closes and while a chat line is typed.",
+      "text": "El puntero se oculta sobre el juego y se muestra en esta ventana, en las ventanas online, en la\npregunta antes de cerrar el juego y mientras se escribe una línea de chat.",
+      "note": "the settings window (F1)"
+    },
+    "f1/69dbcae2": {
+      "original": "Quick saving",
+      "text": "Guardado rápido",
+      "note": "the settings window (F1)"
+    },
+    "f1/c5e113da": {
+      "original": "Save and load without the memory card pages: no question, no waiting, a small card in the\ncorner while it saves, and the save loaded at start without a page. Load in the options\nstill asks first, then loads at once. A missing card, a full card or a failed save is\nstill shown. Online the game's own pages always run. Off: the game's own pages.",
+      "text": "Guardar y cargar sin las páginas de la tarjeta de memoria: sin pregunta, sin espera, una tarjeta chica en la\nesquina mientras guarda, y la partida cargada al empezar sin ninguna página. Cargar en las opciones\nsigue preguntando primero y después carga al instante. Una tarjeta que falta, llena o un guardado fallido\nse siguen mostrando. Online siempre funcionan las páginas del juego. Desactivado: las páginas del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/10e4397f": {
+      "original": "End an online match on a desync",
+      "text": "Terminar una partida online si se desincroniza",
+      "note": "the settings window (F1)"
+    },
+    "f1/5fcbfddf": {
+      "original": "The two games compare what they compute. Off: when they no longer agree you are told, and the match\ngoes on (the two screens may then show different fights). On: the match ends there.",
+      "text": "Los dos juegos comparan lo que calculan. Desactivado: cuando ya no coinciden se te avisa y la partida\nsigue (las dos pantallas pueden mostrar peleas distintas). Activado: la partida termina ahí.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ef36c840": {
+      "original": "Online chat",
+      "text": "Chat online",
+      "note": "the settings window (F1)"
+    },
+    "f1/c6bb9bd3": {
+      "original": "Text with the other player of an online match. Tab opens a line (setting key_chat), Enter sends it,\nEsc puts it away; while it is typed the keyboard does not play, a controller does. Off: no lines\nare shown or sent. A player without it sees nothing.\n(part chat13) In an online room of 4 (Lobby, Quick Match, Ranked: the room, the character select,\nthe map vote, the fight and the end menu) Tab changes the channel (Everybody / Partner), Up / Down\npick a line, Ctrl+M mutes who said it (until the game closes), Ctrl+O turns the chat on / off.",
+      "text": "Mensajes con el otro jugador de una partida online. Tab abre una línea (ajuste key_chat), Enter la envía,\nEsc la guarda; mientras se escribe, el teclado no juega, un mando sí. Desactivado: no se muestran\nni se envían líneas. Un jugador sin chat no ve nada.\nEn una sala online de 4 (Sala, Partida rápida, Clasificatoria: la sala, la selección de personajes,\nla votación de mapa, la pelea y el menú final) Tab cambia el canal (Todos / Compañero), Arriba / Abajo\neligen una línea, Ctrl+M silencia a quien la dijo (hasta cerrar el juego), Ctrl+O activa / desactiva el chat.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ea15dbae": {
+      "original": "Chat with the rivals (Ranked / Quick Match)",
+      "text": "Chat con los rivales (Clasificatoria / Partida rápida)",
+      "note": "the settings window (F1)"
+    },
+    "f1/89f0c274": {
+      "original": "Off: in Ranked and Quick Match only your partner's lines are shown and you write to him only\n(Ctrl+R in the chat box does the same).",
+      "text": "Desactivado: en Clasificatoria y Partida rápida solo se muestran las líneas de tu compañero y solo le escribes a él\n(Ctrl+R en el chat hace lo mismo).",
+      "note": "the settings window (F1)"
+    },
+    "f1/b89ead86": {
+      "original": "Compact",
+      "text": "Compacto",
+      "note": "the settings window (F1)"
+    },
+    "f1/58de2772": {
+      "original": "Normal",
+      "text": "Normal",
+      "note": "the settings window (F1)"
+    },
+    "f1/f18b9f54": {
+      "original": "Large",
+      "text": "Grande",
+      "note": "the settings window (F1)"
+    },
+    "f1/b7835580": {
+      "original": "Chat size",
+      "text": "Tamaño del chat",
+      "note": "the settings window (F1)"
+    },
+    "f1/dbf1b08a": {
+      "original": "How wide the online chat is and how many lines it shows (while typing / otherwise).\nCompact: 4 / 2, narrower.\nNormal: 6 / 4.\nLarge: 8 / 6, wider, for large screens.",
+      "text": "Qué tan ancho es el chat online y cuántas líneas muestra (al escribir / el resto del tiempo).\nCompacto: 4 / 2, más angosto.\nNormal: 6 / 4.\nGrande: 8 / 6, más ancho, para pantallas grandes.",
+      "note": "the settings window (F1)"
+    },
+    "f1/60f3de7b": {
+      "original": "Advanced",
+      "text": "Avanzado",
+      "note": "the settings window (F1)"
+    },
+    "f1/ef59846a": {
+      "original": "Dragon Net Battle is the first online window of this port. Tenkaichi Budokai Online (the main menu) does everything it does: lobbies by code or by address, and quick matches.",
+      "text": "Dragon Net Battle es la primera ventana online de este port. Tenkaichi Budokai Online (en el menú principal) hace todo lo que hace ella: salas por código o por dirección, y partidas rápidas.",
+      "note": "the settings window (F1)"
+    },
+    "f1/a9d7c477": {
+      "original": "Open Dragon Net Battle",
+      "text": "Abrir Dragon Net Battle",
+      "note": "the settings window (F1)"
+    },
+    "f1/a5aea4d9": {
+      "original": "List Dragon Net Battle in the main menu",
+      "text": "Mostrar Dragon Net Battle en el menú principal",
+      "note": "the settings window (F1)"
+    },
+    "f1/223ee7dd": {
+      "original": "Shows the entry beside Tenkaichi Budokai Online the next time the main menu is opened.",
+      "text": "Muestra la opción junto a Tenkaichi Budokai Online la próxima vez que se abra el menú principal.",
+      "note": "the settings window (F1)"
+    },
+    "f1/57e5189d": {
+      "original": "Not during an online session, a lobby or a match you watch, nor in the online menus.",
+      "text": "No durante una sesión online, una sala o una partida que miras, ni en los menús online.",
+      "note": "the settings window (F1)"
+    },
+    "f1/1a6f54a9": {
+      "original": "Not while the Lab records or plays.",
+      "text": "No mientras el Lab graba o reproduce.",
+      "note": "the settings window (F1)"
+    },
+    "f1/3e330d08": {
+      "original": "Not during a fight or a replay: go back to the menus first.",
+      "text": "No durante una pelea o una repetición: vuelve primero a los menús.",
+      "note": "the settings window (F1)"
+    },
+    "f1/9a73db9b": {
+      "original": "Language",
+      "text": "Idioma",
+      "note": "the settings window (F1)"
+    },
+    "f1/ba3398b8": {
+      "original": "Game language based on available translations.",
+      "text": "Idioma del juego, según las traducciones disponibles.",
+      "note": "the settings window (F1)"
+    },
+    "f1/025c72f1": {
+      "original": "Show language selector at startup",
+      "text": "Mostrar el selector de idioma al iniciar",
+      "note": "the settings window (F1)"
+    },
+    "f1/2ec83be0": {
+      "original": "Show the language list at every normal startup when more than one language is available.",
+      "text": "Muestra la lista de idiomas en cada arranque normal cuando hay más de un idioma disponible.",
+      "note": "the settings window (F1)"
+    },
+    "f1/a509a921": {
+      "original": "Language saved. It will apply on the next launch.",
+      "text": "Idioma guardado. Se aplicará en el próximo arranque.",
+      "note": "the settings window (F1)"
+    },
+    "f1/06a338ea": {
+      "original": "Closes the game and opens it again in the new language. Your settings are saved;\nprogress the game has not saved is lost, as when you close it.",
+      "text": "Cierra el juego y lo vuelve a abrir en el idioma nuevo. Tus ajustes se guardan;\nel progreso que el juego no guardó se pierde, como al cerrarlo.",
+      "note": "the settings window (F1)"
+    },
+    "f1/a42017af": {
+      "original": "Menu font",
+      "text": "Fuente de menús",
+      "note": "the settings window (F1)"
+    },
+    "f1/56b4e2a5": {
+      "original": "Original uses the game's sprites. Other fonts replace matching menu labels immediately.\nBattle announcements have their own setting below.",
+      "text": "Original usa los sprites del juego. Las otras fuentes reemplazan al instante los rótulos de los menús.\nLos anuncios de la pelea tienen su propio ajuste más abajo.",
+      "note": "the settings window (F1)"
+    },
+    "f1/c4b18780": {
+      "original": "Battle font",
+      "text": "Fuente de batalla",
+      "note": "the settings window (F1)"
+    },
+    "f1/ebd1fbef": {
+      "original": "Choose original battle announcements and HUD text, or any battle font listed in fonts.tsv.",
+      "text": "Elige los anuncios y textos originales de la pelea, o cualquier fuente de batalla de fonts.tsv.",
+      "note": "the settings window (F1)"
+    },
+    "f1/25ae275d": {
+      "original": "Dialogue / UI font",
+      "text": "Fuente de diálogos / interfaz",
+      "note": "the settings window (F1)"
+    },
+    "f1/914ec0dc": {
+      "original": "Replace the shared font used by dialogue, subtitles and ordinary UI text.\nOriginal keeps the game's glyphs. Text placement, colors, shadows and icons are preserved.",
+      "text": "Reemplaza la fuente común de los diálogos, los subtítulos y el texto normal de la interfaz.\nOriginal conserva las letras del juego. Se mantienen la posición, los colores, las sombras y los íconos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/d31e902d": {
+      "original": "At the screen's edges",
+      "text": "En los bordes de la pantalla",
+      "note": "the settings window (F1)"
+    },
+    "f1/2dfa549f": {
+      "original": "At the edges, long health bars",
+      "text": "En los bordes, barras de vida largas",
+      "note": "the settings window (F1)"
+    },
+    "f1/6996769e": {
+      "original": "In the middle, as in 4:3",
+      "text": "En el centro, como en 4:3",
+      "note": "the settings window (F1)"
+    },
+    "f1/7b1426d7": {
+      "original": "HUD Style",
+      "text": "Estilo del HUD",
+      "note": "the settings window (F1)"
+    },
+    "f1/1548dcf3": {
+      "original": "Where a fight's health bars and gauges sit in a picture wider than 4:3.\nLong health bars: the bars reach from the edges to the timer.\nIn the middle: the original 4:3 arrangement, next to the timer.",
+      "text": "Dónde van las barras de vida e indicadores de la pelea en una imagen más ancha que 4:3.\nBarras de vida largas: las barras van de los bordes hasta el reloj.\nEn el centro: la disposición original 4:3, junto al reloj.",
+      "note": "the settings window (F1)"
+    },
+    "f1/81b1f15b": {
+      "original": "Stretched",
+      "text": "Estirados",
+      "note": "the settings window (F1)"
+    },
+    "f1/3e2a352f": {
+      "original": "Widescreen (beta)",
+      "text": "Panorámico (beta)",
+      "note": "the settings window (F1)"
+    },
+    "f1/60bd458b": {
+      "original": "Menus",
+      "text": "Menús",
+      "note": "the settings window (F1)"
+    },
+    "f1/2ea888b9": {
+      "original": "How the menus fill a picture wider than 4:3 (fights keep the wide picture):\nStretched: the 4:3 menus stretched to the width.\n4:3: at their own shape, with the side bars at the sides.\nWidescreen (beta): at their own shape across the whole width, the backdrops filling it,\neach menu's parts against the side they belong to.",
+      "text": "Cómo llenan los menús una imagen más ancha que 4:3 (las peleas mantienen la imagen ancha):\nEstirados: los menús 4:3 estirados a lo ancho.\n4:3: con su forma propia, con las barras laterales a los costados.\nPanorámico (beta): con su forma propia a lo ancho, con los fondos llenándolo\ny las partes de cada menú contra el costado al que pertenecen.",
+      "note": "the settings window (F1)"
+    },
+    "f1/2b043744": {
+      "original": "Black",
+      "text": "Negro",
+      "note": "the settings window (F1)"
+    },
+    "f1/0cad6f57": {
+      "original": "Border",
+      "text": "Borde",
+      "note": "the settings window (F1)"
+    },
+    "f1/bf7a6ae5": {
+      "original": "Fighter panels",
+      "text": "Paneles de luchadores",
+      "note": "the settings window (F1)"
+    },
+    "f1/6dd2dc18": {
+      "original": "Side bars",
+      "text": "Barras laterales",
+      "note": "the settings window (F1)"
+    },
+    "f1/d038c2b8": {
+      "original": "What fills the sides where the picture is narrower than the window:\na 4:3 picture, or the menus with \"Menus: 4:3\", in a wide window.\nFighter panels: the border, and in a fight each side's fighter with its name and form.\nYour own: a folder \"bars\" next to the game with trim.png (the strip along the\npicture, kept in proportion) and fill.png (stretched over the rest). Read at start.",
+      "text": "Lo que llena los costados cuando la imagen es más angosta que la ventana:\nuna imagen 4:3, o los menús con \"Menús: 4:3\", en una ventana ancha.\nPaneles de luchadores: el borde, y en una pelea el luchador de cada lado con su nombre y su forma.\nLas tuyas: una carpeta \"bars\" junto al juego con trim.png (la franja junto a la\nimagen, en proporción) y fill.png (estirado sobre el resto). Se lee al arrancar.",
+      "note": "the settings window (F1)"
+    },
+    "f1/013a5ec3": {
+      "original": "Name font",
+      "text": "Fuente del nombre",
+      "note": "the settings window (F1)"
+    },
+    "f1/84872260": {
+      "original": "The fighter's name down the panel. The game's fonts, as for the Menu font\n(a font of your own: add it to fonts/fonts.tsv). Default: the first of the list.",
+      "text": "El nombre del luchador a lo largo del panel. Las fuentes del juego, como en la Fuente de menús\n(una fuente propia: agrégala a fonts/fonts.tsv). Predeterminada: la primera de la lista.",
+      "note": "the settings window (F1)"
+    },
+    "f1/66bf7d90": {
+      "original": "Form font",
+      "text": "Fuente de la forma",
+      "note": "the settings window (F1)"
+    },
+    "f1/d3898c09": {
+      "original": "The form under the portrait. The game's fonts, as for the Menu font.\nDefault: the first of the list.",
+      "text": "La forma debajo del retrato. Las fuentes del juego, como en la Fuente de menús.\nPredeterminada: la primera de la lista.",
+      "note": "the settings window (F1)"
+    },
+    "f1/584a1d74": {
+      "original": "Music",
+      "text": "Música",
+      "note": "the settings window (F1)"
+    },
+    "f1/d40ba662": {
+      "original": "Sound effects",
+      "text": "Efectos de sonido",
+      "note": "the settings window (F1)"
+    },
+    "f1/6a70f3ef": {
+      "original": "Hits, blasts, menu sounds. Takes effect with the next sound that starts.",
+      "text": "Golpes, ráfagas, sonidos de los menús. Se aplica con el próximo sonido que empiece.",
+      "note": "the settings window (F1)"
+    },
+    "f1/99069c5e": {
+      "original": "Voices",
+      "text": "Voces",
+      "note": "the settings window (F1)"
+    },
+    "f1/051ec40a": {
+      "original": "The fighters' voices in a fight and the spoken lines outside one.",
+      "text": "Las voces de los luchadores en la pelea y las frases habladas fuera de ella.",
+      "note": "the settings window (F1)"
+    },
+    "f1/4065ff27": {
+      "original": "Stage sounds",
+      "text": "Sonidos del escenario",
+      "note": "the settings window (F1)"
+    },
+    "f1/4334d3a8": {
+      "original": "A stage's background sound (wind, water) and its own effects.",
+      "text": "El sonido de fondo de un escenario (viento, agua) y sus propios efectos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/2a892a63": {
+      "original": "Music follows game speed",
+      "text": "La música sigue la velocidad del juego",
+      "note": "the settings window (F1)"
+    },
+    "f1/b0e7f67a": {
+      "original": "When the game runs at another speed than 100%% (an online match, the Cheats tab):\noff, the music plays as it is; on, it is sped up or slowed down with the game,\nat its own pitch, as an emulator does. Spoken lines always follow the game.",
+      "text": "Cuando el juego va a otra velocidad que 100%% (una partida online, la pestaña Trucos):\ndesactivado, la música suena tal cual; activado, se acelera o se frena con el juego,\ncon su propio tono, como en un emulador. Las frases habladas siempre siguen al juego.",
+      "note": "the settings window (F1); keep %% as it is (it shows one % sign)"
+    },
+    "f1/4523ba0d": {
+      "original": "Fixes for the original game's fighting mechanics, made by the community. Each one changes how fights play, so they are off by default. They apply from the next fight, offline only: online matches and replays always use the game's original rules.",
+      "text": "Arreglos de las mecánicas de pelea del juego original, hechos por la comunidad. Cada uno cambia cómo se juegan las peleas, por eso vienen desactivados. Se aplican desde la próxima pelea, solo sin conexión: las partidas online y las repeticiones siempre usan las reglas originales del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/9265b3d6": {
+      "original": "Z Counter fix",
+      "text": "Arreglo de la Contra Z",
+      "note": "the settings window (F1)"
+    },
+    "f1/e08d120f": {
+      "original": "Keeps a valid Z Counter (Up + attack, timed) that the original game loses when your movement\nchanges your hitbox in the same frame the attack arrives. The input timing, cooldown and\nrequirements stay the original ones; it only checks the counter against your pose at the\nmoment you pressed it.",
+      "text": "Conserva una Contra Z válida (Arriba + ataque, a tiempo) que el juego original pierde cuando tu movimiento\ncambia tu caja de golpe en el mismo cuadro en que llega el ataque. El tiempo de entrada, la espera y\nlos requisitos siguen siendo los originales; solo compara el contraataque con tu pose en el\nmomento en que apretaste.",
+      "note": "the settings window (F1)"
+    },
+    "f1/acba8c15": {
+      "original": "Bombardment fix",
+      "text": "Arreglo del Bombardeo",
+      "note": "the settings window (F1)"
+    },
+    "f1/8f9a625d": {
+      "original": "In a chain of smash Ki blasts with dashes between them, body contact with the opponent could\nstop the dash one frame before the next smash blast is ready, breaking the chain. With this,\nthat one stop waits one frame, only when the next smash blast is exactly one frame away.\nKi costs, timing (six frames) and priorities stay the original ones.",
+      "text": "En una cadena de ráfagas de ki fuertes con dashes entre ellas, el contacto con el rival podía\nfrenar el dash un cuadro antes de que la siguiente ráfaga estuviera lista, y se cortaba la cadena. Con esto,\nese frenado espera un cuadro, solo cuando a la siguiente ráfaga le falta exactamente un cuadro.\nEl costo de ki, los tiempos (seis cuadros) y las prioridades siguen siendo los originales.",
+      "note": "the settings window (F1)"
+    },
+    "f1/0001dba4": {
+      "original": "From the community's \"BT3 PS2 Port Gameplay Source\" v0.3.1 (Z Counter 2 v0.9.0, Bombardment v2.2).",
+      "text": "Del \"BT3 PS2 Port Gameplay Source\" de la comunidad, v0.3.1 (Z Counter 2 v0.9.0, Bombardment v2.2).",
+      "note": "the settings window (F1)"
+    },
+    "f1/5faf6944": {
+      "original": "How fast the game runs outside online play (the sound keeps its pitch). 100%% is the game's own;\n114%% is what competitive play uses. An online match never uses this value:\nits speed is the host's or the queue's.",
+      "text": "A qué velocidad va el juego fuera del juego online (el sonido mantiene su tono). 100%% es la propia del juego;\n114%% es la del juego competitivo. Una partida online nunca usa este valor:\nsu velocidad es la del anfitrión o la de la cola.",
+      "note": "the settings window (F1); keep %% as it is (it shows one % sign)"
+    },
+    "f1/0ac8a560": {
+      "original": "Reset",
+      "text": "Restablecer",
+      "note": "the settings window (F1)"
+    },
+    "f1/14f3aa29": {
+      "original": "Unlock everything: all characters, stages, music and items, and the largest amount of Zenni. This is a debug function the game's developers left in.",
+      "text": "Desbloquear todo: todos los personajes, escenarios, música e ítems, y la mayor cantidad de Zenni. Es una función de depuración que dejaron los creadores del juego.",
+      "note": "the settings window (F1)"
+    },
+    "f1/9cb7bf0b": {
+      "original": "It also empties your records list, and it becomes permanent the next time the game saves. Use it after your save has been loaded (from the main menu on).",
+      "text": "También vacía tu lista de récords, y queda para siempre la próxima vez que el juego guarde. Úsalo después de cargar tu partida (desde el menú principal en adelante).",
+      "note": "the settings window (F1)"
+    },
+    "f1/94f28d20": {
+      "original": "Unlock everything...",
+      "text": "Desbloquear todo...",
+      "note": "the settings window (F1)"
+    },
+    "f1/56a45577": {
+      "original": "Unlock everything?",
+      "text": "¿Desbloquear todo?",
+      "note": "the settings window (F1)"
+    },
+    "f1/024e61ad": {
+      "original": "Done.",
+      "text": "Hecho.",
+      "note": "the settings window (F1)"
+    },
+    "f1/99aac5f2": {
+      "original": "Your records list will be emptied. This cannot be undone once the game saves.",
+      "text": "Tu lista de récords se va a vaciar. No se puede deshacer una vez que el juego guarde.",
+      "note": "the settings window (F1)"
+    },
+    "f1/9c799975": {
+      "original": "Unlock",
+      "text": "Desbloquear",
+      "note": "the settings window (F1)"
+    },
+    "f1/3c1ca2b0": {
+      "original": "Left stick",
+      "text": "Stick izquierdo",
+      "note": "the settings window (F1)"
+    },
+    "f1/287675f9": {
+      "original": "Right stick",
+      "text": "Stick derecho",
+      "note": "the settings window (F1)"
+    },
+    "f1/43430b20": {
+      "original": "up",
+      "text": "arriba",
+      "note": "the settings window (F1)"
+    },
+    "f1/3db9b915": {
+      "original": "down",
+      "text": "abajo",
+      "note": "the settings window (F1)"
+    },
+    "f1/124aec70": {
+      "original": "left",
+      "text": "izquierda",
+      "note": "the settings window (F1)"
+    },
+    "f1/78e32de5": {
+      "original": "right",
+      "text": "derecha",
+      "note": "the settings window (F1)"
+    },
+    "f1/78412ae9": {
+      "original": "stick  %+.2f %+.2f",
+      "text": "stick  %+.2f %+.2f",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/0def7a0b": {
+      "original": "game   %+.2f %+.2f",
+      "text": "juego  %+.2f %+.2f",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/aab5a52e": {
+      "original": "no controller",
+      "text": "sin mando",
+      "note": "the settings window (F1)"
+    },
+    "f1/e2ef6485": {
+      "original": "Deadzone",
+      "text": "Zona muerta",
+      "note": "the settings window (F1)"
+    },
+    "f1/a2fe7692": {
+      "original": "Original",
+      "text": "Original",
+      "note": "the settings window (F1)"
+    },
+    "f1/690241cc": {
+      "original": "How far the stick has to be moved before the game is told anything (the shaded middle).\nOriginal: the game's own, 39%% for left / right and for up / down separately, a square.\n0%% to 90%%: a round one of that size instead; from its edge the value grows evenly\nto full at full tilt, and the stick counts as a direction half way between the two.\nThe white dot is the stick, the ring what the game is given; after the stick's name,\nthe direction the game takes it for. Choose a size that covers where the dot rests\nwhen the stick is let go.",
+      "text": "Cuánto hay que mover el stick antes de que el juego reciba algo (el centro sombreado).\nOriginal: la del juego, 39%% para izquierda / derecha y para arriba / abajo por separado, un cuadrado.\nDe 0%% a 90%%: una redonda de ese tamaño; desde su borde el valor crece parejo\nhasta el máximo con el stick a fondo, y el stick cuenta como una dirección a mitad de camino entre las dos.\nEl punto blanco es el stick, el anillo lo que recibe el juego; después del nombre del stick,\nla dirección que el juego entiende. Elige un tamaño que cubra donde queda el punto\ncuando se suelta el stick.",
+      "note": "the settings window (F1); keep %% as it is (it shows one % sign)"
+    },
+    "f1/ead26297": {
+      "original": " pressed",
+      "text": " apretado",
+      "note": "the settings window (F1)"
+    },
+    "f1/16a84db9": {
+      "original": "A trigger counts as pressed from %d%% on. The game is told pressed or not, nothing between.",
+      "text": "Un gatillo cuenta como apretado desde el %d%%. El juego recibe apretado o no, nada intermedio.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/bba606c9": {
+      "original": "Vibration",
+      "text": "Vibración",
+      "note": "the settings window (F1)"
+    },
+    "f1/193dc244": {
+      "original": "The game's own vibration (hits, clashes, charging), on this player's controller.\nThe game's Options > Controller > Vibration has to be on as well: it is, unless you turned it off.\nThe game gives none in a replay or for a side the computer plays.",
+      "text": "La vibración propia del juego (golpes, choques, cargas), en el mando de este jugador.\nTambién tiene que estar activada en Opciones > Mando > Vibración del juego: lo está, salvo que la hayas desactivado.\nEl juego no vibra en una repetición ni para un lado que maneja la computadora.",
+      "note": "the settings window (F1)"
+    },
+    "f1/da4d03d0": {
+      "original": "Strength",
+      "text": "Intensidad",
+      "note": "the settings window (F1)"
+    },
+    "f1/2ffcbe05": {
+      "original": "Test",
+      "text": "Probar",
+      "note": "the settings window (F1)"
+    },
+    "f1/992edd7f": {
+      "original": "Half a second of both motors at this strength.",
+      "text": "Medio segundo de los dos motores a esta intensidad.",
+      "note": "the settings window (F1)"
+    },
+    "f1/918a80fc": {
+      "original": "(this controller has none)",
+      "text": "(este mando no tiene)",
+      "note": "the settings window (F1)"
+    },
+    "f1/57a9b141": {
+      "original": "Player %d",
+      "text": "Jugador %d",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/304ff7fb": {
+      "original": "None",
+      "text": "Ninguno",
+      "note": "the settings window (F1)"
+    },
+    "f1/010d9d7b": {
+      "original": "Controller %d (not connected)",
+      "text": "Mando %d (no conectado)",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/a15e8ea1": {
+      "original": "Controller",
+      "text": "Mando",
+      "note": "the settings window (F1)"
+    },
+    "f1/4ac0e87d": {
+      "original": "Reset to defaults",
+      "text": "Restablecer valores",
+      "note": "the settings window (F1)"
+    },
+    "f1/2ed2c08a": {
+      "original": "Sticks, triggers and vibration",
+      "text": "Sticks, gatillos y vibración",
+      "note": "the settings window (F1)"
+    },
+    "f1/310df0f6": {
+      "original": "Tag Team test controllers (testing)",
+      "text": "Mandos de prueba del Tag Team (pruebas)",
+      "note": "the settings window (F1)"
+    },
+    "f1/28cdea3e": {
+      "original": "Fighter 1 (player 1)",
+      "text": "Luchador 1 (jugador 1)",
+      "note": "the settings window (F1)"
+    },
+    "f1/2cfd15f6": {
+      "original": "Fighter 2 (player 2)",
+      "text": "Luchador 2 (jugador 2)",
+      "note": "the settings window (F1)"
+    },
+    "f1/6a34ac5c": {
+      "original": "Fighter 3 (player 1's partner)",
+      "text": "Luchador 3 (compañero del jugador 1)",
+      "note": "the settings window (F1)"
+    },
+    "f1/9e77db58": {
+      "original": "Fighter 4 (player 2's partner)",
+      "text": "Luchador 4 (compañero del jugador 2)",
+      "note": "the settings window (F1)"
+    },
+    "f1/c1e9175a": {
+      "original": "As the game sets it",
+      "text": "Como lo pone el juego",
+      "note": "the settings window (F1)"
+    },
+    "f1/91b40486": {
+      "original": "Controller 1",
+      "text": "Mando 1",
+      "note": "the settings window (F1)"
+    },
+    "f1/90b402f3": {
+      "original": "Controller 2",
+      "text": "Mando 2",
+      "note": "the settings window (F1)"
+    },
+    "f1/8fb40160": {
+      "original": "Controller 3",
+      "text": "Mando 3",
+      "note": "the settings window (F1)"
+    },
+    "f1/96b40c65": {
+      "original": "Controller 4",
+      "text": "Mando 4",
+      "note": "the settings window (F1)"
+    },
+    "f1/3c2510a9": {
+      "original": "CPU",
+      "text": "CPU",
+      "note": "the settings window (F1)"
+    },
+    "f1/453084ae": {
+      "original": "A testing tool: fighters on the same controller move with it, all at once. \"As the game sets it\":",
+      "text": "Una herramienta de pruebas: los luchadores con el mismo mando se mueven con él, todos a la vez. \"Como lo pone el juego\":",
+      "note": "the settings window (F1)"
+    },
+    "f1/60c381b7": {
+      "original": "fighters 1 / 2 as chosen in the menus, 3 / 4 CPU. Takes effect when the next fight starts.",
+      "text": "luchadores 1 / 2 como se eligieron en los menús, 3 / 4 CPU. Se aplica al empezar la próxima pelea.",
+      "note": "the settings window (F1)"
+    },
+    "f1/ec1c58da": {
+      "original": "Choose a binding, then press the new key or button. Esc keeps it, Delete clears it;",
+      "text": "Elige una asignación y después aprieta la tecla o el botón nuevo. Esc la conserva, Supr la borra;",
+      "note": "the settings window (F1)"
+    },
+    "f1/964c8fc3": {
+      "original": "with a controller, press nothing for five seconds to keep it.",
+      "text": "con un mando, no apretes nada durante cinco segundos para conservarla.",
+      "note": "the settings window (F1)"
+    },
+    "f1/0a77a91f": {
+      "original": "Action",
+      "text": "Acción",
+      "note": "the settings window (F1)"
+    },
+    "f1/27d1a714": {
+      "original": "Keyboard",
+      "text": "Teclado",
+      "note": "the settings window (F1)"
+    },
+    "f1/e0a43849": {
+      "original": "Open this window",
+      "text": "Abrir esta ventana",
+      "note": "the settings window (F1)"
+    },
+    "f1/e5947102": {
+      "original": "press a key...",
+      "text": "aprieta una tecla...",
+      "note": "the settings window (F1)"
+    },
+    "f1/dd26a5d5": {
+      "original": "press a button...",
+      "text": "aprieta un botón...",
+      "note": "the settings window (F1)"
+    },
+    "f1/646d9de2": {
+      "original": "Open online chat",
+      "text": "Abrir el chat online",
+      "note": "the settings window (F1)"
+    },
+    "f1/de2ac62d": {
+      "original": "controller only",
+      "text": "solo mando",
+      "note": "the settings window (F1)"
+    },
+    "f1/4b058728": {
+      "original": "Settings",
+      "text": "Ajustes",
+      "note": "the settings window (F1)"
+    },
+    "f1/0c8028b3": {
+      "original": "Lobby%s%s",
+      "text": "Sala%s%s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/952b1518": {
+      "original": "Back to the lobby",
+      "text": "Volver a la sala",
+      "note": "the settings window (F1)"
+    },
+    "f1/aa2b61a9": {
+      "original": "Ends the match for everyone: all go back to the lobby window, where the rules can be changed.",
+      "text": "Termina la partida para todos: todos vuelven a la ventana de la sala, donde se pueden cambiar las reglas.",
+      "note": "the settings window (F1)"
+    },
+    "f1/f26bbc80": {
+      "original": "Close the lobby",
+      "text": "Cerrar la sala",
+      "note": "the settings window (F1)"
+    },
+    "f1/f52d3757": {
+      "original": "Leave the lobby",
+      "text": "Salir de la sala",
+      "note": "the settings window (F1)"
+    },
+    "f1/450e92b9": {
+      "original": "Ends the match and the lobby for everyone.",
+      "text": "Termina la partida y la sala para todos.",
+      "note": "the settings window (F1)"
+    },
+    "f1/e4c86dca": {
+      "original": "Back to the main menu. A player leaving ends the match; a spectator leaving changes nothing for the others.",
+      "text": "Vuelve al menú principal. Si sale un jugador, termina la partida; si sale un espectador, no cambia nada para los demás.",
+      "note": "the settings window (F1)"
+    },
+    "f1/a1fd0b92": {
+      "original": "Spectating %s vs %s",
+      "text": "Mirando %s contra %s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/dafbff42": {
+      "original": "Change view",
+      "text": "Cambiar vista",
+      "note": "the settings window (F1)"
+    },
+    "f1/d16b2d2d": {
+      "original": "Player 1's view, player 2's, or both (split screen). Also V or R1 while watching.",
+      "text": "La vista del jugador 1, la del jugador 2 o las dos (pantalla dividida). También V o R1 mientras miras.",
+      "note": "the settings window (F1)"
+    },
+    "f1/fcb4e5da": {
+      "original": "Stop watching",
+      "text": "Dejar de mirar",
+      "note": "the settings window (F1)"
+    },
+    "f1/ebee7ad2": {
+      "original": "View: %s",
+      "text": "Vista: %s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/5b67c80c": {
+      "original": "Video",
+      "text": "Video",
+      "note": "the settings window (F1)"
+    },
+    "f1/592fdd05": {
+      "original": "Effects",
+      "text": "Efectos",
+      "note": "the settings window (F1)"
+    },
+    "f1/88971439": {
+      "original": "Audio",
+      "text": "Audio",
+      "note": "the settings window (F1)"
+    },
+    "f1/7bf3b2fb": {
+      "original": "UI",
+      "text": "Interfaz",
+      "note": "the settings window (F1)"
+    },
+    "f1/f6f22637": {
+      "original": "Controls",
+      "text": "Controles",
+      "note": "the settings window (F1)"
+    },
+    "f1/3e383049": {
+      "original": "Clashes: Square counts as a direction",
+      "text": "Choques: Cuadrado cuenta como dirección",
+      "note": "the settings window (F1)"
+    },
+    "f1/234481b3": {
+      "original": "In a clash of two beams or two rushes the game counts newly pressed directions:\nturning the stick, or tapping the d-pad. With this on, each press of Square\ncounts as one of them while the clash lasts, as a tap of the d-pad does.\nIt only changes your own pad, so it can be used in online play.",
+      "text": "En un choque de dos rayos o de dos ataques el juego cuenta las direcciones que se aprietan:\ngirando el stick o tocando la cruceta. Con esto activado, cada vez que aprietas Cuadrado\ncuenta como una de ellas mientras dura el choque, igual que un toque de la cruceta.\nSolo cambia tu propio mando, así que se puede usar en el juego online.",
+      "note": "the settings window (F1)"
+    },
+    "f1/8a8be8d3": {
+      "original": "per press",
+      "text": "por toque",
+      "note": "the settings window (F1)"
+    },
+    "f1/2450fa20": {
+      "original": "What one press of Square is worth. The d-pad has four buttons to tap in turn and the\nstick four directions a turn; Square is one button. 1 is a single d-pad tap.\nNever more than one a frame, which is the most the game counts from any pad.",
+      "text": "Cuánto vale cada toque de Cuadrado. La cruceta tiene cuatro botones para tocar por turno y el\nstick cuatro direcciones por vuelta; Cuadrado es un solo botón. 1 es un toque de la cruceta.\nNunca más de uno por cuadro, que es lo máximo que el juego cuenta de cualquier mando.",
+      "note": "the settings window (F1)"
+    },
+    "f1/2bc5074d": {
+      "original": "Cheats",
+      "text": "Trucos",
+      "note": "the settings window (F1)"
+    },
+    "f1/df71ca29": {
+      "original": "Misc",
+      "text": "Varios",
+      "note": "the settings window (F1)"
+    },
+    "f1/bc3b88aa": {
+      "original": "Online",
+      "text": "Online",
+      "note": "the settings window (F1)"
+    },
+    "f1/5d4e86f0": {
+      "original": "Mods",
+      "text": "Mods",
+      "note": "the settings window (F1)"
+    },
+    "f1/24254d91": {
+      "original": "Tech",
+      "text": "Técnica",
+      "note": "the settings window (F1)"
+    },
+    "f1/b88a0f2f": {
+      "original": "D-pad: move   Cross / A: choose   Circle / B: back   L1 / R1: tab",
+      "text": "Cruceta: mover   Cruz / A: elegir   Círculo / B: volver   L1 / R1: pestaña",
+      "note": "the settings window (F1)"
+    },
+    "f1/de5d71f1": {
+      "original": "both (split screen)",
+      "text": "los dos (pantalla dividida)",
+      "note": "the settings window (F1)"
+    },
+    "f1/c94e3083": {
+      "original": "player 1",
+      "text": "jugador 1",
+      "note": "the settings window (F1)"
+    },
+    "f1/ca4e3216": {
+      "original": "player 2",
+      "text": "jugador 2",
+      "note": "the settings window (F1)"
+    },
+    "f1/c481802c": {
+      "original": "Script mods: Lua scripts in the folder \"%s\" next to the game, one folder per mod with a mod.lua in it. They can draw over the picture and change how the fight camera is shown; they cannot change a fight, so they can be used online. See docs/port/mods.md.",
+      "text": "Mods de scripts: scripts Lua en la carpeta \"%s\" junto al juego, una carpeta por mod con un mod.lua adentro. Pueden dibujar sobre la imagen y cambiar cómo se muestra la cámara de la pelea; no pueden cambiar una pelea, así que se pueden usar online. Ver docs/port/mods.md.",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/844058ab": {
+      "original": "Reload the scripts",
+      "text": "Volver a cargar los scripts",
+      "note": "the settings window (F1)"
+    },
+    "f1/bcfff32f": {
+      "original": "Loads every mod again from its folder (after adding one, or after changing a script).",
+      "text": "Vuelve a cargar cada mod desde su carpeta (después de agregar uno o de cambiar un script).",
+      "note": "the settings window (F1)"
+    },
+    "f1/c84d71d7": {
+      "original": "No mods found.",
+      "text": "No se encontraron mods.",
+      "note": "the settings window (F1)"
+    },
+    "f1/60e47df0": {
+      "original": "On",
+      "text": "Activado",
+      "note": "the settings window (F1)"
+    },
+    "f1/c06d9e70": {
+      "original": "Stopped: %s",
+      "text": "Detenido: %s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/a5f5fd98": {
+      "original": "by %s",
+      "text": "de %s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/e24bbaba": {
+      "original": "Folder: %s/%s   Uses:%s%s%s",
+      "text": "Carpeta: %s/%s   Usa:%s%s%s",
+      "note": "the settings window (F1); keep the %d / %s parts, in this order (and %% for a % sign)"
+    },
+    "f1/c29fa477": {
+      "original": "Defaults",
+      "text": "Valores por defecto",
+      "note": "the settings window (F1)"
+    },
+    "f1/b663d53b": {
+      "original": "Cross",
+      "text": "Cruz",
+      "note": "the settings window (F1)"
+    },
+    "f1/812746a9": {
+      "original": "Circle",
+      "text": "Círculo",
+      "note": "the settings window (F1)"
+    },
+    "f1/fac98c66": {
+      "original": "Square",
+      "text": "Cuadrado",
+      "note": "the settings window (F1)"
+    },
+    "f1/e58886a5": {
+      "original": "Triangle",
+      "text": "Triángulo",
+      "note": "the settings window (F1)"
+    },
+    "f1/0d94a63f": {
+      "original": "START",
+      "text": "START",
+      "note": "the settings window (F1)"
+    },
+    "f1/b4293aad": {
+      "original": "SELECT",
+      "text": "SELECT",
+      "note": "the settings window (F1)"
+    },
+    "f1/fda2d8bd": {
+      "original": "Left stick up",
+      "text": "Stick izquierdo arriba",
+      "note": "the settings window (F1)"
+    },
+    "f1/8c4b74fc": {
+      "original": "Left stick down",
+      "text": "Stick izquierdo abajo",
+      "note": "the settings window (F1)"
+    },
+    "f1/ad3ad0f1": {
+      "original": "Left stick left",
+      "text": "Stick izquierdo izquierda",
+      "note": "the settings window (F1)"
+    },
+    "f1/c9e66592": {
+      "original": "Left stick right",
+      "text": "Stick izquierdo derecha",
+      "note": "the settings window (F1)"
+    },
+    "f1/a0df3d2e": {
+      "original": "Right stick up",
+      "text": "Stick derecho arriba",
+      "note": "the settings window (F1)"
+    },
+    "f1/b6c0dc17": {
+      "original": "Right stick down",
+      "text": "Stick derecho abajo",
+      "note": "the settings window (F1)"
+    },
+    "f1/b5056682": {
+      "original": "Right stick left",
+      "text": "Stick derecho izquierda",
+      "note": "the settings window (F1)"
+    },
+    "f1/54408bef": {
+      "original": "Right stick right",
+      "text": "Stick derecho derecha",
+      "note": "the settings window (F1)"
     }
   }
 }
