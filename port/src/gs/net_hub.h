@@ -1,8 +1,8 @@
 /* (part R3) The client of the matchmaker's Hub (the Worker's /v1/hub, tools/relay/PROTOCOL.md section 10): net_hub.c.
  *
  * One WebSocket to the Hub, on a thread of its own (the meeting point's WebSocket of gs/net_relay4.c, its own
- * connection): hello with the player's token and caps ["mm"] (presence: the connection stays open while the online menu
- * is up), "ping" after 60 s without any message (as PROTOCOL.md 1 / 10 ask), welcome, search / cancel, queued, suggest,
+ * connection): hello with the player's token and caps ["mm","qc"] (presence: the connection stays open while the online
+ * menu is up; "qc", part buscando102: the Hub may tell how many are searching, queueCounts / searchFill), "ping" after 60 s without any message (as PROTOCOL.md 1 / 10 ask), welcome, search / cancel, queued, suggest,
  * found, accept / decline, foundStatus, requeued, dropped, matched (the room's url + its one-use pass) and the Hub's
  * errors. A lost connection is tried again with an exponential wait (1, 2, 4 ... 30 s, a little random added) and a cap
  * (PORT_HUB_TRIES attempts in a row without a connection that was welcomed and lasted 60 s, PORT_HUB_CONNECTS
@@ -103,6 +103,11 @@ typedef struct { /* (no pointers: the game's code reads it) */
        fire) and the table of Ranked > Rules (cfg.winStreak: wsOn -1 not said, 0 off, 1 on; wsN steps "from" -> multiplier) */
     int streak, streakMult;
     int wsOn, wsN, wsFrom[20], wsMult[20];
+    /* (part buscando102) how many are searching (the Hub's queueCounts / searchFill, PROTOCOL.md 10 "Cuántos buscan"; hello
+       caps "qc"): qc = this connection's welcome said they will come (0: an older Hub: nothing of this is shown); qRanked /
+       qQuick = the players searching in this copy's queues, for the online menu (-1 = not said yet); fill = the search
+       page's boxes taken (1..3: this player's own and who could play with him; 0 = not said yet). Presentation only. */
+    int qc, qRanked, qQuick, fill;
 } PortHubView;
 
 /* Connects to the Hub (and stays connected, trying again as above, until Port_Hub_Disconnect). `origin` = the meeting

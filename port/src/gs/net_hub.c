@@ -184,6 +184,7 @@ static void search_clear(void) {
     H.hasSince = 0;
     H.key[0] = '\0';
     H.v.acceptLeftMs = H.v.accepted = H.v.of = H.v.iAccepted = 0;
+    H.v.fill = 0; /* (part buscando102: the Hub says it again for the next search, or after a requeue) */
     memset(H.v.teamNick, 0, sizeof(H.v.teamNick));
     memset(H.v.teamLetter, 0, sizeof(H.v.teamLetter));
 }
@@ -609,7 +610,7 @@ static void on_message(const char *s, int n) {
     }
     if (strcmp(type, "wait") != 0 && strcmp(type, "welcome") != 0 && strcmp(type, "queued") != 0 && strcmp(type, "suggest") != 0 &&
         strcmp(type, "found") != 0 && strcmp(type, "foundStatus") != 0 && strcmp(type, "requeued") != 0 && strcmp(type, "dropped") != 0 &&
-        strcmp(type, "matched") != 0 && strcmp(type, "error") != 0) {
+        strcmp(type, "matched") != 0 && strcmp(type, "error") != 0 && strcmp(type, "queueCounts") != 0 && strcmp(type, "searchFill") != 0) {
         /* not this client's: a later part's hook (outside the lock: it may call the API), else an OTHER event */
         h_lock();
         hook = H.hook;
@@ -659,6 +660,8 @@ static void on_message(const char *s, int n) {
         if (Json_Int(&d, Json_Get(&d, me, "cooldownUntil"), &cd) && Json_Int(&d, Json_Get(&d, 0, "serverTime"), &st) && cd > st) {
             H.v.cooldownS = (int)((cd - st + 999) / 1000);
         }
+        H.v.qc = Json_Bool(&d, Json_Get(&d, 0, "qc"), 0); /* (part buscando102) an older Hub leaves it out: nothing is shown */
+        H.v.qRanked = H.v.qQuick = -1;
         H.v.rankedOn = Json_Bool(&d, Json_Get(&d, rk, "enabled"), 0);
         H.v.rankedWhy[0] = '\0';
         Json_String(&d, Json_Get(&d, rk, "why"), H.v.rankedWhy, sizeof(H.v.rankedWhy));
@@ -834,6 +837,17 @@ static void on_message(const char *s, int n) {
             e->maxFights = H.v.maxFights;
             fprintf(stderr, "bt3: hub: <- matched: %s, slot %d, team %d, room %.18s..., fights cap %d%s, rules %d bytes\n", mode_name(H.v.mode), slot, team,
                     H.v.url, H.v.maxFights, H.v.maxFights == 0 ? " (none: quick)" : "", (int)strlen(H.v.rules));
+        }
+    } else if (strcmp(type, "queueCounts") == 0) { /* (part buscando102) how many search, for the online menu (presentation) */
+        if (H.v.qc) {
+            H.v.qRanked = int_of(&d, Json_Get(&d, 0, "ranked"), -1, 0, 1000000);
+            H.v.qQuick = int_of(&d, Json_Get(&d, 0, "quick"), -1, 0, 1000000);
+            fprintf(stderr, "bt3: hub: <- queueCounts: ranked %d, quick %d\n", H.v.qRanked, H.v.qQuick);
+        }
+    } else if (strcmp(type, "searchFill") == 0) { /* (part buscando102) the search page's boxes (never 4: that is "found") */
+        if (H.v.qc && H.v.state == PORT_HUB_SEARCHING) {
+            H.v.fill = int_of(&d, Json_Get(&d, 0, "n"), 0, 1, 3);
+            fprintf(stderr, "bt3: hub: <- searchFill: %d of 4\n", H.v.fill);
         }
     } else { /* error */
         int fat = Json_Get(&d, 0, "fatal");
@@ -1059,13 +1073,14 @@ static int SDLCALL hub_thread(void *arg) {
             Port_PcId(pcid);
             Port_PcHashField(pch, sizeof(pch));
             Port_GameBuildField(bfield, sizeof(bfield));
-            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\"%s,\"caps\":[\"mm\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s}}", tok,
+            SDL_snprintf(hello, sizeof(hello), "{\"t\":\"hello\",\"p\":1,\"token\":\"%s\",\"pc\":\"%s\"%s,\"caps\":[\"mm\",\"qc\"],\"game\":{\"version\":\"%s\",\"fp\":\"%016" SDL_PRIx64 "\"%s}}", tok,
                          pcid, pch, version, (Uint64)fp, bfield);
         }
         Port_Login_Wipe(tok, sizeof(tok));
         connects++;
         h_lock();
         H.welcomed = 0;
+        H.v.qc = 0; /* (part buscando102) until this connection's welcome says so again (no number left from the last one) */
         H.v.state = PORT_HUB_CONNECTING;
         H.v.attempt = tries + 1;
         H.v.retryInMs = 0;
@@ -1140,6 +1155,7 @@ static int SDLCALL hub_thread(void *arg) {
             e->retryInMs = delay;
         }
         H.v.state = PORT_HUB_RETRY;
+        H.v.qc = 0; /* (part buscando102) */
         H.v.attempt = tries;
         H.v.retryInMs = delay;
         h_unlock();

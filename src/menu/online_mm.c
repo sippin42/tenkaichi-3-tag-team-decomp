@@ -14,6 +14,9 @@
  *  - Searching (a full page, as the mock's): the mode, the time waited (the Hub's, kept when the search goes back to the
  *    queue), the choices, ranked's window of points now (the Hub's "queued" at each step: "the search widened"), the
  *    owner's 5-minute notice (the Hub's "suggest": quick match is suggested, the search goes on), Circle cancels.
+ *    (part buscando102) Four boxes that fill as players who could play with this one are searching (the Hub's searchFill;
+ *    no names, ranks or teams; never four: that is "Match found"), and on the first page "<n> searching" beside Quick
+ *    Match and Ranked (queueCounts). Both only with a Hub that says it (welcome.qc): with an older one, nothing.
  *  - Match found: the two teams (nicks, rank letters in ranked), the 10 s clock, how many accepted (the Hub only says how
  *    many, not who) and whether this player did; Cross or START accepts, Circle declines (START / Circle as the
  *    invitations' notice, the owner's decision 16; Cross as every page's "enter"). Someone else did not accept: back to
@@ -300,6 +303,43 @@ static void OmMm_WaitAnim(f32 y) { /* the mock's waiting animation: the Versus M
     Om_TexA(sOmCursor, 2, Ps_X(200.0f), y + 10.0f, Ps_X(312.0f), y + 30.0f, 0, row * 16, 64, row * 16 + 16, 0x80);
     Om_Bug(150.0f + (f32)((sOmFrames * 2) % 220), y, 186.0f + (f32)((sOmFrames * 2) % 220), y + 36.0f);
 }
+/* (part buscando102; the owner: "a medida que vaya encontrando jugadores para la sala que se vayan mostrando sin mostrar
+   nombres ni rangos") Four boxes, the Found page's pills: this player's own (two for a group) taken from the start, then one
+   more for each player searching who could play with him (the Hub's searchFill: same queue, version, points window,
+   connection, histories, New mechanics), emptied when that player leaves. Never four here: the fourth is "Match found".
+   Only with a Hub that says it (welcome.qc); an older one: no boxes (and no false zeros). A box that was just taken
+   grows in for a moment. Presentation only (host memory). */
+static s32 sMmFillShown PORT_HOST, sMmFillPopT PORT_HOST;
+static void OmMm_DrawFill(const PortHubView *v, const PortHubParty *p, f32 y) {
+    s32 own = v->group || p->members == 2 ? 2 : 1, n = v->fill > 0 ? v->fill : own, k;
+    f32 w = 40.0f, gap = 10.0f, half = 10.0f, x0, lw;
+    char t[48], u[12];
+    if (!v->qc || v->state != PORT_HUB_SEARCHING) {
+        sMmFillShown = 0;
+        return;
+    }
+    n = n < own ? own : n > 3 ? 3 : n;
+    if (n > sMmFillShown && sMmFillShown > 0) {
+        sMmFillPopT = 18;
+        Port_OnlineProfile_TestSay("mm: the search's boxes, now", n);
+    }
+    sMmFillShown = n;
+    Ps_Copy(t, "Players:", 48);
+    Ps_Cat(t, " ", 48);
+    Om_Num(u, n, 1, 0);
+    Ps_Cat(t, u, 48);
+    Ps_Cat(t, " / 4", 48);
+    /* one row, centred: the boxes, then "Players: n / 4" (one line: the page's notice keeps its place under it) */
+    lw = Ps_TextWidth(t, 0.5f);
+    lw = lw > 110.0f ? 110.0f : lw;
+    x0 = 256.0f - (4.0f * w + 3.0f * gap + 12.0f + lw) * 0.5f;
+    for (k = 0; k < 4; k++) {
+        f32 a = x0 + (f32)k * (w + gap), g = k == n - 1 && sMmFillPopT > 0 ? 1.0f + 0.03f * (f32)sMmFillPopT : 1.0f;
+        f32 m = a + w * 0.5f;
+        Om_Pill(m - w * 0.5f * g, m + w * 0.5f * g, y, half * g, k < n, k < n ? 0x80 : 0x60);
+    }
+    Ps_Text(x0 + 4.0f * w + 3.0f * gap + 12.0f, Ps_TextTop(y, 0.5f), t, 0.5f, 110.0f, 3);
+}
 static void OmMm_DrawSearch(const PortHubView *v, const PortHubParty *p) {
     char t[240], u[48];
     s32 ranked = sMmMode == PORT_HUB_MODE_RANKED;
@@ -355,12 +395,16 @@ static void OmMm_DrawSearch(const PortHubView *v, const PortHubParty *p) {
     }
     Ps_Align(0);
     OmMm_WaitAnim(240.0f);
-    if (sMmSuggest && ranked) { /* (the owner, part 239: at 5 minutes quick match is SUGGESTED, only a notice) */
-        Ps_Copy(t, "Few players are searching ranked right now: Quick Match may find a match sooner. This search goes on.", 240);
-        Om_FsBox(t, 72.0f, 284.0f, 440.0f, 0.5f, 13.0f, 0);
-    } else if (sMmNote[0] != 0) {
-        Ps_CopyRaw(t, sMmNote, 240);
-        Om_FsBox(t, 72.0f, 284.0f, 440.0f, 0.5f, 13.0f, sMmNoteStyle == 4);
+    {   /* (part buscando102) the four boxes under the animation; the page's line then goes a little lower */
+        f32 ny = v->qc && v->state == PORT_HUB_SEARCHING ? 298.0f : 284.0f;
+        OmMm_DrawFill(v, p, 283.0f);
+        if (sMmSuggest && ranked) { /* (the owner, part 239: at 5 minutes quick match is SUGGESTED, only a notice) */
+            Ps_Copy(t, "Few players are searching ranked right now: Quick Match may find a match sooner. This search goes on.", 240);
+            Om_FsBox(t, 72.0f, ny, 440.0f, 0.5f, 13.0f, 0);
+        } else if (sMmNote[0] != 0) {
+            Ps_CopyRaw(t, sMmNote, 240);
+            Om_FsBox(t, 72.0f, ny, 440.0f, 0.5f, 13.0f, sMmNoteStyle == 4);
+        }
     }
 }
 
@@ -731,6 +775,9 @@ static void OmMm_Before(const PortHubView *v) {
     }
     if (sMmWidenT > 0) {
         sMmWidenT--;
+    }
+    if (sMmFillPopT > 0) { /* (part buscando102) */
+        sMmFillPopT--;
     }
     if (sMmRoomSt == 3 && Port_NetSessionsEnded() != sMmSessEnded) {
         s32 leave = Port_NetMenuLastLeave();

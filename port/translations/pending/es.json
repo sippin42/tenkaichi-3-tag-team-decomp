@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 7,
   "translation_version": 1,
-  "labels_count": 1084,
+  "labels_count": 1086,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -67,6 +67,11 @@
       "original": "Quick Match",
       "text": "Partida rápida",
       "note": "main list of the online menu"
+    },
+    "tbo/234637d7": {
+      "original": "Searching:",
+      "text": "Buscando:",
+      "note": "in Om_DrawQueueCount (the first page, beside Quick Match and Ranked: 'Searching: 3', how many players search now)"
     },
     "tbo/a8c8cb73": {
       "original": "Lobby",
@@ -1092,6 +1097,11 @@
       "original": "Searching: Quick Match 2 vs 2",
       "text": "Buscando: Partida rápida 2 vs 2",
       "note": "in OmMm_DrawSearch"
+    },
+    "tbo/b73ce969": {
+      "original": "Players:",
+      "text": "Jugadores:",
+      "note": "in OmMm_DrawFill (the search page: under its four boxes, 'Players: 2 / 4')"
     },
     "tbo/b3534d9a": {
       "original": "Time:",
