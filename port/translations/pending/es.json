@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 9,
+  "labels_version": 11,
   "translation_version": 1,
-  "labels_count": 1515,
+  "labels_count": 1839,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -7562,6 +7562,1626 @@
       "original": "Right stick right",
       "text": "Stick derecho derecha",
       "note": "the settings window (F1)"
+    },
+    "tbo/bc7eac73": {
+      "original": "Ranked Match",
+      "text": "Partida clasificatoria",
+      "note": "main list of the online menu"
+    },
+    "tbo/77569cd2": {
+      "original": "Tournament",
+      "text": "Torneo",
+      "note": "main list of the online menu"
+    },
+    "tbo/d29d8613": {
+      "original": "Replays",
+      "text": "Repeticiones",
+      "note": "main list of the online menu"
+    },
+    "tbo/c3359fcc": {
+      "original": "Leaderboard",
+      "text": "Clasificación",
+      "note": "main list of the online menu"
+    },
+    "tbo/6ae97ea0": {
+      "original": "Fight whoever is searching right now! No time limit, and you can train while you wait.",
+      "text": "¡Pelea contra quien esté buscando ahora mismo! Sin límite de tiempo, y puedes entrenar mientras esperas.",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/db875bd2": {
+      "original": "Fights that move your rank, season by season. That one is coming soon!",
+      "text": "Peleas que mueven tu rango, temporada a temporada. ¡Eso llega pronto!",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/a74ebfd6": {
+      "original": "A lobby for your friends: up to eight, your rules, rematches, spectators and tournaments!",
+      "text": "Una sala para tus amigos: hasta ocho, tus reglas, revanchas, espectadores y torneos.",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/2466fcbd": {
+      "original": "Got a lobby's code? Type it in to join, to play or to watch! By Address joins by the owner's address.",
+      "text": "¿Tienes el código de una sala? Escríbelo para entrar, a jugar o a mirar. Por dirección entra con la dirección del dueño.",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/eefeab33": {
+      "original": "Your rivals, who is online, and invites. That one is coming soon!",
+      "text": "Tus rivales, quién está conectado y las invitaciones. ¡Eso llega pronto!",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/cb5f42f2": {
+      "original": "The Tenkaichi Budokai itself: brackets of 4 to 16 players. That one is coming soon!",
+      "text": "El propio Tenkaichi Budokai: cuadros de 4 a 16 jugadores. ¡Eso llega pronto!",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/517e7f66": {
+      "original": "Your last matches, saved to watch again. That one is coming soon!",
+      "text": "Tus últimas partidas, guardadas para verlas de nuevo. ¡Eso llega pronto!",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/cbebde6d": {
+      "original": "The strongest in the world, among your friends, and with each fighter. Coming soon!",
+      "text": "Los más fuertes del mundo, entre tus amigos y con cada luchador. ¡Pronto!",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/49ddf972": {
+      "original": "The name your rivals see.",
+      "text": "El nombre que ven tus rivales.",
+      "note": "talk box at the foot of the screen (two lines at most), for the main list's entries"
+    },
+    "tbo/54a83616": {
+      "original": "AUTO",
+      "text": "AUTO",
+      "note": "a table of the online menu"
+    },
+    "tbo/a149ec78": {
+      "original": "NORTH AMERICA",
+      "text": "AMÉRICA DEL NORTE",
+      "note": "a table of the online menu"
+    },
+    "tbo/78d3d69e": {
+      "original": "SOUTH AMERICA",
+      "text": "AMÉRICA DEL SUR",
+      "note": "a table of the online menu"
+    },
+    "tbo/a73d1a47": {
+      "original": "EUROPE",
+      "text": "EUROPA",
+      "note": "a table of the online menu"
+    },
+    "tbo/0da7d595": {
+      "original": "MIDDLE EAST",
+      "text": "ORIENTE MEDIO",
+      "note": "a table of the online menu"
+    },
+    "tbo/ddd717e7": {
+      "original": "AFRICA",
+      "text": "ÁFRICA",
+      "note": "a table of the online menu"
+    },
+    "tbo/cc172277": {
+      "original": "ASIA",
+      "text": "ASIA",
+      "note": "a table of the online menu"
+    },
+    "tbo/9d53ebcb": {
+      "original": "OCEANIA",
+      "text": "OCEANÍA",
+      "note": "a table of the online menu"
+    },
+    "tbo/87e9c000": {
+      "original": "ANYWHERE",
+      "text": "CUALQUIERA",
+      "note": "a table of the online menu"
+    },
+    "tbo/b07e4cee": {
+      "original": "60 SECONDS",
+      "text": "60 SEGUNDOS",
+      "note": "a time limit's name"
+    },
+    "tbo/89d908d9": {
+      "original": "90 SECONDS",
+      "text": "90 SEGUNDOS",
+      "note": "a time limit's name"
+    },
+    "tbo/e6ea1d01": {
+      "original": "180 SECONDS",
+      "text": "180 SEGUNDOS",
+      "note": "a time limit's name"
+    },
+    "tbo/34828410": {
+      "original": "240 SECONDS",
+      "text": "240 SEGUNDOS",
+      "note": "a time limit's name"
+    },
+    "tbo/fe568f7d": {
+      "original": "NO LIMIT",
+      "text": "SIN LÍMITE",
+      "note": "a time limit's name"
+    },
+    "tbo/76961704": {
+      "original": "AUTOMATIC",
+      "text": "AUTOMÁTICO",
+      "note": "in Tb_DelayText"
+    },
+    "tbo/b93dfe41": {
+      "original": "%d FRAME",
+      "text": "%d CUADRO",
+      "note": "in Tb_DelayText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/ae96f656": {
+      "original": "%d FRAMES",
+      "text": "%d CUADROS",
+      "note": "in Tb_DelayText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/7965b55e": {
+      "original": "CHECKING YOUR GAME DATA AGAINST THE DISC... TRY AGAIN IN A MOMENT",
+      "text": "COMPROBANDO TUS DATOS CON LOS DEL DISCO... PRUEBA DE NUEVO EN UN MOMENTO",
+      "note": "in Tb_Vanilla"
+    },
+    "tbo/6a4bf6dc": {
+      "original": "THE NETWORK COULD NOT BE OPENED ON THIS PC",
+      "text": "NO SE PUDO ABRIR LA RED EN ESTA PC",
+      "note": "in Tb_BeginSearch"
+    },
+    "tbo/cdeade39": {
+      "original": "THE PORT AFTER THE COLON IS A NUMBER FROM 1 TO 65535",
+      "text": "EL PUERTO DESPUÉS DE LOS DOS PUNTOS ES UN NÚMERO DE 1 A 65535",
+      "note": "in Tb_AddrSplit"
+    },
+    "tbo/2bd101fd": {
+      "original": "TYPE THE OWNER'S ADDRESS FIRST, AS 192.168.1.20 OR 192.168.1.20:7000",
+      "text": "PRIMERO ESCRIBE LA DIRECCIÓN DEL DUEÑO, COMO 192.168.1.20 O 192.168.1.20:7000",
+      "note": "in Tb_AddrSplit"
+    },
+    "tbo/f311a921": {
+      "original": "THE CONNECTION WAS REFUSED",
+      "text": "LA CONEXIÓN FUE RECHAZADA",
+      "note": "in Tb_SearchNews"
+    },
+    "tbo/4841c46e": {
+      "original": "THE TWO GAMES COULD NOT REACH EACH OTHER, EVEN THROUGH THE RELAY",
+      "text": "LOS DOS JUEGOS NO PUDIERON CONECTARSE, NI SIQUIERA A TRAVÉS DEL RELÉ",
+      "note": "in Tb_SearchNews"
+    },
+    "tbo/e80cb980": {
+      "original": "THE OTHER GAME IS ANOTHER VERSION: BOTH NEED THE SAME RELEASE",
+      "text": "EL OTRO JUEGO ES DE OTRA VERSIÓN: LOS DOS NECESITAN LA MISMA",
+      "note": "in Tb_SearchNews"
+    },
+    "tbo/1e96be10": {
+      "original": "THE SEARCH COULD NOT BE STARTED",
+      "text": "NO SE PUDO EMPEZAR LA BÚSQUEDA",
+      "note": "in Tb_SearchNews"
+    },
+    "tbo/1e01c3db": {
+      "original": "Train While Waiting",
+      "text": "Entrenar mientras esperas",
+      "note": "in Tb_WaitUpdate"
+    },
+    "tbo/a1de2fdd": {
+      "original": "Change",
+      "text": "Cambiar",
+      "note": "in Tb_SparUpdate"
+    },
+    "tbo/cc33bb3f": {
+      "original": "Start Training",
+      "text": "Empezar a entrenar",
+      "note": "in Tb_SparUpdate"
+    },
+    "tbo/dce2da08": {
+      "original": "Next",
+      "text": "Siguiente",
+      "note": "in Tb_SparUpdate"
+    },
+    "tbo/36e2ae69": {
+      "original": "NOT OPEN YET: IT NEEDS MORE FROM THE MATCHMAKING SERVICE",
+      "text": "TODAVÍA NO ESTÁ ABIERTO: NECESITA MÁS DEL SERVICIO DE EMPAREJAMIENTO",
+      "note": "in Tb_HubUpdate"
+    },
+    "tbo/fdc830a1": {
+      "original": "Open Lobby",
+      "text": "Abrir sala",
+      "note": "in Tb_CreateUpdate"
+    },
+    "tbo/e18cfbf4": {
+      "original": "Host by Address",
+      "text": "Crear por dirección",
+      "note": "in Tb_CreateUpdate"
+    },
+    "tbo/f8718eca": {
+      "original": "DELETE",
+      "text": "BORRAR",
+      "note": "a table of the online menu"
+    },
+    "tbo/75b29508": {
+      "original": "PASTE",
+      "text": "PEGAR",
+      "note": "a table of the online menu"
+    },
+    "tbo/74b902f9": {
+      "original": "JOIN",
+      "text": "ENTRAR",
+      "note": "a table of the online menu"
+    },
+    "tbo/5d38deec": {
+      "original": "BY ADDRESS",
+      "text": "POR DIRECCIÓN",
+      "note": "a table of the online menu"
+    },
+    "tbo/1808f0e5": {
+      "original": "SPACE",
+      "text": "ESPACIO",
+      "note": "a table of the online menu"
+    },
+    "tbo/100e2fb1": {
+      "original": "DONE",
+      "text": "LISTO",
+      "note": "a table of the online menu"
+    },
+    "tbo/7dcdd869": {
+      "original": "A LOBBY'S CODE HAS SIX LETTERS AND NUMBERS",
+      "text": "EL CÓDIGO DE UNA SALA TIENE SEIS LETRAS Y NÚMEROS",
+      "note": "in Tb_JoinTry"
+    },
+    "tbo/475365d4": {
+      "original": "Type Name",
+      "text": "Escribir nombre",
+      "note": "in Tb_ProfileUpdate"
+    },
+    "tbo/3768c90e": {
+      "original": "SAVED: YOUR RIVALS WILL SEE THIS NAME",
+      "text": "GUARDADO: TUS RIVALES VERÁN ESTE NOMBRE",
+      "note": "in Tb_NameUpdate"
+    },
+    "tbo/e5ae5e32": {
+      "original": "SOON",
+      "text": "PRONTO",
+      "note": "in Tb_DrawHubText"
+    },
+    "tbo/7eeffd43": {
+      "original": "PORT %d",
+      "text": "PUERTO %d",
+      "note": "in Tb_CreateValue; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/45bef7d7": {
+      "original": "WITH A CODE",
+      "text": "CON CÓDIGO",
+      "note": "in Tb_CreateValue"
+    },
+    "tbo/7a8872ce": {
+      "original": "A NEW LOBBY",
+      "text": "UNA SALA NUEVA",
+      "note": "in Tb_DrawCreateText"
+    },
+    "tbo/dc8fcdee": {
+      "original": "THE OWNER'S ADDRESS:PORT",
+      "text": "DIRECCIÓN:PUERTO DEL DUEÑO",
+      "note": "in Tb_DrawAddrText"
+    },
+    "tbo/4a7095f9": {
+      "original": "NO :PORT TYPED: PORT 7000",
+      "text": "SIN :PUERTO: PUERTO 7000",
+      "note": "in Tb_DrawAddrText"
+    },
+    "tbo/5af6220d": {
+      "original": "QUICK MATCH",
+      "text": "PARTIDA RÁPIDA",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/b719d0cd": {
+      "original": "TEAMS",
+      "text": "EQUIPOS",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/51f6716c": {
+      "original": "ONE ON ONE",
+      "text": "UNO CONTRA UNO",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/0b09d0de": {
+      "original": "YOUR RIVAL IS FROM",
+      "text": "TU RIVAL ES DE",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/d64caaaa": {
+      "original": "NO ONE THERE:",
+      "text": "NO HAY NADIE AHÍ:",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/090e743f": {
+      "original": "SEARCHING EVERYWHERE",
+      "text": "BUSCANDO EN TODAS PARTES",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/ec365998": {
+      "original": "PLAYERS IN",
+      "text": "JUGADORES DE",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/b2f9f862": {
+      "original": "FIRST, EVERYONE AFTER %d S",
+      "text": "PRIMERO, TODOS DESPUÉS DE %d S",
+      "note": "in Tb_DrawWaitText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/84f70b39": {
+      "original": "NO ONE NEARBY:",
+      "text": "NADIE CERCA:",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/41dc25de": {
+      "original": "LOOKING FOR A RIVAL",
+      "text": "BUSCANDO UN RIVAL",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/fd48fd82": {
+      "original": "NEAR YOU FIRST",
+      "text": "PRIMERO CERCA DE TI",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/408ede5d": {
+      "original": "THE SERVICE PAIRS YOU",
+      "text": "EL SERVICIO TE EMPAREJA",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/ec23250b": {
+      "original": "WITH THE NEXT RIVAL",
+      "text": "CON EL PRÓXIMO RIVAL",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/862d2306": {
+      "original": "%d IN THIS QUEUE",
+      "text": "%d EN ESTA COLA",
+      "note": "in Tb_DrawWaitText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/63b08453": {
+      "original": "JOINING LOBBY",
+      "text": "ENTRANDO A LA SALA",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/52be91e5": {
+      "original": "LOOKING FOR",
+      "text": "BUSCANDO",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/262c66ca": {
+      "original": "THE LOBBY...",
+      "text": "LA SALA...",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/4f5cca17": {
+      "original": "YOUR RIVAL IS HERE!",
+      "text": "¡LLEGÓ TU RIVAL!",
+      "note": "in Tb_DrawWaitText"
+    },
+    "tbo/83b67a0b": {
+      "original": "SEARCHING...  %d:%02d",
+      "text": "BUSCANDO...  %d:%02d",
+      "note": "in Tb_DrawWaitText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/a29e7724": {
+      "original": "No Quick Match",
+      "text": "Sin partida rápida",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/9267b4cf": {
+      "original": "Quick match needs the original disc's data.",
+      "text": "La partida rápida necesita los datos del disco original.",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/dc9dff88": {
+      "original": "In a lobby with friends, both need the same data.",
+      "text": "En una sala con amigos, los dos necesitan los mismos datos.",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/f91cccc9": {
+      "original": "Changed: ",
+      "text": "Cambiado: ",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/2f7145d1": {
+      "original": "Your game data is not the disc's.",
+      "text": "Tus datos del juego no son los del disco.",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/e722d5da": {
+      "original": "Your game data could not be checked.",
+      "text": "No se pudieron comprobar tus datos del juego.",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/3ee7cb94": {
+      "original": "Take out what you added in gamedata/mods.",
+      "text": "Saca lo que agregaste en gamedata/mods.",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/c09a8369": {
+      "original": "(Fighter mods switch off by themselves online.)",
+      "text": "(Los mods de luchadores se apagan solos online.)",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/074a6822": {
+      "original": "BACK",
+      "text": "VOLVER",
+      "note": "in Tb_DrawBlockText"
+    },
+    "tbo/d56afe67": {
+      "original": "TYPE YOUR NAME",
+      "text": "ESCRIBE TU NOMBRE",
+      "note": "in Tb_DrawName"
+    },
+    "tbo/1abec0a2": {
+      "original": "SPARRING AT THE TOURNAMENT",
+      "text": "ENTRENAMIENTO EN EL TORNEO",
+      "note": "in Tb_DrawSparText"
+    },
+    "tbo/214c1457": {
+      "original": "QUICK MATCH SEARCH",
+      "text": "BÚSQUEDA DE PARTIDA RÁPIDA",
+      "note": "in Tb_DrawSparText"
+    },
+    "tbo/4e52ee24": {
+      "original": "JOINING A LOBBY",
+      "text": "ENTRANDO A UNA SALA",
+      "note": "in Tb_DrawSparText"
+    },
+    "tbo/7b88c127": {
+      "original": "SEARCHING  %d:%02d",
+      "text": "BUSCANDO  %d:%02d",
+      "note": "in Tb_DrawSparText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/171ea85f": {
+      "original": "THE MATCH STARTS THE MOMENT",
+      "text": "LA PARTIDA EMPIEZA EN CUANTO",
+      "note": "in Tb_DrawSparText"
+    },
+    "tbo/0c77e01a": {
+      "original": "YOUR RIVAL ARRIVES",
+      "text": "LLEGUE TU RIVAL",
+      "note": "in Tb_DrawSparText"
+    },
+    "tbo/4b4c02bb": {
+      "original": "PICK YOUR BATTLE",
+      "text": "ELIGE TU BATALLA",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/73e896b1": {
+      "original": "TEAMS (UP TO 5)",
+      "text": "EQUIPOS (HASTA 5)",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/492e789d": {
+      "original": "Region",
+      "text": "Región",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/e1a0bace": {
+      "original": "WAITING RIGHT NOW",
+      "text": "ESPERANDO AHORA",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/4505dcec": {
+      "original": "One on One",
+      "text": "Uno contra uno",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/2f48b54b": {
+      "original": "%d WAITING",
+      "text": "%d ESPERANDO",
+      "note": "in Tb_DrawQuickText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/ba47aa06": {
+      "original": "PLAYERS THERE FIRST, EVERYONE AFTER %d S",
+      "text": "PRIMERO JUGADORES DE AHÍ, TODOS DESPUÉS DE %d S",
+      "note": "in Tb_DrawQuickText; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/e5b25999": {
+      "original": "RIVALS NEAR YOU FIRST, THEN ANYWHERE",
+      "text": "PRIMERO RIVALES CERCA DE TI, DESPUÉS DE CUALQUIER LUGAR",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/f4c4191c": {
+      "original": "THE NEXT RIVAL, WHEREVER: THE FASTEST",
+      "text": "EL PRÓXIMO RIVAL, DE DONDE SEA: LO MÁS RÁPIDO",
+      "note": "in Tb_DrawQuickText"
+    },
+    "tbo/0fe07306": {
+      "original": "Name",
+      "text": "Nombre",
+      "note": "in Tb_DrawProfileText"
+    },
+    "tbo/ddd36d5e": {
+      "original": "PLAYER CARD",
+      "text": "TARJETA DEL JUGADOR",
+      "note": "in Tb_DrawProfileText"
+    },
+    "tbo/07c1d089": {
+      "original": "SINGLE BATTLE",
+      "text": "BATALLA INDIVIDUAL",
+      "note": "a battle type (the lobby's rules)"
+    },
+    "tbo/06f2566e": {
+      "original": "TEAM BATTLE",
+      "text": "BATALLA POR EQUIPOS",
+      "note": "a battle type (the lobby's rules)"
+    },
+    "tbo/1b6191fa": {
+      "original": "DP BATTLE: 10 DP",
+      "text": "BATALLA DP: 10 DP",
+      "note": "a battle type (the lobby's rules)"
+    },
+    "tbo/daefde8f": {
+      "original": "DP BATTLE: 15 DP",
+      "text": "BATALLA DP: 15 DP",
+      "note": "a battle type (the lobby's rules)"
+    },
+    "tbo/6a5503bf": {
+      "original": "DP BATTLE: 20 DP",
+      "text": "BATALLA DP: 20 DP",
+      "note": "a battle type (the lobby's rules)"
+    },
+    "tbo/b6e9b0af": {
+      "original": "Time Limit",
+      "text": "Tiempo límite",
+      "note": "a rule of the lobby"
+    },
+    "tbo/e74e3860": {
+      "original": "Game Speed",
+      "text": "Velocidad del juego",
+      "note": "a rule of the lobby"
+    },
+    "tbo/ed4e24b4": {
+      "original": "Input Delay",
+      "text": "Retraso de entrada",
+      "note": "a rule of the lobby"
+    },
+    "tbo/432d9216": {
+      "original": "Entrants",
+      "text": "Participantes",
+      "note": "in Tb_RuleName"
+    },
+    "tbo/7ad24952": {
+      "original": "The owner went back to the lobby.",
+      "text": "El dueño volvió a la sala.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/31571824": {
+      "original": "The two players could not connect to each other.",
+      "text": "Los dos jugadores no pudieron conectarse entre sí.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/e620c8d1": {
+      "original": "The lobby was closed by its owner.",
+      "text": "El dueño cerró la sala.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/9f977205": {
+      "original": "The lobby's owner removed you from the lobby.",
+      "text": "El dueño de la sala te sacó de la sala.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/acf04ad5": {
+      "original": "The connection to the lobby's owner was lost: the lobby is closed.",
+      "text": "Se perdió la conexión con el dueño de la sala: la sala está cerrada.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/cfe30adb": {
+      "original": "This lobby is full (8 places).",
+      "text": "Esta sala está llena (8 lugares).",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/db43c724": {
+      "original": "The lobby owner's game is a different version: joining needs the same release.",
+      "text": "El juego del dueño de la sala es de otra versión: para entrar hace falta la misma.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/d29ae0f1": {
+      "original": "The game at that address is a different version: joining needs the same release.",
+      "text": "El juego de esa dirección es de otra versión: para entrar hace falta la misma.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/803ae285": {
+      "original": "Someone with another version of the game tried to join.",
+      "text": "Alguien con otra versión del juego intentó entrar.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/5f1d5850": {
+      "original": "The lobby owner's game data are not the same as yours (a modified disc image or mods on one side): you cannot join.",
+      "text": "Los datos del juego del dueño de la sala no son iguales a los tuyos (una imagen de disco modificada o mods en un lado): no puedes entrar.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/d343b038": {
+      "original": "That address is not known.",
+      "text": "Esa dirección no se conoce.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/0ffe55c2": {
+      "original": "No socket could be opened.",
+      "text": "No se pudo abrir ningún socket.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/d3075a80": {
+      "original": "Lobbies need the game's state list (the .mem file beside the program): copy all the files of the release.",
+      "text": "Las salas necesitan la lista de estado del juego (el archivo .mem junto al programa): copia todos los archivos de la versión.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/b14d7b08": {
+      "original": "The tournament was called off.",
+      "text": "El torneo se canceló.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/d4c50b23": {
+      "original": "The match will be played again.",
+      "text": "La partida se va a jugar de nuevo.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/97b5e3f1": {
+      "original": "No winner: the match will be played again.",
+      "text": "Sin ganador: la partida se va a jugar de nuevo.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/79b937db": {
+      "original": "The players' results differ: the match will be played again.",
+      "text": "Los resultados de los jugadores no coinciden: la partida se va a jugar de nuevo.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/4a76e9ef": {
+      "original": "Only one player's result came: the match will be played again.",
+      "text": "Llegó el resultado de un solo jugador: la partida se va a jugar de nuevo.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/e97830bb": {
+      "original": "The two games disagree on this match: the owner chooses the winner.",
+      "text": "Los dos juegos no coinciden en esta partida: el dueño elige al ganador.",
+      "note": "a line of the lobby: what happened, or why it closed (talk box or a window)"
+    },
+    "tbo/6a9b02d5": {
+      "original": "The host's game data are not the same as yours (a modified disc image or mods on one side): you cannot watch this match.",
+      "text": "Los datos del juego del anfitrión no son iguales a los tuyos (una imagen de disco modificada o mods en un lado): no puedes mirar esta partida.",
+      "note": "a table of the online menu"
+    },
+    "tbo/dc75af5c": {
+      "original": "This match already has as many spectators as it can take (6).",
+      "text": "Esta partida ya tiene todos los espectadores que admite (6).",
+      "note": "a table of the online menu"
+    },
+    "tbo/74e44163": {
+      "original": "The host does not let anyone watch its matches.",
+      "text": "El anfitrión no deja que nadie mire sus partidas.",
+      "note": "a table of the online menu"
+    },
+    "tbo/5dda5287": {
+      "original": "This match cannot be watched (it was not started from the online menus).",
+      "text": "Esta partida no se puede mirar (no empezó desde los menús online).",
+      "note": "a table of the online menu"
+    },
+    "tbo/c59d3e7e": {
+      "original": "That is the address of the player who joined, not of the host: spectators connect to the host.",
+      "text": "Esa es la dirección del jugador que entró, no la del anfitrión: los espectadores se conectan al anfitrión.",
+      "note": "a table of the online menu"
+    },
+    "tbo/b272b73f": {
+      "original": "This match is a lobby's: join the lobby (its code, or its owner's address) to watch it.",
+      "text": "Esta partida es de una sala: entra a la sala (con su código o la dirección de su dueño) para mirarla.",
+      "note": "a table of the online menu"
+    },
+    "tbo/c5f78375": {
+      "original": "The host's game is a different version: watching needs the same release as the host's.",
+      "text": "El juego del anfitrión es de otra versión: para mirar hace falta la misma que la del anfitrión.",
+      "note": "a table of the online menu"
+    },
+    "tbo/e62c73bf": {
+      "original": "Your game data and the other player's are not the same (a modified disc image or mods on one side): an online match needs the same on both.",
+      "text": "Tus datos del juego y los del otro jugador no son iguales (una imagen de disco modificada o mods en un lado): una partida online necesita los mismos en los dos.",
+      "note": "a table of the online menu"
+    },
+    "tbo/e584114e": {
+      "original": "Too many have asked to watch that room in the last two minutes; try again soon.",
+      "text": "Demasiados pidieron mirar esa sala en los últimos dos minutos; prueba de nuevo pronto.",
+      "note": "a table of the online menu"
+    },
+    "tbo/9c7b74fe": {
+      "original": "The matchmaking service could not be reached (is the network up?).",
+      "text": "No se pudo llegar al servicio de emparejamiento (¿funciona la red?).",
+      "note": "a table of the online menu"
+    },
+    "tbo/fe0b1da7": {
+      "original": "Too many wrong codes from this address; try again in an hour.",
+      "text": "Demasiados códigos equivocados desde esta dirección; prueba de nuevo en una hora.",
+      "note": "a table of the online menu"
+    },
+    "tbo/8f37733d": {
+      "original": "%s joined the lobby",
+      "text": "%s entró a la sala",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/25054265": {
+      "original": "%s left the lobby",
+      "text": "%s salió de la sala",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/d7f42b6f": {
+      "original": "%s was removed from the lobby",
+      "text": "%s fue sacado de la sala",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/671e120c": {
+      "original": "%s lost the connection to the lobby",
+      "text": "%s perdió la conexión con la sala",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/2b3053af": {
+      "original": "%s won the match",
+      "text": "%s ganó la partida",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/e04c8d85": {
+      "original": "%s won by walkover",
+      "text": "%s ganó por abandono",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/fafe3ace": {
+      "original": "%s is the champion!",
+      "text": "¡%s es el campeón!",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/855bad3c": {
+      "original": "%s lost the connection: the place is held for 90 s",
+      "text": "%s perdió la conexión: su lugar se guarda 90 s",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/30c9ed5d": {
+      "original": "%s is back in the tournament",
+      "text": "%s volvió al torneo",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/7efaf582": {
+      "original": "%s did not come back in time",
+      "text": "%s no volvió a tiempo",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/3af78389": {
+      "original": "%s won the match (the owner's choice)",
+      "text": "%s ganó la partida (lo eligió el dueño)",
+      "note": "a line of the lobby with a player's name in it (%s: the name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/4aeb635c": {
+      "original": "Tournament: %d entrants",
+      "text": "Torneo: %d participantes",
+      "note": "a line of what happened in the lobby (shown in the talk box); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/efd9fed4": {
+      "original": "Match %d: %s vs %s",
+      "text": "Partida %d: %s contra %s",
+      "note": "a line of what happened in the lobby (shown in the talk box); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/ceee99f2": {
+      "original": "TOURNAMENT",
+      "text": "TORNEO",
+      "note": "in Tb_RuleValue"
+    },
+    "tbo/029ff683": {
+      "original": "VERSUS",
+      "text": "VERSUS",
+      "note": "in Tb_RuleValue"
+    },
+    "tbo/0037177e": {
+      "original": "%d PLAYERS",
+      "text": "%d JUGADORES",
+      "note": "in Tb_RuleValue; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/cc8c6c4e": {
+      "original": "%d%% (STANDARD)",
+      "text": "%d%% (ESTÁNDAR)",
+      "note": "in Tb_RuleValue; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/2e1505ea": {
+      "original": "OFF",
+      "text": "NO",
+      "note": "in Tb_RuleValue"
+    },
+    "tbo/18391954": {
+      "original": "UP TO %d FRAMES",
+      "text": "HASTA %d CUADROS",
+      "note": "in Tb_RuleValue; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/a21dc87b": {
+      "original": "Match On",
+      "text": "Partida en curso",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/60eb85f1": {
+      "original": "Start Next Match",
+      "text": "Empezar la siguiente partida",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/8dbf37f0": {
+      "original": "New Tournament",
+      "text": "Nuevo torneo",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/70839d1a": {
+      "original": "Start Tournament",
+      "text": "Empezar el torneo",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/c0dbd10e": {
+      "original": "Start Match",
+      "text": "Empezar la partida",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/f6157c13": {
+      "original": "Bracket",
+      "text": "Cuadro",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/a3681e9d": {
+      "original": "Not Ready",
+      "text": "No listo",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/2279d8cb": {
+      "original": "Chat",
+      "text": "Chat",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/046de1ef": {
+      "original": "Close Lobby",
+      "text": "Cerrar la sala",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/9af3e8d8": {
+      "original": "Leave Lobby",
+      "text": "Salir de la sala",
+      "note": "a button of the lobby's page"
+    },
+    "tbo/04a31c30": {
+      "original": "A MATCH IS ON ALREADY",
+      "text": "YA HAY UNA PARTIDA EN CURSO",
+      "note": "message on the lobby's page"
+    },
+    "tbo/72ad9deb": {
+      "original": "TWO PLAYERS ARE NEEDED: ONE IN 1P, ONE IN 2P",
+      "text": "HACEN FALTA DOS JUGADORES: UNO EN 1P Y OTRO EN 2P",
+      "note": "message on the lobby's page"
+    },
+    "tbo/0f232ca5": {
+      "original": "CHOOSE THE WINNER OF THE DISPUTED MATCH ON THE BRACKET",
+      "text": "ELIGE AL GANADOR DE LA PARTIDA EN DISPUTA EN EL CUADRO",
+      "note": "message on the lobby's page"
+    },
+    "tbo/70b4ea16": {
+      "original": "WAITING FOR A PLAYER WHO LOST THE CONNECTION",
+      "text": "ESPERANDO A UN JUGADOR QUE PERDIÓ LA CONEXIÓN",
+      "note": "message on the lobby's page"
+    },
+    "tbo/8cce4591": {
+      "original": "NO MATCH LEFT TO PLAY",
+      "text": "NO QUEDAN PARTIDAS POR JUGAR",
+      "note": "message on the lobby's page"
+    },
+    "tbo/f0585c99": {
+      "original": "PUT AT LEAST TWO PLAYERS IN THE PLAYER PLACES",
+      "text": "PON AL MENOS DOS JUGADORES EN LOS LUGARES DE JUGADOR",
+      "note": "message on the lobby's page"
+    },
+    "tbo/f28e14cf": {
+      "original": "Send",
+      "text": "Enviar",
+      "note": "in Tb_ChatUpdate"
+    },
+    "tbo/7f2c2a34": {
+      "original": "Move",
+      "text": "Mover",
+      "note": "a choice in a window over the lobby's page"
+    },
+    "tbo/8b4c2738": {
+      "original": "Remove from the Lobby",
+      "text": "Sacar de la sala",
+      "note": "a choice in a window over the lobby's page"
+    },
+    "tbo/9a81788a": {
+      "original": "Move Here",
+      "text": "Mover aquí",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/02998b89": {
+      "original": "Copy Code",
+      "text": "Copiar el código",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/7977315c": {
+      "original": "Copy Address",
+      "text": "Copiar la dirección",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/d8276663": {
+      "original": "THE ENTRANTS CANNOT CHANGE DURING A TOURNAMENT",
+      "text": "LOS PARTICIPANTES NO PUEDEN CAMBIAR DURANTE UN TORNEO",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/cb3ac6f1": {
+      "original": "THE RULES CANNOT CHANGE DURING A MATCH",
+      "text": "LAS REGLAS NO PUEDEN CAMBIAR DURANTE UNA PARTIDA",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/abbe2b2f": {
+      "original": "NOT DURING A MATCH: THE PLACES CHANGE BETWEEN MATCHES",
+      "text": "NO DURANTE UNA PARTIDA: LOS LUGARES CAMBIAN ENTRE PARTIDAS",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/7b251eb4": {
+      "original": "THE LOBBY'S OWNER CHOOSES WHO PLAYS",
+      "text": "EL DUEÑO DE LA SALA ELIGE QUIÉN JUEGA",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/230019b7": {
+      "original": "COPIED: PASTE THE CODE TO THE OTHERS",
+      "text": "COPIADO: PÁSALES EL CÓDIGO A LOS DEMÁS",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/7cec6090": {
+      "original": "COPIED: PASTE THE ADDRESS TO THE OTHERS",
+      "text": "COPIADO: PÁSALES LA DIRECCIÓN A LOS DEMÁS",
+      "note": "in Tb_LobbyUpdate"
+    },
+    "tbo/b2da602e": {
+      "original": "PLAYERS  %d / %d",
+      "text": "JUGADORES  %d / %d",
+      "note": "the lobby's page (its places, code, rules and buttons); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/cd00c329": {
+      "original": "PLAYERS",
+      "text": "JUGADORES",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/a42cb0d8": {
+      "original": "SPECTATORS  %d / %d",
+      "text": "ESPECTADORES  %d / %d",
+      "note": "the lobby's page (its places, code, rules and buttons); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/9d318a74": {
+      "original": "OWNER",
+      "text": "DUEÑO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/956decfc": {
+      "original": "YOU",
+      "text": "TÚ",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/cdda2cd4": {
+      "original": "READY",
+      "text": "LISTO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/0f47254e": {
+      "original": "EMPTY",
+      "text": "VACÍO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/fa3a73c0": {
+      "original": "LOBBY CODE",
+      "text": "CÓDIGO DE LA SALA",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/a02073a4": {
+      "original": "GIVE IT TO THE OTHERS",
+      "text": "PÁSASELO A LOS DEMÁS",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/02d80d84": {
+      "original": "THE OTHERS JOIN WITH IT",
+      "text": "LOS DEMÁS ENTRAN CON ÉL",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/24fff026": {
+      "original": "PORT",
+      "text": "PUERTO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/110f86d1": {
+      "original": "ON YOUR NETWORK",
+      "text": "EN TU RED",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/fd3284f3": {
+      "original": "LOBBY",
+      "text": "SALA",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/c6c714b5": {
+      "original": "JOINED BY ADDRESS",
+      "text": "ENTRASTE POR DIRECCIÓN",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/4ee481ac": {
+      "original": "A MATCH IS ON",
+      "text": "HAY UNA PARTIDA EN CURSO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/b0c74b4f": {
+      "original": "TOURNAMENT ON",
+      "text": "TORNEO EN CURSO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/459ba42c": {
+      "original": "TOURNAMENT OVER",
+      "text": "TORNEO TERMINADO",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/3f846580": {
+      "original": "RULES",
+      "text": "REGLAS",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/61a56231": {
+      "original": "RULES (THE OWNER'S)",
+      "text": "REGLAS (LAS DEL DUEÑO)",
+      "note": "the lobby's page (its places, code, rules and buttons)"
+    },
+    "tbo/9a794a04": {
+      "original": "Opening the Lobby",
+      "text": "Abriendo la sala",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/64b37fd4": {
+      "original": "Joining the Lobby",
+      "text": "Entrando a la sala",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/1dc0e8b3": {
+      "original": "Looking for the lobby's owner...",
+      "text": "Buscando al dueño de la sala...",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/5e4123ab": {
+      "original": "Opening the port...",
+      "text": "Abriendo el puerto...",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/92a4570b": {
+      "original": "Asking the matchmaking service for a code...",
+      "text": "Pidiendo un código al servicio de emparejamiento...",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/c4e534b9": {
+      "original": "No Longer in the Lobby",
+      "text": "Ya no estás en la sala",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/8a42dc66": {
+      "original": "The lobby is closed.",
+      "text": "La sala está cerrada.",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/91247a9b": {
+      "original": "Call Off the Tournament?",
+      "text": "¿Cancelar el torneo?",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/2cdf5bbd": {
+      "original": "Its bracket is lost; the lobby is Versus again.",
+      "text": "Su cuadro se pierde; la sala vuelve a ser Versus.",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/6c46cc0d": {
+      "original": "Close the Lobby?",
+      "text": "¿Cerrar la sala?",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/d080c3d8": {
+      "original": "Leave the Lobby?",
+      "text": "¿Salir de la sala?",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/2e299489": {
+      "original": "Everyone in it goes back to the menus.",
+      "text": "Todos los que están en ella vuelven a los menús.",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/037af163": {
+      "original": "You go back to the online menu.",
+      "text": "Vuelves al menú online.",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/c94c6ec6": {
+      "original": "SAY SOMETHING TO THE LOBBY",
+      "text": "DILE ALGO A LA SALA",
+      "note": "a window over the lobby's page"
+    },
+    "tbo/bb563457": {
+      "original": "Final",
+      "text": "Final",
+      "note": "a round of a tournament, after \"Next: A vs B\" in brackets"
+    },
+    "tbo/3b4ddbc9": {
+      "original": "Semifinal",
+      "text": "Semifinal",
+      "note": "a round of a tournament, after \"Next: A vs B\" in brackets"
+    },
+    "tbo/62b8644d": {
+      "original": "Quarterfinal",
+      "text": "Cuartos de final",
+      "note": "a round of a tournament, after \"Next: A vs B\" in brackets"
+    },
+    "tbo/eb3c210b": {
+      "original": "%d ENTRANTS",
+      "text": "%d PARTICIPANTES",
+      "note": "the tournament's bracket page (its boxes, labels and buttons); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/b6a8bbc3": {
+      "original": "BYE",
+      "text": "PASA DIRECTO",
+      "note": "the tournament's bracket page (its boxes, labels and buttons)"
+    },
+    "tbo/1f91d354": {
+      "original": "DISCONNECTED %d:%02d",
+      "text": "DESCONECTADO %d:%02d",
+      "note": "the tournament's bracket page (its boxes, labels and buttons); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/103c2070": {
+      "original": "LEFT",
+      "text": "SE FUE",
+      "note": "the tournament's bracket page (its boxes, labels and buttons)"
+    },
+    "tbo/439352e6": {
+      "original": "CHAMPION",
+      "text": "CAMPEÓN",
+      "note": "the tournament's bracket page (its boxes, labels and buttons)"
+    },
+    "tbo/be046417": {
+      "original": "FINAL",
+      "text": "FINAL",
+      "note": "the tournament's bracket page (its boxes, labels and buttons)"
+    },
+    "tbo/383141e4": {
+      "original": "THE TWO GAMES DISAGREE ON THIS MATCH: CHOOSE THE WINNER",
+      "text": "LOS DOS JUEGOS NO COINCIDEN EN ESTA PARTIDA: ELIGE AL GANADOR",
+      "note": "the tournament's bracket page (its boxes, labels and buttons)"
+    },
+    "tbo/0ae273d1": {
+      "original": "THE OWNER IS CHOOSING THE WINNER",
+      "text": "EL DUEÑO ESTÁ ELIGIENDO AL GANADOR",
+      "note": "the tournament's bracket page (its boxes, labels and buttons)"
+    },
+    "tbo/35ce081c": {
+      "original": "%s is the champion! Congratulations!",
+      "text": "¡%s es el campeón! ¡Felicidades!",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/5d0fda61": {
+      "original": "The tournament is over.",
+      "text": "El torneo terminó.",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/fb8e2d35": {
+      "original": "New Tournament draws another of the player places.",
+      "text": "Nuevo torneo sortea otro cuadro con los lugares de jugador.",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/72e9d136": {
+      "original": "Waiting for the next match...",
+      "text": "Esperando la siguiente partida...",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/442d8430": {
+      "original": "%s vs %s",
+      "text": "%s contra %s",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/9cc3727e": {
+      "original": "The two games disagree on this match: choose the winner.",
+      "text": "Los dos juegos no coinciden en esta partida: elige al ganador.",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/1b0b672d": {
+      "original": "The owner is choosing the winner.",
+      "text": "El dueño está eligiendo al ganador.",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/af3b98c0": {
+      "original": "Now: %s vs %s",
+      "text": "Ahora: %s contra %s",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/7f4be52b": {
+      "original": "Next: %s vs %s",
+      "text": "Siguiente: %s contra %s",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/879988c9": {
+      "original": "Waiting for %s to come back.",
+      "text": "Esperando a que vuelva %s.",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/976b0c98": {
+      "original": "Start it when both are here!",
+      "text": "¡Empiézala cuando estén los dos!",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/6365e8a1": {
+      "original": "The owner starts it.",
+      "text": "La empieza el dueño.",
+      "note": "talk box on the tournament's bracket page (%s: a player's name; keep it)"
+    },
+    "tbo/855d984e": {
+      "original": "No code: the others type your address and this port on Join by Address. Left / right, L1 / R1 change it.",
+      "text": "Sin código: los demás escriben tu dirección y este puerto en Entrar por dirección. Izquierda / derecha, L1 / R1 lo cambian.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/2180d35d": {
+      "original": "Your lobby gets a code: give it to your friends, they type it on Join. Set the rules on its page!",
+      "text": "Tu sala recibe un código: pásaselo a tus amigos y que lo escriban en Entrar. ¡Pon las reglas en su página!",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/457366cb": {
+      "original": "Enter the lobby's code, or Paste the one they sent you! Then Join: to play, or to watch from the stands.",
+      "text": "Escribe el código de la sala o pega el que te mandaron. Después Entrar: para jugar o para mirar desde las gradas.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/b3934c83": {
+      "original": "Type the lobby owner's address, and :port if it is not 7000. Then Join!",
+      "text": "Escribe la dirección del dueño de la sala, y :puerto si no es 7000. ¡Después Entrar!",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/73f9fb75": {
+      "original": "Here we go! The match is starting!",
+      "text": "¡Allá vamos! ¡Empieza la partida!",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/b648dc56": {
+      "original": "Looking for a worthy challenger... Warm up in Training meanwhile!",
+      "text": "Buscando un rival digno... ¡Mientras tanto, calienta en el entrenamiento!",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/c40519d7": {
+      "original": "Sorry! Quick match is for the game straight off the disc. Modded? Play your friends in a lobby!",
+      "text": "¡Lo siento! La partida rápida es para el juego tal cual sale del disco. ¿Tiene mods? ¡Juega con tus amigos en una sala!",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/dda980c6": {
+      "original": "Warm up at the tournament while we search! Pick yourself and a sparring partner.",
+      "text": "¡Calienta en el torneo mientras buscamos! Elige tu luchador y un compañero de entrenamiento.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/164ea733": {
+      "original": "Auto: rivals near you first. A region: players there first, everyone after 40 s. Anywhere: the fastest.",
+      "text": "Auto: primero rivales cerca de ti. Una región: primero jugadores de ahí, todos después de 40 s. Cualquiera: lo más rápido.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/3d4a10f0": {
+      "original": "Pick a battle and we'll find you a rival! No time limit, and the game runs a little faster.",
+      "text": "¡Elige una batalla y te encontramos un rival! Sin límite de tiempo, y el juego va un poco más rápido.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/9c852db4": {
+      "original": "Pick your letters, then Done! Square deletes, Start finishes.",
+      "text": "Elige tus letras y después Listo. Cuadrado borra, Start termina.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/546717fa": {
+      "original": "Show everyone who you are! This is the name your rivals see.",
+      "text": "¡Muéstrales a todos quién eres! Este es el nombre que ven tus rivales.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/a05d46e9": {
+      "original": "Knocking at the lobby's door...",
+      "text": "Tocando la puerta de la sala...",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/50826afb": {
+      "original": "Opening your lobby! The others join it with your address.",
+      "text": "¡Abriendo tu sala! Los demás entran con tu dirección.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/7fc1879f": {
+      "original": "Opening your lobby! The others join it with its code.",
+      "text": "¡Abriendo tu sala! Los demás entran con su código.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/27f5b2ac": {
+      "original": "You are out of that lobby. OK takes you back to the online menu.",
+      "text": "Ya no estás en esa sala. OK te lleva de vuelta al menú online.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/4d44665c": {
+      "original": "Type a line for everyone in the lobby, then Done! Start sends it too.",
+      "text": "Escribe una línea para todos los de la sala y después Listo. Start también la envía.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/43b56798": {
+      "original": "Welcome to the lobby! Its owner picks who plays and starts the match. Chat while you wait!",
+      "text": "¡Bienvenido a la sala! Su dueño elige quién juega y empieza la partida. ¡Chatea mientras esperas!",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/3b6ac746": {
+      "original": "Tournament: Entrants sets the player places. Move people into them (you too, to play), then Start Tournament!",
+      "text": "Torneo: Participantes fija los lugares de jugador. Mueve a la gente a ellos (a ti también, para jugar) y después Empezar el torneo.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/63451d36": {
+      "original": "Your lobby is open! Give the others its code: they type it on Join. Then put two of you in 1P and 2P.",
+      "text": "¡Tu sala está abierta! Pásales su código a los demás: lo escriben en Entrar. Después pon a dos en 1P y 2P.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/8cd4aa37": {
+      "original": "Your lobby is open! The others join with your address and port (Join by Address). Then 1P and 2P.",
+      "text": "¡Tu sala está abierta! Los demás entran con tu dirección y puerto (Entrar por dirección). Después 1P y 2P.",
+      "note": "talk box at the foot of the screen (two lines at most)"
+    },
+    "tbo/5fc90ef9": {
+      "original": "New Lobby",
+      "text": "Sala nueva",
+      "note": "a table of the online menu"
+    },
+    "tbo/5ae13bda": {
+      "original": "Join by Address",
+      "text": "Entrar por dirección",
+      "note": "a table of the online menu"
+    },
+    "tbo/08fa56bb": {
+      "original": "Searching for a rival...  %d:%02d",
+      "text": "Buscando un rival...  %d:%02d",
+      "note": "sign shown during Train While Waiting's sparring fight; keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/365337af": {
+      "original": "Quick Match: ",
+      "text": "Partida rápida: ",
+      "note": "sign shown during Train While Waiting's sparring fight"
+    },
+    "tbo/319b59df": {
+      "original": "Your partner left the match.",
+      "text": "Tu compañero dejó la partida.",
+      "note": "in PortTbo_PartnerLeftSign"
+    },
+    "tbo/5e73cc77": {
+      "original": "The CPU now fights in his place.",
+      "text": "Ahora la CPU pelea en su lugar.",
+      "note": "in PortTbo_PartnerLeftSign"
+    },
+    "tbo/3fb4bf03": {
+      "original": "PLAYER 1",
+      "text": "JUGADOR 1",
+      "note": "a spectator's view of the match"
+    },
+    "tbo/40b4c096": {
+      "original": "PLAYER 2",
+      "text": "JUGADOR 2",
+      "note": "a spectator's view of the match"
+    },
+    "tbo/9d34c8bd": {
+      "original": "SPLIT SCREEN",
+      "text": "PANTALLA DIVIDIDA",
+      "note": "a spectator's view of the match"
+    },
+    "tbo/6e585da4": {
+      "original": "CATCHING UP WITH THE MATCH... %d%%",
+      "text": "ALCANZANDO LA PARTIDA... %d%%",
+      "note": "the line over a match being watched (spectator); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/9545221c": {
+      "original": "NO LONGER THE PLAYERS' FIGHT (SINCE FRAME %d)",
+      "text": "YA NO ES LA PELEA DE LOS JUGADORES (DESDE EL CUADRO %d)",
+      "note": "the line over a match being watched (spectator); keep the %d / %02d parts, in this order (and %% for a % sign)"
+    },
+    "tbo/8533cbf2": {
+      "original": "VIEW: ",
+      "text": "VISTA: ",
+      "note": "the line over a match being watched (spectator)"
+    },
+    "tbo/87d7e921": {
+      "original": "   R1: CHANGE   START: MENU",
+      "text": "   R1: CAMBIAR   START: MENÚ",
+      "note": "the line over a match being watched (spectator)"
+    },
+    "tbo/ac6faab6": {
+      "original": "Player 2",
+      "text": "Jugador 2",
+      "note": "a spectator's view of the match, in its pause menu (after \"View: \")"
+    },
+    "tbo/dfef065d": {
+      "original": "Split Screen",
+      "text": "Pantalla dividida",
+      "note": "a spectator's view of the match, in its pause menu (after \"View: \")"
+    },
+    "tbo/ab6fa923": {
+      "original": "Player 1",
+      "text": "Jugador 1",
+      "note": "a spectator's view of the match, in its pause menu (after \"View: \")"
+    },
+    "tbo/d6a2e9ba": {
+      "original": "Stop Watching",
+      "text": "Dejar de mirar",
+      "note": "an item of a spectator's own pause menu (the battle's pause menu box)"
+    },
+    "tbo/65fcffe0": {
+      "original": "Close the Lobby",
+      "text": "Cerrar la sala",
+      "note": "an item of a spectator's own pause menu (the battle's pause menu box)"
+    },
+    "tbo/819bf3f7": {
+      "original": "Leave the Lobby",
+      "text": "Salir de la sala",
+      "note": "an item of a spectator's own pause menu (the battle's pause menu box)"
+    },
+    "tbo/a1b39579": {
+      "original": "Players vs COM",
+      "text": "Jugadores contra COM",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/1440feee": {
+      "original": "Players vs Players",
+      "text": "Jugadores contra jugadores",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/472e424f": {
+      "original": "Free-for-all",
+      "text": "Todos contra todos",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/2329c92c": {
+      "original": "Team",
+      "text": "Equipos",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/09d79465": {
+      "original": "Partner mini HUD",
+      "text": "Mini HUD del compañero",
+      "note": "an option of the Tag Team options screen"
+    },
+    "tbo/b5eca605": {
+      "original": "Restore defaults",
+      "text": "Restablecer valores",
+      "note": "an option of the Tag Team options screen"
+    },
+    "tbo/020273f6": {
+      "original": "Tag Team options",
+      "text": "Opciones de Tag Team",
+      "note": "the Tag Team options screen (its title and buttons)"
+    },
+    "tbo/a518f456": {
+      "original": "Tag Team Options",
+      "text": "Opciones de Tag Team",
+      "note": "the Tag Team options screen (its title and buttons)"
+    },
+    "tbo/0ff87f71": {
+      "original": "Restore",
+      "text": "Restablecer",
+      "note": "the Tag Team options screen (its title and buttons)"
+    },
+    "tbo/5a1d9b51": {
+      "original": "Player 0 left",
+      "text": "Se fue el jugador 0",
+      "note": "the notice when a player joins or leaves the Tag Team team select (the first 0 is replaced by the player's number: keep one 0)"
+    },
+    "tbo/a84dbf89": {
+      "original": "Team full",
+      "text": "Equipo completo",
+      "note": "the notice when a player joins or leaves the Tag Team team select"
+    },
+    "tbo/3ef84092": {
+      "original": "Teams full",
+      "text": "Equipos completos",
+      "note": "the notice when a player joins or leaves the Tag Team team select"
+    },
+    "tbo/680fdca0": {
+      "original": "Player 0 joined!",
+      "text": "¡Se unió el jugador 0!",
+      "note": "the notice when a player joins or leaves the Tag Team team select (the first 0 is replaced by the player's number: keep one 0)"
+    },
+    "tbo/35d802ef": {
+      "original": "Press to join",
+      "text": "Aprieta para unirte",
+      "note": "the Tag Team team select: the prompt to join with START"
+    },
+    "tbo/e48bdfb8": {
+      "original": "Team up! Up to 3 vs 3, with friends\nor the computer at your side.",
+      "text": "¡Forma equipo! Hasta 3 contra 3, con amigos\no con la computadora a tu lado.",
+      "note": "the main menu's message window while \"Tag Team\" is chosen (one of four lines shown in turn; \\n = a new line; at most 157 letters)"
+    },
+    "tbo/c3739b9f": {
+      "original": "Your teammate can revive you, and the\ntwo of you can fuse into one fighter!",
+      "text": "Tu compañero puede revivirte, y los\ndos pueden fusionarse en un luchador.",
+      "note": "the main menu's message window while \"Tag Team\" is chosen (one of four lines shown in turn; \\n = a new line; at most 157 letters)"
+    },
+    "tbo/aec2d8a0": {
+      "original": "In Battle Settings, press Square\nto choose the Tag Team rules.",
+      "text": "En Ajustes de batalla, aprieta Cuadrado\npara elegir las reglas de Tag Team.",
+      "note": "the main menu's message window while \"Tag Team\" is chosen (one of four lines shown in turn; \\n = a new line; at most 157 letters)"
+    },
+    "tbo/eff8f8f5": {
+      "original": "Every fighter for themselves:\na free-for-all of four!",
+      "text": "Cada luchador por su cuenta:\n¡todos contra todos entre cuatro!",
+      "note": "the main menu's message window while \"Tag Team\" is chosen (one of four lines shown in turn; \\n = a new line; at most 157 letters)"
+    },
+    "tbo/289c91d2": {
+      "original": "You lead your team against the COM.|Friends join your team: START.",
+      "text": "Diriges tu equipo contra la COM.|Tus amigos se unen a tu equipo: START.",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/40fd3534": {
+      "original": "Players 1 and 2 lead a team each.|Players 3 and 4 join: START.",
+      "text": "Los jugadores 1 y 2 dirigen un equipo cada uno.|Los jugadores 3 y 4 se unen: START.",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/1eca8b31": {
+      "original": "Every player on their own: 2 to 4,|controllers 1 to 4. Last one standing!",
+      "text": "Cada jugador por su cuenta: de 2 a 4,|mandos 1 a 4. ¡Gana el último en pie!",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/4931175c": {
+      "original": "Two COM teams, up to two fighters a side.",
+      "text": "Dos equipos de la COM, hasta dos luchadores por lado.",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/e0241af4": {
+      "original": "Two to four COM, each on its own.|Last one standing!",
+      "text": "De dos a cuatro COM, cada una por su cuenta.|¡Gana la última en pie!",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/50cca8df": {
+      "original": "Two COM teams of three fighters.|Controller 1 picks all six.",
+      "text": "Dos equipos de la COM de tres luchadores.|El mando 1 elige a los seis.",
+      "note": "a mode of the Tag Team menu (a row)"
+    },
+    "tbo/e6a4a617": {
+      "original": "Teams of players, or a free-for-all|of up to four players.",
+      "text": "Equipos de jugadores, o todos contra todos|de hasta cuatro jugadores.",
+      "note": "the Tag Team menu's message window ('|' = a new line in the window)"
+    },
+    "tbo/6fbe2852": {
+      "original": "Watch the COM fight: in two teams,|or each on its own.",
+      "text": "Mira pelear a la COM: en dos equipos,|o cada una por su cuenta.",
+      "note": "the Tag Team menu's message window ('|' = a new line in the window)"
+    },
+    "tbo/0ed74fa6": {
+      "original": "Dodge timing and the other new mechanics|of the Tag Team mod.",
+      "text": "El esquive con timing y las demás mecánicas|nuevas del mod Tag Team.",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/722533c2": {
+      "original": "Revive a knocked-out teammate|(L2 + Down + Circle).",
+      "text": "Revivir a un compañero caído|(L2 + Abajo + Círculo).",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/27828278": {
+      "original": "Two teammates can fuse into one fighter.",
+      "text": "Dos compañeros pueden fusionarse en un luchador.",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/010558c5": {
+      "original": "How long a fusion lasts (also the next|fusion of a fight already going).",
+      "text": "Cuánto dura una fusión (también la próxima|fusión de una pelea ya empezada).",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/89b9686c": {
+      "original": "The fused fighter's stat buffs (also the|next fusion of a fight already going).",
+      "text": "Las mejoras del fusionado (también la|próxima fusión de una pelea ya empezada).",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/07cb6ab5": {
+      "original": "A CPU teammate joins your beam struggles.",
+      "text": "Un compañero de la CPU se suma a tus choques de rayos.",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/0738c9bb": {
+      "original": "The lone fighter of a 1 vs 2 gets armour|and stat buffs.",
+      "text": "El luchador solo de un 1 contra 2 recibe armadura|y mejoras.",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/3b579aac": {
+      "original": "Your teammate's small panel when your|view fills the screen (L1 + Up: hide / show).",
+      "text": "El panel chico de tu compañero cuando tu|vista ocupa la pantalla (L1 + Arriba: ocultar / mostrar).",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/22ad7bca": {
+      "original": "Every option back to its first value.",
+      "text": "Cada opción vuelve a su primer valor.",
+      "note": "the Tag Team options' message window ('|' = a new line in the window)"
+    },
+    "tbo/27a63df3": {
+      "original": "Restored.",
+      "text": "Restablecido.",
+      "note": "in PortTt_DuelMsg"
     }
   }
 }
