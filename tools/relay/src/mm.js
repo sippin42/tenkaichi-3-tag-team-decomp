@@ -244,6 +244,44 @@ export function planRanked(tickets, ctx) {
     return matches;
 }
 
+// ---------- (part buscando102) "who could play with me": the search page's four boxes ----------
+// Could tickets a and b ever be in the same match of `mode`? The filters of the planners that can be decided on a PAIR
+// (a necessary condition, never the 4 of a match): distinct accounts and 4 at most; quick: New mechanics (equal or one of
+// them "any"); both: the connection choice and the incompatible pairs (connOk); ranked: the points of the 2 tickets within
+// twice the window of the one that allows less (the planner's spread rule, the "any" rank = no limit) and, when both are
+// groups (they could only be rivals, as formed teams), their histories (canMatch, bothGroups). A solo's histories need the
+// 4 (who partners whom): not looked at here.
+export function couldMeet(a, b, ctx, mode) {
+    const accs = [...a.accounts, ...b.accounts];
+    if (accs.length > 4 || new Set(accs).size !== accs.length) return false;
+    if (mode === "quick" && !(a.nm === "any" || b.nm === "any" || a.nm === b.nm)) return false;
+    if (!connOk([a, b], ctx).ok) return false;
+    if (mode !== "ranked") return true;
+    const winOf = (t) => (t.rankPref === "any" ? Infinity : windowAt(ctx.cfg.windows, (ctx.now - t.joinedAt) / 1000));
+    const w = Math.min(winOf(a), winOf(b));
+    const pts = accs.map((x) => Number((Object.hasOwn(a.points ?? {}, x) ? a.points : b.points ?? {})[x]) || 0);
+    if (Number.isFinite(w) && Math.max(...pts) - Math.min(...pts) > 2 * w) return false;
+    if (a.accounts.length === 2 && b.accounts.length === 2 && ctx.hist) {
+        const o = { historyLength: ctx.cfg.historyLength, unresolved: ctx.unresolved ?? [], bothGroups: true };
+        if (!canMatch(a.accounts, b.accounts, ctx.hist.opponents ?? {}, o)) return false;
+    }
+    return true;
+}
+
+// How many boxes of the four the ticket `t` shows: its own accounts (1, or 2 for a group) plus the accounts of the other
+// tickets (of the same queue, still waiting) that could meet it, at most 3: a 4th only ever comes with "Match found" (the
+// planner may still refuse a set whose pairs all pass). At most `scan` others are looked at (the longest waiting first).
+export function fillOf(t, others, ctx, mode, scan = 64) {
+    let n = t.accounts.length, seen = 0;
+    for (const u of others) {
+        if (n >= 3 || seen >= scan) break;
+        if (u.id === t.id) continue;
+        seen++;
+        if (couldMeet(t, u, ctx, mode)) n += u.accounts.length;
+    }
+    return Math.min(3, n);
+}
+
 // QUICK: no balance by points (owner, P12): by order of arrival. The ticket that waited most takes the next ones in
 // order that fit (4 accounts in all, connection choice and incompatible pairs); no histories (ONLINE_RANKED_HISTORY
 // section 5: no ranked rule applies to quick). Teams: a group stays together; 4 solos = the first two against the next two.

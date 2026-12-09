@@ -16,7 +16,7 @@
 
 import { backendBase, cosmeticsSession, friendsOf, friendsRelation, getStatus, integrityConfig, inviteCheck, mmConfigRaw, mmProfile, postIngestFull, rankedBuildOk, verifySession } from "./backend.js";
 import { CAPS, expiresOf, parseCaps, peerMessages, readSession } from "./cosmetics.js";
-import { letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
+import { fillOf, letterFor, nextStepAt, pairKey, planQuick, planRanked, readConfig, roundGeo, windowAt } from "./mm.js";
 import { applySessionOutcome, rankGap } from "./ranked_history.mjs";
 import { CODE_ALPHABET, FP_RE, VERSION_RE, buildOf, cmpVersion, guestGate, guestIdentity, guestsAllowed, hex, newSessionId, randomBytes, sha256hex, streakOf } from "./util.js";
 
@@ -56,6 +56,12 @@ export const HUB_LIMITS = Object.freeze({
     LOBBY_INVITE_MSGS_N: 40,        // (limites13) partyLobby messages have their own 10 s window (not the 20 above): 10 a second do not cut the connection
 });
 
+// (part buscando102) how many are searching, for a game that asks for it (hello caps "qc"; PROTOCOL.md 10 "Cuántos
+// buscan"): {t:"queueCounts"} in the online menu, {t:"searchFill"} on the search page. Sent only when its value changed,
+// each kind at most once per MIN_MS per connection (a change inside that gap goes out when it ends: one short timer in
+// memory, never an alarm); outgoing only, nothing written to storage. SCAN: other tickets looked at per ticket.
+export const QC_LIMITS = Object.freeze({ MIN_MS: 1000, SCAN: 64 });
+
 // (part Q) size cap of the admin snapshot (GET /v1/hub/admin/queue): the counts are always complete, the lists are cut
 export const ADMIN_LIMITS = Object.freeze({ ENTRIES: 200, FOUND: 50, LIVE: 100 });
 
@@ -83,6 +89,8 @@ export class Hub {
         this.looks = new Map(); // (part menus12, B) account -> {c, cos, dmg}: its saved favourite, as its game said (memory only)
         this.gc = new Map();    // (part menus12, B) group code -> {last, calls[], fails, nextAt, timer}
         this.gcWait = Promise.resolve(); // (tests) the last deferred groupCosmetics
+        this.qTimer = false;             // (part buscando102) a deferred queueCounts / searchFill is waiting
+        this.qWait = Promise.resolve();  // (tests) the last deferred one
         try {
             if (typeof WebSocketRequestResponsePair === "function") ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
         } catch { /* tests */ }
@@ -197,20 +205,20 @@ export class Hub {
         if (!m || typeof m !== "object" || typeof m.t !== "string") return this.fail(ws, "bad_message", { detail: "no t" });
         await this.load();
         this.s.stats.messages++; // kept with the next save (no extra write per message)
-        if (m.t === "hello") { await this.onHello(ws, m); return this.gcFor(this.att(ws).acc); } // (part menus12, B: a returning member's partner look)
+        if (m.t === "hello") { await this.onHello(ws, m); await this.qSync(); return this.gcFor(this.att(ws).acc); } // (part menus12, B: a returning member's partner look)
         if (!a.acc) return this.fail(ws, "hello_first");
         switch (m.t) {
-            case "search": return this.onSearch(ws, m);
-            case "cancel": return this.onCancel(ws);
-            case "accept": return this.onAccept(ws, m);
-            case "decline": return this.onDecline(ws, m);
-            case "party": await this.onParty(ws, m); return this.gcFor(a.acc); // (part menus12, B)
+            case "search": await this.onSearch(ws, m); return this.qSync(); // (part buscando102: the counts after each change)
+            case "cancel": await this.onCancel(ws); return this.qSync();
+            case "accept": await this.onAccept(ws, m); return this.qSync();
+            case "decline": await this.onDecline(ws, m); return this.qSync();
+            case "party": await this.onParty(ws, m); await this.qSync(); return this.gcFor(a.acc); // (part menus12, B)
             case "invite": return this.onInvite(ws, m);
             case "inviteReply": await this.onInviteReply(ws, m); return this.gcFor(a.acc); // (part menus12, B)
             case "look": return this.onLook(ws, m);             // (part menus12, B) this player's saved favourite
             case "inviteCancel": return this.onInviteCancel(ws, m);
             case "partyLobby": return this.onPartyLobby(ws, m);
-            case "status": return this.onStatus(ws, m);         // (part friends) presence: in the menu / in a match
+            case "status": await this.onStatus(ws, m); return this.qSync(); // (part friends) presence: in the menu / in a match
             case "friends": return this.onFriends(ws);          // (part friends) the friends online now
             case "friendPing": return this.onFriendPing(ws, m); // (part friends) "look at your list" to the other one
             default: return this.err(ws, "unknown_type", { type: m.t.slice(0, 16) });
@@ -298,6 +306,7 @@ export class Hub {
         if (!FP_RE.test(String(g.fp ?? ""))) return this.fail(ws, "bad_message", { detail: "game.fp" });
         const caps = parseCaps(m.caps);
         if (caps === null) return this.fail(ws, "bad_message", { detail: "caps" });
+        const qc = Array.isArray(m.caps) && m.caps.includes("qc"); // (part buscando102) this game shows how many are searching (Hub only: not a room's cap)
         const guestMode = guestsAllowed(this.env, backendBase(this.env) !== null), wantsGuest = m.token === "guest"; // (part menus12: real guests)
         if (!wantsGuest && (typeof m.token !== "string" || m.token.length < 16 || m.token.length > 4096)) return this.fail(ws, "bad_message", { detail: "token" });
         const deadline = this.now() + HUB_LIMITS.BACKEND_WAIT_MS;
@@ -355,7 +364,7 @@ export class Hub {
             const s = this.s, acc = account.accountId, now = this.now();
             for (const old of this.socketsOf(acc)) if (old !== ws) { this.setAtt(old, { ...this.att(old), acc: null, replaced: true }); try { old.close(4001, "replaced"); } catch { /* */ } }
             delete s.gone[acc];
-            this.setAtt(ws, { ...this.att(ws), acc, nick: prof?.nick ?? account.nick, guest: account.guest, dev: account.dev || prof?.dev === true, version: String(g.version), fp: String(g.fp).toLowerCase(), build: buildOf(g), caps, prof, helloBusy: false, srch: [], lastCancel: 0 });
+            this.setAtt(ws, { ...this.att(ws), acc, nick: prof?.nick ?? account.nick, guest: account.guest, dev: account.dev || prof?.dev === true, version: String(g.version), fp: String(g.fp).toLowerCase(), build: buildOf(g), caps, prof, helloBusy: false, srch: [], lastCancel: 0, qc });
             this.restoreParked(acc);
             await this.save();
             const me = this.att(ws);
@@ -370,6 +379,7 @@ export class Hub {
                 cfg: { acceptS: cfg.acceptS, windows: cfg.windows, suggestQuickS: cfg.suggestQuickS, maxFights: cfg.maxFights, connMs: cfg.connMs,
                     ...(cfg.winStreak ? { winStreak: cfg.winStreak } : {}) }, // (part rachajuego13: Ranked > Rules)
                 limits: { msgMaxBytes: HUB_LIMITS.MSG_MAX_BYTES, msgRate: `${HUB_LIMITS.MSG_RATE_N}/${HUB_LIMITS.MSG_RATE_WINDOW_MS / 1000}s`, searchesPerMin: HUB_LIMITS.SEARCHES_PER_MIN },
+                ...(qc ? { qc: true } : {}), // (part buscando102) queueCounts / searchFill will come (only to a game that asked)
             });
             // (part friends) the friends online now, and this account is online for them
             if (frl?.ok) s.fr[acc] = frl.friends.filter((x) => x !== acc).slice(0, 50);
@@ -850,28 +860,120 @@ export class Hub {
         return { opponents: opp, partners: par };
     }
 
+    // the queues never mixed: the waiting tickets by mode, version, fingerprint, dev and build
+    queuesNow() {
+        const keys = new Map();
+        for (const t of Object.values(this.s.tickets)) {
+            if (t.state !== "queued") continue;
+            const k = `${t.mode}|${t.version}|${t.fp}|${t.dev ? 1 : 0}|${t.build ?? ""}`; // (part rachajuego13: only the same build meets)
+            if (!keys.has(k)) keys.set(k, []);
+            keys.get(k).push(t);
+        }
+        return keys;
+    }
+    ticketView(t) {
+        return {
+            id: t.id, joinedAt: t.joinedAt, seq: t.seq, accounts: t.members.map((m) => m.acc), rankPref: t.rankPref, capMs: t.capMs, nm: t.nm,
+            points: Object.fromEntries(t.members.map((m) => [m.acc, m.points])), geo: Object.fromEntries(t.members.map((m) => [m.acc, m.geo])),
+        };
+    }
+    // the planner's context of one queue (plan; and the search page's boxes, qFills)
+    queueCtx(k, list, cfg, now, incompat) {
+        if (!k.startsWith("ranked|")) return { now, cfg, incompat };
+        // a valid history needs real account ids: dev / guest queues run without histories
+        const s = this.s, withHist = list.every((t) => t.members.every((m) => /^[0-9a-f]{24}$/.test(m.acc)));
+        const unresolved = Object.values(s.live).filter((L) => L.mode === "ranked").map((L) => ({ sessionId: L.ref, teamA: L.teams[0], teamB: L.teams[1], soloPairs: L.soloPairs }));
+        return { now, cfg, hist: withHist ? this.histFor(list) : {}, unresolved: withHist ? unresolved : [], incompat, candidates: HUB_LIMITS.CANDIDATES };
+    }
+
+    // ---------- (part buscando102) how many are searching: queueCounts (menu) and searchFill (search page) ----------
+    // queueCounts {ranked, quick}: the accounts searching now (waiting or in a "Match found") in the queues this copy can
+    // meet (its version, fingerprint, dev and build; quick: New mechanics on, off and any together). Nothing else.
+    qCounts() {
+        const out = new Map();
+        for (const t of Object.values(this.s.tickets)) {
+            if (t.state !== "queued" && t.state !== "found") continue;
+            const k = `${t.version}|${t.fp}|${t.dev ? 1 : 0}|${t.build ?? ""}`;
+            const c = out.get(k) ?? { ranked: 0, quick: 0 };
+            c[t.mode === "ranked" ? "ranked" : "quick"] += t.members.length;
+            out.set(k, c);
+        }
+        return out;
+    }
+    // searchFill {n, of:4}: each waiting ticket's boxes (mm.js fillOf: itself + who could play with it, at most 3)
+    qFills(cfg, now) {
+        const out = new Map(), incompat = new Set(this.s.incompat.filter((x) => x.until > now).map((x) => x.k));
+        for (const [k, list] of this.queuesNow()) {
+            const ctx = this.queueCtx(k, list, cfg, now, incompat), mode = k.startsWith("ranked|") ? "ranked" : "quick";
+            const views = list.map((t) => this.ticketView(t)).sort((a, b) => a.joinedAt - b.joinedAt || (a.seq ?? 0) - (b.seq ?? 0));
+            for (const v of views) out.set(v.id, fillOf(v, views, ctx, mode, QC_LIMITS.SCAN));
+        }
+        return out;
+    }
+    // After every event that can change them: to each connection that asked (welcome.qc) the value it should see now, when
+    // it changed. In the menu: queueCounts; searching (waiting): searchFill; in a "Match found" or a match: nothing (and
+    // told again when it is back). Outgoing messages only (no request is counted), no storage written, no alarm.
+    async qSync() {
+        if (!this.sockets().some((w) => this.att(w).qc)) return;
+        const cfg = await this.cfg();
+        await this.withLock(async () => {
+            await this.load();
+            this.qPush(cfg);
+        });
+    }
+    qPush(cfg) {
+        const s = this.s, now = this.now();
+        let counts = null, fills = null, later = Infinity;
+        for (const w of this.sockets()) {
+            const a = this.att(w);
+            if (!a.acc || !a.qc) continue;
+            const t = s.tickets[s.byAcc[a.acc]];
+            let kind = null, msg = null;
+            if (t && t.state === "queued") {
+                fills ??= this.qFills(cfg, now);
+                kind = "qf";
+                msg = { t: "searchFill", n: fills.get(t.id) ?? Math.min(3, t.members.length), of: 4 };
+            } else if (!t && a.st !== "match" && !Object.values(s.live).some((L) => (L.accounts ?? []).includes(a.acc))) {
+                counts ??= this.qCounts();
+                const c = counts.get(`${a.version}|${a.fp}|${a.dev ? 1 : 0}|${a.build ?? ""}`) ?? { ranked: 0, quick: 0 };
+                kind = "qc";
+                msg = { t: "queueCounts", ranked: c.ranked, quick: c.quick };
+            }
+            const v = !msg ? null : kind === "qf" ? String(msg.n) : `${msg.ranked},${msg.quick}`; // (compact: an attachment holds 2 KB)
+            let dirty = false;
+            // what is not shown now is forgotten: it is told again (fresh) when the player is back on that page
+            for (const k of ["qc", "qf"]) if (k !== kind && (a[k + "V"] ?? null) !== null) { a[k + "V"] = null; dirty = true; }
+            if (kind && (a[kind + "V"] ?? null) !== v) {
+                const at = a[kind + "At"] ?? 0;
+                if (now - at < QC_LIMITS.MIN_MS) later = Math.min(later, at + QC_LIMITS.MIN_MS - now);
+                else {
+                    this.send(w, msg);
+                    a[kind + "V"] = v;
+                    a[kind + "At"] = now;
+                    dirty = true;
+                }
+            }
+            if (dirty) this.setAtt(w, a); // (the attachment: memory of the connection, not storage)
+        }
+        if (later !== Infinity) this.qLater(later);
+    }
+    // one deferred push at a time (in memory; at most MIN_MS: the Hub stays awake that long, never an alarm)
+    qLater(ms) {
+        if (this.qTimer) return;
+        this.qTimer = true;
+        this.qWait = (this.env.__testQSleep ?? this.sleep)(Math.max(1, ms)).then(() => { this.qTimer = false; return this.qSync(); }).catch(() => { this.qTimer = false; });
+    }
+
     async plan(cfg) {
         const s = this.s, now = this.now();
         cfg ??= await this.cfg();
         s.incompat = s.incompat.filter((x) => x.until > now);
         const incompat = new Set(s.incompat.map((x) => x.k));
-        const queued = Object.values(s.tickets).filter((t) => t.state === "queued");
-        const keys = new Map();
-        for (const t of queued) {
-            const k = `${t.mode}|${t.version}|${t.fp}|${t.dev ? 1 : 0}|${t.build ?? ""}`; // (part rachajuego13: only the same build meets)
-            if (!keys.has(k)) keys.set(k, []);
-            keys.get(k).push(t);
-        }
-        const view = (t) => ({
-            id: t.id, joinedAt: t.joinedAt, seq: t.seq, accounts: t.members.map((m) => m.acc), rankPref: t.rankPref, capMs: t.capMs, nm: t.nm,
-            points: Object.fromEntries(t.members.map((m) => [m.acc, m.points])), geo: Object.fromEntries(t.members.map((m) => [m.acc, m.geo])),
-        });
+        const keys = this.queuesNow();
+        const view = (t) => this.ticketView(t);
         for (const [k, list] of keys) {
             if (k.startsWith("ranked|")) {
-                // a valid history needs real account ids: dev / guest queues run without histories
-                const withHist = list.every((t) => t.members.every((m) => /^[0-9a-f]{24}$/.test(m.acc)));
-                const unresolved = Object.values(s.live).filter((L) => L.mode === "ranked").map((L) => ({ sessionId: L.ref, teamA: L.teams[0], teamB: L.teams[1], soloPairs: L.soloPairs }));
-                const ctx = { now, cfg, hist: withHist ? this.histFor(list) : {}, unresolved: withHist ? unresolved : [], incompat, candidates: HUB_LIMITS.CANDIDATES };
+                const ctx = this.queueCtx(k, list, cfg, now, incompat);
                 for (const mt of planRanked(list.map(view), ctx)) await this.makeFound(mt, "ranked", "on", cfg);
             } else {
                 const taken = new Set();
@@ -1049,6 +1151,7 @@ export class Hub {
             return { ok: true };
         });
         await this.armAlarm();
+        await this.qSync(); // (part buscando102) the room's 4 left the menu's count; a requeue is searching again
         return res;
     }
     // ---------- (part Q) the admin panel's live view of the queue: read only, no account ids, no keys ----------
@@ -1278,5 +1381,6 @@ export class Hub {
         });
         if (this.s?.obNext && this.s.obNext <= this.now()) await this.flushOutbox();
         await this.armAlarm();
+        await this.qSync(); // (part buscando102) a window step, a search dropped after its grace, a Match found that ended
     }
 }

@@ -587,7 +587,8 @@ búsqueda (`already_searching`). Un jugador que se corta mientras busca conserva
 | `t` | cuándo | campos |
 |---|---|---|
 | `wait` | backend despertando | como en una sala |
-| `welcome` | `hello` aceptado | `nick`, `serverTime`, `me:{points, rank, letter, rankedPlayedSeason, dev, cooldownUntil}`, `ranked:{enabled, why?}` (`why`: `ranked_off`, `backend_unavailable`, `guest`), `quick:{enabled}`, `cfg:{acceptS, windows, suggestQuickS, maxFights, connMs}` (`maxFights` acá = el tope de **ranked**; quick no tiene tope), `limits`. Si ya tenía búsqueda o grupo: además `queued`/`found` y `party` |
+| `queueCounts` / `searchFill` | (parte buscando102) solo si el `hello` dijo `"qc"` | ver "Cuántos buscan" abajo |
+| `welcome` | `hello` aceptado | (`qc:true` solo si el `hello` dijo `"qc"`, parte buscando102) `nick`, `serverTime`, `me:{points, rank, letter, rankedPlayedSeason, dev, cooldownUntil}`, `ranked:{enabled, why?}` (`why`: `ranked_off`, `backend_unavailable`, `guest`), `quick:{enabled}`, `cfg:{acceptS, windows, suggestQuickS, maxFights, connMs}` (`maxFights` acá = el tope de **ranked**; quick no tiene tope), `limits`. Si ya tenía búsqueda o grupo: además `queued`/`found` y `party` |
 | `party` | cambia el grupo | `code` (o `null` = sin grupo), `leader`, `members:[{nick, leader}]`, `why?` (`partner_left`, `partner_gone`) |
 | `queued` | búsqueda aceptada y en cada escalón de la ventana (ranked) | `mode`, `nm` (quick), `since` (hora del servidor en que empezó a esperar), `waitS`, `window` (puntos; `null` = sin límite), `group` |
 | `suggest` | ranked, a los 300 s | `quick:true`, `waitS` (la búsqueda sigue) |
@@ -734,6 +735,50 @@ Todos con `X-TagTeam-Key`.
   pedir el perfil si tiene más de 60 s.
 - [NV] Cloudflare real: cuota real, hibernación real, CPU del planificador con muchos tickets (mira como mucho 16
   candidatos por ticket: ≤ 560 combinaciones por ancla).
+
+### Cuántos buscan (parte buscando102; opcional, capacidad `"qc"` en el `hello` del Hub)
+Pedido del dueño: en el menú online, junto a Partida rápida y Clasificatoria, **cuántos** jugadores están buscando (nunca
+quiénes); en la pantalla de búsqueda, **cuatro casilleros** que se llenan a medida que aparece gente que podría jugar con
+él (sin nombres, rangos ni equipos; no es un lugar reservado). Código: `src/hub.js` (`qSync` / `qPush` / `qCounts` /
+`qFills`), `src/mm.js` (`couldMeet`, `fillOf`); pruebas `test/buscando102.test.mjs`.
+
+- **Capacidad.** El juego que lo muestra manda `"caps":["mm","qc"]` en el `hello` del Hub. Solo a esa conexión: `welcome`
+  lleva además `qc:true` y después llegan los dos mensajes de abajo. Sin `"qc"` (el juego 1.0.1 y anteriores) el Hub no
+  manda **nada** nuevo: ni el campo `qc` ni mensajes. `"qc"` es del Hub solamente (las salas no lo miran).
+- **`queueCounts {ranked, quick}`** (Hub → juego, en el menú: conectado, sin búsqueda propia y fuera de una partida):
+  cuántas **cuentas** están buscando ahora (esperando o en un "Match found") en las colas que esa copia puede jugar
+  (su `version`, `fp`, `dev` y `build`, las mismas claves que separan las colas; en quick juntas New mechanics on / off /
+  any). Un grupo cuenta 2. Solo números: ningún apodo, id, rango ni puntos.
+- **`searchFill {n, of:4}`** (Hub → juego, mientras su búsqueda espera en la cola; a los 2 de un grupo): cuántos de los
+  4 casilleros se ven llenos: los suyos (1, o 2 en grupo) **más** las cuentas de los otros tickets de su misma cola que
+  podrían jugar con él, **como mucho 3**. El 4 nunca llega por acá: con 4 posibles el planificador arma la partida y llega
+  `found` como siempre; si el planificador no puede armarla (una condición que solo se ve con los 4), se queda en 3.
+  "Podría jugar con él" = los filtros de los planificadores que se pueden decidir de a pares (`mm.js couldMeet`, condición
+  necesaria): cuentas distintas y 4 como mucho; quick: New mechanics igual o alguno "any"; conexión elegida y latencia
+  estimada (`connOk`) y pares incompatibles; ranked: los puntos de las 2 búsquedas dentro de **2 × la ventana** de la que
+  permite menos (la regla de dispersión del planificador; "any" = sin límite) y, si las dos son grupos (solo pueden ser
+  rivales como equipos formados), sus historiales (`canMatch`, `bothGroups`). Los historiales de un solo dependen de quién
+  queda con quién en el 4: no se miran acá. Se miran como mucho `QC_LIMITS.SCAN` (64) búsquedas por búsqueda, las que más
+  esperaron primero. La ventana se ensancha con el tiempo: los escalones ya despiertan al Hub (alarma existente) y ahí
+  se recalcula.
+- **Cuándo se mandan.** Después de cada evento que puede cambiarlos (`hello`, `search`, `cancel`, `accept`, `decline`,
+  `party`, `status`, alarma del Hub, `outcome` de una sala), y **solo si el valor que esa conexión debe ver cambió**. Cada
+  tipo como mucho **1 por segundo por conexión** (`QC_LIMITS.MIN_MS` = 1000): un cambio dentro de ese segundo sale cuando
+  se cumple, con un único temporizador en memoria (nunca una alarma ni una escritura). Lo que la conexión no está
+  mirando se olvida (en "Match found", en una partida, buscando no recibe `queueCounts`; en el menú no recibe
+  `searchFill`) y al volver recibe el valor fresco. El último valor mandado vive en el adjunto de la conexión
+  (`serializeAttachment`, 2-5 bytes por tipo), no en el almacenamiento.
+- **Compatibilidad.**
+  - Juego 1.0.1 + Worker nuevo: no manda `"qc"` → nada nuevo (probado en `test/buscando102.test.mjs`). Aunque le llegara
+    un tipo desconocido, `port/src/gs/net_hub.c` lo pasa como evento `OTHER` que el menú ignora (solo mira `partyLobby` /
+    `partyLobbySent`), y los campos desconocidos del `welcome` no se leen.
+  - Juego nuevo + Worker viejo: el Worker viejo filtra las capacidades que no conoce (`parseCaps`, hasta 8: `["mm","qc"]`
+    pasa) y no manda `welcome.qc`; el juego sin `qc` no dibuja casilleros ni números (nunca un 0 inventado).
+- **Costo.** Pedidos: **0 nuevos** (el juego no manda nada nuevo; los mensajes salientes del Hub no se cobran como
+  pedidos). Escrituras en el almacenamiento: **0** (el estado `s` no cambia; el último valor va en el adjunto). Alarmas:
+  **0 nuevas**. Duración: el temporizador de 1 s solo existe cuando 2 cambios caen dentro del mismo segundo y mantiene
+  despierto al Hub como mucho ese segundo (uno a la vez para todo el Hub); el resto se calcula dentro de eventos que ya
+  despertaban al Hub. CPU por evento: O(conexiones + búsquedas × 64) comparaciones de pares, sin pedidos al backend.
 
 ## 11. Invitación a un grupo por apodo (parte W1b, M-F; opcional)
 
