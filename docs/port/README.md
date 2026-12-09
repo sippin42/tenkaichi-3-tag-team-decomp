@@ -4235,6 +4235,34 @@ is still what the matchmaking service is told.
 6. The new version says "Updated to 0.1.38.10." (port catalog `update/done`) and removes the `.old` files listed in
    `update/cleanup.txt` (one still in use stays listed for the next start).
 
+**Since part upd102 (after 1.0.1): the asks every 5 minutes, automatic updates and the notice** (gs/ui.cpp, "the
+automatic update"):
+- GitHub is asked 4 s after start and then every 5 minutes while the game is open, unless F1 > Misc > **Check for
+  updates** (`update_check`) is off: then nothing is asked by itself. Not during an online session (a session, a
+  lobby, watching, a session of 4): asked once it is over. A failed ask waits 10, 20, 40, then 60 minutes; GitHub's
+  "not now" (403 / 429: 60 asks an hour for a connection without an account) at least 30 minutes; a server that answered
+  is not asked again by the `curl` program. At most 300 automatic asks a run, and at most 400 asks of any kind
+  (`UPD_API_MAX`). Once a newer release is found it is not asked for again in that run. F1 > Misc > **Check for updates
+  now** asks at once (not twice within 10 s) and says what it found: the latest / a newer version / no answer / GitHub
+  refused for now / a development build.
+- F1 > Misc > **Automatic updates** (`update_auto`, on unless 0: a settings file without the key has it on; greyed when
+  Check for updates is off, which means nothing automatic): the zip is downloaded by itself (not during an online
+  session nor in the online screens, mode 80: it waits for them to end; a failed download is tried again 2 and 10
+  minutes later, then the notice says so), and then the notice offers **Restart now** / **Later**. Off: the notice
+  offers **Update** / **Later**; Update downloads (the notice shows how far; **Hide** puts it away until the download
+  is done), then Restart now / Later.
+- **The notice**: in the game's style (its message window and font, as the chat; no ImGui window), in the middle of the
+  menus' picture. Keyboard: arrows / Tab move, Enter / Space choose, Esc / Backspace close; a controller: D-pad / left
+  stick, A (Cross), B (Circle). While it is up the menu below gets nothing (`gPortOverlayOpen`), and the press that closed
+  it is not the menu's. Only in the menus (`gPortMenuMode`): never in a fight, an online session, the online screens, a
+  Lab recording or movie, the first start's language list, nor under F1, the exit question, the chat or the Lab panel;
+  one that becomes due there waits for the next menu. **Later**: no notice and no line over the menus for that version
+  until the game is started again (F1 keeps its buttons). The game never restarts by itself. Its lines are port catalog
+  entries `update/box_*` and `update/btn_*` (English, and the Tag Team's Spanish in `port/translations/pending/es.json`).
+- Testing: `BT3_UPDATE_EVERY=<seconds>` instead of 300; `BT3_UPDATE_TEST_KEYS="<key>@<seconds>,..."` presses the
+  notice's keys (L / R move, A choose, B close), each that long after the notice (or the last key) was shown;
+  `BT3_UPDATE_TEST_CHECKNOW=<seconds>` presses F1's Check now.
+
 **Never written by an update**, even if a zip had them (`user_file` in net_update.c; a release ships none of them):
 `saves/`, `gamedata/` (the disc's data, `gamedata/mods/`, the menu text made from the disc), `mods/`, `update/`,
 `bars/` (faces.txt), `net_session/`, `screenshots/`, `replays/`, `shots/`, `bt3_settings.txt`, `bt3_pipelines.txt`,

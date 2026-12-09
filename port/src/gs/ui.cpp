@@ -712,13 +712,20 @@ int Ui_Init(SDL_Window *window, SDL_GPUDevice *device, void *gl_context, const c
     return 1;
 }
 
-// The game gets nothing from keyboard or controller while the window or the exit question is up; and the button
-// that closed either is not the game's.
+// The game gets nothing from keyboard or controller while the window, the exit question or (part upd102) the update's
+// notice is up; and the button that closed either is not the game's.
+static bool box_up(void);
+static int box_event(const SDL_Event *ev);
 static void input_owner(void) {
-    int up = sOpen || sQuit;
+    static bool boxWas;
+    int up = sOpen || sQuit || box_up();
     if (gPortOverlayOpen && !up) {
         PortInput_Swallow();
+        if (boxWas) {
+            PortInput_SwallowKeys(); // (part upd102: the notice's Enter, if it is bound to START, does not reach the menu)
+        }
     }
+    boxWas = box_up();
     gPortOverlayOpen = up;
 }
 
@@ -1686,6 +1693,9 @@ int Ui_Event(const SDL_Event *ev) {
         }
         return 1;
     }
+    if (box_up() && !sOpen && !sQuit) { // (part upd102) the update's notice: its keys and buttons are its own
+        return box_event(ev);
+    }
     if (sChat && !sOpen && !sQuit) {
         return chat_event(ev);
     }
@@ -2006,21 +2016,54 @@ static void effects_tab(PortVideo &v) {
 
 // ---- the automatic update (gs/net_update.c) ----
 // (Based on PR #107 by JosephLlacchua: the in-game download, its progress bar, the restart into the new version.)
-// A few seconds after start the newest published release is asked of GitHub, unless "Check for updates" is off. If it
-// is newer than this build (its full number: 0.1.38.9; a local "dev" build is offered nothing): a line over the main
-// menu and the online screens, and at the top of this window Update now / Later / What's new. Update now downloads
-// and checks it in the background; Restart now (never during an online session) installs it over the folder and
-// starts the new version. Later: no line over the menus until the next start.
+// (part upd102, the owner: "que se busquen automáticamente seguido si tenés el juego abierto", "cada 5 minutos", "un
+// cartel con botones de actualizar y reiniciar", automatic updates on by default and with an option to change it.)
+// GitHub is asked for the newest published release a few seconds after start and then every 5 minutes while the game
+// is open, unless "Check for updates" (update_check) is off: then nothing is asked by itself (F1 > Misc > Check now
+// still asks). Not during an online session (asked again once it is over). An ask that fails waits longer before the
+// next (10, 20, 40 minutes, at most an hour); GitHub's "not now" (403 / 429: 60 asks an hour for a connection without
+// an account) at least 30 minutes; at most UPD_AUTO_MAX automatic asks a run (and net_update.c's own cap on every ask).
+// Once a newer release is found it is not asked for again in this run (F1's Check now can).
+// A newer release (its full number: 1.0.2; a local "dev" build is offered nothing):
+//   - "Download updates automatically" (update_auto, on unless 0; a settings file without the key has it on) downloads
+//     it in the background (not during an online session, nor in the online screens: it waits), checks it, and then
+//     the notice offers Restart now / Later. A failed download is tried again twice (2 and 10 minutes later), then
+//     the notice says so (Try again / Later).
+//   - off: the notice offers Update / Later; Update downloads it (the notice shows how far; Hide puts it away), then
+//     Restart now / Later.
+//   - Later: no notice and no line over the menus for that version until the game is started again (F1 keeps its
+//     buttons). The game never restarts by itself: only Restart now (the notice's or F1's) installs it.
+// THE NOTICE (update_box): in the game's style (its message window and font, as the chat: no ImGui window), worked
+// with the keyboard (arrows, Enter / Space, Esc) and a controller (D-pad / left stick, A / Cross, B / Circle); while it
+// is up the game below gets nothing from either (gPortOverlayOpen, as the settings window). Only in the menus
+// (gPortMenuMode), never in a fight, an online session or the online screens (mode 80), a Lab recording or movie, the
+// first start's language list, with the settings window, the exit question, the chat or the Lab panel up: one that
+// becomes due meanwhile waits for the next menu. All of it is the host program's: nothing of the game's state, nothing
+// a rollback, a replay or a Lab recording sees.
 // Not when nobody is looking (the offscreen and dummy video drivers); BT3_UPDATE_CHECK=1 / 0 says otherwise.
-// BT3_UPDATE_AUTO=1 (testing) presses Update now and Restart now by itself.
-static int sUpdCheck = -1;   // the setting; -1 not read yet
-static bool sUpdAsked;       // the check was started (or decided against)
-static Uint64 sUpdSince;     // when the game was first ready (the check waits a few seconds after it)
-static bool sUpdLater;       // "Later": no line over the menus for the rest of this run
+// Testing: BT3_UPDATE_AUTO=1 presses Update now and Restart now by itself; BT3_UPDATE_EVERY=<seconds> instead of 300
+// between asks; BT3_UPDATE_TEST_KEYS="<key>@<seconds>,..." presses the notice's keys (L / R move, A choose, B close),
+// each that long after the notice (or its last key) was shown; BT3_UPDATE_TEST_CHECKNOW=<seconds>: F1's Check now
+// pressed that long after the start.
+extern "C" int gPortMenuMode; // headless.c: the menus run (Progress_Main), 0 in a fight
+static int sUpdCheck = -1;   // the setting update_check (asks by itself); -1 not read yet
+static int sUpdAuto = -1;    // (part upd102) the setting update_auto (downloads by itself)
+static Uint64 sUpdSince;     // when the game was first ready
+static Uint64 sUpdNextAt;    // (part upd102) when the next automatic ask is due
+static int sUpdFails;        // automatic asks that failed in a row
+static int sUpdAutoAsks;     // automatic asks made in this run
+static bool sUpdWaiting;     // an ask of this file's is out: its result sets the next one's time
+static bool sUpdManual;      // F1's Check now was pressed: its result is shown there
+static Uint64 sUpdManualAt;  // ... when (it can be pressed again 10 s later)
+static char sUpdLaterVer[32]; // "Later" for this version: no notice nor line until the next start
+static int sUpdPhase;        // the last download / install was: 1 automatic, 2 the player's download, 3 the player's restart
+static int sUpdDlTries;      // automatic downloads tried in this run
+static Uint64 sUpdDlAt;      // the next automatic download not before this
 static bool sUpdNotes;       // "What's new" is open
 static bool sUpdTold;        // the result of the last start's update was put over the picture
 static char sUpdWhy[256];    // Restart now could not be done: why
 static void set_notice(const char *text, Uint64 ms);
+enum { UPD_AUTO_MAX = 300 };
 
 // {version} and {percent} of a port catalog line put in (the English when the language has none)
 static void upd_fill(char *out, size_t size, const char *id, const char *english, const char *version, int percent) {
@@ -2051,7 +2094,16 @@ static int upd_percent(const UpdateStatus &u) {
 }
 
 static bool upd_online(void) { // an online session or a lobby is on: it is never interrupted
-    return Port_NetActive() || Lobby_Active() || Port_NetSpectating();
+    return Port_NetActive() || Lobby_Active() || Port_NetSpectating() || Port_NetWatching4() || Relay4_On();
+}
+
+// (part upd102) ... or the online screens are up (a search may be under way): no download starts there either
+static bool upd_online_area(void) {
+    return upd_online() || Port_GameMode() == 80;
+}
+
+static bool upd_later(const char *version) { // "Later" was chosen for this version
+    return version[0] != '\0' && SDL_strcmp(sUpdLaterVer, version) == 0;
 }
 
 static void upd_restart(void) {
@@ -2063,9 +2115,366 @@ static void upd_restart(void) {
     Update_Install(); // (in a thread: update_tick starts the new version when it is done)
 }
 
+static void upd_download(int phase) { // (Update now / Update / Try again: the player's; or the automatic one)
+    sUpdPhase = phase;
+    Update_Download();
+}
+
+// (part upd102) F1 > Misc > Check now: asks GitHub at once (not twice within 10 s); its result is shown there
+static void upd_check_now(void) {
+    Uint64 now = SDL_GetTicks();
+    if (sUpdManualAt != 0 && now - sUpdManualAt < 10000) {
+        return;
+    }
+    sUpdManualAt = now;
+    sUpdManual = true;
+    sUpdWhy[0] = '\0';
+    if (Update_CheckAgain()) {
+        sUpdWaiting = true;
+        fprintf(stderr, "bt3: update: F1 > Check now\n");
+    }
+}
+
+// ---- (part upd102) THE NOTICE over the menus ----
+enum { BOX_NONE, BOX_OFFER, BOX_PAGE, BOX_DOWNLOADING, BOX_READY, BOX_INSTALLING, BOX_FAILED };
+static int sBoxKind;          // the notice shown now (BOX_NONE: none)
+static int sBoxSel;           // its chosen button
+static bool sBoxHidden;       // Hide, during the player's download (it comes back when the download is done)
+static Uint64 sBoxSince;      // when it was shown (or its last key)
+static char sBoxVer[32];      // the version it is about
+static int sBoxAxis;          // the left stick's last side (-1, 0, 1): a push moves once
+static const char *sBoxWait;  // why a notice that is due waits (logged once)
+static const char *const kBoxName[] = {"none", "offer", "page", "downloading", "ready", "installing", "failed"};
+static const char *const kBoxText[][2] = { // each notice's line: its id in the port catalog, its English
+    {"", ""},
+    {PORT_TEXT_UPDATE_BOX_OFFER, "Version {version} is available. Do you want to update now? Your saves and settings are kept."},
+    {PORT_TEXT_UPDATE_BOX_PAGE, "Version {version} is available, but it cannot be installed from the game. Download it from its page."},
+    {PORT_TEXT_UPDATE_BOX_DOWNLOADING, "Downloading version {version}: {percent}%"},
+    {PORT_TEXT_UPDATE_BOX_READY, "Version {version} is downloaded and ready. Restart the game to start using it."},
+    {PORT_TEXT_UPDATE_BOX_INSTALLING, "Installing version {version}..."},
+    {PORT_TEXT_UPDATE_BOX_FAILED, "The update to version {version} could not be completed. Check your connection and try again."},
+};
+static bool box_up(void) {
+    return sBoxKind != BOX_NONE;
+}
+
+// The notice the update's state asks for (where it may be shown is box_place's)
+static int box_want(const UpdateStatus &u) {
+    if (u.latest[0] == '\0' || upd_later(u.latest)) {
+        return BOX_NONE;
+    }
+    switch (u.state) {
+    case UPD_AVAILABLE:
+        if (!u.canInstall) {
+            return BOX_PAGE;
+        }
+        return sUpdAuto && sUpdCheck ? BOX_NONE : BOX_OFFER; // (automatic: it is being, or will be, downloaded)
+    case UPD_DOWNLOADING:
+    case UPD_VERIFYING:
+        return sUpdPhase == 2 && !sBoxHidden ? BOX_DOWNLOADING : BOX_NONE;
+    case UPD_READY:
+        return BOX_READY;
+    case UPD_INSTALLING:
+    case UPD_INSTALLED:
+        return sUpdPhase == 3 ? BOX_INSTALLING : BOX_NONE;
+    case UPD_FAILED:
+        return sUpdPhase == 2 || sUpdPhase == 3 || (sUpdPhase == 1 && (sUpdDlTries >= 3 || !sUpdAuto || !sUpdCheck)) ? BOX_FAILED : BOX_NONE;
+    default:
+        return BOX_NONE;
+    }
+}
+
+// Where it may be shown: the menus only. NULL: here; else why not (for the log).
+static const char *box_place(void) {
+    int mode = Port_GameMode();
+    if (!sReady || mode < 1) {
+        return "the game is starting";
+    }
+    if (upd_online()) {
+        return "an online session";
+    }
+    if (mode == 80) {
+        return "the online screens";
+    }
+    if (!gPortMenuMode) {
+        return "a fight";
+    }
+    if (PortTas_RecInfo(nullptr, nullptr) || PortTas_SettingsLocked()) {
+        return "a Lab recording or movie";
+    }
+    if (MenuTranslation_BootPending()) {
+        return "the language list";
+    }
+    if (sOpen || sQuit || sChat || sTasOpen || gPortExitFade > 0.0f) {
+        return "a window of the port";
+    }
+    return NULL;
+}
+
+// The notice's buttons (labels in the chosen language), left to right; the count
+static int box_buttons(int kind, const UpdateStatus &u, char (*label)[64]) {
+    int n = 0;
+    auto add = [&](const char *id, const char *english) { upd_fill(label[n++], 64, id, english, "", 0); };
+    switch (kind) {
+    case BOX_OFFER: add(PORT_TEXT_UPDATE_BTN_UPDATE, "Update"); add(PORT_TEXT_UPDATE_BTN_LATER, "Later"); break;
+    case BOX_PAGE: add(PORT_TEXT_UPDATE_BTN_PAGE, "Open the page"); add(PORT_TEXT_UPDATE_BTN_LATER, "Later"); break;
+    case BOX_DOWNLOADING: add(PORT_TEXT_UPDATE_BTN_HIDE, "Hide"); break;
+    case BOX_READY: add(PORT_TEXT_UPDATE_BTN_RESTART, "Restart now"); add(PORT_TEXT_UPDATE_BTN_LATER, "Later"); break;
+    case BOX_FAILED:
+        if (u.canInstall) {
+            add(PORT_TEXT_UPDATE_BTN_RETRY, "Try again");
+        }
+        add(PORT_TEXT_UPDATE_BTN_LATER, "Later");
+        break;
+    default: break;
+    }
+    return n;
+}
+
+static void box_say_button(void) { // (the screen reader: the button under the cursor)
+    UpdateStatus u;
+    char label[2][64];
+    Update_Status(&u);
+    int n = box_buttons(sBoxKind, u, label);
+    if (sBoxSel < n) {
+        char text[128], pos[32];
+        snprintf(pos, sizeof(pos), PortA11y_Label(", %d of %d"), sBoxSel + 1, n);
+        snprintf(text, sizeof(text), "%s%s", label[sBoxSel], pos);
+        PortA11y_Say(text, 1);
+    }
+}
+
+// act: 0 move left, 1 move right, 2 choose, 3 close (Esc / B: the last button, Later or Hide)
+static void box_act(int act) {
+    UpdateStatus u;
+    char label[2][64];
+    Update_Status(&u);
+    int n = box_buttons(sBoxKind, u, label);
+    if (n == 0) {
+        return; // (installing: nothing to choose)
+    }
+    if (act == 0 || act == 1) {
+        int sel = act == 0 ? sBoxSel - 1 : sBoxSel + 1;
+        sel = sel < 0 ? 0 : sel >= n ? n - 1 : sel;
+        if (sel != sBoxSel) {
+            sBoxSel = sel;
+            box_say_button();
+        }
+        return;
+    }
+    int which = act == 3 ? n - 1 : sBoxSel;
+    bool last = which == n - 1; // (Later / Hide: always the last)
+    fprintf(stderr, "bt3: update box: %s: \"%s\" (%s)\n", kBoxName[sBoxKind], label[which], act == 3 ? "close" : "choose");
+    if (sBoxKind == BOX_DOWNLOADING) {
+        sBoxHidden = true;
+    } else if (last) {
+        SDL_strlcpy(sUpdLaterVer, u.latest, sizeof(sUpdLaterVer)); // Later: not again for this version in this run
+    } else if (sBoxKind == BOX_OFFER || sBoxKind == BOX_FAILED) {
+        sBoxHidden = false;
+        upd_download(2);
+    } else if (sBoxKind == BOX_PAGE) {
+        SDL_OpenURL(u.page);
+        SDL_strlcpy(sUpdLaterVer, u.latest, sizeof(sUpdLaterVer));
+    } else if (sBoxKind == BOX_READY) {
+        sUpdPhase = 3;
+        upd_restart();
+    }
+}
+
+static void input_owner(void);
+
+// The keyboard's and the controllers' events while the notice is up: 1 = its own (not the game's, not the window's)
+static int box_event(const SDL_Event *ev) {
+    if (ev->type == SDL_EVENT_KEY_DOWN) {
+        switch (ev->key.scancode) {
+        case SDL_SCANCODE_LEFT: case SDL_SCANCODE_UP: box_act(0); return 1;
+        case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_DOWN: box_act(1); return 1;
+        case SDL_SCANCODE_TAB: box_act(sBoxSel == 0 ? 1 : 0); return 1;
+        case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
+            if (!ev->key.repeat) { box_act(2); }
+            return 1;
+        case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE:
+            if (!ev->key.repeat) { box_act(3); }
+            return 1;
+        default: return 0;
+        }
+    }
+    if (ev->type == SDL_EVENT_KEY_UP) {
+        return 1;
+    }
+    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        switch (ev->gbutton.button) {
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: case SDL_GAMEPAD_BUTTON_DPAD_UP: box_act(0); return 1;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: case SDL_GAMEPAD_BUTTON_DPAD_DOWN: box_act(1); return 1;
+        case SDL_GAMEPAD_BUTTON_SOUTH: box_act(2); return 1;
+        case SDL_GAMEPAD_BUTTON_EAST: box_act(3); return 1;
+        default: return 1;
+        }
+    }
+    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        return 1;
+    }
+    if (ev->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (ev->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || ev->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)) {
+        int side = ev->gaxis.value < -20000 ? -1 : ev->gaxis.value > 20000 ? 1 : 0;
+        if (side != 0 && side != sBoxAxis) {
+            box_act(side < 0 ? 0 : 1);
+        }
+        if (side != 0 || (ev->gaxis.value > -8000 && ev->gaxis.value < 8000)) {
+            sBoxAxis = side;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+// Every frame: which notice is up (and the game's input given to it or back)
+static void box_tick(void) {
+    UpdateStatus u;
+    Update_Status(&u);
+    int want = box_want(u);
+    const char *why = want != BOX_NONE ? box_place() : NULL;
+    if (sBoxKind == BOX_INSTALLING && (u.state == UPD_INSTALLING || u.state == UPD_INSTALLED)) {
+        why = NULL; // (once installing, it stays up until the game restarts)
+        want = BOX_INSTALLING;
+    }
+    if (why != NULL) {
+        if (why != sBoxWait) {
+            fprintf(stderr, "bt3: update box: %s waits (%s)\n", kBoxName[want], why);
+        }
+        sBoxWait = why;
+        want = BOX_NONE;
+    } else {
+        sBoxWait = NULL;
+    }
+    if (want != sBoxKind) {
+        sBoxKind = want;
+        sBoxSel = 0;
+        sBoxAxis = 0;
+        sBoxSince = SDL_GetTicks();
+        SDL_strlcpy(sBoxVer, u.latest, sizeof(sBoxVer));
+        fprintf(stderr, "bt3: update box: %s%s%s\n", kBoxName[want], want != BOX_NONE ? " " : "", want != BOX_NONE ? u.latest : "");
+        input_owner();
+        if (want != BOX_NONE) { // (the screen reader: what it says, then the button)
+            char text[512];
+            upd_fill(text, sizeof(text), kBoxText[want][0], kBoxText[want][1], u.latest, upd_percent(u));
+            PortA11y_Say(text, 1);
+            box_say_button();
+        }
+    }
+    { // (testing) BT3_UPDATE_TEST_KEYS: the notice's keys pressed by themselves
+        static const char *next;
+        static bool read;
+        if (!read) {
+            read = true;
+            next = SDL_getenv("BT3_UPDATE_TEST_KEYS");
+        }
+        if (sBoxKind != BOX_NONE && next != NULL && *next != '\0') {
+            char key = next[0];
+            int secs = next[1] == '@' ? SDL_atoi(next + 2) : 0;
+            if (SDL_GetTicks() - sBoxSince >= (Uint64)secs * 1000) {
+                const char *comma = SDL_strchr(next, ',');
+                next = comma != NULL ? comma + 1 : "";
+                sBoxSince = SDL_GetTicks();
+                fprintf(stderr, "bt3: update box: (test) key %c\n", key);
+                box_act(key == 'L' ? 0 : key == 'R' ? 1 : key == 'A' ? 2 : 3);
+            }
+        }
+    }
+}
+
+static void chat_window(ImDrawList *dl, ImVec2 a, ImVec2 b, float k, float alpha);
+static void chat_text(ImDrawList *dl, ImFont *f, float size, ImVec2 at, ImU32 col, const char *s, const char *e, float wrap, float alpha);
+
+// The notice, drawn: the picture dimmed, the game's message window in the middle (as the chat's: navy, the pale frame
+// and its corner brackets), its title in the box headings' orange, the line in white, a bar while it downloads, and
+// its buttons as the game's plates (the chosen one lit orange), the keys under them, small and pale.
+static void update_box_draw(void) {
+    UpdateStatus u;
+    char text[512], title[128], keys[128], label[2][64];
+    ImGuiIO &io = ImGui::GetIO();
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *font = Ui_FontBold() != NULL ? Ui_FontBold() : ImGui::GetFont();
+    float W = io.DisplaySize.x, H = io.DisplaySize.y, k = H / 640.0f;
+
+    Update_Status(&u);
+    upd_fill(title, sizeof(title), PORT_TEXT_UPDATE_BOX_TITLE, "New version of the game", u.latest, 0);
+    upd_fill(text, sizeof(text), kBoxText[sBoxKind][0], kBoxText[sBoxKind][1], sBoxVer, upd_percent(u));
+    upd_fill(keys, sizeof(keys), PORT_TEXT_UPDATE_BOX_KEYS, "Enter / A: choose     Esc / B: close", "", 0);
+    int n = box_buttons(sBoxKind, u, label);
+    if (n == 0) {
+        keys[0] = '\0';
+    }
+    float fs = H * 0.034f;
+    fs = fs < 14.0f ? 14.0f : fs;
+    float big = fs * 1.2f, small = fs * 0.74f, pad = fs * 1.0f;
+    float w = W * 0.5f;
+    w = w < fs * 24.0f ? fs * 24.0f : w;
+    w = w > W - 20.0f ? W - 20.0f : w;
+    float textW = w - 2.0f * pad;
+    float textH = font->CalcTextSizeA(fs, FLT_MAX, textW, text).y;
+    bool bar = sBoxKind == BOX_DOWNLOADING || sBoxKind == BOX_INSTALLING;
+    float barH = bar ? fs * 0.9f : 0.0f;
+    float btnH = n > 0 ? fs * 1.9f : 0.0f;
+    float keysH = keys[0] ? small * 1.6f : 0.0f;
+    float h = pad + big * 1.5f + textH + fs * 0.8f + barH + (bar ? fs * 0.5f : 0.0f) + btnH + keysH + pad * 0.7f;
+    ImVec2 a((W - w) * 0.5f, (H - h) * 0.5f), b(a.x + w, a.y + h);
+    const ImU32 white = IM_COL32(255, 255, 255, 255), orange = IM_COL32(246, 176, 72, 255), pale = IM_COL32(190, 200, 220, 255);
+
+    dl->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize, IM_COL32(0, 0, 0, 110)); // (the menu below, dimmed: it waits)
+    chat_window(dl, a, b, k, 1.0f);
+    float y = a.y + pad;
+    chat_text(dl, font, big, ImVec2(a.x + pad, y), orange, title, NULL, 0.0f, 1.0f);
+    y += big * 1.5f;
+    dl->AddLine(ImVec2(a.x + pad, y - big * 0.3f), ImVec2(b.x - pad, y - big * 0.3f), IM_COL32(205, 218, 245, 120), 1.0f * k);
+    chat_text(dl, font, fs, ImVec2(a.x + pad, y), white, text, NULL, textW, 1.0f);
+    y += textH + fs * 0.8f;
+    if (bar) { // the download's bar (installing: full)
+        float pct = sBoxKind == BOX_INSTALLING || u.state >= UPD_VERIFYING ? 1.0f : (float)upd_percent(u) / 100.0f;
+        ImVec2 p0(a.x + pad, y), p1(b.x - pad, y + barH * 0.6f);
+        dl->AddRectFilled(p0, p1, IM_COL32(10, 16, 40, 230), barH * 0.3f);
+        if (pct > 0.0f) {
+            dl->AddRectFilledMultiColor(p0, ImVec2(p0.x + (p1.x - p0.x) * pct, p1.y), IM_COL32(255, 214, 96, 255), IM_COL32(246, 150, 40, 255),
+                                        IM_COL32(246, 150, 40, 255), IM_COL32(255, 214, 96, 255));
+        }
+        dl->AddRect(p0, p1, IM_COL32(205, 218, 245, 200), barH * 0.3f, 0, 1.0f * k);
+        y += barH + fs * 0.5f;
+    }
+    if (n > 0) { // the plates, side by side in the middle
+        float bw[2], total = 0.0f, gap = fs * 1.2f;
+        for (int i = 0; i < n; i++) {
+            bw[i] = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label[i]).x + fs * 2.4f;
+            bw[i] = bw[i] < w * 0.3f ? w * 0.3f : bw[i];
+            total += bw[i] + (i > 0 ? gap : 0.0f);
+        }
+        float x = (W - total) * 0.5f;
+        for (int i = 0; i < n; i++) {
+            bool on = i == sBoxSel;
+            ImVec2 q0(x, y), q1(x + bw[i], y + btnH * 0.8f);
+            if (on) {
+                dl->AddRectFilledMultiColor(q0, q1, IM_COL32(255, 196, 84, 245), IM_COL32(255, 196, 84, 245), IM_COL32(214, 110, 24, 245),
+                                            IM_COL32(214, 110, 24, 245));
+                dl->AddRect(q0, q1, IM_COL32(255, 250, 220, 255), 3.0f * k, 0, 2.0f * k);
+            } else {
+                dl->AddRectFilledMultiColor(q0, q1, IM_COL32(40, 60, 120, 230), IM_COL32(40, 60, 120, 230), IM_COL32(20, 32, 78, 230),
+                                            IM_COL32(20, 32, 78, 230));
+                dl->AddRect(q0, q1, IM_COL32(150, 166, 205, 200), 3.0f * k, 0, 1.2f * k);
+            }
+            ImVec2 ext = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label[i]);
+            chat_text(dl, font, fs, ImVec2(x + (bw[i] - ext.x) * 0.5f, y + (btnH * 0.8f - ext.y) * 0.5f), on ? white : pale, label[i], NULL, 0.0f, 1.0f);
+            x += bw[i] + gap;
+        }
+        y += btnH;
+    }
+    if (keys[0]) {
+        ImVec2 ext = font->CalcTextSizeA(small, FLT_MAX, 0.0f, keys);
+        chat_text(dl, font, small, ImVec2((W - ext.x) * 0.5f, y + small * 0.2f), pale, keys, NULL, 0.0f, 1.0f);
+    }
+}
+
 static void update_tick(void) {
     if (sUpdCheck < 0) {
         sUpdCheck = Port_Setting("update_check", 1) != 0;
+        sUpdAuto = Port_Setting("update_auto", 1) != 0; // (part upd102: on for a settings file without the key)
     }
     if (!sReady) {
         return;
@@ -2095,27 +2504,92 @@ static void update_tick(void) {
             set_notice(line, 10000);
         }
     }
-    if (!sUpdAsked) {
-        if (sUpdSince == 0) {
-            sUpdSince = SDL_GetTicks();
-        } else if (SDL_GetTicks() - sUpdSince >= 4000) {
+    Uint64 now = SDL_GetTicks();
+    if (sUpdSince == 0) {
+        sUpdSince = now;
+        sUpdNextAt = now + 4000; // (the first ask a few seconds after start)
+    }
+    // (part upd102) the asks: at start, then every 5 minutes; longer after a failure
+    {
+        static int every = -1, allowed = -1;
+        if (every < 0) {
+            const char *e = SDL_getenv("BT3_UPDATE_EVERY");
+            every = e != NULL && SDL_atoi(e) >= 5 ? SDL_atoi(e) : 300;
+        }
+        int checked = Update_Checked();
+        if (sUpdWaiting && checked != UPD_CHECK_RUNNING) { // an ask of this file's ended: the next one's time
+            Uint64 wait = (Uint64)every * 1000;
+            sUpdWaiting = false;
+            if (checked == UPD_CHECK_FAILED || checked == UPD_CHECK_LIMITED) {
+                sUpdFails++;
+                wait <<= sUpdFails < 4 ? sUpdFails : 4;
+                wait = wait > 3600000 ? 3600000 : wait;
+                if (checked == UPD_CHECK_LIMITED && wait < 1800000) {
+                    wait = 1800000;
+                }
+            } else {
+                sUpdFails = 0;
+            }
+            sUpdNextAt = now + wait;
+            if (sUpdCheck) {
+                fprintf(stderr, "bt3: update check: the next automatic ask in %d s\n", (int)(wait / 1000));
+            }
+        }
+        if (allowed < 0) {
             const char *drv = SDL_GetCurrentVideoDriver(), *env = SDL_getenv("BT3_UPDATE_CHECK");
             bool seen = drv == NULL || (SDL_strcmp(drv, "offscreen") != 0 && SDL_strcmp(drv, "dummy") != 0);
-            sUpdAsked = true;
-            if (env != NULL ? SDL_atoi(env) != 0 : (sUpdCheck != 0 && seen)) {
-                Update_Check();
+            allowed = env != NULL ? SDL_atoi(env) != 0 : seen;
+        }
+        UpdateStatus u;
+        Update_Status(&u);
+        if (allowed && sUpdCheck && checked != UPD_CHECK_DEV && !sUpdWaiting && now >= sUpdNextAt && !upd_online() &&
+            (u.state == UPD_IDLE || u.state == UPD_NONE)) {
+            if (sUpdAutoAsks >= UPD_AUTO_MAX) {
+                sUpdNextAt = ~(Uint64)0;
+                fprintf(stderr, "bt3: update check: %d automatic asks in this run: no more until the next start\n", UPD_AUTO_MAX);
+            } else {
+                sUpdAutoAsks++;
+                sUpdNextAt = now + (Uint64)every * 1000;
+                if (Update_CheckAgain()) {
+                    sUpdWaiting = true;
+                }
             }
+        }
+    }
+    // (part upd102) the automatic download: not in an online session nor the online screens (it waits for them to end)
+    {
+        UpdateStatus u;
+        Update_Status(&u);
+        if (sUpdAuto && sUpdCheck && u.canInstall && !upd_later(u.latest) && sUpdDlTries < 3 && now >= sUpdDlAt && !upd_online_area() &&
+            (u.state == UPD_AVAILABLE || (u.state == UPD_FAILED && sUpdPhase == 1))) {
+            sUpdDlTries++;
+            sUpdDlAt = now + (sUpdDlTries == 1 ? 120000 : 600000); // (if it fails: tried again 2, then 10 minutes later)
+            fprintf(stderr, "bt3: update: downloading %s by itself (automatic updates, try %d)\n", u.latest, sUpdDlTries);
+            upd_download(1);
+        }
+    }
+    { // (testing) BT3_UPDATE_TEST_CHECKNOW=<seconds>: F1's Check now pressed that long after the start
+        static int at = -2;
+        if (at == -2) {
+            const char *e = SDL_getenv("BT3_UPDATE_TEST_CHECKNOW");
+            at = e != NULL ? SDL_atoi(e) : -1;
+        }
+        if (at >= 0 && now - sUpdSince >= (Uint64)at * 1000) {
+            at = -1;
+            upd_check_now();
         }
     }
     if (SDL_getenv("BT3_UPDATE_AUTO") != NULL && SDL_atoi(SDL_getenv("BT3_UPDATE_AUTO")) != 0) { // (testing)
         UpdateStatus u;
         Update_Status(&u);
         if (u.state == UPD_AVAILABLE && u.canInstall) {
-            Update_Download();
+            upd_download(2);
         } else if (u.state == UPD_READY && !upd_online()) {
+            sUpdPhase = 3;
             upd_restart();
         }
     }
+    box_tick();
 }
 
 // The line over the main menu and the online screens (empty: none now).
@@ -2124,15 +2598,15 @@ static void update_line(char *out, size_t size) {
     int mode = Port_GameMode();
 
     out[0] = '\0';
-    if (!sReady || sOpen || (mode != 4 && mode != 80)) {
+    if (!sReady || sOpen || box_up() || (mode != 4 && mode != 80)) { // (part upd102: not under the notice)
         return;
     }
     Update_Status(&u);
-    if (u.state == UPD_AVAILABLE && !sUpdLater) {
+    if (u.state == UPD_AVAILABLE && !upd_later(u.latest)) {
         upd_fill(out, size, PORT_TEXT_UPDATE_AVAILABLE, "Update {version} available. F1 to update.", u.latest, 0);
     } else if (u.state == UPD_DOWNLOADING || u.state == UPD_VERIFYING) {
         upd_fill(out, size, PORT_TEXT_UPDATE_DOWNLOADING, "Downloading update {version}: {percent}%", u.latest, upd_percent(u));
-    } else if (u.state == UPD_READY) {
+    } else if (u.state == UPD_READY && !upd_later(u.latest)) { // (part upd102: Later on the notice: not again)
         upd_fill(out, size, PORT_TEXT_UPDATE_READY, "Update {version} is ready. F1 > Restart now.", u.latest, 0);
     }
 }
@@ -2174,15 +2648,16 @@ static void update_panel(void) {
     // the buttons
     if (u.state == UPD_AVAILABLE && u.canInstall) {
         if (ImGui::Button("Update now")) {
-            Update_Download();
+            sBoxHidden = false;
+            upd_download(2);
         }
         ImGui::SetItemTooltip("Downloads the new version in the background and checks its signature; you go on playing\n"
                               "meanwhile (online play waits until it is installed). Then Restart now installs it.\n"
                               "Your saves, settings, game data, mods and texture packs are not touched.");
         ImGui::SameLine();
-        if (!sUpdLater) {
+        if (!upd_later(u.latest)) {
             if (ImGui::Button("Later")) {
-                sUpdLater = true;
+                SDL_strlcpy(sUpdLaterVer, u.latest, sizeof(sUpdLaterVer));
             }
             ImGui::SetItemTooltip("No reminder over the menus until the next start.");
             ImGui::SameLine();
@@ -2193,6 +2668,7 @@ static void update_panel(void) {
             ImGui::BeginDisabled();
         }
         if (ImGui::Button("Restart now")) {
+            sUpdPhase = 3;
             upd_restart();
         }
         if (busy) {
@@ -2204,7 +2680,8 @@ static void update_panel(void) {
         ImGui::SameLine();
     } else if (u.state == UPD_FAILED && u.canInstall) {
         if (ImGui::Button("Try again")) {
-            Update_Download();
+            sBoxHidden = false;
+            upd_download(2);
         }
         ImGui::SameLine();
     }
@@ -2248,11 +2725,57 @@ static void misc_tab(void) {
             Port_SettingSave("update_check", sUpdCheck);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("Once per start, ask GitHub for the newest release and say so if it is newer than this one.\n"
-                              "Nothing is downloaded until you press Update now (at the top of this window).");
+        ImGui::SetItemTooltip("Asks GitHub for the newest release when the game starts and every 5 minutes while it is open\n"
+                              "(not during an online session). Off: nothing is asked by itself; Check now still asks.");
         ImGui::SameLine();
         ImGui::TextDisabled("(installed: %s)", Update_Version()); // (PR #107: the version that is running)
         ImGui::SetItemTooltip("The version of Tenkaichi3Decomp currently running (\"dev\": built locally, never offered updates).");
+        // (part upd102) automatic updates: on by default, also for a settings file without the key
+        bool autoOn = sUpdAuto != 0;
+        if (!sUpdCheck) {
+            ImGui::BeginDisabled();
+        }
+        if (ImGui::Checkbox("Automatic updates", &autoOn)) {
+            sUpdAuto = autoOn;
+            Port_SettingSave("update_auto", sUpdAuto);
+            Port_SettingsWrite();
+        }
+        if (!sUpdCheck) {
+            ImGui::EndDisabled();
+        }
+        ImGui::SetItemTooltip("On: a new version is downloaded by itself in the background (not during an online session), and then\n"
+                              "a notice in the menus offers Restart now / Later. Off: the notice offers Update / Later first.\n"
+                              "The game never restarts by itself. Your saves, settings, game data and mods are not touched.");
+        // (part upd102) Check now, and what it found
+        UpdateStatus u;
+        Update_Status(&u);
+        int checked = Update_Checked();
+        bool busy = checked == UPD_CHECK_RUNNING || (u.state >= UPD_DOWNLOADING && u.state <= UPD_INSTALLED) ||
+                    (sUpdManualAt != 0 && SDL_GetTicks() - sUpdManualAt < 10000);
+        if (busy) {
+            ImGui::BeginDisabled();
+        }
+        if (ImGui::Button("Check for updates now")) {
+            upd_check_now();
+        }
+        if (busy) {
+            ImGui::EndDisabled();
+        }
+        ImGui::SetItemTooltip("Asks GitHub now whether there is a newer version of the game.");
+        if (sUpdManual) {
+            const ImVec4 grey = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), gold(1.0f, 0.85f, 0.3f, 1.0f), green(0.45f, 0.85f, 0.5f, 1.0f),
+                         red(1.0f, 0.55f, 0.35f, 1.0f);
+            ImGui::SameLine();
+            switch (checked) {
+            case UPD_CHECK_RUNNING: ImGui::TextColored(grey, "Checking..."); break;
+            case UPD_CHECK_LATEST: ImGui::TextColored(green, "You have the latest version (%s).", u.current); break;
+            case UPD_CHECK_NEWER: ImGui::TextColored(gold, "Version %s is available (see the top of this window).", u.latest); break;
+            case UPD_CHECK_LIMITED: ImGui::TextColored(red, "GitHub does not answer this connection for now (too many checks). Try again later."); break;
+            case UPD_CHECK_DEV: ImGui::TextColored(grey, "This is a development build (%s): it is not offered updates.", u.current); break;
+            case UPD_CHECK_FAILED: ImGui::TextColored(red, "Could not check for updates (no connection?). Try again later."); break;
+            default: break;
+            }
+        }
     }
     // the start of the game (PR #50): read by FirstRun_Main, so they count from the next start
     static int sSkipLogos = -1, sSkipIntro = -1, sSkipCopy = -1;
@@ -4551,8 +5074,9 @@ static bool frame_build(void) {
     meter_count();
     sBuilt = false;
     bool upd = updLine[0] != '\0';
+    bool updBox = sReady && box_up(); // (part upd102) the update's notice
     UiA11y_Frame(sReady && sOpen && !sQuit, !sQuit); // (the screen reader in the windows: ui_a11y.cpp)
-    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !stats && !bars && !chat && !banner && !saving && !watched && !upd && !mods && !ttrec && !tas && !trainer && !fade)) {
+    if (!sReady || (!sOpen && !sQuit && !notice && !overlay && !meter && !stats && !bars && !chat && !banner && !saving && !watched && !upd && !updBox && !mods && !ttrec && !tas && !trainer && !fade)) {
         return false;
     }
     if (sPadHold && sCapKind != 2) { // a binding was taken: the controller works the window again once nothing is held
@@ -4955,6 +5479,9 @@ static bool frame_build(void) {
             ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", updLine);
         }
         ImGui::End();
+    }
+    if (updBox) { // (part upd102) the update's notice, over everything of the menus
+        update_box_draw();
     }
     if (notice) { // a line over the picture for a few seconds (the end of an online match)
         ImGuiIO &io = ImGui::GetIO();

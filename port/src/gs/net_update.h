@@ -31,7 +31,20 @@ typedef struct {
     long long got, total; /* UPD_DOWNLOADING: bytes so far, of */
 } UpdateStatus;
 
+/* (part upd102) How the last ask of GitHub went (Update_Checked) */
+enum {
+    UPD_CHECK_NOTYET,  /* not asked yet */
+    UPD_CHECK_RUNNING, /* being asked */
+    UPD_CHECK_LATEST,  /* this is the newest */
+    UPD_CHECK_NEWER,   /* a newer release (UPD_AVAILABLE) */
+    UPD_CHECK_FAILED,  /* no answer (no connection, an error), or this run's asks are used up */
+    UPD_CHECK_LIMITED, /* GitHub said "not now" (403 / 429: too many asks from this connection) */
+    UPD_CHECK_DEV      /* a "dev" build: never offered anything */
+};
+
 const char *Update_Version(void);          /* this build's full number */
+int Update_CheckAgain(void);               /* (part upd102) ask GitHub again (F1's button, the one every 5 minutes); 1 asked */
+int Update_Checked(void);                  /* (part upd102) UPD_CHECK_ */
 void Update_Cleanup(void);                 /* at start: the files the last update left (*.old) go */
 void Update_Check(void);                   /* asks GitHub once (in a thread of its own) */
 void Update_Status(UpdateStatus *out);

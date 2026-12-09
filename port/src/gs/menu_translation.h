@@ -29,6 +29,22 @@ typedef struct MenuTranslationOption {
 #define PORT_TEXT_UPDATE_READY "update/ready"
 #define PORT_TEXT_UPDATE_DONE "update/done"
 #define PORT_TEXT_UPDATE_ONLINE_OFF "update/online_off"
+/* (part upd102) The update's notice over the menus (gs/ui.cpp update_box): its title, its line for each step and its
+   buttons ({version}, {percent} as above). */
+#define PORT_TEXT_UPDATE_BOX_TITLE "update/box_title"
+#define PORT_TEXT_UPDATE_BOX_OFFER "update/box_offer"
+#define PORT_TEXT_UPDATE_BOX_PAGE "update/box_page"
+#define PORT_TEXT_UPDATE_BOX_DOWNLOADING "update/box_downloading"
+#define PORT_TEXT_UPDATE_BOX_READY "update/box_ready"
+#define PORT_TEXT_UPDATE_BOX_INSTALLING "update/box_installing"
+#define PORT_TEXT_UPDATE_BOX_FAILED "update/box_failed"
+#define PORT_TEXT_UPDATE_BOX_KEYS "update/box_keys"
+#define PORT_TEXT_UPDATE_BTN_UPDATE "update/btn_update"
+#define PORT_TEXT_UPDATE_BTN_RESTART "update/btn_restart"
+#define PORT_TEXT_UPDATE_BTN_LATER "update/btn_later"
+#define PORT_TEXT_UPDATE_BTN_RETRY "update/btn_retry"
+#define PORT_TEXT_UPDATE_BTN_PAGE "update/btn_page"
+#define PORT_TEXT_UPDATE_BTN_HIDE "update/btn_hide"
 
 /* Copies bundled label and port catalogs without replacing local edits, then loads
    BT3_MENU_LANG or the saved menu_lang setting (English if neither is set). */

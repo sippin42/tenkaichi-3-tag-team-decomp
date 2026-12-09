@@ -3,13 +3,16 @@
  * in-game download with its progress, miniz to unpack, the rename trick, the restart), with the player's choice of
  * when, and the checks, on top.
  *
- *   1. A few seconds after start (gs/ui.cpp, unless "Check for updates" is off) one GET of the repository's newest
- *      published release (api.github.com .../releases/latest; drafts and pre-releases are not it). Its tag is compared
- *      with this build's full number (PORT_VERSION, generated from the release workflow's tag: "0.1.38.9"; a local
- *      build is "dev" and is never offered anything). Nothing is sent but the request itself.
- *   2. Newer: the main menu and the online screens say so; F1 has Update now, Later and What's new (the release's
- *      notes). Update now downloads this system's zip into update/ beside the program, in a thread, while the game
- *      goes on; no new online session starts meanwhile (Update_BlocksOnline).
+ *   1. A few seconds after start and then every 5 minutes while the game is open (gs/ui.cpp update_tick, unless
+ *      "Check for updates" is off; not during an online session; longer after a failure or GitHub's 403 / 429; F1 >
+ *      Misc > Check now at any time) one GET of the repository's newest published release (api.github.com
+ *      .../releases/latest; drafts and pre-releases are not it). Its tag is compared with this build's full number
+ *      (PORT_VERSION, generated from the release workflow's tag: "1.0.1"; a local build is "dev" and is never offered
+ *      anything). Nothing is sent but the request itself. At most UPD_API_MAX asks a run.
+ *   2. Newer: with "Automatic updates" on (the default) the zip is downloaded by itself and the notice over the menus
+ *      (gs/ui.cpp update_box) offers Restart now / Later; off, the notice offers Update / Later first. F1 has Update
+ *      now, Later and What's new (the release's notes). The download goes into update/ beside the program, in a
+ *      thread, while the game goes on; no new online session starts meanwhile (Update_BlocksOnline).
  *   3. The zip is checked: its size and SHA-256 against what GitHub lists for it, and its Ed25519 signature (the
  *      .sig beside it in the release, made by the release workflow with the private key) against the public key
  *      compiled in (port/src/update_key.h; Monocypher, gs/update_crypto.c). A release without a .sig, or a build
@@ -88,6 +91,7 @@ static struct {
     SDL_Mutex *lock;
     SDL_AtomicInt state, busy;
     SDL_AtomicInt cancel; /* (part rachajuego13) the player cancelled the download (the online menu's notice) */
+    SDL_AtomicInt checked; /* (part upd102) how the last ask of GitHub went: UPD_CHECK_ */
     char latest[32], page[256], why[512], cannot[256];
     char *notes;
     Asset zip, sig;
@@ -178,8 +182,9 @@ static int sink_put(Sink *s, const void *data, size_t n) {
 }
 
 #ifdef _WIN32
-/* Windows: WinHTTP (redirects, as GitHub's downloads make, are followed by itself). */
-static int http_native(const char *url, int json, Sink *s) {
+/* Windows: WinHTTP (redirects, as GitHub's downloads make, are followed by itself). *status: the server's answer
+   (200, 403...), 0 when none came (no connection). */
+static int http_native(const char *url, int json, Sink *s, int *status_out) {
     wchar_t *wurl = NULL, host[256], path[2048], extra[2048], full[4096];
     URL_COMPONENTS uc;
     HINTERNET ses = NULL, con = NULL, req = NULL;
@@ -217,6 +222,7 @@ static int http_native(const char *url, int json, Sink *s) {
                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
         WinHttpReceiveResponse(req, NULL)) {
         WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
+        *status_out = (int)status;
         if (status == 200) {
             ok = 1;
             for (;;) {
@@ -248,8 +254,9 @@ static size_t curl_write(char *data, size_t size, size_t count, void *user) {
     return sink_put((Sink *)user, data, size * count) ? size * count : 0;
 }
 
-static int http_native(const char *url, int json, Sink *s) {
+static int http_native(const char *url, int json, Sink *s, int *status_out) {
     typedef void *(*init_fn)(void);
+    typedef int (*getinfo_fn)(void *, int, ...);
     typedef void *(*append_fn)(void *, const char *);
     typedef void (*freeall_fn)(void *);
     typedef int (*setopt_fn)(void *, int, ...);
@@ -263,8 +270,10 @@ static int http_native(const char *url, int json, Sink *s) {
     static cleanup_fn cleanup;
     static append_fn append;
     static freeall_fn freeall;
+    static getinfo_fn getinfo;
     void *h, *list = NULL;
     int rc;
+    long code = 0;
 
     if (!tried) {
         static const char *const names[] = {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so"};
@@ -280,6 +289,7 @@ static int http_native(const char *url, int json, Sink *s) {
             cleanup = (cleanup_fn)SDL_LoadFunction(lib, "curl_easy_cleanup");
             append = (append_fn)SDL_LoadFunction(lib, "curl_slist_append");
             freeall = (freeall_fn)SDL_LoadFunction(lib, "curl_slist_free_all");
+            getinfo = (getinfo_fn)SDL_LoadFunction(lib, "curl_easy_getinfo");
         }
     }
     if (init == NULL || setopt == NULL || perform == NULL || cleanup == NULL || append == NULL || freeall == NULL || (h = init()) == NULL) {
@@ -301,6 +311,9 @@ static int http_native(const char *url, int json, Sink *s) {
     setopt(h, 20011 /* CURLOPT_WRITEFUNCTION */, curl_write);
     setopt(h, 10001 /* CURLOPT_WRITEDATA */, s);
     rc = perform(h);
+    if (getinfo != NULL && getinfo(h, 0x200002 /* CURLINFO_RESPONSE_CODE */, &code) == 0) {
+        *status_out = (int)code;
+    }
     cleanup(h);
     if (list != NULL) {
         freeall(list);
@@ -361,10 +374,12 @@ static int http_program(const char *url, int json, const char *path, Sink *s) {
     return code == 0;
 }
 
-/* GET `url` into the file `path`, or (path NULL) into *mem (NUL-terminated, SDL_free it; at most `max` bytes). */
-static int http_get(const char *url, int json, const char *path, char **mem, size_t *memLen, size_t max) {
+/* GET `url` into the file `path`, or (path NULL) into *mem (NUL-terminated, SDL_free it; at most `max` bytes).
+   *status (may be NULL): the server's answer (200, 403, 429...), 0 when no server answered. (part upd102) A server
+   that answered (a refusal: 403 / 429 / 404...) is not asked again by the curl program: one request, not two. */
+static int http_get(const char *url, int json, const char *path, char **mem, size_t *memLen, size_t max, int *status) {
     Sink s;
-    int ok = 0;
+    int ok = 0, st = 0;
 
     memset(&s, 0, sizeof(s));
     s.max = max;
@@ -373,18 +388,22 @@ static int http_get(const char *url, int json, const char *path, char **mem, siz
             s.io = SDL_IOFromFile(path, "wb");
         }
         if (path == NULL || s.io != NULL) {
-            ok = http_native(url, json, &s);
+            ok = http_native(url, json, &s, &st);
         }
         if (s.io != NULL && !SDL_CloseIO(s.io)) {
             ok = 0;
         }
         s.io = NULL;
     }
-    if (!ok && !SDL_GetAtomicInt(&sU.cancel)) { /* (part rachajuego13: not again by the curl program after a cancel) */
+    if (!ok && !SDL_GetAtomicInt(&sU.cancel) && (st == 0 || st == 200)) { /* (part rachajuego13: not again by the curl program after a cancel) */
         SDL_free(s.buf);
         memset(&s, 0, sizeof(s));
         s.max = max;
         ok = http_program(url, json, path, &s);
+        st = ok ? 200 : st;
+    }
+    if (status != NULL) {
+        *status = ok ? 200 : st;
     }
     if (ok && path == NULL) {
         if (s.buf == NULL) {
@@ -660,17 +679,25 @@ static int SDLCALL check_thread(void *arg) {
 
     (void)arg;
     SDL_snprintf(url, sizeof(url), "%s/repos/" PORT_UPDATE_REPO "/releases/latest", api_base());
-    if (!http_get(url, 1, NULL, &json, &len, JSON_MAX) || !js_string(js_get(json, "tag_name"), tag, sizeof(tag))) {
-        fprintf(stderr, "bt3: update check: no answer\n");
-        SDL_free(json);
-        SDL_SetAtomicInt(&sU.state, UPD_NONE);
-        return 0;
+    {
+        int status = 0;
+        if (!http_get(url, 1, NULL, &json, &len, JSON_MAX, &status) || !js_string(js_get(json, "tag_name"), tag, sizeof(tag))) {
+            /* (part upd102) GitHub's limit for a connection without an account is 60 asks an hour: 403 / 429 is "not
+               now", told apart so that the game waits longer before it asks again (gs/ui.cpp) */
+            int limited = status == 403 || status == 429;
+            fprintf(stderr, "bt3: update check: %s (answer %d)\n", limited ? "refused for now (rate limit)" : "no answer", status);
+            SDL_free(json);
+            SDL_SetAtomicInt(&sU.checked, limited ? UPD_CHECK_LIMITED : UPD_CHECK_FAILED);
+            SDL_SetAtomicInt(&sU.state, UPD_NONE);
+            return 0;
+        }
     }
     cmp = UpdateVer_Compare(PORT_VERSION, tag);
     fprintf(stderr, "bt3: update check: the newest release is %s, this is %s%s\n", tag, PORT_VERSION,
             cmp == -1 ? ": an update is available" : cmp == -2 ? " (no update is offered)" : "");
     if (cmp != -1) {
         SDL_free(json);
+        SDL_SetAtomicInt(&sU.checked, UPD_CHECK_LATEST);
         SDL_SetAtomicInt(&sU.state, UPD_NONE);
         return 0;
     }
@@ -714,6 +741,7 @@ static int SDLCALL check_thread(void *arg) {
     SDL_strlcpy(sU.cannot, cannot, sizeof(sU.cannot));
     unlock();
     SDL_free(json);
+    SDL_SetAtomicInt(&sU.checked, UPD_CHECK_NEWER);
     SDL_SetAtomicInt(&sU.state, UPD_AVAILABLE);
     return 0;
 }
@@ -728,6 +756,12 @@ static void folders(void) {
     }
 }
 
+/* (part upd102) Every ask of GitHub's API made by this run, whoever asked (the start, the one every 5 minutes, F1's
+   button, the online menu's notice): at most UPD_API_MAX; past that the game does not ask again until it is started
+   again (a safety net: the callers already space their asks, gs/ui.cpp). */
+enum { UPD_API_MAX = 400 };
+static SDL_AtomicInt sApiAsks;
+
 void Update_Check(void) {
     SDL_Thread *t;
     if (SDL_GetAtomicInt(&sU.state) != UPD_IDLE) {
@@ -736,16 +770,41 @@ void Update_Check(void) {
     folders();
     if (UpdateVer_Compare(PORT_VERSION, PORT_VERSION) == -2) { /* a "dev" build: nothing to compare with */
         fprintf(stderr, "bt3: update check: this is a development build (%s): no updates are offered\n", PORT_VERSION);
+        SDL_SetAtomicInt(&sU.checked, UPD_CHECK_DEV);
         SDL_SetAtomicInt(&sU.state, UPD_NONE);
         return;
     }
+    if (SDL_AddAtomicInt(&sApiAsks, 1) >= UPD_API_MAX) {
+        fprintf(stderr, "bt3: update check: %d asks in this run already: no more until the game is started again\n", UPD_API_MAX);
+        SDL_SetAtomicInt(&sU.checked, UPD_CHECK_FAILED);
+        SDL_SetAtomicInt(&sU.state, UPD_NONE);
+        return;
+    }
+    SDL_SetAtomicInt(&sU.checked, UPD_CHECK_RUNNING);
     SDL_SetAtomicInt(&sU.state, UPD_CHECKING);
     t = SDL_CreateThread(check_thread, "bt3-update", NULL);
     if (t == NULL) {
+        SDL_SetAtomicInt(&sU.checked, UPD_CHECK_FAILED);
         SDL_SetAtomicInt(&sU.state, UPD_NONE);
     } else {
         SDL_DetachThread(t);
     }
+}
+
+/* (part upd102) Ask again: from nothing found yet, an update found (a newer one may be out) or a failed download /
+   install; not while something is being asked, downloaded or installed. 1 = asked. */
+int Update_CheckAgain(void) {
+    int st = SDL_GetAtomicInt(&sU.state);
+    if (st != UPD_IDLE && st != UPD_NONE && st != UPD_AVAILABLE && st != UPD_FAILED) {
+        return 0;
+    }
+    SDL_SetAtomicInt(&sU.state, UPD_IDLE);
+    Update_Check();
+    return 1;
+}
+
+int Update_Checked(void) {
+    return SDL_GetAtomicInt(&sU.checked);
 }
 
 /* ---- the download and its checks ---- */
@@ -766,14 +825,14 @@ static int SDLCALL download_thread(void *arg) {
     SDL_RemovePath(sU.part);
     SDL_RemovePath(sU.file);
     fprintf(stderr, "bt3: update: downloading %s\n", zip.url);
-    if (!http_get(sigAsset.url, 0, NULL, &sigText, NULL, SIG_MAX) || !Upd_HexBytes(js_ws(sigText), sig, 64)) {
+    if (!http_get(sigAsset.url, 0, NULL, &sigText, NULL, SIG_MAX, NULL) ||!Upd_HexBytes(js_ws(sigText), sig, 64)) {
         SDL_free(sigText);
         fail("The release's signature (" ASSET ".sig) could not be downloaded or read. Try again later.");
         return 0;
     }
     SDL_free(sigText);
     sU.got = 0;
-    if (!http_get(zip.url, 0, sU.part, NULL, NULL, 0)) {
+    if (!http_get(zip.url, 0, sU.part, NULL, NULL, 0, NULL)) {
         SDL_RemovePath(sU.part);
         if (SDL_GetAtomicInt(&sU.cancel)) { /* (part rachajuego13) the player cancelled: nothing was kept, the update is offered again */
             SDL_SetAtomicInt(&sU.cancel, 0);

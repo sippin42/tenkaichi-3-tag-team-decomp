@@ -2,7 +2,7 @@
   "schema_version": 1,
   "labels_version": 6,
   "translation_version": 1,
-  "labels_count": 223,
+  "labels_count": 237,
   "locale": "en",
   "name": "English",
   "order": 1,
@@ -78,6 +78,62 @@
     "update/online_off": {
       "original": "An update is being installed: online play is off until the game restarts (F1 > Restart now).",
       "text": "An update is being installed: online play is off until the game restarts (F1 > Restart now)."
+    },
+    "update/box_title": {
+      "original": "New version of the game",
+      "text": "New version of the game"
+    },
+    "update/box_offer": {
+      "original": "Version {version} is available. Do you want to update now? Your saves and settings are kept.",
+      "text": "Version {version} is available. Do you want to update now? Your saves and settings are kept."
+    },
+    "update/box_page": {
+      "original": "Version {version} is available, but it cannot be installed from the game. Download it from its page.",
+      "text": "Version {version} is available, but it cannot be installed from the game. Download it from its page."
+    },
+    "update/box_downloading": {
+      "original": "Downloading version {version}: {percent}%",
+      "text": "Downloading version {version}: {percent}%"
+    },
+    "update/box_ready": {
+      "original": "Version {version} is downloaded and ready. Restart the game to start using it.",
+      "text": "Version {version} is downloaded and ready. Restart the game to start using it."
+    },
+    "update/box_installing": {
+      "original": "Installing version {version}...",
+      "text": "Installing version {version}..."
+    },
+    "update/box_failed": {
+      "original": "The update to version {version} could not be completed. Check your connection and try again.",
+      "text": "The update to version {version} could not be completed. Check your connection and try again."
+    },
+    "update/box_keys": {
+      "original": "Enter / A: choose     Esc / B: close",
+      "text": "Enter / A: choose     Esc / B: close"
+    },
+    "update/btn_update": {
+      "original": "Update",
+      "text": "Update"
+    },
+    "update/btn_restart": {
+      "original": "Restart now",
+      "text": "Restart now"
+    },
+    "update/btn_later": {
+      "original": "Later",
+      "text": "Later"
+    },
+    "update/btn_retry": {
+      "original": "Try again",
+      "text": "Try again"
+    },
+    "update/btn_page": {
+      "original": "Open the page",
+      "text": "Open the page"
+    },
+    "update/btn_hide": {
+      "original": "Hide",
+      "text": "Hide"
     },
     "training/title": {
       "original": "Advanced techniques",

@@ -2,11 +2,67 @@
   "schema_version": 1,
   "labels_version": 7,
   "translation_version": 1,
-  "labels_count": 1070,
+  "labels_count": 1084,
   "locale": "es",
   "name": "Español",
   "order": 2,
   "labels": {
+    "update/box_title": {
+      "original": "New version of the game",
+      "text": "Nueva versión del juego"
+    },
+    "update/box_offer": {
+      "original": "Version {version} is available. Do you want to update now? Your saves and settings are kept.",
+      "text": "Ya está disponible la versión {version}. ¿Quieres actualizar ahora? Tus partidas guardadas y tus ajustes se conservan."
+    },
+    "update/box_page": {
+      "original": "Version {version} is available, but it cannot be installed from the game. Download it from its page.",
+      "text": "Ya está disponible la versión {version}, pero no se puede instalar desde el juego. Descárgala desde su página."
+    },
+    "update/box_downloading": {
+      "original": "Downloading version {version}: {percent}%",
+      "text": "Descargando la versión {version}: {percent}%"
+    },
+    "update/box_ready": {
+      "original": "Version {version} is downloaded and ready. Restart the game to start using it.",
+      "text": "La versión {version} ya se descargó y está lista. Reinicia el juego para empezar a usarla."
+    },
+    "update/box_installing": {
+      "original": "Installing version {version}...",
+      "text": "Instalando la versión {version}..."
+    },
+    "update/box_failed": {
+      "original": "The update to version {version} could not be completed. Check your connection and try again.",
+      "text": "No se pudo completar la actualización a la versión {version}. Revisa tu conexión y vuelve a intentarlo."
+    },
+    "update/box_keys": {
+      "original": "Enter / A: choose     Esc / B: close",
+      "text": "Enter / A: elegir     Esc / B: cerrar"
+    },
+    "update/btn_update": {
+      "original": "Update",
+      "text": "Actualizar"
+    },
+    "update/btn_restart": {
+      "original": "Restart now",
+      "text": "Reiniciar ahora"
+    },
+    "update/btn_later": {
+      "original": "Later",
+      "text": "Después"
+    },
+    "update/btn_retry": {
+      "original": "Try again",
+      "text": "Reintentar"
+    },
+    "update/btn_page": {
+      "original": "Open the page",
+      "text": "Abrir la página"
+    },
+    "update/btn_hide": {
+      "original": "Hide",
+      "text": "Ocultar"
+    },
     "tbo/5af65acd": {
       "original": "Quick Match",
       "text": "Partida rápida",

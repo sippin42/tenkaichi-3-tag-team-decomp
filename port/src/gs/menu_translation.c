@@ -24,7 +24,7 @@
 #endif
 
 enum { TR_MAX_FILE = 1024 * 1024, TR_MAX_ROWS = 640, TR_MAX_GROUPS = 160 };
-enum { TR_PORT_TEXT_COUNT = 18, TR_PORT_TEXT_MAX = 1024, TR_PORT_MAX_FILE = 1024 * 1024 };
+enum { TR_PORT_TEXT_COUNT = 32,TR_PORT_TEXT_MAX = 1024, TR_PORT_MAX_FILE = 1024 * 1024 };
 /* The online menus' lines (ids "tbo/..."): looked up by their English text, as the menu draws them (MenuTranslation_Line).
    Any number up to TR_LINES_MAX; a table is made once per load and kept (the game's thread may be reading the last). */
 enum { TR_LINES_MAX = 2048, TR_LINES_HASH = 4096 };
@@ -50,6 +50,21 @@ static const struct { const char *id, *original; } kPortText[TR_PORT_TEXT_COUNT]
     {PORT_TEXT_UPDATE_READY, "Update {version} is ready. F1 > Restart now."},
     {PORT_TEXT_UPDATE_DONE, "Updated to {version}."},
     {PORT_TEXT_UPDATE_ONLINE_OFF, "An update is being installed: online play is off until the game restarts (F1 > Restart now)."},
+    /* (part upd102) the update's notice over the menus (gs/ui.cpp update_box) */
+    {PORT_TEXT_UPDATE_BOX_TITLE, "New version of the game"},
+    {PORT_TEXT_UPDATE_BOX_OFFER, "Version {version} is available. Do you want to update now? Your saves and settings are kept."},
+    {PORT_TEXT_UPDATE_BOX_PAGE, "Version {version} is available, but it cannot be installed from the game. Download it from its page."},
+    {PORT_TEXT_UPDATE_BOX_DOWNLOADING, "Downloading version {version}: {percent}%"},
+    {PORT_TEXT_UPDATE_BOX_READY, "Version {version} is downloaded and ready. Restart the game to start using it."},
+    {PORT_TEXT_UPDATE_BOX_INSTALLING, "Installing version {version}..."},
+    {PORT_TEXT_UPDATE_BOX_FAILED, "The update to version {version} could not be completed. Check your connection and try again."},
+    {PORT_TEXT_UPDATE_BOX_KEYS, "Enter / A: choose     Esc / B: close"},
+    {PORT_TEXT_UPDATE_BTN_UPDATE, "Update"},
+    {PORT_TEXT_UPDATE_BTN_RESTART, "Restart now"},
+    {PORT_TEXT_UPDATE_BTN_LATER, "Later"},
+    {PORT_TEXT_UPDATE_BTN_RETRY, "Try again"},
+    {PORT_TEXT_UPDATE_BTN_PAGE, "Open the page"},
+    {PORT_TEXT_UPDATE_BTN_HIDE, "Hide"},
 };
 typedef struct TrPortCatalog {
     char text[TR_PORT_TEXT_COUNT][TR_PORT_TEXT_MAX];
