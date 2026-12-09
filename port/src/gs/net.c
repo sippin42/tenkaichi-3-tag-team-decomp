@@ -5802,7 +5802,8 @@ static void relaunch(int role, const char *join, int port) {
     exit(2);
 }
 
-/* Restart after changing the menu language, keeping the player's launch environment. */
+/* Restart after changing the menu language, keeping the player's launch environment. (part idioma102) Called by F1 >
+   UI > Language > Restart now (gs/ui.cpp language_restart), only in the menus, never in a session. */
 void Port_Restart(const char *language) {
     const char *settings = getenv("BT3_SETTINGS");
     /* With settings disabled, carry this run's choice through the restart. */
@@ -5822,7 +5823,12 @@ void Port_Restart(const char *language) {
     GetModuleFileNameA(NULL, exe, sizeof(exe) - 1);
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
-    if (CreateProcessA(exe, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) ExitProcess(0);
+    /* (part idioma102: F1 > UI > Language > Restart now) exit(0) as closing the window and the update's restart do */
+    if (CreateProcessA(exe, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        exit(0);
+    }
 #elif defined(__APPLE__)
     char exe[1024];
     uint32_t cap = sizeof(exe) - 1;

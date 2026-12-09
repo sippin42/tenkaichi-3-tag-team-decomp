@@ -157,6 +157,7 @@ void PortLanguage_Run(void) {
     s32 i;
     char saved[16];
 
+    MenuTranslation_SystemDefault(sLanguage, count); /* (part idioma102) none saved yet: the system's, without the list */
     if (!MenuTranslation_ShouldPrompt(sLanguage, count)) return;
     Port_SettingText("menu_lang", "", saved, sizeof(saved));
     for (i = 0; i < count; i++) {

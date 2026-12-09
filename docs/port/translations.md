@@ -7,7 +7,7 @@ own JSON catalog under `gamedata/game-text/translations/`:
 | --- | --- | --- |
 | `labels/` | Menu and other text painted into artwork textures | Bundled `port/translations/labels/en.json` |
 | `ui/` | Original game's menu, mode and story dialogue text tables | Extracted from the USA game data at startup into `ui/en.json`, unless an English UI catalog is bundled |
-| `port/` | Text added by the PC port: the quit confirmation, the lines at the start of an online match (`{name}` is the rival's name), and the automatic update's lines (`update/...`; `{version}`, `{percent}`) | Bundled `port/translations/port/en.json` |
+| `port/` | Text added by the PC port: the quit confirmation, the lines at the start of an online match (`{name}` is the rival's name), the automatic update's lines (`update/...`; `{version}`, `{percent}`), the port's own menus (`tbo/...`, `training/...`) and the settings window F1 (`f1/...`) | Bundled `port/translations/port/en.json` |
 
 An entry has a stable ID, the English `original`, and editable `text`. For
 example, `port/en.json` contains:
@@ -71,16 +71,38 @@ display translated words in place of the original artwork.
 ## Selecting and loading a language
 
 The game discovers locale files in all three folders and shows each language
-once in **F1 > UI > Language**. The startup selector appears only when at least
-two languages are available; it is skipped when there is just one. The selected
-locale is saved as `menu_lang` in `bt3_settings.txt`. The optional **Show language
-selector at startup** setting displays the selector on later launches too.
-`BT3_MENU_LANG=es` overrides the saved choice for one launch.
+once in **F1 > UI > Language**. The selected locale is saved as `menu_lang` in
+`bt3_settings.txt`. `BT3_MENU_LANG=es` overrides the saved choice for one launch.
 
-The catalogs are loaded once for a run. Restart the game after choosing a
-different language or editing a JSON file. The selected language applies
-across the available label, UI, and port catalogs; each kind falls back
-independently when it has no matching translation.
+First language (part idioma102): with no `menu_lang` saved (a new install: the
+release's `bt3_settings.default.txt` has none since 1.0.2) the game does not
+ask. It takes the system's first preferred language (`SDL_GetPreferredLocales`):
+Spanish (`es`, any region) when the install has Spanish, otherwise English (for
+now only es / en), saves it as `menu_lang`, and moves an "Original" Menu /
+Battle font to the default fonts, as a choice in the list does. A saved
+`menu_lang` (`en` too) is never changed. The startup selector appears only with
+**Show language selector at startup** on (or a saved `menu_lang` the install no
+longer has), when at least two languages are available. Not in online sessions
+or recorded test runs (`BT3_NET_SESSION`, `BT3_PAD_PLAY`, `BT3_PAD_TABLE`,
+`BT3_SYNCTEST`): English, as before. Testing: `BT3_TEST_SYSTEM_LANG=es-AR` stands
+for the system's language.
+
+The catalogs are loaded once for a run. After choosing a language in F1 the
+yellow line says it applies on the next launch, and **Restart now** beside it
+closes the game and starts it again in that language (settings written first;
+`Port_Restart` in `gs/net.c`). It is greyed, with the reason under it, during an
+online session, a lobby, a match being watched or the online menus, while the
+Lab records or plays, and in a fight or a replay. Restart the game after
+editing a JSON file. The selected language applies across the available label,
+UI, and port catalogs; each kind falls back independently when it has no
+matching translation. Testing: `BT3_TEST_LANG_CHOOSE=<locale>` (with
+`BT3_UI_OPEN=3`) chooses it in F1 once, `BT3_TEST_LANG_RESTART=1` presses
+Restart now as soon as it can be pressed, `BT3_TEST_LAB_REC=1` starts a Lab
+recording (with `BT3_LAB=1`) and `BT3_TEST_VIDEO_TOUCH=1` changes a video
+setting once after the choice. Choosing a language other than English saves the
+default fonts over an "Original" Menu / Battle font; since part idioma102 a video
+setting changed later in the same run no longer writes the "Original" in use back
+(`GsGpu_SetSettings` writes a font only when that call changes it).
 
 ## What each catalog can translate
 
@@ -141,6 +163,19 @@ parts; one that does not is not used, and the console says so. The file goes in
 `translations/port/` beside the program; its language is then offered in the
 first-run language screen and F1 even without menu labels of its own.
 
+**The settings window (F1):** its lines are entries of `port/<locale>.json`
+too, with ids `f1/<8 hex digits>`, looked up by their English (`MenuTranslation_F1`,
+a table of their own, so an F1 line can read differently from the same English in
+a game menu). In the code (`port/src/gs/ui.cpp`, `mods_ui.cpp`, the action names of
+`gs_input.c`) a shown line is `T("...")`, a widget's label `TL("...")` (a translated
+label keeps its English as ImGui's id, `"Idioma###Language"`; a `##id` part is not
+shown and not translated) and a table's line `N_("...")`, translated where it is
+drawn. With English, or with no `f1/` lines, every call returns the pointer it was
+given: the window is exactly the English one. Each line is looked up once and kept.
+`%d` / `%s` / `%.1f` and `%%` (a printf line) have to be kept as in `tbo/` lines.
+Not translated: the Lab panel (Ctrl+Shift+F1, a TAS tool), the debug and test lines,
+and messages that come from the online code (`Port_LobbyError` and the like).
+
 ## Translator kit
 
 A step-by-step guide for translators (in Spanish): [Cómo agregar un idioma](como_agregar_un_idioma.md). The tools,
@@ -148,7 +183,8 @@ all in `port/tools/`, need only Python 3:
 
 - `tbo_strings.py <locale> --out FILE`: every line of the port's own menus that the game looks up, not only the
   online menus: the Tag Team menu (`src/menu/port_ttmenu.c`), the main menu's Tag Team lines (`menu_a.c`), the training
-  menu's `training/<key>` ids and technique page, the spectator menu. Clip and setting names (`Ps_CopyRaw`), logs and
+  menu's `training/<key>` ids and technique page, the spectator menu, and (part idioma102) the settings window's `f1/`
+  lines. Clip and setting names (`Ps_CopyRaw`), logs and
   test screens are left out. Entries carry `note`, `draw` (which letters draw the line), `keep` and `pending` (a line
   the game does not look up yet); the game reads only `original` and `text`.
 - `ui_lines.py exportar <ui/en.json> FILE.csv` / `importar FILE.csv <locale> --nombre NAME`: the disc text as a sheet

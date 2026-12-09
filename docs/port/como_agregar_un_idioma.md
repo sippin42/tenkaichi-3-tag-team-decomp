@@ -10,15 +10,17 @@ Se traduce **texto**: el que el juego escribe con letras, no el que viene dibuja
 | Se traduce | Archivo |
 |---|---|
 | Texto del juego original: menús, descripciones de los modos, historia y subtítulos, tutoriales, menú de pausa, nombres de personajes | `ui/<código>.json` (se arma desde una planilla, ver 4) |
-| Menús del port: menús online (Tenkaichi Budokai Online), menú Tag Team, menú de entrenamiento, mensajes del port (salir del juego, conexión, actualizaciones) | `port/<código>.json` |
+| Menús del port: menús online (Tenkaichi Budokai Online), menú Tag Team, menú de entrenamiento, mensajes del port (salir del juego, conexión, actualizaciones) y el panel de ajustes F1 (líneas `f1/...`) | `port/<código>.json` |
+| Rótulos de los menús principales y de la pelea que el port redibuja con una fuente (Menú principal, Opciones, nombres de escenarios, "¡Listos!") | `labels/<código>.json` (copia de `labels/en.json`: cambiar solo `text`; los números y marcas quedan igual; el espacio es fijo: un texto largo se achica) |
 | Lector de pantalla (accesibilidad) | `a11y_<código>.txt` (ver 8) |
 
 **No se traduce** (no hay nada que hacer con esta guía):
 - **Letras pintadas dentro de imágenes** (títulos dibujados, carteles de los menús, "Ready!", "K.O.!"...): dependen de los
   archivos gráficos del juego. Quedan como están.
 - **Voces y locutor**: son grabaciones del disco (inglés o japonés).
-- El panel de opciones avanzadas F1 (herramienta técnica), las listas de movimientos de cada personaje (más adelante) y el
-  menú del final de una pelea online de 4 (todavía no pasa por el diccionario).
+- El panel Lab (Ctrl+Shift+F1, herramienta de TAS), las listas de movimientos de cada personaje (más adelante) y el
+  menú del final de una pelea online de 4 (todavía no pasa por el diccionario). El panel F1 sí se traduce desde la
+  1.0.2 (líneas `f1/...` de `port/<código>.json`).
 - Algunas líneas del menú Tag Team y de la página de técnicas del entrenamiento ya están en el archivo pero marcadas
   `"pending"`: el juego todavía no las busca (se ven en inglés). Se pueden traducir igual; van a aparecer cuando el
   juego las busque.
@@ -150,7 +152,10 @@ muestra letras hasta U+07FF (todas las de estos idiomas lo están) y 157 como mu
    (vale solo para esa vez). Si no, el juego muestra el **selector de idioma** al arrancar cuando hay **2 o más idiomas
    instalados** (inglés + el nuevo) y todavía no se eligió uno; después se cambia en F1 > UI > Language (o con "Show
    language selector at startup").
-3. Después de cambiar un archivo, **cerrá y volvé a abrir el juego** (el idioma se lee una vez al arrancar).
+3. Después de cambiar un archivo, **cerrá y volvé a abrir el juego** (el idioma se lee una vez al arrancar). Al
+   cambiar el idioma en F1 aparece el botón **Reiniciar ahora**, que cierra el juego y lo vuelve a abrir en ese idioma.
+   Una instalación nueva (sin `menu_lang` guardado) no pregunta: arranca en español si Windows está en español y si
+   no en inglés.
 4. Si una línea de un menú online no se ve traducida, la consola del juego (si está abierta) dice por qué
    (`translation of "..." not used`).
 

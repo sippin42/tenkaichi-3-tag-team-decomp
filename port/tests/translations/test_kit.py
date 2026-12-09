@@ -163,6 +163,8 @@ def game_port_lines(path, locale):
             out[id_] = t
         elif id_.startswith("tbo/") and check.c_slots_same(o, t):
             out[o] = t
+        elif id_.startswith("f1/") and check.c_slots_same(o, t):  # (part idioma102: a table of their own)
+            out["f1:" + o] = t
     return out
 
 
@@ -328,7 +330,9 @@ class Kit(unittest.TestCase):
     # ----------------------------------------------------------------------------------------------- port menus
     def test_port_template(self):
         t = tbo.template()
-        by = {r["original"]: (k, r) for k, r in t.items()}
+        by = {}
+        for k, r in t.items():  # (the menus' line first: part idioma102's F1 lines can have the same English)
+            by.setdefault(r["original"], (k, r))
         for line in ("Players vs COM", "Tag Team Options", "SELECT", "Press to join", "No limit",
                      "Every fighter for themselves:\na free-for-all of four!"):
             self.assertIn(line, by, line)
@@ -416,6 +420,8 @@ class Kit(unittest.TestCase):
         for key, row in doc["labels"].items():
             if key.startswith("tbo/"):
                 queries.append("P " + row["original"].encode("utf-8").hex())
+            elif key.startswith("f1/"):  # (part idioma102) the settings window's lines: MenuTranslation_F1
+                queries.append("S " + row["original"].encode("utf-8").hex())
             elif key.startswith("training/"):
                 queries.append("P " + key.encode("utf-8").hex())
             else:

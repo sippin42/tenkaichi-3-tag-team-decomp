@@ -594,6 +594,31 @@ static void set_lang(const char *code) {
     }
 }
 
+/* (part idioma102) The language of the system's first preferred locale, lower case ("es" for es-AR), for the menus'
+   first language (gs/menu_translation.c: a new install). 0: none known. */
+int Port_SystemLanguage(char *out, int size) {
+    SDL_Locale **loc;
+    int n = 0, i = 0;
+    if (out == NULL || size < 2) {
+        return 0;
+    }
+    out[0] = '\0';
+    if ((loc = SDL_GetPreferredLocales(&n)) != NULL) {
+        if (n > 0 && loc[0] != NULL && loc[0]->language != NULL) {
+            for (; loc[0]->language[i] != '\0' && i < size - 1; i++) {
+                char c = (char)(loc[0]->language[i] | 0x20);
+                if (c < 'a' || c > 'z') {
+                    break;
+                }
+                out[i] = c;
+            }
+            out[i] = '\0';
+        }
+        SDL_free(loc);
+    }
+    return out[0] != '\0';
+}
+
 static void start(void) {
     const char *lang = getenv("BT3_A11Y_LANG"), *base;
     char path[1024], code[8];

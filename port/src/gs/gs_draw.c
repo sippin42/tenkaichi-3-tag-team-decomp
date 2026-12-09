@@ -2996,11 +2996,15 @@ void GsGpu_SetSettings(const PortVideo *v) {
             menuOffered |= MenuText_FontAvailable(c, MENU_TEXT_MENU);
             battleOffered |= MenuText_FontAvailable(c, MENU_TEXT_BATTLE);
         }
-        if (battleOffered || MenuText_BattleFontIdToSave() != 0) {
+        /* (part idioma102, H1) and only when this call changes it: choosing a language other than English saves the
+           default font over "Original" (menu_translation.c MenuTranslation_SaveChoice) without putting it in use, so any
+           other setting changed later in the same run wrote the "Original" in use back, and after the restart the
+           labels stayed untranslated */
+        if (v->battleFont != now.battleFont && (battleOffered || MenuText_BattleFontIdToSave() != 0)) {
             Port_SettingSave("battle_font_id", MenuText_BattleFontIdToSave());
         }
         Port_SettingSave("text_font_id", MenuText_FontId(MenuText_GetSharedFont()));
-        if (menuOffered || MenuText_FontIdToSave() != 0) {
+        if (v->menuFont != now.menuFont && (menuOffered || MenuText_FontIdToSave() != 0)) {
             Port_SettingSave("menu_font_id", MenuText_FontIdToSave());
         }
     }

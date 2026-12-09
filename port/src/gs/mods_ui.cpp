@@ -442,19 +442,25 @@ static void setting_ui(ModsSetting &s) {
     }
 }
 
+// (part idioma102) the tab in the chosen language: as gs/ui.cpp's T() / TL() (a mod's own names and settings are the mod's)
+const char *Ui_Tr(const char *en);
+const char *Ui_TrLabel(const char *en);
+static const char *T(const char *en) { return Ui_Tr(en); }
+static const char *TL(const char *en) { return Ui_TrLabel(en); }
+
 void ModsUi_Tab(void) {
-    ImGui::TextWrapped("Script mods: Lua scripts in the folder \"%s\" next to the game, one folder per mod with a mod.lua "
+    ImGui::TextWrapped(T("Script mods: Lua scripts in the folder \"%s\" next to the game, one folder per mod with a mod.lua "
                        "in it. They can draw over the picture and change how the fight camera is shown; they cannot "
-                       "change a fight, so they can be used online. See docs/port/mods.md.", Mods_Folder());
-    if (ImGui::Button("Reload the scripts")) {
+                       "change a fight, so they can be used online. See docs/port/mods.md."), Mods_Folder());
+    if (ImGui::Button(TL("Reload the scripts"))) {
         Mods_ReloadAsk();
     }
-    ImGui::SetItemTooltip("Loads every mod again from its folder (after adding one, or after changing a script).");
+    ImGui::SetItemTooltip(T("Loads every mod again from its folder (after adding one, or after changing a script)."));
     ImGui::Separator();
     Mods_Lock();
     int n = Mods_Count();
     if (n == 0) {
-        ImGui::TextDisabled("No mods found.");
+        ImGui::TextDisabled(T("No mods found."));
     }
     for (int i = 0; i < n; i++) {
         ModsInfo *m = Mods_Info(i);
@@ -462,24 +468,28 @@ void ModsUi_Tab(void) {
         char head[200];
         snprintf(head, sizeof(head), "%s%s%s###mod", m->name, m->version[0] != '\0' ? "  " : "", m->version);
         bool open = ImGui::CollapsingHeader(head, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DefaultOpen);
-        ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() * 3.0f);
+        { // (part idioma102: room for a longer label than "On", as English has it otherwise)
+            float room = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(T("On")).x +
+                         ImGui::GetStyle().FramePadding.x;
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - (room > ImGui::GetFrameHeight() * 3.0f ? room : ImGui::GetFrameHeight() * 3.0f));
+        }
         bool on = m->enabled != 0;
-        if (ImGui::Checkbox("On", &on)) {
+        if (ImGui::Checkbox(TL("On"), &on)) {
             m->enabled = on;
             Mods_SettingChanged();
         }
         if (m->error[0] != '\0') {
-            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "Stopped: %s", m->error);
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), T("Stopped: %s"), m->error);
         }
         if (open) {
             ImGui::Indent();
             if (m->author[0] != '\0') {
-                ImGui::TextDisabled("by %s", m->author);
+                ImGui::TextDisabled(T("by %s"), m->author);
             }
             if (m->about[0] != '\0') {
                 ImGui::TextWrapped("%s", m->about);
             }
-            ImGui::TextDisabled("Folder: %s/%s   Uses:%s%s%s", Mods_Folder(), m->folder, m->hooks & MODS_HOOK_FRAME ? " frame" : "",
+            ImGui::TextDisabled(T("Folder: %s/%s   Uses:%s%s%s"), Mods_Folder(), m->folder, m->hooks & MODS_HOOK_FRAME ? " frame" : "",
                                 m->hooks & MODS_HOOK_HUD ? " hud" : "", m->hooks & MODS_HOOK_CAMERA ? " camera" : "");
             ImGui::BeginDisabled(!on);
             for (int k = 0; k < m->settings; k++) {
@@ -487,7 +497,7 @@ void ModsUi_Tab(void) {
                 setting_ui(m->set[k]);
                 ImGui::PopID();
             }
-            if (m->settings > 0 && ImGui::Button("Defaults")) {
+            if (m->settings > 0 && ImGui::Button(TL("Defaults"))) {
                 for (int k = 0; k < m->settings; k++) {
                     m->set[k].value = m->set[k].def;
                 }

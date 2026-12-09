@@ -53,9 +53,10 @@ Google account); Lobby and Quick Match can also be played as a guest. Only the n
 game says an update is needed, press START and it updates itself.
 
 In the game, F1 opens the settings: resolution, widescreen, controls and sound.
-Language: the game starts in English. F1 > UI > Language changes it (on the next start); Spanish is included for the
-port's own screens (online, Tag Team, settings), and the game's own menus follow the disc (with the European disc
-added, its languages too). LEEME.txt has these notes in Spanish.
+Language: a new install starts in Spanish when the system is in Spanish, else in English (a language already chosen
+is kept). F1 > UI > Language changes it: "Restart now" there starts the game again in it. Spanish is included for the
+port's own screens (online, Tag Team), the main menus' labels and the settings window (F1); the game's own text
+follows the disc (with the European disc added, its languages too). LEEME.txt has these notes in Spanish.
 Saves are kept in saves/. A file placed in gamedata/mods/<same path as the original> replaces the original.
 Texture packs (PCSX2 naming, .dds or .png) go into textures/, stages and music from outside the disc into
 stages/ and songs/: see the note in each folder. Script mods (Lua) go into mods/: see mods/README.txt.
@@ -199,7 +200,8 @@ def take_translations(out):
 
 # (part rc100) the Tag Team's Spanish for the port's own text (online menu, Tag Team screens...): it lives in
 # port/translations/pending/es.json and the game reads it as translations/port/es.json beside the program (the friends'
-# test packages had it the same way). Offered in F1 > UI > Language; the game starts in English (DEFAULT_SETTINGS).
+# test packages had it the same way). Offered in F1 > UI > Language. (part idioma102) A new install starts in it when the
+# system is in Spanish (no menu_lang in DEFAULT_SETTINGS: gs/menu_translation.c chooses).
 def take_tagteam_spanish(out):
     es = ROOT / "port/translations/pending/es.json"
     target = out / "translations/port/es.json"
@@ -209,9 +211,10 @@ def take_tagteam_spanish(out):
 
 # (part rc100) the release's starting settings: the setup copies bt3_settings.default.txt to bt3_settings.txt once, only
 # when the player has none (port/setup/native.cpp Native_DefaultSettings); an update never writes bt3_settings.txt.
-# English menus (no language list at the first start) and the render thread on, as every tested Tag Team package had.
-# The update check keeps its default (on).
-DEFAULT_SETTINGS = 'render_thread=1\nmenu_lang="en"\n'
+# The render thread on, as every tested Tag Team package had. The update check keeps its default (on). (part idioma102)
+# No menu_lang any more: the game takes the system's language at its first start (Spanish when it is Spanish, else
+# English; never the language list) and saves it.
+DEFAULT_SETTINGS = 'render_thread=1\n'
 
 LEEME = """Dragon Ball Z: Budokai Tenkaichi 3 - Tag Team (PC) - notas en espanol
 
@@ -220,9 +223,11 @@ LEEME = """Dragon Ball Z: Budokai Tenkaichi 3 - Tag Team (PC) - notas en espanol
    en esta carpeta (hacen falta unos 4 GB). El juego no viene en este paquete: los datos salen de tu disco.
 3. Toca Play. Despues abri  {game}  directamente (o el setup otra vez y Play).
 
-- Idioma: el juego arranca en ingles. Para espanol: F1 > UI > Language > Espanol (se aplica al volver a abrir el
-  juego). Las pantallas propias del port (online, Tag Team, ajustes) quedan en espanol; los menus del juego siguen al
-  disco (con el disco europeo agregado desde el setup, "Add languages...", tambien en espanol).
+- Idioma: una instalacion nueva arranca en espanol si Windows esta en espanol, si no en ingles (un idioma ya elegido
+  se conserva). Para cambiarlo: F1 > Interfaz > Idioma, y despues "Reiniciar ahora", que vuelve a abrir el juego en
+  ese idioma. En espanol quedan las pantallas propias del port (online, Tag Team), los rotulos de los menus
+  principales y el panel F1; el texto propio del juego sigue al disco (con el disco europeo agregado desde el setup,
+  "Add languages...", tambien en espanol).
 - Tag Team: en el menu principal, Tag Team (peleas de hasta 4 luchadores, 2 por lado, jugadores y CPU).
 - Online: Dragon Online en el menu principal (2 contra 2: sala con codigo, Partida rapida y Ranked). Ranked y la tienda
   necesitan una cuenta gratis (el juego abre en tu navegador la pagina para entrar con Google); la sala y la Partida

@@ -9,6 +9,10 @@
 #include <stdint.h>
 #include <time.h> // (part 200: the Lab slots' dates)
 #include <algorithm> // (part cfg: std::sort, the ping's median)
+#include <deque>         // (part idioma102: the window's lines in the chosen language)
+#include <string>
+#include <unordered_map>
+#include <vector>
 #include "imgui.h"
 #include "imgui_internal.h" // ImGuiTabBar: the settings window as wide as its tabs
 #include "imgui_impl_sdl3.h"
@@ -115,6 +119,88 @@ static bool sReady, sOpen;
 static MenuTranslationOption sLanguages[256];
 static int sLanguageCount, sLanguageChoice;
 static bool sLanguageRestartPending;
+
+// ---- (part idioma102) the settings window in the chosen language ----
+// Every line of F1 is looked up by its English in the port catalog's "f1/" lines (port/<locale>.json, the same file as
+// the online menus' lines: MenuTranslation_F1), English when there is none; port/tools/tbo_strings.py collects them
+// from T("..."), TL("...") and N_("...") in this file and the files of its tabs. With English (no "f1/" lines) every
+// call gives back the very pointer it was given: the window is exactly as before. The language does not change in a
+// run (F1 > UI > Language restarts the game), so a line is looked up once and kept (by its address; the text is
+// compared too, so a buffer whose text changes is looked up again).
+//   T(text):   a line that is shown as it is (Text, tooltips, a combo's preview); printf's %d / %s are kept by the
+//              catalog's check (a translation that loses one is not used).
+//   TL(label): a widget's label: ImGui takes it for the widget's id too, so a translated label keeps the English as
+//              its id ("Vídeo###Video"); a "##id" part of the English is not translated and is kept in that id.
+//   TA(items, n): a combo's list of N_() lines.
+static int sTrOn = -1; // -1 not known yet (the catalog not loaded), 0 English, 1 the chosen language's lines
+static bool tr_on(void) {
+    if (sTrOn < 0) {
+        if (MenuTranslation_Locale() == NULL) {
+            return false;
+        }
+        sTrOn = MenuTranslation_F1Count() > 0 ? 1 : 0;
+    }
+    return sTrOn > 0;
+}
+struct TrSeen {
+    std::string en;
+    const char *out;
+};
+static const char *T(const char *en) {
+    static std::unordered_map<const void *, TrSeen> seen;
+    if (en == NULL || en[0] == '\0' || !tr_on()) {
+        return en;
+    }
+    auto it = seen.find(en);
+    if (it != seen.end() && it->second.en == en) {
+        return it->second.out;
+    }
+    const char *t = MenuTranslation_F1(en);
+    TrSeen &s = seen[en];
+    s.en = en;
+    s.out = t != NULL ? t : en;
+    return s.out;
+}
+static const char *TL(const char *en) {
+    static std::unordered_map<const void *, TrSeen> seen;
+    static std::deque<std::string> made; // (stable addresses)
+    if (en == NULL || en[0] == '\0' || !tr_on()) {
+        return en;
+    }
+    auto it = seen.find(en);
+    if (it != seen.end() && it->second.en == en) {
+        return it->second.out;
+    }
+    const char *hash = strstr(en, "##");
+    std::string shown = hash != NULL ? std::string(en, (size_t)(hash - en)) : std::string(en);
+    const char *t = shown.empty() ? NULL : MenuTranslation_F1(shown.c_str());
+    TrSeen &s = seen[en];
+    s.en = en;
+    if (t == NULL) {
+        s.out = en;
+    } else {
+        made.push_back(std::string(t) + (hash != NULL && strncmp(hash, "###", 3) == 0 ? std::string(hash) : "###" + std::string(en)));
+        s.out = made.back().c_str();
+    }
+    return s.out;
+}
+// (the files of the window's other tabs: gs/mods_ui.cpp)
+const char *Ui_Tr(const char *en) { return T(en); }
+const char *Ui_TrLabel(const char *en) { return TL(en); }
+static const char *const *TA(const char *const *items, int n) {
+    static std::unordered_map<const void *, std::vector<const char *>> seen;
+    if (!tr_on()) {
+        return items;
+    }
+    std::vector<const char *> &v = seen[items];
+    if ((int)v.size() != n) {
+        v.resize((size_t)n);
+        for (int i = 0; i < n; i++) {
+            v[(size_t)i] = T(items[i]);
+        }
+    }
+    return v.data();
+}
 static bool sNet;                              // the open window is the online screen (Dragon Net Battle), not the settings
 // A spectator's own pause menu is the game's (src/menu/port_tbo.c, PortTbo_SpecDraw): Esc, or the test's moment, asks
 // for it here; the controller's START and the key bound to it reach it through the pad.
@@ -180,8 +266,8 @@ static bool sLabLock; // ... read once per frame where the windows are built
 static void lab_lock_line(void) { // the window's line while it is so (red, as the Lab panel's refusals)
     if (sLabLock) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
-        ImGui::TextWrapped("Not while a Lab movie plays: the settings that change the game are greyed until it ends "
-                           "(Lab panel: Stop). Picture, sound and speed can still be changed.");
+        ImGui::TextWrapped(T("Not while a Lab movie plays: the settings that change the game are greyed until it ends "
+                           "(Lab panel: Stop). Picture, sound and speed can still be changed."));
         ImGui::PopStyleColor();
         ImGui::Separator();
     }
@@ -462,8 +548,8 @@ static void fonts_apply(void) {
 
 // A combo of the game's fonts; the choice is loaded before the next frame.
 static void font_picker(const char *label, PanelFont &pf, const char *tip) {
-    if (ImGui::BeginCombo(label, pf.choice > 0 ? MenuText_FontName(pf.choice) : "Default")) {
-        if (ImGui::Selectable("Default", pf.choice == 0)) {
+    if (ImGui::BeginCombo(label, pf.choice > 0 ? MenuText_FontName(pf.choice) : T("Default"))) {
+        if (ImGui::Selectable(TL("Default"), pf.choice == 0)) {
             pf.pending = 0;
         }
         for (int i = 1; i < MenuText_FontCount(); i++) {
@@ -600,8 +686,12 @@ static void style() {
 static void language_init() {
     const char *override = getenv("BT3_MENU_LANG");
     char saved[16];
-    Port_SettingText("menu_lang", "", saved, sizeof(saved));
     sLanguageCount = MenuTranslation_Available(sLanguages, (int)(sizeof(sLanguages) / sizeof(sLanguages[0])));
+    MenuTranslation_SystemDefault(sLanguages, sLanguageCount); // (part idioma102: none saved yet: the system's)
+    Port_SettingText("menu_lang", "", saved, sizeof(saved));
+    if (saved[0] == '\0' && MenuTranslation_Locale() != NULL) { // (settings not kept: the language loaded)
+        snprintf(saved, sizeof(saved), "%s", MenuTranslation_Locale());
+    }
     sLanguageChoice = 0;
     const char *preferred = override != NULL && override[0] != '\0' ? override : saved[0] != '\0' ? saved : "en";
     for (int i = 0; i < sLanguageCount; i++) if (strcmp(sLanguages[i].locale, preferred) == 0) sLanguageChoice = i;
@@ -788,11 +878,11 @@ static void build_quit(void) {
     int focus = -1;
 
     sQuitNo = false;
-    if (!ImGui::IsPopupOpen("Exit game")) {
-        ImGui::OpenPopup("Exit game");
+    if (!ImGui::IsPopupOpen(TL("Exit game"))) {
+        ImGui::OpenPopup(TL("Exit game"));
     }
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopupModal("Exit game", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+    if (ImGui::BeginPopupModal(TL("Exit game"), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
         const char *translated = MenuTranslation_PortText(PORT_TEXT_QUIT_CONFIRM);
         const char *kAsk = translated ? translated : "Close the game?\nUnsaved progress will be lost.";
         // the two buttons under the middle of the question (the window is as wide as its text)
@@ -802,12 +892,12 @@ static void build_quit(void) {
         if (line > pair) {
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (line - pair) * 0.5f);
         }
-        if (ImGui::Button("Exit", ImVec2(U(140.0f), 0.0f))) {
+        if (ImGui::Button(TL("Exit"), ImVec2(U(140.0f), 0.0f))) {
             exit(0);
         }
         focus = ImGui::IsItemFocused() ? 0 : focus;
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(U(140.0f), 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+        if (ImGui::Button(TL("Cancel"), ImVec2(U(140.0f), 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
             stay = true;
         }
         focus = ImGui::IsItemFocused() ? 1 : focus;
@@ -868,13 +958,13 @@ static void quick_status(int state, int &lastState, const char *name) {
         state = 0;
     }
     if (state == 3 || state == 1) {
-        ImGui::TextUnformatted(Port_LobbyCheckingData() ? "Checking your game data... The search begins when it is done."
-                               : state == 1 ? "Found a player. Connecting..." : "Searching for a player in this queue...");
+        ImGui::TextUnformatted(Port_LobbyCheckingData() ? T("Checking your game data... The search begins when it is done.")
+                               : state == 1 ? T("Found a player. Connecting...") : T("Searching for a player in this queue..."));
         if (state == 3 && since != 0 && !Port_LobbyCheckingData()) {
             Uint64 left = kSearchMs - (SDL_GetTicks() - since);
-            ImGui::TextDisabled("Searching for %d:%02d more. Leave the window open.", (int)(left / 60000), (int)(left / 1000 % 60));
+            ImGui::TextDisabled(T("Searching for %d:%02d more. Leave the window open."), (int)(left / 60000), (int)(left / 1000 % 60));
         }
-        if (ImGui::Button("Cancel", ImVec2(U(120.0f), 0.0f))) {
+        if (ImGui::Button(TL("Cancel"), ImVec2(U(120.0f), 0.0f))) {
             Port_LobbyCancel();
             lastState = 0;
         }
@@ -883,11 +973,11 @@ static void quick_status(int state, int &lastState, const char *name) {
     if (lastState == -3) {
         ImGui::TextWrapped("%s", Port_LobbyError());
     } else if (lastState == -4) {
-        ImGui::TextWrapped("The two games could not reach each other, directly or through the relay. Search again for another player.");
+        ImGui::TextWrapped(T("The two games could not reach each other, directly or through the relay. Search again for another player."));
     } else if (lastState == -2) {
-        ImGui::TextWrapped("The other player's game is a different version. Search again.");
+        ImGui::TextWrapped(T("The other player's game is a different version. Search again."));
     } else if (lastState == -5) {
-        ImGui::TextWrapped("Nobody was searching this queue in the last three minutes. Search again, or try another queue.");
+        ImGui::TextWrapped(T("Nobody was searching this queue in the last three minutes. Search again, or try another queue."));
     }
     // Quick match is with strangers: the original disc's data only (gs/net.c refuses the search otherwise; said here
     // before it is asked for). With friends, by code or address, the same data on both sides is enough.
@@ -897,10 +987,10 @@ static void quick_status(int state, int &lastState, const char *name) {
         ImGui::TextWrapped("%s", refused);
         ImGui::PopStyleColor();
     } else if (refused != NULL) {
-        ImGui::TextDisabled("Checking your game data...");
+        ImGui::TextDisabled(T("Checking your game data..."));
     }
     ImGui::BeginDisabled(refused != NULL && refused[0] != '\0');
-    bool search = ImGui::Button(lastState == -5 ? "Search again" : "Search for a match", ImVec2(U(200.0f), 0.0f));
+    bool search = ImGui::Button(lastState == -5 ? TL("Search again") : TL("Search for a match"), ImVec2(U(200.0f), 0.0f));
     ImGui::EndDisabled();
     if (search) {
         since = SDL_GetTicks() + 1;
@@ -933,21 +1023,21 @@ static void build_net(void) {
     if (pad_pressed(ImGuiKey_GamepadFaceRight)) { // Circle / B: out of the window, as its close button
         open = false;
     }
-    if (ImGui::Begin("Dragon Net Battle", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::Begin(TL("Dragon Net Battle"), &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
         {
             int min = 0, latest = 0, mine = Port_LobbyRelease(&min, &latest);
             if (min > mine) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.35f, 1.0f));
-                ImGui::TextWrapped("Update available. Online servers are unreachable until you update.");
+                ImGui::TextWrapped(T("Update available. Online servers are unreachable until you update."));
                 ImGui::PopStyleColor();
                 // (part rel101) <major>.<minor>.<patch> of a PORT_RELEASE (port_release.h): 144 = 0.1.44, 10001 = 1.0.1
-                ImGui::TextDisabled("You have %d.%d.%d; %d.%d.%d or newer is needed. github.com/sippin42/tenkaichi-3-tag-team-decomp/releases", mine / 10000,
+                ImGui::TextDisabled(T("You have %d.%d.%d; %d.%d.%d or newer is needed. github.com/sippin42/tenkaichi-3-tag-team-decomp/releases"), mine / 10000,
                                     mine / 100 % 100, mine % 100, min / 10000, min / 100 % 100, min % 100);
                 ImGui::Separator();
             } else if (latest > mine) {
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Update available: release %d.%d.%d.", latest / 10000, latest / 100 % 100,
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), T("Update available: release %d.%d.%d."), latest / 10000, latest / 100 % 100,
                                    latest % 100);
-                ImGui::TextDisabled("F1 to update, or github.com/sippin42/tenkaichi-3-tag-team-decomp/releases");
+                ImGui::TextDisabled(T("F1 to update, or github.com/sippin42/tenkaichi-3-tag-team-decomp/releases"));
                 ImGui::Separator();
             }
             if (Port_OnlineBlocked() != NULL) { // an update is under way (gs/net_update.c): no new session starts
@@ -957,8 +1047,8 @@ static void build_net(void) {
                 ImGui::Separator();
             }
         }
-        ImGui::TextWrapped("Fight players on other computers. One of you opens a lobby, the others join it with its code or "
-                           "the owner's address; its page (Tenkaichi Budokai Online) has the places, the rules and the matches.");
+        ImGui::TextWrapped(T("Fight players on other computers. One of you opens a lobby, the others join it with its code or "
+                           "the owner's address; its page (Tenkaichi Budokai Online) has the places, the rules and the matches."));
         ImGui::Spacing();
         ImGui::SetNextItemWidth(U(260.0f));
         {
@@ -968,7 +1058,7 @@ static void build_net(void) {
                 Port_SettingText("net_name", "Player", name, sizeof(name));
             }
         }
-        ImGui::InputText("Player name", name, sizeof(name));
+        ImGui::InputText(TL("Player name"), name, sizeof(name));
         if (ImGui::IsItemDeactivatedAfterEdit()) {
             Port_SettingTextSave("net_name", name);
             Port_SettingsWrite();
@@ -985,16 +1075,16 @@ static void build_net(void) {
                 ImGuiTabItemFlags f = firstTab != NULL && strcmp(firstTab, which) == 0 ? ImGuiTabItemFlags_SetSelected : 0;
                 return f;
             };
-            if (ImGui::BeginTabItem("Host", NULL, tabFlags("host"))) {
-                static const char *const kRoll[] = {"Off (wait for each other)", "Up to 2 frames", "Up to 4 frames", "Up to 6 frames", "Up to 8 frames"};
+            if (ImGui::BeginTabItem(TL("Host"), NULL, tabFlags("host"))) {
+                static const char *const kRoll[] = {N_("Off (wait for each other)"), N_("Up to 2 frames"), N_("Up to 4 frames"), N_("Up to 6 frames"), N_("Up to 8 frames")};
                 tab = 0;
-                ImGui::Checkbox("Use a code (no port forwarding needed)", &useCode);
-                ImGui::SetItemTooltip("Your lobby gets a short code to tell the others, and the games find each other through a\n"
+                ImGui::Checkbox(TL("Use a code (no port forwarding needed)"), &useCode);
+                ImGui::SetItemTooltip(T("Your lobby gets a short code to tell the others, and the games find each other through a\n"
                                       "small matchmaking service. Works with most home routers. Without it the lobby is on a port,\n"
-                                      "which must be reachable from the others (port forwarding or a virtual network).");
+                                      "which must be reachable from the others (port forwarding or a virtual network)."));
                 ImGui::BeginDisabled(useCode);
                 ImGui::SetNextItemWidth(U(120.0f));
-                ImGui::InputText("Port", port, sizeof(port), ImGuiInputTextFlags_CharsDecimal);
+                ImGui::InputText(TL("Port"), port, sizeof(port), ImGuiInputTextFlags_CharsDecimal);
                 ImGui::EndDisabled();
                 if (roll < 0) { // the choices of last time (new names: the first ones' defaults were 4 frames and delay 1)
                     roll = Port_RollCan() ? Port_Setting("net_rollback2", 8) / 2 : 0;
@@ -1004,28 +1094,28 @@ static void build_net(void) {
                 }
                 ImGui::BeginDisabled(!Port_RollCan());
                 ImGui::SetNextItemWidth(U(260.0f));
-                ImGui::Combo("Rollback", &roll, kRoll, 5);
+                ImGui::Combo(TL("Rollback"), &roll, TA(kRoll, 5), 5);
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip("With rollback your own moves come out at once and the game corrects itself when the\n"
+                    ImGui::SetTooltip(T("With rollback your own moves come out at once and the game corrects itself when the\n"
                                       "other player's buttons arrive. More frames cope with a slower connection and cost\n"
-                                      "more processor time. Off: both games wait for each other every frame.");
+                                      "more processor time. Off: both games wait for each other every frame."));
                 }
                 ImGui::SetNextItemWidth(U(260.0f));
                 {
-                    static const char *const kDelay[] = {"Automatic (from the connection)", "0 frames", "1 frame", "2 frames", "3 frames",
-                                                         "4 frames", "5 frames", "6 frames"};
-                    ImGui::Combo("Input delay", &delay, kDelay, 8);
+                    static const char *const kDelay[] = {N_("Automatic (from the connection)"), N_("0 frames"), N_("1 frame"), N_("2 frames"), N_("3 frames"),
+                                                         N_("4 frames"), N_("5 frames"), N_("6 frames")};
+                    ImGui::Combo(TL("Input delay"), &delay, TA(kDelay, 8), 8);
                 }
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("How long after a press your own move comes out. A slow connection needs more, or the game\n"
+                    ImGui::SetTooltip(T("How long after a press your own move comes out. A slow connection needs more, or the game\n"
                                       "has to guess too far ahead and stutters. Automatic measures the connection when the match\n"
-                                      "starts: 1 frame on a good one, more on a slow one.");
+                                      "starts: 1 frame on a good one, more on a slow one."));
                 }
                 {
                     // The match's rules: the game's own versus menu is not shown online, so they are chosen here.
-                    static const char *const kBattle[] = {"Single battle", "Team battle", "DP battle (10 DP)", "DP battle (15 DP)", "DP battle (20 DP)"};
-                    static const char *const kTime[] = {"60 seconds", "90 seconds", "180 seconds", "240 seconds", "No limit"};
+                    static const char *const kBattle[] = {N_("Single battle"), N_("Team battle"), N_("DP battle (10 DP)"), N_("DP battle (15 DP)"), N_("DP battle (20 DP)")};
+                    static const char *const kTime[] = {N_("60 seconds"), N_("90 seconds"), N_("180 seconds"), N_("240 seconds"), N_("No limit")};
                     if (battle < 0) {
                         battle = Port_Setting("net_battle", 0);
                         timeLimit = Port_Setting("net_time", 3);
@@ -1034,27 +1124,27 @@ static void build_net(void) {
                     }
                     ImGui::Spacing();
                     ImGui::SetNextItemWidth(U(260.0f));
-                    ImGui::Combo("Battle", &battle, kBattle, 5);
+                    ImGui::Combo(TL("Battle"), &battle, TA(kBattle, 5), 5);
                     ImGui::SetNextItemWidth(U(260.0f));
-                    ImGui::Combo("Time limit", &timeLimit, kTime, 5);
+                    ImGui::Combo(TL("Time limit"), &timeLimit, TA(kTime, 5), 5);
                     {
                         if (speed < 0) {
                             speed = Port_Setting("net_speed_host", Port_NetSpeedStandard()) /* (a new name with 0.1.31: the standard went from 120 to 114) */;
                         }
                         ImGui::SetNextItemWidth(U(260.0f));
-                        ImGui::SliderInt("Game speed", &speed, 100, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-                        ImGui::SetItemTooltip("How fast the match runs, for both players; the sound keeps its pitch.\n"
+                        ImGui::SliderInt(TL("Game speed"), &speed, 100, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+                        ImGui::SetItemTooltip(T("How fast the match runs, for both players; the sound keeps its pitch.\n"
                                               "100%% is the game's own speed. %d%% is the competitive standard, and what\n"
                                               "quick matches run at.\n"
                                               "With a player on 0.1.29 only 100%% and 120%% are possible, with an older\n"
-                                              "release only 100%%.", Port_NetSpeedStandard());
+                                              "release only 100%%."), Port_NetSpeedStandard());
                     }
                 }
-                ImGui::TextDisabled("The lobby's first rules; its owner changes them on its page. Everyone needs the same game data.");
+                ImGui::TextDisabled(T("The lobby's first rules; its owner changes them on its page. Everyone needs the same game data."));
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Quick match", NULL, tabFlags("quick"))) {
-                static const char *const kQueue[] = {"Single battle", "Team battle", "DP battle (10 DP)", "DP battle (15 DP)", "DP battle (20 DP)"};
+            if (ImGui::BeginTabItem(TL("Quick match"), NULL, tabFlags("quick"))) {
+                static const char *const kQueue[] = {N_("Single battle"), N_("Team battle"), N_("DP battle (10 DP)"), N_("DP battle (15 DP)"), N_("DP battle (20 DP)")};
                 static Uint64 asked;
                 bool busy = sNetBusy; // (a search is under way: the queue is not changed under it)
                 tab = 2;
@@ -1079,31 +1169,31 @@ static void build_net(void) {
                         Port_LobbyQueuesAsk();
                     }
                 }
-                ImGui::TextWrapped("Be matched with whoever is searching the same queue. All quick matches have no time limit and run at %d%% speed, "
-                                   "between games with the original disc's data.", Port_NetSpeedStandard());
+                ImGui::TextWrapped(T("Be matched with whoever is searching the same queue. All quick matches have no time limit and run at %d%% speed, "
+                                   "between games with the original disc's data."), Port_NetSpeedStandard());
                 ImGui::BeginDisabled(busy);
                 for (int i = 0; i < 5; i++) {
                     char label[80];
                     int n = Port_LobbyQueueWaiting(i);
                     if (n < 0) {
-                        snprintf(label, sizeof(label), "%s", kQueue[i]);
+                        snprintf(label, sizeof(label), "%s", T(kQueue[i]));
                     } else {
-                        snprintf(label, sizeof(label), "%s   (%d searching)###q%d", kQueue[i], n, i);
+                        snprintf(label, sizeof(label), T("%s   (%d searching)###q%d"), T(kQueue[i]), n, i);
                     }
                     ImGui::RadioButton(label, &sQueue, i);
                     UiA11y_Radio(sQueue == i);
                 }
                 ImGui::EndDisabled();
-                ImGui::TextDisabled("The two games connect to each other directly when they can, as in most online fighting");
-                ImGui::TextDisabled("games: a player who inspects their own network traffic can see the other's address.");
+                ImGui::TextDisabled(T("The two games connect to each other directly when they can, as in most online fighting"));
+                ImGui::TextDisabled(T("games: a player who inspects their own network traffic can see the other's address."));
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Join", NULL, tabFlags("join"))) {
+            if (ImGui::BeginTabItem(TL("Join"), NULL, tabFlags("join"))) {
                 tab = 1;
                 ImGui::SetNextItemWidth(U(120.0f));
-                ImGui::InputText("Room code", roomCode, sizeof(roomCode), ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
+                ImGui::InputText(TL("Room code"), roomCode, sizeof(roomCode), ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
                 ImGui::SameLine();
-                if (ImGui::Button("Paste")) { // the letters and digits of what was copied, as capitals
+                if (ImGui::Button(TL("Paste"))) { // the letters and digits of what was copied, as capitals
                     char *clip = SDL_GetClipboardText();
                     size_t n = 0;
                     for (const char *c = clip; c != NULL && *c != '\0' && n + 1 < sizeof(roomCode); c++) {
@@ -1114,12 +1204,12 @@ static void build_net(void) {
                     roomCode[n] = '\0';
                     SDL_free(clip);
                 }
-                ImGui::TextDisabled("or, without a code, the host's address and port:");
+                ImGui::TextDisabled(T("or, without a code, the host's address and port:"));
                 ImGui::BeginDisabled(roomCode[0] != '\0');
                 ImGui::SetNextItemWidth(U(260.0f));
-                ImGui::InputText("Host's address", address, sizeof(address));
+                ImGui::InputText(TL("Host's address"), address, sizeof(address));
                 ImGui::SetNextItemWidth(U(120.0f));
-                ImGui::InputText("Port", port, sizeof(port), ImGuiInputTextFlags_CharsDecimal);
+                ImGui::InputText(TL("Port"), port, sizeof(port), ImGuiInputTextFlags_CharsDecimal);
                 ImGui::EndDisabled();
                 ImGui::EndTabItem();
             }
@@ -1153,9 +1243,9 @@ static void build_net(void) {
             if (tab == 2) {
                 quick_status(state, lastState, name);
             } else if (state == 3 || state == 1) { // joining a code: asking the service, then reaching the lobby's owner
-                ImGui::TextUnformatted(Port_LobbyCheckingData() ? "Checking your game data... Connecting begins when it is done."
-                                       : state == 1 ? "Found the lobby. Connecting to its owner..." : "Looking for the lobby...");
-                if (ImGui::Button("Cancel", ImVec2(U(120.0f), 0.0f))) {
+                ImGui::TextUnformatted(Port_LobbyCheckingData() ? T("Checking your game data... Connecting begins when it is done.")
+                                       : state == 1 ? T("Found the lobby. Connecting to its owner...") : T("Looking for the lobby..."));
+                if (ImGui::Button(TL("Cancel"), ImVec2(U(120.0f), 0.0f))) {
                     Port_LobbyCancel();
                     lastState = 0;
                 }
@@ -1163,13 +1253,13 @@ static void build_net(void) {
                 if (lastState == -3) {
                     ImGui::TextWrapped("%s", Port_LobbyError());
                 } else if (lastState == -4) {
-                    ImGui::TextWrapped("The two games could not reach each other, directly or through the relay. "
-                                       "Hosting on a port (with port forwarding or a virtual network such as Tailscale) still works.");
+                    ImGui::TextWrapped(T("The two games could not reach each other, directly or through the relay. "
+                                       "Hosting on a port (with port forwarding or a virtual network such as Tailscale) still works."));
                 }
                 bool can = Port_OnlineBlocked() == NULL && (byCode ? (tab == 0 || strlen(roomCode) == 6) : atoi(port) > 0 && atoi(port) < 65536 && (tab == 0 || address[0] != '\0'));
                 bool lobby = false; // a lobby was opened or joined: its page is the screens' (the main menu opens it)
                 ImGui::BeginDisabled(!can);
-                if (ImGui::Button(tab == 0 ? "Open a lobby" : "Join the lobby", ImVec2(U(200.0f), 0.0f))) {
+                if (ImGui::Button(tab == 0 ? TL("Open a lobby") : TL("Join the lobby"), ImVec2(U(200.0f), 0.0f))) {
                     Port_NetNameSet(name);
                     Port_SettingTextSave("net_name", name);
                     lastState = 0;
@@ -1203,7 +1293,7 @@ static void build_net(void) {
                 }
                 ImGui::EndDisabled();
                 ImGui::SameLine();
-                if (ImGui::Button("Back", ImVec2(U(120.0f), 0.0f))) {
+                if (ImGui::Button(TL("Back"), ImVec2(U(120.0f), 0.0f))) {
                     open = false;
                 }
                 if (lobby) {
@@ -1215,16 +1305,16 @@ static void build_net(void) {
                     return;
                 }
                 if (state == -2) {
-                    ImGui::TextWrapped("The other game is a different version. Everyone needs the same release.");
+                    ImGui::TextWrapped(T("The other game is a different version. Everyone needs the same release."));
                 } else if (state < 0) {
-                    ImGui::TextWrapped("The search could not be started.");
+                    ImGui::TextWrapped(T("The search could not be started."));
                 }
             }
         }
         ImGui::EndDisabled(); // (part 209)
         ImGui::Spacing();
-        ImGui::TextDisabled("In a match both players get the same roster, with everything unlocked, and your own save is");
-        ImGui::TextDisabled("left alone. When the match ends everyone is back on the lobby's page.");
+        ImGui::TextDisabled(T("In a match both players get the same roster, with everything unlocked, and your own save is"));
+        ImGui::TextDisabled(T("left alone. When the match ends everyone is back on the lobby's page."));
     }
     ImGui::End();
     if (!open) {
@@ -1761,16 +1851,16 @@ int Ui_Event(const SDL_Event *ev) {
 }
 
 static const char *pad_source_name(int src) {
-    static const char *names[] = {"A / Cross", "B / Circle", "X / Square", "Y / Triangle", "Back / Select", "Guide", "Start",
-                                  "Left stick click", "Right stick click", "Left shoulder", "Right shoulder", "D-pad up",
-                                  "D-pad down", "D-pad left", "D-pad right", "Misc 1", "Right paddle 1", "Left paddle 1",
-                                  "Right paddle 2", "Left paddle 2", "Touchpad"};
+    static const char *names[] = {N_("A / Cross"), N_("B / Circle"), N_("X / Square"), N_("Y / Triangle"), N_("Back / Select"), N_("Guide"), N_("Start"),
+                                  N_("Left stick click"), N_("Right stick click"), N_("Left shoulder"), N_("Right shoulder"), N_("D-pad up"),
+                                  N_("D-pad down"), N_("D-pad left"), N_("D-pad right"), N_("Misc 1"), N_("Right paddle 1"), N_("Left paddle 1"),
+                                  N_("Right paddle 2"), N_("Left paddle 2"), N_("Touchpad")};
     static char other[24];
-    if (src == PORT_PAD_LT) { return "Left trigger"; }
-    if (src == PORT_PAD_RT) { return "Right trigger"; }
+    if (src == PORT_PAD_LT) { return T("Left trigger"); }
+    if (src == PORT_PAD_RT) { return T("Right trigger"); }
     if (src < 0) { return "-"; }
-    if (src < (int)(sizeof(names) / sizeof(names[0]))) { return names[src]; }
-    snprintf(other, sizeof(other), "Button %d", src);
+    if (src < (int)(sizeof(names) / sizeof(names[0]))) { return T(names[src]); }
+    snprintf(other, sizeof(other), T("Button %d"), src);
     return other;
 }
 
@@ -1784,88 +1874,88 @@ static bool tab(const char *label, int index) {
 }
 
 static void video_tab(PortVideo &v) {
-    static const struct { const char *name; int milli; } aspects[] = {{"4:3 (original)", 1333}, {"16:10", 1600}, {"16:9", 1778}, {"21:9", 2389}, {"32:9", 3556}};
+    static const struct { const char *name; int milli; } aspects[] = {{N_("4:3 (original)"), 1333}, {"16:10", 1600}, {"16:9", 1778}, {"21:9", 2389}, {"32:9", 3556}};
     char label[64];
     int best = 0, count = 0;
 
     snprintf(label, sizeof(label), "%dx  (%d x %d)", v.scale, 512 * v.scale, 448 * v.scale);
-    if (ImGui::BeginCombo("Internal resolution", label)) {
+    if (ImGui::BeginCombo(TL("Internal resolution"), label)) {
         for (int n = 1; n <= 8; n++) {
             snprintf(label, sizeof(label), "%dx  (%d x %d)", n, 512 * n, 448 * n);
             if (ImGui::Selectable(label, n == v.scale)) { v.scale = n; }
         }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("How finely the game is drawn. 1x is the PlayStation 2's own resolution.\nHigher is sharper and uses more video memory.");
+    ImGui::SetItemTooltip(T("How finely the game is drawn. 1x is the PlayStation 2's own resolution.\nHigher is sharper and uses more video memory."));
     for (int i = 1; i < (int)(sizeof(aspects) / sizeof(aspects[0])); i++) {
         if (abs(aspects[i].milli - v.aspectMilli) < abs(aspects[best].milli - v.aspectMilli)) { best = i; }
     }
     ImGui::BeginDisabled(sLabLock); // (part 209: the fight's camera and effects are the game's state)
-    if (ImGui::BeginCombo("Aspect ratio", aspects[best].name)) {
+    if (ImGui::BeginCombo(TL("Aspect ratio"), T(aspects[best].name))) {
         for (int i = 0; i < (int)(sizeof(aspects) / sizeof(aspects[0])); i++) {
-            if (ImGui::Selectable(aspects[i].name, i == best)) { v.aspectMilli = aspects[i].milli; }
+            if (ImGui::Selectable(T(aspects[i].name), i == best)) { v.aspectMilli = aspects[i].milli; }
         }
         ImGui::EndCombo();
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Wider than 4:3 shows more of the fight to the sides. Menus are stretched.");
-    if (ImGui::BeginCombo("2D filtering", v.smooth2d ? "Smooth" : "Sharp (console)")) {
-        if (ImGui::Selectable("Sharp (console)", !v.smooth2d)) { v.smooth2d = 0; }
-        if (ImGui::Selectable("Smooth", v.smooth2d != 0)) { v.smooth2d = 1; }
+    ImGui::SetItemTooltip(T("Wider than 4:3 shows more of the fight to the sides. Menus are stretched."));
+    if (ImGui::BeginCombo(TL("2D filtering"), v.smooth2d ? T("Smooth") : T("Sharp (console)"))) {
+        if (ImGui::Selectable(TL("Sharp (console)"), !v.smooth2d)) { v.smooth2d = 0; }
+        if (ImGui::Selectable(TL("Smooth"), v.smooth2d != 0)) { v.smooth2d = 1; }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("How the display of a fight, the menus and text are drawn above 1x internal resolution.\n"
+    ImGui::SetItemTooltip(T("How the display of a fight, the menus and text are drawn above 1x internal resolution.\n"
                           "Sharp: each of the PlayStation 2's pixels is a block. Smooth: as an emulator shows them.\n"
-                          "No difference at 1x.");
+                          "No difference at 1x."));
     bool full = v.fullscreen != 0;
-    if (ImGui::Checkbox("Full screen", &full)) { v.fullscreen = full; }
+    if (ImGui::Checkbox(TL("Full screen"), &full)) { v.fullscreen = full; }
     ImGui::SameLine();
     ImGui::TextDisabled("(F11)");
     {
         bool vs = v.vsync != 0, fs = v.frameSkip != 0;
-        if (ImGui::Checkbox("V-sync", &vs)) { v.vsync = vs; }
-        ImGui::SetItemTooltip("Each picture waits for the display's refresh. Turn it on if the picture tears.\n"
-                              "Off is the default: it adds a little delay.");
-        if (ImGui::Checkbox("Skip pictures instead of slowing down", &fs)) { v.frameSkip = fs; }
-        ImGui::SetItemTooltip("When this machine cannot show a picture in time, the game normally runs slower.\n"
+        if (ImGui::Checkbox(TL("V-sync"), &vs)) { v.vsync = vs; }
+        ImGui::SetItemTooltip(T("Each picture waits for the display's refresh. Turn it on if the picture tears.\n"
+                              "Off is the default: it adds a little delay."));
+        if (ImGui::Checkbox(TL("Skip pictures instead of slowing down"), &fs)) { v.frameSkip = fs; }
+        ImGui::SetItemTooltip(T("When this machine cannot show a picture in time, the game normally runs slower.\n"
                               "With this on it stays at full speed and leaves pictures out instead (choppier,\n"
-                              "not slower). It helps where the graphics chip is the slow part. On by default.");
+                              "not slower). It helps where the graphics chip is the slow part. On by default."));
         {
             bool late = Port_LateInput() != 0;
-            if (ImGui::Checkbox("Low input lag (experimental)", &late)) { Port_LateInputSet(late); }
-            ImGui::SetItemTooltip("The game reads the controller, computes, and then waits before the picture is shown:\n"
+            if (ImGui::Checkbox(TL("Low input lag (experimental)"), &late)) { Port_LateInputSet(late); }
+            ImGui::SetItemTooltip(T("The game reads the controller, computes, and then waits before the picture is shown:\n"
                                   "about 33 ms in a fight. With this on the wait comes first, so the picture follows\n"
                                   "your press by the few milliseconds the machine needs. The game itself is unchanged.\n"
                                   "With Smooth motion as well: its in-between picture then follows your press at once and\n"
                                   "the full one a refresh later. Not used online. Off by default: on a machine that\n"
-                                  "cannot keep up it may stutter where the original order would not.");
+                                  "cannot keep up it may stutter where the original order would not."));
         }
         {
             extern int Port_Setting(const char *name, int def);
             extern void Port_SettingSave(const char *name, int value);
             bool thr = Port_Setting("render_thread", Port_Setting("tagteam", 0) != 0 ? 1 : 0) != 0; // (Tag Team: on by default, gs_core.c)
-            if (ImGui::Checkbox("Render on a second processor core (experimental, after a restart)", &thr)) {
+            if (ImGui::Checkbox(TL("Render on a second processor core (experimental, after a restart)"), &thr)) {
                 Port_SettingSave("render_thread", thr ? 1 : 0);
                 Port_SettingsWrite(); /* (kept outside the window's own values: written here, or it was lost at the end) */
             }
-            ImGui::SetItemTooltip("The picture is prepared and shown on a core of its own while the game computes the next\n"
+            ImGui::SetItemTooltip(T("The picture is prepared and shown on a core of its own while the game computes the next\n"
                                   "moment: faster where the processor is the slow part (older or low-power machines).\n"
                                   "The same picture and the same game. Takes effect when the game is started again.\n"
-                                  "Not with the OpenGL renderer, and not on machines with two cores or fewer.");
+                                  "Not with the OpenGL renderer, and not on machines with two cores or fewer."));
         }
     }
     SDL_DisplayID *displays = SDL_GetDisplays(&count);
     if (v.display > count) { v.display = 0; }
-    snprintf(label, sizeof(label), "%s", v.display == 0 ? "Chosen by the desktop" : SDL_GetDisplayName(displays[v.display - 1]));
-    if (ImGui::BeginCombo("Display", label)) {
-        if (ImGui::Selectable("Chosen by the desktop", v.display == 0)) { v.display = 0; }
+    snprintf(label, sizeof(label), "%s", v.display == 0 ? T("Chosen by the desktop") : SDL_GetDisplayName(displays[v.display - 1]));
+    if (ImGui::BeginCombo(TL("Display"), label)) {
+        if (ImGui::Selectable(TL("Chosen by the desktop"), v.display == 0)) { v.display = 0; }
         for (int i = 0; i < count; i++) {
             snprintf(label, sizeof(label), "%d: %s", i + 1, SDL_GetDisplayName(displays[i]));
             if (ImGui::Selectable(label, v.display == i + 1)) { v.display = i + 1; }
         }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("Takes effect the next time the game starts.");
+    ImGui::SetItemTooltip(T("Takes effect the next time the game starts."));
     SDL_free(displays);
     {   // which renderer draws the game: Vulkan (the default) or OpenGL 3.3, for machines without a working Vulkan
         static const char *const kApi[] = {"Vulkan", "OpenGL"};
@@ -1873,32 +1963,32 @@ static void video_tab(PortVideo &v) {
         if (api < 0) {
             api = Port_Setting("gpu_api", 0) == 1 ? 1 : 0;
         }
-        if (ImGui::Combo("Renderer", &api, kApi, 2)) {
+        if (ImGui::Combo(TL("Renderer"), &api, kApi, 2)) {
             Port_SettingSave("gpu_api", api);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("Takes effect the next time the game starts. Both draw the same picture; Vulkan is faster.\n"
-                              "If the chosen one cannot start, the game tries the other.");
+        ImGui::SetItemTooltip(T("Takes effect the next time the game starts. Both draw the same picture; Vulkan is faster.\n"
+                              "If the chosen one cannot start, the game tries the other."));
         if (api != (sGL ? 1 : 0)) {
-            ImGui::TextDisabled("Running now: %s. %s from the next start.", kApi[sGL ? 1 : 0], kApi[api]);
+            ImGui::TextDisabled(T("Running now: %s. %s from the next start."), kApi[sGL ? 1 : 0], kApi[api]);
         }
-        ImGui::TextWrapped("Active GPU: %s", sGpuName);
+        ImGui::TextWrapped(T("Active GPU: %s"), sGpuName);
     }
     {
         // In-between pictures (gs_draw.c): the fight is computed 30 times a second, as on the console; with this
         // on one more picture is drawn between each two. The game itself, its replays and online play are the same.
-        static const char *kSmooth[] = { "Off (30, as the console)", "60 pictures a second", "120 pictures a second", "240 pictures a second" };
+        static const char *kSmooth[] = { N_("Off (30, as the console)"), N_("60 pictures a second"), N_("120 pictures a second"), N_("240 pictures a second") };
         int smooth = gsInterp < 0 ? 0 : gsInterp > 3 ? 3 : gsInterp;
         ImGui::SetNextItemWidth(U(416.0f));
-        if (ImGui::Combo("Smooth motion", &smooth, kSmooth, 4)) {
+        if (ImGui::Combo(TL("Smooth motion"), &smooth, TA(kSmooth, 4), 4)) {
             gsInterp = smooth;
             Port_SettingSave("interp", gsInterp);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("Experimental. The game computes a fight 30 times a second. With this, more pictures are\n"
+        ImGui::SetItemTooltip(T("Experimental. The game computes a fight 30 times a second. With this, more pictures are\n"
                               "drawn between each two. The fight itself does not change, and neither does online play.\n"
                               "The newest picture reaches the screen later: 17 ms at 60, 25 ms at 120, 29 ms at 240.\n"
-                              "Choose what your screen can show. F9 switches it off and on.");
+                              "Choose what your screen can show. F9 switches it off and on."));
     }
     {
         // The size of these windows, the chat and the notices: larger with a taller picture by itself (sUiScale)
@@ -1906,7 +1996,7 @@ static void video_tab(PortVideo &v) {
         char shown[16];
         snprintf(shown, sizeof(shown), "%d%%%%", steps * 5);
         ImGui::SetNextItemWidth(U(416.0f));
-        ImGui::SliderInt("Menu size", &steps, 10, 40, shown, ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderInt(TL("Menu size"), &steps, 10, 40, shown, ImGuiSliderFlags_AlwaysClamp);
         int pct = steps * 5;
         if (ImGui::IsItemDeactivatedAfterEdit()) { // (applied on letting go: the slider would move under the pointer)
             sUiScalePct = pct;
@@ -1915,12 +2005,12 @@ static void video_tab(PortVideo &v) {
         } else if (!ImGui::IsItemActive()) {
             steps = (sUiScalePct < 0 ? 100 : sUiScalePct) / 5;
         }
-        ImGui::SetItemTooltip("The size of this window, the online windows, the chat and the notices. They already grow\n"
-                              "with a picture taller than 1080 pixels; this makes them larger or smaller than that.");
+        ImGui::SetItemTooltip(T("The size of this window, the online windows, the chat and the notices. They already grow\n"
+                              "with a picture taller than 1080 pixels; this makes them larger or smaller than that."));
     }
     {
         bool on = meter_on();
-        if (ImGui::Checkbox("Show frame rate, and the connection in an online match", &on)) {
+        if (ImGui::Checkbox(TL("Show frame rate, and the connection in an online match"), &on)) {
             sMeter = on;
             Port_SettingSave("meter", sMeter);
             Port_SettingsWrite();
@@ -1929,31 +2019,31 @@ static void video_tab(PortVideo &v) {
     { // (part cfg) the player's FPS / ping box (stats_draw): in the game's style, in a corner of the picture
         stats_read();
         bool fps = sShowFps != 0, ping = sShowPing != 0, compact = sPingCompact != 0;
-        if (ImGui::Checkbox("Show FPS", &fps)) {
+        if (ImGui::Checkbox(TL("Show FPS"), &fps)) {
             sShowFps = fps;
             Port_SettingSave("show_fps", sShowFps);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("The frames shown per second, in a corner of the picture.");
+        ImGui::SetItemTooltip(T("The frames shown per second, in a corner of the picture."));
         ImGui::SameLine();
-        if (ImGui::Checkbox("Show ping", &ping)) {
+        if (ImGui::Checkbox(TL("Show ping"), &ping)) {
             sShowPing = ping;
             Port_SettingSave("show_ping", sShowPing);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("The connection's round trip in an online session (in a session of 4: the slowest link),\n"
-                              "in the same corner. Steadied over the last 5 seconds.");
+        ImGui::SetItemTooltip(T("The connection's round trip in an online session (in a session of 4: the slowest link),\n"
+                              "in the same corner. Steadied over the last 5 seconds."));
         ImGui::SameLine();
-        if (ImGui::Checkbox("Short ping", &compact)) {
+        if (ImGui::Checkbox(TL("Short ping"), &compact)) {
             sPingCompact = compact;
             Port_SettingSave("ping_compact", sPingCompact);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("The ping as \"45 ms\" only.");
-        static const char *const kCorner[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+        ImGui::SetItemTooltip(T("The ping as \"45 ms\" only."));
+        static const char *const kCorner[] = {N_("Top left"), N_("Top right"), N_("Bottom left"), N_("Bottom right")};
         int corner = sStatsCorner;
         ImGui::SetNextItemWidth(U(160.0f));
-        if (ImGui::Combo("FPS / ping corner", &corner, kCorner, 4) && corner != sStatsCorner) {
+        if (ImGui::Combo(TL("FPS / ping corner"), &corner, TA(kCorner, 4), 4) && corner != sStatsCorner) {
             sStatsCorner = corner;
             Port_SettingSave("stats_corner", sStatsCorner);
             Port_SettingsWrite();
@@ -1962,56 +2052,56 @@ static void video_tab(PortVideo &v) {
     ImGui::Spacing();
     if (v.texPackCount > 0) {
         bool on = v.texPack != 0;
-        snprintf(label, sizeof(label), "Texture pack (%d textures)", v.texPackCount);
+        snprintf(label, sizeof(label), T("Texture pack (%d textures)"), v.texPackCount);
         if (ImGui::Checkbox(label, &on)) { v.texPack = on; }
-        ImGui::SetItemTooltip("Replacement textures from the folder \"textures\" next to the game.");
+        ImGui::SetItemTooltip(T("Replacement textures from the folder \"textures\" next to the game."));
     } else {
         ImGui::BeginDisabled();
         bool off = false;
-        ImGui::Checkbox("Texture pack (none found)", &off);
+        ImGui::Checkbox(TL("Texture pack (none found)"), &off);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Put a pack's files (PCSX2 naming, .dds or .png) into a folder \"textures\" next to the game.");
+        ImGui::SetItemTooltip(T("Put a pack's files (PCSX2 naming, .dds or .png) into a folder \"textures\" next to the game."));
     }
 }
 
 static void effects_tab(PortVideo &v) {
     static const struct { const char *name, *tip; } fx[7] = {
-        {"Outline", "The black line around the fighters."},
-        {"See-through tint", "The tint that shows a fighter behind scenery."},
-        {"Depth tint", "The haze that colours distant things."},
-        {"Glare and glow", "The bloom around bright things and the sky's glare."},
-        {"Distance blur", "The soft focus on distant scenery."},
-        {"Movement blur", "The blur of the scenery while the view turns or moves fast."},
-        {"Weather", "The haze of dust or mist that drifts over some stages (Desert and Rocky Area at noon, Rocky Area\n"
+        {N_("Outline"), N_("The black line around the fighters.")},
+        {N_("See-through tint"), N_("The tint that shows a fighter behind scenery.")},
+        {N_("Depth tint"), N_("The haze that colours distant things.")},
+        {N_("Glare and glow"), N_("The bloom around bright things and the sky's glare.")},
+        {N_("Distance blur"), N_("The soft focus on distant scenery.")},
+        {N_("Movement blur"), N_("The blur of the scenery while the view turns or moves fast.")},
+        {N_("Weather"), N_("The haze of dust or mist that drifts over some stages (Desert and Rocky Area at noon, Rocky Area\n"
                     "in the evening, Kami's Lookout; Glacier, Muscle Tower and the Time Chamber have a little of it too).\n"
                     "A faint tint, made of big soft sprites over the whole picture: off, those stages run as fast as the\n"
-                    "others (a fifth faster at 3x)."},
+                    "others (a fifth faster at 3x).")},
     };
     for (int i = 0; i < 7; i++) {
         bool on = !((v.fxOff >> i) & 1);
-        if (ImGui::Checkbox(fx[i].name, &on)) { v.fxOff = (v.fxOff & ~(1 << i)) | (on ? 0 : 1 << i); }
-        ImGui::SetItemTooltip("%s", fx[i].tip);
+        if (ImGui::Checkbox(TL(fx[i].name), &on)) { v.fxOff = (v.fxOff & ~(1 << i)) | (on ? 0 : 1 << i); }
+        ImGui::SetItemTooltip("%s", T(fx[i].tip));
         if (i == 6 && on) { /* Weather on: how much of it (fx_off bit 128: half the sprites) */
-            static const char *const amount[2] = {"Full", "Light"};
+            static const char *const amount[2] = {N_("Full"), N_("Light")};
             int light = (v.fxOff >> 7) & 1;
             ImGui::Indent();
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
-            if (ImGui::Combo("Weather amount", &light, amount, 2)) { v.fxOff = (v.fxOff & ~128) | (light ? 128 : 0); }
-            ImGui::SetItemTooltip("Light: half of the haze's sprites, a thinner haze; about half of what switching it off gains.");
+            if (ImGui::Combo(TL("Weather amount"), &light, TA(amount, 2), 2)) { v.fxOff = (v.fxOff & ~128) | (light ? 128 : 0); }
+            ImGui::SetItemTooltip(T("Light: half of the haze's sprites, a thinner haze; about half of what switching it off gains."));
             ImGui::Unindent();
         }
     }
     ImGui::Spacing();
-    ImGui::SliderInt("Glow strength", &v.glow, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("The glow around characters and things (a Super Saiyan's hair, auras).\n"
-                          "100%% is what the PlayStation 2 draws; the default here is 60%%.");
-    ImGui::SliderInt("Glare strength", &v.glare, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("The glare of the sky and the stage's light.\n"
-                          "100%% is what the PlayStation 2 draws; the default here is 60%%.");
+    ImGui::SliderInt(TL("Glow strength"), &v.glow, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip(T("The glow around characters and things (a Super Saiyan's hair, auras).\n"
+                          "100%% is what the PlayStation 2 draws; the default here is 60%%."));
+    ImGui::SliderInt(TL("Glare strength"), &v.glare, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip(T("The glare of the sky and the stage's light.\n"
+                          "100%% is what the PlayStation 2 draws; the default here is 60%%."));
     bool sharp = v.sharpBlur != 0;
-    if (ImGui::Checkbox("Sharp stage blur", &sharp)) { v.sharpBlur = sharp; }
-    ImGui::SetItemTooltip("On: the stage's blur keeps the detail of the internal resolution (crisper, as other\n"
-                          "emulators show it upscaled). Off: as soft as the PlayStation 2 draws it. No difference at 1x.");
+    if (ImGui::Checkbox(TL("Sharp stage blur"), &sharp)) { v.sharpBlur = sharp; }
+    ImGui::SetItemTooltip(T("On: the stage's blur keeps the detail of the internal resolution (crisper, as other\n"
+                          "emulators show it upscaled). Off: as soft as the PlayStation 2 draws it. No difference at 1x."));
 }
 
 // ---- the automatic update (gs/net_update.c) ----
@@ -2109,7 +2199,7 @@ static bool upd_later(const char *version) { // "Later" was chosen for this vers
 static void upd_restart(void) {
     sUpdWhy[0] = '\0';
     if (upd_online()) {
-        SDL_strlcpy(sUpdWhy, "Finish the online session first.", sizeof(sUpdWhy));
+        SDL_strlcpy(sUpdWhy, T("Finish the online session first."), sizeof(sUpdWhy));
         return;
     }
     Update_Install(); // (in a thread: update_tick starts the new version when it is done)
@@ -2620,7 +2710,7 @@ static void update_panel(void) {
 
     Update_Status(&u);
     if (last > 0 && u.state < UPD_AVAILABLE) {
-        ImGui::TextColored(green, "Updated to %s.", ver);
+        ImGui::TextColored(green, T("Updated to %s."), ver);
         ImGui::Separator();
     }
     if (u.state < UPD_AVAILABLE) {
@@ -2628,38 +2718,38 @@ static void update_panel(void) {
     }
     // the line that says where it stands
     if (u.state == UPD_AVAILABLE) {
-        ImGui::TextColored(gold, "Update %s available (this is %s).", u.latest, u.current);
+        ImGui::TextColored(gold, T("Update %s available (this is %s)."), u.latest, u.current);
     } else if (u.state == UPD_DOWNLOADING) {
-        ImGui::TextColored(gold, "Downloading %s: %d%% (%.1f of %.1f MB). You can go on playing.", u.latest, upd_percent(u), (double)u.got / 1e6,
+        ImGui::TextColored(gold, T("Downloading %s: %d%% (%.1f of %.1f MB). You can go on playing."), u.latest, upd_percent(u), (double)u.got / 1e6,
                            (double)u.total / 1e6);
         ImGui::ProgressBar((float)upd_percent(u) / 100.0f, ImVec2(-1.0f, 0.0f), "");
     } else if (u.state == UPD_VERIFYING) {
-        ImGui::TextColored(gold, "Checking the download of %s (its signature)...", u.latest);
+        ImGui::TextColored(gold, T("Checking the download of %s (its signature)..."), u.latest);
         ImGui::ProgressBar(1.0f, ImVec2(-1.0f, 0.0f), "");
     } else if (u.state == UPD_READY) {
-        ImGui::TextColored(green, "Update %s is downloaded and verified.", u.latest);
+        ImGui::TextColored(green, T("Update %s is downloaded and verified."), u.latest);
     } else if (u.state == UPD_INSTALLING || u.state == UPD_INSTALLED) {
-        ImGui::TextColored(gold, "Installing %s...", u.latest);
+        ImGui::TextColored(gold, T("Installing %s..."), u.latest);
     } else if (u.state == UPD_FAILED) {
         ImGui::PushStyleColor(ImGuiCol_Text, red);
-        ImGui::TextWrapped("The update to %s was not installed: %s", u.latest, u.why);
+        ImGui::TextWrapped(T("The update to %s was not installed: %s"), u.latest, u.why);
         ImGui::PopStyleColor();
     }
     // the buttons
     if (u.state == UPD_AVAILABLE && u.canInstall) {
-        if (ImGui::Button("Update now")) {
+        if (ImGui::Button(TL("Update now"))) {
             sBoxHidden = false;
             upd_download(2);
         }
-        ImGui::SetItemTooltip("Downloads the new version in the background and checks its signature; you go on playing\n"
+        ImGui::SetItemTooltip(T("Downloads the new version in the background and checks its signature; you go on playing\n"
                               "meanwhile (online play waits only while it downloads). Then Restart now installs it.\n"
-                              "Your saves, settings, game data, mods and texture packs are not touched.");
+                              "Your saves, settings, game data, mods and texture packs are not touched."));
         ImGui::SameLine();
         if (!upd_later(u.latest)) {
-            if (ImGui::Button("Later")) {
+            if (ImGui::Button(TL("Later"))) {
                 SDL_strlcpy(sUpdLaterVer, u.latest, sizeof(sUpdLaterVer));
             }
-            ImGui::SetItemTooltip("No reminder over the menus until the next start.");
+            ImGui::SetItemTooltip(T("No reminder over the menus until the next start."));
             ImGui::SameLine();
         }
     } else if (u.state == UPD_READY) {
@@ -2667,32 +2757,32 @@ static void update_panel(void) {
         if (busy) {
             ImGui::BeginDisabled();
         }
-        if (ImGui::Button("Restart now")) {
+        if (ImGui::Button(TL("Restart now"))) {
             sUpdPhase = 3;
             upd_restart();
         }
         if (busy) {
             ImGui::EndDisabled();
         }
-        ImGui::SetItemTooltip(busy ? "Not during an online session: finish it first."
-                                   : "Installs the update over the game's folder and starts the new version (if anything\n"
-                                     "goes wrong, every file is put back). Your saves and settings are not touched.");
+        ImGui::SetItemTooltip(busy ? T("Not during an online session: finish it first.")
+                                   : T("Installs the update over the game's folder and starts the new version (if anything\n"
+                                     "goes wrong, every file is put back). Your saves and settings are not touched."));
         ImGui::SameLine();
     } else if (u.state == UPD_FAILED && u.canInstall) {
-        if (ImGui::Button("Try again")) {
+        if (ImGui::Button(TL("Try again"))) {
             sBoxHidden = false;
             upd_download(2);
         }
         ImGui::SameLine();
     }
-    if (ImGui::Button(sUpdNotes ? "Hide what's new" : "What's new")) {
+    if (ImGui::Button(sUpdNotes ? TL("Hide what's new") : TL("What's new"))) {
         sUpdNotes = !sUpdNotes;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Release page")) {
+    if (ImGui::Button(TL("Release page"))) {
         SDL_OpenURL(u.page);
     }
-    ImGui::SetItemTooltip("Opens the release page in your browser. To update by hand, copy the new files over the old ones.");
+    ImGui::SetItemTooltip(T("Opens the release page in your browser. To update by hand, copy the new files over the old ones."));
     if (!u.canInstall && u.cannot[0] != '\0') {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("%s", u.cannot);
@@ -2711,7 +2801,7 @@ static void update_panel(void) {
     if (sUpdNotes) {
         const char *notes = Update_Notes();
         ImGui::BeginChild("notes", ImVec2(0.0f, U(180.0f)), ImGuiChildFlags_Borders);
-        ImGui::TextWrapped("%s", notes[0] != '\0' ? notes : "(The release has no notes.)");
+        ImGui::TextWrapped("%s", notes[0] != '\0' ? notes : T("(The release has no notes.)"));
         ImGui::EndChild();
     }
     ImGui::Separator();
@@ -2720,22 +2810,22 @@ static void update_panel(void) {
 static void misc_tab(void) {
     {
         bool chk = sUpdCheck != 0;
-        if (ImGui::Checkbox("Check for updates", &chk)) {
+        if (ImGui::Checkbox(TL("Check for updates"), &chk)) {
             sUpdCheck = chk;
             Port_SettingSave("update_check", sUpdCheck);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("Asks GitHub for the newest release when the game starts and every 5 minutes while it is open\n"
-                              "(not during an online session). Off: nothing is asked by itself; Check now still asks.");
+        ImGui::SetItemTooltip(T("Asks GitHub for the newest release when the game starts and every 5 minutes while it is open\n"
+                              "(not during an online session). Off: nothing is asked by itself; Check now still asks."));
         ImGui::SameLine();
-        ImGui::TextDisabled("(installed: %s)", Update_Version()); // (PR #107: the version that is running)
-        ImGui::SetItemTooltip("The version of Tenkaichi3Decomp currently running (\"dev\": built locally, never offered updates).");
+        ImGui::TextDisabled(T("(installed: %s)"), Update_Version()); // (PR #107: the version that is running)
+        ImGui::SetItemTooltip(T("The version of Tenkaichi3Decomp currently running (\"dev\": built locally, never offered updates)."));
         // (part upd102) automatic updates: on by default, also for a settings file without the key
         bool autoOn = sUpdAuto != 0;
         if (!sUpdCheck) {
             ImGui::BeginDisabled();
         }
-        if (ImGui::Checkbox("Automatic updates", &autoOn)) {
+        if (ImGui::Checkbox(TL("Automatic updates"), &autoOn)) {
             sUpdAuto = autoOn;
             Port_SettingSave("update_auto", sUpdAuto);
             Port_SettingsWrite();
@@ -2743,9 +2833,9 @@ static void misc_tab(void) {
         if (!sUpdCheck) {
             ImGui::EndDisabled();
         }
-        ImGui::SetItemTooltip("On: a new version is downloaded by itself in the background (not during an online session), and then\n"
+        ImGui::SetItemTooltip(T("On: a new version is downloaded by itself in the background (not during an online session), and then\n"
                               "a notice in the menus offers Restart now / Later. Off: the notice offers Update / Later first.\n"
-                              "The game never restarts by itself. Your saves, settings, game data and mods are not touched.");
+                              "The game never restarts by itself. Your saves, settings, game data and mods are not touched."));
         // (part upd102) Check now, and what it found
         UpdateStatus u;
         Update_Status(&u);
@@ -2755,24 +2845,24 @@ static void misc_tab(void) {
         if (busy) {
             ImGui::BeginDisabled();
         }
-        if (ImGui::Button("Check for updates now")) {
+        if (ImGui::Button(TL("Check for updates now"))) {
             upd_check_now();
         }
         if (busy) {
             ImGui::EndDisabled();
         }
-        ImGui::SetItemTooltip("Asks GitHub now whether there is a newer version of the game.");
+        ImGui::SetItemTooltip(T("Asks GitHub now whether there is a newer version of the game."));
         if (sUpdManual) {
             const ImVec4 grey = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), gold(1.0f, 0.85f, 0.3f, 1.0f), green(0.45f, 0.85f, 0.5f, 1.0f),
                          red(1.0f, 0.55f, 0.35f, 1.0f);
             ImGui::SameLine();
             switch (checked) {
-            case UPD_CHECK_RUNNING: ImGui::TextColored(grey, "Checking..."); break;
-            case UPD_CHECK_LATEST: ImGui::TextColored(green, "You have the latest version (%s).", u.current); break;
-            case UPD_CHECK_NEWER: ImGui::TextColored(gold, "Version %s is available (see the top of this window).", u.latest); break;
-            case UPD_CHECK_LIMITED: ImGui::TextColored(red, "GitHub does not answer this connection for now (too many checks). Try again later."); break;
-            case UPD_CHECK_DEV: ImGui::TextColored(grey, "This is a development build (%s): it is not offered updates.", u.current); break;
-            case UPD_CHECK_FAILED: ImGui::TextColored(red, "Could not check for updates (no connection?). Try again later."); break;
+            case UPD_CHECK_RUNNING: ImGui::TextColored(grey, T("Checking...")); break;
+            case UPD_CHECK_LATEST: ImGui::TextColored(green, T("You have the latest version (%s)."), u.current); break;
+            case UPD_CHECK_NEWER: ImGui::TextColored(gold, T("Version %s is available (see the top of this window)."), u.latest); break;
+            case UPD_CHECK_LIMITED: ImGui::TextColored(red, T("GitHub does not answer this connection for now (too many checks). Try again later.")); break;
+            case UPD_CHECK_DEV: ImGui::TextColored(grey, T("This is a development build (%s): it is not offered updates."), u.current); break;
+            case UPD_CHECK_FAILED: ImGui::TextColored(red, T("Could not check for updates (no connection?). Try again later.")); break;
             default: break;
             }
         }
@@ -2786,42 +2876,42 @@ static void misc_tab(void) {
     }
     bool logos = sSkipLogos != 0, intro = sSkipIntro != 0, copy = sSkipCopy != 0;
     ImGui::Spacing();
-    if (ImGui::Checkbox("Skip logos", &logos)) {
+    if (ImGui::Checkbox(TL("Skip logos"), &logos)) {
         sSkipLogos = logos;
         Port_SettingSave("skip_logos", sSkipLogos);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("Start without the publisher and developer logos. From the next start of the game.");
-    if (ImGui::Checkbox("Skip intro video", &intro)) {
+    ImGui::SetItemTooltip(T("Start without the publisher and developer logos. From the next start of the game."));
+    if (ImGui::Checkbox(TL("Skip intro video"), &intro)) {
         sSkipIntro = intro;
         Port_SettingSave("skip_intro", sSkipIntro);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("Start without the opening movie. From the next start of the game.");
-    if (ImGui::Checkbox("Skip copyright page", &copy)) {
+    ImGui::SetItemTooltip(T("Start without the opening movie. From the next start of the game."));
+    if (ImGui::Checkbox(TL("Skip copyright page"), &copy)) {
         sSkipCopy = copy;
         Port_SettingSave("skip_copyright", sSkipCopy);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("The page of legal text shown for five seconds before the title screen, every time.");
+    ImGui::SetItemTooltip(T("The page of legal text shown for five seconds before the title screen, every time."));
     bool hidePointer = Port_Setting("hide_pointer", 1) != 0;
-    if (ImGui::Checkbox("Hide the mouse pointer during play", &hidePointer)) {
+    if (ImGui::Checkbox(TL("Hide the mouse pointer during play"), &hidePointer)) {
         Port_SettingSave("hide_pointer", hidePointer);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("The pointer is hidden over the game and shown in this window, the online windows, the\n"
-                          "question before the game closes and while a chat line is typed.");
+    ImGui::SetItemTooltip(T("The pointer is hidden over the game and shown in this window, the online windows, the\n"
+                          "question before the game closes and while a chat line is typed."));
     bool quickSave = Port_Setting("save_quick", 1) != 0;
     ImGui::BeginDisabled(sLabLock); // (part 209: the game's memory card pages or not)
-    if (ImGui::Checkbox("Quick saving", &quickSave)) {
+    if (ImGui::Checkbox(TL("Quick saving"), &quickSave)) {
         Port_SettingSave("save_quick", quickSave);
         Port_SettingsWrite();
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Save and load without the memory card pages: no question, no waiting, a small card in the\n"
+    ImGui::SetItemTooltip(T("Save and load without the memory card pages: no question, no waiting, a small card in the\n"
                           "corner while it saves, and the save loaded at start without a page. Load in the options\n"
                           "still asks first, then loads at once. A missing card, a full card or a failed save is\n"
-                          "still shown. Online the game's own pages always run. Off: the game's own pages.");
+                          "still shown. Online the game's own pages always run. Off: the game's own pages."));
 }
 
 // F1 > Online: the settings of online play (Tenkaichi Budokai Online's screens are the way in: the game's main menu), and
@@ -2831,74 +2921,101 @@ static void misc_tab(void) {
 // row "Let others watch your matches", for the rooms of two, went with them.)
 static void online_tab(void) {
     bool desyncEnds = Port_Setting("net_desync_end", 0) != 0;
-    if (ImGui::Checkbox("End an online match on a desync", &desyncEnds)) {
+    if (ImGui::Checkbox(TL("End an online match on a desync"), &desyncEnds)) {
         Port_SettingSave("net_desync_end", desyncEnds);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("The two games compare what they compute. Off: when they no longer agree you are told, and the match\n"
-                          "goes on (the two screens may then show different fights). On: the match ends there.");
+    ImGui::SetItemTooltip(T("The two games compare what they compute. Off: when they no longer agree you are told, and the match\n"
+                          "goes on (the two screens may then show different fights). On: the match ends there."));
     bool chat = PortChat_Enabled() != 0;
-    if (ImGui::Checkbox("Online chat", &chat)) {
+    if (ImGui::Checkbox(TL("Online chat"), &chat)) {
         PortChat_EnabledSet(chat);
     }
-    ImGui::SetItemTooltip("Text with the other player of an online match. Tab opens a line (setting key_chat), Enter sends it,\n"
+    ImGui::SetItemTooltip(T("Text with the other player of an online match. Tab opens a line (setting key_chat), Enter sends it,\n"
                           "Esc puts it away; while it is typed the keyboard does not play, a controller does. Off: no lines\n"
                           "are shown or sent. A player without it sees nothing.\n"
                           "(part chat13) In an online room of 4 (Lobby, Quick Match, Ranked: the room, the character select,\n"
                           "the map vote, the fight and the end menu) Tab changes the channel (Everybody / Partner), Up / Down\n"
-                          "pick a line, Ctrl+M mutes who said it (until the game closes), Ctrl+O turns the chat on / off.");
+                          "pick a line, Ctrl+M mutes who said it (until the game closes), Ctrl+O turns the chat on / off."));
     if (chat) {
         bool rivals = PortChat_Rivals() != 0;
-        if (ImGui::Checkbox("Chat with the rivals (Ranked / Quick Match)", &rivals)) {
+        if (ImGui::Checkbox(TL("Chat with the rivals (Ranked / Quick Match)"), &rivals)) {
             PortChat_RivalsSet(rivals);
         }
-        ImGui::SetItemTooltip("Off: in Ranked and Quick Match only your partner's lines are shown and you write to him only\n"
-                              "(Ctrl+R in the chat box does the same).");
+        ImGui::SetItemTooltip(T("Off: in Ranked and Quick Match only your partner's lines are shown and you write to him only\n"
+                              "(Ctrl+R in the chat box does the same)."));
         if (sChatSize < 0) {
             sChatSize = Port_Setting("chat_size", 1);
             if (sChatSize < 0 || sChatSize > 2) sChatSize = 1;
         }
-        static const char *const kChatSizes[] = {"Compact", "Normal", "Large"};
+        static const char *const kChatSizes[] = {N_("Compact"), N_("Normal"), N_("Large")};
         int size = sChatSize;
-        if (ImGui::Combo("Chat size", &size, kChatSizes, 3)) {
+        if (ImGui::Combo(TL("Chat size"), &size, TA(kChatSizes, 3), 3)) {
             sChatSize = size;
             Port_SettingSave("chat_size", sChatSize);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("How wide the online chat is and how many lines it shows (while typing / otherwise).\n"
+        ImGui::SetItemTooltip(T("How wide the online chat is and how many lines it shows (while typing / otherwise).\n"
                               "Compact: 4 / 2, narrower.\n"
                               "Normal: 6 / 4.\n"
-                              "Large: 8 / 6, wider, for large screens.");
+                              "Large: 8 / 6, wider, for large screens."));
     }
     ImGui::Spacing();
     if (getenv("BT3_UI_ADVANCED") != NULL) { // (testing, with BT3_UI_OPEN=7: the section opened, for a picture of it)
         ImGui::SetNextItemOpen(true, ImGuiCond_Once);
     }
-    if (ImGui::CollapsingHeader("Advanced")) {
-        ImGui::TextWrapped("Dragon Net Battle is the first online window of this port. Tenkaichi Budokai Online (the main "
-                           "menu) does everything it does: lobbies by code or by address, and quick matches.");
+    if (ImGui::CollapsingHeader(TL("Advanced"))) {
+        ImGui::TextWrapped(T("Dragon Net Battle is the first online window of this port. Tenkaichi Budokai Online (the main "
+                           "menu) does everything it does: lobbies by code or by address, and quick matches."));
         ImGui::BeginDisabled(Port_NetActive() != 0 || sLabLock); // (part 209: no session while a Lab movie plays)
-        if (ImGui::Button("Open Dragon Net Battle")) {
+        if (ImGui::Button(TL("Open Dragon Net Battle"))) {
             gPortNetMenuRequest = 1; // (opened in place of this window at the next frame: frame_build)
             set_open(false);
         }
         ImGui::EndDisabled();
         bool listed = Port_Setting("net_dnb_menu", 0) != 0;
         ImGui::BeginDisabled(sLabLock); // (part 209: an entry more in the game's main menu)
-        if (ImGui::Checkbox("List Dragon Net Battle in the main menu", &listed)) {
+        if (ImGui::Checkbox(TL("List Dragon Net Battle in the main menu"), &listed)) {
             Port_SettingSave("net_dnb_menu", listed ? 1 : 0);
             Port_SettingsWrite();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Shows the entry beside Tenkaichi Budokai Online the next time the main menu is opened.");
+        ImGui::SetItemTooltip(T("Shows the entry beside Tenkaichi Budokai Online the next time the main menu is opened."));
     }
+}
+
+// (part idioma102) F1 > UI > Language > "Restart now": why it cannot be pressed now (NULL: it can). Never in an online
+// session, a lobby, while watching or in the online menus (a search may be under way), while the Lab records or plays,
+// in a fight or a replay: only in the menus.
+static bool upd_online(void);
+static const char *language_restart_block(void) {
+    if (upd_online() || Port_GameMode() == 80) {
+        return T("Not during an online session, a lobby or a match you watch, nor in the online menus.");
+    }
+    if (PortTas_RecInfo(nullptr, nullptr) || PortTas_SettingsLocked()) {
+        return T("Not while the Lab records or plays.");
+    }
+    if (!gPortMenuMode || Bt3TtRec_ViewerOn()) {
+        return T("Not during a fight or a replay: go back to the menus first.");
+    }
+    return NULL;
+}
+
+// The game closes and starts again by itself, in the language just chosen (the settings written first). The same
+// start of the program again as an online session's (gs/net.c Port_Restart: this program, the same folder and
+// environment; with settings that are not kept, BT3_MENU_LANG carries the choice).
+extern "C" void Port_Restart(const char *language); // gs/net.c
+static void language_restart(void) {
+    fprintf(stderr, "bt3: language: restart now in %s (F1 > UI > Language)\n", sLanguages[sLanguageChoice].locale);
+    Port_SettingsWrite();
+    Port_Restart(sLanguages[sLanguageChoice].locale);
 }
 
 static void ui_tab(PortVideo &v) {
     if (sLanguageCount > 0) {
         bool overridden = getenv("BT3_MENU_LANG") != NULL && getenv("BT3_MENU_LANG")[0] != '\0';
         ImGui::BeginDisabled(overridden || Port_NetActive());
-        if (ImGui::BeginCombo("Language", sLanguages[sLanguageChoice].name)) {
+        if (ImGui::BeginCombo(TL("Language"), sLanguages[sLanguageChoice].name)) {
             for (int i = 0; i < sLanguageCount; i++) {
                 if (ImGui::Selectable(sLanguages[i].name, i == sLanguageChoice) && i != sLanguageChoice) language_choose(i);
                 if (i == sLanguageChoice) ImGui::SetItemDefaultFocus();
@@ -2906,19 +3023,75 @@ static void ui_tab(PortVideo &v) {
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Game language based on available translations.");
+        ImGui::SetItemTooltip("%s", T("Game language based on available translations."));
+        { // (testing) BT3_TEST_LANG_CHOOSE=<locale>: chosen in this combo by itself, once, when it is not the one in use
+            static const char *want = getenv("BT3_TEST_LANG_CHOOSE");
+            if (want != NULL && !overridden) {
+                for (int i = 0; i < sLanguageCount; i++) {
+                    if (strcmp(sLanguages[i].locale, want) == 0 && i != sLanguageChoice) {
+                        fprintf(stderr, "bt3: language: (test) %s chosen in F1\n", want);
+                        language_choose(i);
+                    }
+                }
+                want = NULL;
+            }
+            static int labRec = -1; // (testing) BT3_TEST_LAB_REC=1: the Lab's Start recording, once (Restart now greyed)
+            if (labRec < 0) {
+                labRec = getenv("BT3_TEST_LAB_REC") != NULL;
+            }
+            if (labRec) {
+                labRec = 0;
+                PortTas_RecRequest(1);
+            }
+            static int videoTouch = -1; // (testing) BT3_TEST_VIDEO_TOUCH=1: after a language is chosen, a video setting
+            if (videoTouch < 0) {       // changed once (Sharp stage blur), as a player would (the H1 case, part idioma102)
+                videoTouch = getenv("BT3_TEST_VIDEO_TOUCH") != NULL;
+            }
+            if (videoTouch && sLanguageRestartPending) {
+                videoTouch = 0;
+                v.sharpBlur = !v.sharpBlur;
+                fprintf(stderr, "bt3: language: (test) Sharp stage blur changed after the choice\n");
+            }
+        }
         bool alwaysPrompt = Port_Setting("language_prompt_always", 0) != 0;
-        if (ImGui::Checkbox("Show language selector at startup", &alwaysPrompt)) {
+        if (ImGui::Checkbox(TL("Show language selector at startup"), &alwaysPrompt)) {
             Port_SettingSave("language_prompt_always", alwaysPrompt);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("Show the language list at every normal startup when more than one language is available.");
+        ImGui::SetItemTooltip("%s", T("Show the language list at every normal startup when more than one language is available."));
         if (sLanguageRestartPending) {
-            ImGui::TextColored(ImVec4(1.0f, 0.86f, 0.35f, 1.0f), "Language saved. It will apply on the next launch.");
+            // (part idioma102) the button beside the yellow line, which says it all: no "Later" (the owner)
+            const char *block = language_restart_block();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(ImVec4(1.0f, 0.86f, 0.35f, 1.0f), "%s", T("Language saved. It will apply on the next launch."));
+            ImGui::SameLine();
+            ImGui::BeginDisabled(block != NULL);
+            if (ImGui::Button(TL("Restart now##language"))) {
+                language_restart();
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("%s", block != NULL ? block
+                                                      : T("Closes the game and opens it again in the new language. Your settings are saved;\n"
+                                                          "progress the game has not saved is lost, as when you close it."));
+            }
+            if (block != NULL) {
+                ImGui::TextDisabled("%s", block);
+            }
+            { // (testing) BT3_TEST_LANG_RESTART=1: the button pressed by itself once it can be
+                static int test = -1;
+                if (test < 0) {
+                    test = getenv("BT3_TEST_LANG_RESTART") != NULL && atoi(getenv("BT3_TEST_LANG_RESTART")) != 0;
+                }
+                if (test && block == NULL) {
+                    test = 0;
+                    language_restart();
+                }
+            }
         }
         ImGui::Separator();
     }
-    if (ImGui::BeginCombo("Menu font", MenuText_FontName(v.menuFont))) {
+    if (ImGui::BeginCombo(TL("Menu font"), MenuText_FontName(v.menuFont))) {
         for (int i = 0; i < MenuText_FontCount(); i++) {
             if (!MenuText_FontAvailable(i, MENU_TEXT_MENU)) { continue; }
             ImGui::PushID(i);
@@ -2928,8 +3101,8 @@ static void ui_tab(PortVideo &v) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("Original uses the game's sprites. Other fonts replace matching menu labels immediately.\nBattle announcements have their own setting below.");
-    if (ImGui::BeginCombo("Battle font", MenuText_FontName(v.battleFont))) {
+    ImGui::SetItemTooltip(T("Original uses the game's sprites. Other fonts replace matching menu labels immediately.\nBattle announcements have their own setting below."));
+    if (ImGui::BeginCombo(TL("Battle font"), MenuText_FontName(v.battleFont))) {
         for (int i = 0; i < MenuText_FontCount(); i++) {
             if (!MenuText_FontAvailable(i, MENU_TEXT_BATTLE)) { continue; }
             ImGui::PushID(i);
@@ -2939,8 +3112,8 @@ static void ui_tab(PortVideo &v) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("Choose original battle announcements and HUD text, or any battle font listed in fonts.tsv.");
-    if (ImGui::BeginCombo("Dialogue / UI font", MenuText_FontName(v.textFont))) {
+    ImGui::SetItemTooltip(T("Choose original battle announcements and HUD text, or any battle font listed in fonts.tsv."));
+    if (ImGui::BeginCombo(TL("Dialogue / UI font"), MenuText_FontName(v.textFont))) {
         for (int i = 0; i < MenuText_FontCount(); i++) {
             if (!MenuText_FontAvailable(i, MENU_TEXT_DIALOGUE)) { continue; }
             ImGui::PushID(i);
@@ -2950,72 +3123,72 @@ static void ui_tab(PortVideo &v) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("Replace the shared font used by dialogue, subtitles and ordinary UI text.\n"
-                          "Original keeps the game's glyphs. Text placement, colors, shadows and icons are preserved.");
-    static const char *const kHud[] = {"At the screen's edges", "At the edges, long health bars", "In the middle, as in 4:3"};
-    ImGui::Combo("HUD Style", &v.hudLayout, kHud, 3);
-    ImGui::SetItemTooltip("Where a fight's health bars and gauges sit in a picture wider than 4:3.\n"
+    ImGui::SetItemTooltip(T("Replace the shared font used by dialogue, subtitles and ordinary UI text.\n"
+                          "Original keeps the game's glyphs. Text placement, colors, shadows and icons are preserved."));
+    static const char *const kHud[] = {N_("At the screen's edges"), N_("At the edges, long health bars"), N_("In the middle, as in 4:3")};
+    ImGui::Combo(TL("HUD Style"), &v.hudLayout, TA(kHud, 3), 3);
+    ImGui::SetItemTooltip(T("Where a fight's health bars and gauges sit in a picture wider than 4:3.\n"
                           "Long health bars: the bars reach from the edges to the timer.\n"
-                          "In the middle: the original 4:3 arrangement, next to the timer.");
+                          "In the middle: the original 4:3 arrangement, next to the timer."));
     {
-        static const char *const kMenus[] = {"Stretched", "4:3", "Widescreen (beta)"};
+        static const char *const kMenus[] = {N_("Stretched"), "4:3", N_("Widescreen (beta)")};
         int m = Port_Menus43() ? 1 : Port_MenusWide() ? 2 : 0;
-        if (ImGui::Combo("Menus", &m, kMenus, 3)) {
+        if (ImGui::Combo(TL("Menus"), &m, TA(kMenus, 3), 3)) {
             Port_Menus43Set(m == 1);
             Port_MenusWideSet(m == 2);
             Port_SettingSave("menus_43", m == 1);
             Port_SettingSave("menus_wide", m == 2);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("How the menus fill a picture wider than 4:3 (fights keep the wide picture):\n"
+        ImGui::SetItemTooltip(T("How the menus fill a picture wider than 4:3 (fights keep the wide picture):\n"
                               "Stretched: the 4:3 menus stretched to the width.\n"
                               "4:3: at their own shape, with the side bars at the sides.\n"
                               "Widescreen (beta): at their own shape across the whole width, the backdrops filling it,\n"
-                              "each menu's parts against the side they belong to.");
+                              "each menu's parts against the side they belong to."));
     }
     {
-        static const char *const kBars[] = {"Black", "Border", "Fighter panels"};
+        static const char *const kBars[] = {N_("Black"), N_("Border"), N_("Fighter panels")};
         int b = sBars < 0 ? 0 : sBars;
-        if (ImGui::Combo("Side bars", &b, kBars, 3)) {
+        if (ImGui::Combo(TL("Side bars"), &b, TA(kBars, 3), 3)) {
             sBars = b;
             Port_SettingSave("side_bars", sBars);
             Port_SettingsWrite();
         }
-        ImGui::SetItemTooltip("What fills the sides where the picture is narrower than the window:\n"
+        ImGui::SetItemTooltip(T("What fills the sides where the picture is narrower than the window:\n"
                               "a 4:3 picture, or the menus with \"Menus: 4:3\", in a wide window.\n"
                               "Fighter panels: the border, and in a fight each side's fighter with its name and form.\n"
                               "Your own: a folder \"bars\" next to the game with trim.png (the strip along the\n"
-                              "picture, kept in proportion) and fill.png (stretched over the rest). Read at start.");
+                              "picture, kept in proportion) and fill.png (stretched over the rest). Read at start."));
     }
     if (sBars == 2) { // the fighter panels' faces
-        font_picker("Name font", sPanelFont[0], "The fighter's name down the panel. The game's fonts, as for the Menu font\n"
-                                                "(a font of your own: add it to fonts/fonts.tsv). Default: the first of the list.");
-        font_picker("Form font", sPanelFont[1], "The form under the portrait. The game's fonts, as for the Menu font.\n"
-                                                "Default: the first of the list.");
+        font_picker(TL("Name font"), sPanelFont[0], T("The fighter's name down the panel. The game's fonts, as for the Menu font\n"
+                                                "(a font of your own: add it to fonts/fonts.tsv). Default: the first of the list."));
+        font_picker(TL("Form font"), sPanelFont[1], T("The form under the portrait. The game's fonts, as for the Menu font.\n"
+                                                "Default: the first of the list."));
     }
 }
 
 extern "C" int gPortMusicFollows; // snd_adx.c: 1 = looping music is sped up or slowed down with the game
 
 static void audio_tab(PortVideo &v) {
-    ImGui::SliderInt("Music", &v.music, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SliderInt("Sound effects", &v.effects, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("Hits, blasts, menu sounds. Takes effect with the next sound that starts.");
-    ImGui::SliderInt("Voices", &v.voices, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("The fighters' voices in a fight and the spoken lines outside one.");
-    ImGui::SliderInt("Stage sounds", &v.stage, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("A stage's background sound (wind, water) and its own effects.");
+    ImGui::SliderInt(TL("Music"), &v.music, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderInt(TL("Sound effects"), &v.effects, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip(T("Hits, blasts, menu sounds. Takes effect with the next sound that starts."));
+    ImGui::SliderInt(TL("Voices"), &v.voices, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip(T("The fighters' voices in a fight and the spoken lines outside one."));
+    ImGui::SliderInt(TL("Stage sounds"), &v.stage, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip(T("A stage's background sound (wind, water) and its own effects."));
     {
         bool follows = gPortMusicFollows > 0;
         ImGui::Spacing();
-        if (ImGui::Checkbox("Music follows game speed", &follows)) {
+        if (ImGui::Checkbox(TL("Music follows game speed"), &follows)) {
             gPortMusicFollows = follows;
             Port_SettingSave("music_follows_speed", follows);
             Port_SettingsWrite(); // (in the file at once: it was lost at the end unless another setting was written after it)
         }
-        ImGui::SetItemTooltip("When the game runs at another speed than 100%% (an online match, the Cheats tab):\n"
+        ImGui::SetItemTooltip(T("When the game runs at another speed than 100%% (an online match, the Cheats tab):\n"
                               "off, the music plays as it is; on, it is sped up or slowed down with the game,\n"
-                              "at its own pitch, as an emulator does. Spoken lines always follow the game.");
+                              "at its own pitch, as an emulator does. Spoken lines always follow the game."));
     }
 }
 
@@ -3033,33 +3206,33 @@ extern "C" void Port_AudioRefresh(void);
 // off, read when a fight starts (src/battle/btl_char_mgr.c). Off, the game's own code runs, unchanged. Never online
 // (both players would have to agree on them) and never in a replay (it was recorded with the game's own rules).
 static void tech_tab(void) {
-    ImGui::TextWrapped("Fixes for the original game's fighting mechanics, made by the community. Each one changes how fights "
+    ImGui::TextWrapped(T("Fixes for the original game's fighting mechanics, made by the community. Each one changes how fights "
                        "play, so they are off by default. They apply from the next fight, offline only: online matches and "
-                       "replays always use the game's original rules.");
+                       "replays always use the game's original rules."));
     ImGui::Spacing();
     ImGui::BeginDisabled(sLabLock); // (part 209: the next fight's rules)
     bool z = Port_Setting("tech_zcounter2", 0) != 0;
-    if (ImGui::Checkbox("Z Counter fix", &z)) {
+    if (ImGui::Checkbox(TL("Z Counter fix"), &z)) {
         Port_SettingSave("tech_zcounter2", z);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("Keeps a valid Z Counter (Up + attack, timed) that the original game loses when your movement\n"
+    ImGui::SetItemTooltip(T("Keeps a valid Z Counter (Up + attack, timed) that the original game loses when your movement\n"
                           "changes your hitbox in the same frame the attack arrives. The input timing, cooldown and\n"
                           "requirements stay the original ones; it only checks the counter against your pose at the\n"
-                          "moment you pressed it.");
+                          "moment you pressed it."));
     bool b = Port_Setting("tech_bombardment", 0) != 0;
-    if (ImGui::Checkbox("Bombardment fix", &b)) {
+    if (ImGui::Checkbox(TL("Bombardment fix"), &b)) {
         Port_SettingSave("tech_bombardment", b);
         Port_SettingsWrite();
     }
-    ImGui::SetItemTooltip("In a chain of smash Ki blasts with dashes between them, body contact with the opponent could\n"
+    ImGui::SetItemTooltip(T("In a chain of smash Ki blasts with dashes between them, body contact with the opponent could\n"
                           "stop the dash one frame before the next smash blast is ready, breaking the chain. With this,\n"
                           "that one stop waits one frame, only when the next smash blast is exactly one frame away.\n"
-                          "Ki costs, timing (six frames) and priorities stay the original ones.");
+                          "Ki costs, timing (six frames) and priorities stay the original ones."));
     ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("From the community's \"BT3 PS2 Port Gameplay Source\" v0.3.1 (Z Counter 2 v0.9.0, Bombardment v2.2).");
+    ImGui::TextWrapped(T("From the community's \"BT3 PS2 Port Gameplay Source\" v0.3.1 (Z Counter 2 v0.9.0, Bombardment v2.2)."));
     ImGui::PopStyleColor();
     // (part 115, the user: the Tag Team rules -- New mechanics, Revive, Fusion, Fusion buffs, Fusion time, CPU assists
     // clashes -- are not F1 settings: they go to the game's own Tag Team menu (LOCAL_MENU_PROPOSAL.md). The part 108 / 112
@@ -3069,18 +3242,18 @@ static void tech_tab(void) {
 static void cheats_tab(void) {
     {
         int speed = Port_GameSpeed();
-        if (ImGui::SliderInt("Game speed", &speed, 50, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+        if (ImGui::SliderInt(TL("Game speed"), &speed, 50, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
             Port_GameSpeedSet(speed);
             Port_AudioRefresh();
         }
         if (ImGui::IsItemDeactivatedAfterEdit()) {
             Port_SettingsWrite(); // (when the slider is let go: the speed was lost at the end unless another setting was written)
         }
-        ImGui::SetItemTooltip("How fast the game runs outside online play (the sound keeps its pitch). 100%% is the game's own;\n"
+        ImGui::SetItemTooltip(T("How fast the game runs outside online play (the sound keeps its pitch). 100%% is the game's own;\n"
                               "114%% is what competitive play uses. An online match never uses this value:\n"
-                              "its speed is the host's or the queue's.");
+                              "its speed is the host's or the queue's."));
         ImGui::SameLine();
-        if (ImGui::Button("Reset")) {
+        if (ImGui::Button(TL("Reset"))) {
             Port_GameSpeedSet(100);
             Port_AudioRefresh();
             Port_SettingsWrite();
@@ -3088,32 +3261,32 @@ static void cheats_tab(void) {
         ImGui::Separator();
         ImGui::Spacing();
     }
-    ImGui::TextWrapped("Unlock everything: all characters, stages, music and items, and the largest amount of Zenni. "
-                       "This is a debug function the game's developers left in.");
+    ImGui::TextWrapped(T("Unlock everything: all characters, stages, music and items, and the largest amount of Zenni. "
+                       "This is a debug function the game's developers left in."));
     ImGui::Spacing();
-    ImGui::TextWrapped("It also empties your records list, and it becomes permanent the next time the game saves. "
-                       "Use it after your save has been loaded (from the main menu on).");
+    ImGui::TextWrapped(T("It also empties your records list, and it becomes permanent the next time the game saves. "
+                       "Use it after your save has been loaded (from the main menu on)."));
     ImGui::Spacing();
     ImGui::BeginDisabled(sLabLock); // (part 209: it changes the save in memory)
-    if (ImGui::Button("Unlock everything...")) {
-        ImGui::OpenPopup("Unlock everything?");
+    if (ImGui::Button(TL("Unlock everything..."))) {
+        ImGui::OpenPopup(TL("Unlock everything?"));
     }
     ImGui::EndDisabled();
     if (gPortUnlockDone) {
         ImGui::SameLine();
-        ImGui::TextUnformatted("Done.");
+        ImGui::TextUnformatted(T("Done."));
     }
-    if (ImGui::BeginPopupModal("Unlock everything?", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Your records list will be emptied. This cannot be undone once the game saves.");
+    if (ImGui::BeginPopupModal(TL("Unlock everything?"), NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(T("Your records list will be emptied. This cannot be undone once the game saves."));
         ImGui::Spacing();
         ImGui::BeginDisabled(sLabLock); // (part 209: a movie started while the question was up)
-        if (ImGui::Button("Unlock", ImVec2(U(140.0f), 0.0f))) {
+        if (ImGui::Button(TL("Unlock"), ImVec2(U(140.0f), 0.0f))) {
             gPortUnlockAll = 1;
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(U(140.0f), 0.0f))) {
+        if (ImGui::Button(TL("Cancel"), ImVec2(U(140.0f), 0.0f))) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -3125,8 +3298,8 @@ static void cheats_tab(void) {
 // the triggers, and the settings for these and for vibration. For seeing a stick that drifts and choosing a deadzone
 // that covers it.
 static void sticks_panel(int player) {
-    static const char *const kStick[2] = {"Left stick", "Right stick"}, *const kTrigger[2] = {"Left trigger", "Right trigger"};
-    static const char *const kDir[5] = {"", "up", "down", "left", "right"};
+    static const char *const kStick[2] = {N_("Left stick"), N_("Right stick")}, *const kTrigger[2] = {N_("Left trigger"), N_("Right trigger")};
+    static const char *const kDir[5] = {"", N_("up"), N_("down"), N_("left"), N_("right")};
     const float R = U(42.0f), box = 2.0f * R + U(8.0f);
     const ImU32 colZone = ImGui::GetColorU32(ImGuiCol_Text, 0.22f);
     const ImU32 colRaw = ImGui::GetColorU32(ImGuiCol_Text), colGame = ImGui::GetColorU32(ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
@@ -3168,65 +3341,65 @@ static void sticks_panel(int player) {
         ImGui::BeginGroup();
         ImGui::AlignTextToFramePadding(); // (in both cells: the second one's lines start that much lower anyway)
         if (view.connected) {
-            ImGui::Text(view.dir[s] != 0 ? "%s: %s" : "%s", kStick[s], kDir[view.dir[s]]);
-            ImGui::Text("stick  %+.2f %+.2f", view.raw[s][0], view.raw[s][1]);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(colGame), "game   %+.2f %+.2f", view.game[s][0], view.game[s][1]);
+            ImGui::Text(view.dir[s] != 0 ? "%s: %s" : "%s", T(kStick[s]), T(kDir[view.dir[s]]));
+            ImGui::Text(T("stick  %+.2f %+.2f"), view.raw[s][0], view.raw[s][1]);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(colGame), T("game   %+.2f %+.2f"), view.game[s][0], view.game[s][1]);
         } else {
-            ImGui::TextUnformatted(kStick[s]);
-            ImGui::TextDisabled("no controller");
+            ImGui::TextUnformatted(T(kStick[s]));
+            ImGui::TextDisabled(T("no controller"));
             ImGui::TextDisabled(" ");
         }
         ImGui::SetNextItemWidth(U(100.0f));
-        snprintf(label, sizeof(label), "Deadzone##%d", s);
+        snprintf(label, sizeof(label), "%s##%d", T("Deadzone"), s);
         ImGui::BeginDisabled(sLabLock); // (part 209)
-        ImGui::SliderInt(label, &dead[s], -1, PORT_DEADZONE_MAX, dead[s] < 0 ? "Original" : "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderInt(label, &dead[s], -1, PORT_DEADZONE_MAX, dead[s] < 0 ? T("Original") : "%d%%", ImGuiSliderFlags_AlwaysClamp);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
             PortInput_Save();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("How far the stick has to be moved before the game is told anything (the shaded middle).\n"
+        ImGui::SetItemTooltip(T("How far the stick has to be moved before the game is told anything (the shaded middle).\n"
                               "Original: the game's own, 39%% for left / right and for up / down separately, a square.\n"
                               "0%% to 90%%: a round one of that size instead; from its edge the value grows evenly\n"
                               "to full at full tilt, and the stick counts as a direction half way between the two.\n"
                               "The white dot is the stick, the ring what the game is given; after the stick's name,\n"
                               "the direction the game takes it for. Choose a size that covers where the dot rests\n"
-                              "when the stick is let go.");
+                              "when the stick is let go."));
         ImGui::EndGroup();
     }
     for (int s = 0; s < 2; s++) {
         ImGui::TableNextColumn();
-        snprintf(label, sizeof(label), "%d%%%s", (int)(view.trigger[s] * 100.0f + 0.5f), view.triggerHeld[s] ? " pressed" : "");
+        snprintf(label, sizeof(label), "%d%%%s", (int)(view.trigger[s] * 100.0f + 0.5f), view.triggerHeld[s] ? T(" pressed") : "");
         ImGui::ProgressBar(view.trigger[s], ImVec2(U(144.0f), 0.0f), label);
-        ImGui::SetItemTooltip("A trigger counts as pressed from %d%% on. The game is told pressed or not, nothing between.",
+        ImGui::SetItemTooltip(T("A trigger counts as pressed from %d%% on. The game is told pressed or not, nothing between."),
                               (PORT_TRIGGER_AT * 100 + 16383) / 32767);
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::TextUnformatted(kTrigger[s]);
+        ImGui::TextUnformatted(T(kTrigger[s]));
     }
     ImGui::EndTable();
     bool on = vib[0] != 0;
-    if (ImGui::Checkbox("Vibration", &on)) {
+    if (ImGui::Checkbox(TL("Vibration"), &on)) {
         vib[0] = on;
         PortInput_Save();
     }
-    ImGui::SetItemTooltip("The game's own vibration (hits, clashes, charging), on this player's controller.\n"
+    ImGui::SetItemTooltip(T("The game's own vibration (hits, clashes, charging), on this player's controller.\n"
                           "The game's Options > Controller > Vibration has to be on as well: it is, unless you turned it off.\n"
-                          "The game gives none in a replay or for a side the computer plays.");
+                          "The game gives none in a replay or for a side the computer plays."));
     ImGui::BeginDisabled(!on);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(U(160.0f));
-    ImGui::SliderInt("Strength", &vib[1], 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderInt(TL("Strength"), &vib[1], 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         PortInput_Save();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Test")) {
+    if (ImGui::Button(TL("Test"))) {
         PortInput_VibrationTest(player);
     }
-    ImGui::SetItemTooltip("Half a second of both motors at this strength.");
+    ImGui::SetItemTooltip(T("Half a second of both motors at this strength."));
     ImGui::EndDisabled();
     if (view.connected && !view.canVibrate) {
         ImGui::SameLine();
-        ImGui::TextDisabled("(this controller has none)");
+        ImGui::TextDisabled(T("(this controller has none)"));
     }
 }
 
@@ -3238,7 +3411,7 @@ static void controls_tab(void) {
     // (part 122) players 3 and 4: controllers only (the keyboard is players 1 and 2's)
     for (int pl = 0; pl < 4; pl++) {
         char name[16];
-        snprintf(name, sizeof(name), "Player %d", pl + 1);
+        snprintf(name, sizeof(name), T("Player %d"), pl + 1);
         if (pl > 0) {
             ImGui::SameLine();
         }
@@ -3248,21 +3421,21 @@ static void controls_tab(void) {
     int *slot = PortInput_PadSlot(player), *keys = PortInput_Keys(player), *pads = PortInput_PadButtons(player);
     SDL_JoystickID *ids = SDL_GetGamepads(&count);
     if (*slot < 0) {
-        snprintf(label, sizeof(label), "None");
+        snprintf(label, sizeof(label), "%s", T("None"));
     } else if (*slot < count) {
         snprintf(label, sizeof(label), "%d: %s", *slot + 1, SDL_GetGamepadNameForID(ids[*slot]));
     } else {
-        snprintf(label, sizeof(label), "Controller %d (not connected)", *slot + 1);
+        snprintf(label, sizeof(label), T("Controller %d (not connected)"), *slot + 1);
     }
     ImGui::BeginDisabled(sLabLock); // (part 209: the controller and Reset to defaults)
     ImGui::SetNextItemWidth(U(300.0f));
-    if (ImGui::BeginCombo("Controller", label)) {
-        if (ImGui::Selectable("None", *slot < 0)) { *slot = -1; PortInput_Save(); }
+    if (ImGui::BeginCombo(TL("Controller"), label)) {
+        if (ImGui::Selectable(TL("None"), *slot < 0)) { *slot = -1; PortInput_Save(); }
         for (int i = 0; i < (count > 4 ? count : 4); i++) {
             if (i < count) {
                 snprintf(label, sizeof(label), "%d: %s", i + 1, SDL_GetGamepadNameForID(ids[i]));
             } else {
-                snprintf(label, sizeof(label), "Controller %d (not connected)", i + 1);
+                snprintf(label, sizeof(label), T("Controller %d (not connected)"), i + 1);
             }
             if (ImGui::Selectable(label, *slot == i)) { *slot = i; PortInput_Save(); }
         }
@@ -3270,33 +3443,33 @@ static void controls_tab(void) {
     }
     SDL_free(ids);
     ImGui::SameLine();
-    if (ImGui::Button("Reset to defaults")) {
+    if (ImGui::Button(TL("Reset to defaults"))) {
         PortInput_ResetDefaults(player);
         PortInput_Save();
     }
     ImGui::EndDisabled();
-    if (ImGui::CollapsingHeader("Sticks, triggers and vibration", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(TL("Sticks, triggers and vibration"), ImGuiTreeNodeFlags_DefaultOpen)) {
         sticks_panel(player);
     }
-    if (Port_Setting("tagteam", 0) != 0 && ImGui::CollapsingHeader("Tag Team test controllers (testing)")) {
+    if (Port_Setting("tagteam", 0) != 0 && ImGui::CollapsingHeader(TL("Tag Team test controllers (testing)"))) {
         // (playtest 2026-11-09f #0: with two controllers, an extra fighter on the same controller as player 1 or 2; both
         // fighters on it obey it at once. Takes effect at the next fight's start.)
         // (playtest 2026-11-09f, the owner's request: EACH of the four fighters CPU / controller 1 / controller 2, e.g.
         // controller 1 on fighters 1 and 3, controller 2 on fighters 2 and 4, no CPU at all)
-        static const char *const kWho[4] = {"Fighter 1 (player 1)", "Fighter 2 (player 2)", "Fighter 3 (player 1's partner)",
-                                            "Fighter 4 (player 2's partner)"};
+        static const char *const kWho[4] = {N_("Fighter 1 (player 1)"), N_("Fighter 2 (player 2)"), N_("Fighter 3 (player 1's partner)"),
+                                            N_("Fighter 4 (player 2's partner)")};
         static const char *const kKey[4] = {"test_pad_actor0", "test_pad_actor1", "test_pad_actor2", "test_pad_actor3"};
         // (part 122: players 3 / 4's controllers too)
-        static const char *const kPad[6] = {"As the game sets it", "Controller 1", "Controller 2", "Controller 3", "Controller 4", "CPU"};
+        static const char *const kPad[6] = {N_("As the game sets it"), N_("Controller 1"), N_("Controller 2"), N_("Controller 3"), N_("Controller 4"), N_("CPU")};
         static const int kVal[6] = {-1, 0, 1, 2, 3, 9};
         ImGui::BeginDisabled(sLabLock); // (part 209: read at a fight's start)
         for (int f = 0; f < 4; f++) {
             int v = Port_Setting(kKey[f], -1);
             int cur = v >= 0 && v <= 3 ? v + 1 : v == 9 ? 5 : 0;
             ImGui::SetNextItemWidth(U(220.0f));
-            if (ImGui::BeginCombo(kWho[f], kPad[cur])) {
+            if (ImGui::BeginCombo(TL(kWho[f]), T(kPad[cur]))) {
                 for (int k = 0; k < 6; k++) {
-                    if (ImGui::Selectable(kPad[k], cur == k)) {
+                    if (ImGui::Selectable(T(kPad[k]), cur == k)) {
                         Port_SettingSave(kKey[f], kVal[k]);
                         Port_SettingsWrite();
                     }
@@ -3305,18 +3478,18 @@ static void controls_tab(void) {
             }
         }
         ImGui::EndDisabled();
-        ImGui::TextDisabled("A testing tool: fighters on the same controller move with it, all at once. \"As the game sets it\":");
-        ImGui::TextDisabled("fighters 1 / 2 as chosen in the menus, 3 / 4 CPU. Takes effect when the next fight starts.");
+        ImGui::TextDisabled(T("A testing tool: fighters on the same controller move with it, all at once. \"As the game sets it\":"));
+        ImGui::TextDisabled(T("fighters 1 / 2 as chosen in the menus, 3 / 4 CPU. Takes effect when the next fight starts."));
     }
-    ImGui::TextDisabled("Choose a binding, then press the new key or button. Esc keeps it, Delete clears it;");
-    ImGui::TextDisabled("with a controller, press nothing for five seconds to keep it.");
+    ImGui::TextDisabled(T("Choose a binding, then press the new key or button. Esc keeps it, Delete clears it;"));
+    ImGui::TextDisabled(T("with a controller, press nothing for five seconds to keep it."));
     // (never lower than a few rows: in a small window the tab scrolls as a whole instead)
     if (ImGui::BeginTable("bindings", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV,
                           ImVec2(0.0f, ImGui::GetContentRegionAvail().y > U(140.0f) ? ImGui::GetContentRegionAvail().y : U(140.0f)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Action");
-        ImGui::TableSetupColumn("Keyboard");
-        ImGui::TableSetupColumn("Controller");
+        ImGui::TableSetupColumn(TL("Action"));
+        ImGui::TableSetupColumn(TL("Keyboard"));
+        ImGui::TableSetupColumn(TL("Controller"));
         ImGui::TableHeadersRow();
         {   // what opens and closes this window (not a player's: one for the program)
             const int a = PORT_ACTIONS;
@@ -3325,14 +3498,14 @@ static void controls_tab(void) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Open this window");
+            ImGui::TextUnformatted(T("Open this window"));
             ImGui::TableNextColumn();
-            snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : key > 0 ? SDL_GetScancodeName((SDL_Scancode)key) : "-", a);
+            snprintf(label, sizeof(label), "%s##k%d", waitKey ? T("press a key...") : key > 0 ? SDL_GetScancodeName((SDL_Scancode)key) : "-", a);
             if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
                 capture(1, player, a);
             }
             ImGui::TableNextColumn();
-            snprintf(label, sizeof(label), "%s##p%d", waitPad ? "press a button..." : pad >= 0 ? pad_source_name(pad) : "START + SELECT", a);
+            snprintf(label, sizeof(label), "%s##p%d", waitPad ? T("press a button...") : pad >= 0 ? pad_source_name(pad) : "START + SELECT", a);
             if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
                 capture(2, player, a);
             }
@@ -3344,9 +3517,9 @@ static void controls_tab(void) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Open online chat");
+            ImGui::TextUnformatted(T("Open online chat"));
             ImGui::TableNextColumn();
-            snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : key > 0 ? SDL_GetScancodeName((SDL_Scancode)key) : "Tab", a);
+            snprintf(label, sizeof(label), "%s##k%d", waitKey ? T("press a key...") : key > 0 ? SDL_GetScancodeName((SDL_Scancode)key) : "Tab", a);
             if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
                 capture(1, player, a);
             }
@@ -3360,26 +3533,26 @@ static void controls_tab(void) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(PortInput_ActionLabel(a));
+            ImGui::TextUnformatted(T(PortInput_ActionLabel(a)));
             ImGui::TableNextColumn();
             if (player >= 2) { // (part 122: players 3 / 4 play with a controller only)
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled(a == 0 ? "controller only" : "-");
+                ImGui::TextDisabled(a == 0 ? T("controller only") : "-");
             } else {
-                snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : keys[a] > 0 ? SDL_GetScancodeName((SDL_Scancode)keys[a]) : "-", a);
+                snprintf(label, sizeof(label), "%s##k%d", waitKey ? T("press a key...") : keys[a] > 0 ? SDL_GetScancodeName((SDL_Scancode)keys[a]) : "-", a);
                 if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
                     capture(1, player, a);
                 }
             }
             ImGui::TableNextColumn();
             if (a < PORT_PAD_BUTTONS) {
-                snprintf(label, sizeof(label), "%s##p%d", waitPad ? "press a button..." : pad_source_name(pads[a]), a);
+                snprintf(label, sizeof(label), "%s##p%d", waitPad ? T("press a button...") : pad_source_name(pads[a]), a);
                 if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
                     capture(2, player, a);
                 }
             } else {
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled(a < 20 ? "Left stick" : "Right stick");
+                ImGui::TextDisabled(a < 20 ? T("Left stick") : T("Right stick"));
             }
         }
         ImGui::EndDisabled();
@@ -3417,44 +3590,44 @@ static void build(void) {
         ImGui::SetNextWindowSize(ImVec2(sw < io.DisplaySize.x * 0.96f ? sw : io.DisplaySize.x * 0.96f,
                                         sh < io.DisplaySize.y * 0.94f ? sh : io.DisplaySize.y * 0.94f), ImGuiCond_Appearing);
     }
-    if (ImGui::Begin("Settings", &open, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin(TL("Settings"), &open, ImGuiWindowFlags_NoCollapse)) {
         PortLobbyView lv;
         bool inLobby = Port_LobbyView(&lv) && lv.inMatch;
         if (inLobby) { // a lobby's match: the ways back (the owner: for everyone) and out
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Lobby%s%s", lv.code[0] != '\0' ? " " : "", lv.code);
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), T("Lobby%s%s"), lv.code[0] != '\0' ? " " : "", lv.code);
             if (lv.owner) {
                 ImGui::SameLine();
-                if (ImGui::Button("Back to the lobby")) {
+                if (ImGui::Button(TL("Back to the lobby"))) {
                     Port_LobbyDo(LOBBY_BACK, 0, 0);
                     open = false;
                 }
-                ImGui::SetItemTooltip("Ends the match for everyone: all go back to the lobby window, where the rules can be changed.");
+                ImGui::SetItemTooltip(T("Ends the match for everyone: all go back to the lobby window, where the rules can be changed."));
             }
             ImGui::SameLine();
-            if (ImGui::Button(lv.owner ? "Close the lobby" : "Leave the lobby")) {
+            if (ImGui::Button(lv.owner ? TL("Close the lobby") : TL("Leave the lobby"))) {
                 Port_LobbyDo(LOBBY_LEAVE, 0, 0);
                 open = false;
             }
-            ImGui::SetItemTooltip(lv.owner ? "Ends the match and the lobby for everyone." : "Back to the main menu. A player leaving ends the match; a spectator leaving changes nothing for the others.");
+            ImGui::SetItemTooltip(lv.owner ? T("Ends the match and the lobby for everyone.") : T("Back to the main menu. A player leaving ends the match; a spectator leaving changes nothing for the others."));
             ImGui::Separator();
         }
         if (Port_NetSpectating()) { // watching a match: whose view, and the way out
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Spectating %s vs %s", Port_NetName(0), Port_NetName(1));
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), T("Spectating %s vs %s"), Port_NetName(0), Port_NetName(1));
             ImGui::SameLine();
-            if (ImGui::Button("Change view")) {
+            if (ImGui::Button(TL("Change view"))) {
                 spec_view_next();
             }
-            ImGui::SetItemTooltip("Player 1's view, player 2's, or both (split screen). Also V or R1 while watching.");
+            ImGui::SetItemTooltip(T("Player 1's view, player 2's, or both (split screen). Also V or R1 while watching."));
             if (!inLobby) { // (in a lobby: "Leave the lobby", above)
                 ImGui::SameLine();
-                if (ImGui::Button("Stop watching")) {
+                if (ImGui::Button(TL("Stop watching"))) {
                     Port_NetSpecLeave();
                     open = false;
                 }
             }
-            ImGui::TextDisabled("View: %s", spec_view_name(Port_NetSpecView()));
+            ImGui::TextDisabled(T("View: %s"), spec_view_name(Port_NetSpecView()));
             ImGui::Separator();
         }
         update_panel();
@@ -3462,20 +3635,20 @@ static void build(void) {
         // the tabs in a region of their own, above a last line that is always there
         ImGui::BeginChild("body", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y), ImGuiChildFlags_NavFlattened);
         if (ImGui::BeginTabBar("tabs")) {
-            if (tab("Video", 0)) { video_tab(v); ImGui::EndTabItem(); }
-            if (tab("Effects", 1)) { effects_tab(v); ImGui::EndTabItem(); }
-            if (tab("Audio", 2)) { audio_tab(v); ImGui::EndTabItem(); }
-            if (tab("UI", 3)) { ui_tab(v); ImGui::EndTabItem(); }
-            if (tab("Controls", 4)) {
+            if (tab(TL("Video"), 0)) { video_tab(v); ImGui::EndTabItem(); }
+            if (tab(TL("Effects"), 1)) { effects_tab(v); ImGui::EndTabItem(); }
+            if (tab(TL("Audio"), 2)) { audio_tab(v); ImGui::EndTabItem(); }
+            if (tab(TL("UI"), 3)) { ui_tab(v); ImGui::EndTabItem(); }
+            if (tab(TL("Controls"), 4)) {
                 ImGui::BeginDisabled(sLabLock); // (part 209: the clash option, read by the game's clash prompt)
                 bool cs = Port_ClashSquare() != 0;
-                if (ImGui::Checkbox("Clashes: Square counts as a direction", &cs)) {
+                if (ImGui::Checkbox(TL("Clashes: Square counts as a direction"), &cs)) {
                     Port_ClashSquareSet(cs);
                 }
-                ImGui::SetItemTooltip("In a clash of two beams or two rushes the game counts newly pressed directions:\n"
+                ImGui::SetItemTooltip(T("In a clash of two beams or two rushes the game counts newly pressed directions:\n"
                                       "turning the stick, or tapping the d-pad. With this on, each press of Square\n"
                                       "counts as one of them while the clash lasts, as a tap of the d-pad does.\n"
-                                      "It only changes your own pad, so it can be used in online play.");
+                                      "It only changes your own pad, so it can be used in online play."));
                 if (cs) {
                     static const int kQuarters[] = {4, 6, 7, 8, 9};
                     static const char *const kWorth[] = {"1", "1.5", "1.75", "2", "2.25"};
@@ -3487,30 +3660,30 @@ static void build(void) {
                     }
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(U(80.0f));
-                    if (ImGui::Combo("per press", &at, kWorth, 5)) {
+                    if (ImGui::Combo(TL("per press"), &at, kWorth, 5)) {
                         Port_ClashSquareXSet(kQuarters[at]);
                     }
-                    ImGui::SetItemTooltip("What one press of Square is worth. The d-pad has four buttons to tap in turn and the\n"
+                    ImGui::SetItemTooltip(T("What one press of Square is worth. The d-pad has four buttons to tap in turn and the\n"
                                           "stick four directions a turn; Square is one button. 1 is a single d-pad tap.\n"
-                                          "Never more than one a frame, which is the most the game counts from any pad.");
+                                          "Never more than one a frame, which is the most the game counts from any pad."));
                 }
                 ImGui::EndDisabled();
                 ImGui::Separator();
                 controls_tab();
                 ImGui::EndTabItem();
             }
-            if (tab("Cheats", 5)) { cheats_tab(); ImGui::EndTabItem(); }
-            if (tab("Misc", 6)) { misc_tab(); ImGui::EndTabItem(); }
-            if (tab("Online", 7)) { online_tab(); ImGui::EndTabItem(); }
-            if (tab("Mods", 8)) { ModsUi_Tab(); ImGui::EndTabItem(); }
-            if (tab("Tech", 9)) { tech_tab(); ImGui::EndTabItem(); }
+            if (tab(TL("Cheats"), 5)) { cheats_tab(); ImGui::EndTabItem(); }
+            if (tab(TL("Misc"), 6)) { misc_tab(); ImGui::EndTabItem(); }
+            if (tab(TL("Online"), 7)) { online_tab(); ImGui::EndTabItem(); }
+            if (tab(TL("Mods"), 8)) { ModsUi_Tab(); ImGui::EndTabItem(); }
+            if (tab(TL("Tech"), 9)) { tech_tab(); ImGui::EndTabItem(); }
             { // the window as wide as its row of tabs needs, at the menu's size (all in sight, none squeezed)
                 ImGuiTabBar *bar = ImGui::GetCurrentContext()->CurrentTabBar;
-                ImGuiWindow *win = ImGui::FindWindowByName("Settings"); // (the tabs' content is a child: the window itself)
+                ImGuiWindow *win = ImGui::FindWindowByName(TL("Settings")); // (the tabs' content is a child: the window itself)
                 float need = bar != NULL && bar->WidthAllTabsIdeal > 0.0f ? bar->WidthAllTabsIdeal - bar->BarRect.GetWidth() : 0.0f;
                 if (win != NULL && need > 0.5f) {
                     float w = win->Size.x + need + U(2.0f), most = io.DisplaySize.x * 0.96f;
-                    ImGui::SetWindowSize("Settings", ImVec2(w < most ? w : most, win->Size.y));
+                    ImGui::SetWindowSize(TL("Settings"), ImVec2(w < most ? w : most, win->Size.y));
                 }
             }
             ImGui::EndTabBar();
@@ -3524,12 +3697,12 @@ static void build(void) {
             sForceTab = -1;
         }
         ImGui::Separator();
-        if (ImGui::Button("Exit game")) {
+        if (ImGui::Button(TL("Exit game"))) {
             Ui_QuitAsk();
         }
         if ((io.BackendFlags & ImGuiBackendFlags_HasGamepad) != 0) {
             ImGui::SameLine();
-            ImGui::TextDisabled("D-pad: move   Cross / A: choose   Circle / B: back   L1 / R1: tab");
+            ImGui::TextDisabled(T("D-pad: move   Cross / A: choose   Circle / B: back   L1 / R1: tab"));
         }
     }
     ImGui::End();
@@ -3645,9 +3818,9 @@ static void save_icon_draw(Uint64 now) {
 static const char *spec_view_name(int view) {
     static char text[48];
     if (view == 2) {
-        return "both (split screen)";
+        return T("both (split screen)");
     }
-    SDL_snprintf(text, sizeof(text), "%s", Port_NetName(view)[0] != '\0' ? Port_NetName(view) : view == 0 ? "player 1" : "player 2");
+    SDL_snprintf(text, sizeof(text), "%s", Port_NetName(view)[0] != '\0' ? Port_NetName(view) : view == 0 ? T("player 1") : T("player 2"));
     return text;
 }
 

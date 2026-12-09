@@ -53,7 +53,7 @@ ui_lines = _load("ui_lines")
 TAG = ui_lines.TAG
 SPECIAL = re.compile(r"[†‡　-㏿一-鿿＀-￯]")
 NAME = re.compile(r"\{[^{}]*\}")
-SLOT = re.compile(r"%[-+#0-9.]*l?[dsuxX]")
+SLOT = re.compile(r"%[-+#0-9.]*l?[dsuxXf]")
 # The game's own lettering ("Original": the disc's font sheet, TRANSLATION_RECON.md §3.2): ASCII, Latin-1 and a few
 # more, and the symbols the disc's English text uses. (A letter the English line itself has is always drawable.)
 GAME_SHEET = (set(map(chr, range(0x20, 0x7F))) | set(map(chr, range(0xA0, 0x100))) | set("ĄąĘęĮįĲĳŒœŞŲųŸ")
@@ -197,7 +197,7 @@ def c_slots(s):
             t += 1
         if t < len(s) and s[t] == "l":
             t += 1
-        if t < len(s) and s[t] in "dsuxX":
+        if t < len(s) and s[t] in "dsuxXf":  # (part idioma102: f, F1's %.1f)
             out.append(s[t])
             i = t + 1
         else:
@@ -232,7 +232,7 @@ def renglones(s):
 
 
 def revisar_linea(original, text, draw, kind, keep, opts, fuentes):
-    """[(level, reason)] for one translated line. kind: "tbo" / "training" / "fixed" / "ui"."""
+    """[(level, reason)] for one translated line. kind: "tbo" / "f1" / "training" / "fixed" / "ui"."""
     out = []
     if "﻿" in text or "\x00" in text:
         out.append(("ERROR", "tiene un carácter invisible U+FEFF o U+0000 (el juego rechaza el archivo)"))
@@ -244,7 +244,7 @@ def revisar_linea(original, text, draw, kind, keep, opts, fuentes):
         lost = sorted(set(NAME.findall(original)) - set(NAME.findall(text)))
         sa = " ".join("%" + c for c in c_slots(original)[0])
         why = f"faltan {', '.join(lost)}" if lost else f"los %d / %s tienen que ser los del inglés, en su orden ({sa or 'ninguno'})"
-        out.append(("ERROR", why + (": el juego no usa esta traducción" if kind == "tbo" else "")))
+        out.append(("ERROR", why + (": el juego no usa esta traducción" if kind in ("tbo", "f1") else "")))
     extra = sorted(set(NAME.findall(text)) - set(NAME.findall(original)))
     if extra and kind != "ui":
         out.append(("ERROR", f"{', '.join(extra)} no está en el inglés (se vería tal cual)"))
@@ -274,7 +274,7 @@ def revisar_linea(original, text, draw, kind, keep, opts, fuentes):
                              f"×{str(opts.factor).replace('.', ',')}): puede no entrar"))
     # sizes the game takes
     size = len(text.encode("utf-8"))
-    if kind in ("tbo", "fixed") and size > LIMITS["port"]:
+    if kind in ("tbo", "f1", "fixed") and size > LIMITS["port"]:
         out.append(("ERROR", f"{size} bytes: el juego no usa líneas de más de {LIMITS['port']}"))
     if kind == "training" and size > LIMITS["training"]:
         out.append(("ERROR", f"{size} bytes: el menú de entrenamiento la corta en {LIMITS['training']}"))
@@ -360,10 +360,12 @@ def revisar_port(archivo, data, opts, inf, fuentes, cuenta):
     plant = plantilla_port(opts.plantilla)
     tbo = _load("tbo_strings")
     english = {r["original"]: k for k, r in (plant or {}).items() if k.startswith("tbo/")}
+    english_f1 = {r["original"]: k for k, r in (plant or {}).items() if k.startswith("f1/")}  # (part idioma102)
     if plant is None:
         inf.items.append(f"{archivo}: (sin plantilla: no se comparan las claves; --plantilla ARCHIVO)")
     by_english = collections.defaultdict(set)
-    lines = 0
+    by_english_f1 = collections.defaultdict(set)
+    lines = lines_f1 = 0
     for key, row in rows.items():
         original, text = row["original"], row["text"]
         ref = (plant or {}).get(key)
@@ -375,6 +377,14 @@ def revisar_port(archivo, data, opts, inf, fuentes, cuenta):
             if plant is not None and original not in english:
                 inf.add(archivo, key, "AVISO", "línea que el juego ya no tiene (sobra)", original)
             ref = (plant or {}).get(english.get(original, key))
+        elif key.startswith("f1/"):  # (part idioma102) the settings window's lines: by their English, a table of their own
+            kind = "f1"
+            if tbo.line_id(original, "f1/") != key:
+                inf.add(archivo, key, "AVISO", f"la clave no es la de su inglés ({tbo.line_id(original, 'f1/')}); el juego "
+                                               "busca por el inglés, así que da igual", original)
+            if plant is not None and original not in english_f1:
+                inf.add(archivo, key, "AVISO", "línea que el juego ya no tiene (sobra)", original)
+            ref = (plant or {}).get(english_f1.get(original, key))
         elif key.startswith("training/"):
             kind = "training"
             if plant is not None and ref is None:
@@ -392,7 +402,10 @@ def revisar_port(archivo, data, opts, inf, fuentes, cuenta):
         if not text or text == original:
             continue
         cuenta["hechas"] += 1
-        if kind != "fixed":
+        if kind == "f1":
+            lines_f1 += 1
+            by_english_f1[original].add(text)
+        elif kind != "fixed":
             lines += 1
         if kind == "tbo":
             by_english[original].add(text)
@@ -404,10 +417,16 @@ def revisar_port(archivo, data, opts, inf, fuentes, cuenta):
         if len(texts) > 1:
             inf.add(archivo, tbo.line_id(original), "AVISO", f"la misma línea inglesa traducida de {len(texts)} maneras "
                                                              "(el juego usa la última)", original)
+    for original, texts in by_english_f1.items():
+        if len(texts) > 1:
+            inf.add(archivo, tbo.line_id(original, "f1/"), "AVISO", f"la misma línea inglesa traducida de {len(texts)} "
+                                                                    "maneras (el juego usa la última)", original)
+    if lines_f1 > 2048:
+        inf.add(archivo, "(archivo)", "ERROR", f"{lines_f1} líneas de F1 traducidas: el juego toma 2048 como mucho")
     if lines > 2048:
         inf.add(archivo, "(archivo)", "ERROR", f"{lines} líneas traducidas: el juego toma 2048 como mucho")
     if plant is not None:
-        have = set(rows) | {english[r["original"]] for r in rows.values() if r["original"] in english}
+        have = set(rows) | {english[r["original"]] for r in rows.values() if r["original"] in english} |             {english_f1[r["original"]] for r in rows.values() if r["original"] in english_f1}
         missing = [k for k in plant if k not in have]
         if missing:
             inf.add(archivo, "(archivo)", "AVISO", f"faltan {len(missing)} líneas que el juego tiene (se ven en inglés): "
@@ -494,7 +513,7 @@ def tipo(archivo, data):
     if folder in ("port", "ui", "labels"):
         return folder
     keys = list(data.get("labels", {})) if isinstance(data.get("labels"), dict) else []
-    if any(k.startswith(("tbo/", "training/", "quit/", "net/")) for k in keys):
+    if any(k.startswith(("tbo/", "f1/", "training/", "quit/", "net/")) for k in keys):
         return "port"
     return "ui" if keys and all(re.fullmatch(r".+/\d+", k) for k in keys) else "port"
 

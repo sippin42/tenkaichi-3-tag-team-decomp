@@ -31,6 +31,10 @@ enum { TR_LINES_MAX = 2048, TR_LINES_HASH = 4096 };
 typedef struct TrLine { char *original, *text; } TrLine;
 typedef struct TrLines { TrLine line[TR_LINES_MAX]; int count; short hash[TR_LINES_HASH]; } TrLines;
 static TrLines *sLines;
+/* (part idioma102) The settings window's lines (F1, gs/ui.cpp and the files of its tabs; ids "f1/..."), looked up by
+   their English as the window draws them (MenuTranslation_F1): a table of their own, so an English line of F1 and the
+   same English of a game menu can read differently. Made once per load and kept, as sLines. */
+static TrLines *sF1;
 static const struct { const char *id, *original; } kPortText[TR_PORT_TEXT_COUNT] = {
     {PORT_TEXT_QUIT_CONFIRM, "Close the game?\nUnsaved progress will be lost."},
     {PORT_TEXT_NET_CONNECTING, "Connecting to your rival..."},
@@ -70,6 +74,7 @@ typedef struct TrPortCatalog {
     char text[TR_PORT_TEXT_COUNT][TR_PORT_TEXT_MAX];
     unsigned char present[TR_PORT_TEXT_COUNT];
     TrLines *lines; /* the "tbo/" lines read (NULL: none yet) */
+    TrLines *f1;    /* (part idioma102) the "f1/" lines read (NULL: none yet) */
 } TrPortCatalog;
 typedef struct TrRow {
     char *id, *original, *text, *from;
@@ -256,7 +261,7 @@ static int tr_parse(const char *buf, size_t size, const char *locale) {
     } while (tr_take(&p, ','));
     return 0;
 }
-/* A line's printf slots in their order (%d, %02d, %s, %u, %x: those the menus use) into out; -1 when the line
+/* A line's printf slots in their order (%d, %02d, %s, %u, %x, (part idioma102) %.1f: those the menus and F1 use) into out; -1 when the line
    has a % that is neither one of them nor %% ("100% Power" in a fighter's name is not a format: a line without
    any slot is never given to printf). */
 static int tr_slots(const char *s, char *out, int size) {
@@ -267,7 +272,7 @@ static int tr_slots(const char *s, char *out, int size) {
         if (s[1] == '%') { s++; continue; }
         for (t = s + 1; *t && strchr("-+#0123456789.", *t); t++) {}
         if (*t == 'l') t++;
-        if (*t && strchr("dsuxX", *t) && n < size - 1) { out[n++] = *t; s = t; }
+        if (*t && strchr("dsuxXf", *t) && n < size - 1) { out[n++] = *t; s = t; }
         else stray = 1;
     }
     out[n] = 0;
@@ -307,13 +312,14 @@ static void tr_lines_free(TrLines *t) {
     for (i = 0; i < t->count; i++) { free(t->line[i].original); free(t->line[i].text); }
     free(t);
 }
-/* Adds (or, for an English line already there, replaces) a translation of the online menus. */
-static void tr_line_add(TrPortCatalog *catalog, const char *original, const char *text) {
-    TrLines *t = catalog->lines;
+/* Adds (or, for an English line already there, replaces) a translation of the online menus (into *table: the
+   catalog's lines, or its F1 lines). */
+static void tr_line_add(TrLines **table, const char *original, const char *text) {
+    TrLines *t = *table;
     unsigned h;
     int i;
     if (t == NULL) {
-        t = catalog->lines = calloc(1, sizeof(*t));
+        t = *table = calloc(1, sizeof(*t));
         if (t == NULL) return;
     }
     for (h = tr_line_hash(original) % TR_LINES_HASH; t->hash[h] != 0; h = (h + 1) % TR_LINES_HASH) {
@@ -358,16 +364,16 @@ static int tr_port_row(TrParser *p, const char *id, TrPortCatalog *catalog) {
            with the same English, "Back" for instance, may read differently); a line left as its English, or empty, is
            not a translation: the menu shows its English */
         if (text[0] && strcmp(text, original) != 0 && strlen(text) < TR_PORT_TEXT_MAX) {
-            tr_line_add(catalog, id, text);
+            tr_line_add(&catalog->lines, id, text);
         }
         ok = 1;
         goto done;
     }
-    if (strncmp(id, "tbo/", 4) == 0) {
+    if (strncmp(id, "tbo/", 4) == 0 || strncmp(id, "f1/", 3) == 0) {
         /* (a line left as its English, or empty, is not a translation; one that lost a slot is not used: see
-           tr_slots_same) */
+           tr_slots_same) (part idioma102) "f1/": the settings window's, into a table of their own */
         if (text[0] && strcmp(text, original) != 0 && strlen(text) < TR_PORT_TEXT_MAX) {
-            if (tr_slots_same(original, text)) tr_line_add(catalog, original, text);
+            if (tr_slots_same(original, text)) tr_line_add(id[0] == 'f' ? &catalog->f1 : &catalog->lines, original, text);
             else fprintf(stderr, "bt3: translation of \"%s\" not used: it has to keep the %%d, %%s and {name} parts\n", original);
         }
         ok = 1;
@@ -446,19 +452,26 @@ static void tr_port_load(const char *outDir, const char *locale) {
             snprintf(sPortText[i], sizeof(sPortText[i]), "%s", catalog.text[i]);
     }
     tr_lines_free(catalog.lines); /* (English lines are the menu's own: none are kept) */
-    catalog.lines = NULL;
+    tr_lines_free(catalog.f1);
+    catalog.lines = catalog.f1 = NULL;
     if (strcmp(locale, "en") && tr_port_read(outDir, locale, &catalog)) {
         for (i = 0; i < TR_PORT_TEXT_COUNT; i++) if (catalog.present[i])
             snprintf(sPortText[i], sizeof(sPortText[i]), "%s", catalog.text[i]);
         if (catalog.lines != NULL) {
             fprintf(stderr, "bt3: %d lines of the online menus in %s\n", catalog.lines->count, locale);
         }
+        if (catalog.f1 != NULL) {
+            fprintf(stderr, "bt3: %d lines of the settings window (F1) in %s\n", catalog.f1->count, locale);
+        }
         __atomic_store_n(&sLines, catalog.lines, __ATOMIC_RELEASE); /* (the table before is kept: it may be in use) */
+        __atomic_store_n(&sF1, catalog.f1, __ATOMIC_RELEASE);
     } else {
         tr_lines_free(catalog.lines);
+        tr_lines_free(catalog.f1);
         __atomic_store_n(&sLines, (TrLines *)NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&sF1, (TrLines *)NULL, __ATOMIC_RELEASE);
     }
-    catalog.lines = NULL;
+    catalog.lines = catalog.f1 = NULL;
 }
 static const char *tr_resolve(TrRow *r, int depth) {
     TrRow *src;
@@ -1155,6 +1168,92 @@ int MenuTranslation_Available(MenuTranslationOption *out, int capacity) {
     return count;
 }
 extern int Port_NetSession(void); /* gs/net.c: an online session (begun without starting the program again too) */
+/* ---- (part idioma102) The first language of a new install: the system's ----
+   A player with no menu_lang saved (a new install: the release's starting settings have none since 1.0.2) is not
+   asked any more: Spanish when the system's first preferred language is Spanish (es, es-AR, es-ES...) and this install
+   has Spanish, else English (also for German, French...: only es / en for now). It is saved as menu_lang, as a choice
+   in the language list would be, and the Menu / Battle fonts move off "Original" as MenuTranslation_SaveChoice does.
+   A saved menu_lang (en too: there is no knowing whether it was chosen) is never changed; BT3_MENU_LANG and
+   "Show language selector at startup" are as before. The system's language: Port_SystemLanguage (gs/a11y.c, SDL);
+   BT3_TEST_SYSTEM_LANG=<code> stands for it (testing).
+   Two steps, because the first can be reached with menu_text.c's lock held (menu_text_dirs > BootPending >
+   ShouldPrompt), where no font function may be called: tr_system_decide saves menu_lang only; the fonts follow at
+   MenuTranslation_SystemDefault (F1's start, the first start's language screen), where no such lock is held. */
+extern int Port_SystemLanguage(char *out, int size); /* gs/a11y.c: the language of the system's first locale ("es"), 0 none */
+static pthread_mutex_t sSysLock = PTHREAD_MUTEX_INITIALIZER;
+static int sSysState;     /* 0 not decided yet; 1 decided and saved, the fonts not done; 2 nothing more to do */
+static char sSysChoice[16];
+static void tr_choice_fonts(const char *locale, int apply);
+static int tr_offers(const MenuTranslationOption *options, int count, const char *outDir, const char *locale) {
+    int i;
+    if (options != NULL) {
+        for (i = 0; i < count; i++) if (strcmp(options[i].locale, locale) == 0) return 1;
+        return 0;
+    }
+    if (outDir != NULL) { /* (no list at hand: a catalog of any of the three kinds) */
+        static const char *const kinds[] = {"labels", "port", "ui"};
+        char path[1200];
+        for (i = 0; i < 3; i++) {
+            if (snprintf(path, sizeof(path), "%s/translations/%s/%s.json", outDir, kinds[i], locale) < (int)sizeof(path) &&
+                access(path, 0) == 0) return 1;
+        }
+    }
+    return 0;
+}
+/* Decides and saves the first language when none is saved. 1: it was decided now or before (no list to show). */
+static int tr_system_decide(const MenuTranslationOption *options, int count, const char *outDir) {
+    char saved[16], system[16];
+    const char *override = getenv("BT3_MENU_LANG");
+    int decided;
+    if (getenv("BT3_NET_SESSION") != NULL || Port_NetSession() || getenv("BT3_PAD_PLAY") != NULL ||
+        getenv("BT3_PAD_TABLE") != NULL || getenv("BT3_SYNCTEST") != NULL) return 0; /* (sessions, recorded runs: English, as before) */
+    pthread_mutex_lock(&sSysLock);
+    if (sSysState == 0) {
+        Port_SettingText("menu_lang", "", saved, sizeof(saved));
+        if ((override != NULL && override[0] != '\0') || saved[0] != '\0') {
+            sSysState = 2;
+        } else {
+            const char *test = getenv("BT3_TEST_SYSTEM_LANG");
+            const char *pick = "en";
+            system[0] = 0;
+            if (test != NULL) {
+                size_t n = strcspn(test, "-_.");
+                snprintf(system, sizeof(system), "%.*s", (int)(n < sizeof(system) ? n : sizeof(system) - 1), test);
+            } else if (!Port_SystemLanguage(system, sizeof(system))) {
+                system[0] = 0;
+            }
+            if ((strcmp(system, "es") == 0 || strcmp(system, "ES") == 0) && tr_offers(options, count, outDir, "es")) pick = "es";
+            snprintf(sSysChoice, sizeof(sSysChoice), "%s", pick);
+            Port_SettingTextSave("menu_lang", pick);
+            Port_SettingsWrite();
+            __atomic_store_n(&sBootChoiceMade, 1, __ATOMIC_RELEASE);
+            sSysState = 1;
+            fprintf(stderr, "bt3: language: none saved yet: %s, from the system's language (%s%s)\n", pick,
+                    system[0] != 0 ? system : "unknown", test != NULL ? ", BT3_TEST_SYSTEM_LANG" : "");
+        }
+    }
+    decided = sSysChoice[0] != 0;
+    pthread_mutex_unlock(&sSysLock);
+    return decided;
+}
+void MenuTranslation_SystemDefault(const MenuTranslationOption *options, int count) {
+    char choice[16];
+    if (options == NULL || count <= 1 || getenv("BT3_NET_SESSION") != NULL || Port_NetSession() ||
+        getenv("BT3_PAD_PLAY") != NULL || getenv("BT3_PAD_TABLE") != NULL || getenv("BT3_SYNCTEST") != NULL ||
+        Port_Setting("language_prompt_always", 0) != 0) return; /* (as MenuTranslation_ShouldPrompt) */
+    tr_system_decide(options, count, NULL);
+    pthread_mutex_lock(&sSysLock);
+    choice[0] = 0;
+    if (sSysState == 1) {
+        sSysState = 2;
+        snprintf(choice, sizeof(choice), "%s", sSysChoice);
+    }
+    pthread_mutex_unlock(&sSysLock);
+    if (choice[0] != 0 && strcmp(choice, "en") != 0) {
+        tr_choice_fonts(choice, 1);
+        Port_SettingsWrite();
+    }
+}
 int MenuTranslation_ShouldPrompt(const MenuTranslationOption *options, int count) {
     char saved[16];
     int i;
@@ -1166,6 +1265,7 @@ int MenuTranslation_ShouldPrompt(const MenuTranslationOption *options, int count
     if (Port_Setting("language_prompt_always", 0) != 0) return 1;
     Port_SettingText("menu_lang", "", saved, sizeof(saved));
     for (i = 0; i < count; i++) if (strcmp(options[i].locale, saved) == 0) return 0;
+    if (saved[0] == '\0' && tr_system_decide(options, count, NULL)) return 0; /* (part idioma102: no list, the system's) */
     return 1;
 }
 /* Whether the first start's language list is still due. (part int102) The list of languages is made once (the first
@@ -1183,23 +1283,31 @@ int MenuTranslation_BootPending(void) {
     pthread_mutex_unlock(&sBootLock);
     return pending;
 }
+/* ("Original" cannot draw translated labels: for a language other than English the Menu / Battle font that is
+   "Original" is saved as the default font, DejaVu Sans Condensed Bold / Anton (the owner, 2026-11-27; the list's first
+   one only when the list lacks it). apply (part idioma102, the system's first language): also put in use now. */
+static void tr_choice_fonts(const char *locale, int apply) {
+    static const char *const keys[] = {"menu_font_id", "battle_font_id"};
+    static const int settings[] = {MENU_TEXT_MENU, MENU_TEXT_BATTLE};
+    int k;
+    if (strcmp(locale, "en") == 0) return;
+    for (k = 0; k < 2; k++) {
+        if (MenuText_SavedFontId(keys[k], settings[k]) == 0) {
+            int id = MenuText_DefaultFontId(settings[k]);
+            id = id != 0 ? id : MenuText_FirstFontId(settings[k]);
+            Port_SettingSave(keys[k], id);
+            if (apply && id != 0) {
+                if (k == 0) MenuText_SetFontId(id);
+                else MenuText_SetBattleFontId(id);
+            }
+        }
+    }
+}
 void MenuTranslation_SaveChoice(const char *locale) {
     if (locale == NULL || locale[0] == '\0') return;
     Port_SettingTextSave("menu_lang", locale);
     __atomic_store_n(&sBootChoiceMade, 1, __ATOMIC_RELEASE);
-    if (strcmp(locale, "en") != 0) {
-        /* ("Original" cannot draw translated labels: the default font, DejaVu Sans Condensed Bold / Anton (the
-           owner, 2026-11-27; the list's first one only when the list lacks it)) */
-        static const char *const keys[] = {"menu_font_id", "battle_font_id"};
-        static const int settings[] = {MENU_TEXT_MENU, MENU_TEXT_BATTLE};
-        int k;
-        for (k = 0; k < 2; k++) {
-            if (MenuText_SavedFontId(keys[k], settings[k]) == 0) {
-                int id = MenuText_DefaultFontId(settings[k]);
-                Port_SettingSave(keys[k], id != 0 ? id : MenuText_FirstFontId(settings[k]));
-            }
-        }
-    }
+    tr_choice_fonts(locale, 0);
     Port_SettingsWrite();
 }
 int MenuTranslation_Load(const char *outDir, char *why, size_t whyLen) {
@@ -1208,7 +1316,14 @@ int MenuTranslation_Load(const char *outDir, char *why, size_t whyLen) {
     char path[1200], dirPath[1200], filename[32], locale[16], uiPath[1200], portPath[1200];
     int ok = 0;
     if (wanted == NULL || wanted[0] == 0) {
-        Port_SettingText("menu_lang", "en", saved, sizeof(saved));
+        Port_SettingText("menu_lang", "", saved, sizeof(saved));
+        if (saved[0] == 0 && outDir != NULL && outDir[0] != 0) { /* (part idioma102: none saved yet: the system's) */
+            tr_system_decide(NULL, 0, outDir);
+            pthread_mutex_lock(&sSysLock);
+            snprintf(saved, sizeof(saved), "%s", sSysChoice);
+            pthread_mutex_unlock(&sSysLock);
+        }
+        if (saved[0] == 0) snprintf(saved, sizeof(saved), "en");
         wanted = saved;
     }
     if (snprintf(filename, sizeof(filename), "%s.json", wanted) >= (int)sizeof(filename) ||
@@ -1267,8 +1382,7 @@ int MenuTranslation_Ensure(void) {
 const char *MenuTranslation_Locale(void) { return __atomic_load_n(&sReady, __ATOMIC_ACQUIRE) ? sLocale : NULL; }
 const char *MenuTranslation_Text(const char *id) { TrRow *r = __atomic_load_n(&sReady, __ATOMIC_ACQUIRE) ? tr_find(id) : NULL; return r != NULL ? r->resolved : NULL; }
 /* The translation of a line of the online menus (`original`: its English, as the menu has it), or NULL. */
-const char *MenuTranslation_Line(const char *original) {
-    TrLines *t = __atomic_load_n(&sLines, __ATOMIC_ACQUIRE);
+static const char *tr_lines_find(const TrLines *t, const char *original) {
     unsigned h;
     if (t == NULL || original == NULL || original[0] == 0) return NULL;
     for (h = tr_line_hash(original) % TR_LINES_HASH; t->hash[h] != 0; h = (h + 1) % TR_LINES_HASH) {
@@ -1276,6 +1390,17 @@ const char *MenuTranslation_Line(const char *original) {
         if (strcmp(l->original, original) == 0) return l->text;
     }
     return NULL;
+}
+const char *MenuTranslation_Line(const char *original) {
+    return tr_lines_find(__atomic_load_n(&sLines, __ATOMIC_ACQUIRE), original);
+}
+/* (part idioma102) A line of the settings window (F1) in the chosen language, or NULL (English, or none). */
+const char *MenuTranslation_F1(const char *original) {
+    return tr_lines_find(__atomic_load_n(&sF1, __ATOMIC_ACQUIRE), original);
+}
+int MenuTranslation_F1Count(void) {
+    const TrLines *t = __atomic_load_n(&sF1, __ATOMIC_ACQUIRE);
+    return t != NULL ? t->count : 0;
 }
 /* For the game's code (menu/port_screen.c): the translation copied into out (size bytes), 1; or 0 when there is none. */
 int Port_TrLine(const char *original, char *out, int size) {

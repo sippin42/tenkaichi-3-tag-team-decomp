@@ -61,6 +61,19 @@ const char *MenuTranslation_Text(const char *id);
 const char *MenuTranslation_PortText(const char *id);
 /* A line of the online menus in the chosen language (ids "tbo/..." of that file, looked up by their English); NULL: as it is. */
 const char *MenuTranslation_Line(const char *original);
+/* (part idioma102) A line of the settings window (F1) in the chosen language (ids "f1/..." of the port file, looked up
+   by their English); NULL: as it is (English, or not translated). F1Count: how many there are (0: English). */
+const char *MenuTranslation_F1(const char *original);
+int MenuTranslation_F1Count(void);
+/* (part idioma102) A string of the settings window that is not shown where it is written (a table's): marks it for
+   port/tools/tbo_strings.py, which collects the "f1/" lines from N_("..."), T("...") and TL("...") (gs/ui.cpp). */
+#ifndef N_
+#define N_(s) s
+#endif
+/* (part idioma102) No language saved yet (a new install): the system's (Spanish when it is Spanish, else English),
+   saved as menu_lang, with the fonts MenuTranslation_SaveChoice sets; nothing when one is saved. Call where
+   menu_text.c's lock is not held (F1's start, the first start's language screen). */
+void MenuTranslation_SystemDefault(const MenuTranslationOption *options, int count);
 const char *MenuTranslation_Original(const char *id);
 const char *MenuTranslation_Group(const char *id);
 const char *const *MenuTranslation_StageNames(void); /* 36 entries */

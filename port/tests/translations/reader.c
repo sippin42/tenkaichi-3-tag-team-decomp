@@ -12,7 +12,8 @@
  *   L <i>      line i of the last table as the game would draw it (UiText_TranslateLine)
  *   P <hex>    an online-menu line, or a "training/<key>" id, as the menus look it up (MenuTranslation_Line)
  *   F <id>     a fixed port text (MenuTranslation_PortText)
- * Each L / P / F prints one line: the result in hex UTF-8, or "-" for none. Nothing else is printed on stdout. */
+ *   S <hex>    a line of the settings window, F1 (MenuTranslation_F1)
+ * Each L / P / F / S prints one line: the result in hex UTF-8, or "-" for none. Nothing else is printed on stdout. */
 #include "menu_translation.h"
 #include "ui_text_translate.h"
 #include <stdint.h>
@@ -31,6 +32,9 @@ void UiText_ExtractOnStartup(const char *gameTextDir) { (void)gameTextDir; }
 int MenuText_SavedFontId(const char *key, int setting) { (void)key; (void)setting; return 1; }
 int MenuText_DefaultFontId(int setting) { (void)setting; return 1; }
 int MenuText_FirstFontId(int setting) { (void)setting; return 1; }
+void MenuText_SetFontId(int id) { (void)id; }
+void MenuText_SetBattleFontId(int id) { (void)id; }
+int Port_SystemLanguage(char *out, int size) { (void)size; out[0] = 0; return 0; }
 
 static size_t unhex(const char *s, char *out, size_t cap) {
     size_t n = 0;
@@ -130,6 +134,9 @@ int main(int argc, char **argv) {
             put_hex(MenuTranslation_Line(text));
         } else if (line[0] == 'F') {
             put_hex(MenuTranslation_PortText(line + 2));
+        } else if (line[0] == 'S') { /* (part idioma102) a line of the settings window (F1), as F1 looks it up */
+            unhex(line + 2, text, sizeof(text));
+            put_hex(MenuTranslation_F1(text));
         }
     }
     fclose(fp);

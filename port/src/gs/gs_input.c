@@ -33,27 +33,32 @@ enum { B_SELECT = 0x0001, B_L3 = 0x0002, B_R3 = 0x0004, B_START = 0x0008, B_UP =
        B_CROSS = 0x4000, B_SQUARE = 0x8000 };
 
 /* The actions in the order the settings window lists them. 16..23: left stick up, down, left, right, then right. */
+/* (part idioma102) N_(): the label is a line of the settings window, shown in the chosen language (gs/ui.cpp T(), the
+   port catalog's "f1/" lines collected by port/tools/tbo_strings.py) */
+#ifndef N_
+#define N_(s) s
+#endif
 static const struct { const char *name, *label; unsigned bit; int key; int pad; } kActions[PORT_ACTIONS] = {
-    {"up", "D-pad up", B_UP, SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP},
-    {"down", "D-pad down", B_DOWN, SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN},
-    {"left", "D-pad left", B_LEFT, SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT},
-    {"right", "D-pad right", B_RIGHT, SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
-    {"cross", "Cross", B_CROSS, SDL_SCANCODE_K, SDL_GAMEPAD_BUTTON_SOUTH},
-    {"circle", "Circle", B_CIRCLE, SDL_SCANCODE_L, SDL_GAMEPAD_BUTTON_EAST},
-    {"square", "Square", B_SQUARE, SDL_SCANCODE_J, SDL_GAMEPAD_BUTTON_WEST},
-    {"triangle", "Triangle", B_TRIANGLE, SDL_SCANCODE_I, SDL_GAMEPAD_BUTTON_NORTH},
-    {"l1", "L1", B_L1, SDL_SCANCODE_U, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
-    {"r1", "R1", B_R1, SDL_SCANCODE_O, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
-    {"l2", "L2", B_L2, SDL_SCANCODE_7, PORT_PAD_LT},
-    {"r2", "R2", B_R2, SDL_SCANCODE_9, PORT_PAD_RT},
-    {"l3", "L3", B_L3, 0, SDL_GAMEPAD_BUTTON_LEFT_STICK},
-    {"r3", "R3", B_R3, 0, SDL_GAMEPAD_BUTTON_RIGHT_STICK},
-    {"start", "START", B_START, SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_START},
-    {"select", "SELECT", B_SELECT, SDL_SCANCODE_RSHIFT, SDL_GAMEPAD_BUTTON_BACK},
-    {"ls_up", "Left stick up", 0, SDL_SCANCODE_W, -1}, {"ls_down", "Left stick down", 0, SDL_SCANCODE_S, -1},
-    {"ls_left", "Left stick left", 0, SDL_SCANCODE_A, -1}, {"ls_right", "Left stick right", 0, SDL_SCANCODE_D, -1},
-    {"rs_up", "Right stick up", 0, 0, -1}, {"rs_down", "Right stick down", 0, 0, -1},
-    {"rs_left", "Right stick left", 0, 0, -1}, {"rs_right", "Right stick right", 0, 0, -1},
+    {"up", N_("D-pad up"), B_UP, SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP},
+    {"down", N_("D-pad down"), B_DOWN, SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+    {"left", N_("D-pad left"), B_LEFT, SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT},
+    {"right", N_("D-pad right"), B_RIGHT, SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+    {"cross", N_("Cross"), B_CROSS, SDL_SCANCODE_K, SDL_GAMEPAD_BUTTON_SOUTH},
+    {"circle", N_("Circle"), B_CIRCLE, SDL_SCANCODE_L, SDL_GAMEPAD_BUTTON_EAST},
+    {"square", N_("Square"), B_SQUARE, SDL_SCANCODE_J, SDL_GAMEPAD_BUTTON_WEST},
+    {"triangle", N_("Triangle"), B_TRIANGLE, SDL_SCANCODE_I, SDL_GAMEPAD_BUTTON_NORTH},
+    {"l1", N_("L1"), B_L1, SDL_SCANCODE_U, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
+    {"r1", N_("R1"), B_R1, SDL_SCANCODE_O, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+    {"l2", N_("L2"), B_L2, SDL_SCANCODE_7, PORT_PAD_LT},
+    {"r2", N_("R2"), B_R2, SDL_SCANCODE_9, PORT_PAD_RT},
+    {"l3", N_("L3"), B_L3, 0, SDL_GAMEPAD_BUTTON_LEFT_STICK},
+    {"r3", N_("R3"), B_R3, 0, SDL_GAMEPAD_BUTTON_RIGHT_STICK},
+    {"start", N_("START"), B_START, SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_START},
+    {"select", N_("SELECT"), B_SELECT, SDL_SCANCODE_RSHIFT, SDL_GAMEPAD_BUTTON_BACK},
+    {"ls_up", N_("Left stick up"), 0, SDL_SCANCODE_W, -1}, {"ls_down", N_("Left stick down"), 0, SDL_SCANCODE_S, -1},
+    {"ls_left", N_("Left stick left"), 0, SDL_SCANCODE_A, -1}, {"ls_right", N_("Left stick right"), 0, SDL_SCANCODE_D, -1},
+    {"rs_up", N_("Right stick up"), 0, 0, -1}, {"rs_down", N_("Right stick down"), 0, 0, -1},
+    {"rs_left", N_("Right stick left"), 0, 0, -1}, {"rs_right", N_("Right stick right"), 0, 0, -1},
 };
 
 /* (part 122) four players: the keyboard is players 1 and 2's only (players 3 / 4: controllers only, the user's

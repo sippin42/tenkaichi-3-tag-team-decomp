@@ -21,6 +21,8 @@ except the fixed ids and the training menu's "training/<key>" ids, which come fr
   - src/battle/port_trainpage.c                  the technique page of the training menu
   - src/menu/port_screen.c, port_language.c      the PC screens' frame and the language screen (test screens and the
                                                  screen reader's lines are left out: the reader has its own files)
+  - port/src/gs/ui.cpp, mods_ui.cpp, gs_input.c  (part idioma102) the settings window, F1 ("f1/<hash>" ids, looked up by
+                                                 their English, a table of their own): the lines marked T / TL / N_
 Strings that are not shown are left out: settings' and clips' names (the arguments of Ps_CopyRaw, which never
 translates; except the Tag Team join notice, which is translated where it is drawn), file names, logs.
 
@@ -156,7 +158,7 @@ SOURCES = [
 # Not words: the name keypad's case key (its rows are the table sTbKeys).
 NOT_WORDS = re.compile(r"Aa")
 # A number the game puts in: %d, %s... (not "100% Power")
-SLOT = re.compile(r"%[-+#0-9.]*l?[dsuxX]")
+SLOT = re.compile(r"%[-+#0-9.]*l?[dsuxXf]")
 # Which letters draw a line, the strictest first (a line drawn in two places gets the stricter one).
 DRAW_ORDER = ["window_latin", "window", "port", "menu"]
 
@@ -324,11 +326,40 @@ def collect(path, bt4=False, rules=None):
     return lines
 
 
-def line_id(text):
+def line_id(text, prefix="tbo/"):
     h = 2166136261
     for b in text.encode("utf-8"):
         h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-    return f"tbo/{h:08x}"
+    return f"{prefix}{h:08x}"
+
+
+# (part idioma102) The settings window (F1) and its tabs: the lines in T("..."), TL("...") (a widget's label: its
+# "##id" part is not shown, so not translated) and N_("...") (a table's line, translated where it is shown); "f1/<hash>"
+# ids, looked up by their English (menu_translation.c MenuTranslation_F1). The Lab panel (Ctrl+Shift+F1) and the debug
+# lines are not marked, so not collected.
+F1_SOURCES = ["port/src/gs/ui.cpp", "port/src/gs/mods_ui.cpp", "port/src/gs/gs_input.c"]
+F1_NOTE = "the settings window (F1)"
+
+
+def f1_lines():
+    """The settings window's lines, in the order of their sources: [(text, note)]."""
+    out, seen = [], set()
+    for rel in F1_SOURCES:
+        src = strip_comments((ROOT / rel).read_text(encoding="utf-8"))
+        for m in re.finditer(r'(?<![\w])(T|TL|N_)\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', src):
+            text = c_unescape("".join(re.findall(r'"((?:[^"\\\n]|\\.)*)"', m.group(2))))
+            if m.group(1) == "TL" and "##" in text:
+                text = text[:text.index("##")]
+            if not re.search(r"[A-Za-z]{2}", text) or text in seen:
+                continue
+            seen.add(text)
+            note = F1_NOTE
+            if SLOT.search(text):
+                note += "; keep the %d / %s parts, in this order (and %% for a % sign)"
+            elif "%%" in text:
+                note += "; keep %% as it is (it shows one % sign)"
+            out.append((text, note))
+    return out
 
 
 def training_lines():
@@ -380,6 +411,8 @@ def template(bt4=False, warn=None):
             if extra.get("pending"):
                 row["pending"] = extra["pending"]
             labels[key] = row
+    for text, note in f1_lines():  # (part idioma102)
+        labels[line_id(text, "f1/")] = {"original": text, "note": note, "draw": "port"}
     return labels
 
 
