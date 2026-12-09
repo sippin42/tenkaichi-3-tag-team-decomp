@@ -933,10 +933,13 @@ static void build_net(void) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.35f, 1.0f));
                 ImGui::TextWrapped("Update available. Online servers are unreachable until you update.");
                 ImGui::PopStyleColor();
-                ImGui::TextDisabled("You have 0.%d.%d; 0.%d.%d or newer is needed. github.com/sippin42/tenkaichi-3-tag-team-decomp/releases", mine / 100, mine % 100, min / 100, min % 100);
+                // (part rel101) <major>.<minor>.<patch> of a PORT_RELEASE (port_release.h): 144 = 0.1.44, 10001 = 1.0.1
+                ImGui::TextDisabled("You have %d.%d.%d; %d.%d.%d or newer is needed. github.com/sippin42/tenkaichi-3-tag-team-decomp/releases", mine / 10000,
+                                    mine / 100 % 100, mine % 100, min / 10000, min / 100 % 100, min % 100);
                 ImGui::Separator();
             } else if (latest > mine) {
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Update available: release 0.%d.%d.", latest / 100, latest % 100);
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Update available: release %d.%d.%d.", latest / 10000, latest / 100 % 100,
+                                   latest % 100);
                 ImGui::TextDisabled("F1 to update, or github.com/sippin42/tenkaichi-3-tag-team-decomp/releases");
                 ImGui::Separator();
             }

@@ -1203,7 +1203,7 @@ Pruebas: `test/chat.test.mjs`.
 - **Emparejador**: la cola es `modo | versión | huella | dev | build`: builds distintos nunca se juntan. Un grupo necesita
   el mismo build (si no, `party_version`). La sala del emparejador guarda el build de la cola y rechaza otro
   (`build_mismatch`, el pase no se gasta). El listado de colas del panel (admin) sigue agrupando sin el build.
-- `version_too_old` sigue saliendo del mínimo del panel (`minGameVersion` contra `game.version` = `0.<R/100>.<R%100>`,
+- `version_too_old` sigue saliendo del mínimo del panel (`minGameVersion` contra `game.version` = `<R/10000>.<R/100%100>.<R%100>`,
   `PORT_RELEASE`); el juego lo dice con "Tu versión está desactualizada".
 
 ### La racha (TAGTEAM_API.md sección 12)
