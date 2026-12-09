@@ -344,8 +344,9 @@ class Kit(unittest.TestCase):
         self.assertEqual(by["Player 0 joined!"][1].get("keep"), ["0"])
         self.assertNotIn("keep", by["Team full"][1])
         self.assertEqual(by["Every fighter for themselves:\na free-for-all of four!"][1]["draw"], "window_latin")
-        self.assertIn("pending", by["Every option back to its first value."][1])
-        self.assertIn("pending", by["You lead your team against the COM.|Friends join your team: START."][1])
+        # (part idioma102) the Tag Team menu's message window looks its lines up now (port_ttmenu.c PortTt_Say)
+        self.assertNotIn("pending", by["Every option back to its first value."][1])
+        self.assertNotIn("pending", by["You lead your team against the COM.|Friends join your team: START."][1])
         self.assertNotIn("pending", by["Players vs COM"][1])
         self.assertEqual(t["quit/confirm"]["draw"], "port")
 

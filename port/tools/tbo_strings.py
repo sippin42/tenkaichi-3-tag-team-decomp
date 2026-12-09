@@ -142,9 +142,8 @@ SOURCES = [
     source("src/menu/online_prof.c", "the online menu's Profile (Dragon Online)", raw_shown={"out", "u", "title"}),
     # (part sorteo15: the weekly draw: the top row's number, its help (R2), the last draw's notice; a part of online_menu.c)
     source("src/menu/online_raffle.c", "the online menu's weekly draw (Dragon Online)", raw_shown={"out", "t"}),
-    source("src/menu/port_ttmenu.c", "the Tag Team menu",
-           pending_tables={"kTtPlateSay", "kTtOptSay"}, pending_fields={"kTtModes": 1}, pending_assign={"say"},
-           pending_draw="window"),
+    # (part idioma102) its message window's lines are looked up too now (PortTt_Say): none "pending" any more
+    source("src/menu/port_ttmenu.c", "the Tag Team menu", draw_tables={"kTtPlateSay": "window", "kTtOptSay": "window"}),
     source("src/menu/menu_a.c", "the main menu", draw_tables={"kPortTtSay": "window_latin"}),
     source("src/menu/port_trainmenu.c", "the training menu", skip_tables={"kTrnText"}),
     source("src/battle/port_trainpage.c", "the training technique page", pending_all=True, pending_draw="window"),

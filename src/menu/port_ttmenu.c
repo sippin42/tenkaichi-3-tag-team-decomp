@@ -429,23 +429,36 @@ static void PortTt_TitleOver(void *arg, f32 *prop) {
 
 /* A line of ours in the message window ('|' a new line), written by the game's text box as its own lines are (and
    by the port's text of the message window, as theirs: part 120b). */
+extern int Port_TrLine(const char *original, char *out, int size); /* gs/menu_translation.c */
+
 static void PortTt_Say(const char *s) {
     /* (part 230) the buffers hold the line as this PC shows it (its language, once the lines are translated): PORT_HOST,
        not the game's state, and written again every frame (a rollback puts `cur` back, not them). `cur` / `last` follow
        the English line only, so the game's state is the same in every language. */
     static u16 buf[2][160] PORT_HOST;
+    static char shown[480] PORT_HOST;
     static s32 cur;
     static const char *last;
+    const u8 *p;
     s32 n = 1;
-    s32 i;
 
     if (s != last) { /* (a changed line is another buffer: the screen reader tells lines apart by where they are) */
         cur = !cur;
         last = s;
     }
+    /* (part idioma102) the line in the chosen language (the catalog's "tbo/" lines, looked up by the English: the
+       message window's lines were "pending"), UTF-8 to the window's UTF-16; the English as it was otherwise */
+    p = (const u8 *)(Port_TrLine(s, shown, (int)sizeof(shown)) ? shown : s);
     buf[cur][0] = 0xFEFF;
-    for (i = 0; s[i] != 0 && n < 158; i++) {
-        buf[cur][n++] = s[i] == '|' ? (u16)10 : (u16)(u8)s[i];
+    while (*p != 0 && n < 158) {
+        u32 c = *p++;
+        if (c >= 0xC0 && c < 0xE0 && (*p & 0xC0) == 0x80) {
+            c = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+        } else if (c >= 0xE0 && c < 0xF0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80) {
+            c = ((c & 0x0F) << 12) | ((u32)(p[0] & 0x3F) << 6) | (p[1] & 0x3F);
+            p += 2;
+        }
+        buf[cur][n++] = c == '|' ? (u16)10 : (u16)c;
     }
     buf[cur][n] = 0;
     MsgWin_PortDrawString(buf[cur]);
