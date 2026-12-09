@@ -98,8 +98,8 @@ Not in 1.0.1: 3 against 3 online. macOS: coming soon.
   and the examples in `port/examples/mods`.
 - In the game, **F1** opens the settings, or **START + SELECT** on a controller (which also works the window: d-pad and
   Cross, Circle to leave, L1 / R1 for the tabs). Controls has a row to choose another key or button. When a newer release
-  is available, the main menu says so and the window offers to download it in the background, check its signature
-  and, when you choose "Restart now", install it and start the new version (your saves, settings, game data, mods
+  is available, a notice in the menus says so; the game downloads it in the background, checks its signature and,
+  when you choose "Restart now", installs it and starts the new version (your saves, settings, game data, mods
   and texture packs are never touched).
   **Esc** asks before it closes the game, and the window has an "Exit game" button. Its Cheats tab has "Unlock everything" (a debug function the game's
   developers left in: all characters, stages, music, items and Zenni).
@@ -159,9 +159,11 @@ from the start (a Vulkan driver that starts but is incomplete, as on Intel Ivy B
 `BT3_GPU_API=gl ./Tenkaichi3TagTeamDecomp-setup`, and the same for `./Tenkaichi3TagTeamDecomp`. The setup also runs
 without a window: `./Tenkaichi3TagTeamDecomp-setup --install <disc image>`.
 
-**Updates.** Once per start the game asks GitHub for the newest release (F1 > Misc > "Check for updates" turns that
-off). A newer one is announced over the main menu; F1 has Update now, Later and What's new. The download runs while
-you play, its signature is checked, and "Restart now" replaces the program's files (the old ones are kept as `.old`
+**Updates.** The game asks GitHub for the newest release when it starts and every 5 minutes while it is open (not
+during an online session; F1 > Misc > "Check for updates" turns that off, and "Check for updates now" asks at once).
+With "Automatic updates" (F1 > Misc, on by default) a newer release is downloaded by itself and a notice in the menus
+offers "Restart now" or "Later"; without it the notice offers "Update" first. The game never restarts by itself. The
+download runs while you play, its signature is checked, and "Restart now" replaces the program's files (the old ones are kept as `.old`
 until the next start, and put back if anything fails) and starts the new version. Updating by hand, by copying the
 new files over the old ones, works as before. The in-game updater is based on PR #107 by JosephLlacchua.
 
