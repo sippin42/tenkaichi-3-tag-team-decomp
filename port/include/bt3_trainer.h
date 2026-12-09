@@ -116,6 +116,7 @@ int Bt3Trainer_MenuScenario(const char *id);
 int PortTrainer_NoNotice(void);
 int Bt3Trainer_TryPause(void);
 void Bt3Trainer_TryRestart(void);
+void Bt3Trainer_TryWatch(void); /* (part vermas102) the pause's "Watch Again": back to the technique's page (WATCH) */
 int Bt3Trainer_TryOk(int *age);
 int Bt3Trainer_TryVerdict(int *kind, int *age); /* (part 226) */
 int Bt3Trainer_RecState(int *state, int *tick, const char **saved); /* (part 232) the recording mode notice */

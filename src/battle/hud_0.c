@@ -113,7 +113,9 @@ s32 BtlGame_IsReplay(void) {
    (0xC, its yes / no box kept; PauseMenu_Update: the loop again from its start instead of the battle's restart) and
    "Character Select" (0xD, the same way out as before: the technique list), which reads "Return to Training Menu"
    (text 0x6FFD, hud_0_b.c). The menu's own two forms are swapped each time it is asked for; the same on every pass
-   (the mode only changes at a restart of the loop). */
+   (the mode only changes at a restart of the loop). (part vermas102) Between those two, the port's own "Watch Again"
+   (id and text 0x6FFC): back to the technique's page and its clip. */
+#define PAUSE_PORT_TRN_WATCH 0x6FFC /* (part vermas102) the practice's "Watch Again": the port's own item id (and text) */
 static BtlMenuItem sPortTrnItems[12];
 static BtlMenuItem *sPortMode6Items;
 static s32 sPortMode6Count, sPortTrnCount, sPortTrnOn;
@@ -144,6 +146,19 @@ static void PauseMenu_PortTrain(BtlMenu *menu) {
                 continue;
             }
             if (it.id == 0xD) {
+                /* (part vermas102, the owner: "una opción de 'volver a ver el entrenamiento'") before it, the port's own
+                   entry "Watch Again" (text 0x6FFC, hud_0_b.c): no yes / no box, it is taken at once (PauseMenu_Update:
+                   back to the technique's page, port/src/bt3_trainer.c Bt3Trainer_TryWatch) */
+                BtlMenuItem w = it;
+                w.id = PAUSE_PORT_TRN_WATCH;
+                w.text[0] = w.text[1] = 0x6FFC;
+                w.sub = NULL;
+                w.func = NULL;
+                w.type = BTL_MENU_ITEM_RESULT;
+                w.disabled = 0;
+                if (sPortTrnCount < 11) {
+                    sPortTrnItems[sPortTrnCount++] = w;
+                }
                 it.text[0] = it.text[1] = 0x6FFD;
             }
             sPortTrnItems[sPortTrnCount++] = it;
@@ -764,6 +779,24 @@ s32 PauseMenu_Update(s32 pad, s32 which) {
 #endif
             set(BTL_RESULT_ABORT, 0x8000);
             break;
+#ifdef PORT
+        case PAUSE_PORT_TRN_WATCH:
+            {   /* (part vermas102) the practice's "Watch Again": back to the technique's page, its clip from the loop's
+                   start (port/src/bt3_trainer.c, at the next fight tick, as the page's Cross comes to the practice); the
+                   pause closes as "Reset standing position" closes it above */
+                extern int Bt3Trainer_TryPause(void);
+                extern void Bt3Trainer_TryWatch(void);
+                if (Bt3Trainer_TryPause()) {
+                    Bt3Trainer_TryWatch();
+                    BtlMenu_Reset(menu);
+                    Battle_GetWork()->flags &= ~BATTLE_FLAG_PAUSE;
+                    BtlMenu_ClearActive();
+                    Adx_ResumeSeVoice();
+                    return 0;
+                }
+            }
+            break;
+#endif
         case 0x13:
             set(BTL_RESULT_ABORT, 0x8000);
             break;

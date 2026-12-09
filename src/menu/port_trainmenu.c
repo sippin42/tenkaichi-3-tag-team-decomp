@@ -70,6 +70,7 @@ enum {
     TRN_TX_PAGE_TRY,
     TRN_TX_PAGE_BACK,
     TRN_TX_PAUSE_BACK,
+    TRN_TX_PAUSE_WATCH, /* (part vermas102) */
     TRN_TX_SUCCESS,
     TRN_TX_EARLY, /* (part 226) */
     TRN_TX_LATE,
@@ -242,6 +243,7 @@ static const struct {
     {TRN_TX_PAGE_TRY, "page_try", "Try"},
     {TRN_TX_PAGE_BACK, "page_back", "Back"},
     {TRN_TX_PAUSE_BACK, "pause_back", "Return to Training Menu"},
+    {TRN_TX_PAUSE_WATCH, "pause_watch", "Watch Again"}, /* (part vermas102) */
     {TRN_TX_SUCCESS, "success", "Success!"},
     {TRN_TX_EARLY, "too_early", "Too early"},
     {TRN_TX_LATE, "too_late", "Too late"},
@@ -1216,6 +1218,16 @@ u16 *PortTrn_PauseText(void) {
     const char *s = TrnT(TRN_TX_PAUSE_BACK);
     buf[0] = 0xFEFF;
     PortTrn_Utf16(s, -1, buf + 1, 47); /* (part 227: a translation's accents) */
+    return buf;
+}
+
+/* (part vermas102) The practice's pause entry "Watch Again" (src/battle/hud_0_b.c, text 0x6FFC: back to the technique's
+   page), the same way. */
+u16 *PortTrn_WatchText(void) {
+    static u16 buf[48] PORT_HOST;
+    const char *s = TrnT(TRN_TX_PAUSE_WATCH);
+    buf[0] = 0xFEFF;
+    PortTrn_Utf16(s, -1, buf + 1, 47);
     return buf;
 }
 

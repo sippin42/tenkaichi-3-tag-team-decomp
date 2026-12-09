@@ -247,6 +247,10 @@ u16 *BtlMenu_GetItemText(s32 n) {
         extern u16 *PortTrn_PauseText(void);
         return PortTrn_PauseText();
     }
+    if (n == 0x6FFC) { /* (part vermas102) the training practice's pause: "Watch Again" (src/menu/port_trainmenu.c) */
+        extern u16 *PortTrn_WatchText(void);
+        return PortTrn_WatchText();
+    }
     if (n >= 0x6FFE) { /* the port's own (port/src/spec_menu.c): a lobby's "Back to the Lobby" (0x6FFE), a spectator's
                           own pause menu (0x6FFF its header, 0x7000 on its items) */
         extern u16 *PortSpecMenu_Text(s32 k);

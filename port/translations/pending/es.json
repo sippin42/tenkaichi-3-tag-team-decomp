@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 7,
+  "labels_version": 8,
   "translation_version": 1,
-  "labels_count": 1091,
+  "labels_count": 1092,
   "locale": "es",
   "name": "Español",
   "order": 2,
@@ -4787,6 +4787,11 @@
       "original": "Return to Training Menu",
       "text": "Volver al menú de entrenamiento",
       "note": "the training menu ('|' = a new line in the message window)"
+    },
+    "training/pause_watch": {
+      "original": "Watch Again",
+      "text": "Ver de nuevo",
+      "note": "the training practice's pause: back to the technique's page and its clip"
     },
     "training/success": {
       "original": "Success!",

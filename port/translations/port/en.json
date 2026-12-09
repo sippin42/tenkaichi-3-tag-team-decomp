@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "labels_version": 6,
+  "labels_version": 7,
   "translation_version": 1,
-  "labels_count": 237,
+  "labels_count": 238,
   "locale": "en",
   "name": "English",
   "order": 1,
@@ -206,6 +206,10 @@
     "training/pause_back": {
       "original": "Return to Training Menu",
       "text": "Return to Training Menu"
+    },
+    "training/pause_watch": {
+      "original": "Watch Again",
+      "text": "Watch Again"
     },
     "training/success": {
       "original": "Success!",

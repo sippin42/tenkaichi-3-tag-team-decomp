@@ -706,6 +706,7 @@ static int sWant;              /* a mode asked by the page's buttons (SC_TRY / S
 static int sWantExit;          /* the page's Triangle: leave the fight for the technique list, at the next tick's top */
 static int sWantQuick;         /* (part entren15) sWant came from the practice's L1 + R1 (the log line only) */
 static int sWantForce;         /* (part 223) sWant restarts the loop even in the same mode (TRY's pause: "Reset standing position") */
+static int sWantWatch;         /* (part vermas102) sWant came from TRY's pause "Watch Again" (the log line only) */
 static unsigned int sSwallow;  /* (part 226) pad 0's buttons (the read's bits) held when the practice started: up for the game until let go */
 static int sSwallowArm;        /* (part 226) take the buttons held at the next read as sSwallow (after the pause's restart) */
 static int sUiSePending;       /* (part 226) the page's Cross: its "confirm" sound once the practice's loop is put back */
@@ -1987,10 +1988,12 @@ void Bt3Trainer_LoopTop(void) {
         if (to != sMode || sWantForce) {
             char text[120];
             snprintf(text, sizeof text, "page: %s at clip tick %d: the loop starts again in %s",
-                     sWantQuick ? "L1 + R1 (quick restart)" : sWantForce ? "the pause's \"Reset standing position\"" : to == SC_TRY ? "Cross" : "Triangle", t,
+                     sWantQuick ? "L1 + R1 (quick restart)" : sWantForce ? "the pause's \"Reset standing position\""
+                     : sWantWatch ? "the pause's \"Watch Again\"" : to == SC_TRY ? "Cross" : "Triangle", t,
                      to == SC_TRY ? "TRY, full screen, with sound" : "WATCH, on the technique's page");
             sWantForce = 0;
             sWantQuick = 0;
+            sWantWatch = 0;
             sc_say(text);
             sMode = to;
             sLoadT0 = SDL_GetTicksNS();
@@ -2536,6 +2539,7 @@ static void sc_reset(void) {
     sShowTick = sShowCycle = 0;
     sWant = 0;
     sWantExit = 0;
+    sWantWatch = 0; /* (part vermas102) */
     sSwallow = 0;
     sSwallowArm = 0;
     sUiSePending = 0;
@@ -2826,8 +2830,8 @@ int PortTrainer_NoNotice(void) {
 
 /* src/battle/hud_0.c: 1 while the practice (TRY) of a menu technique runs: its pause has only "Reset standing
    position" (the loop again from its start, Bt3Trainer_TryRestart) and "Return to Training Menu" (the pause's own
-   "Character Select" path: the technique list). Decided by the mode, which changes only at a restart: the same on
-   every pass. */
+   "Character Select" path: the technique list); (part vermas102) and "Watch Again" between them (Bt3Trainer_TryWatch:
+   the technique's page). Decided by the mode, which changes only at a restart: the same on every pass. */
 int Bt3Trainer_TryPause(void) {
     return sMenuOn && sMode == SC_TRY && sSnapTaken;
 }
@@ -2839,6 +2843,19 @@ void Bt3Trainer_TryRestart(void) {
         sWant = SC_TRY;
         sWantForce = 1;
         sSwallowArm = 1; /* (part 226: the confirming press is not the fight's) */
+    }
+}
+
+/* (part vermas102, the owner: "en el menu dentro de 'try' de los entrenamientos nuevos me gustaría una opción de 'volver a
+   ver el entrenamiento'") The pause's "Watch Again" in the practice: back to the technique's page, its clip in WATCH
+   from the loop's start, at the next fight tick (the pause is closed by the caller). The same way the page's Cross
+   comes to TRY, the other way round: the mode changes only at that restart of the loop (Bt3Trainer_LoopTop). */
+void Bt3Trainer_TryWatch(void) {
+    if (Bt3Trainer_TryPause() && !gPortResim) {
+        sWant = SC_WATCH;
+        sWantForce = 0;
+        sWantQuick = 0;
+        sWantWatch = 1;
     }
 }
 
