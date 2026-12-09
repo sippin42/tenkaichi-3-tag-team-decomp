@@ -435,6 +435,23 @@ class Kit(unittest.TestCase):
         self.assertEqual(len(got), len(want))
         self.assertEqual(got, want)
 
+    def test_first_language_fonts(self):
+        """(part idioma102) a new install whose system is Spanish ends with the settings and fonts of Spanish chosen
+        by hand, without the language list (port/tests/translations/lang_default.c, menu_translation.c as it is)."""
+        compiler = cc()
+        if compiler is None:
+            self.skipTest("no C compiler (CC, cc, gcc)")
+        exe = self.tmp / "lang_default"
+        gs = ROOT / "port/src/gs"
+        b = subprocess.run([compiler, "-std=gnu99", "-O1", f"-I{gs}", str(ROOT / "port/tests/translations/lang_default.c"),
+                            str(gs / "menu_translation.c"), str(gs / "ui_text_translate.c"), "-lpthread", "-o", str(exe)],
+                           capture_output=True, text=True)
+        self.assertEqual(b.returncode, 0, b.stderr)
+        for case in range(3):
+            g = subprocess.run([str(exe), str(case)], capture_output=True, text=True, cwd=self.work)
+            self.assertEqual(g.returncode, 0, g.stdout + g.stderr)
+            self.assertTrue(g.stdout.startswith("PASS"), g.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

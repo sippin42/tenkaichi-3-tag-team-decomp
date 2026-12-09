@@ -2767,10 +2767,17 @@ static int heading_label(const char *text, MenuLabel *label) {
 
 static int label_template(int lit, MenuLabel *out) {
     int n, seen = 0;
+    /* (part idioma102) the rows are found by their text as the chosen language has it (sLabels[].text is the label's
+       translation): "Single Battle" is "Batalla individual" with labels/es.json, and looking for the English found
+       nothing, so every line of the port's menus (online, Tag Team, training) fell back to the plain line face, small
+       and without the purple outline. The duel menu's battle-type row (versus-type-normal/0/0) and time value 180
+       (versus-time-normal/0/2) in this language; their English when the catalog has none. */
+    const char *single = MenuTranslation_Text("versus-type-normal/0/0"), *time180 = MenuTranslation_Text("versus-time-normal/0/2");
+    const char *want = lit >= 3 ? (time180 != NULL ? time180 : "180") : (single != NULL ? single : "Single Battle");
     menu_text_labels();
     for (n = 0; n < sCount; n++) {
         /* (part 148) lit 3 / 4: the duel menu's time values ("180", as it is / chosen) for the Tag Team time list */
-        if (sLabels[n].rowHeight == 32 && strcmp(sLabels[n].text, lit >= 3 ? "180" : "Single Battle") == 0 && seen++ == (lit >= 3 ? lit - 3 : lit)) {
+        if (sLabels[n].rowHeight == 32 && strcmp(sLabels[n].text, want) == 0 && seen++ == (lit >= 3 ? lit - 3 : lit)) {
             *out = sLabels[n];
             return 1;
         }
