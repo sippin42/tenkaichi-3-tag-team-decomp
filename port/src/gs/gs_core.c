@@ -1602,10 +1602,24 @@ static int gs_on(void) {
                 pthread_create(&sThread, NULL, render_thread, NULL);
                 render_post(1, 0, 0);
                 render_wait();
-                sGpu = sInitResult;
-                atexit(render_stop);
-                if (sGpu && GsGpu_BackendIsGl()) {
-                    fprintf(stderr, "bt3: render thread: the Vulkan renderer did not start; OpenGL on the thread (the game's own reads of the picture are left out)\n");
+                if (sInitResult < 0) {
+                    /* (part glfix101) Vulkan did not start on the thread: the thread ends (sGpu still 0: it takes no
+                       window events meanwhile) and OpenGL runs on the game's thread, as with the render thread off. */
+                    pthread_mutex_lock(&sLock);
+                    sStopping = 1;
+                    pthread_cond_broadcast(&sWake);
+                    pthread_mutex_unlock(&sLock);
+                    pthread_join(sThread, NULL);
+                    sStopping = 0;
+                    sThreaded = 0;
+                    fprintf(stderr, "bt3: render thread: off (the Vulkan renderer did not start; OpenGL on the game's thread)\n");
+                    sGpu = GsGpu_Init();
+                } else {
+                    sGpu = sInitResult;
+                    atexit(render_stop);
+                    if (sGpu && GsGpu_BackendIsGl()) {
+                        fprintf(stderr, "bt3: render thread: the Vulkan renderer did not start; OpenGL on the thread (the game's own reads of the picture are left out)\n");
+                    }
                 }
             } else {
                 sGpu = GsGpu_Init();

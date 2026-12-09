@@ -706,6 +706,15 @@ static int vk_init(void) {
         return 0;
     }
     sDev = SDL_CreateGPUDevice(SHADER_FORMAT, getenv("BT3_GPU_DEBUG") != NULL, NULL);
+    if (sDev == NULL) {
+        /* (part glfix101) SDL's own reason, which went lost: the code went on to make the window and reported only
+           the claim's "Invalid GPU device" (a player's GTX 1050 Ti, 1.0.0). No window is made for a device that is
+           not there, and SDL's video is closed again: OpenGL opens it on its own thread (opened by the render
+           thread, which then ends, the OpenGL window on the game's thread was reported hung by Windows). */
+        fprintf(stderr, "bt3: no Vulkan device (SDL_CreateGPUDevice): %s\n", SDL_GetError());
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return 0;
+    }
     sShadowStencil = sDev != NULL && SDL_GPUTextureSupportsFormat(sDev, SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT,
         SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     sDepthFormat = sShadowStencil ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT : SDL_GPU_TEXTUREFORMAT_D32_FLOAT;

@@ -3023,10 +3023,27 @@ void GsGpu_SetSettings(const PortVideo *v) {
     Port_SettingsWrite();
 }
 
+static int backend_started(GsBackend *sb);
+/* (part glfix101) The render thread's Vulkan did not start: OpenGL is started by the game's thread, without the render
+   thread (gs_core.c gs_on), at the next call. */
+static int sGlOnGameThread;
+
+/* 1: a back end runs; 0: none; -1 (on the render thread only): Vulkan did not start and OpenGL is left to the game's
+   thread, which calls this again (gs_core.c gs_on). */
 int GsGpu_Init(void) {
     const char *api = getenv("BT3_GPU_API");
     GsBackend *sb;
 
+    if (sGlOnGameThread) {
+        sGlOnGameThread = 0;
+        sb = &sGlBackend;
+        sBackend = sb;
+        if (!sb->init()) {
+            sBackend = NULL;
+            return 0;
+        }
+        return backend_started(sb);
+    }
     gsScale = getenv("BT3_SCALE") != NULL ? atoi(getenv("BT3_SCALE")) : Port_Setting("scale", 2);
     gsScale = gsScale < 1 ? 1 : gsScale > 8 ? 8 : gsScale;
     gsPendingScale = 0;
@@ -3058,6 +3075,18 @@ int GsGpu_Init(void) {
         if (api != NULL) {
             return 0;
         }
+        if (other == &sGlBackend && Gs_OnRenderThread()) {
+            /* (part glfix101) Not OpenGL on the render thread: the game's thread asks the back end for a few things,
+               and a GL context is one thread's (a player's GTX 1050 Ti crashed in nvoglv64.dll on the game's thread,
+               1.0.0; with render_thread=0 it ran). A window Vulkan made here is this thread's and goes with it. */
+            if (sWindow != NULL) {
+                SDL_DestroyWindow(sWindow);
+                sWindow = NULL;
+            }
+            fprintf(stderr, "bt3: the Vulkan renderer could not start; trying OpenGL on the game's thread\n");
+            sGlOnGameThread = 1;
+            return -1;
+        }
         fprintf(stderr, "bt3: the %s renderer could not start; trying %s\n", sb == &sVulkanBackend ? "Vulkan" : "OpenGL",
                 other == &sVulkanBackend ? "Vulkan" : "OpenGL");
         sb = other;
@@ -3067,6 +3096,11 @@ int GsGpu_Init(void) {
             return 0;
         }
     }
+    return backend_started(sb);
+}
+
+/* What follows a back end's start, whichever it is. */
+static int backend_started(GsBackend *sb) {
     gsWhite = sb->whiteTex();
     gsFxOff = (unsigned)(getenv("BT3_FX_OFF") != NULL ? atoi(getenv("BT3_FX_OFF")) : Port_Setting("fx_off", 0)) & 255;
     gsGlowPercent = getenv("BT3_GLOW") != NULL ? atoi(getenv("BT3_GLOW")) : Port_Setting("glow", GLOW_DEFAULT);
