@@ -5,7 +5,7 @@ A native PC port of **Dragon Ball Z: Budokai Tenkaichi 3** (PlayStation 2, USA r
 [Tenkaichi3Decomp by z3xox](https://github.com/z3xox/Tenkaichi3Decomp), the real PC port of the game's own
 code, with a new renderer, sound and input layer underneath; it is not an emulator.
 
-> **Release 1.0.0** (Windows and Linux, 64-bit): local Tag Team and online Tag Team (2 vs 2). Download it from this
+> **Release 1.0.1** (Windows and Linux, 64-bit): local Tag Team and online Tag Team (2 vs 2). Download it from this
 > repository's Releases; see [What this fork adds](#what-this-fork-adds) and [Installing a release](#installing-a-release).
 
 ## Credits
@@ -56,7 +56,7 @@ Working now (local play):
   ground throw. They follow the PS2 mod's patches.
 - Test controllers for the extra fighters (F1, "Tag Team test controllers").
 
-Also in 1.0.0:
+Also in 1.0.1:
 - The Tag Team item of the main menu (local play with up to four controllers; 1 against 1 up to 3 against 3, one
   against many, everyone against everyone; computer fighters), revive and fusion between partners, the partner's
   mini HUD, Tag Team replays.
@@ -66,7 +66,7 @@ Also in 1.0.0:
   newest release plays online; the game updates itself.
 - The port's own screens in English and Spanish (F1 > UI > Language).
 
-Not in 1.0.0: 3 against 3 online. macOS: coming soon.
+Not in 1.0.1: 3 against 3 online. macOS: coming soon.
 
 ## What works
 
