@@ -9110,7 +9110,7 @@
     },
     "tbo/4931175c": {
       "original": "Two COM teams, up to two fighters a side.",
-      "text": "Dos equipos de la COM, hasta dos luchadores por lado.",
+      "text": "Dos equipos de la COM, hasta dos por lado.",
       "note": "a mode of the Tag Team menu (a row)"
     },
     "tbo/e0241af4": {
@@ -9145,7 +9145,7 @@
     },
     "tbo/27828278": {
       "original": "Two teammates can fuse into one fighter.",
-      "text": "Dos compañeros pueden fusionarse en un luchador.",
+      "text": "Dos compañeros pueden fusionarse en uno.",
       "note": "the Tag Team options' message window ('|' = a new line in the window)"
     },
     "tbo/010558c5": {
@@ -9160,17 +9160,17 @@
     },
     "tbo/07cb6ab5": {
       "original": "A CPU teammate joins your beam struggles.",
-      "text": "Un compañero de la CPU se suma a tus choques de rayos.",
+      "text": "Un compañero CPU se suma a tus choques.",
       "note": "the Tag Team options' message window ('|' = a new line in the window)"
     },
     "tbo/0738c9bb": {
       "original": "The lone fighter of a 1 vs 2 gets armour|and stat buffs.",
-      "text": "El luchador solo de un 1 contra 2 recibe armadura|y mejoras.",
+      "text": "El que está solo en un 1 contra 2 recibe|armadura y mejoras.",
       "note": "the Tag Team options' message window ('|' = a new line in the window)"
     },
     "tbo/3b579aac": {
       "original": "Your teammate's small panel when your|view fills the screen (L1 + Up: hide / show).",
-      "text": "El panel chico de tu compañero cuando tu|vista ocupa la pantalla (L1 + Arriba: ocultar / mostrar).",
+      "text": "Panel chico de tu compañero si tu vista llena|la pantalla (L1 + Arriba: ocultar / mostrar).",
       "note": "the Tag Team options' message window ('|' = a new line in the window)"
     },
     "tbo/22ad7bca": {
