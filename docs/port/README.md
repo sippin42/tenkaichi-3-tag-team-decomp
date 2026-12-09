@@ -4219,7 +4219,8 @@ is still what the matchmaking service is told.
 3. Update now: the zip downloads into `update/` beside the program in a thread ("Downloading update 0.1.38.10: 45%"
    over the menus, a progress bar in F1). Offline play goes on. From then on no new online session starts
    (`Port_OnlineBlocked`: `Port_LobbyStart` and the online screens' `Tb_Vanilla` refuse with "An update is being
-   installed: online play is off until the game restarts"); a session that is on is never interrupted.
+   installed: online play is off until the game restarts"); a session that is on is never interrupted. (Since part
+   int102 only while it downloads, is checked or installed: see below.)
 4. The checks: the size, the SHA-256 (a clear "damaged download" message), then the **Ed25519 signature** of the whole
    zip against the public key compiled in (below). Wrong: nothing is installed; the reason and the release page.
 5. **Restart now** (disabled during an online session or a lobby), in two steps, every path from
@@ -4259,6 +4260,14 @@ automatic update"):
   one that becomes due there waits for the next menu. **Later**: no notice and no line over the menus for that version
   until the game is started again (F1 keeps its buttons). The game never restarts by itself. Its lines are port catalog
   entries `update/box_*` and `update/btn_*` (English, and the Tag Team's Spanish in `port/translations/pending/es.json`).
+- (part int102) **Online during an update**: no new online session starts only while the update is downloaded, checked
+  or installed (`Update_BlocksOnline`); once it is downloaded and waits for Restart now, online play is on again (that
+  game is still its old version and plays with the others of it; the hosts' minimum version is what forces an update).
+  The line is `update/online_off`, "An update is being downloaded or installed: online play is off until it is done."
+  The notice's check of the first start's language list (`MenuTranslation_BootPending`, asked every frame while a
+  notice is due) no longer makes the language list each time: the list is made once (and by every later language
+  list) and remembered. The old update lines (`update/available`, `downloading`, `ready`, `done`, `online_off`) have
+  Spanish too, and a player's copied catalogs get the new lines (docs/port/translations.md, "New entries").
 - Testing: `BT3_UPDATE_EVERY=<seconds>` instead of 300; `BT3_UPDATE_TEST_KEYS="<key>@<seconds>,..."` presses the
   notice's keys (L / R move, A choose, B close), each that long after the notice (or the last key) was shown;
   `BT3_UPDATE_TEST_CHECKNOW=<seconds>` presses F1's Check now.
@@ -4310,7 +4319,8 @@ Joseph Llacchua and the commits on it; the chapter "Automatic updates"). Where t
 - A lobby, and a tournament in it, obeys the data policy of "Online: whose data may meet": a member needs the owner's
   data (modified or not), and a lobby is made or joined (a tournament's rejoin too) only once the game's own
   fingerprint is known (net_lobby.c's queue waits).
-- While an update is being downloaded or waits to be installed no lobby is made or joined (net_lobby.c `online_ok`,
+- While an update is being downloaded, checked or installed (part int102: no longer while it waits for Restart now)
+  no lobby is made or joined (net_lobby.c `online_ok`,
   the same line as the rooms', "update/online_off"); Tenkaichi Budokai Online's `Tb_Vanilla` refuses before the data
   check, `Port_LobbyStart` before it holds a start for the fingerprint. A lobby that is on goes on, and Restart now is
   not offered during it (the updater's rule).

@@ -76,8 +76,8 @@
       "text": "Updated to {version}."
     },
     "update/online_off": {
-      "original": "An update is being installed: online play is off until the game restarts (F1 > Restart now).",
-      "text": "An update is being installed: online play is off until the game restarts (F1 > Restart now)."
+      "original": "An update is being downloaded or installed: online play is off until it is done.",
+      "text": "An update is being downloaded or installed: online play is off until it is done."
     },
     "update/box_title": {
       "original": "New version of the game",

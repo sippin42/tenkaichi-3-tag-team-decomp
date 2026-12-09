@@ -12,7 +12,8 @@
  *   2. Newer: with "Automatic updates" on (the default) the zip is downloaded by itself and the notice over the menus
  *      (gs/ui.cpp update_box) offers Restart now / Later; off, the notice offers Update / Later first. F1 has Update
  *      now, Later and What's new (the release's notes). The download goes into update/ beside the program, in a
- *      thread, while the game goes on; no new online session starts meanwhile (Update_BlocksOnline).
+ *      thread, while the game goes on; no new online session starts while it is downloaded, checked or installed
+ *      (Update_BlocksOnline; (part int102) not while it waits for Restart now).
  *   3. The zip is checked: its size and SHA-256 against what GitHub lists for it, and its Ed25519 signature (the
  *      .sig beside it in the release, made by the release workflow with the private key) against the public key
  *      compiled in (port/src/update_key.h; Monocypher, gs/update_crypto.c). A release without a .sig, or a build
@@ -933,14 +934,16 @@ const char *Update_Notes(void) {
     return sU.notes != NULL ? sU.notes : "";
 }
 
+/* (part int102) Only while it is downloaded, checked or installed: once it is READY (downloaded, waiting for Restart
+   now) online play is on again: that game is still its old version and plays with the others of that version (the
+   hosts' minimum version is what makes an update needed). */
 int Update_BlocksOnline(void) {
     int st = SDL_GetAtomicInt(&sU.state);
-    return st == UPD_DOWNLOADING || st == UPD_VERIFYING || st == UPD_READY || st == UPD_INSTALLING || st == UPD_INSTALLED;
+    return st == UPD_DOWNLOADING || st == UPD_VERIFYING || st == UPD_INSTALLING || st == UPD_INSTALLED;
 }
 
-const char *Update_OnlineNote(void) {
-    return SDL_GetAtomicInt(&sU.state) >= UPD_READY ? "An update is ready: online play is off until it is installed (F1 > Restart now)."
-                                                     : "An update is being downloaded: online play is off until it is installed.";
+const char *Update_OnlineNote(void) { /* (the port catalog's update/online_off has the same English) */
+    return "An update is being downloaded or installed: online play is off until it is done.";
 }
 
 /* ---- the install: the rename trick ---- */

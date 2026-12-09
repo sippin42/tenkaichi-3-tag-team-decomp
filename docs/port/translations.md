@@ -40,6 +40,19 @@ one to edit after the first launch. Editing a bundled source file will affect
 an existing installation only if its game-data copy is also updated or removed.
 Packaging includes locale JSON files with valid locale filenames.
 
+New entries (part int102): once per run, for `labels/` and `port/`, the entries
+of a bundled catalog that the game-data copy of the same file lacks (by entry
+id) are added to that copy, at the end of its `labels` object, as the bundled
+file has them. Nothing the copy already has changes: its entries (texts and
+edits), their order, its other keys and its line ends stay; `labels_count` is
+raised by the number added only when it was the copy's count. A copy that does
+not read as a catalog of the same locale is left alone, and a copy that has
+every entry is not written. So the lines a new release adds (for example the
+update notice's) reach a player who already had the copy. An entry whose
+English changed keeps the copy's old entry (the port skips a port entry whose
+`original` no longer matches). `ui/` (made from the player's disc) is not
+touched.
+
 The port extracts `ui/en.json` from the installed USA game data at startup
 when no English UI catalog exists. It preserves an existing game-data copy.
 Developers may bundle reviewed UI catalogs in `port/translations/ui/`;

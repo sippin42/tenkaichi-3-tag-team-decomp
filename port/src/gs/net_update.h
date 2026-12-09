@@ -52,7 +52,7 @@ const char *Update_Notes(void);            /* the release's notes (its body on G
 void Update_Download(void);                /* "Update now" */
 void Update_Install(void);                 /* "Restart now": swaps the files (in a thread) -> UPD_INSTALLED or UPD_FAILED */
 int Update_Relaunch(void);                 /* UPD_INSTALLED: starts the new version (the caller then exits); 0 failed */
-int Update_BlocksOnline(void);             /* an update is under way: no new online session until it is installed */
+int Update_BlocksOnline(void);             /* being downloaded / checked / installed: no new online session */
 const char *Update_OnlineNote(void);       /* ... the line that says so (English) */
 /* What happened to the update installed before this start (read once): 0 none, 1 this is it (`version`). */
 int Update_LastResult(const char **version);

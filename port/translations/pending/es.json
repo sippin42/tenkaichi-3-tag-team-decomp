@@ -2,11 +2,31 @@
   "schema_version": 1,
   "labels_version": 7,
   "translation_version": 1,
-  "labels_count": 1086,
+  "labels_count": 1091,
   "locale": "es",
   "name": "Español",
   "order": 2,
   "labels": {
+    "update/available": {
+      "original": "Update {version} available. F1 to update.",
+      "text": "Actualización {version} disponible. F1 para actualizar."
+    },
+    "update/downloading": {
+      "original": "Downloading update {version}: {percent}%",
+      "text": "Descargando la actualización {version}: {percent}%"
+    },
+    "update/ready": {
+      "original": "Update {version} is ready. F1 > Restart now.",
+      "text": "La actualización {version} está lista. F1 > Restart now."
+    },
+    "update/done": {
+      "original": "Updated to {version}.",
+      "text": "Actualizado a la versión {version}."
+    },
+    "update/online_off": {
+      "original": "An update is being downloaded or installed: online play is off until it is done.",
+      "text": "Se está descargando o instalando una actualización: el juego online no está disponible hasta que termine."
+    },
     "update/box_title": {
       "original": "New version of the game",
       "text": "Nueva versión del juego"

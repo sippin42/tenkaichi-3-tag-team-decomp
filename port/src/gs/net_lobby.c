@@ -2616,8 +2616,8 @@ static int session_can(void) { /* a lobby's matches begin without a start again 
     return 0;
 }
 
-/* No lobby is made or joined while an update is being downloaded or waits to be installed (gs/net_update.c, net.c's
-   Port_OnlineBlocked): the others would soon be on another version. A lobby that is on goes on. */
+/* No lobby is made or joined while an update is being downloaded, checked or installed (gs/net_update.c, net.c's
+   Port_OnlineBlocked; (part int102) once it waits for Restart now, online is on again). A lobby that is on goes on. */
 static int online_ok(void) {
     extern const char *Port_OnlineBlocked(void);
     const char *off = Port_OnlineBlocked();

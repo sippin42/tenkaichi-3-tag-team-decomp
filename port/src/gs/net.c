@@ -6566,8 +6566,9 @@ const char *Port_LobbyQuickRefusal(void) {
     return fp_quick_refusal(text, sizeof(text))[0] != '\0' ? text : NULL;
 }
 
-/* An update is being downloaded or waits to be installed (gs/net_update.c): no new online session meanwhile (the other
-   player would soon be on another version). The line that says so, in the chosen language; NULL: online play is on. */
+/* An update is being downloaded, checked or installed (gs/net_update.c): no new online session meanwhile. (part int102)
+   Once it is downloaded and waits for Restart now, online play is on again (that game is still its old version). The
+   line that says so, in the chosen language; NULL: online play is on. */
 const char *Port_OnlineBlocked(void) {
     const char *t;
     if (!Update_BlocksOnline()) {

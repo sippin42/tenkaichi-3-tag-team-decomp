@@ -49,7 +49,7 @@ static const struct { const char *id, *original; } kPortText[TR_PORT_TEXT_COUNT]
     {PORT_TEXT_UPDATE_DOWNLOADING, "Downloading update {version}: {percent}%"},
     {PORT_TEXT_UPDATE_READY, "Update {version} is ready. F1 > Restart now."},
     {PORT_TEXT_UPDATE_DONE, "Updated to {version}."},
-    {PORT_TEXT_UPDATE_ONLINE_OFF, "An update is being installed: online play is off until the game restarts (F1 > Restart now)."},
+    {PORT_TEXT_UPDATE_ONLINE_OFF, "An update is being downloaded or installed: online play is off until it is done."},
     /* (part upd102) the update's notice over the menus (gs/ui.cpp update_box) */
     {PORT_TEXT_UPDATE_BOX_TITLE, "New version of the game"},
     {PORT_TEXT_UPDATE_BOX_OFFER, "Version {version} is available. Do you want to update now? Your saves and settings are kept."},
@@ -586,7 +586,224 @@ static int tr_copy_one(const char *source, const char *destination) {
     if (!ok) unlink(tmp);
     return ok;
 }
-static void tr_copy_catalogs(const char *root, const char *kind, const char *destinationDir) {
+/* ---- (part int102) the lines a newer game brings, added to the player's copy of a catalog ----
+   The catalogs are copied into the game's text folder once (tr_copy_one: never over a copy that is there, which the
+   player may have edited). So a line added by a later release (the update's notice, a new menu line) never reached a
+   player who already had the copy: it read in English. Now, once a run, each bundled labels/ and port/ catalog is
+   compared with the player's copy by entry id, and the entries the copy lacks are written into it, at the end of its
+   "labels", as the bundled file has them. Nothing the copy has is changed: its entries (texts and edits), their order,
+   its other keys, its line ends; "labels_count" is raised by as many only when it was the copy's count. A copy that
+   does not read as a catalog of the same locale is left alone. A copy that has everything is not written. The disc's
+   text catalogs (ui/) are not touched (they are made from the player's disc). */
+typedef struct TrEntry { char *id; size_t from, to; } TrEntry; /* an entry of "labels": its id, its text's bytes */
+typedef struct TrDoc {
+    TrEntry *entry;
+    int count, cap;
+    size_t open, close;             /* the labels object's '{' and '}' */
+    size_t countFrom, countTo;      /* "labels_count"'s digits (countTo 0: none) */
+    long countValue;
+    char *locale;
+} TrDoc;
+enum { TR_MERGE_MAX_FILE = 4 * 1024 * 1024 };
+static void tr_doc_free(TrDoc *d) {
+    int i;
+    for (i = 0; i < d->count; i++) free(d->entry[i].id);
+    free(d->entry);
+    free(d->locale);
+    memset(d, 0, sizeof(*d));
+}
+static int tr_doc_add(TrDoc *d, char *id, size_t from, size_t to) {
+    if (d->count == d->cap) {
+        int cap = d->cap != 0 ? d->cap * 2 : 256;
+        TrEntry *grown = realloc(d->entry, (size_t)cap * sizeof(*grown));
+        if (grown == NULL) return 0;
+        d->entry = grown; d->cap = cap;
+    }
+    d->entry[d->count].id = id; d->entry[d->count].from = from; d->entry[d->count].to = to;
+    d->count++;
+    return 1;
+}
+/* Reads a catalog's shape: where each entry of "labels" is, its closing brace, labels_count, locale. 0: not a catalog. */
+static int tr_doc_parse(const char *buf, size_t size, TrDoc *d) {
+    TrParser p = {buf, buf + size};
+    char *key;
+    int labels = 0;
+    memset(d, 0, sizeof(*d));
+    if (!tr_take(&p, '{')) return 0;
+    do {
+        key = tr_string(&p);
+        if (key == NULL || !tr_take(&p, ':')) { free(key); goto fail; }
+        if (!strcmp(key, "labels")) {
+            tr_space(&p);
+            if (p.p >= p.end || *p.p != '{') { free(key); goto fail; }
+            d->open = (size_t)(p.p - buf);
+            p.p++;
+            tr_space(&p);
+            if (p.p < p.end && *p.p == '}') { d->close = (size_t)(p.p - buf); p.p++; labels = 1; }
+            else do {
+                const char *from;
+                char *id;
+                tr_space(&p);
+                from = p.p;
+                id = tr_string(&p);
+                if (id == NULL || !tr_take(&p, ':') || !tr_skip(&p, 0) || !tr_doc_add(d, id, (size_t)(from - buf), (size_t)(p.p - buf))) {
+                    free(id); free(key); goto fail;
+                }
+                tr_space(&p);
+                if (p.p < p.end && *p.p == '}') { d->close = (size_t)(p.p - buf); p.p++; labels = 1; break; }
+            } while (tr_take(&p, ','));
+            if (!labels) { free(key); goto fail; }
+        } else if (!strcmp(key, "labels_count")) {
+            tr_space(&p);
+            d->countFrom = (size_t)(p.p - buf);
+            d->countValue = 0;
+            while (p.p < p.end && *p.p >= '0' && *p.p <= '9' && d->countValue < 100000000L) d->countValue = d->countValue * 10 + (*p.p++ - '0');
+            d->countTo = (size_t)(p.p - buf);
+            if (d->countTo == d->countFrom) { free(key); goto fail; }
+        } else if (!strcmp(key, "locale")) {
+            free(d->locale);
+            d->locale = tr_string(&p);
+            if (d->locale == NULL) { free(key); goto fail; }
+        } else if (!tr_skip(&p, 0)) { free(key); goto fail; }
+        free(key);
+        if (tr_take(&p, '}')) { tr_space(&p); if (labels && d->locale != NULL && p.p == p.end) return 1; goto fail; }
+    } while (tr_take(&p, ','));
+fail:
+    tr_doc_free(d);
+    return 0;
+}
+static char *tr_slurp(const char *path, size_t *size) {
+    FILE *fp = fopen(path, "rb");
+    long n;
+    char *buf;
+    if (fp == NULL) return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0 || (n = ftell(fp)) < 1 || n > TR_MERGE_MAX_FILE || fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return NULL; }
+    buf = malloc((size_t)n + 1);
+    if (buf != NULL && fread(buf, 1, (size_t)n, fp) != (size_t)n) { free(buf); buf = NULL; }
+    fclose(fp);
+    if (buf != NULL) { buf[n] = 0; *size = (size_t)n; }
+    return buf;
+}
+static int tr_id_cmp(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+typedef struct TrOut { char *buf; size_t len, cap; int failed; } TrOut;
+static void tr_put(TrOut *o, const char *s, size_t n) {
+    if (o->failed) return;
+    if (o->len + n + 1 > o->cap) {
+        size_t cap = (o->len + n + 1) * 2;
+        char *grown = realloc(o->buf, cap);
+        if (grown == NULL) { o->failed = 1; return; }
+        o->buf = grown; o->cap = cap;
+    }
+    memcpy(o->buf + o->len, s, n);
+    o->len += n;
+    o->buf[o->len] = 0;
+}
+/* Text of the bundled file put with the copy's line ends (crlf: "\r\n", else "\n"). */
+static void tr_put_eol(TrOut *o, const char *s, size_t n, int crlf) {
+    size_t i, start = 0;
+    for (i = 0; i < n; i++) {
+        if (s[i] == '\r' && i + 1 < n && s[i + 1] == '\n') { tr_put(o, s + start, i - start); start = i + 1; continue; }
+        if (s[i] == '\n') { tr_put(o, s + start, i - start); tr_put(o, crlf ? "\r\n" : "\n", crlf ? 2 : 1); start = i + 1; }
+    }
+    tr_put(o, s + start, n - start);
+}
+/* Replaces path with data (a temporary file beside it, then renamed over it). */
+static int tr_write_over(const char *path, const char *data, size_t size) {
+    char tmp[1300];
+    FILE *out;
+    int ok;
+    if (snprintf(tmp, sizeof(tmp), "%s.%ld.part", path, (long)getpid()) >= (int)sizeof(tmp)) return 0;
+    out = fopen(tmp, "wb");
+    if (out == NULL) return 0;
+    ok = fwrite(data, 1, size, out) == size;
+    if (fclose(out) != 0) ok = 0;
+#ifdef _WIN32
+    if (ok) ok = MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    if (ok) ok = rename(tmp, path) == 0;
+#endif
+    if (!ok) unlink(tmp);
+    return ok;
+}
+/* The entries of `source` (the bundled catalog) that `destination` (the player's copy) lacks, added to it. The number
+   added (0: nothing written), or -1 when the copy was left alone (not readable as a catalog of the same locale, ...). */
+static int tr_merge_one(const char *source, const char *destination) {
+    char *src = NULL, *dst = NULL;
+    const char **have = NULL;
+    size_t srcSize = 0, dstSize = 0, at;
+    TrDoc s, d;
+    TrOut o = {0};
+    int i, added = 0, crlf, result = -1;
+    memset(&s, 0, sizeof(s)); memset(&d, 0, sizeof(d));
+    if ((src = tr_slurp(source, &srcSize)) == NULL || (dst = tr_slurp(destination, &dstSize)) == NULL ||
+        !tr_doc_parse(src, srcSize, &s) || !tr_doc_parse(dst, dstSize, &d) || strcmp(s.locale, d.locale) != 0) goto done;
+    have = malloc(((size_t)d.count + 1) * sizeof(*have));
+    if (have == NULL) goto done;
+    for (i = 0; i < d.count; i++) have[i] = d.entry[i].id;
+    qsort(have, (size_t)d.count, sizeof(*have), tr_id_cmp);
+    crlf = strstr(dst, "\r\n") != NULL;
+    /* the copy up to its last entry's end (or the labels' '{'), then each missing entry on its own line with the
+       copy's indent (the whitespace before its first entry; else the bundled file's), then the rest of the copy */
+    at = d.count > 0 ? d.entry[d.count - 1].to : d.open + 1;
+    for (i = 0; i < s.count; i++) {
+        const char *id = s.entry[i].id;
+        if (bsearch(&id, have, (size_t)d.count, sizeof(*have), tr_id_cmp) == NULL) added++;
+    }
+    if (added == 0) { result = 0; goto done; }
+    {
+        const char *base = d.count > 0 ? dst : src;
+        size_t first = d.count > 0 ? d.entry[0].from : s.entry[0].from, ws = first;
+        int recount = d.countTo != 0 && d.countValue == d.count, wrote = 0;
+        char number[24];
+        while (ws > 0 && (base[ws - 1] == ' ' || base[ws - 1] == '\t' || base[ws - 1] == '\r' || base[ws - 1] == '\n')) ws--;
+        snprintf(number, sizeof(number), "%ld", d.countValue + added);
+        /* (labels_count may be before or after "labels": the two edits in the file's order) */
+        if (recount && d.countFrom < at) {
+            tr_put(&o, dst, d.countFrom);
+            tr_put(&o, number, strlen(number));
+            tr_put(&o, dst + d.countTo, at - d.countTo);
+        } else {
+            tr_put(&o, dst, at);
+        }
+        for (i = 0; i < s.count; i++) {
+            const char *id = s.entry[i].id;
+            if (bsearch(&id, have, (size_t)d.count, sizeof(*have), tr_id_cmp) != NULL) continue;
+            if (d.count > 0 || wrote) tr_put(&o, ",", 1);
+            if (first > ws) tr_put_eol(&o, base + ws, first - ws, crlf);
+            else tr_put(&o, " ", 1);
+            tr_put_eol(&o, src + s.entry[i].from, s.entry[i].to - s.entry[i].from, crlf);
+            wrote = 1;
+        }
+        if (recount && d.countFrom >= at) {
+            tr_put(&o, dst + at, d.countFrom - at);
+            tr_put(&o, number, strlen(number));
+            tr_put(&o, dst + d.countTo, dstSize - d.countTo);
+        } else {
+            tr_put(&o, dst + at, dstSize - at);
+        }
+    }
+    if (o.failed || o.len > TR_MAX_FILE) {
+        fprintf(stderr, "bt3: translations: %s not completed (%s)\n", destination, o.failed ? "no memory" : "it would be too big");
+        goto done;
+    }
+    { /* (what is written has to read back as the same catalog with every entry) */
+        TrDoc check;
+        int ok = tr_doc_parse(o.buf, o.len, &check) && check.count == d.count + added;
+        if (ok) tr_doc_free(&check);
+        if (!ok) { fprintf(stderr, "bt3: translations: %s not completed (the result did not read back)\n", destination); goto done; }
+    }
+    if (!tr_write_over(destination, o.buf, o.len)) {
+        fprintf(stderr, "bt3: translations: %s could not be written\n", destination);
+        goto done;
+    }
+    fprintf(stderr, "bt3: translations: %d new line%s added to %s (its own lines kept)\n", added, added == 1 ? "" : "s", destination);
+    result = added;
+done:
+    tr_doc_free(&s); tr_doc_free(&d);
+    free(have); free(src); free(dst); free(o.buf);
+    return result;
+}
+static void tr_copy_catalogs(const char *root, const char *kind, const char *destinationDir, int merge) {
     char source[1200], destination[1200], sourceDir[1200], locale[16];
     if (snprintf(sourceDir, sizeof(sourceDir), "%s/%s", root, kind) >= (int)sizeof(sourceDir)) return;
 #ifdef _WIN32
@@ -600,7 +817,8 @@ static void tr_copy_catalogs(const char *root, const char *kind, const char *des
             if (!tr_locale_name(entry.name, locale, sizeof(locale))) continue;
             if (snprintf(source, sizeof(source), "%s/%s", sourceDir, entry.name) >= (int)sizeof(source) ||
                 snprintf(destination, sizeof(destination), "%s/%s", destinationDir, entry.name) >= (int)sizeof(destination)) continue;
-            tr_copy_one(source, destination);
+            if (!merge || access(destination, 0) != 0) tr_copy_one(source, destination);
+            else tr_merge_one(source, destination);
         } while (_findnext(handle, &entry) == 0);
         _findclose(handle);
     }
@@ -613,7 +831,8 @@ static void tr_copy_catalogs(const char *root, const char *kind, const char *des
             if (!tr_locale_name(entry->d_name, locale, sizeof(locale))) continue;
             if (snprintf(source, sizeof(source), "%s/%s", sourceDir, entry->d_name) >= (int)sizeof(source) ||
                 snprintf(destination, sizeof(destination), "%s/%s", destinationDir, entry->d_name) >= (int)sizeof(destination)) continue;
-            tr_copy_one(source, destination);
+            if (!merge || access(destination, 0) != 0) tr_copy_one(source, destination);
+            else tr_merge_one(source, destination);
         }
         closedir(dir);
     }
@@ -653,14 +872,21 @@ static int tr_bundled_dir(char *out, size_t size) {
     }
     return 0;
 }
+/* (part int102) one at a time (the language list, the catalog's load and the menu text may ask from their threads), and
+   the new lines added once a run for a folder (tr_merge_one; later calls only copy what is missing, as before) */
+static pthread_mutex_t sCopyLock = PTHREAD_MUTEX_INITIALIZER;
+static char sMergedFor[1200];
 static void tr_copy_all(const char *outDir, const char *labelsDir) {
     const char *src = NULL;
     char catalogDir[1200], bundled[1100];
-    int i;
+    int i, merge;
     static const char *const extraCatalogs[] = {"ui", "port"};
     if (tr_bundled_dir(bundled, sizeof(bundled))) src = bundled;
     if (src == NULL) return;
-    tr_copy_catalogs(src, "labels", labelsDir);
+    pthread_mutex_lock(&sCopyLock);
+    merge = strcmp(sMergedFor, outDir) != 0;
+    if (merge) snprintf(sMergedFor, sizeof(sMergedFor), "%s", outDir);
+    tr_copy_catalogs(src, "labels", labelsDir, merge);
     for (i = 0; i < (int)(sizeof(extraCatalogs) / sizeof(extraCatalogs[0])); i++) {
         if (snprintf(catalogDir, sizeof(catalogDir), "%s/translations/%s", outDir, extraCatalogs[i]) >= (int)sizeof(catalogDir)) continue;
 #ifdef _WIN32
@@ -668,8 +894,10 @@ static void tr_copy_all(const char *outDir, const char *labelsDir) {
 #else
         mkdir(catalogDir, 0755);
 #endif
-        tr_copy_catalogs(src, extraCatalogs[i], catalogDir);
+        /* (ui/: the disc's text, made from the player's disc: copied when missing only, as before) */
+        tr_copy_catalogs(src, extraCatalogs[i], catalogDir, merge && strcmp(extraCatalogs[i], "ui") != 0);
     }
+    pthread_mutex_unlock(&sCopyLock);
 }
 static int tr_translation_dir(const char *outDir, char *dir, size_t size) {
     char parent[1200];
@@ -900,14 +1128,31 @@ int MenuTranslation_List(const char *outDir, MenuTranslationOption *out, int cap
     }
     return count;
 }
+/* (part int102) The last list of languages made (MenuTranslation_Available), for MenuTranslation_BootPending: that one
+   is asked every frame by the update's notice (gs/ui.cpp box_place), and making the list reads, copies and parses the
+   catalogs (and makes folders): file work on the drawing thread, every frame. The list is remembered instead; every
+   new Available (the first start's language list, F1's) refreshes it. */
+enum { TR_BOOT_OPTIONS = 256 };
+static MenuTranslationOption sBootOptions[TR_BOOT_OPTIONS];
+static int sBootCount = -1; /* -1: no list made yet */
+static pthread_mutex_t sBootLock = PTHREAD_MUTEX_INITIALIZER;
 int MenuTranslation_Available(MenuTranslationOption *out, int capacity) {
     const char *data = getenv("BT3_DATA"), *folder = getenv("BT3_MENU_FONT");
     char path[1200];
+    int count;
     if (folder == NULL || folder[0] == '\0') {
         snprintf(path, sizeof(path), "%s/game-text", data != NULL ? data : "gamedata");
         folder = path;
     }
-    return MenuTranslation_List(folder, out, capacity);
+    count = MenuTranslation_List(folder, out, capacity);
+    if (out != NULL && count >= 0) {
+        int n = count < TR_BOOT_OPTIONS ? count : TR_BOOT_OPTIONS;
+        pthread_mutex_lock(&sBootLock);
+        memcpy(sBootOptions, out, (size_t)n * sizeof(*out));
+        sBootCount = n;
+        pthread_mutex_unlock(&sBootLock);
+    }
+    return count;
 }
 extern int Port_NetSession(void); /* gs/net.c: an online session (begun without starting the program again too) */
 int MenuTranslation_ShouldPrompt(const MenuTranslationOption *options, int count) {
@@ -923,10 +1168,20 @@ int MenuTranslation_ShouldPrompt(const MenuTranslationOption *options, int count
     for (i = 0; i < count; i++) if (strcmp(options[i].locale, saved) == 0) return 0;
     return 1;
 }
+/* Whether the first start's language list is still due. (part int102) The list of languages is made once (the first
+   call, or any Available since); after that this is only the remembered list against the settings: no file work. */
 int MenuTranslation_BootPending(void) {
-    MenuTranslationOption options[256];
-    int count = MenuTranslation_Available(options, (int)(sizeof(options) / sizeof(options[0])));
-    return MenuTranslation_ShouldPrompt(options, count);
+    int pending;
+    pthread_mutex_lock(&sBootLock);
+    if (sBootCount < 0) {
+        MenuTranslationOption options[TR_BOOT_OPTIONS];
+        pthread_mutex_unlock(&sBootLock);
+        MenuTranslation_Available(options, TR_BOOT_OPTIONS); /* (it remembers the list) */
+        pthread_mutex_lock(&sBootLock);
+    }
+    pending = MenuTranslation_ShouldPrompt(sBootOptions, sBootCount < 0 ? 0 : sBootCount);
+    pthread_mutex_unlock(&sBootLock);
+    return pending;
 }
 void MenuTranslation_SaveChoice(const char *locale) {
     if (locale == NULL || locale[0] == '\0') return;

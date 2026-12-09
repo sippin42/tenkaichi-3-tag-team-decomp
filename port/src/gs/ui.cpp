@@ -2652,7 +2652,7 @@ static void update_panel(void) {
             upd_download(2);
         }
         ImGui::SetItemTooltip("Downloads the new version in the background and checks its signature; you go on playing\n"
-                              "meanwhile (online play waits until it is installed). Then Restart now installs it.\n"
+                              "meanwhile (online play waits only while it downloads). Then Restart now installs it.\n"
                               "Your saves, settings, game data, mods and texture packs are not touched.");
         ImGui::SameLine();
         if (!upd_later(u.latest)) {
